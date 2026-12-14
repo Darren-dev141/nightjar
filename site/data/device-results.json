@@ -1312,6 +1312,87 @@
           }
         }
       }
+    },
+    {
+      "issue": 373,
+      "added": "2026-12-14",
+      "name": "Samsung Galaxy S22 Ultra",
+      "results": {
+        "format": "nightjar-device-results",
+        "version": 1,
+        "app": {
+          "name": "Nightjar",
+          "version": "7.8.10",
+          "build": 446
+        },
+        "device": {
+          "manufacturer": "samsung",
+          "model": "SM-S908U1",
+          "codename": "b0q",
+          "socManufacturer": "QTI",
+          "socModel": "SM8450",
+          "hardware": "qcom",
+          "board": "taro",
+          "android": "16",
+          "sdk": 36,
+          "gpu": "Adreno (TM) 730"
+        },
+        "decoderBenchmark": {
+          "measured": true,
+          "clip": "1920x1080@60",
+          "results": [
+            {
+              "codec": "H.264",
+              "mime": "video/avc",
+              "decoder": "c2.qti.avc.decoder.low_latency",
+              "medianDecodeMs": 4.32,
+              "featureLowLatency": true,
+              "vendorLowLatencyKeys": [
+                "vendor.qti-ext-dec-picture-order.enable"
+              ]
+            },
+            {
+              "codec": "HEVC",
+              "mime": "video/hevc",
+              "decoder": "c2.qti.hevc.decoder.low_latency",
+              "medianDecodeMs": 5.73,
+              "featureLowLatency": true,
+              "vendorLowLatencyKeys": [
+                "vendor.qti-ext-dec-picture-order.enable"
+              ]
+            }
+          ]
+        },
+        "latencyTest": {
+          "panelHz": 120,
+          "audioSampleRate": 48000,
+          "audioFramesPerBuffer": 192,
+          "frameIntervalMs": {
+            "samples": 936,
+            "mean": 10.68,
+            "p95": 41.67,
+            "p99": 41.68
+          },
+          "frameCallbackDelayMs": {
+            "samples": 937,
+            "mean": 1.87,
+            "p95": 3.77,
+            "p99": 5.66
+          },
+          "inputDispatchAgeMs": {
+            "samples": 502,
+            "mean": 4.27,
+            "p95": 6,
+            "p99": 6
+          },
+          "timerWakeupDelayMs": {
+            "samples": 99,
+            "mean": 0.46,
+            "p95": 2,
+            "p99": 3
+          }
+        }
+      }
     }
   ]
 }
