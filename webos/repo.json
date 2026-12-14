@@ -14,16 +14,16 @@
       "shortDescription": "Play games from your PC: a client for Sunshine and other Moonlight hosts",
       "manifest": {
         "id": "com.butterpollo.nightjar",
-        "version": "7.8.10",
+        "version": "7.9.0",
         "type": "native",
         "title": "Nightjar",
         "appDescription": "Play games from your PC: a client for Sunshine and other Moonlight hosts",
         "iconUri": "https://ramazankara.github.io/nightjar/webos/icon.png",
         "sourceUrl": "https://github.com/RamazanKara/nightjar",
         "rootRequired": false,
-        "ipkUrl": "https://github.com/RamazanKara/nightjar/releases/download/v7.8.10/com.butterpollo.nightjar_7.8.10_arm.ipk",
+        "ipkUrl": "https://github.com/RamazanKara/nightjar/releases/download/v7.9.0/com.butterpollo.nightjar_7.9.0_arm.ipk",
         "ipkHash": {
-          "sha256": "78f3b8abe96234654cc650992786ea64967bf28261b54b94dbb7b4317446e606"
+          "sha256": "e4ff3a5690cfa0b2bbcf81fd10e93566685bddbd8cc2fdafaf783317b6c9cdec"
         }
       }
     }
