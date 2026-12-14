@@ -1452,6 +1452,83 @@
           }
         }
       }
+    },
+    {
+      "issue": 375,
+      "added": "2026-12-14",
+      "name": "Logitech G Cloud",
+      "results": {
+        "format": "nightjar-device-results",
+        "version": 1,
+        "app": {
+          "name": "Nightjar",
+          "version": "7.8.10",
+          "build": 446
+        },
+        "device": {
+          "manufacturer": "Logitech",
+          "model": "GR0006",
+          "codename": "GR0006",
+          "socManufacturer": null,
+          "socModel": null,
+          "hardware": "qcom",
+          "board": "atoll",
+          "android": "11",
+          "sdk": 30,
+          "gpu": "Adreno (TM) 618"
+        },
+        "decoderBenchmark": {
+          "measured": true,
+          "clip": "1920x1080@60",
+          "results": [
+            {
+              "codec": "H.264",
+              "mime": "video/avc",
+              "decoder": "OMX.qcom.video.decoder.avc",
+              "medianDecodeMs": 8.07,
+              "featureLowLatency": false,
+              "vendorLowLatencyKeys": null
+            },
+            {
+              "codec": "HEVC",
+              "mime": "video/hevc",
+              "decoder": "OMX.qcom.video.decoder.hevc",
+              "medianDecodeMs": 7.45,
+              "featureLowLatency": false,
+              "vendorLowLatencyKeys": null
+            }
+          ]
+        },
+        "latencyTest": {
+          "panelHz": 60,
+          "audioSampleRate": 48000,
+          "audioFramesPerBuffer": 144,
+          "frameIntervalMs": {
+            "samples": 598,
+            "mean": 16.69,
+            "p95": 16.68,
+            "p99": 16.77
+          },
+          "frameCallbackDelayMs": {
+            "samples": 599,
+            "mean": 2.41,
+            "p95": 4.16,
+            "p99": 8.22
+          },
+          "inputDispatchAgeMs": {
+            "samples": 101,
+            "mean": 12.07,
+            "p95": 26,
+            "p99": 28
+          },
+          "timerWakeupDelayMs": {
+            "samples": 99,
+            "mean": 0.65,
+            "p95": 2,
+            "p99": 3
+          }
+        }
+      }
     }
   ]
 }
