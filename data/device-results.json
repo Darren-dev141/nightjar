@@ -1529,6 +1529,98 @@
           }
         }
       }
+    },
+    {
+      "issue": 387,
+      "added": "2026-12-16",
+      "name": "Samsung Galaxy Z Fold8 Ultra",
+      "results": {
+        "format": "nightjar-device-results",
+        "version": 1,
+        "app": {
+          "name": "Nightjar",
+          "version": "7.9.4",
+          "build": 451
+        },
+        "device": {
+          "manufacturer": "samsung",
+          "model": "SM-F976N",
+          "codename": "q8q",
+          "socManufacturer": "QTI",
+          "socModel": "SM8850",
+          "hardware": "qcom",
+          "board": "canoe",
+          "android": "17",
+          "sdk": 37,
+          "gpu": "Adreno (TM) 840"
+        },
+        "decoderBenchmark": {
+          "measured": true,
+          "clip": "1920x1080@60",
+          "results": [
+            {
+              "codec": "H.264",
+              "mime": "video/avc",
+              "decoder": "c2.qti.avc.decoder.low_latency",
+              "medianDecodeMs": 0.66,
+              "featureLowLatency": true,
+              "vendorLowLatencyKeys": [
+                "vendor.qti-ext-dec-picture-order.enable",
+                "vendor.qti-ext-output-fence.enable",
+                "vendor.qti-ext-output-fence.fence_type"
+              ]
+            },
+            {
+              "codec": "HEVC",
+              "mime": "video/hevc",
+              "decoder": "c2.qti.hevc.decoder.low_latency",
+              "medianDecodeMs": 0.62,
+              "featureLowLatency": true,
+              "vendorLowLatencyKeys": [
+                "vendor.qti-ext-dec-picture-order.enable",
+                "vendor.qti-ext-output-fence.enable",
+                "vendor.qti-ext-output-fence.fence_type"
+              ]
+            },
+            {
+              "codec": "AV1",
+              "mime": "video/av01",
+              "decoder": "c2.qti.av1.decoder.low_latency",
+              "medianDecodeMs": 0.57,
+              "featureLowLatency": true,
+              "vendorLowLatencyKeys": [
+                "vendor.qti-ext-dec-picture-order.enable",
+                "vendor.qti-ext-output-fence.enable",
+                "vendor.qti-ext-output-fence.fence_type"
+              ]
+            }
+          ]
+        },
+        "latencyTest": {
+          "panelHz": 120,
+          "audioSampleRate": 48000,
+          "audioFramesPerBuffer": 144,
+          "frameIntervalMs": {
+            "samples": 643,
+            "mean": 15.53,
+            "p95": 16.67,
+            "p99": 16.79
+          },
+          "frameCallbackDelayMs": {
+            "samples": 644,
+            "mean": 0.42,
+            "p95": 0.76,
+            "p99": 3.71
+          },
+          "inputDispatchAgeMs": null,
+          "timerWakeupDelayMs": {
+            "samples": 99,
+            "mean": 0.21,
+            "p95": 1,
+            "p99": 1
+          }
+        }
+      }
     }
   ]
 }
