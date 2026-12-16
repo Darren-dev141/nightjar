@@ -71,6 +71,7 @@ Measured values are median decode times in milliseconds from the decoder benchma
 | Device | SoC / GPU | Android / OS | H.264 | HEVC | AV1 | Vendor keys / Backend | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Samsung Galaxy S25 Ultra | Snapdragon 8 Elite (SM8750) | 16 | 0.60 | 0.55 | 0.39 | picture order, output fence | Nightjar 0.7.13, 120 Hz. [#11](https://github.com/RamazanKara/nightjar/issues/11) |
+| Samsung Galaxy Z Fold8 Ultra | Qualcomm SM8850 | 17 | 0.66 | 0.62 | 0.57 | picture order, output fence | Nightjar 7.9.4, 120 Hz. [#387](https://github.com/RamazanKara/nightjar/issues/387) |
 | OnePlus 13 | Snapdragon 8 Elite (SM8750) | 16 | 0.88 | 0.73 | 1.58 | picture order, output fence | Nightjar 0.7.6, 120 Hz. [#6](https://github.com/RamazanKara/nightjar/issues/6) |
 | Alldocube iPlay 70 Mini Ultra | Snapdragon 7+ Gen 3 (SM7675) | 14 | 1.35 | 1.10 | — | picture order, output fence | Nightjar 0.7.13, 144 Hz. [#10](https://github.com/RamazanKara/nightjar/issues/10) |
 | iQOO 11S (V2304A) | Snapdragon 8 Gen 2 (SM8550) | 15 | 1.60 | 1.31 | 1.25 | picture order, `qti-ext-output-sw-fence-enable.value` | Nightjar 7.8.1, 60 Hz. [#362](https://github.com/RamazanKara/nightjar/issues/362) |
