@@ -40,6 +40,7 @@ pub const NTE_DEVICE_NOT_FOUND: u32 = 0x8009_0027;
 /// Windows `E_INVALIDARG` HRESULT for malformed WebAuthn request CBOR payloads.
 pub const E_INVALIDARG: u32 = 0x8007_0057;
 /// FIDO Alliance CTAP2 HID Usage Page (`0xF1D0`).
+#[cfg(any(test, target_os = "linux", target_os = "macos"))]
 pub const FIDO_HID_USAGE_PAGE: u16 = 0xF1D0;
 
 type CancelHook = Box<dyn FnOnce() + Send>;
@@ -156,7 +157,10 @@ impl fmt::Debug for BackendOutcome {
                 .debug_struct("Signed")
                 .field("cbor_len", &cbor.len())
                 .finish(),
-            Self::Error(hr) => f.debug_tuple("Error").field(&format_args!("0x{hr:08X}")).finish(),
+            Self::Error(hr) => f
+                .debug_tuple("Error")
+                .field(&format_args!("0x{hr:08X}"))
+                .finish(),
             Self::Cancelled(reason) => f.debug_tuple("Cancelled").field(reason).finish(),
         }
     }
@@ -388,7 +392,10 @@ impl WorkWebAuthnBridge {
             });
         }
 
-        match self.ceremony.approve(ceremony_id, self.grant_live, self.focused) {
+        match self
+            .ceremony
+            .approve(ceremony_id, self.grant_live, self.focused)
+        {
             Ok(_) => {}
             Err(CeremonyError::GrantRevoked) => {
                 self.pending = None;
@@ -950,7 +957,11 @@ pub(crate) fn encode_ctap2_make_credential_response(
         .and_then(|obj| obj.map_get_str("attStmt").cloned())
         .unwrap_or_else(|| CborValue::Map(Vec::new()));
     let fmt_val = decode_cbor(attestation_object)
-        .and_then(|obj| obj.map_get_str("fmt").and_then(CborValue::as_text).map(ToOwned::to_owned))
+        .and_then(|obj| {
+            obj.map_get_str("fmt")
+                .and_then(CborValue::as_text)
+                .map(ToOwned::to_owned)
+        })
         .unwrap_or_else(|| fmt_name.to_owned());
     let mut out = vec![CTAP2_STATUS_OK];
     encode_cbor(
@@ -1208,6 +1219,7 @@ const CTAPHID_POLL_SLICE_MS: i32 = 50;
 
 /// Inspects a raw USB HID report descriptor and returns `true` iff it declares
 /// the FIDO Alliance CTAP Usage Page (`0xF1D0`, short item `0x06 0xD0 0xF1`).
+#[cfg(any(test, target_os = "linux", target_os = "macos"))]
 pub fn is_fido_hid_report_descriptor(desc: &[u8]) -> bool {
     let mut i = 0usize;
     while i < desc.len() {
@@ -1643,9 +1655,8 @@ mod windows_backend {
     fn load_webauthn_dll() -> Result<&'static WebAuthnDll, String> {
         WEBAUTHN_DLL
             .get_or_init(|| unsafe {
-                let module =
-                    LoadLibraryExW(w!("webauthn.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)
-                        .map_err(|e| format!("inbox webauthn.dll could not be loaded: {e}"))?;
+                let module = LoadLibraryExW(w!("webauthn.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)
+                    .map_err(|e| format!("inbox webauthn.dll could not be loaded: {e}"))?;
                 macro_rules! load {
                     ($name:literal, $ty:ty) => {{
                         let Some(ptr) = GetProcAddress(module, s!($name)) else {
@@ -1668,19 +1679,13 @@ mod windows_backend {
                         "WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable",
                         FnIsUvpaa
                     ),
-                    make_credential: load!(
-                        "WebAuthNAuthenticatorMakeCredential",
-                        FnMakeCredential
-                    ),
+                    make_credential: load!("WebAuthNAuthenticatorMakeCredential", FnMakeCredential),
                     get_assertion: load!("WebAuthNAuthenticatorGetAssertion", FnGetAssertion),
                     cancel_current_operation: load!(
                         "WebAuthNCancelCurrentOperation",
                         FnCancelCurrentOperation
                     ),
-                    free_attestation: load!(
-                        "WebAuthNFreeCredentialAttestation",
-                        FnFreeAttestation
-                    ),
+                    free_attestation: load!("WebAuthNFreeCredentialAttestation", FnFreeAttestation),
                     free_assertion: load!("WebAuthNFreeAssertion", FnFreeAssertion),
                     get_cancellation_id,
                 })
@@ -2028,9 +2033,8 @@ mod windows_backend {
                             assertion.cb_authenticator_data,
                         )
                     };
-                    let signature = unsafe {
-                        slice_from_raw(assertion.pb_signature, assertion.cb_signature)
-                    };
+                    let signature =
+                        unsafe { slice_from_raw(assertion.pb_signature, assertion.cb_signature) };
                     let cred_id = unsafe {
                         slice_from_raw(assertion.credential.pb_id, assertion.credential.cb_id)
                     };
@@ -2443,7 +2447,8 @@ mod tests {
 
     #[test]
     fn version_replies_immediately_without_prompt_and_request_never_auto_approves() {
-        let signed_ctap2 = encode_ctap2_get_assertion_response(&[1, 2, 3], &[0xAA; 37], &[0xBB; 64], &[]);
+        let signed_ctap2 =
+            encode_ctap2_get_assertion_response(&[1, 2, 3], &[0xAA; 37], &[0xBB; 64], &[]);
         let (backend, invocations, _) = BlockingMockBackend::immediate(signed_ctap2.clone());
         let mut bridge = WorkWebAuthnBridge::new("Studio PC", backend);
         bridge.set_grant_live(true);
@@ -2723,15 +2728,15 @@ mod tests {
         let mut get_assertion_cmd = vec![CTAP2_CMD_GET_ASSERTION];
         encode_cbor(
             &CborValue::Map(vec![
-                (
-                    CborValue::Unsigned(1),
-                    CborValue::Text("github.com".into()),
-                ),
+                (CborValue::Unsigned(1), CborValue::Text("github.com".into())),
                 (CborValue::Unsigned(2), CborValue::Bytes(vec![0x5A; 32])),
                 (
                     CborValue::Unsigned(3),
                     CborValue::Array(vec![CborValue::Map(vec![
-                        (CborValue::Text("id".into()), CborValue::Bytes(vec![1, 2, 3])),
+                        (
+                            CborValue::Text("id".into()),
+                            CborValue::Bytes(vec![1, 2, 3]),
+                        ),
                         (
                             CborValue::Text("type".into()),
                             CborValue::Text("public-key".into()),
@@ -2763,15 +2768,24 @@ mod tests {
                 (
                     CborValue::Unsigned(2),
                     CborValue::Map(vec![
-                        (CborValue::Text("id".into()), CborValue::Text("github.com".into())),
-                        (CborValue::Text("name".into()), CborValue::Text("GitHub".into())),
+                        (
+                            CborValue::Text("id".into()),
+                            CborValue::Text("github.com".into()),
+                        ),
+                        (
+                            CborValue::Text("name".into()),
+                            CborValue::Text("GitHub".into()),
+                        ),
                     ]),
                 ),
                 (
                     CborValue::Unsigned(3),
                     CborValue::Map(vec![
                         (CborValue::Text("id".into()), CborValue::Bytes(vec![9, 8])),
-                        (CborValue::Text("name".into()), CborValue::Text("alice".into())),
+                        (
+                            CborValue::Text("name".into()),
+                            CborValue::Text("alice".into()),
+                        ),
                     ]),
                 ),
                 (
