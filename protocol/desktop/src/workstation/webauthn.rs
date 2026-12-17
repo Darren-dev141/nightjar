@@ -1219,7 +1219,7 @@ const CTAPHID_POLL_SLICE_MS: i32 = 50;
 
 /// Inspects a raw USB HID report descriptor and returns `true` iff it declares
 /// the FIDO Alliance CTAP Usage Page (`0xF1D0`, short item `0x06 0xD0 0xF1`).
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux"))]
 pub fn is_fido_hid_report_descriptor(desc: &[u8]) -> bool {
     let mut i = 0usize;
     while i < desc.len() {

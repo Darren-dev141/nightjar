@@ -227,7 +227,9 @@ jobs:
           fi
           mkdir -p "$RUNNER_TEMP/ios-artifacts"
           echo "$(date -u +%H:%M:%S) Capturing Simulator screenshot..."
-          xcrun simctl io "$udid" screenshot "$RUNNER_TEMP/ios-artifacts/ios-simulator-launch.png"
+          xcrun simctl io "$udid" screenshot --display=internal "$RUNNER_TEMP/ios-artifacts/ios-simulator-launch.png" 2>/dev/null \
+            || xcrun simctl io "$udid" screenshot --display=1 "$RUNNER_TEMP/ios-artifacts/ios-simulator-launch.png" 2>/dev/null \
+            || xcrun simctl io "$udid" screenshot "$RUNNER_TEMP/ios-artifacts/ios-simulator-launch.png"
           xcrun simctl terminate "$udid" io.github.ramazankara.nightjar.ios || true
           xcrun simctl shutdown "$udid" || true
       - name: Upload iOS Simulator screenshot
