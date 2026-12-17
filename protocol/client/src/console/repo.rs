@@ -6,9 +6,8 @@
 use super::store::{FavouritesStore, HiddenStore, LibraryCacheStore, RecentsStore};
 pub use super::transport::HostClientTransport;
 use nightjar_policy::console::{
-    build_hidden_listings, classic_library, continue_playing, hide_keys_by_id,
-    merge_rich_library, split_hidden, ClassicApps, Continue, Entry, Favourite,
-    HiddenListing, HomeProjection, LibraryFilter, Recent, RichSource, Sort, Source,
+    classic_library, continue_playing, merge_rich_library, split_hidden, ClassicApps, Continue,
+    Entry, Favourite, HomeProjection, LibraryFilter, Recent, RichSource, Sort, Source,
 };
 use nightjar_policy::http::native_api::library::Library;
 use nightjar_policy::http::native_api::session::Session;
@@ -346,13 +345,6 @@ impl ConsoleRepository {
         self.hidden.set_hidden(keys, hidden)
     }
 
-    pub fn hide_game(&self, hosts: &[HostDescriptor], host_id: &str, app_id: u32, hidden: bool) -> Result<bool, String> {
-        let owned = self.prepare_sources(hosts);
-        let sources: Vec<Source<'_>> = owned.iter().map(HostSource::as_source).collect();
-        let keys = hide_keys_by_id(&sources, host_id, app_id);
-        self.hidden.set_hidden(keys, hidden)
-    }
-
     pub fn forget_host(&self, host_id: &str) {
         if host_id.is_empty() {
             return;
@@ -380,13 +372,6 @@ impl ConsoleRepository {
         let _ = self.favourites.forget_host(host_id);
         let _ = self.hidden.forget_host(host_id);
         let _ = crate::hosts::HostMetaStore::open(&self.base_dir).forget(host_id);
-    }
-
-    pub fn hidden_listings(&self, hosts: &[HostDescriptor]) -> Vec<HiddenListing> {
-        let owned = self.prepare_sources(hosts);
-        let sources: Vec<Source<'_>> = owned.iter().map(HostSource::as_source).collect();
-        let hidden = self.hidden.list();
-        build_hidden_listings(&hidden, &sources)
     }
 
     pub fn project_home(

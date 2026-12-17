@@ -1522,28 +1522,6 @@ pub fn bt2020_to_bt709(rgb: [f32; 3]) -> [f32; 3] {
     mul3x3(&BT2020_TO_BT709, rgb)
 }
 
-/// Piecewise sRGB OETF (linear `[0, 1]` -> encoded sRGB `[0, 1]`).
-#[must_use]
-pub fn linear_to_srgb(c: f32) -> f32 {
-    let x = c.clamp(0.0, 1.0);
-    if x <= 0.003_130_8 {
-        x * 12.92
-    } else {
-        1.055 * x.powf(1.0 / 2.4) - 0.055
-    }
-}
-
-/// Piecewise sRGB EOTF (encoded sRGB `[0, 1]` -> linear `[0, 1]`).
-#[must_use]
-pub fn srgb_to_linear(c: f32) -> f32 {
-    let x = c.clamp(0.0, 1.0);
-    if x <= 0.040_45 {
-        x / 12.92
-    } else {
-        ((x + 0.055) / 1.055).powf(2.4)
-    }
-}
-
 /// SMPTE ST 2084 inverse EOTF (normalized linear luminance `[0, 1]` where `1.0 = 10,000 nits` -> PQ `[0, 1]`).
 #[must_use]
 pub fn linear_to_pq(y: f32) -> f32 {

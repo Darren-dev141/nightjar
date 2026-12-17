@@ -366,35 +366,6 @@ impl HostClient {
         Ok(offset)
     }
 
-    /// Downloads one file from a host clipboard file offer into memory (bounded to 64 MiB).
-    pub fn download_clipboard_file(
-        &self,
-        offer_id: &str,
-        index: usize,
-    ) -> Result<Vec<u8>, ImageClipboardError> {
-        if !rubylight_protocol::clipboard_sync::is_hex_id(offer_id, 16, 128) {
-            return Err(Error::Malformed("invalid file offer id".into()).into());
-        }
-        let path = format!("api/v1/file-transfer/{offer_id}/{index}");
-        let target = self.url_target(&path, None);
-        let request = Request {
-            host: &self.host,
-            port: self.https_port(true)?,
-            target: &target,
-            tls: Some(self.tls()?),
-            timeouts: Timeouts {
-                connect: LONG_CONNECT_TIMEOUT,
-                read: Some(IMAGE_READ_TIMEOUT),
-            },
-            body_limit: rubylight_protocol::clipboard_sync::MAX_BLOB_BYTES + 1,
-        };
-        let resp = transport::get(&request, &self.cancel)?;
-        if resp.status != 200 && resp.status != 206 {
-            return Err(refused(resp.status, resp.reason));
-        }
-        Ok(resp.body)
-    }
-
     /// Signals failure for a `KIND_FILE_CHUNK_REQ` ticket via `X-File-Transfer-Error` so the
     /// host aborts waiting immediately instead of timing out after 45 s.
     pub fn reject_file_transfer_chunk(

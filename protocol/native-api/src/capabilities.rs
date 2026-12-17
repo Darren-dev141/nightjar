@@ -6,7 +6,7 @@ pub struct Capabilities {
     /// The version of the path that answered.
     pub api_version: u32,
     pub host: HostInfo,
-    /// What the host implements and has turned on, the same for every client.
+    /// Features available to the caller. Recheck when grants or attachments change.
     pub features: Vec<String>,
     /// The calling device's permissions.
     pub permissions: Permissions,

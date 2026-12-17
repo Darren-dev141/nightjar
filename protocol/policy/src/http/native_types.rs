@@ -176,6 +176,24 @@ impl NativeCapabilities {
     pub fn offers_usb_forwarding(&self) -> bool {
         self.files.usb && self.has_feature(FEATURE_USB)
     }
+
+    /// Whether paired Work controller workspace sync is offered: the current native
+    /// `workstation.workspaces.v1` listing and live View streams permission. Other gaming grants
+    /// alone never enable it.
+    pub fn offers_workstation_workspaces(&self) -> bool {
+        self.capabilities.api_version == 1
+            && self.capabilities.permissions.view
+            && self.has_feature(rubylight_native_api::feature::WORKSTATION_WORKSPACES)
+    }
+
+    /// Whether paired Work session control is offered: the current native
+    /// `workstation.control.v1` listing and live View streams permission. Other gaming grants
+    /// alone never enable it; the host's answer says which routes the live Work grant allows.
+    pub fn offers_workstation_control(&self) -> bool {
+        self.capabilities.api_version == 1
+            && self.capabilities.permissions.view
+            && self.has_feature(rubylight_native_api::feature::WORKSTATION_CONTROL)
+    }
 }
 
 /// Whether `session` represents an active host session (not idle/stopping/unknown).

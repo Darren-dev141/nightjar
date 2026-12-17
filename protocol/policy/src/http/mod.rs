@@ -153,6 +153,19 @@ impl std::fmt::Display for LaunchUnanswered {
 impl std::error::Error for LaunchUnanswered {}
 
 impl Error {
+    /// A refreshed listing can revoke workspace access before we send the
+    /// attachment. Retire the client's private catalog just as for a POST refusal.
+    pub fn workspace_access_lost() -> Self {
+        use native_api::error::{ApiError, ErrorCode};
+        Self::Api {
+            status: 403,
+            error: Box::new(ApiError::new(
+                ErrorCode::PermissionRequired,
+                "This PC does not offer workstation workspaces.",
+            )),
+        }
+    }
+
     /// Whether this is a launch or resume the PC never answered ([`LaunchUnanswered`]).
     pub fn is_launch_unanswered(&self) -> bool {
         matches!(self, Error::Io(e) if e.get_ref().is_some_and(|inner| inner.is::<LaunchUnanswered>()))

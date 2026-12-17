@@ -26,6 +26,8 @@ mod native_curtain;
 mod native_doctor;
 mod native_party_audio;
 mod native_suspend;
+mod native_workstation;
+mod native_workstation_workspaces;
 mod network_path;
 mod neural;
 pub mod pace;

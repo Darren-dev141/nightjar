@@ -37,21 +37,6 @@ pub fn clamp_mouse_sensitivity_percent(percent: i32) -> i32 {
 /// Stream-menu combo (`Back | Start | LB | RB`), held back from Android's quit-combo list.
 pub const MENU_COMBO_MASK: u32 = button::BACK | button::PLAY | button::LB | button::RB;
 
-/// Buttons forwarded to `PadCapture` while the on-screen PC keyboard owns a USB pad.
-pub const CAPTURED_BUTTONS: [u32; 11] = [
-    button::UP,
-    button::DOWN,
-    button::LEFT,
-    button::RIGHT,
-    button::A,
-    button::B,
-    button::X,
-    button::Y,
-    button::LB,
-    button::RB,
-    button::PLAY,
-];
-
 /// Mapping from newly pressed USB pad flags to Android `KeyEvent` codes when steering the stream menu.
 pub const STEER_MENU_MAP: [(u32, i32); 10] = [
     (button::UP, keycode::DPAD_UP),

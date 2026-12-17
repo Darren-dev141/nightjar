@@ -883,14 +883,6 @@ impl RumblePriorityMixer {
         }
     }
 
-    pub fn clear_authored_fallback(&mut self, slot: usize) {
-        if let Some(s) = self.slots.get_mut(slot) {
-            s.authored_fallback_low = 0;
-            s.authored_fallback_high = 0;
-            s.authored_fallback_expires_ms = 0;
-        }
-    }
-
     pub fn set_hardware_waveform_active(&mut self, slot: usize, active: bool, now_ms: u64) {
         if let Some(s) = self.slots.get_mut(slot) {
             let was_active = s.hardware_waveform_active;
@@ -917,12 +909,6 @@ impl RumblePriorityMixer {
         for s in &mut self.slots {
             s.audio_low = low;
             s.audio_high = high;
-        }
-    }
-
-    pub fn clear_slot(&mut self, slot: usize) {
-        if let Some(s) = self.slots.get_mut(slot) {
-            *s = SlotSources::default();
         }
     }
 

@@ -2,18 +2,30 @@
 
 [Nightjar docs](index.md) › [Everyday use](index.md#everyday-use)
 
-Home, store shelves, game pages and the in-stream **Session and graphics** page use a host's native library and session API, which [Rubylight](https://github.com/RamazanKara/Rubylight) 3.0 provides. Home also shows the app lists of paired PCs without that API (Sunshine, Apollo, Vibepollo and other hosts), once they have sent one; those PCs still open on the PC list and their classic app grid. This page applies to Android and to Nightjar for Windows and Linux unless a section names one of them.
+Home collects your games across PCs. The PC list shows connection status and the apps each host offers. A host with a native library and session API, such as [Rubylight](https://github.com/RamazanKara/Rubylight) 3.0 or later, also provides store shelves, game details and in-stream PC settings. Other hosts, including Sunshine, Apollo and Vibepollo, keep their classic app grid. These instructions cover Android and desktop unless noted.
+
+## Games and Work
+
+**Work streaming is unavailable in this build.** Normal game streaming and the host's **Desktop** app remain available where the PC allows them. **Desktop** shows the Windows session already in use, including visible windows and prompts.
+
+When a PC offers both **Games** and **Work**, the two choices appear side by side. Nightjar remembers the last selection separately for each PC. If the host only offers games, the library opens directly.
+
+Pairing and gaming permissions do not grant Work access. On Rubylight the PC owner can review **Workstations → Device access** and the isolation checks. Saving access does not make an unavailable session start.
 
 ## Home
 
-Nightjar opens on Home when a paired PC supports the native API. Home has four parts:
+On **Games**, check the PC name under the title. Choose **Resume** to return to a running game in one step. The ruby bookmark on its cover marks a running game. Choose the picture to see details, or open the three dots for more actions. Quitting a running game requires confirmation.
 
-- **Favourites.** Games you starred, at the top. Open a game card's options (long-press it, or press **Y** or **X** on a controller, **F** or **Menu** on a keyboard) and choose **Add to favourites**, or use the star on the game's page. Favourites belong to one PC, so the same title on two PCs is two entries. A favourite whose PC is offline stays on Home with its saved cover.
-- **Continue playing.** Games that are running or suspended, marked **Running** or **Suspended**.
+If nothing is running, Home offers a recently played game or one from the library. You can still select **Play** when artwork is missing.
+
+[Desktop preview](assets/shots/desktop-games.webp) · [Android preview](../site/assets/home-preview.webp) · Both use a sample library.
+
+- **Favourites.** Games you starred. Open a game card's options (long-press it, or press **Y** or **X** on a controller, **F** or **Menu** on a keyboard) and choose **Add to favourites**, or use the star on the game's page. Favourites belong to one PC, so the same title on two PCs is two entries. A favourite whose PC is offline stays on Home with its saved cover.
+- **Recently played.** Return to another game without searching the whole library. Check its PC if you play the same game on several machines.
 - **Library.** The games of every paired PC, with cover art. A game installed on several PCs appears once, marked with the number of PCs.
-- **PCs.** Each PC with its number of games. An offline PC keeps the games it last reported, says it is offline and offers **Wake**; a PC that does not answer within 10 seconds counts as offline. The three dots on a card open the PC's options.
+- **PCs.** Select the PC name to switch PCs or open its options. On a phone with one PC, use the picker at the bottom of Home. An offline PC keeps its last known games and offers **Wake**.
 
-**Settings → App → When Nightjar opens** starts on **Home** by default; **Show my PCs** starts on the PC list, and **Continue my last game** or **A chosen game** starts that game after a 3-second countdown; see the [settings reference](settings.md#app). The bar under the top bar switches between **Home**, **PCs** and **Settings** at any time, and **L1** and **R1** on a controller step through them; Home appears in it as soon as a PC has a library. A PC paired from the PC list that supports the native API opens on Home; other PCs open their app grid.
+**Settings → App → When Nightjar opens** defaults to **Home**. Choose **Show my PCs** to start with the PC list. **Continue my last game** and **A chosen game** start a game after a three-second countdown. These explicit choices take priority over the last Games or Work view. Switching views on its own never starts a stream. See the [settings reference](settings.md#app).
 
 ### View
 
@@ -31,7 +43,7 @@ Phones, tablets and TVs keep their usual look until you change it.
 
 **Collections.** When a PC names collections (Steam collections, Playnite categories; Rubylight 3.7 or newer), **Group by** offers **Collection**: a row per collection by name, a game in several in each, then **No collection**. All games has a chip for each. Nothing needs setting up on the PC, and with no collections the option does not appear.
 
-**Hiding a game.** Open a game card's options (on Windows and Linux, right-click it or press **F2**) and choose **Hide game**. It leaves Home, All games and the PC's list on this device only; the PC and your other devices keep it. A running game stays under Continue playing. All games has a **Hidden** chip once a game is hidden, where the same menu has **Show game**.
+**Hiding a game.** Open a game card's options (on Windows and Linux, right-click it or press **F2**) and choose **Hide game**. It leaves Home, All games and the PC's list on this device only; the PC and your other devices keep it. A running game stays accessible on Home. All games has a **Hidden** chip once a game is hidden, where the same menu has **Show game**.
 
 ## A game's page
 
@@ -90,10 +102,10 @@ Home and the PC list have dedicated TV layouts, chosen by Android's television m
 
 ## On Windows and Linux
 
-- **Library rows.** Under Favourites, Continue playing and Recently played, Home shows one row per store in the library (Steam, Epic Games, GOG, EA app, Ubisoft Connect, Battle.net, Xbox), the largest first, then **Other apps** for the apps no store owns, then the PCs. Installed games come first in a row. A row is as wide as the window; when it holds more games than fit, its last tile reads **All N** and opens All games with that store's filter. A library without stores is one **Library** row, and a library from a single store is that store's row; either is shown whole, with no **All N** tile.
-- **All games.** Opens from **All games** at the right of Home's top bar, shown once any PC has a game, or from a row's **All N** tile. Every game of the paired PCs as covers, in the order **View** sets, under filter chips: **All**, **Installed** and **Not installed** (when some games are installed and some not), one chip per store, and **Other apps** (beside stores). Each chip shows how many games it holds. A game that is not installed is dimmed and says **Not installed**; its page says **Not installed on** the PC and offers no Play until the PC installs it (a running game still resumes). The first game has focus when the page opens, Up reaches the chips, and Back returns to Home.
+- **Library rows.** Below the running game, favourites and recent titles, Home shows one row per store in the library (Steam, Epic Games, GOG, EA app, Ubisoft Connect, Battle.net, Xbox), the largest first, then **Other apps** for the apps no store owns, then the PCs. Installed games come first in a row. A row is as wide as the window; when it holds more games than fit, its last tile reads **All N** and opens All games with that store's filter. A library without stores is one **Library** row, and a library from a single store is that store's row; either is shown whole, with no **All N** tile.
+- **All games.** Opens from **All games** on Home once a PC has a game, or from a row's **All N** tile. Every game of the paired PCs as covers, in the order **View** sets, under filter chips: **All**, **Installed** and **Not installed** (when some games are installed and some not), one chip per store, and **Other apps** (beside stores). Each chip shows how many games it holds. A game that is not installed is dimmed and says **Not installed**; its page says **Not installed on** the PC and offers no Play until the PC installs it (a running game still resumes). The first game has focus when the page opens, Up reaches the chips, and Back returns to Home.
 - **Menus.** A game's or PC's menu opens by its card; see [PC and game menus on Windows and Linux](#pc-and-game-menus-on-windows-and-linux).
-- **Home.** Home opens on a stage for the game to continue: its cover, lit, beside its name, one line about it, **Play** or **Resume** and one quieter action, with Continue beside it (under it in a narrow window) and the game's art behind them. In an ultrawide window the stage stays in the middle.
+- **Home.** In a wide window the title, PC and **Play** or **Resume** sit next to the artwork. In a narrow window they move underneath it. Press **Down** from the main action to reach the next row.
 - **Starting a stream.** **Play** fills the window with the game's cover, the PC and the current step until the stream takes over, and with a PC that offers the [launch curtain](#the-launch-curtain) the cover stays until the game is in front; **Cancel** stops the start. A start that fails turns into a card beside the cover with the reason, **Try again**, **Stream settings** (the stream's resolution, frame rate and bitrate; it opens Settings) and **Test the network**, which asks Moonlight's port-test server whether a firewall blocks the streaming ports and shows the answer in place. **Back** closes the card. See [troubleshooting](TROUBLESHOOTING.md#nightjar-for-windows-and-linux).
 
 ## Join co-op

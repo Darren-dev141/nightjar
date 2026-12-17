@@ -211,10 +211,7 @@ impl Evidence {
             "partyAudioOffered".into(),
             Value::from(self.party_audio_offered),
         );
-        map.insert(
-            "fecGf16Version".into(),
-            Value::from(self.fec_gf16_version),
-        );
+        map.insert("fecGf16Version".into(), Value::from(self.fec_gf16_version));
         map.insert(
             "audioHiResPcmVersion".into(),
             Value::from(self.audio_hires_pcm_version),
@@ -223,14 +220,8 @@ impl Evidence {
             "pairingPakeVersion".into(),
             Value::from(self.pairing_pake_version),
         );
-        map.insert(
-            "sessionCiphers".into(),
-            Value::from(self.session_ciphers),
-        );
-        map.insert(
-            "ltrAckVersion".into(),
-            Value::from(self.ltr_ack_version),
-        );
+        map.insert("sessionCiphers".into(), Value::from(self.session_ciphers));
+        map.insert("ltrAckVersion".into(), Value::from(self.ltr_ack_version));
         map.insert(
             "hdrCalibrationVersion".into(),
             Value::from(self.hdr_calibration_version),
@@ -238,6 +229,10 @@ impl Evidence {
         map.insert(
             "gamepadOverrideVersion".into(),
             Value::from(self.gamepad_override_version),
+        );
+        map.insert(
+            "pairingGuideVersion".into(),
+            Value::from(self.pairing_guide_version),
         );
         map.insert(
             "wifiKeepAwakeVersion".into(),
@@ -404,6 +399,10 @@ impl Evidence {
             ltr_ack_version: opt_i32("ltrAckVersion", -1)?,
             hdr_calibration_version: opt_i32("hdrCalibrationVersion", -1)?,
             gamepad_override_version: opt_i32("gamepadOverrideVersion", -1)?,
+            pairing_guide_version: opt_i32("pairingGuideVersion", -1)?,
+            // The Work listing is scoped to a live attachment. Never restore it from disk.
+            workstation_workspaces_offered: false,
+            workstation_control_offered: false,
             wifi_keepawake_version: opt_i32("wifiKeepAwakeVersion", -1)?,
         })
     }

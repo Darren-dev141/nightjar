@@ -168,12 +168,26 @@ pub enum Feature {
     HdrCalibration,
     /// Per-game emulated controller override (`GamepadOverrideVersion >= 1`, `rlGamepad`).
     GamepadOverride,
+    /// Paired Work controller workspace sync (`workstation.workspaces.v1`): a host whose
+    /// native API lists the feature and whose live native permissions include View streams.
+    /// Gaming grants alone never enable it. Known only after
+    /// [`super::HostCapabilities::with_native`].
+    WorkstationWorkspaces,
+    /// Paired Work session control (`workstation.control.v1`): the seven `/workstation/*`
+    /// routes (status, session, viewers, displays, apps, manage, browser) for a device with
+    /// a live Work grant (view or control) and a registered, verified provider. Gaming
+    /// grants alone never enable it. Known only after [`super::HostCapabilities::with_native`].
+    WorkstationControl,
+    /// Pre-pairing guidance copy for this host's console (`PairingGuide` 1): informational
+    /// only, with no permission, endpoint or authority. Available even unpaired solely from
+    /// the explicit known serverinfo version; absent, malformed or newer fields stay generic.
+    PairingGuide,
     /// Opt-in Wi-Fi radio keep-awake (`WifiKeepAwakeVersion >= 1`, `x-rl-video.wifiKeepAwake`).
     WifiKeepAwake,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 73] = [
+    pub const ALL: [Feature; 76] = [
         Feature::Permissions,
         Feature::OtpPairing,
         Feature::Clipboard,
@@ -246,6 +260,9 @@ impl Feature {
         Feature::AckedLtr,
         Feature::HdrCalibration,
         Feature::GamepadOverride,
+        Feature::WorkstationWorkspaces,
+        Feature::WorkstationControl,
+        Feature::PairingGuide,
         Feature::WifiKeepAwake,
     ];
 }
@@ -454,6 +471,15 @@ pub struct Evidence {
     pub hdr_calibration_version: i32,
     /// -1 without `GamepadOverrideVersion`: the host does not accept the `rlGamepad` launch param.
     pub gamepad_override_version: i32,
+    /// `workstation.workspaces.v1` in the current native capabilities listing. Only the
+    /// listing enables it; gaming grant bits on their own never do.
+    pub workstation_workspaces_offered: bool,
+    /// `workstation.control.v1` in the current native capabilities listing. Only the
+    /// listing enables it; gaming grant bits on their own never do.
+    pub workstation_control_offered: bool,
+    /// -1 without `PairingGuide`: the host offers no pre-pairing guidance copy. Only the exact
+    /// version 1 is recognized; absent, malformed or newer values stay generic.
+    pub pairing_guide_version: i32,
     /// -1 without `WifiKeepAwakeVersion`: the host does not offer opt-in Wi-Fi radio keep-awake.
     pub wifi_keepawake_version: i32,
 }

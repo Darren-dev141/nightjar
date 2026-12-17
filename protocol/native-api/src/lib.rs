@@ -30,6 +30,9 @@ pub mod session;
 pub mod usb;
 pub mod wake;
 pub mod wake_relay;
+pub mod workspace;
+pub mod workstation;
+pub mod workstation_workspaces;
 
 /// The version this crate describes. It is also the `NativeApiVersion` value
 /// a paired client sees in `/serverinfo`.
@@ -127,6 +130,12 @@ pub mod feature {
     /// [`crate::curtain`]: `GET /session/curtain` and `POST /session/curtain/dismiss` answer,
     /// while the host follows a game's start for a launch curtain (`launch_curtain`).
     pub const LAUNCH_CURTAIN: &str = "session.launch_curtain";
+    /// [`crate::workstation_workspaces`] is available to an attached Work controller.
+    pub const WORKSTATION_WORKSPACES: &str = "workstation.workspaces.v1";
+    /// [`crate::workstation`]: the seven `/workstation/*` routes answer, only
+    /// while a verified Work provider is registered and the caller holds a
+    /// live Work grant (view or control) on its access path.
+    pub const WORKSTATION_CONTROL: &str = "workstation.control.v1";
     /// [`crate::hub`]: `GET /hub/snapshot`, `PUT`/`DELETE /hub/profiles/{id}`, and
     /// `GET /hub/covers/{app_id}` sync covers, stream profiles, and override visibility.
     pub const HUB_SYNC: &str = "hub.sync";

@@ -284,6 +284,7 @@ impl ServerInfo {
             second_screen_version: -1,
             internet_play_version: -1,
             current_game_uuid: true,
+            pairing_guide_version: -1,
             ..Default::default()
         };
         Self {

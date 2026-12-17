@@ -106,14 +106,6 @@ impl MediaSuite {
         }
     }
 
-    pub const fn from_wire_id(id: u8) -> Option<Self> {
-        match id {
-            0 => Some(Self::Aes128Gcm),
-            1 => Some(Self::ChaCha20Poly1305),
-            _ => None,
-        }
-    }
-
     /// `SessionCiphers` / `x-rl-cipher` mask bit (`1` = AES-128-GCM, `2` = ChaCha20-Poly1305).
     pub const fn cipher_mask_bit(self) -> u8 {
         match self {
@@ -127,13 +119,6 @@ impl MediaSuite {
             CIPHER_MASK_AES_128_GCM => Some(Self::Aes128Gcm),
             CIPHER_MASK_CHACHA20_POLY1305 => Some(Self::ChaCha20Poly1305),
             _ => None,
-        }
-    }
-
-    pub const fn key_len(self) -> usize {
-        match self {
-            Self::Aes128Gcm => 16,
-            Self::ChaCha20Poly1305 => 32,
         }
     }
 
@@ -488,19 +473,6 @@ impl MediaKeys {
         hkdf_expand_sha256(exporter, &[b"rl media c2h"], &mut keys.client_to_host);
         keys
     }
-
-    /// Derives directional secrets from a 16-byte RTSP launch `rikey` and session `context`
-    /// when a TLS exporter is unavailable.
-    pub fn from_rikey(rikey: &[u8; 16], suite: MediaSuite, context: &[u8]) -> Self {
-        let mut master = [0u8; 32];
-        let mut prk = [0u8; 32];
-        prk[..16].copy_from_slice(rikey);
-        hkdf_expand_sha256(&prk, &[b"rl rikey master", context], &mut master);
-        let keys = Self::derive(&master, suite);
-        master.zeroize();
-        prk.zeroize();
-        keys
-    }
 }
 
 impl Drop for MediaKeys {
@@ -633,11 +605,6 @@ impl MediaSessionCrypto {
         let at = self.clear_len.min(wire.len());
         let (aad, rest) = wire.split_at_mut(at);
         Ok(at + self.open_media(seq, aad, rest)?)
-    }
-
-    /// Seals `buf` (`plaintext || TAG_LEN_scratch`) with explicit `aad`.
-    pub fn seal_media(&self, seq: u64, aad: &[u8], buf: &mut [u8]) -> Result<()> {
-        self.send.key(seq).seal(seq, aad, buf)
     }
 
     /// Opens `buf` (`ciphertext || tag`) in place with explicit `aad`, returning plaintext length.

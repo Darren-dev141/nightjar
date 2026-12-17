@@ -14,7 +14,9 @@ aes-gcm = "0.10"
 cbc = { version = "0.1", features = ["alloc"] }
 chacha20poly1305 = "0.10"
 hmac = "0.12"
+rubylight-native-api = { path = "../native-api" }
 rubylight-protocol = { path = "../core" }
+rustls = { version = "0.23", default-features = false, features = ["std"] }
 sha2 = "0.10"
 spake2 = "0.4"
 subtle = "2.6"

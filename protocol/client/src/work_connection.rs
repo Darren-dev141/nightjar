@@ -1,0 +1,1511 @@
+//! Nightjar's private, paired Work channel loop. Keep it with the window
+//! controller and call sync after local consent, focus or presentation changes.
+//! The caller owns the event loop and all platform I/O.
+
+use crate::http::{self, ClientIdentity};
+use crate::{
+    work_audio as audio, work_clipboard as clipboard, work_input as input,
+    work_webauthn as webauthn,
+};
+use clipboard::{Format, Item, Revision};
+use nightjar_policy::workstation::{
+    FrameStamp, InputId, Role,
+    windows::{SurfaceKey, WindowController},
+};
+use rubylight_wire::work_bind::{
+    Client,
+    transport::{ClipboardSend, Delivery},
+};
+pub use rubylight_wire::work_bind::{
+    ALPN, Error, Route, Service,
+    transport::{ClientTransport, Event, MAX_RECORD_TIME, ServerTransport},
+};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
+use rustls::{
+    ClientConfig, ClientConnection, DigitallySignedStruct, HandshakeKind, ProtocolVersion,
+    SignatureScheme, StreamOwned,
+};
+use std::{
+    collections::BTreeMap,
+    fmt,
+    io::ErrorKind,
+    net::TcpStream,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use zeroize::Zeroizing;
+
+/// Default TCP + TLS 1.3 handshake connect timeout for the private Work channel.
+pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Default per-record I/O deadline for framed Work traffic on the TLS 1.3 stream.
+pub const DEFAULT_RECORD_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Parameters for dialing a paired host's dedicated mutual-TLS 1.3 ALPN
+/// `rubylight-work/1` endpoint.
+///
+/// Session resumption and 0-RTT early data are always disabled, and `Debug`
+/// redacts the attachment token and certificate/key material.
+#[derive(Clone)]
+pub struct WorkTlsConfig {
+    pub host_addr: String,
+    pub work_port: u16,
+    pub pinned_host_cert_der: Vec<u8>,
+    pub identity: ClientIdentity,
+    attachment_token: Zeroizing<String>,
+    pub generation: u64,
+    pub role: Role,
+    pub connect_timeout: Duration,
+    pub record_timeout: Duration,
+}
+
+impl WorkTlsConfig {
+    /// Builds a Work TLS 1.3 dialer configuration with default timeouts.
+    pub fn new(
+        host_addr: impl Into<String>,
+        work_port: u16,
+        pinned_host_cert_der: Vec<u8>,
+        identity: ClientIdentity,
+        attachment_token: impl Into<String>,
+        generation: u64,
+        role: Role,
+    ) -> Self {
+        Self {
+            host_addr: host_addr.into(),
+            work_port,
+            pinned_host_cert_der,
+            identity,
+            attachment_token: Zeroizing::new(attachment_token.into()),
+            generation,
+            role,
+            connect_timeout: DEFAULT_CONNECT_TIMEOUT,
+            record_timeout: DEFAULT_RECORD_TIMEOUT,
+        }
+    }
+
+    pub fn with_connect_timeout(mut self, timeout: Duration) -> Self {
+        self.connect_timeout = timeout;
+        self
+    }
+
+    pub fn with_record_timeout(mut self, timeout: Duration) -> Self {
+        self.record_timeout = timeout;
+        self
+    }
+
+    pub fn attachment_token(&self) -> &str {
+        self.attachment_token.as_str()
+    }
+}
+
+impl fmt::Debug for WorkTlsConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WorkTlsConfig")
+            .field("host_addr", &self.host_addr)
+            .field("work_port", &self.work_port)
+            .field("generation", &self.generation)
+            .field("role", &self.role)
+            .field("connect_timeout", &self.connect_timeout)
+            .field("record_timeout", &self.record_timeout)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Errors returned when dialing and binding a private Work TLS 1.3 connection.
+/// Never carries the attachment token or private key material.
+#[derive(Debug)]
+pub enum ConnectError {
+    InvalidConfig(&'static str),
+    Io(std::io::Error),
+    CertificateMismatch,
+    AlpnMismatch,
+    Tls(String),
+    Bind(Error),
+}
+
+impl fmt::Display for ConnectError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidConfig(msg) => write!(f, "invalid Work TLS configuration: {msg}"),
+            Self::Io(err) => write!(f, "Work TCP/TLS I/O failed: {err}"),
+            Self::CertificateMismatch => {
+                f.write_str("host certificate did not match the paired pin")
+            }
+            Self::AlpnMismatch => {
+                f.write_str("host did not negotiate the rubylight-work/1 ALPN protocol")
+            }
+            Self::Tls(msg) => write!(f, "Work TLS 1.3 handshake failed: {msg}"),
+            Self::Bind(err) => write!(f, "Work transport binding failed: {err:?}"),
+        }
+    }
+}
+
+impl std::error::Error for ConnectError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(err) => Some(err),
+            _ => None,
+        }
+    }
+}
+
+/// Accepts strictly the pinned host leaf certificate DER and TLS 1.3 signatures only.
+#[derive(Debug)]
+struct PinnedHostVerifier {
+    pinned_der: Vec<u8>,
+    provider: Arc<rustls::crypto::CryptoProvider>,
+}
+
+impl ServerCertVerifier for PinnedHostVerifier {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        if end_entity.as_ref() == self.pinned_der.as_slice() {
+            Ok(ServerCertVerified::assertion())
+        } else {
+            Err(rustls::Error::InvalidCertificate(
+                rustls::CertificateError::ApplicationVerificationFailure,
+            ))
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        Err(rustls::Error::General(
+            "Work transport requires TLS 1.3".into(),
+        ))
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+fn map_rustls_error(error: rustls::Error) -> ConnectError {
+    match error {
+        rustls::Error::InvalidCertificate(_) => ConnectError::CertificateMismatch,
+        rustls::Error::AlertReceived(rustls::AlertDescription::NoApplicationProtocol) => {
+            ConnectError::AlpnMismatch
+        }
+        other => ConnectError::Tls(other.to_string()),
+    }
+}
+
+fn map_io_tls_error(error: std::io::Error) -> ConnectError {
+    let inner = error
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<rustls::Error>())
+        .cloned();
+    match inner {
+        Some(err) => map_rustls_error(err),
+        None => ConnectError::Io(error),
+    }
+}
+
+fn validate_config(config: &WorkTlsConfig) -> Result<(), ConnectError> {
+    if config.host_addr.trim().is_empty() {
+        return Err(ConnectError::InvalidConfig("host address is empty"));
+    }
+    if config.work_port == 0 {
+        return Err(ConnectError::InvalidConfig("work port must be nonzero"));
+    }
+    if config.pinned_host_cert_der.is_empty() {
+        return Err(ConnectError::InvalidConfig(
+            "pinned host certificate DER is empty",
+        ));
+    }
+    let token = config.attachment_token();
+    if token.is_empty()
+        || token.len() > 128
+        || !token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return Err(ConnectError::InvalidConfig("invalid attachment token"));
+    }
+    if config.generation == 0 {
+        return Err(ConnectError::InvalidConfig("generation must be nonzero"));
+    }
+    if config.connect_timeout.is_zero() {
+        return Err(ConnectError::InvalidConfig(
+            "connect timeout must be nonzero",
+        ));
+    }
+    if config.record_timeout.is_zero() || config.record_timeout > MAX_RECORD_TIME {
+        return Err(ConnectError::InvalidConfig(
+            "record timeout must be positive and at most MAX_RECORD_TIME",
+        ));
+    }
+    Ok(())
+}
+
+fn build_client_tls_config(
+    pinned_host_cert_der: &[u8],
+    identity: &ClientIdentity,
+) -> Result<Arc<ClientConfig>, ConnectError> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let verifier = PinnedHostVerifier {
+        pinned_der: pinned_host_cert_der.to_vec(),
+        provider: Arc::clone(&provider),
+    };
+    let mut config = ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(map_rustls_error)?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(verifier))
+        .with_client_auth_cert(
+            vec![CertificateDer::from(identity.certificate_der().to_vec())],
+            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+                identity.private_key_pkcs8().to_vec(),
+            )),
+        )
+        .map_err(map_rustls_error)?;
+    config.alpn_protocols = vec![ALPN.to_vec()];
+    config.resumption = rustls::client::Resumption::disabled();
+    config.enable_early_data = false;
+    Ok(Arc::new(config))
+}
+
+fn map_host_connect_error(error: http::Error) -> ConnectError {
+    match error {
+        http::Error::Io(err) => ConnectError::Io(err),
+        http::Error::InvalidArgument(_) => {
+            ConnectError::InvalidConfig("invalid Work host address")
+        }
+        other => ConnectError::Io(std::io::Error::other(other.to_string())),
+    }
+}
+
+/// Connects TCP with `TCP_NODELAY`, performs a strict mutual-TLS 1.3 handshake
+/// with ALPN `rubylight-work/1` and pinned host certificate verification
+/// (resumption and 0-RTT early data disabled), and returns a bound
+/// [`ClientTransport`].
+pub fn connect_transport(config: &WorkTlsConfig) -> Result<ClientTransport, ConnectError> {
+    validate_config(config)?;
+    let tls_config = build_client_tls_config(&config.pinned_host_cert_der, &config.identity)?;
+    let host = http::transport::Host::parse(&config.host_addr).map_err(map_host_connect_error)?;
+    let mut tcp = http::transport::connect(&host, config.work_port, config.connect_timeout, None)
+        .map_err(map_host_connect_error)?;
+    tcp.set_nodelay(true).map_err(ConnectError::Io)?;
+    let peer = tcp.peer_addr().map_err(ConnectError::Io)?;
+    let server_name =
+        ServerName::try_from(host.name.clone()).unwrap_or_else(|_| ServerName::from(peer.ip()));
+
+    let mut conn = ClientConnection::new(tls_config, server_name).map_err(map_rustls_error)?;
+    let deadline = Instant::now() + config.connect_timeout;
+    while conn.is_handshaking() || conn.wants_write() {
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|left| !left.is_zero())
+            .ok_or_else(|| ConnectError::Io(ErrorKind::TimedOut.into()))?;
+        let _ = tcp.set_read_timeout(Some(remaining));
+        let _ = tcp.set_write_timeout(Some(remaining));
+        match conn.complete_io(&mut tcp) {
+            Ok((0, 0)) => {
+                return Err(ConnectError::Io(ErrorKind::UnexpectedEof.into()));
+            }
+            Ok(_) => {}
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(err) => return Err(map_io_tls_error(err)),
+        }
+    }
+
+    if conn.protocol_version() != Some(ProtocolVersion::TLSv1_3) {
+        return Err(ConnectError::Tls(
+            "negotiated TLS protocol version was not TLS 1.3".into(),
+        ));
+    }
+    if !matches!(
+        conn.handshake_kind(),
+        Some(HandshakeKind::Full | HandshakeKind::FullWithHelloRetryRequest)
+    ) {
+        return Err(ConnectError::Tls(
+            "Work transport requires a full TLS 1.3 handshake".into(),
+        ));
+    }
+    if conn.alpn_protocol() != Some(ALPN) {
+        return Err(ConnectError::AlpnMismatch);
+    }
+
+    let stream: StreamOwned<ClientConnection, TcpStream> = StreamOwned::new(conn, tcp);
+    ClientTransport::new(
+        stream,
+        &config.pinned_host_cert_der,
+        config.attachment_token(),
+        config.generation,
+        config.record_timeout,
+    )
+    .map_err(ConnectError::Bind)
+}
+
+/// Dials a paired host's mutual-TLS 1.3 ALPN `rubylight-work/1` endpoint and
+/// binds the resulting [`ClientTransport`] into [`Channels`] pinned to
+/// `(windows, stamp)` for the configured attachment token, generation, and role.
+pub fn connect(
+    config: &WorkTlsConfig,
+    windows: &WindowController,
+    stamp: FrameStamp,
+) -> Result<Channels, ConnectError> {
+    validate_config(config)?;
+    if config.generation != stamp.generation {
+        return Err(ConnectError::Bind(Error::Stale));
+    }
+    if !windows
+        .session()
+        .scope()
+        .is_some_and(|scope| scope.role == config.role)
+    {
+        return Err(ConnectError::Bind(Error::Denied));
+    }
+    let transport = connect_transport(config)?;
+    Channels::attach(transport, windows, stamp).map_err(ConnectError::Bind)
+}
+
+enum Pending {
+    Audio(audio::Negotiation),
+    Clipboard(clipboard::Negotiation, Revision),
+    Input(input::Negotiation),
+    WebAuthn(webauthn::Negotiation),
+}
+
+enum Active {
+    Audio(audio::Audio),
+    Clipboard(clipboard::Clipboard),
+    Input(input::Input),
+    WebAuthn(webauthn::WebAuthn),
+}
+
+impl Pending {
+    fn cancel(self, windows: &mut WindowController) {
+        match self {
+            Self::Audio(p) => p.cancel(windows),
+            Self::Clipboard(p, _) => p.cancel(windows),
+            Self::Input(p) => p.cancel(windows),
+            Self::WebAuthn(p) => p.cancel(windows),
+        }
+    }
+
+    fn accept(
+        self,
+        windows: &mut WindowController,
+        tls: &mut Client,
+        reply: &[u8],
+    ) -> Option<Active> {
+        match self {
+            Self::Audio(p) if p.current(windows) => p
+                .accept(windows.session(), tls, reply)
+                .ok()
+                .map(Active::Audio),
+            Self::Clipboard(p, revision) if p.current(windows) => p
+                .accept(windows.session(), tls, reply, revision)
+                .ok()
+                .map(Active::Clipboard),
+            Self::Input(p) if p.current(windows) => {
+                p.accept(windows, tls, reply).ok().map(Active::Input)
+            }
+            Self::WebAuthn(p) if p.current(windows) => p
+                .accept(windows.session(), tls, reply)
+                .ok()
+                .map(Active::WebAuthn),
+            stale => {
+                stale.cancel(windows);
+                None
+            }
+        }
+    }
+}
+
+impl Active {
+    fn current(&self, windows: &WindowController) -> bool {
+        match self {
+            Self::Audio(a) => a.current(windows),
+            Self::Clipboard(c) => c.current(windows),
+            Self::Input(i) => i.current(windows),
+            Self::WebAuthn(w) => w.current(windows),
+        }
+    }
+
+    fn retire(self, windows: &mut WindowController) {
+        match self {
+            Self::Audio(a) => a.retire(windows),
+            Self::Clipboard(c) => c.retire(windows),
+            Self::Input(i) => i.retire(windows),
+            Self::WebAuthn(w) => w.retire(windows),
+        }
+    }
+}
+
+pub struct Channels {
+    socket: ClientTransport,
+    stamp: FrameStamp,
+    pending: Option<Pending>,
+    copy: Option<ClipboardSend>,
+    active: BTreeMap<Service, (Route, Active)>,
+}
+
+impl Channels {
+    /// Start after the controller has presented its first picture over the
+    /// paired connection. This does not grant consent for any service.
+    pub fn new(
+        mut socket: ClientTransport,
+        windows: &WindowController,
+        stamp: FrameStamp,
+    ) -> Result<Self, Error> {
+        let tls = socket.binding()?;
+        if tls.generation() != stamp.generation {
+            return Err(Error::Stale);
+        }
+        windows
+            .session()
+            .pin_controller(stamp, tls.connection_id(), |owner| {
+                tls.pin_owner(owner).is_ok()
+            })
+            .map_err(|_| Error::Denied)?;
+        Ok(Self {
+            socket,
+            stamp,
+            pending: None,
+            copy: None,
+            active: BTreeMap::new(),
+        })
+    }
+
+    /// Attach a live paired [`ClientTransport`] to an admitted Work attachment
+    /// before the first frame is presented (for both controllers and viewers).
+    /// Service bindings (`begin_audio`, `begin_clipboard`, `begin_input`) still
+    /// require presented owner consent on `windows`.
+    pub fn attach(
+        mut socket: ClientTransport,
+        windows: &WindowController,
+        stamp: FrameStamp,
+    ) -> Result<Self, Error> {
+        let tls = socket.binding()?;
+        if tls.generation() != stamp.generation {
+            return Err(Error::Stale);
+        }
+        windows
+            .session()
+            .pin_video_transport(stamp, tls.connection_id(), |owner| {
+                tls.pin_owner(owner).is_ok()
+            })
+            .map_err(|_| Error::Denied)?;
+        Ok(Self {
+            socket,
+            stamp,
+            pending: None,
+            copy: None,
+            active: BTreeMap::new(),
+        })
+    }
+
+    /// Borrow this connection for the existing file or video adapter.
+    pub fn transport(&mut self) -> &mut ClientTransport {
+        &mut self.socket
+    }
+
+    pub fn close(&mut self, windows: &mut WindowController) {
+        let id = self.socket.connection_id();
+        self.socket.close();
+        windows.controller_lost(&id);
+        self.pending = None;
+        self.copy = None;
+        self.active.clear();
+    }
+
+    fn checked_io<T>(
+        &mut self,
+        windows: &mut WindowController,
+        result: Result<T, Error>,
+    ) -> Result<T, Error> {
+        if self.socket.connection_id().strong_count() == 0 {
+            self.close(windows);
+            return Err(Error::Unavailable);
+        }
+        result
+    }
+
+    fn send(&mut self, windows: &mut WindowController, bytes: &[u8]) -> Result<(), Error> {
+        let result = self.socket.send(bytes);
+        self.checked_io(windows, result)
+    }
+
+    fn check(&mut self, windows: &mut WindowController) -> Result<(), Error> {
+        let tls = match self.socket.binding() {
+            Ok(tls) => tls,
+            Err(_) => {
+                self.close(windows);
+                return Err(Error::Unavailable);
+            }
+        };
+        if tls.owner_lost() {
+            self.close(windows);
+            return Err(Error::Stale);
+        }
+        windows
+            .session()
+            .pin_video_transport(self.stamp, tls.connection_id(), |owner| {
+                tls.pin_owner(owner).is_ok()
+            })
+            .map_err(|_| Error::Stale)
+    }
+
+    fn available(&mut self, windows: &mut WindowController, service: Service) -> Result<(), Error> {
+        self.check(windows)?;
+        if self.socket.clipboard_write_pending()
+            || self.pending.is_some()
+            || self.socket.awaiting_reply()
+            || self.active.contains_key(&service)
+        {
+            return Err(Error::Conflict);
+        }
+        Ok(())
+    }
+
+    pub fn begin_audio(
+        &mut self,
+        windows: &mut WindowController,
+        direction: audio::Direction,
+    ) -> Result<(), audio::Error> {
+        self.available(
+            windows,
+            match direction {
+                audio::Direction::Playback => Service::Playback,
+                audio::Direction::Microphone => Service::Microphone,
+            },
+        )?;
+        let (p, bytes) = audio::Pending::for_windows(windows, self.stamp, direction)?
+            .negotiate(windows.session(), self.socket.binding()?)?;
+        self.pending = Some(Pending::Audio(p));
+        Ok(self.send(windows, &bytes)?)
+    }
+
+    pub fn begin_clipboard(
+        &mut self,
+        windows: &mut WindowController,
+        access: clipboard::Access,
+        baseline: Revision,
+    ) -> Result<(), clipboard::Error> {
+        self.clipboard_mode(windows, access, baseline, false)
+    }
+
+    /// Request interleaving explicitly. An unavailable mode never falls back
+    /// to sending the entire clipboard in one write.
+    pub fn begin_interleaved_clipboard(
+        &mut self,
+        windows: &mut WindowController,
+        access: clipboard::Access,
+        baseline: Revision,
+    ) -> Result<(), clipboard::Error> {
+        self.clipboard_mode(windows, access, baseline, true)
+    }
+
+    fn clipboard_mode(
+        &mut self,
+        windows: &mut WindowController,
+        access: clipboard::Access,
+        baseline: Revision,
+        interleaved: bool,
+    ) -> Result<(), clipboard::Error> {
+        self.available(windows, Service::Clipboard)?;
+        let binding = windows
+            .begin_clipboard(self.stamp)
+            .map_err(|_| Error::Denied)?;
+        let (p, bytes) = clipboard::Pending::new(windows.session(), binding, access)?
+            .negotiate_mode(windows.session(), self.socket.binding()?, interleaved)?;
+        self.pending = Some(Pending::Clipboard(p, baseline));
+        Ok(self.send(windows, &bytes)?)
+    }
+
+    pub fn begin_input(
+        &mut self,
+        windows: &mut WindowController,
+        surface: SurfaceKey,
+    ) -> Result<(), input::Error> {
+        self.available(windows, Service::Input)?;
+        let (p, bytes) =
+            input::Pending::new(windows, surface)?.negotiate(windows, self.socket.binding()?)?;
+        self.pending = Some(Pending::Input(p));
+        Ok(self.send(windows, &bytes)?)
+    }
+
+    /// Negotiate a controller-only `Service::WebAuthn` (`RWWA` v1) channel on
+    /// this paired `rubylight-work/1` connection. Viewers are always refused.
+    pub fn begin_webauthn(&mut self, windows: &mut WindowController) -> Result<(), webauthn::Error> {
+        self.available(windows, Service::WebAuthn)?;
+        let (p, bytes) = webauthn::Pending::for_windows(windows, self.stamp)?
+            .negotiate(windows.session(), self.socket.binding()?)?;
+        self.pending = Some(Pending::WebAuthn(p));
+        Ok(self.send(windows, &bytes)?)
+    }
+
+    fn active(&mut self, route: &Route) -> Result<&mut Active, Error> {
+        self.active
+            .get_mut(&route.service())
+            .filter(|(r, _)| r == route)
+            .map(|(_, active)| active)
+            .ok_or(Error::Stale)
+    }
+
+    fn retire(&mut self, windows: &mut WindowController, route: &Route) -> Result<(), Error> {
+        self.active(route)?;
+        if route.service() == Service::Clipboard {
+            self.copy = None;
+        }
+        if let Some((_, active)) = self.active.remove(&route.service()) {
+            active.retire(windows);
+        }
+        Ok(())
+    }
+
+    pub fn stop(&mut self, windows: &mut WindowController, route: &Route) -> Result<(), Error> {
+        self.check(windows)?;
+        self.retire(windows, route)?;
+        let result = self.socket.stop(route);
+        self.checked_io(windows, result)
+    }
+
+    /// Call immediately when the local platform withdraws access. An
+    /// in-flight negotiation is drained by receive before another can start.
+    pub fn sync(&mut self, windows: &mut WindowController) -> Result<(), Error> {
+        self.check(windows)?;
+        let retired: Vec<_> = self
+            .active
+            .values()
+            .filter(|(_, active)| !active.current(windows))
+            .map(|(route, _)| route.clone())
+            .collect();
+        for route in retired {
+            self.stop(windows, &route)?;
+        }
+        Ok(())
+    }
+
+    /// Supply the receiver's clipboard revision and a compare-and-set callback
+    /// only when local policy allows a paste. No clipboard access on other records.
+    pub fn receive(
+        &mut self,
+        windows: &mut WindowController,
+        expected: Option<Revision>,
+        apply: impl FnOnce(Revision, Item) -> Result<Revision, clipboard::Error>,
+        wait: bool,
+    ) -> Result<Option<Event>, Error> {
+        self.sync(windows)?;
+        let result = self.socket.delivery_at(wait, expected);
+        let Some(record) = self.checked_io(windows, result)? else {
+            return Ok(None);
+        };
+        let expected = record.clipboard;
+        let started = record.started;
+        let event = match record.data {
+            Delivery::Binding(service, reply) => {
+                let pending = self.pending.take().ok_or(Error::Stale)?;
+                if let Some(route) = self.socket.route(service).cloned() {
+                    if let Some(active) = pending.accept(windows, self.socket.binding()?, &reply) {
+                        self.active.insert(service, (route.clone(), active));
+                        Event::Bound(route)
+                    } else {
+                        // The peer already opened a route. Local consent can
+                        // disappear before its authenticated answer arrives.
+                        let result = self.socket.stop(&route);
+                        self.checked_io(windows, result)?;
+                        Event::Stopped(route)
+                    }
+                } else {
+                    pending.cancel(windows);
+                    Event::Refused(service)
+                }
+            }
+            Delivery::Stopped(route) => {
+                self.retire(windows, &route)?;
+                Event::Stopped(route)
+            }
+            Delivery::Data(route, record) => {
+                let delivered = match self.active(&route)? {
+                    Active::Audio(a) => a
+                        .receive_playback_since(windows.session(), &record, started, Instant::now())
+                        .is_ok(),
+                    Active::Clipboard(c) => expected.is_some_and(|revision| {
+                        c.paste(windows.session(), revision, &record, apply).is_ok()
+                    }),
+                    Active::Input(_) => false,
+                    Active::WebAuthn(w) => w.receive(windows.session(), &record).is_ok(),
+                };
+                if delivered {
+                    Event::Received(route)
+                } else {
+                    self.stop(windows, &route)?;
+                    Event::Stopped(route)
+                }
+            }
+            Delivery::Superseded => Event::Superseded,
+            Delivery::Other(bytes) => Event::Other(bytes),
+        };
+        Ok(Some(event))
+    }
+
+    pub fn play(
+        &mut self,
+        windows: &WindowController,
+        route: &Route,
+        deliver: impl FnOnce(&[i16]) -> Result<(), audio::Error>,
+    ) -> Result<(), audio::Error> {
+        self.socket.check_deadline()?;
+        let Active::Audio(audio) = self.active(route)? else {
+            return Err(audio::Error::Invalid);
+        };
+        audio.play(windows.session(), Instant::now(), deliver)
+    }
+
+    pub fn microphone(
+        &mut self,
+        windows: &mut WindowController,
+        route: &Route,
+        capture: impl FnOnce() -> Result<audio::Block, audio::Error>,
+    ) -> Result<(), audio::Error> {
+        self.check(windows)?;
+        if self.socket.clipboard_write_pending() {
+            return Err(audio::Error::Conflict);
+        }
+        let Active::Audio(audio) = self.active(route)? else {
+            return Err(audio::Error::Invalid);
+        };
+        let record = audio.microphone(windows.session(), capture)?;
+        Ok(self.send(windows, &record)?)
+    }
+
+    /// Seal one local selection. Each subsequent tick needs the matching
+    /// live route and the original local consent to advance this copy.
+    pub fn queue_copy(
+        &mut self,
+        windows: &mut WindowController,
+        route: &Route,
+        revision: Revision,
+        format: Format,
+        read: impl FnOnce(Revision, Format) -> Result<Item, clipboard::Error>,
+    ) -> Result<(), clipboard::Error> {
+        self.check(windows)?;
+        let ready = self.socket.can_queue_clipboard(route);
+        self.checked_io(windows, ready)?;
+        let Active::Clipboard(clip) = self.active(route)? else {
+            return Err(clipboard::Error::Invalid);
+        };
+        let record = clip.copy(windows.session(), revision, format, read)?;
+        let ticket = self.socket.queue_clipboard(route, record);
+        self.copy = Some(self.checked_io(windows, ticket)?);
+        Ok(())
+    }
+
+    pub fn flush_clipboard(
+        &mut self,
+        windows: &mut WindowController,
+        route: &Route,
+    ) -> Result<bool, Error> {
+        if !route.interleaved() || self.copy.is_none() {
+            return Err(Error::Stale);
+        }
+        self.active(route)?;
+        self.sync(windows)?;
+        let ticket = self.copy.as_ref().ok_or(Error::Stale)?;
+        let result = self.socket.flush_clipboard(route, ticket);
+        let done = self.checked_io(windows, result)?;
+        if done {
+            self.copy = None;
+        }
+        Ok(done)
+    }
+
+    pub fn copy(
+        &mut self,
+        windows: &mut WindowController,
+        route: &Route,
+        revision: Revision,
+        format: Format,
+        read: impl FnOnce(Revision, Format) -> Result<Item, clipboard::Error>,
+    ) -> Result<(), clipboard::Error> {
+        if route.interleaved() {
+            return Err(clipboard::Error::Denied);
+        }
+        self.check(windows)?;
+        let Active::Clipboard(clip) = self.active(route)? else {
+            return Err(clipboard::Error::Invalid);
+        };
+        let record = clip.copy(windows.session(), revision, format, read)?;
+        Ok(self.send(windows, &record)?)
+    }
+
+    pub fn file_offer(
+        &mut self,
+        windows: &WindowController,
+        route: &Route,
+        revision: Revision,
+    ) -> Result<clipboard::OfferId, clipboard::Error> {
+        self.socket.check_deadline()?;
+        let Active::Clipboard(clip) = self.active(route)? else {
+            return Err(clipboard::Error::Invalid);
+        };
+        clip.file_offer(windows.session(), revision)
+    }
+
+    pub fn dispatch(
+        &mut self,
+        windows: &mut WindowController,
+        route: &Route,
+        id: InputId,
+    ) -> Result<(), input::Error> {
+        self.check(windows)?;
+        let Active::Input(input) = self.active(route)? else {
+            return Err(input::Error::Invalid);
+        };
+        let record = input.dispatch(windows, id)?;
+        Ok(self.send(windows, &record)?)
+    }
+
+    /// Pop the next authenticated incoming host `RWWA` record for this route.
+    pub fn take_webauthn(
+        &mut self,
+        windows: &WindowController,
+        route: &Route,
+    ) -> Result<Option<webauthn::Record>, webauthn::Error> {
+        self.socket.check_deadline()?;
+        let Active::WebAuthn(wa) = self.active(route)? else {
+            return Err(webauthn::Error::Invalid);
+        };
+        wa.take_record(windows.session())
+    }
+
+    /// Seal and send a signed WebAuthn response (or HRESULT error) over `RWWA`.
+    pub fn send_webauthn_response(
+        &mut self,
+        windows: &mut WindowController,
+        route: &Route,
+        ceremony_id: [u8; 16],
+        status: u32,
+        cbor: &[u8],
+    ) -> Result<(), webauthn::Error> {
+        self.check(windows)?;
+        let Active::WebAuthn(wa) = self.active(route)? else {
+            return Err(webauthn::Error::Invalid);
+        };
+        let record = wa.seal_response(windows.session(), ceremony_id, status, cbor)?;
+        Ok(self.send(windows, &record)?)
+    }
+
+    /// Seal and send an explicit WebAuthn cancellation over `RWWA`.
+    pub fn send_webauthn_cancel(
+        &mut self,
+        windows: &mut WindowController,
+        route: &Route,
+        ceremony_id: [u8; 16],
+        reason: webauthn::CancelReason,
+    ) -> Result<(), webauthn::Error> {
+        self.check(windows)?;
+        let Active::WebAuthn(wa) = self.active(route)? else {
+            return Err(webauthn::Error::Invalid);
+        };
+        let record = wa.seal_cancel(windows.session(), ceremony_id, reason)?;
+        Ok(self.send(windows, &record)?)
+    }
+
+    /// Seal and send a WebAuthn version negotiation record over `RWWA`.
+    pub fn send_webauthn_version(
+        &mut self,
+        windows: &mut WindowController,
+        route: &Route,
+        api_version: u32,
+    ) -> Result<(), webauthn::Error> {
+        self.check(windows)?;
+        let Active::WebAuthn(wa) = self.active(route)? else {
+            return Err(webauthn::Error::Invalid);
+        };
+        let record = wa.seal_version(windows.session(), api_version)?;
+        Ok(self.send(windows, &record)?)
+    }
+}
+
+/// Loopback-only (`127.0.0.1`) mutual-TLS 1.3 `rubylight-work/1` server fixture
+/// for cross-crate client integration tests (`nightjar-core`, `nightjar-desktop`,
+/// `nightjar-android`). Never binds outside `127.0.0.1`.
+#[doc(hidden)]
+pub mod loopback {
+    use super::*;
+    use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
+    use rustls::{DistinguishedName, ServerConfig, ServerConnection};
+    use std::net::{Ipv4Addr, SocketAddrV4, TcpListener};
+
+    #[derive(Debug)]
+    struct PinnedClientVerifier {
+        pinned_der: Vec<u8>,
+        provider: Arc<rustls::crypto::CryptoProvider>,
+    }
+
+    impl ClientCertVerifier for PinnedClientVerifier {
+        fn root_hint_subjects(&self) -> &[DistinguishedName] {
+            &[]
+        }
+
+        fn verify_client_cert(
+            &self,
+            end_entity: &CertificateDer<'_>,
+            _intermediates: &[CertificateDer<'_>],
+            _now: UnixTime,
+        ) -> Result<ClientCertVerified, rustls::Error> {
+            if end_entity.as_ref() == self.pinned_der.as_slice() {
+                Ok(ClientCertVerified::assertion())
+            } else {
+                Err(rustls::Error::InvalidCertificate(
+                    rustls::CertificateError::ApplicationVerificationFailure,
+                ))
+            }
+        }
+
+        fn verify_tls12_signature(
+            &self,
+            _message: &[u8],
+            _cert: &CertificateDer<'_>,
+            _dss: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Err(rustls::Error::General(
+                "Work loopback server requires TLS 1.3".into(),
+            ))
+        }
+
+        fn verify_tls13_signature(
+            &self,
+            message: &[u8],
+            cert: &CertificateDer<'_>,
+            dss: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            rustls::crypto::verify_tls13_signature(
+                message,
+                cert,
+                dss,
+                &self.provider.signature_verification_algorithms,
+            )
+        }
+
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            self.provider
+                .signature_verification_algorithms
+                .supported_schemes()
+        }
+
+        fn client_auth_mandatory(&self) -> bool {
+            true
+        }
+    }
+
+    /// Loopback (`127.0.0.1:0`) TLS 1.3 Work server listener for integration tests.
+    pub struct LoopbackWorkServer {
+        listener: TcpListener,
+        config: Arc<ServerConfig>,
+        pinned_client_der: Vec<u8>,
+    }
+
+    impl LoopbackWorkServer {
+        pub fn bind(
+            server_identity: &ClientIdentity,
+            pinned_client_der: Vec<u8>,
+            alpn_protocols: Vec<Vec<u8>>,
+        ) -> Result<Self, String> {
+            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let verifier = PinnedClientVerifier {
+                pinned_der: pinned_client_der.clone(),
+                provider: Arc::clone(&provider),
+            };
+            let mut config = ServerConfig::builder_with_provider(provider)
+                .with_protocol_versions(&[&rustls::version::TLS13])
+                .map_err(|e| format!("server TLS 1.3 config failed: {e}"))?
+                .with_client_cert_verifier(Arc::new(verifier))
+                .with_single_cert(
+                    vec![CertificateDer::from(
+                        server_identity.certificate_der().to_vec(),
+                    )],
+                    PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+                        server_identity.private_key_pkcs8().to_vec(),
+                    )),
+                )
+                .map_err(|e| format!("server cert config failed: {e}"))?;
+            config.alpn_protocols = alpn_protocols;
+            let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0))
+                .map_err(|e| format!("loopback bind failed: {e}"))?;
+            Ok(Self {
+                listener,
+                config: Arc::new(config),
+                pinned_client_der,
+            })
+        }
+
+        pub fn port(&self) -> u16 {
+            self.listener.local_addr().expect("local addr").port()
+        }
+
+        /// Accepts one client connection, completes the TLS 1.3 handshake, and
+        /// binds a [`ServerTransport`] for `(token, generation)`.
+        pub fn accept_transport(
+            self,
+            token: &str,
+            generation: u64,
+            timeout: Duration,
+        ) -> Result<ServerTransport, String> {
+            let (mut tcp, _) = self
+                .listener
+                .accept()
+                .map_err(|e| format!("accept failed: {e}"))?;
+            tcp.set_nodelay(true)
+                .map_err(|e| format!("nodelay failed: {e}"))?;
+            let mut conn = ServerConnection::new(self.config)
+                .map_err(|e| format!("server conn failed: {e}"))?;
+            let deadline = Instant::now() + timeout;
+            while conn.is_handshaking() || conn.wants_write() {
+                let remaining = deadline
+                    .checked_duration_since(Instant::now())
+                    .filter(|d| !d.is_zero())
+                    .ok_or_else(|| "server handshake timed out".to_owned())?;
+                let _ = tcp.set_read_timeout(Some(remaining));
+                let _ = tcp.set_write_timeout(Some(remaining));
+                match conn.complete_io(&mut tcp) {
+                    Ok((0, 0)) => return Err("server handshake EOF".to_owned()),
+                    Ok(_) => {}
+                    Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(format!("server handshake failed: {e}")),
+                }
+            }
+            let stream = StreamOwned::new(conn, tcp);
+            ServerTransport::new(
+                stream,
+                &self.pinned_client_der,
+                token,
+                generation,
+                timeout,
+            )
+            .map_err(|e| format!("ServerTransport::new failed: {e:?}"))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::loopback::LoopbackWorkServer;
+    use super::*;
+    use nightjar_policy::workstation::{
+        AttachmentResponse, AttachmentResult, Phase, PresentationId, Scope, WorkOffer,
+        windows::{Incarnation, Rect, Surface, SurfaceFrame, SurfaceKind, SurfaceSnapshot, WindowId},
+    };
+    use rubylight_wire::work_bind::transport::Delivery as ServerDelivery;
+
+    fn attached_controller(generation: u64, role: Role, present: bool) -> (WindowController, FrameStamp) {
+        let mut windows = WindowController::new();
+        windows.negotiate(WorkOffer::Compatible);
+        let scope = Scope {
+            presentation: PresentationId::new(1),
+            role,
+        };
+        let req = windows.begin_attach(scope).unwrap().request;
+        windows
+            .receive_attachment(AttachmentResponse {
+                request: req.request,
+                selection_revision: req.selection_revision,
+                result: AttachmentResult::Affirmative {
+                    generation,
+                    isolation_verified: true,
+                    scope,
+                },
+            })
+            .unwrap();
+        let stamp = FrameStamp {
+            generation,
+            selection_revision: req.selection_revision,
+            presentation: scope.presentation,
+        };
+        if present {
+            let key = SurfaceKey::new(WindowId::new(10), Incarnation::new(1));
+            windows
+                .apply_snapshot(SurfaceSnapshot {
+                    stamp,
+                    revision: 1,
+                    surfaces: vec![Surface {
+                        key,
+                        kind: SurfaceKind::Application,
+                        parent: None,
+                        modal: false,
+                        bounds: Rect {
+                            x: 0,
+                            y: 0,
+                            width: 1280,
+                            height: 720,
+                        },
+                        scale_pct: 100,
+                    }],
+                    focused: Some(key),
+                })
+                .unwrap();
+            windows
+                .accept_surface_frame(SurfaceFrame {
+                    stamp,
+                    snapshot_revision: 1,
+                    surface: key,
+                    revision: 1,
+                })
+                .unwrap();
+        }
+        (windows, stamp)
+    }
+
+    #[test]
+    fn loopback_mtls13_handshake_binds_transports_and_runs_controller_lost_on_close() {
+        let server_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        let token = "secret_loopback_work_token_1";
+        let generation = 42;
+
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+
+        let server_token = token.to_owned();
+        let server_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(&server_token, generation, Duration::from_secs(5))
+                .expect("server mTLS 1.3 handshake + ServerTransport bind");
+            assert!(transport.matches(&server_token, generation));
+
+            // Receive one input binding request from the client and accept it.
+            let delivery = transport.delivery(true).unwrap().expect("bind delivery");
+            assert!(matches!(delivery, ServerDelivery::Binding(Service::Input, _)));
+            let mut host_input = transport
+                .respond(|srv, raw, send| -> Result<rubylight_wire::work_input::Channel, Error> {
+                    let verified = srv.receive(&server_token, generation, raw)?;
+                    let (channel, reply) = verified.input([0xAB; 16])?;
+                    if !send(&reply) {
+                        return Err(Error::Unavailable);
+                    }
+                    Ok(channel)
+                })
+                .expect("server responds to input bind");
+
+            // Receive one key-down record over the live TLS 1.3 channel.
+            let data_delivery = transport.delivery(true).unwrap().expect("input data");
+            let ServerDelivery::Data(_, bytes) = data_delivery else {
+                panic!("expected input data record");
+            };
+            let (pic, event) = host_input.open(&bytes).unwrap();
+            assert_eq!(pic, 1);
+            assert!(
+                event
+                    == rubylight_wire::work_input::Event::Key {
+                        code: 0x04,
+                        down: true,
+                    }
+            );
+
+            // Close server side to trigger client disconnect & controller_lost.
+            transport.close();
+        });
+
+        let (mut windows, stamp) = attached_controller(generation, Role::Control, true);
+        let config = WorkTlsConfig::new(
+            "127.0.0.1",
+            port,
+            server_id.certificate_der().to_vec(),
+            client_id,
+            token,
+            generation,
+            Role::Control,
+        );
+
+        let mut channels = connect(&config, &windows, stamp).expect("client connect");
+        let focused = windows.focused().unwrap();
+        channels.begin_input(&mut windows, focused).unwrap();
+        let bound = channels
+            .receive(&mut windows, None, |rev, _| Ok(rev), true)
+            .unwrap()
+            .expect("input bound event");
+        let Event::Bound(route) = bound else {
+            panic!("expected Bound(Input) event");
+        };
+        assert_eq!(route.service(), Service::Input);
+
+        // Send a real key event over the bound TLS 1.3 route.
+        let key_id = windows.queue_key(0x04, true).unwrap();
+        channels.dispatch(&mut windows, &route, key_id).unwrap();
+        assert_eq!(windows.held_inputs().len(), 1);
+
+        server_thread.join().unwrap();
+
+        // Observing socket close triggers Channels::close -> WindowController::controller_lost.
+        let err = channels
+            .receive(&mut windows, None, |rev, _| Ok(rev), true)
+            .err();
+        assert_eq!(err, Some(Error::Unavailable));
+        assert_eq!(windows.session().phase(), Phase::Detached);
+        assert!(windows.held_inputs().is_empty());
+    }
+
+    #[test]
+    fn loopback_rejects_wrong_server_certificate_pin_mismatch() {
+        let server_id = ClientIdentity::generate().unwrap();
+        let wrong_pinned_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        let token = "secret_pin_mismatch_token";
+
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+
+        let server_thread = std::thread::spawn(move || {
+            let _ = server.accept_transport(token, 7, Duration::from_secs(3));
+        });
+
+        let (windows, stamp) = attached_controller(7, Role::Control, false);
+        let config = WorkTlsConfig::new(
+            "127.0.0.1",
+            port,
+            wrong_pinned_id.certificate_der().to_vec(),
+            client_id,
+            token,
+            7,
+            Role::Control,
+        );
+        let err = connect(&config, &windows, stamp).err().expect("pin mismatch");
+        assert!(
+            matches!(err, ConnectError::CertificateMismatch),
+            "expected CertificateMismatch, got {err:?}"
+        );
+        assert!(!format!("{err:?}").contains(token));
+        assert!(!err.to_string().contains(token));
+
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn loopback_rejects_missing_and_wrong_alpn() {
+        let server_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        let token = "secret_alpn_token";
+
+        for server_alpns in [vec![], vec![b"h2".to_vec()]] {
+            let server = LoopbackWorkServer::bind(
+                &server_id,
+                client_id.certificate_der().to_vec(),
+                server_alpns,
+            )
+            .unwrap();
+            let port = server.port();
+            let server_thread = std::thread::spawn(move || {
+                let _ = server.accept_transport(token, 9, Duration::from_secs(3));
+            });
+
+            let (windows, stamp) = attached_controller(9, Role::Control, false);
+            let config = WorkTlsConfig::new(
+                "127.0.0.1",
+                port,
+                server_id.certificate_der().to_vec(),
+                client_id.clone(),
+                token,
+                9,
+                Role::Control,
+            );
+            let err = connect(&config, &windows, stamp).err().expect("alpn mismatch");
+            assert!(
+                matches!(err, ConnectError::AlpnMismatch),
+                "expected AlpnMismatch, got {err:?}"
+            );
+            assert!(!format!("{err:?}").contains(token));
+            assert!(!err.to_string().contains(token));
+
+            server_thread.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn config_debug_and_validation_errors_never_leak_attachment_token() {
+        let client_id = ClientIdentity::generate().unwrap();
+        let secret = "super_secret_attachment_tok_9876";
+        let config = WorkTlsConfig::new(
+            "127.0.0.1",
+            47991,
+            client_id.certificate_der().to_vec(),
+            client_id.clone(),
+            secret,
+            1,
+            Role::Control,
+        );
+        assert!(!format!("{config:?}").contains(secret));
+
+        let bad_token = format!("{secret}!invalid");
+        let bad_cfg = WorkTlsConfig::new(
+            "127.0.0.1",
+            47991,
+            client_id.certificate_der().to_vec(),
+            client_id,
+            &bad_token,
+            1,
+            Role::Control,
+        );
+        let err = connect_transport(&bad_cfg).err().expect("invalid token");
+        assert!(matches!(err, ConnectError::InvalidConfig(_)));
+        assert!(!format!("{err:?}").contains(secret));
+        assert!(!err.to_string().contains(secret));
+    }
+
+    #[test]
+    fn loopback_webauthn_bind_request_response_cancel_and_stop() {
+        let server_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        let token = "work_webauthn_loopback_tok_1";
+        let generation = 19u64;
+        let ceremony_id = [0x6b; 16];
+
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+
+        let server_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(token, generation, Duration::from_secs(5))
+                .expect("server accept");
+            let delivery = transport.delivery(true).unwrap().expect("binding request");
+            assert!(matches!(
+                delivery,
+                ServerDelivery::Binding(Service::WebAuthn, _)
+            ));
+            let mut host_channel = transport
+                .respond(|server_bind, req_bytes, send| -> Result<_, Error> {
+                    let verified = server_bind.receive(token, generation, req_bytes)?;
+                    let (ch, reply) = verified.webauthn([0x4d; 16])?;
+                    assert!(send(&reply));
+                    Ok(ch)
+                })
+                .expect("respond webauthn");
+
+            // Host sends an RWWA Request to Nightjar.
+            let req = webauthn::Record::request(ceremony_id, "github.com", 30_000, &[0xa1, 0x05])
+                .unwrap();
+            let wire_req = host_channel.seal(&req).unwrap();
+            transport.send(&wire_req).unwrap();
+
+            // Host receives signed RWWA Response from Nightjar.
+            let data = transport.delivery(true).unwrap().expect("response data");
+            let ServerDelivery::Data(route, bytes) = data else {
+                panic!("expected Data(WebAuthn)");
+            };
+            assert_eq!(route.service(), Service::WebAuthn);
+            let opened = host_channel.open(&bytes).unwrap();
+            assert_eq!(
+                opened,
+                webauthn::Record::response(ceremony_id, 0, &[0xa2, 0x09]).unwrap()
+            );
+
+            // Host receives RWWA Cancel from Nightjar.
+            let cancel_data = transport.delivery(true).unwrap().expect("cancel data");
+            let ServerDelivery::Data(_, cancel_bytes) = cancel_data else {
+                panic!("expected Cancel Data(WebAuthn)");
+            };
+            assert_eq!(
+                host_channel.open(&cancel_bytes).unwrap(),
+                webauthn::Record::cancel(ceremony_id, webauthn::CancelReason::UserCancelled)
+                    .unwrap()
+            );
+
+            // Host observes RWST stop cleanly.
+            let stopped = transport.delivery(true).unwrap().expect("stop");
+            assert!(matches!(
+                stopped,
+                ServerDelivery::Stopped(r) if r.service() == Service::WebAuthn
+            ));
+        });
+
+        let (mut windows, stamp) = attached_controller(generation, Role::Control, true);
+        let config = WorkTlsConfig::new(
+            "127.0.0.1",
+            port,
+            server_id.certificate_der().to_vec(),
+            client_id,
+            token,
+            generation,
+            Role::Control,
+        );
+        let mut channels = connect(&config, &windows, stamp).expect("connect");
+        channels.begin_webauthn(&mut windows).unwrap();
+        let Event::Bound(route) = channels
+            .receive(&mut windows, None, |rev, _| Ok(rev), true)
+            .unwrap()
+            .expect("bound")
+        else {
+            panic!("expected Bound(WebAuthn)");
+        };
+        assert_eq!(route.service(), Service::WebAuthn);
+
+        // Receive incoming Request from host.
+        let Event::Received(recv_route) = channels
+            .receive(&mut windows, None, |rev, _| Ok(rev), true)
+            .unwrap()
+            .expect("received")
+        else {
+            panic!("expected Received(WebAuthn)");
+        };
+        assert!(recv_route == route);
+        let record = channels
+            .take_webauthn(&windows, &route)
+            .unwrap()
+            .expect("queued request");
+        assert_eq!(
+            record,
+            webauthn::Record::request(ceremony_id, "github.com", 30_000, &[0xa1, 0x05]).unwrap()
+        );
+
+        // Send Response, Cancel, then Stop cleanly.
+        channels
+            .send_webauthn_response(&mut windows, &route, ceremony_id, 0, &[0xa2, 0x09])
+            .unwrap();
+        channels
+            .send_webauthn_cancel(
+                &mut windows,
+                &route,
+                ceremony_id,
+                webauthn::CancelReason::UserCancelled,
+            )
+            .unwrap();
+        channels.stop(&mut windows, &route).unwrap();
+
+        server_thread.join().unwrap();
+    }
+}

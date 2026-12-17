@@ -1,8 +1,6 @@
-//! The Control Center both clients open over a stream: a rail of eight modules, each a page of
-//! cards and rows, with Return to stream and the ways out under every page. It is the stream
-//! menu's content ([`crate::stream_menu`]) sorted by what it is about instead of one grid and a
-//! More list: every tile the menu has sits in exactly one module, so nothing a client offers is
-//! lost, and a module nothing is offered for does not show.
+//! The in-stream Control Center on both clients. Four tabs group the available actions into
+//! modules, with Return to stream and the ways out under every page. Each offered tile has
+//! one home. A single Shortcuts card opens the full list and editor.
 //!
 //! The controller's four menu buttons (Y, X, LB, RB) stay the user's own choices; the triggers
 //! step through the modules. What a later PC feature adds ([`Extra`]) shows only when the PC says
@@ -23,7 +21,7 @@ use crate::viewport_scale::FormFactor;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Module {
-    /// The keyboards, the mouse, the overlay, the clipboard and the user's shortcuts.
+    /// Immediate input and overlay controls, plus the shortcut library.
     Quick,
     /// Quality, the picture and how it is shown.
     Picture,
@@ -136,18 +134,17 @@ impl DrawerTab {
 /// ([`FOOTER`]) and the menu's own More and Close have none.
 pub fn module_of(tile: &str) -> Option<Module> {
     Some(match tile {
-        "keyboard" | "pc_keyboard" | "controller_mouse" | "overlay" | "shortcuts" | "touch_mode" | "zoom" | "clipboard_send"
-        | "clipboard_receive" | "mouse_cursor" | "keyboard_keys" | "zoom_reset" | "picture_in_picture" | "image_clipboard_send"
-        | "image_clipboard_receive" | "help" => Module::Quick,
+        "keyboard" | "controller_mouse" | "overlay" | "shortcuts" | "touch_mode" | "help" => Module::Quick,
         "bitrate" | "rate_change" | "video_output" | "overlay_page" | "picture" | "color_lut" | "video_scaling" | "automatic_quality"
         | "automatic_bitrate" | "stream_size" | "stream_health" | "export_statistics" | "picture_position"
-        | "flip_screen" => Module::Picture,
+        | "flip_screen" | "zoom" | "zoom_reset" | "picture_in_picture" => Module::Picture,
         // The PC's night mode and headphone surround are sound, beside the microphone.
         "microphone" | "mic_button" | "mic_input_device" | "night_mode" | "headphone_surround"
         | "audio_haptics" | "controller_audio" => Module::Audio,
-        "native_page" | "server_commands" | "host_menu" | "files" | "host_web_ui" | "host_status" => Module::Pc,
+        "native_page" | "server_commands" | "host_menu" | "files" | "host_web_ui" | "host_status"
+        | "clipboard_send" | "clipboard_receive" | "image_clipboard_send" | "image_clipboard_receive" => Module::Pc,
         "onscreen_controls" | "controls_layout" | "menu_button" | "game_controls" | "usb_devices"
-        | "waveform_haptics" | "controller_settings" => {
+        | "waveform_haptics" | "controller_settings" | "pc_keyboard" | "mouse_cursor" | "keyboard_keys" => {
             Module::Controller
         }
         "guests" => Module::Guests,
@@ -225,8 +222,8 @@ pub fn extra(id: &str) -> Option<&'static Extra> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Page {
     pub module: Module,
-    /// Its cards, in order: the menu's first-page tiles of this module, then gated extras, and on
-    /// Quick the user's shortcuts and Add.
+    /// The module's tiles followed by gated extras. Clients without a dedicated Shortcuts page
+    /// can still expose individual shortcuts here.
     pub cards: Vec<Cell>,
     /// Its rows under the cards: what the menu kept one level down.
     pub rows: Vec<&'static str>,
@@ -353,7 +350,9 @@ pub fn dock(offers: &[Offer], shortcuts: Option<usize>, buttons: &Buttons, gates
             push_card(&mut pages, gated.module, Cell::Tile { id: gated.id, on: offer.on, hotkey: None });
         }
     }
-    if let Some(count) = shortcuts {
+    // Both apps have a dedicated page for running and editing shortcuts. Expanding it again
+    // here would displace live controls and put destructive keystrokes next to common toggles.
+    if let Some(count) = shortcuts.filter(|_| !tiles.iter().any(|tile| tile.id == "shortcuts")) {
         for idx in 0..count.min(crate::shortcuts::MAX_SHORTCUTS) {
             push_card(&mut pages, Module::Quick, Cell::Shortcut(idx));
         }
@@ -487,14 +486,43 @@ mod tests {
     }
 
     #[test]
-    fn the_quick_page_ends_with_the_shortcuts() {
-        let dock = dock(&everything(), Some(2), &Buttons::new(), &Gates::default()).unwrap();
-        let quick = dock.page(Module::Quick).unwrap();
-        assert_eq!(ids(quick)[..5], ["keyboard", "pc_keyboard", "controller_mouse", "overlay", "shortcuts"]);
-        assert_eq!(quick.cards[quick.cards.len() - 3..], [Cell::Shortcut(0), Cell::Shortcut(1), Cell::Add]);
-        assert!(quick.rows.contains(&"help"));
-        let none = super::dock(&everything(), None, &Buttons::new(), &Gates::default()).unwrap();
-        assert!(!none.page(Module::Quick).unwrap().cards.iter().any(|cell| matches!(cell, Cell::Shortcut(_) | Cell::Add)));
+    fn quick_keeps_a_single_entry_point_for_all_saved_shortcuts() {
+        for count in [0, 1, crate::shortcuts::MAX_SHORTCUTS] {
+            let dock = dock(&everything(), Some(count), &Buttons::new(), &Gates::default()).unwrap();
+            let quick = dock.page(Module::Quick).unwrap();
+            assert_eq!(ids(quick), ["keyboard", "controller_mouse", "overlay", "shortcuts", "touch_mode"]);
+            assert_eq!(quick.cards.len(), 5);
+            assert_eq!(quick.rows, ["help"]);
+            assert_eq!(dock.hotkey(Hotkey::Lb), Some((Module::Quick, 3)));
+        }
+    }
+
+    #[test]
+    fn inline_shortcuts_are_reachable_if_the_client_lacks_a_shortcuts_page() {
+        let inline = dock(&[Offer::action("keyboard")], Some(2), &Buttons::new(), &Gates::default()).unwrap();
+        let quick = inline.page(Module::Quick).unwrap();
+        assert_eq!(quick.cards[1..], [Cell::Shortcut(0), Cell::Shortcut(1), Cell::Add]);
+        let none = dock(&[Offer::action("keyboard")], None, &Buttons::new(), &Gates::default()).unwrap();
+        assert_eq!(none.page(Module::Quick).unwrap().cards.len(), 1);
+    }
+
+    #[test]
+    fn related_actions_travel_together_and_assigned_buttons_follow_them() {
+        let mut buttons = Buttons::new();
+        buttons.insert(Hotkey::X, "clipboard_send".into());
+        let d = dock(&everything(), Some(0), &buttons, &Gates::default()).unwrap();
+        for id in ["clipboard_send", "clipboard_receive", "image_clipboard_send", "image_clipboard_receive"] {
+            assert_eq!(module_of(id), Some(Module::Pc));
+        }
+        for id in ["pc_keyboard", "mouse_cursor", "keyboard_keys"] {
+            assert_eq!(module_of(id), Some(Module::Controller));
+        }
+        for id in ["zoom", "zoom_reset", "picture_in_picture"] {
+            assert_eq!(module_of(id), Some(Module::Picture));
+        }
+        let (module, index) = d.hotkey(Hotkey::X).unwrap();
+        assert_eq!(module, Module::Pc);
+        assert_eq!(ids(d.page(module).unwrap())[index], "clipboard_send");
     }
 
     #[test]

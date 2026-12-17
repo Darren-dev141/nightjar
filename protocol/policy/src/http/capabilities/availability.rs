@@ -467,12 +467,10 @@ impl Evidence {
                 }
             }
             Feature::Gf16Fec => self.serverinfo_version(self.fec_gf16_version),
-            Feature::HiResPcm | Feature::AudioRedundancy => {
-                self.serverinfo_version_known(
-                    self.audio_hires_pcm_version,
-                    i32::from(rubylight_protocol::audio_ext::HIRES_PCM_SERVERINFO_VERSION),
-                )
-            }
+            Feature::HiResPcm | Feature::AudioRedundancy => self.serverinfo_version_known(
+                self.audio_hires_pcm_version,
+                i32::from(rubylight_protocol::audio_ext::HIRES_PCM_SERVERINFO_VERSION),
+            ),
             Feature::PakePairing => self.serverinfo_version(self.pairing_pake_version),
             Feature::ChaChaCipher => self.serverinfo_bits(
                 self.session_ciphers,
@@ -485,6 +483,22 @@ impl Evidence {
             Feature::AckedLtr => self.serverinfo_version(self.ltr_ack_version),
             Feature::HdrCalibration => self.serverinfo_version(self.hdr_calibration_version),
             Feature::GamepadOverride => self.serverinfo_version(self.gamepad_override_version),
+            // Informational pre-pairing guidance copy: the explicit known serverinfo version
+            // alone, even unpaired, with no permission or native API half.
+            // A newer guide means we don't know the new console, so don't tell
+            // the user to update a PC that's already newer than this client.
+            Feature::PairingGuide if self.pairing_guide_version == 1 => Availability::Supported,
+            Feature::PairingGuide => self.absent(false),
+            // Both halves: the current native listing and a paired native v1 caller with live
+            // View streams. Launch and Host control never substitute for the listing.
+            Feature::WorkstationWorkspaces => self.native_feature(
+                self.workstation_workspaces_offered,
+                (!self.view_permission).then_some(Reason::ViewPermission),
+            ),
+            Feature::WorkstationControl => self.native_feature(
+                self.workstation_control_offered,
+                (!self.view_permission).then_some(Reason::ViewPermission),
+            ),
             Feature::WifiKeepAwake => self.serverinfo_version(self.wifi_keepawake_version),
         }
     }
@@ -584,7 +598,10 @@ mod tests {
         );
 
         evidence.virtual_display_driver_ready = Some(true);
-        assert_eq!(evidence.availability(Feature::HostVrr), Availability::Supported);
+        assert_eq!(
+            evidence.availability(Feature::HostVrr),
+            Availability::Supported
+        );
 
         evidence.virtual_display_capable = Some(false);
         assert_eq!(
@@ -602,7 +619,10 @@ mod tests {
         let mut evidence = rubylight_evidence();
 
         evidence.audio_hires_pcm_version = 1;
-        assert_eq!(evidence.availability(Feature::HiResPcm), Availability::Supported);
+        assert_eq!(
+            evidence.availability(Feature::HiResPcm),
+            Availability::Supported
+        );
         assert_eq!(
             evidence.availability(Feature::AudioRedundancy),
             Availability::Supported

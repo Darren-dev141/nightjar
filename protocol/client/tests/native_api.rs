@@ -24,7 +24,7 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex, OnceLock};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../native-api/tests/fixtures");
-const NAMES: [&str; 29] = [
+const NAMES: [&str; 38] = [
     "capabilities",
     "library",
     "session",
@@ -54,6 +54,15 @@ const NAMES: [&str; 29] = [
     "hub_snapshot",
     "party_audio",
     "privacy_curtain",
+    "workstation_apps",
+    "workstation_browser",
+    "workstation_displays",
+    "workstation_manage",
+    "workstation_session_refused",
+    "workstation_session_ticket",
+    "workstation_status",
+    "workstation_viewers",
+    "workstation_workspaces",
 ];
 
 fn fixture(name: &str) -> String {
@@ -117,6 +126,23 @@ fn the_hosts_fixtures_parse_and_write_back() {
     let _: AudioWrite = round_trip("audio_write");
     let _: PartyAudioState = round_trip("party_audio");
     let _: PrivacyCurtainStatus = round_trip("privacy_curtain");
+    let _: nightjar_core::http::native_api::workstation_workspaces::Response =
+        round_trip("workstation_workspaces");
+    let _: nightjar_core::http::native_api::workstation::Status =
+        round_trip("workstation_status");
+    let _: nightjar_core::http::native_api::workstation::SessionReply =
+        round_trip("workstation_session_ticket");
+    let _: nightjar_core::http::native_api::workstation::SessionReply =
+        round_trip("workstation_session_refused");
+    let _: nightjar_core::http::native_api::workstation::Viewers =
+        round_trip("workstation_viewers");
+    let _: nightjar_core::http::native_api::workstation::Displays =
+        round_trip("workstation_displays");
+    let _: nightjar_core::http::native_api::workstation::Apps = round_trip("workstation_apps");
+    let _: nightjar_core::http::native_api::workstation::Manage =
+        round_trip("workstation_manage");
+    let _: nightjar_core::http::native_api::workstation::Browser =
+        round_trip("workstation_browser");
 }
 
 /// The vendored fixtures are copies of the pinned crate's, byte for byte, so a pin bump that
@@ -773,3 +799,5 @@ fn another_host_certificate_is_refused_for_every_native_call() {
 // Stream DVR's calls.
 #[path = "native_api/dvr.rs"]
 mod dvr;
+#[path = "native_api/workstation_workspaces.rs"]
+mod workstation_workspaces;

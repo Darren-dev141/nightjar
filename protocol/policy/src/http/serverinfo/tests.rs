@@ -20,7 +20,8 @@ pub const RUBYLIGHT: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?><root sta
         <FrameLimiterEnabled>1</FrameLimiterEnabled><VirtualDisplayFrameLimiterEnabled>0</VirtualDisplayFrameLimiterEnabled>\
         <FrameLimiterFpsLimitMilliHz>119880</FrameLimiterFpsLimitMilliHz><VirtualDisplayCapable>true</VirtualDisplayCapable>\
         <VirtualDisplayDriverReady>false</VirtualDisplayDriverReady><ControllerPreparation>1</ControllerPreparation>\
-        <VirtualDisplayHDRCapable>true</VirtualDisplayHDRCapable><ServerCommand>Sleep</ServerCommand>\
+        <VirtualDisplayHDRCapable>true</VirtualDisplayHDRCapable>\
+        <PairingGuide>1</PairingGuide><ServerCommand>Sleep</ServerCommand>\
         <ServerCommand></ServerCommand></root>";
 
 #[test]
@@ -99,6 +100,7 @@ fn rubylight_reply() {
         Feature::NetworkPath,
         Feature::FrameLimiterStatus,
         Feature::ControllerPreparation,
+        Feature::PairingGuide,
         Feature::RemoteSessionTiles,
         Feature::HostTiming,
         Feature::WebUi,

@@ -1695,6 +1695,7 @@ dependencies = [
  "webpki-roots",
  "windows-sys 0.61.2",
  "zbus",
+ "zeroize",
 ]
 
 [[package]]
@@ -2567,7 +2568,9 @@ dependencies = [
  "hmac",
  "proptest",
  "ring",
+ "rubylight-native-api",
  "rubylight-protocol",
+ "rustls",
  "sha2",
  "spake2",
  "subtle",

@@ -161,6 +161,10 @@ impl HostCapabilities {
         evidence.launch_curtain_offered = listed(rubylight_native_api::feature::LAUNCH_CURTAIN);
         evidence.hub_sync_offered = listed(rubylight_native_api::feature::HUB_SYNC);
         evidence.party_audio_offered = listed(rubylight_native_api::feature::AUDIO_PARTY);
+        evidence.workstation_workspaces_offered = native.capabilities.api_version == 1
+            && listed(rubylight_native_api::feature::WORKSTATION_WORKSPACES);
+        evidence.workstation_control_offered = native.capabilities.api_version == 1
+            && listed(rubylight_native_api::feature::WORKSTATION_CONTROL);
         Self::from_evidence(evidence)
     }
 
