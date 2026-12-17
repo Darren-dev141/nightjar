@@ -120,6 +120,13 @@ checks passed on Apple Silicon and on an Intel MacBook Pro with a Radeon Pro 560
 physical controllers still need hardware verification.
 The launcher opens Core Audio when a stream starts, so pairing and browsing work while an audio device is unavailable.
 
+To try native Metal decoding on Apple silicon, run
+`python3 protocol/desktop/package-macos.py --pyrowave-metal` from `client/`.
+Choose **GPU** for **PyroWave decoder** in Settings. This build uses the Metal decoder
+from the same SDK revision in place of KosmicKrisp. It writes directly to the three
+textures the renderer samples on the same Metal queue. The stream reports
+`PyroWave (Metal, zero-copy)`. **CPU** remains the default.
+
 ### MetalFX spatial upscaling
 
 On macOS 13+, **Settings → Display & image → Image → Upscaling → MetalFX** appears when
@@ -148,6 +155,12 @@ Apple Silicon and Intel, runs the headless suites and checks the relocated bundl
 version and dylib references. The opt-in hardware check needs a Metal-capable display and a
 VideoToolbox HEVC Main10 decoder. It compares pixels from native NV12 and P010 imports with their
 mapped planes, then exercises FSR1, SGSR1, PyroWave and packed chroma.
+
+For the native PyroWave check, set `NIGHTJAR_PYROWAVE_METAL=1` before running
+`desktop-media/macos-deps.sh` and the hardware test below. Use the prefix the script
+prints for `NIGHTJAR_FFMPEG_DIR` and its `lib/pkgconfig` for `PKG_CONFIG_PATH`.
+The check compares 8- and 10-bit 4:2:0 and 4:4:4 with CPU decode, reuses the decoder
+and switches to packed chroma on the same renderer.
 
 ```sh
 cargo test --locked -p nightjar-desktop -p nightjar-core -p nightjar-policy
