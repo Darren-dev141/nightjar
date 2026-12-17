@@ -41,9 +41,12 @@ pub(in crate::ui) fn game_menu(
             Some((title, actions))
         }
         GameTarget::Classic { app } => {
+            if host.reach != Reach::Online || !host.paired() || !library::has_list_access(host) {
+                return None;
+            }
             let Apps::Loaded(apps) = &host.apps else { return None };
             let entry = apps.iter().find(|a| a.id == app)?;
-            let running = host.running_app().is_some_and(|r| entry.matches_running_app(r, None));
+            let running = is_running_entry(host, entry);
             let mut actions = vec![if running { GameAction::Resume } else { GameAction::Play }];
             if !entry.is_control_action() {
                 actions.push(GameAction::Settings);
@@ -111,7 +114,7 @@ pub(in crate::ui) fn classic_of<'a>(host: &'a Host, game: GameTarget, favourites
                 None => stored_favourite(host, app, favourites)?.install_id.as_str(),
             };
             let pairs: Vec<(i32, &str)> = apps.iter().map(|a| (a.id, a.uuid.as_str())).collect();
-            console::classic_app(&pairs, install_id, app).and_then(|id| apps.iter().find(|a| a.id == id))
+            console::saved_classic_app(&pairs, install_id, app).and_then(|id| apps.iter().find(|a| a.id == id))
         }
     }
 }
@@ -127,7 +130,7 @@ pub(super) fn stored_favourite<'a>(host: &Host, app: u32, favourites: &'a [crate
 pub(in crate::ui) fn waking(ctx: &egui::Context, waking: &WakingView, commands: &mut Vec<Command>) {
     modal(ctx, "waking", |ui| {
         dialog_width(ui, 400.0);
-        ui.label(RichText::new(trf("Waking {}…", &[&waking.host])).font(semibold(text::SECTION)));
+        dialog_title(ui, trf("Waking {}…", &[&waking.host]));
         ui.add_space(space::M);
         ui.horizontal(|ui| {
             spinner(ui, 10.0);
@@ -311,6 +314,29 @@ pub struct MenuRow {
     pub destructive: bool,
     /// Why the row cannot be chosen now; shown under its label.
     pub blocked: Option<&'static str>,
+    /// Opens a page. An optional translated summary sits below the label.
+    pub submenu: Option<String>,
+}
+
+impl MenuRow {
+    pub(super) fn choice(icon: Icon, label: &'static str, current: &'static str) -> Self {
+        Self { icon, label, hint: Some(current), destructive: false, blocked: None, submenu: None }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct PopoverOptions {
+    pub focus: Option<usize>,
+    pub target: Option<u64>,
+    pub pc: bool,
+    pub tv: bool,
+    pub divide: Option<usize>,
+}
+
+impl PopoverOptions {
+    pub(super) fn first(focus_first: bool, target: Option<u64>) -> Self {
+        Self { focus: focus_first.then_some(0), target, ..Default::default() }
+    }
 }
 
 /// What a menu did this frame.
@@ -326,7 +352,7 @@ pub enum MenuOutcome {
 /// label and shortcut. It takes the keyboard and the pointer while open but leaves the page as it
 /// is (no dimming), and scrolls with faded edges in a window too short for it.
 #[allow(clippy::too_many_arguments)]
-pub fn popover(
+pub(super) fn popover(
     ctx: &egui::Context,
     name: &str,
     anchor: Anchor,
@@ -334,7 +360,7 @@ pub fn popover(
     subtitle: Option<(String, Color32)>,
     rows: &[MenuRow],
     note: Option<&str>,
-    focus_first: bool,
+    options: PopoverOptions,
 ) -> (MenuOutcome, bool) {
     let screen = ctx.content_rect();
     let mut outcome = MenuOutcome::Open;
@@ -342,12 +368,15 @@ pub fn popover(
     let dismissed = menu_shell(ctx, name, anchor, |ui, id| {
         // The rows' widths: the longest label and hint, at least a comfortable width.
         let measure = |text: &str, font: egui::FontId| ui.painter().layout_no_wrap(text.to_owned(), font, Color32::WHITE).size().x;
-        let widest = rows
-            .iter()
-            .map(|r| 12.0 + 18.0 + 12.0 + measure(tr(r.label), semibold(text::LABEL)) + r.hint.map_or(0.0, |h| 24.0 + measure(tr(h), regular(text::CAPTION))) + 14.0)
-            .fold(260.0_f32, f32::max);
-        let title_w = measure(title, semibold(text::BODY)) + 24.0;
-        let width = widest.max(title_w.min(380.0)).min(screen.width() - 32.0);
+        let scale = if options.tv { 1.5 } else { 1.0 };
+        let widest = rows.iter().map(|row| {
+            let line = measure(tr(row.label), semibold(text::LABEL * scale));
+            let hint = row.hint.map_or(0.0, |h| 24.0 + measure(tr(h), regular(text::CAPTION * scale)));
+            let arrow = if row.submenu.is_some() { 20.0 } else { 0.0 };
+            (56.0 + arrow) * scale + line + hint + 2.0 * MENU_RING
+        }).fold(if options.pc { 284.0 * scale } else { 260.0 }, f32::max);
+        let title_w = measure(title, semibold(text::BODY * scale)) + 24.0;
+        let width = widest.max(title_w.min(380.0 * scale)).min(menu_room(ctx, screen, anchor).width() - 32.0);
         ui.set_width(width);
         // egui lays a new area out in at most 600x400 points: let the menu take the available room
         // less its margins instead, so it scrolls only when the window is too short.
@@ -364,18 +393,22 @@ pub fn popover(
             ui.add_space(8.0);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                let mut job = egui::text::LayoutJob::simple_singleline(title.to_owned(), semibold(text::BODY), *ON_SURFACE);
+                let mut job = egui::text::LayoutJob::simple_singleline(title.to_owned(), semibold(text::BODY * scale), *ON_SURFACE);
                 job.wrap = egui::text::TextWrapping::truncate_at_width(width - 20.0);
                 ui.label(job);
                 if let Some((line, color)) = &subtitle {
-                    ui.label(RichText::new(line).font(regular(text::CAPTION)).color(*color));
+                    // Keep the recovery actions reachable even with an unusually
+                    // long translation or running game title.
+                    let mut job = egui::text::LayoutJob::simple(line.clone(), regular(text::CAPTION * scale), *color, width - 20.0);
+                    job.wrap.max_rows = 3;
+                    ui.label(job);
                 }
             });
         });
         ui.add_space(4.0);
         divider(ui);
         let note = note.map(|n| {
-            let text = RichText::new(tr(n)).font(regular(text::CAPTION)).color(OUTLINE);
+            let text = RichText::new(tr(n)).font(regular(text::CAPTION * scale)).color(ON_SURFACE_VARIANT);
             egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Wrap), width - 20.0, egui::TextStyle::Body)
         });
         let below = note.as_ref().map_or(0.0, |n| 10.0 + n.size().y);
@@ -386,16 +419,24 @@ pub fn popover(
         menu_list(ui, id, room, |ui| {
             let mut divided = false;
             for (n, row) in rows.iter().enumerate() {
-                if row.destructive && !divided && n > 0 {
+                if (row.destructive && !divided && n > 0) || options.divide == Some(n) {
                     divider(ui);
                 }
                 divided |= row.destructive;
-                let response = ui.add_enabled_ui(row.blocked.is_none(), |ui| menu_row(ui, row)).inner;
-                if focus_first && !focused && row.blocked.is_none() {
+                let response = menu_row(ui, row, options.pc, scale);
+                if options.focus == Some(n) {
                     response.request_focus();
+                    response.scroll_to_me(None);
                     focused = true;
                 }
-                if response.clicked() {
+                // A poll can change the game, replace a row, or grant a previously locked action.
+                let clicked = match options.target {
+                    Some(target) => clicked_for(&response, (target, row.label, row.blocked)),
+                    None => response.clicked(),
+                };
+                let expand = row.submenu.is_some() && response.has_focus()
+                    && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowRight));
+                if (clicked || expand) && row.blocked.is_none() {
                     outcome = MenuOutcome::Chosen(n);
                 }
             }
@@ -533,7 +574,8 @@ pub fn pc_sheet(ctx: &egui::Context, anchor: Anchor, hosts: &[Host], current: u6
                 // That key's move ends here, on the first row, not one further.
                 ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
             }
-            if let Some(n) = rows.iter().position(Response::clicked) {
+            // Discovery can reorder the PCs while a button is held.
+            if let Some(n) = rows.iter().zip(hosts).position(|(row, host)| pc_card_clicked(row, host, false)) {
                 outcome = MenuOutcome::Chosen(n);
             }
         });
@@ -565,12 +607,14 @@ const PC_ROW_MARK: f32 = 8.0 + 20.0 + 14.0;
 
 fn pc_row(ui: &mut Ui, host: &Host, current: bool) -> Response {
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 60.0), Sense::click());
+    let checking = pcs::card_checking(host);
+    let sense = if checking { Sense::focusable_noninteractive() } else { Sense::click() };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 60.0), sense);
     let (lit, pressed) = hover_takes_focus(ui, &response);
     let line = pcs::pc_line_of(host);
     let (name, status) = (host.display_name(), line.words());
     response.widget_info(|| {
-        let mut info = egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{name}, {status}"));
+        let mut info = egui::WidgetInfo::labeled(egui::Role::Button, !checking, format!("{name}, {status}"));
         info.selected = Some(current);
         info
     });
@@ -614,41 +658,61 @@ const MENU_MARGIN: f32 = 6.0;
 /// What a menu's list fades into where it is cut short.
 pub(in crate::ui) const MENU_FADE: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 120);
 
-/// A menu row: icon, label, and the shortcut at the right; why it is off under the label.
-fn menu_row(ui: &mut Ui, row: &MenuRow) -> Response {
+/// A locked row stays reachable so a remote can scroll to its explanation.
+/// It is announced as disabled and has no click action.
+fn menu_row(ui: &mut Ui, row: &MenuRow, pc: bool, scale: f32) -> Response {
     let width = ui.available_width();
-    let enabled = ui.is_enabled();
-    // Why it is off wraps under the label.
-    let why = row.blocked.map(|why| ui.painter().layout(tr(why).to_owned(), regular(text::CAPTION), *OUTLINE, width - 42.0 - 14.0));
-    let height = why.as_ref().map_or(44.0, |w| 20.0 + 11.0 + w.size().y + 9.0);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let label = tr(row.label);
-    // A screen reader hears why a row is off too, not only the painted line under it.
-    let said = match row.blocked {
-        Some(why) => format!("{label}, {}", tr(why)),
-        None => label.to_owned(),
-    };
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &said));
+    let enabled = row.blocked.is_none();
+    let detail = row.blocked.map(tr).or_else(|| row.submenu.as_deref().filter(|s| !s.is_empty()));
+    let ink = if !enabled { *ON_SURFACE_VARIANT } else if row.destructive { *ERROR } else { *ON_SURFACE };
+    let hint = row.hint.filter(|_| safe_area::shows_focus(ui.ctx()))
+        .map(|key| ui.painter().layout_no_wrap(tr(key).to_owned(), regular(text::CAPTION * scale), *ON_SURFACE_VARIANT));
+    let end = if row.submenu.is_some() { 20.0 * scale } else { hint.as_ref().map_or(0.0, |h| h.size().x + 12.0) };
+    let room = (width - 56.0 * scale - end).max(1.0);
+    let words = ui.painter().layout(label.to_owned(), semibold(text::LABEL * scale), ink, room);
+    let second = detail.map(|line| ui.painter().layout(line.to_owned(), regular(text::CAPTION * scale), *ON_SURFACE_VARIANT, room));
+    let lines = words.size().y + second.as_ref().map_or(0.0, |g| g.size().y + 3.0 * scale);
+    let minimum = if pc { design_tokens::SIZE_TOUCH_MIN * scale } else { CONTROL_HEIGHT };
+    let height = (lines + 18.0 * scale).max(minimum);
+    let sense = if enabled { Sense::click() } else { Sense::focusable_noninteractive() };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
+    response.widget_info(|| {
+        let said = match row.blocked {
+            Some(reason) => format!("{label}, {}", tr(reason)),
+            None => label.to_owned(),
+        };
+        egui::WidgetInfo::labeled(egui::Role::Button, enabled, said)
+    });
+    if let Some(summary) = row.submenu.as_ref().filter(|s| !s.is_empty()) {
+        ui.ctx().accesskit_node_builder(response.id, |node| node.set_description(summary.as_str()));
+    }
     let (lit, pressed) = hover_takes_focus(ui, &response);
     if !ui.is_rect_visible(rect) {
         return response;
     }
     let painter = ui.painter();
     let mut lift = Vec::new();
-    lift_shapes(&mut lift, ui.ctx(), rect, 14.0, lit, pressed);
+    lift_shapes(&mut lift, ui.ctx(), rect, 14.0, lit, pressed && enabled);
     painter.extend(lift);
-    let (ink, icon_ink) = if row.destructive { (*ERROR, *ERROR) } else if lit { (*ON_SURFACE, *ON_SURFACE) } else { (*ON_SURFACE, *ON_SURFACE_VARIANT) };
-    let top = if row.blocked.is_some() { rect.top() + 20.0 } else { rect.center().y };
-    icons::paint(painter, row.icon, Rect::from_center_size(Pos2::new(rect.left() + 21.0, top), Vec2::splat(18.0)), icon_ink);
-    let words = painter.layout_no_wrap(label.to_owned(), semibold(text::LABEL), ink);
-    painter.galley(Pos2::new(rect.left() + 42.0, top - words.size().y / 2.0), words, ink);
-    // A finger on iPhone Duo has no use for a key's name.
-    if let Some(hint) = row.hint.filter(|_| crate::ui::safe_area::shows_focus(ui.ctx())) {
-        let keys = painter.layout_no_wrap(tr(hint).to_owned(), regular(text::CAPTION), *OUTLINE);
-        painter.galley(Pos2::new(rect.right() - 14.0 - keys.size().x, top - keys.size().y / 2.0), keys, *OUTLINE);
+    let icon_ink = if lit || row.destructive { ink } else { *ON_SURFACE_VARIANT };
+    let icon = if enabled || row.label == HostOption::CheckAgain.label() { row.icon } else { Icon::Lock };
+    let icon_center = pos2(rect.left() + 21.0 * scale, rect.center().y);
+    icons::paint(painter, icon, Rect::from_center_size(icon_center, Vec2::splat(18.0 * scale)), icon_ink);
+    let at = pos2(rect.left() + 42.0 * scale, rect.center().y - lines / 2.0);
+    if let Some(second) = second {
+        painter.galley(at + vec2(0.0, words.size().y + 3.0 * scale), second, *ON_SURFACE_VARIANT);
     }
-    if let Some(why) = why {
-        painter.galley(Pos2::new(rect.left() + 42.0, top + 11.0), why, *OUTLINE);
+    painter.galley(at, words, ink);
+    if row.submenu.is_some() {
+        let c = pos2(rect.right() - 18.0 * scale, rect.center().y);
+        painter.add(egui::Shape::line(
+            vec![c + vec2(-2.5, -4.5) * scale, c + vec2(2.0, 0.0) * scale, c + vec2(-2.5, 4.5) * scale],
+            Stroke::new(1.6 * scale, icon_ink),
+        ));
+    } else if let Some(hint) = hint {
+        let at = pos2(rect.right() - 14.0 * scale - hint.size().x, rect.center().y - hint.size().y / 2.0);
+        painter.galley(at, hint, *ON_SURFACE_VARIANT);
     }
     focus_ring(ui, rect, &response, 14);
     response

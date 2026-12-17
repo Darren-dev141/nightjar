@@ -50,13 +50,19 @@ fn a_pc_without_display_modes_offers_only_the_virtual_display_switch() {
     f.settle();
     let row = "PC display mode";
     let note = "This PC doesn’t take display arrangements: it streams as shown here, not as Virtual display only";
-    assert_eq!(row_words(&f, row), ["Use PC setting"]);
+    assert_eq!(row_words(&f, row), ["Use PC setting", "Keep this value"]);
     assert!(shows(&f, note), "the row says why: {:?}", f.drawn);
+    click_value(&mut f, row, "Keep this value");
+    let kept = f.l.edit_overrides.apply(&Settings { virtual_display: true, ..f.l.settings.clone() });
+    assert_eq!((kept.host_display, kept.virtual_display), (HostDisplay::HostDefault, false));
+    assert_eq!(row_words(&f, row), ["Use PC setting", "Reset"]);
+    click_value(&mut f, row, "Reset");
+    assert_eq!(f.l.edit_settings.host_display, HostDisplay::Exclusive);
     click_value(&mut f, row, "Use PC setting");
     assert!(shows(&f, "Virtual display") && !shows(&f, "Virtual display only"), "two choices: {:?}", f.drawn);
     click_last(&mut f, "Virtual display");
     f.settle();
-    assert_eq!(row_words(&f, row), ["Virtual display"]);
+    assert_eq!(row_words(&f, row), ["Virtual display", "Reset"]);
     assert!(!shows(&f, note), "a choice made here clears it");
 }
 
@@ -178,7 +184,7 @@ fn changing_one_recommended_row_never_wipes_manual_bitrate_or_mode() {
 }
 
 #[test]
-fn recommended_rows_and_preview_strip_show_per_row_state_with_manual_bitrate() {
+fn recommended_rows_remove_static_preview_strip_and_contextualize_details_on_interaction() {
     use crate::ui::settings::{simple_row_custom, SimpleRow};
     let mut f = settings_with(Settings { bitrate_kbps: 150_000, ..Settings::default() });
     f.l.tearing_supported = true;
@@ -186,6 +192,11 @@ fn recommended_rows_and_preview_strip_show_per_row_state_with_manual_bitrate() {
     f.l.settings_view.hdr_probed = true;
     f.l.settings_view.section = "Recommended";
     f.settle();
+
+    // No static top preview strip duplicating Pacing / Video fit / HDR above the controls.
+    assert!(!shows(&f, "Pacing") && !shows(&f, "Video fit"), "no duplicate static strip: {:?}", f.drawn);
+    assert!(shows(&f, "Show details"), "previewable Recommended rows offer contextual details: {:?}", f.drawn);
+    assert!(!shows(&f, "Frames shown") && !shows(&f, "What the game draws"), "diagrams stay collapsed until interaction: {:?}", f.drawn);
 
     let caps = simple_caps(&f.l.display, true, true);
     // Manual bitrate makes Picture quality Custom, while Smoothness and HDR stay non-Custom.
@@ -195,12 +206,8 @@ fn recommended_rows_and_preview_strip_show_per_row_state_with_manual_bitrate() {
     assert!(row_words(&f, "Picture quality").contains(&"Custom"), "{:?}", row_words(&f, "Picture quality"));
     assert!(row_words(&f, "Stream smoothness").contains(&"Auto (recommended)"), "{:?}", row_words(&f, "Stream smoothness"));
     assert!(row_words(&f, "HDR").contains(&"Off"), "{:?}", row_words(&f, "HDR"));
-    assert!(
-        f.placed.iter().any(|(t, ..)| t == "Auto (recommended)"),
-        "preview strip should not snap Smoothness to Custom"
-    );
 
-    // Picking Stream smoothness -> Smoothest updates both the dropdown and the top Pacing chip.
+    // Picking Stream smoothness -> Smoothest reveals its contextual pacing diagram with the new value.
     click_value(&mut f, "Stream smoothness", "Auto (recommended)");
     click_last(&mut f, "Smoothest");
     f.settle();
@@ -209,18 +216,16 @@ fn recommended_rows_and_preview_strip_show_per_row_state_with_manual_bitrate() {
     assert!(simple_row_custom(&f.l.settings, &f.l.display, &caps, true, SimpleRow::Picture));
     assert!(row_words(&f, "Stream smoothness").contains(&"Smoothest"), "{:?}", row_words(&f, "Stream smoothness"));
     assert!(row_words(&f, "Picture quality").contains(&"Custom"), "{:?}", row_words(&f, "Picture quality"));
-    let smoothest_count = f.placed.iter().filter(|(t, ..)| t == "Smoothest").count();
-    assert!(smoothest_count >= 2, "expected Smoothest in both preview strip and dropdown, got {smoothest_count}");
+    assert!(shows(&f, "Frames shown") && shows(&f, "Hide details"), "changing smoothness contextualizes pacing diagram: {:?}", f.drawn);
 
-    // Picking HDR -> Auto (recommended) and back to Off updates both the dropdown and top HDR chip.
+    // Picking HDR -> Auto (recommended) reveals its contextual tone ramp diagram, and Off updates it live.
     click_value(&mut f, "HDR", "Off");
     click_last(&mut f, "Auto (recommended)");
     f.settle();
     assert!(f.l.settings.hdr);
     assert_eq!(f.l.settings.bitrate_kbps, 150_000);
     assert!(row_words(&f, "HDR").contains(&"Auto (recommended)"), "{:?}", row_words(&f, "HDR"));
-    let hdr_auto_count = f.placed.iter().filter(|(t, ..)| t == "Auto (recommended)").count();
-    assert!(hdr_auto_count >= 2, "expected Auto (recommended) in both HDR preview chip and dropdown, got {hdr_auto_count}");
+    assert!(shows(&f, "What the game draws"), "changing HDR contextualizes tone ramp diagram: {:?}", f.drawn);
 
     click_value(&mut f, "HDR", "Auto (recommended)");
     click_last(&mut f, "Off");
@@ -228,8 +233,13 @@ fn recommended_rows_and_preview_strip_show_per_row_state_with_manual_bitrate() {
     assert!(!f.l.settings.hdr);
     assert_eq!(f.l.settings.bitrate_kbps, 150_000);
     assert!(row_words(&f, "HDR").contains(&"Off"), "{:?}", row_words(&f, "HDR"));
-    let hdr_off_count = f.placed.iter().filter(|(t, ..)| t == "Off").count();
-    assert!(hdr_off_count >= 2, "expected Off in both HDR preview chip and dropdown, got {hdr_off_count}");
+
+    // Screen's Details action jumps straight into Video without persisting More settings.
+    f.l.settings_view.rail_more = false;
+    f.l.settings.settings_more_open = false;
+    click_value(&mut f, "Screen", "Details");
+    assert_eq!(f.l.settings_view.section, "Video");
+    assert!(shows(&f, "Resolution") && !f.l.settings.settings_more_open, "{:?}", f.drawn);
 }
 
 #[test]
@@ -317,7 +327,7 @@ fn the_setup_section_shows_the_simple_layer_and_back_applies_it() {
     f.l.tearing_supported = true;
     f.l.settings_view.section = "Recommended";
     f.settle();
-    for row in ["Stream smoothness", "Picture quality", "Screen", "HDR", "Console mode", "Back to recommended"] {
+    for row in ["Stream smoothness", "Picture quality", "Screen", "HDR", "Console mode", "Reset stream settings"] {
         assert!(shows(&f, row), "{row} is not drawn: {:?}", f.drawn);
     }
     assert!(!row_words(&f, "Stream smoothness").contains(&"Custom"), "{:?}", row_words(&f, "Stream smoothness"));
@@ -332,10 +342,41 @@ fn the_setup_section_shows_the_simple_layer_and_back_applies_it() {
     assert_eq!(FramePacing::Latency, f.l.settings.frame_pacing);
     f.l.settings.frame_pacing = FramePacing::CapFps;
     f.settle();
-    let _ = click_value(&mut f, "Back to recommended", "Reset");
+    let before = f.l.settings.clone();
+    let _ = click_value(&mut f, "Reset stream settings", "Reset");
+    f.settle();
+    assert!(matches!(f.l.dialog, Dialog::ConfirmStreamReset) && shows(&f, "Reset stream settings?"));
+    assert!(f.l.settings == before);
+    let cancelled = f.press(Key::Enter);
+    f.settle();
+    assert!(matches!(f.l.dialog, Dialog::None) && f.l.settings == before, "Cancel must have initial focus");
+    assert!(!cancelled.iter().any(|c| matches!(c, Command::SaveSettings)));
+    assert_eq!(f.l.focused_key.as_deref(), Some(settings::STREAM_RESET_LINK));
+    let _ = click_value(&mut f, "Reset stream settings", "Reset");
+    f.settle();
+    let saved = click_last(&mut f, "Reset");
+    assert!(saved.iter().any(|c| matches!(c, Command::SaveSettings)));
     f.settle();
     assert_eq!(f.l.settings.frame_pacing, FramePacing::Latency);
     assert!(!row_words(&f, "Stream smoothness").contains(&"Custom"), "{:?}", row_words(&f, "Stream smoothness"));
+}
+
+#[test]
+fn cancelling_stream_reset_keeps_settings_search_and_returns_to_the_action() {
+    let mut f = settings_with(Settings::default());
+    f.l.settings_view.query = "Reset stream settings".into();
+    f.settle();
+    assert!(shows(&f, "Reset stream settings"));
+    assert!(!shows(&f, "Search"), "the game library search should not compete with settings search");
+    let before = f.l.settings.clone();
+    let _ = click_value(&mut f, "Reset stream settings", "Reset");
+    f.settle();
+    assert!(matches!(f.l.dialog, Dialog::ConfirmStreamReset));
+    let _ = f.press(Key::Escape);
+    f.settle();
+    assert!(matches!(f.l.dialog, Dialog::None) && f.l.settings == before);
+    assert_eq!(f.l.settings_view.query, "Reset stream settings");
+    assert_eq!(f.l.focused_key.as_deref(), Some(settings::STREAM_RESET_LINK));
 }
 
 #[test]

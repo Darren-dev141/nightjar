@@ -6,12 +6,12 @@ use super::*;
 use crate::config::{FramePacing, ReduceMotion, Theme, Upscaling, VideoScaling};
 use crate::ui::settings::Preview;
 
-/// The four rows with a card, with the section each is in.
-const CARDS: [(Preview, &str, &str); 4] = [
-    (Preview::Hdr, "Video", "HDR"),
-    (Preview::VideoSize, "Display & image", "Video scaling"),
-    (Preview::FramePacing, "Display & image", "Frame pacing"),
-    (Preview::Upscaling, "Display & image", "Upscaling"),
+/// The four rows with a contextual preview card, with the section and row id each belongs to.
+const CARDS: [(Preview, &str, &str, &str); 4] = [
+    (Preview::Hdr, "Video", "HDR", "hdr"),
+    (Preview::VideoSize, "Display & image", "Video scaling", "video_scaling"),
+    (Preview::FramePacing, "Display & image", "Frame pacing", "frame_pacing"),
+    (Preview::Upscaling, "Display & image", "Upscaling", "upscaling"),
 ];
 
 /// The page with every fold open and VRR off, which would take Frame pacing's row away.
@@ -21,11 +21,39 @@ fn cards_page(changed: Settings) -> Frames {
     f
 }
 
-/// The words in the card under the row labelled `label`, as drawn: the value's name, then the legend.
+/// The first disclosure under this row. Its legend can reuse words from unrelated rows,
+/// for example the "Fit" setting value is also a label in the scaling diagram.
+fn details_toggle<'a>(f: &'a Frames, label: &str) -> (&'a str, Rect) {
+    let row = f
+        .placed
+        .iter()
+        .find(|(t, ..)| t == label)
+        .unwrap_or_else(|| panic!("{label} is not drawn: {:?}", f.drawn))
+        .1;
+    f
+        .placed
+        .iter()
+        .filter(|(t, r, _)| matches!(t.as_str(), "Show details" | "Hide details") && r.top() >= row.bottom() - 2.0)
+        .min_by(|a, b| a.1.top().total_cmp(&b.1.top()))
+        .map(|(t, r, _)| (t.as_str(), *r))
+        .unwrap_or_else(|| panic!("no disclosure under {label}: {:?}", f.drawn))
+}
+
+fn click_details_toggle(f: &mut Frames, label: &str, text: &str) {
+    let (state, toggle) = details_toggle(f, label);
+    assert_eq!(state, text, "disclosure under {label}");
+    f.click_at(toggle.center(), egui::PointerButton::Primary);
+}
+
+/// The words in the expanded card under the row labelled `label`: the value's name, then the legend.
 fn card_words<'f>(f: &'f Frames, label: &str) -> Vec<&'f str> {
     let row = f.placed.iter().find(|(t, ..)| t == label).unwrap_or_else(|| panic!("{label} is not drawn: {:?}", f.drawn)).1;
-    let band = row.center().y + 30.0..row.center().y + 30.0 + crate::ui::settings_previews::CARD_H;
-    f.placed.iter().filter(|(_, r, _)| band.contains(&r.center().y) && r.left() > row.left()).map(|(t, ..)| t.as_str()).collect()
+    let band = row.bottom() + 24.0..row.bottom() + 48.0 + crate::ui::settings_previews::CARD_H;
+    f.placed
+        .iter()
+        .filter(|(t, r, _)| t != "Hide details" && t != "Show details" && band.contains(&r.center().y) && r.left() > row.left() + 60.0)
+        .map(|(t, ..)| t.as_str())
+        .collect()
 }
 
 fn each_shape(shape: &egui::Shape, visit: &mut dyn FnMut(&egui::Shape)) {
@@ -43,7 +71,7 @@ fn each_shape(shape: &egui::Shape, visit: &mut dyn FnMut(&egui::Shape)) {
 /// points wide.
 fn video_drawn(f: &Frames) -> Rect {
     let row = f.placed.iter().find(|(t, ..)| t == "Video scaling").expect("the row").1;
-    let band = row.center().y + 20.0..row.center().y + 34.0 + crate::ui::settings_previews::CARD_H;
+    let band = row.bottom() + 20.0..row.bottom() + 56.0 + crate::ui::settings_previews::CARD_H;
     let mut found = None;
     for clipped in &f.shapes {
         each_shape(&clipped.shape, &mut |shape| {
@@ -58,32 +86,41 @@ fn video_drawn(f: &Frames) -> Rect {
 }
 
 #[test]
-fn each_card_sits_under_its_row_with_the_value_and_what_its_marks_mean() {
+fn each_card_stays_collapsed_until_opened_and_shows_the_value_and_legend() {
     assert_eq!(CARDS.map(|card| card.0), [Preview::Hdr, Preview::VideoSize, Preview::FramePacing, Preview::Upscaling]);
     assert_eq!(Preview::ALL.len(), CARDS.len(), "every card has its row here");
     let mut f = cards_page(Settings::default());
-    for (card, section, label) in CARDS {
+    for (card, section, label, _) in CARDS {
         in_section(&mut f, section);
+        // Collapsed by default so preview diagrams never clutter the settings list unsolicited.
+        assert_eq!(details_toggle(&f, label).0, "Show details", "{label} should start collapsed");
+        click_details_toggle(&mut f, label, "Show details");
         let value = card.caption(&f.l.settings);
         let mut words = vec![value];
         words.extend(card.legend().iter().map(|(_, meaning)| *meaning));
         assert_eq!(card_words(&f, label), words, "{label}");
         // The card says the value the row's own control says. A switch says none.
         assert!(card == Preview::Hdr || row_words(&f, label).contains(&value), "{label}: {:?}", row_words(&f, label));
+        click_details_toggle(&mut f, label, "Hide details");
+        assert_eq!(details_toggle(&f, label).0, "Show details", "{label} should collapse again");
     }
     assert_fits(&f, "the cards at 1280", false);
 }
 
 #[test]
-fn a_card_shows_the_new_value_in_the_frame_that_chose_it() {
+fn a_card_opens_and_shows_the_new_value_in_the_frame_that_chose_it() {
     let mut f = cards_page(Settings::default());
     in_section(&mut f, "Display & image");
-    assert_eq!(card_words(&f, "Video scaling")[0], "Fit");
+    assert!(
+        !shows(&f, "Hide details") && !shows(&f, "Frames shown"),
+        "starts collapsed before interaction: {:?}",
+        f.drawn
+    );
     click_value(&mut f, "Video scaling", "Fit");
     click_last(&mut f, "Stretch");
     assert_eq!(f.l.settings.video_scaling, VideoScaling::Stretch);
     assert_eq!(card_words(&f, "Video scaling")[0], "Stretch");
-    // Frame pacing: one choice over three keys, and the card names the choice.
+    // Frame pacing: changing its choice contextualizes the preview on the same frame.
     click_value(&mut f, "Frame pacing", Preview::FramePacing.caption(&Settings::default()));
     click_last(&mut f, "Balanced");
     assert_eq!(f.l.settings.frame_pacing, FramePacing::Balanced);
@@ -105,6 +142,7 @@ fn a_picture_springs_to_a_new_value_and_cuts_with_reduced_motion() {
     for reduce in [false, true] {
         let mut f = cards_page(Settings { reduce_motion: if reduce { ReduceMotion::Reduce } else { ReduceMotion::Full }, ..Settings::default() });
         in_section(&mut f, "Display & image");
+        click_details_toggle(&mut f, "Video scaling", "Show details");
         let fit = video_drawn(&f);
         f.frame(Vec::new());
         assert_eq!(video_drawn(&f), fit, "still at rest");
@@ -127,7 +165,7 @@ fn a_picture_springs_to_a_new_value_and_cuts_with_reduced_motion() {
     }
 }
 
-/// A search finds a row by its card's words, and a row a search leaves out takes its card along.
+/// A search finds a row by its card's words and contextualizes that card; rows left out keep theirs hidden.
 #[test]
 fn a_search_finds_a_row_by_its_cards_words() {
     for (query, label) in [
@@ -149,6 +187,8 @@ fn a_search_finds_a_row_by_its_cards_words() {
     }
     let mut f = cards_page(Settings::default());
     in_section(&mut f, "Display & image");
+    click_details_toggle(&mut f, "Frame pacing", "Show details");
+    click_details_toggle(&mut f, "Upscaling", "Show details");
     assert!(shows(&f, "Stream pixels") && shows(&f, "Frames shown"));
     f.l.settings_view.query = "borderless".into();
     f.settle();
@@ -164,6 +204,7 @@ fn a_row_that_does_not_apply_takes_its_card_along() {
     f.l.tearing_supported = true;
     open_folds(&mut f);
     in_section(&mut f, "Display & image");
+    click_details_toggle(&mut f, "Upscaling", "Show details");
     assert!(!shows(&f, "Frame pacing") && !shows(&f, "Frames shown"), "{:?}", f.drawn);
     assert!(shows(&f, "Video scaling") && shows(&f, "Stream pixels"), "the other cards stay: {:?}", f.drawn);
 }
@@ -180,13 +221,15 @@ fn the_cards_fit_a_narrow_window() {
         f.l.go(Screen::Settings);
         f.settle();
         open_folds(&mut f);
+        click_details_toggle(&mut f, "Frame pacing", "Show details");
+        click_details_toggle(&mut f, "Upscaling", "Show details");
         assert!(shows(&f, "Frames shown") && shows(&f, "Stream pixels"), "at {width}: {:?}", f.drawn);
         assert_fits(&f, &format!("the cards at {width}"), false);
         let row = f.placed.iter().find(|(t, ..)| t == "Frame pacing").expect("the row").1;
         let words: Vec<Rect> = f.placed.iter().filter(|(t, ..)| ["Frames shown", "Frames arrive", "Screen refresh"].contains(&t.as_str())).map(|p| p.1).collect();
         assert_eq!(words.len(), 3, "at {width}");
         for word in words {
-            assert!(word.top() > row.bottom() && word.bottom() < row.center().y + 34.0 + crate::ui::settings_previews::CARD_H, "at {width} the legend stays inside its card: {word:?} under {row:?}");
+            assert!(word.top() > row.bottom() && word.bottom() < row.bottom() + 56.0 + crate::ui::settings_previews::CARD_H, "at {width} the legend stays inside its card: {word:?} under {row:?}");
         }
     }
 }

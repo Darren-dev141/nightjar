@@ -470,12 +470,12 @@ impl MacGlobalState {
         }
     }
 
-    #[allow(dead_code)]
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn owned_disable(&self) -> bool {
         self.owned_disable
     }
 
-    #[allow(dead_code)]
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn saved_mode(&self) -> i32 {
         self.saved_mode
     }
@@ -484,7 +484,7 @@ impl MacGlobalState {
         self.disable_unavailable
     }
 
-    #[allow(dead_code)]
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn restore_refused(&self) -> bool {
         self.restore_refused
     }

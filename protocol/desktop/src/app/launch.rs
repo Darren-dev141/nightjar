@@ -19,6 +19,15 @@ pub(crate) fn cli_stream_settled(
 }
 
 impl App {
+    /// From the initial check of who plays through the stream worker. While the launch
+    /// scene owns the controls, another start or a launcher shortcut must not take over.
+    pub(crate) fn launch_pending(&self) -> bool {
+        self.select_read.target().is_some()
+            || self.network_launch.is_some()
+            || self.probe.is_some()
+            || self.attempts.is_connecting()
+    }
+
     /// Resends the wake packets while the PC stays away, and ends the wait when it answers or the
     /// time is up.
     pub(crate) fn wake_step(&mut self) {
@@ -33,14 +42,13 @@ impl App {
 
     /// Drives the unattended measurement start (see `autostream`); does nothing otherwise.
     pub(crate) fn autostream_step(&mut self) {
+        if self.launch_pending() {
+            return;
+        }
         let Some(auto) = self.autostream.as_mut() else {
             return;
         };
-        if auto.failed
-            || self.attempts.is_connecting()
-            || self.network_launch.is_some()
-            || self.probe.is_some()
-        {
+        if auto.failed {
             return;
         }
         if let Some(why) = self.launcher.message_shown() {
@@ -229,6 +237,7 @@ impl App {
     /// Drives a `--host` start from the command line (see `cli`); does nothing otherwise.
     pub(crate) fn cli_step(&mut self) {
         let pending_reconnect = self.has_pending_device_reconnect();
+        let starting = self.launch_pending();
         let Some(cli) = self.cli.as_mut() else { return };
         if cli.failed.is_some() {
             return;
@@ -237,7 +246,7 @@ impl App {
         // The stream and any reconnect are over: --quit-on-exit closes Nightjar once any host reason arrives.
         if cli_stream_settled(
             self.streaming.is_some(),
-            self.attempts.is_connecting(),
+            starting,
             pending_reconnect,
             self.pending_end.is_some(),
         ) && cli.stream_ended(message.clone())
@@ -249,10 +258,7 @@ impl App {
             identity: self.hosts.identity().is_some(),
             host: cli.host_seen(&self.hosts),
             message,
-            busy: self.streaming.is_some()
-                || self.attempts.is_connecting()
-                || self.network_launch.is_some()
-                || self.probe.is_some(),
+            busy: self.streaming.is_some() || starting,
             confirming: self.pending_replace.is_some() || self.pin_pending.is_some(),
         };
         match cli.next(&seen) {
@@ -281,14 +287,17 @@ impl App {
     /// Who plays is read now, not taken from the last poll. One at a time: a second tap while the
     /// PC answers changes nothing.
     pub(crate) fn read_then_start(&mut self, host: u64, app: i32, resume: bool, too: bool) {
-        if !self.hosts.offers_continue_here(host) {
-            self.launch(host, app, resume, LaunchKind::Stream, LaunchFrom::Launcher);
-        } else if !self.select_read {
-            self.select_read = self.hosts.read_before_start(host, app, resume, too);
-            if !self.select_read {
-                self.launch(host, app, resume, LaunchKind::Stream, LaunchFrom::Launcher);
-            }
+        if self.launch_pending() {
+            return;
         }
+        if self.hosts.offers_continue_here(host) {
+            let token = self.select_read.begin(host, app);
+            if self.hosts.read_before_start(host, app, resume, too, token) {
+                return;
+            }
+            self.select_read.cancel();
+        }
+        self.launch(host, app, resume, LaunchKind::Stream, LaunchFrom::Launcher);
     }
 
     pub(crate) fn launch(
@@ -299,8 +308,7 @@ impl App {
         kind: LaunchKind,
         from: LaunchFrom,
     ) {
-        let busy =
-            self.attempts.is_connecting() || self.network_launch.is_some() || self.probe.is_some();
+        let busy = self.launch_pending();
         // A new start asks for full chroma as its settings say, and waits for the HDR report anew.
         if !busy {
             self.full_chroma_off = None;
@@ -333,6 +341,11 @@ impl App {
             )
         {
             return;
+        }
+        if from == LaunchFrom::Retry
+            && self.hosts.get(host_id).is_some_and(|host| retry_needs_apps(host, app_id, resume, kind))
+        {
+            self.hosts.load_apps(host_id);
         }
         self.network_launch = Some((host_id, app_id, resume, kind));
         self.network_query = Some(network::query(self.waker.clone()));
@@ -669,7 +682,7 @@ impl App {
                         (host_id, app_id, resume, kind),
                         None,
                         None,
-                        trf("The app list could not be loaded. {}", &[&why]),
+                        list_failure(&why),
                     );
                     return;
                 }
@@ -1304,5 +1317,18 @@ pub(crate) fn unreadable_list(hosts: &Hosts, host: u64) -> &'static str {
         tr("This PC is no longer in your list.")
     } else {
         tr("This device’s pairing key is not ready yet. Try again in a moment.")
+    }
+}
+
+/// Keep pairing blockers recognizable by the launch card, even when it was the
+/// app list that first reported them. Other failures keep the context of the read.
+pub(crate) fn list_failure(reason: &str) -> String {
+    let reason = tr(reason);
+    if reason == tr("This PC is not paired.")
+        || reason == tr("The PC presented a different certificate. Pair it again.")
+    {
+        reason.to_owned()
+    } else {
+        trf("The app list could not be loaded. {}", &[&reason])
     }
 }

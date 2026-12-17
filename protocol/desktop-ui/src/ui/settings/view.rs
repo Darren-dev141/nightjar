@@ -5,6 +5,12 @@ use super::*;
 /// The settings page's own state between frames.
 #[derive(Default)]
 pub(in crate::ui) struct SettingsView {
+    /// Consecutive frames can request focus again after a dialog or a controller action.
+    pub(super) last_main_frame: Option<u64>,
+    /// The optional PC, game and profile choices below Essentials.
+    pub(super) customize: bool,
+    /// The edited profile and the main settings search that led to Profiles.
+    pub(super) profile_editor: Option<(u64, String)>,
     /// The section shown while not searching; empty for the first.
     pub(in crate::ui) section: &'static str,
     /// The search, as typed.
@@ -28,6 +34,10 @@ pub(in crate::ui) struct SettingsView {
     pub(in crate::ui) to_top: bool,
     /// Reset all (or Clear all on a PC's, game's or profile's settings) waits for its confirmation.
     pub(in crate::ui) confirm_reset: bool,
+    /// Escape dismissed the inline confirmation. Return focus to the button that asked.
+    pub(super) focus_reset: bool,
+    /// Adding or removing an override can move the focused control on the next layout.
+    pub(super) reveal_after_edit: Option<Id>,
     /// The search field had focus last frame, so Escape leaves it before it leaves the page.
     pub(super) search_focused: bool,
     /// The first row drawn takes focus next frame (the search field was left); with none drawn,
@@ -46,6 +56,8 @@ pub(in crate::ui) struct SettingsView {
     pub(in crate::ui) test_pc: Option<u64>,
     /// The display's HDR state was read for this visit to the Recommended section.
     pub(in crate::ui) hdr_probed: bool,
+    /// Previewable rows whose visual details diagram is currently expanded.
+    pub(in crate::ui) open_previews: Vec<&'static str>,
 }
 
 impl SettingsView {
@@ -61,6 +73,7 @@ impl SettingsView {
     pub(super) fn open(&mut self, section: &'static str) {
         if self.section != section || self.searching() {
             self.to_top = true;
+            self.open_previews.clear();
         }
         if section == en("Recommended") {
             self.hdr_probed = false;
@@ -99,7 +112,7 @@ impl SettingsView {
         if self.rail_open() {
             self.rail_more = false;
             if rail_folded(self.section) {
-                self.open(RAIL_MAIN[0]);
+                self.open(ESSENTIALS);
             }
         } else {
             self.rail_more = true;

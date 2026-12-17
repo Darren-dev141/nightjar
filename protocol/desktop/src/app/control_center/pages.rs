@@ -19,9 +19,9 @@ pub(super) struct Host<'a> {
     pub(super) s: &'a mut Streaming,
     pub(super) pads: &'a mut Gamepads,
     pub(super) shortcuts: &'a mut shortcuts::Shortcuts,
+    pub(super) command_focus: &'a mut Option<egui::Id>,
     pub(super) controller_audio: &'a mut overlay::ControllerAudioCache,
     pub(super) session_page_requested: &'a mut bool,
-    pub(super) pending_exit: &'a mut Option<session_page::HostExit>,
     /// Offered host update version for the streaming PC, if `Feature::HostUpdate` is supported.
     pub(super) host_update: Option<&'a str>,
     /// Set to true when the player confirms installing the host update from the Control Center.
@@ -44,111 +44,159 @@ pub(super) struct Host<'a> {
     pub(super) audio_fold_drawn: bool,
 }
 
-impl Host<'_> {
-    /// One frame of what the dock shows: `tab`'s grouped page, or the sub-page a card opened.
-    pub(super) fn page(&mut self, ui: &mut egui::Ui, dock: &Dock, tab: DrawerTab, page: &mut stream_menu::Page, pressed: Option<Hotkey>, focus_first: bool) {
-        let (window, s, pads) = (self.window, &mut *self.s, &mut *self.pads);
-        match page {
-            stream_menu::Page::Confirm(exit) => match stream_menu::confirm(ui, *exit, focus_first) {
-                Some(true) => {
-                    if s.session_page_available() {
-                        *self.pending_exit = Some(*exit);
-                        *self.session_page_requested = true;
-                    } else {
-                        s.quit_app_and_leave();
-                    }
-                    self.next = Some(stream_menu::Page::Grid);
+/// The drawer supplies the active page and the current device's Back hint.
+pub(super) struct Input<'a> {
+    pub(super) dock: &'a Dock,
+    pub(super) tab: DrawerTab,
+    pub(super) page: &'a mut Page,
+    pub(super) pressed: Option<Hotkey>,
+    pub(super) focus_first: bool,
+    pub(super) back: Option<&'a str>,
+}
+
+/// The menu reads only the names and shortcuts it can show. A selection is handed back
+/// to the live host for I/O after the controls have handled the input.
+pub(super) struct Controls<'a> {
+    pub(super) platform: nightjar_policy::http::HostPlatform,
+    pub(super) shortcuts: &'a mut shortcuts::Shortcuts,
+    pub(super) commands: &'a [String],
+    pub(super) command_focus: &'a mut Option<egui::Id>,
+    pub(super) pending_command: &'a mut Option<usize>,
+}
+
+#[derive(Debug)]
+pub(super) enum Choice {
+    Stay,
+    Open(stream_menu::Page),
+    Card(stream_menu::Chosen),
+    Run(usize),
+    Send(shortcuts::Shortcut),
+    Saved,
+    InstallUpdate,
+}
+
+impl Controls<'_> {
+    pub(super) fn page(&mut self, ui: &mut egui::Ui, input: Input<'_>) -> Choice {
+        let Input { dock, tab, page, pressed, focus_first, back } = input;
+        use stream_menu::{Chosen, Edited, ShortcutChoice};
+
+        let choice = match page {
+            Page::Grid => {
+                let chosen = stream_menu::tab_cards_for_platform(ui, dock, tab, self.shortcuts, pressed, focus_first, self.platform);
+                // A pointer activation does not give the card keyboard focus. Remember the
+                // actual opener before the drawer falls back to focusing the active tab.
+                if let Some(Chosen::Tile(id @ ("shortcuts" | "server_commands" | "native_page" | "party_mix"))) = chosen {
+                    ui.ctx().memory_mut(|m| m.request_focus(stream_menu::card_id(id)));
                 }
-                // Cancel goes back to the page the question was asked from.
-                Some(false) => self.next = Some(stream_menu::Page::Grid),
-                None => {}
-            },
-            stream_menu::Page::ConfirmDisconnect => match stream_menu::confirm_disconnect(ui, focus_first) {
-                Some(true) => s.exit = Some(Exit::User),
-                Some(false) => self.next = Some(stream_menu::Page::Grid),
-                None => {}
-            },
-            stream_menu::Page::ConfirmUpdateHost { version } => match stream_menu::confirm_update_host(ui, version, focus_first) {
-                Some(true) => {
-                    *self.install_host_update = true;
-                    s.exit = Some(Exit::User);
-                    self.next = Some(stream_menu::Page::Grid);
-                }
-                Some(false) => self.next = Some(stream_menu::Page::Grid),
-                None => {}
-            },
-            stream_menu::Page::Shortcuts => match stream_menu::shortcuts_page_for_platform(ui, self.shortcuts, focus_first, s.facts.host_platform) {
-                Some(stream_menu::ShortcutChoice::Send(shortcut)) => {
-                    s.toggle_menu(window, pads);
-                    s.send_shortcut(&shortcut);
-                }
-                Some(stream_menu::ShortcutChoice::Edit(index)) => {
-                    self.next = Some(stream_menu::Page::Editor(stream_menu::Draft::edit(&self.shortcuts.data[index])));
-                }
-                Some(stream_menu::ShortcutChoice::Add) => self.next = Some(stream_menu::Page::Editor(stream_menu::Draft::default())),
-                None => {}
-            },
-            stream_menu::Page::Editor(draft) => match stream_menu::editor_for_platform(ui, draft, self.shortcuts, focus_first, s.facts.host_platform) {
-                stream_menu::Edited::Stay => {}
-                stream_menu::Edited::Changed => {
-                    self.shortcuts_changed = true;
-                    self.next = Some(stream_menu::Page::Shortcuts);
-                }
-                stream_menu::Edited::Cancel => self.next = Some(stream_menu::Page::Shortcuts),
-            },
-            stream_menu::Page::Commands => self.commands(ui, focus_first),
-            stream_menu::Page::PartyAudio => self.party_audio(ui, focus_first),
-            stream_menu::Page::Grid => {
-                self.tab_page(ui, dock, tab, pressed, focus_first);
+                return match chosen {
+                    Some(Chosen::Tile("shortcuts")) => Choice::Open(Page::Shortcuts),
+                    Some(Chosen::Tile("server_commands")) => Choice::Open(Page::Commands),
+                    Some(chosen) => Choice::Card(chosen),
+                    None => Choice::Stay,
+                };
             }
-        }
-        if matches!(page, stream_menu::Page::Shortcuts | stream_menu::Page::Editor(_) | stream_menu::Page::Commands | stream_menu::Page::PartyAudio) {
-            ui.add_space(theme::space::M);
-            if menu_style::action_keys(ui, glyphs::Icon::Back, tr("Back"), Some(crate::shortcuts::Key::Escape.cap().as_ref())).clicked() {
-                self.s.pending_command = None;
-                self.next = Some(if matches!(page, stream_menu::Page::Editor(_)) {
-                    stream_menu::Page::Shortcuts
-                } else {
-                    stream_menu::Page::Grid
-                });
+            Page::Confirm(_) | Page::ConfirmDisconnect => unreachable!("answered by the drawer"),
+            Page::ConfirmUpdateHost { version } => {
+                return match stream_menu::confirm_update_host(ui, version, focus_first) {
+                    Some(true) => Choice::InstallUpdate,
+                    Some(false) => Choice::Open(Page::Grid),
+                    None => Choice::Stay,
+                };
             }
+            Page::Shortcuts => match stream_menu::shortcuts_page_for_platform(ui, self.shortcuts, focus_first, self.platform) {
+                Some(ShortcutChoice::Send(shortcut)) => Choice::Send(shortcut),
+                Some(ShortcutChoice::Edit(index)) => Choice::Open(Page::Editor(stream_menu::Draft::edit(&self.shortcuts.data[index]))),
+                Some(ShortcutChoice::Add) => Choice::Open(Page::Editor(stream_menu::Draft::default())),
+                None => Choice::Stay,
+            },
+            Page::Editor(draft) => match stream_menu::editor_for_platform(ui, draft, self.shortcuts, focus_first, self.platform) {
+                Edited::Stay => Choice::Stay,
+                Edited::Changed => Choice::Saved,
+                Edited::Cancel => Choice::Open(Page::Shortcuts),
+            },
+            Page::Commands => self.commands(ui, focus_first),
+            Page::PartyAudio => Choice::Stay,
+        };
+        ui.add_space(theme::space::M);
+        if menu_style::action_keys(ui, glyphs::Icon::Back, tr("Back"), back).clicked() {
+            super::back(page, self.pending_command).map_or(Choice::Stay, Choice::Open)
+        } else {
+            choice
         }
     }
 
-    /// The PC's commands. The question takes the list's place with Cancel focused, as the other
-    /// confirmations do.
-    fn commands(&mut self, ui: &mut egui::Ui, focus_first: bool) {
-        let (ctx, s) = (self.ctx, &mut *self.s);
-        match s.pending_command {
-            Some(index) => {
-                menu_style::text_block(ui, &trf("Run ‘{}’ on the PC?", &[&s.facts.server_commands[index]]));
-                ui.horizontal(|ui| {
-                    let run = menu_style::button(ui, tr("Run command"));
-                    let cancel = menu_style::button(ui, tr("Cancel"));
-                    if focus_first { cancel.request_focus(); }
-                    if run.clicked() {
-                        s.pending_command = None;
-                        s.server_command(index);
-                    }
-                    if cancel.clicked() { s.pending_command = None; }
-                });
-            }
-            None => {
-                let mut focused = false;
-                for (index, name) in s.facts.server_commands.iter().enumerate() {
-                    if !name.is_empty() {
-                        let response = menu_style::action(ui, glyphs::Icon::Terminal, name, None);
-                        if focus_first && !focused {
-                            response.request_focus();
-                            focused = true;
-                        }
-                        if response.clicked() {
-                            s.pending_command = Some(index);
-                            ctx.memory_mut(|m| m.surrender_focus(m.focused().unwrap_or(egui::Id::NULL)));
-                        }
-                    }
+    fn commands(&mut self, ui: &mut egui::Ui, focus_first: bool) -> Choice {
+        if let Some(index) = *self.pending_command {
+            menu_style::text_block(ui, &trf("Run ‘{}’ on the PC?", &[&self.commands[index]]));
+            ui.add_space(theme::space::M);
+            let width = ((ui.available_width() - menu_style::TILE_GAP) / 2.0).floor();
+            return ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = menu_style::TILE_GAP;
+                let cancel = menu_style::exit_button(ui, width, glyphs::Icon::Back, tr("Cancel"), None, ui::Tone::Quiet);
+                let run = menu_style::exit_button(ui, width, glyphs::Icon::Terminal, tr("Run command"), None, ui::Tone::Quiet);
+                if focus_first { cancel.request_focus(); }
+                if run.clicked() || cancel.clicked() {
+                    *self.pending_command = None;
                 }
+                if run.clicked() { Choice::Run(index) } else { Choice::Stay }
+            }).inner;
+        }
+        let restore = self.command_focus.take();
+        let mut focus = focus_first && restore.is_none();
+        for (index, name) in self.commands.iter().enumerate().filter(|(_, name)| !name.is_empty()) {
+            let response = menu_style::action(ui, glyphs::Icon::Terminal, name, None);
+            if focus || restore == Some(response.id) {
+                response.request_focus();
+                focus = false;
             }
+            if response.clicked() {
+                *self.command_focus = Some(response.id);
+                *self.pending_command = Some(index);
+                ui.ctx().memory_mut(|m| m.surrender_focus(m.focused().unwrap_or(egui::Id::NULL)));
+            }
+        }
+        Choice::Stay
+    }
+}
+
+impl Host<'_> {
+    pub(super) fn page(&mut self, ui: &mut egui::Ui, input: Input<'_>) {
+        let (dock, tab, on_module) = (input.dock, input.tab, *input.page == Page::Grid);
+        if *input.page == Page::PartyAudio {
+            self.party_audio(ui, input.focus_first);
+        }
+        if on_module && tab == DrawerTab::Quick && let Some(notice) = self.s.launch_notice() {
+            cards::notice_row(ui, notice);
+            ui.add_space(cards::GAP);
+        }
+        let choice = Controls {
+            platform: self.s.facts.host_platform,
+            shortcuts: self.shortcuts,
+            commands: &self.s.facts.server_commands,
+            pending_command: &mut self.s.pending_command,
+            command_focus: self.command_focus,
+        }.page(ui, input);
+        match choice {
+            Choice::Stay => {}
+            Choice::Open(next) => self.next = Some(next),
+            Choice::Card(chosen) => self.chosen(Some(chosen)),
+            Choice::Run(index) => self.s.server_command(index),
+            Choice::Send(shortcut) => {
+                self.s.toggle_menu(self.window, self.pads);
+                self.s.send_shortcut(&shortcut);
+            }
+            Choice::Saved => {
+                self.shortcuts_changed = true;
+                self.next = Some(Page::Shortcuts);
+            }
+            Choice::InstallUpdate => {
+                *self.install_host_update = true;
+                self.s.exit = Some(Exit::User);
+                self.next = Some(Page::Grid);
+            }
+        }
+        if on_module {
+            self.tab_page(ui, dock, tab);
         }
     }
 
@@ -176,13 +224,7 @@ impl Host<'_> {
     ///   video encoder load, and Picture rows.
     /// - `Audio`: Audio cards and host/controller audio rows.
     /// - `ControlsPc`: grouped Controller, PC, Guests, and Power cards and rows.
-    fn tab_page(&mut self, ui: &mut egui::Ui, dock: &Dock, tab: DrawerTab, pressed: Option<Hotkey>, focus_first: bool) {
-        if tab == DrawerTab::Quick && let Some(notice) = self.s.launch_notice() {
-            cards::notice_row(ui, notice);
-            ui.add_space(cards::GAP);
-        }
-        let chosen = stream_menu::tab_cards_for_platform(ui, dock, tab, self.shortcuts, pressed, focus_first, self.s.facts.host_platform);
-        self.chosen(chosen);
+    fn tab_page(&mut self, ui: &mut egui::Ui, dock: &Dock, tab: DrawerTab) {
         let has_cards = tab
             .modules()
             .iter()
@@ -344,7 +386,6 @@ impl Host<'_> {
                 }
                 "controller_mouse" => s.toggle_controller_mouse(pads),
                 "overlay" => s.overlay_visible = !s.overlay_visible,
-                "shortcuts" => self.next = Some(stream_menu::Page::Shortcuts),
                 "microphone" => {
                     let muted = !s.microphone_muted;
                     s.mute_microphone(muted, pads);
@@ -353,7 +394,6 @@ impl Host<'_> {
                 "bitrate" => self.select = Some(Module::Picture),
                 "clipboard_send" => s.clipboard(true),
                 "clipboard_receive" => s.clipboard(false),
-                "server_commands" => self.next = Some(stream_menu::Page::Commands),
                 "native_page" => *self.session_page_requested = true,
                 "suspend_game" | "resume_game" => s.quick_suspend_tile(id),
                 // Save clip, then Start / Stop recording; one the host cannot take now says why below.

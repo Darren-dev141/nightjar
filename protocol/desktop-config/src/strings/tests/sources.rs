@@ -1,7 +1,7 @@
 //! Source inventories for the desktop localization table tests (`SOURCES` and `MARKED_ONLY`).
 
 /// The UI sources, up to their test modules.
-pub(super) const SOURCES: [(&str, &str); 107] = [
+pub(super) const SOURCES: [(&str, &str); 112] = [
     ("strings.rs", include_str!("../../strings.rs")),
     ("app_types.rs", include_str!("../../app_types.rs")),
     ("gamepad_types.rs", include_str!("../../gamepad_types.rs")),
@@ -19,6 +19,7 @@ pub(super) const SOURCES: [(&str, &str); 107] = [
     ("ui/hero_stage.rs", include_str!("../../../../desktop-ui/src/ui/hero_stage.rs")),
     ("ui/demo.rs", include_str!("../../../../desktop-ui/src/ui/demo.rs")),
     ("ui/library.rs", include_str!("../../../../desktop-ui/src/ui/library.rs")),
+    ("ui/library/availability.rs", include_str!("../../../../desktop-ui/src/ui/library/availability.rs")),
     ("ui/library/helpers.rs", include_str!("../../../../desktop-ui/src/ui/library/helpers.rs")),
     ("ui/pages.rs", include_str!("../../../../desktop-ui/src/ui/pages.rs")),
     ("ui/host_details_limiter.rs", include_str!("../../../../desktop-ui/src/ui/host_details_limiter.rs")),
@@ -31,8 +32,10 @@ pub(super) const SOURCES: [(&str, &str); 107] = [
     ("ui/settings/choices.rs", include_str!("../../../../desktop-ui/src/ui/settings/choices.rs")),
     ("ui/settings/controller_section.rs", include_str!("../../../../desktop-ui/src/ui/settings/controller_section.rs")),
     ("ui/settings/controls_sections.rs", include_str!("../../../../desktop-ui/src/ui/settings/controls_sections.rs")),
+    ("ui/settings/essentials.rs", include_str!("../../../../desktop-ui/src/ui/settings/essentials.rs")),
     ("ui/controller_studio.rs", include_str!("../../../../desktop-ui/src/ui/controller_studio.rs")),
     ("ui/settings_previews/strip.rs", include_str!("../../../../desktop-ui/src/ui/settings_previews/strip.rs")),
+    ("ui/settings/profiles.rs", include_str!("../../../../desktop-ui/src/ui/settings/profiles.rs")),
     ("ui/settings/rows.rs", include_str!("../../../../desktop-ui/src/ui/settings/rows.rs")),
     ("ui/settings/ios.rs", include_str!("../../../../desktop-ui/src/ui/settings/ios.rs")),
     ("ui/settings/tv.rs", include_str!("../../../../desktop-ui/src/ui/settings/tv.rs")),
@@ -88,6 +91,8 @@ pub(super) const SOURCES: [(&str, &str); 107] = [
     ("stream/doctor.rs", include_str!("../../../../desktop-media/src/stream/doctor.rs")),
     ("stream/doctor_v2.rs", include_str!("../../../../desktop-media/src/stream/doctor_v2.rs")),
     ("update_banner.rs", include_str!("../../../../desktop-ui/src/update_banner.rs")),
+    ("ui/destinations.rs", include_str!("../../../../desktop-ui/src/ui/destinations.rs")),
+    ("workspaces.rs", include_str!("../../../../desktop-ui/src/workspaces.rs")),
     ("update_check.rs", include_str!("../../../../desktop/src/update_check.rs")),
     ("pin_ui.rs", include_str!("../../../../desktop-ui/src/pin_ui.rs")),
     ("ui/help.rs", include_str!("../../../../desktop-ui/src/ui/help.rs")),

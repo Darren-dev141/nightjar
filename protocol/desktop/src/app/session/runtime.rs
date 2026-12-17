@@ -173,16 +173,10 @@ impl App {
                 self.overlay.input = source;
                 streaming.needs_redraw = true;
             }
-            let back_button = if self.pads.swap_face_buttons { SDL_GAMEPAD_BUTTON_SOUTH } else { SDL_GAMEPAD_BUTTON_EAST };
-            // SAFETY: union members read by event type.
-            let key_back = kind == SDL_EVENT_KEY_DOWN && unsafe { event.key.scancode } == SDL_SCANCODE_ESCAPE;
-            let pad_back = kind == SDL_EVENT_GAMEPAD_BUTTON_DOWN && unsafe {
-                event.gbutton.button == back_button.0 as u8 || event.gbutton.button == SDL_GAMEPAD_BUTTON_BACK.0 as u8
-            };
-            let back = key_back || pad_back;
+            let back = overlay::menu_back(event, self.pads.swap_face_buttons);
             let popup_open = egui::Popup::is_any_open(&self.gui.ctx);
             if popup_open && back {
-                if pad_back {
+                if kind == SDL_EVENT_GAMEPAD_BUTTON_DOWN {
                     for e in gui::tap(egui::Key::Escape) {
                         self.gui.push(e);
                     }
@@ -194,7 +188,7 @@ impl App {
                 streaming.needs_redraw = true;
                 return true;
             }
-            let page = self.overlay.menu_page != stream_menu::Page::Grid;
+            let page = self.overlay.menu.page != stream_menu::Page::Grid;
             match menu_step(key_action, back, repeat, streaming.shortcut_sheet.is_some(), self.overlay.session_page.is_some(), page) {
                 MenuStep::Pass => {}
                 MenuStep::Swallow => return true,
@@ -221,20 +215,7 @@ impl App {
                 }
                 MenuStep::CloseSheet => { streaming.close_shortcut_sheet(self.window, &mut self.pads); return true; }
                 MenuStep::ClosePage => {
-                    if self.overlay.menu_page == stream_menu::Page::Commands
-                        && streaming.pending_command.take().is_some()
-                    {
-                        streaming.needs_redraw = true;
-                        return true;
-                    }
-                    streaming.pending_command = None;
-                    if matches!(self.overlay.menu_page, stream_menu::Page::Editor(_)) {
-                        self.overlay.menu_page = stream_menu::Page::Shortcuts;
-                    } else {
-                        self.overlay.menu_page = stream_menu::Page::Grid;
-                        // Back on the module's page, the focus returns to the card that opened the page left.
-                        self.overlay.center.restore_focus(&self.gui.ctx);
-                    }
+                    self.overlay.menu.back_from_page(&self.gui.ctx, &mut streaming.pending_command);
                     streaming.needs_redraw = true;
                     return true;
                 }
@@ -249,8 +230,7 @@ impl App {
             if kind == SDL_EVENT_GAMEPAD_BUTTON_DOWN && !page && self.overlay.session_page.is_none() && streaming.shortcut_sheet.is_none() {
                 // SAFETY: union member read by event type.
                 let button = SDL_GamepadButton(i32::from(unsafe { event.gbutton.button }));
-                if let Some(key) = stream_menu::offered_hotkey(hotkey_sdl::menu_nav_button(button), &self.overlay.menu_hotkeys) {
-                    self.overlay.menu_hotkey = Some(key);
+                if self.overlay.menu.button(button) {
                     streaming.needs_redraw = true;
                     return true;
                 }
@@ -266,12 +246,8 @@ impl App {
                     _ => None,
                 };
                 if let Some(right) = right {
-                    if let Some(forward) = self.overlay.triggers.pull(right, axis.value)
-                        && !page
-                        && self.overlay.session_page.is_none()
-                        && streaming.shortcut_sheet.is_none()
-                    {
-                        self.overlay.center.request_step(forward);
+                    let covered = self.overlay.session_page.is_some() || streaming.shortcut_sheet.is_some();
+                    if self.overlay.menu.trigger(right, axis.value, covered) {
                         streaming.needs_redraw = true;
                     }
                     return true;

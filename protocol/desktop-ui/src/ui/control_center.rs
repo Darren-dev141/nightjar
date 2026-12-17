@@ -261,15 +261,7 @@ fn paint_panel(ui: &Ui, g: &Geometry, _surface: Surface) {
     if high {
         glass::rim(&mut shapes, ctx, outer, RADIUS, 2.0, &|_| ob::GLASS_SOLID_RIM);
     } else {
-        // Luminous 1 px top-to-bottom specular rim over Smoked Obsidian (zero stream-time blur).
-        let top_y = outer.top();
-        let h = outer.height().max(1.0);
-        let rim_top = ob::DRAWER_PANEL_RIM_TOP;
-        let rim_bot = ob::DRAWER_PANEL_RIM;
-        glass::rim(&mut shapes, ctx, outer, RADIUS, 1.0, &|p| {
-            let t = ((p.y - top_y) / h).clamp(0.0, 1.0);
-            rim_top.lerp_to_gamma(rim_bot, t)
-        });
+        glass::rim(&mut shapes, ctx, outer, RADIUS, 1.0, &|_| ob::DRAWER_PANEL_RIM);
     }
     ui.painter().extend(shapes);
 }

@@ -2,6 +2,447 @@
 
 use super::*;
 
+const RESET: &str = "Connection reset by peer (os error 104)";
+const OFFLINE_STEP: &str = "Check the PC’s address and make sure its streaming app is running.";
+
+fn unreachable_manual_pc() -> Frames {
+    let mut f = Frames::new(record("", false, false), Reach::Offline);
+    f.hosts.list[0].error = Some(RESET.into());
+    f.hosts.discovering = true;
+    f.ctx.enable_accesskit();
+    f.settle();
+    f
+}
+
+#[test]
+fn a_manual_retry_announces_a_fast_refusal_once_even_without_a_checking_frame() {
+    for action in ["button", "card", "menu"] {
+        let mut f = unreachable_manual_pc();
+        let id = f.hosts.list[0].id;
+        let retry = Id::unique(("pc-action", id));
+        let body = Id::unique(("pc-card", id));
+        assert!(shows(&f, OFFLINE_STEP) && shows(&f, "View details"));
+        assert!(!shows(&f, RESET) && !shows(&f, "Pair") && !shows(&f, "Still offline"));
+        let commands = if action == "menu" {
+            f.press(Key::F2);
+            assert!(focus_shows(&f, "Check again"));
+            f.press(Key::Enter)
+        } else {
+            let rect = f.ctx.read_response(if action == "card" { body } else { retry }).unwrap().rect;
+            f.click_at(rect.center(), egui::PointerButton::Primary)
+        };
+        assert!(matches!(commands.as_slice(), [Command::Refresh(pc)] if *pc == id), "{action}");
+        // The worker has already answered by the first redraw and the error hasn't changed.
+        f.l.pc_recheck_started(id, "");
+        assert!(f.settle().is_empty());
+        let answer = "192.0.2.7 is still offline.";
+        assert!(shows(&f, "Still offline") && shows(&f, answer), "{action} {:?}", f.drawn);
+        assert!(f.access.as_ref().unwrap().nodes.iter().any(|(_, n)| {
+            n.live() == Some(egui::accesskit::Live::Polite) && n.value() == Some(answer)
+        }));
+        assert!(f.no_dialog() && !shows(&f, RESET));
+        // The next background poll, even with a different error, makes no new announcement.
+        f.time += 6.;
+        f.hosts.list[0].error = Some("timeout".into());
+        f.settle();
+        assert!(shows(&f, "Offline") && !shows(&f, "Still offline") && !shows(&f, answer));
+        assert!(!shows(&f, "timeout"));
+        f.hosts.list[0].reach = Reach::Online;
+        f.settle();
+        assert!(shows(&f, "Pair") && !shows(&f, "192.0.2.7 is online."));
+    }
+}
+
+#[test]
+fn a_pending_retry_cannot_repeat_or_activate_pair_as_the_pc_returns() {
+    let mut f = unreachable_manual_pc();
+    let id = f.hosts.list[0].id;
+    f.l.pc_recheck_started(id, "");
+    f.hosts.list[0].checking = true;
+    f.settle();
+    assert!(shows(&f, "Checking…") && !shows(&f, "Still offline"));
+    let tree = f.access.as_ref().unwrap();
+    let retry = tree.nodes.iter().find(|(id, _)| *id == tree.focus).unwrap();
+    assert!(retry.1.is_disabled() && !retry.1.supports_action(egui::accesskit::Action::Click));
+    assert!(f.press(Key::Enter).is_empty());
+    let body = f.ctx.read_response(Id::unique(("pc-card", id))).unwrap().rect;
+    assert!(f.click_at(body.center(), egui::PointerButton::Primary).is_empty());
+    f.ctx.memory_mut(|m| m.request_focus(Id::unique(("pc-action", id))));
+    f.press(Key::F2);
+    assert!(focus_shows(&f, "Check again"));
+    assert!(f.press(Key::Enter).is_empty() && f.options_open());
+    // A manually added PC only just learned its name and unique ID.
+    let pc = &mut f.hosts.list[0];
+    pc.checking = false;
+    pc.reach = Reach::Online;
+    pc.record.name = "Studio".into();
+    pc.record.unique_id = "uid".into();
+    pc.error = None;
+    assert!(f.press(Key::Enter).is_empty(), "the old row may now say Pair");
+    assert!(f.options_open());
+    f.press(Key::Escape);
+    assert!(shows(&f, "Studio is online.") && shows(&f, "Pair"));
+    assert!(matches!(f.press(Key::Enter).as_slice(), [Command::Pair(pc)] if *pc == id));
+}
+
+#[test]
+fn recheck_results_do_not_follow_a_replaced_or_removed_pc_or_outlive_recovery() {
+    for gone in [false, true] {
+        let mut f = Frames::new(record("Den", true, false), Reach::Offline);
+        let id = f.hosts.list[0].id;
+        f.l.pc_recheck_started(id, "Den");
+        f.hosts.list[0].checking = true;
+        f.settle();
+        let body = f.ctx.read_response(Id::unique(("pc-card", id))).unwrap().rect;
+        let commands = f.click_at(body.center(), egui::PointerButton::Primary);
+        assert!(matches!(commands.as_slice(), [Command::OpenApps(pc)] if *pc == id));
+        if gone {
+            f.hosts.list.clear();
+        } else {
+            f.hosts.list[0].record = record("Another", true, false);
+            f.hosts.list[0].checking = false;
+        }
+        f.settle();
+        assert!(f.l.pc_rechecks.is_empty() && !shows(&f, "Still offline"));
+    }
+    let mut f = unreachable_manual_pc();
+    f.l.pc_recheck_started(f.hosts.list[0].id, "");
+    f.settle();
+    assert!(shows(&f, "Still offline"));
+    f.hosts.list[0].reach = Reach::Online;
+    f.settle();
+    assert!(f.l.pc_rechecks.is_empty() && !shows(&f, "192.0.2.7 is still offline."));
+}
+
+#[test]
+fn an_unreachable_pc_only_exposes_diagnostics_in_details_and_keeps_recovery() {
+    let mut f = unreachable_manual_pc();
+    let id = f.hosts.list[0].id;
+    // A cached answer with one-time pairing must not enable either pairing action.
+    f.hosts.list[0].info = Some(answer(false, 0));
+    f.press(Key::F2);
+    assert!(f.options_open() && focus_shows(&f, "Check again"));
+    for label in ["Check again", "Customize for this PC", "View details", "Pairing help", "Manage PC"] {
+        assert!(shows(&f, label), "{label} {:?}", f.drawn);
+    }
+    for label in ["Pair", "Pair with one-time PIN", RESET] {
+        assert!(!shows(&f, label));
+    }
+    let mut commands = Vec::new();
+    for option in [HostOption::Pair, HostOption::PairOtp] {
+        assert!(f.l.choose_host_option(&f.hosts.list[0], option, &mut commands).is_none());
+    }
+    assert!(commands.is_empty());
+    assert!(!f.access.as_ref().unwrap().nodes.iter().any(|(_, n)| {
+        [n.label(), n.value(), n.description()].into_iter().flatten().any(|s| s.contains(RESET))
+    }));
+    f.select_pc_option(HostOption::Details);
+    assert_eq!(f.l.screen, Screen::HostDetails(id));
+    assert!(shows(&f, RESET));
+    assert!(f.access.as_ref().unwrap().nodes.iter().any(|(_, n)| {
+        [n.label(), n.value()].into_iter().flatten().any(|s| s.contains(RESET))
+    }));
+    f.press(Key::Escape);
+    assert_eq!(f.l.screen, Screen::Hosts);
+    assert!(focus_shows(&f, "Try again") && !shows(&f, RESET));
+    f.press(Key::F2);
+    f.select_pc_option(HostOption::Manage);
+    assert!(shows(&f, "Remove PC") && shows(&f, "Rename"));
+}
+
+#[test]
+fn offline_recovery_is_readable_on_a_handheld_and_when_zoomed() {
+    for size in [vec2(320., 520.), vec2(720., 400.), vec2(1280. / 1.5, 720. / 1.5)] {
+        let mut f = unreachable_manual_pc();
+        f.size = size;
+        f.l.settings.language = Language::German;
+        f.l.settings.reduce_motion = ReduceMotion::Reduce;
+        if size.x > 800. {
+            f.l.settings.ui_zoom = 150;
+        }
+        let id = f.hosts.list[0].id;
+        f.l.pc_recheck_started(id, "");
+        f.settle();
+        assert_fits(&f, "handheld retry", true);
+        let retry = f.ctx.read_response(Id::unique(("pc-action", id))).unwrap().rect;
+        let more = f.ctx.read_response(Id::unique(("pc-action", id)).with("options")).unwrap().rect;
+        assert!(retry.height() >= 48. && more.width() >= 48. && !more.intersects(retry));
+        f.press(Key::F2);
+        assert_fits(&f, "handheld recovery menu", true);
+        assert!(focus_shows(&f, tr("Check again")) && !shows(&f, tr("Pair")));
+        f.select_pc_option(HostOption::Details);
+        assert_eq!(f.l.screen, Screen::HostDetails(id));
+        assert!(shows(&f, RESET));
+    }
+}
+
+#[test]
+#[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
+fn pc_recheck_screenshots() {
+    let Some(dir) = std::env::var_os("NIGHTJAR_SHOTS").map(std::path::PathBuf::from) else { return };
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, width, height, language) in [
+        ("night", 1280., 800., Language::English),
+        ("small", 320., 520., Language::German),
+        ("landscape", 720., 400., Language::English),
+    ] {
+        let mut f = unreachable_manual_pc();
+        f.shots = true;
+        f.size = vec2(width, height);
+        f.l.settings.language = language;
+        f.l.settings.theme = if name == "small" { crate::config::Theme::Light } else { crate::config::Theme::Dark };
+        f.l.settings.reduce_motion = ReduceMotion::Reduce;
+        f.l.input_source = crate::input_source::InputSource::Keyboard;
+        f.l.pc_recheck_started(f.hosts.list[0].id, "");
+        f.settle();
+        f.shoot(&dir, &format!("retry-{name}"));
+        f.press(Key::F2);
+        f.settle();
+        f.shoot(&dir, &format!("recovery-{name}"));
+        if name == "night" {
+            f.select_pc_option(HostOption::Details);
+            f.settle();
+            f.shoot(&dir, "details");
+        }
+    }
+}
+
+#[test]
+fn freshly_paired_pc_options_prioritise_the_library_and_hide_locked_power_details_until_opened() {
+    use HostOption::*;
+    let mut f = paired_menu_state(false).frames();
+    f.ctx.enable_accesskit();
+    f.size = vec2(1280.0, 720.0);
+    f.settle();
+    let options = host_options(&f.hosts.list[0]);
+    assert_eq!(options, [OpenLibrary, Settings, MicOnly, Files, PairAnother, Manage, Power]);
+    f.press(Key::F2);
+    assert!(focus_shows(&f, "Open library"));
+    assert!(shows(&f, "Device permissions"));
+    for action in options {
+        let (_, text, clip) = f.placed.iter().rfind(|(t, ..)| t == tr(action.label())).unwrap();
+        assert!(clip.contains_rect(*text), "{action:?} fits without scrolling");
+    }
+    for action in [HibernatePc, RestartPc, ShutDownPc, Remove, Unpair, Rename] {
+        assert!(!shows(&f, tr(action.label())), "{action:?} belongs on a subpage");
+    }
+
+    f.select_pc_option(Power);
+    assert!(focus_shows(&f, "Back"));
+    let power = HostMenuPage::Power.options(&f.hosts.list[0]);
+    assert_eq!(power, [Back, HibernatePc, RestartPc]);
+    for option in [HibernatePc, RestartPc] {
+        f.press(Key::ArrowDown);
+        let reason = option.blocked(&f.hosts.list[0]).unwrap();
+        assert_eq!(f.drawn.iter().filter(|s| *s == tr(reason)).count(), 1);
+        assert!(focus_shows(&f, tr(option.label())));
+        let tree = f.access.as_ref().unwrap();
+        let node = tree.nodes.iter().find(|(id, _)| *id == tree.focus).unwrap();
+        let label = format!("{}, {}", tr(option.label()), tr(reason));
+        assert_eq!(node.1.label(), Some(label.as_str()));
+        assert!(node.1.is_disabled());
+        assert!(!node.1.supports_action(egui::accesskit::Action::Click));
+        assert!(f.press(Key::Enter).is_empty() && f.options_open());
+    }
+}
+
+#[test]
+fn power_and_management_go_back_to_the_opener_even_after_a_poll() {
+    for opener in [HostOption::Power, HostOption::Manage] {
+        let mut f = paired_menu_state(false).frames();
+        f.l.tv = true;
+        f.l.input_source = crate::input_source::InputSource::Remote;
+        f.size = vec2(1280.0, 720.0);
+        f.settle();
+        let card = f.ctx.memory(|m| m.focused());
+        f.press(Key::F2);
+        f.select_pc_option(opener);
+        assert!(focus_shows(&f, "Back"));
+        assert!(!shows(&f, "Enter"));
+        // A game starts as we go Back, moving the opener down one row.
+        f.hosts.list[0].begin_art(7, "");
+        f.hosts.list[0].info.as_mut().unwrap().current_game = 7;
+        assert!(f.press(Key::Enter).is_empty(), "a second OK on the page goes Back");
+        // On a short TV, the new position of the opener can be below the fold.
+        // Let the scroll finish before comparing its painted and focus rectangles.
+        f.settle();
+        f.settle();
+        assert!(focus_shows(&f, tr(opener.label())), "{opener:?} {:?}", f.drawn);
+        f.press(Key::Enter);
+        assert!(focus_shows(&f, "Back"));
+        pad_press(&mut f, Key::Escape);
+        f.settle();
+        f.settle();
+        assert!(focus_shows(&f, tr(opener.label())));
+        pad_press(&mut f, Key::Escape);
+        assert!(f.no_dialog());
+        assert_eq!(f.ctx.memory(|m| m.focused()), card);
+    }
+}
+
+#[test]
+fn a_long_offline_error_leaves_room_to_recover_without_a_wake_address() {
+    let mut f = Frames::new(record("Studio PC", true, false), Reach::Offline);
+    f.hosts.list[0].error = Some("Verbindung fehlgeschlagen. ".repeat(120));
+    fit_150(&mut f);
+    f.press(Key::F2);
+    assert!(f.options_open());
+    assert_fits(&f, "offline recovery", true);
+    assert!(focus_shows(&f, tr("Check again")));
+    assert!(matches!(f.press(Key::Enter).as_slice(), [Command::Refresh(_)]));
+}
+
+#[test]
+fn offline_home_and_game_actions_follow_wake_settings_and_ignore_a_changed_target() {
+    for (home, width) in [(true, 1280.0), (false, 1280.0), (false, 500.0)] {
+        let mut f = if home { home_with_games(1) } else { game_page_with_profiles(&[]) };
+        let pc = f.hosts.list[0].id;
+        let play = Id::unique(if home { "hero-play" } else { "game-play" });
+        f.size = vec2(width, 800.);
+        f.hosts.list[0].reach = Reach::Offline;
+        f.l.settings.wake_on_lan = false;
+        f.settle();
+        f.ctx.memory_mut(|m| m.request_focus(play));
+        f.settle();
+        assert!(focus_shows(&f, "Try again") && !shows(&f, "Wake up"), "{home} {width} {:?}", f.drawn);
+        assert!(f.press(Key::Enter).iter().any(|c| matches!(c, Command::Refresh(id) if *id == pc)));
+        // A newly enabled Wake up must never run on the press aimed at Try again.
+        f.hosts.list[0].record.settings = Some(serde_json::from_str(r#"{"wake_on_lan":true}"#).unwrap());
+        assert!(!f.press(Key::Enter).iter().any(|c| matches!(c, Command::Wake(_))));
+        assert!(focus_shows(&f, "Wake up"));
+        assert!(f.press(Key::Enter).iter().any(|c| matches!(c, Command::Wake(id) if *id == pc)));
+    }
+}
+
+#[test]
+fn power_rechecks_permissions_and_keeps_the_selected_pc_through_discovery() {
+    let mut f = paired_menu_state(true).frames();
+    let host = f.hosts.list[0].id;
+    f.hosts.list[0].begin_art(7, "");
+    f.press(Key::F2);
+    f.select_pc_option(HostOption::Power);
+    f.press(Key::ArrowDown);
+    assert!(focus_shows(&f, "Hibernate PC"));
+    f.hosts.list[0].native.capabilities.as_mut().unwrap().files.sleep = false;
+    assert!(f.press(Key::Enter).is_empty(), "the row now shows Restart PC");
+    assert_eq!(f.l.host_menu_page, HostMenuPage::Power);
+    assert!(shows(&f, crate::hosts::SLEEP_NOT_ALLOWED));
+    // The full list disappears and a different PC takes the first slot.
+    let mut other = paired_menu_state(true).frames().hosts.list.remove(0);
+    other.id = host + 1;
+    other.begin_art(7, "");
+    f.hosts.list[0] = other;
+    assert!(f.press(Key::Enter).is_empty());
+    assert!(f.no_dialog());
+}
+
+#[test]
+fn pc_options_navigation_replaces_a_vanished_power_page_with_recovery() {
+    let mut f = paired_menu_state(false).frames();
+    let host = f.hosts.list[0].id;
+    f.press(Key::F2);
+    f.select_pc_option(HostOption::Power);
+    assert!(f.press(Key::ArrowLeft).is_empty() && focus_shows(&f, "Power"));
+    assert!(f.press(Key::ArrowRight).is_empty() && focus_shows(&f, "Back"));
+    f.hosts.list[0].reach = Reach::Offline;
+    f.hosts.list[0].info = None;
+    assert!(f.press(Key::Enter).is_empty(), "a poll is never a request to wake or check a PC");
+    assert!(focus_shows(&f, "Check again"));
+    assert!(shows(&f, "Wake up") && shows(&f, "View details"));
+    assert!(!shows(&f, "Power"));
+    assert!(matches!(f.press(Key::Enter).as_slice(), [Command::Refresh(id)] if *id == host));
+}
+
+#[test]
+fn pc_switcher_discovery_during_a_press_cannot_target_another_pc() {
+    let (mut f, [den, ..]) = three_pcs();
+    focus_capsule(&mut f);
+    f.press(Key::Enter);
+    assert_eq!(focused_row(&f).as_deref(), Some("Den"));
+    f.hosts.list.swap(0, 1);
+    let commands = f.press(Key::Enter);
+    assert!(!commands.iter().any(|c| matches!(c, Command::OpenApps(_) | Command::Pair(_) | Command::Wake(_) | Command::Launch { .. })));
+    assert!(matches!(f.l.dialog, Dialog::PcSheet { current } if current == den));
+}
+
+#[test]
+#[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
+fn pc_menu_screenshots() {
+    use crate::config::Theme;
+    let Some(dir) = std::env::var_os("NIGHTJAR_SHOTS").map(std::path::PathBuf::from) else { return };
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, theme, lang, size, tv, running) in [
+        ("night", Theme::Dark, Language::English, vec2(1280., 800.), false, false),
+        ("day-de", Theme::Light, Language::German, vec2(1280., 720.), false, false),
+        ("oled-ja", Theme::Oled, Language::Japanese, vec2(1280., 720.), false, true),
+        ("hc-tv", Theme::Dark, Language::English, vec2(1920., 1080.), true, true),
+        ("4k-tv-de", Theme::Dark, Language::German, vec2(1920., 1080.), true, false),
+        ("narrow-de", Theme::Light, Language::German, vec2(360., 720.), false, false),
+    ] {
+        let mut f = paired_menu_state(running).frames();
+        f.shots = true;
+        f.size = size;
+        f.native_ppp = if name.starts_with("4k") { 2.0 } else { 1.0 };
+        f.l.settings.theme = theme;
+        f.l.settings.language = lang;
+        f.l.settings.high_contrast = name == "hc-tv";
+        f.l.tv = tv;
+        f.l.input_source = if tv { crate::input_source::InputSource::Remote } else { crate::input_source::InputSource::Keyboard };
+        let pc = &mut f.hosts.list[0];
+        pc.apps = Apps::Loaded(Arc::new(vec![
+            nightjar_policy::http::App { name: "Desktop".into(), ..game(7) },
+            nightjar_policy::http::App { name: "Remote Monitor".into(), control: nightjar_policy::http::AppControl::Monitor, ..game(2) },
+        ]));
+        f.l.go(Screen::Apps(pc.id));
+        f.settle();
+        if lang == Language::Japanese {
+            let Some(path) = std::env::var_os("NIGHTJAR_SHOTS_JA_FONT") else { continue };
+            let font = egui::FontData::from_owned(std::fs::read(path).unwrap());
+            f.ctx.data_mut(|d| d.insert_temp(crate::theme::fonts_key(), crate::strings::Lang::Ja));
+            f.ctx.set_fonts(crate::theme::definitions(crate::theme::SystemFonts {
+                regular: Some(font.clone()), semibold: Some(font), ..Default::default()
+            }));
+            f.settle();
+        }
+        if size.x < 480. {
+            f.l.open_menu(Dialog::HostOptions { host: f.hosts.list[0].id }, Anchor::Center, "top-pc".into());
+        } else {
+            focus_capsule(&mut f);
+            f.press(Key::Enter);
+        }
+        f.settle();
+        assert!(f.options_open());
+        f.shoot(&dir, &format!("pc-{name}"));
+        f.select_pc_option(HostOption::Power);
+        f.settle();
+        f.shoot(&dir, &format!("power-{name}"));
+        if matches!(name, "night" | "day-de") {
+            f.press(Key::Escape);
+            f.press(Key::ArrowUp);
+            f.press(Key::Enter);
+            f.settle();
+            f.shoot(&dir, &format!("manage-{name}"));
+            let host = f.hosts.list[0].id;
+            f.l.settings.wake_on_lan = name == "day-de";
+            if name == "day-de" {
+                f.hosts.list[0].record.mac = None;
+            }
+            f.l.ask(Dialog::ConfirmSleep {
+                host, ask: 1, name: "Studio PC".into(), offer: Some(("test".into(), Handed::now())),
+            });
+            f.settle();
+            f.settle();
+            f.shoot(&dir, &format!("sleep-warning-{name}"));
+            f.l.ask(Dialog::ConfirmPcPower {
+                host, ask: 2, name: "Studio PC".into(), action: PcPower::Hibernate, offer: Some(("test".into(), Handed::now(), false)),
+            });
+            f.settle();
+            f.settle();
+            f.shoot(&dir, &format!("hibernate-warning-{name}"));
+        }
+    }
+}
+
 #[test]
 fn pair_another_device_is_listed_where_offered_and_says_what_it_needs() {
     let f = every_state().into_iter().find(|s| s.name == "paired").unwrap().frames();
@@ -137,7 +578,7 @@ fn home_shows_who_waits_and_opens_their_pin() {
 fn update_the_pcs_host_is_offered_with_host_control_and_confirmed_with_cancel_focused() {
     let offered = |name| {
         let f = every_state().into_iter().find(|s| s.name == name).unwrap().frames();
-        host_options(&f.hosts.list[0]).contains(&HostOption::UpdateHost)
+        HostMenuPage::Manage.options(&f.hosts.list[0]).contains(&HostOption::UpdateHost)
     };
     assert!(offered("power"));
     assert!(!offered("power not allowed"), "not without Host control");
@@ -149,14 +590,14 @@ fn update_the_pcs_host_is_offered_with_host_control_and_confirmed_with_cancel_fo
             let mut f = every_state().into_iter().find(|s| s.name == "power").unwrap().frames();
             let update = f.hosts.list[0].native.update.as_mut().unwrap();
             (update.phase, update.install_now) = (phase.into(), install_now);
-            let shown = host_options(&f.hosts.list[0]).contains(&HostOption::UpdateHost);
+            let shown = HostMenuPage::Manage.options(&f.hosts.list[0]).contains(&HostOption::UpdateHost);
             assert_eq!(shown, phase != "installing" && !install_now, "{phase} {install_now}");
         }
     }
     assert!(!offered("paired"), "not where the PC does not list it");
     // Not allowed: one row says so for both.
     let locked = every_state().into_iter().find(|s| s.name == "power not allowed").unwrap().frames();
-    let options = host_options(&locked.hosts.list[0]);
+    let options = HostMenuPage::Power.options(&locked.hosts.list[0]);
     assert!(options.contains(&HostOption::RestartPc) && !options.contains(&HostOption::ShutDownPc), "{options:?}");
     let mut f = every_state().into_iter().find(|s| s.name == "power").unwrap().frames();
     let id = f.hosts.list[0].id;
@@ -375,8 +816,10 @@ fn a_late_offer_from_a_cancelled_sleep_pc_is_not_taken_for_the_new_one() {
 fn sleep_pc_not_allowed_is_listed_with_the_reason_and_does_nothing() {
     let mut f = every_state().into_iter().find(|s| s.name == "sleep not allowed").unwrap().frames();
     f.ctx.enable_accesskit();
-    assert!(host_options(&f.hosts.list[0]).contains(&HostOption::Sleep));
+    assert!(HostMenuPage::Power.options(&f.hosts.list[0]).contains(&HostOption::Sleep));
     f.press(Key::F2);
+    assert!(shows(&f, "Device permissions") && !shows(&f, crate::hosts::SLEEP_NOT_ALLOWED));
+    f.select_pc_option(HostOption::Power);
     assert!(f.drawn.iter().any(|t| t == crate::hosts::SLEEP_NOT_ALLOWED), "the reason is shown");
     // And heard: the row's name carries the reason, not only the painted line.
     let sleep = HostOption::Sleep.label();
@@ -388,13 +831,13 @@ fn sleep_pc_not_allowed_is_listed_with_the_reason_and_does_nothing() {
     assert!(next.is_none() && commands.is_empty(), "nothing is asked of the PC");
     // A stock host never lists it.
     let stock = every_state().into_iter().find(|s| s.name == "paired").unwrap().frames();
-    assert!(!host_options(&stock.hosts.list[0]).contains(&HostOption::Sleep));
+    assert!(!host_options(&stock.hosts.list[0]).contains(&HostOption::Power));
 }
 
 #[test]
 fn the_replace_prompt_starts_on_resume_else_cancel_never_on_the_button_that_quits() {
     for (resume, name) in [(Some(7), "with something to resume"), (None, "with nothing to resume")] {
-        let mut f = Frames::new(record("Paired", true, false), Reach::Online);
+        let mut f = Frames::with(record("Paired", true, false), Reach::Online, Some(answer(true, 7)), vec![game(7), game(9)]);
         f.l.dialog = Dialog::ConfirmQuit {
             host: f.hosts.list[0].id,
             start: Some((9, "Zelda".into())),
@@ -432,7 +875,8 @@ fn starting_over_a_game_the_pc_reports_asks_first() {
 fn a_pc_that_confirms_replacement_starts_without_the_client_prompt() {
     let info = |extension: &str| {
         let xml = format!(
-            r#"<?xml version="1.0" encoding="utf-8"?><root status_code="200"><hostname>PC</hostname><uniqueid>uid</uniqueid><HttpsPort>47984</HttpsPort><ExternalPort>47989</ExternalPort><PairStatus>1</PairStatus><currentgame>7</currentgame><state>SUNSHINE_SERVER_BUSY</state><Permission>1</Permission>{extension}</root>"#
+            r#"<?xml version="1.0" encoding="utf-8"?><root status_code="200"><hostname>PC</hostname><uniqueid>uid</uniqueid><HttpsPort>47984</HttpsPort><ExternalPort>47989</ExternalPort><PairStatus>1</PairStatus><currentgame>7</currentgame><state>SUNSHINE_SERVER_BUSY</state><Permission>{}</Permission>{extension}</root>"#,
+            nightjar_policy::http::PERMISSION_LIST | nightjar_policy::http::PERMISSION_LAUNCH,
         );
         nightjar_policy::http::ServerInfo::parse(&xml, 47989).expect("the answer parses")
     };
@@ -509,13 +953,10 @@ fn quit_game_questions_open_with_focus_on_cancel() {
 #[test]
 fn removing_a_pc_asks_first() {
     let mut f = Frames::new(record("Paired", true, false), Reach::Online);
-    let last = host_options(&f.hosts.list[0]).len() - 1;
     let open_remove = |f: &mut Frames, round: &str| {
         f.press(Key::F2);
-        for _ in 0..last {
-            f.press(Key::ArrowDown);
-        }
-        let commands = f.press(Key::Enter);
+        f.select_pc_option(HostOption::Manage);
+        let commands = f.select_pc_option(HostOption::Remove);
         assert!(matches!(f.l.dialog, Dialog::ConfirmRemove { .. }), "{round}: the confirmation opens");
         assert!(!removes(&commands), "{round}: choosing Remove does not remove");
     };
@@ -543,9 +984,8 @@ fn removing_a_pc_asks_first() {
 fn rename_keeps_the_name_on_this_device() {
     let mut f = Frames::new(record("Gaming PC", true, false), Reach::Online);
     f.press(Key::F2);
-    f.press(Key::ArrowDown);
-    f.press(Key::ArrowDown);
-    f.press(Key::Enter);
+    f.select_pc_option(HostOption::Manage);
+    f.select_pc_option(HostOption::Rename);
     let Dialog::Rename { text, .. } = &mut f.l.dialog else { panic!("the rename dialog") };
     assert_eq!(text, "Gaming PC", "prefilled with the name shown");
     *text = "  Living room  ".into();
@@ -572,9 +1012,8 @@ fn a_pc_that_never_reported_a_name_starts_the_rename_empty() {
     let id = f.hosts.list[0].id;
     assert_eq!(f.hosts.list[0].display_name(), "192.0.2.7", "the card falls back to the address");
     f.press(Key::F2);
-    f.press(Key::ArrowDown);
-    f.press(Key::ArrowDown);
-    f.press(Key::Enter);
+    f.select_pc_option(HostOption::Manage);
+    f.select_pc_option(HostOption::Rename);
     let Dialog::Rename { text, .. } = &f.l.dialog else { panic!("the rename dialog") };
     assert_eq!(text, "", "the address is not offered as a name");
     // Saving the address back, or nothing, leaves no alias.
@@ -599,13 +1038,15 @@ fn tab_walks_the_header_left_to_right_and_the_actions_sit_at_the_right_edge() {
     // Hit targets a finger or a pointer finds: no destination is shorter than 36 points.
     assert!(stops.iter().all(|r| r.height() >= 36.0), "{stops:?}");
 
-    // Home shows all four destinations in order, one after the other.
+    // Home keeps a single set of tools. Help is available from Settings.
     let mut f = Frames::new(record("Paired", true, false), Reach::Online);
     f.l.go(Screen::Home);
     f.settle();
     let stops = header_stops(&mut f);
-    assert_eq!(stops.len(), 6, "Home, PCs, Settings, Help, the search and the PC: {stops:?}");
-    assert!(stops[..4].windows(2).all(|w| w[0].right() <= w[1].left() && w[1].left() - w[0].right() < 12.0), "in reading order, together: {stops:?}");
+    let tools = [Id::unique("top-search-button"), Id::unique(("nav", "PCs")), Id::unique("top-pc"), Id::unique(("nav", "Settings"))];
+    assert_eq!(stops, tools.map(|id| f.ctx.read_response(id).unwrap().rect), "one stop per tool, in reading order");
+    assert!(stops.windows(2).all(|w| w[0].right() < w[1].left()));
+    assert!(stops.iter().all(|r| r.height() >= 48.0));
 }
 
 /// The page shown marks its destination in the top bar, below the top level too: a PC's library
@@ -629,7 +1070,7 @@ fn the_top_bar_marks_the_destination_of_the_page_shown() {
     let tab = |f: &Frames, name: &str| f.placed.iter().find(|(t, r, _)| t == name && r.center().y < 60.0).map(|p| p.1).expect(name);
     let pcs = tab(&f, "PCs");
     let settings = tab(&f, "Settings");
-    let filled = |f: &Frames, at: Rect| meshes_holding(&f.shapes, shade::TINT_SELECTED_FILL.get()).iter().any(|r| r.contains_rect(at));
+    let filled = |f: &Frames, at: Rect| rects_filled(f, *SURFACE_HIGH).iter().any(|r| r.contains_rect(at));
     assert!(filled(&f, pcs), "PCs is marked on a PC's page");
     assert!(!filled(&f, settings), "Settings is not");
 }

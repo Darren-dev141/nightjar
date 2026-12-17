@@ -387,13 +387,13 @@ fn the_look_follows_the_console_type_space_and_shape() {
     let size = |s: TextStyle| style.text_styles[&s].size;
     assert_eq!(
         [size(TextStyle::Heading), size(TextStyle::Body), size(TextStyle::Button), size(TextStyle::Small), size(TextStyle::Monospace)],
-        [26.0, 16.0, 14.0, 12.0, 12.0]
+        [22.0, 16.0, 14.0, 12.0, 12.0]
     );
     assert_eq!(style.spacing.item_spacing, egui::vec2(8.0, 8.0));
     assert_eq!(style.spacing.button_padding.x, 16.0);
-    assert_eq!(style.visuals.widgets.inactive.corner_radius, egui::CornerRadius::same(16));
-    assert_eq!(style.visuals.window_corner_radius, egui::CornerRadius::same(22));
-    assert_eq!(style.visuals.menu_corner_radius, egui::CornerRadius::same(16));
+    assert_eq!(style.visuals.widgets.inactive.corner_radius, egui::CornerRadius::same(6));
+    assert_eq!(style.visuals.window_corner_radius, egui::CornerRadius::same(8));
+    assert_eq!(style.visuals.menu_corner_radius, egui::CornerRadius::same(6));
     assert_eq!([space::XS, space::S, space::M, space::L, space::XL, space::XXL, space::XXXL], [4.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0]);
     assert_eq!(CONTROL_HEIGHT, 44.0);
 }

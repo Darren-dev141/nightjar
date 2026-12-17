@@ -2,43 +2,53 @@
 
 use super::*;
 
-/// Issue 55: on a game's (or PC's, or profile's) settings an unchecked row's menu was disabled,
-/// so a controller's focus could only land on its Override box, and A there pinned the value it
-/// inherited. The menu itself takes focus now; opening it and backing out keeps the row
-/// inherited, choosing another value checks Override, and the box still unchecks it.
+/// Issue 55: the value itself must take focus. Inspecting the menu or picking the current
+/// value keeps inheritance. A different choice sets an override that the row's Reset clears.
 #[test]
 fn an_inherited_row_opens_from_a_controller_and_only_a_new_value_overrides_it() {
     let mut f = Frames::new(record("PC", true, false), Reach::Online);
-    f.size = vec2(1280.0, 4000.0);
+    f.l.input_source = crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox);
     f.l.settings.fps = 120;
     let id = f.hosts.list[0].id;
     f.l.go(Screen::Apps(id));
     f.l.open_app_settings(id, &f.hosts.list[0], game(7));
     f.settle();
-    assert!(focus_down_to(&mut f, "120 fps"), "Down reaches the inherited Frame rate menu");
-    f.press(Key::Enter);
+    pad_press(&mut f, Key::ArrowDown);
+    assert!(focus_shows(&f, "120 fps"), "Down reaches the inherited Frame rate menu");
+    pad_press(&mut f, Key::Enter);
     assert!(shows(&f, "60 fps") && shows(&f, "240 fps"), "A opens it: {:?}", f.drawn);
     // B closes the menu only; the next B leaves the page.
-    let commands = f.press(Key::Escape);
+    let first = f.ctx.memory(|m| m.focused()).expect("first option");
+    for key in [Key::ArrowLeft, Key::ArrowRight] {
+        pad_press(&mut f, key);
+        assert_eq!(f.ctx.memory(|m| m.focused()), Some(first), "arrows stay inside the menu");
+    }
+    let events = f.l.controller_key(&f.ctx, Key::Escape);
+    let commands = f.frame(events);
+    f.settle();
+    assert!(focus_shows(&f, "120 fps"), "B gives focus back to Frame rate");
     assert!(!shows(&f, "240 fps"), "B closes the menu: {:?}", f.drawn);
     assert!(!commands.iter().any(|c| matches!(c, Command::SaveAppSettings(_))), "and stays on the page");
     assert!(f.l.edit_overrides.is_empty(), "backing out pins nothing: {:?}", f.l.edit_overrides);
-    let commands = f.press(Key::Escape);
+    let events = f.l.controller_key(&f.ctx, Key::Escape);
+    let commands = f.frame(events);
+    f.settle();
     assert!(commands.iter().any(|c| matches!(c, Command::SaveAppSettings(_))), "B with no menu open leaves the page");
 
+    f.l.input_source = crate::input_source::InputSource::None;
     f.l.open_app_settings(id, &f.hosts.list[0], game(7));
     f.settle();
     assert!(f.l.edit_overrides.is_empty());
-    let at = |f: &Frames, text: &str| f.placed.iter().find(|(t, ..)| t == text).map(|p| p.1).unwrap_or_else(|| panic!("{text} in {:?}", f.drawn));
+    click_text(&mut f, "120 fps");
+    let same = f.placed.iter().rev().find(|(t, ..)| t == "120 fps").expect("120 fps in the menu").1;
+    f.click_at(same.center(), egui::PointerButton::Primary);
+    assert!(f.l.edit_overrides.is_empty(), "the same choice stays inherited");
     click_text(&mut f, "120 fps");
     click_text(&mut f, "60 fps");
     assert!(f.l.edit_overrides.has(&["fps"]), "a new value overrides the row");
     assert_eq!(f.l.edit_overrides.apply(&f.l.inherited_settings).fps, 60);
-    // The Frame rate row's own box, the nearest "For this game" under its menu, gives it back.
-    let menu = at(&f, "60 fps");
-    let boxed = f.placed.iter().filter(|(t, r, _)| t == "For this game" && r.top() >= menu.bottom()).map(|p| p.1)
-        .min_by(|a, b| (a.top() - menu.bottom()).total_cmp(&(b.top() - menu.bottom()))).expect("its box");
-    f.click_at(boxed.center(), egui::PointerButton::Primary);
+    assert!(shows(&f, "For this game") && shows(&f, "Otherwise 120 fps"), "{:?}", f.drawn);
+    click_text(&mut f, "Reset");
     assert!(f.l.edit_overrides.is_empty(), "{:?}", f.l.edit_overrides);
     assert_eq!(f.l.edit_settings.fps, 120);
     assert!(shows(&f, "120 fps"), "{:?}", f.drawn);
@@ -75,7 +85,7 @@ fn stepping_an_inherited_number_field_with_a_controller_overrides_it() {
 }
 
 /// Issue 55: a frame rate a PC or profile overrides looked like the main settings' from a game,
-/// whose "Reset all to inherited" cannot clear it. Unchecked rows and the game page name it.
+/// whose "Clear all" cannot clear it. Inherited rows and the game page name it.
 #[test]
 fn a_value_from_a_pc_or_profile_says_so_on_the_game_settings_and_page() {
     let mut f = home_with_games(1);
@@ -323,16 +333,16 @@ fn the_hero_opens_its_games_menu_and_gives_focus_back() {
 /// the darkest stops are lifted toward their pair's top, never past it.
 #[test]
 fn every_tile_pair_clears_the_night_canvas() {
-    let canvas = hero_stage::luminance(crate::theme::obsidian_ruby::NIGHT_CANVAS);
+    let canvas = cards::tile_luminance(crate::theme::obsidian_ruby::NIGHT_CANVAS);
     let contrast = |c: Color32| {
-        let l = hero_stage::luminance(c);
+        let l = cards::tile_luminance(c);
         (l.max(canvas) + 0.05) / (l.min(canvas) + 0.05)
     };
     for pair in 0..12 {
         let (top, bottom) = super::cards::tile_colors(pair);
         assert!(contrast(top) >= 1.49, "pair {pair} top {top:?}: {}", contrast(top));
         assert!(contrast(bottom) >= 1.49, "pair {pair} bottom {bottom:?}: {}", contrast(bottom));
-        assert!(hero_stage::luminance(bottom) < hero_stage::luminance(top), "pair {pair}: the gradient still falls");
+        assert!(cards::tile_luminance(bottom) <= cards::tile_luminance(top), "pair {pair}: a flat tile or descending gradient");
     }
 }
 
@@ -378,6 +388,9 @@ fn a_long_word_on_a_tile_stays_whole() {
 fn the_tabs_never_run_under_the_search_button_in_a_narrow_window() {
     for (width, worded) in [(1280.0, true), (900.0, true), (760.0, true), (506.0, false)] {
         let mut f = demo_frames(vec2(width, 700.0));
+        // The global navigation remains available on the full library.
+        // Home has its own Games / Work tabs, covered by destination_tests.
+        f.l.go(Screen::AllGames);
         f.settle();
         let in_bar = |rect: &&Rect| rect.top() < 60.0;
         let pc = f.placed.iter().filter(|(text, ..)| text.contains("Living Room PC")).map(|(_, rect, _)| rect).rfind(in_bar).copied().expect("the PC capsule");
@@ -396,34 +409,55 @@ fn the_tabs_never_run_under_the_search_button_in_a_narrow_window() {
 
 /// Every page is one area the size of the window: what it holds moves up beneath the chrome and is
 /// cut only by the window's own edges, never at a line of its own below the chrome or above the
-/// bottom. The scrim that keeps the chrome legible comes with it, and it leaves again at the top.
+/// bottom. Each page must also return to its top when the wheel reverses.
 #[test]
 fn every_page_scrolls_whole_beneath_the_chrome() {
     use super::demo::Page;
-    let size = vec2(1000.0, 300.0);
-    let mut f = demo_frames(size);
+    // Even the compact empty library has more than 50 points of overflow at this height.
+    // The first focused control can already have scrolled the page when it opens.
+    let size = vec2(1000.0, 240.0);
+    let margin = Pos2::new(size.x - 10.0, size.y - 20.0);
+    let mut demo = demo_frames(size);
     for (name, page) in Page::ALL.into_iter().filter(|(_, page)| !page.covers_the_page()) {
-        demo_page(&mut f, page);
-        let before = f.placed.clone();
-        let opened = f.l.page_scrolled;
-        wheel(&mut f, Pos2::new(990.0, 280.0), -160.0);
-        // Files lists on a thread of its own, late on a busy machine; until then the page is short.
-        for _ in 0..200 {
-            if f.l.page_scrolled > opened + 50.0 {
-                break;
+        // The native driver hides saved PCs for these scenes. Supply the same two host lists here.
+        let mut first_run;
+        let f = if matches!(page, Page::FirstRun | Page::FirstRunFound) {
+            first_run = first_run_frames(if page == Page::FirstRunFound { vec![record("Desk", false, false)] } else { Vec::new() });
+            first_run.size = size;
+            if let Some(pc) = first_run.hosts.list.first_mut() {
+                pc.reach = Reach::Online;
             }
-            std::thread::sleep(std::time::Duration::from_millis(25));
-            wheel(&mut f, Pos2::new(990.0, 280.0), -160.0);
+            &mut first_run
+        } else {
+            &mut demo
+        };
+        demo_page(f, page);
+        wheel(f, margin, 4000.0);
+        assert!(f.l.page_scrolled < 0.5, "{name} starts the wheel test at its top");
+        let before = f.placed.clone();
+        wheel(f, margin, -160.0);
+        // Files lists on a thread of its own, late on a busy machine; until then the page is short.
+        if page == Page::Files {
+            for _ in 0..200 {
+                if f.l.page_scrolled > 50.0 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+                wheel(f, margin, -160.0);
+            }
         }
-        assert!(f.l.page_scrolled > opened + 50.0, "{name}: the wheel scrolls it from anywhere on the window");
-        let moved: Vec<_> = f.placed.iter().filter(|(text, rect, _)| before.iter().any(|(was, at, _)| was == text && at.top() > rect.top() + 50.0)).collect();
-        assert!(!moved.is_empty(), "{name}: the page's text moved");
+        let offset = f.l.page_scrolled;
+        assert!(offset > 50.0, "{name}: wheel over the margin scrolled {offset}");
+        // Match the same text in the same column so a repeated PC name in the chrome cannot pass.
+        let moved: Vec<_> = f.placed.iter().filter(|(text, rect, _)| before.iter().any(|(was, at, _)| {
+            was == text && (at.left() - rect.left()).abs() < 1.0 && (at.top() - rect.top() - offset).abs() < 1.0
+        })).collect();
+        assert!(!moved.is_empty(), "{name}: the page's text moved by {offset}");
         // A card may clip its own words; the page's are cut by the window alone.
         let window = |clip: &Rect| clip.top() <= 0.5 && clip.bottom() >= size.y - 0.5;
         assert!(moved.iter().any(|(_, _, clip)| window(clip)), "{name}: a clip of its own: {:?}", moved.iter().map(|m| m.2).collect::<Vec<_>>());
-        let screen = Rect::from_min_size(Pos2::ZERO, size);
-        assert!(!f.l.ambient.veil(&f.ctx, screen, chrome::brand_rect(screen), f.l.page_scrolled).is_empty(), "{name}: the veil comes with scrolling");
-        wheel(&mut f, Pos2::new(990.0, 280.0), 4000.0);
+        assert_eq!(canvas_fill(f), *NIGHT);
+        wheel(f, margin, 4000.0);
         assert!(f.l.page_scrolled < 0.5, "{name} comes back to its top");
     }
 }
@@ -436,8 +470,10 @@ fn the_arrow_keys_keep_the_focus_clear_of_the_chrome_on_every_long_page() {
     let size = vec2(1280.0, 480.0);
     for (name, page) in [("all-games", Page::AllGames), ("apps", Page::Apps), ("settings", Page::Settings), ("pc-settings", Page::PcSettings)] {
         let mut f = demo_frames(size);
-        // Recommended, where Settings open, fits this window: Video is long enough to walk.
+        // Recommended and the compact Video rows fit this window. Open the detail rows so
+        // both settings pages must actually scroll while focus walks down and back up.
         (f.l.settings_view.rail_more, f.l.settings_view.section) = (true, "Video");
+        f.l.settings_view.more = [true; crate::ui::settings::SECTION_COUNT];
         demo_page(&mut f, page);
         let focused = |f: &Frames| {
             let id = f.ctx.memory(|m| m.focused()).expect("something is focused");
@@ -574,7 +610,8 @@ fn a_launcher_at_rest_paints_the_same_frame_whenever_it_wakes() {
     assert!(frame_differs(None, shown, false, false), "the first frame after a stream's is drawn");
     assert!(frame_differs(Some(shown), shown, true, false), "so is one the window asked for");
     assert!(frame_differs(Some(shown), shown, false, true), "and one with a new texture");
-    f.frame(vec![egui::Event::PointerMoved(Pos2::new(600.0, 44.0))]);
+    let search = f.ctx.read_response(Id::unique("top-search-button")).unwrap().rect;
+    f.frame(vec![egui::Event::PointerMoved(search.center())]);
     for _ in 0..6 {
         f.settle();
     }

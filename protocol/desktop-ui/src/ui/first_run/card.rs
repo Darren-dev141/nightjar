@@ -1,5 +1,4 @@
-//! A PC found on the first run, as a hardware card: a glass panel with the PC's mark in a well,
-//! its name, one line of how it stands and where it is, and room for its one action.
+//! A PC found on first run. Its name, pairing status and address identify the PC before pairing.
 
 use super::*;
 use crate::ui::pcs::{display_well, status_words, PcLine};
@@ -7,13 +6,6 @@ use crate::ui::pcs::{display_well, status_words, PcLine};
 /// The widest a card gets, and the gap between two in the list: room for a card's shadow to end.
 pub(super) const WIDTH: f32 = 560.0;
 pub(super) const GAP: f32 = 16.0;
-/// The card tier's shadow, in every look that has one: closer under the card and tighter than a
-/// panel's, which is made for one surface alone on the stage and fills the gap between two cards
-/// as a grey band by day. It ends inside [`GAP`], and is the panel's shadow colour of the look at
-/// this share of its strength.
-const SHADOW_Y: f32 = 4.0;
-const SHADOW_BLUR: f32 = 12.0;
-const SHADOW_STRENGTH: f32 = 0.6;
 const PAD: f32 = 20.0;
 /// The tinted well the display stands in.
 const WELL: f32 = 64.0;
@@ -21,7 +13,7 @@ const WELL_GAP: f32 = 16.0;
 pub(super) const ACTION_H: f32 = 52.0;
 const ACTION_GAP: f32 = 16.0;
 /// The least room the words keep beside the action; with less the action goes under them.
-const WORDS_LEAST: f32 = 150.0;
+const WORDS_LEAST: f32 = 206.0;
 const NAME_TO_LINE: f32 = 6.0;
 const LINE_H: f32 = 20.0;
 
@@ -67,19 +59,8 @@ pub(super) fn parts(card: Rect, action_w: f32) -> Parts {
     }
 }
 
-/// The panel's glass at `rect` over the card tier's shadow in place of the panel's own.
 fn surface(out: &mut Vec<Shape>, ctx: &egui::Context, rect: Rect) {
-    let (r, material) = (t::RADIUS_PANEL, glass::Material::Panel);
-    let recipe = glass::recipe(material, glass::tier(ctx));
-    let shadow = glass::scaled(recipe.shadow, SHADOW_STRENGTH);
-    glass::soft(out, ctx, rect.translate(vec2(0.0, SHADOW_Y)), r, SHADOW_BLUR, shadow);
-    // A surface draws its shadow first, as one shape or as none where the look has none: the
-    // panel's is counted here and left out of what the surface drew.
-    let mut own = Vec::new();
-    glass::soft(&mut own, ctx, rect.translate(vec2(0.0, recipe.shadow_y)), r, recipe.shadow_blur, recipe.shadow);
-    let mut panel = Vec::new();
-    glass::surface(&mut panel, ctx, rect, r, material);
-    out.extend(panel.into_iter().skip(own.len()));
+    glass::surface(out, ctx, rect, t::RADIUS_PANEL, glass::Material::Panel);
 }
 
 /// The card's own picture at `rect`: the panel, lifted while `lift` says it is pointed at or held,
@@ -95,12 +76,24 @@ pub(super) fn paint(ui: &Ui, out: &mut Vec<Shape>, rect: Rect, parts: &Parts, ho
     let mut job = egui::text::LayoutJob::simple_singleline(host.display_name().to_owned(), semibold(t::TYPE_SECTION_SIZE), *ON_SURFACE);
     job.wrap = egui::text::TextWrapping::truncate_at_width(room);
     let name = ui.painter().layout_job(job);
-    let cut = name.elided;
+    let mut cut = name.elided;
     let name_h = name.size().y;
-    let top = parts.words.center().y - (name_h + NAME_TO_LINE + LINE_H) / 2.0;
+    let address = host.connect_address();
+    let words = format!("{} · {address}", line.words());
+    let split = chrome::measure(ui, &words, regular(15.0)) + 23.0 > room;
+    let gap = if split { 2.0 } else { NAME_TO_LINE };
+    let lines = if split { 2.0 } else { 1.0 };
+    let top = parts.words.center().y - (name_h + gap + lines * LINE_H) / 2.0;
     out.push(Shape::galley(pos2(parts.words.left(), top), name, *ON_SURFACE));
-    let words = format!("{} · {}", line.words(), host.connect_address());
-    status_words(ui, out, pos2(parts.words.left(), top + name_h + NAME_TO_LINE + LINE_H / 2.0), room, line, &words);
+    let at = pos2(parts.words.left(), top + name_h + gap + LINE_H / 2.0);
+    cut |= status_words(ui, out, at, room, line, if split { line.words() } else { &words });
+    if split {
+        let mut job = egui::text::LayoutJob::simple_singleline(address.to_owned(), regular(t::TYPE_SUB_SIZE), *ON_SURFACE_VARIANT);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+        let address = ui.painter().layout_job(job);
+        cut |= address.elided;
+        out.push(Shape::galley(at + vec2(0.0, LINE_H - address.size().y / 2.0), address, *ON_SURFACE_VARIANT));
+    }
     cut
 }
 
@@ -125,10 +118,8 @@ mod tests {
         assert!(p.words.right() <= narrow.right() - PAD, "{p:?}");
     }
 
-    /// By day and at night a card's shadow ends before the next card starts, and a panel's own
-    /// (which reaches several gaps down) is not under it; high contrast has no shadow at all.
     #[test]
-    fn a_cards_shadow_ends_inside_the_gap_to_the_next_card() {
+    fn the_pc_card_has_no_shadow_in_any_look() {
         use crate::theme::{own_look, Look};
         let rect = Rect::from_min_size(pos2(100.0, 200.0), vec2(WIDTH, 104.0));
         let reach = |look: Look| {
@@ -142,14 +133,10 @@ mod tests {
             assert!(!meshes.is_empty(), "{look:?}: the panel is drawn");
             meshes.into_iter().fold(rect, |all, mesh| all.union(mesh))
         };
-        for look in [Look::Night, Look::Day] {
+        for look in [Look::Night, Look::Day, Look::Oled, Look::HighContrast] {
             let reach = reach(look);
-            assert!((reach.bottom() - rect.bottom() - SHADOW_Y - SHADOW_BLUR).abs() < 0.5, "{look:?}: {reach:?}");
-            assert!(reach.bottom() <= rect.bottom() + GAP + 0.5, "{look:?}: inside the gap, {reach:?}");
-            assert!(rect.top() - reach.top() <= SHADOW_BLUR + 0.5 && rect.left() - reach.left() <= SHADOW_BLUR + 0.5, "{look:?}: {reach:?}");
+            assert!(rect.expand(1.0).contains_rect(reach), "{look:?}: {reach:?}");
         }
-        let high = reach(Look::HighContrast);
-        assert!(rect.expand(1.0).contains_rect(high), "no shadow in high contrast: {high:?}");
         own_look(Look::Night);
     }
 }

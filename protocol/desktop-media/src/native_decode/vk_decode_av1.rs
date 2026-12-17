@@ -1959,8 +1959,7 @@ impl Session {
             );
             let bitstream_capacity = vk_common::create_session_queue_objects(
                 &device,
-                queue_family,
-                copy_family,
+                (queue_family, copy_family),
                 &mem_props,
                 &profile,
                 bitstream_capacity,

@@ -80,12 +80,25 @@ impl Launcher {
             summary.push_str("  \u{b7}  ");
             summary.push_str(&from);
         }
+        let scope = if own.is_some_and(|values| !values.is_empty()) {
+            Some(tr("Custom overrides for this game"))
+        } else if host.record.settings.as_ref().is_some_and(|values| !values.is_empty()) {
+            Some(tr("Uses settings for this PC"))
+        } else if self.profiles.profile(kind).is_none() {
+            Some(tr("Uses blanket defaults"))
+        } else {
+            // The profile name and individual sources are already in the summary.
+            None
+        };
+        if let Some(scope) = scope {
+            summary = format!("{scope}  ·  {summary}");
+        }
         let mut rows = vec![ArtRow {
             key: "settings".into(),
             label: tr("Stream settings").to_owned(),
             sub: Some((summary, *ON_SURFACE_VARIANT)),
             said: None,
-            wrap: false,
+            wrap: true,
             enabled: classic.is_some(),
             act: classic.map_or(RowAct::Nothing, |app| RowAct::Settings(app.clone())),
         }];
@@ -135,9 +148,9 @@ impl Launcher {
                     sub: None,
                     said: Some(
                         if on {
-                            tr("On: Disconnect also quits it on the PC")
+                            tr("On · Unsaved progress may be lost when you leave.")
                         } else {
-                            tr("Off: Disconnect leaves it running on the PC")
+                            tr("Off · You can resume if the PC keeps the session open.")
                         }
                         .to_owned(),
                     ),
@@ -381,14 +394,7 @@ impl Launcher {
             let inner = rect.shrink2(vec2(4.0, 3.0));
             let mut out = Vec::new();
             if row.enabled {
-                lift_shapes(
-                    &mut out,
-                    &ctx,
-                    inner,
-                    ROW_INNER_R,
-                    feel.hovered,
-                    feel.pressed,
-                );
+                paint_lift(&mut out, &ctx, inner, ROW_INNER_R, feel.lift);
             }
             if n > 0 {
                 out.push(Shape::hline(
@@ -453,8 +459,8 @@ impl Launcher {
                     ));
                 }
             }
-            if feel.focused {
-                glass::focus(&mut out, &ctx, inner, ROW_INNER_R, false);
+            if let Some(bounds) = focus_bounds(&ctx, inner, &response) {
+                glass::focus(&mut out, &ctx, bounds, ROW_INNER_R, false);
             }
             ui.painter().extend(out);
             if cut {

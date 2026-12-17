@@ -252,13 +252,12 @@ fn ring_gap() -> f32 {
     }
 }
 
-/// The focus language of every page: a crisp dark/light gap, a luminous focus ring (`#F5F7FA`
-/// dark / `#111318` day / 4 px `#FFFFFF` high contrast), and a subtle outer halo (none in HC).
-/// Under [`with_halo_reach`] the halo fades out within that reach.
+/// A contrasting gap and a crisp outline stay legible on artwork and solid fills.
 pub fn focus(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, on_moon: bool) {
     if !crate::ui::safe_area::shows_focus(ctx) {
         return;
     }
+    let r = r.min(rect.height() / 2.0).min(rect.width() / 2.0);
     let high = high_contrast();
     let (ring, width, gap) = if high {
         (
@@ -275,22 +274,6 @@ pub fn focus(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, on_moon: b
     } else {
         (shade::FOCUS_RING_COLOR.get(), ring_width(), ring_gap())
     };
-    if !high {
-        let spread = gap + width;
-        soft_around(
-            out,
-            ctx,
-            rect.expand(spread),
-            r + spread,
-            ctx.data(|d| d.get_temp(halo_reach_id()))
-                .unwrap_or(if cfg!(target_os = "tvos") {
-                    crate::ui::design_tokens::FOCUS_HALO_BLUR_TV
-                } else {
-                    ob::FOCUS_HALO_BLUR
-                }),
-            shade::FOCUS_HALO_COLOR.get(),
-        );
-    }
     let gap_rect = rect.expand(gap);
     let gap_color = if high {
         Color32::BLACK
@@ -315,103 +298,22 @@ pub fn with_halo_reach<R>(ctx: &Context, reach: f32, add: impl FnOnce() -> R) ->
     inner
 }
 
-/// The glass surface of `material`: shadow, backdrop, fill, sheen, rim. Solid in high contrast.
+/// All desktop surfaces are opaque. No backdrop read, glow or shadow on any renderer.
 pub fn surface(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, material: Material) {
-    let tier = tier(ctx);
-    let recipe = recipe(material, tier);
-    soft(
-        out,
-        ctx,
-        rect.translate(vec2(0.0, recipe.shadow_y)),
-        r,
-        recipe.shadow_blur,
-        recipe.shadow,
-    );
-    let screen = ctx.content_rect();
-    let shade = Color32::from_gray((recipe.brightness * 255.0).round() as u8);
-    match tier {
-        Tier::Solid => {}
-        Tier::Live => image(out, ctx, rect, r, LIVE_BACKDROP, uv_in(screen, rect), shade),
-        Tier::Baked => {
-            let behind = backdrop(ctx);
-            // Under the layers, so a cross-fade from nothing has the canvas behind it.
-            solid(
-                out,
-                ctx,
-                rect,
-                r,
-                scale_rgb(shade::COLOR_CANVAS.get(), recipe.brightness),
-            );
-            for layer in [behind.base, behind.top].into_iter().flatten() {
-                let tint = shade.gamma_multiply(layer.alpha);
-                image(
-                    out,
-                    ctx,
-                    rect,
-                    r,
-                    layer.texture,
-                    uv_in(layer.area, rect),
-                    tint,
-                );
-            }
-        }
-    }
-    finish(out, ctx, rect, r, &recipe);
+    let fill = match material {
+        Material::Chrome | Material::Chip => *crate::theme::SURFACE_HIGH,
+        Material::Panel | Material::Menu => *crate::theme::SURFACE,
+    };
+    let r = r.min(match material {
+        Material::Chrome | Material::Chip => t::RADIUS_CONTROL,
+        Material::Panel | Material::Menu => t::RADIUS_PANEL,
+    });
+    let high = high_contrast();
+    solid(out, ctx, rect, r, if high { ob::GLASS_SOLID_FILL } else { fill });
+    rim(out, ctx, rect, r, if high { 2.0 } else { 1.0 }, &|_| *crate::theme::OUTLINE_VARIANT);
 }
 
-/// The baked recipe of `material`, reading nothing behind it: for what floats over anything on any
-/// tier, and has no blur region of its own.
-pub fn without_backdrop(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, material: Material) {
-    let tier = if tier(ctx) == Tier::Solid { Tier::Solid } else { Tier::Baked };
-    let recipe = recipe(material, tier);
-    soft(out, ctx, rect.translate(vec2(0.0, recipe.shadow_y)), r, recipe.shadow_blur, recipe.shadow);
-    finish(out, ctx, rect, r, &recipe);
-}
-
-/// What every glass surface has over its backdrop: fill, convex liquid-glass top catchlight sheen,
-/// and crisp specular bevel rim. Zero sheen when `recipe.sheen_top.a() == 0` (Menu / HC).
-fn finish(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, recipe: &Recipe) {
-    solid(out, ctx, rect, r, recipe.fill);
-    if recipe.sheen_top.a() > 0 {
-        let sheen = gradient(
-            rect,
-            180.0,
-            &[
-                (0.0, recipe.sheen_top),
-                (0.18, scaled(recipe.sheen_top, 0.44)),
-                (0.50, Color32::TRANSPARENT),
-                (0.86, Color32::TRANSPARENT),
-                (1.0, scaled(recipe.sheen_top, 0.24)),
-            ],
-        );
-        shaded(out, ctx, rect, r, &[0.18, 0.50, 0.86], &sheen);
-    }
-    let rim_color = gradient(
-        rect,
-        180.0,
-        &[
-            (0.0, recipe.rim_top),
-            (0.24, recipe.rim_mid),
-            (0.76, recipe.rim_mid),
-            (1.0, recipe.rim_bottom),
-        ],
-    );
-    rim(out, ctx, rect, r, recipe.rim_width, &rim_color);
-    if recipe.hairline.a() > 0 {
-        let hairline = recipe.hairline;
-        rim(out, ctx, rect, r, 1.0, &|_| hairline);
-    }
-}
-
-pub(super) fn scale_rgb(color: Color32, by: f32) -> Color32 {
-    let channel = |v: u8| (f32::from(v) * by).round() as u8;
-    Color32::from_rgba_premultiplied(
-        channel(color.r()),
-        channel(color.g()),
-        channel(color.b()),
-        color.a(),
-    )
-}
+pub use surface as without_backdrop;
 
 /// Where `rect` lies inside `area`, as a uv rectangle: glass samples the screen behind it.
 pub(super) fn uv_in(area: Rect, rect: Rect) -> Rect {
@@ -422,34 +324,6 @@ pub(super) fn uv_in(area: Rect, rect: Rect) -> Rect {
         )
     };
     Rect::from_min_max(at(rect.min), at(rect.max))
-}
-
-/// What lies under a hero's cover: the colour of its ambient glowing all round (`glow`, as wide as
-/// `glow_blur`) and a dark shadow below it. Both are baked nine-slices, the same on every tier that
-/// has art; high contrast has neither.
-#[allow(clippy::too_many_arguments, reason = "two shadows, each with its own shape")]
-pub fn cover_glow(
-    out: &mut Vec<Shape>,
-    ctx: &Context,
-    rect: Rect,
-    r: f32,
-    glow: Color32,
-    glow_blur: f32,
-    shadow_y: f32,
-    shadow_blur: f32,
-) {
-    if high_contrast() {
-        return;
-    }
-    soft(out, ctx, rect, r, glow_blur, glow);
-    soft(
-        out,
-        ctx,
-        rect.translate(vec2(0.0, shadow_y)),
-        r,
-        shadow_blur,
-        Color32::from_black_alpha(140),
-    );
 }
 
 fn tinted_id() -> Id {
@@ -479,135 +353,29 @@ pub fn tinted(ctx: &Context) -> Vec<Rect> {
         .unwrap_or_default()
 }
 
-/// A frosted tint inside glass or on art: soft top catchlight + specular rim. No blur, no nesting.
+/// Cards and settings groups share a neutral fill and one subdued divider.
 pub fn group(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, fill: Color32) {
-    if high_contrast() {
-        solid(out, ctx, rect, r, t::SOLID_GROUP_FILL);
-        rim(out, ctx, rect, r, 1.5, &|_| t::HC_COLOR_RIM);
-        return;
-    }
     note_tint(ctx, rect);
-    solid(out, ctx, rect, r, fill);
-    if look() != Look::Day {
-        let catchlight = Color32::from_rgba_premultiplied(16, 18, 22, 16);
-        let sheen = gradient(
-            rect,
-            180.0,
-            &[
-                (0.0, catchlight),
-                (0.28, Color32::TRANSPARENT),
-                (1.0, Color32::TRANSPARENT),
-            ],
-        );
-        shaded(out, ctx, rect, r, &[0.28], &sheen);
-    }
-    let color = gradient(
-        rect,
-        180.0,
-        &[
-            (0.0, shade::TINT_GROUP_RIM_TOP.get()),
-            (0.28, shade::TINT_GROUP_RIM_MID.get()),
-            (0.78, shade::TINT_GROUP_RIM_MID.get()),
-            (1.0, shade::TINT_GROUP_RIM_BOTTOM.get()),
-        ],
-    );
-    rim(out, ctx, rect, r, 1.0, &color);
+    let base = if fill.a() == 255 { fill } else { *crate::theme::SURFACE };
+    let r = r.min(t::RADIUS_GROUP);
+    solid(out, ctx, rect, r, base);
+    rim(out, ctx, rect, r, if high_contrast() { 1.5 } else { 1.0 }, &|_| *crate::theme::OUTLINE_VARIANT);
 }
 
-/// A frosted liquid-glass control capsule with top catchlight and specular bevel.
 pub fn control(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32) {
-    if high_contrast() {
-        solid(out, ctx, rect, r, t::SOLID_CONTROL_FILL);
-        rim(out, ctx, rect, r, 1.5, &|_| t::HC_COLOR_RIM);
-        return;
-    }
-    note_tint(ctx, rect);
-    solid(out, ctx, rect, r, shade::TINT_CONTROL_FILL.get());
-    if look() != Look::Day {
-        let catchlight = Color32::from_rgba_premultiplied(24, 26, 32, 24);
-        let bounce = Color32::from_rgba_premultiplied(10, 12, 16, 10);
-        let sheen = gradient(
-            rect,
-            180.0,
-            &[
-                (0.0, catchlight),
-                (0.42, Color32::TRANSPARENT),
-                (0.85, Color32::TRANSPARENT),
-                (1.0, bounce),
-            ],
-        );
-        shaded(out, ctx, rect, r, &[0.42, 0.85], &sheen);
-    }
-    let color = gradient(
-        rect,
-        180.0,
-        &[
-            (0.0, shade::TINT_CONTROL_RIM_TOP.get()),
-            (0.28, shade::TINT_CONTROL_RIM_MID.get()),
-            (0.78, shade::TINT_CONTROL_RIM_MID.get()),
-            (1.0, shade::TINT_CONTROL_RIM_BOTTOM.get()),
-        ],
-    );
-    rim(out, ctx, rect, r, 1.0, &color);
+    surface(out, ctx, rect, r, Material::Chrome);
 }
 
-/// The ink on [`play`]: pure white on Rubylight Ruby in every look.
 pub fn on_play() -> Color32 {
-    ob::RUBY_ON_FILL
+    *crate::theme::ON_MOON
 }
 
-/// The solid Rubylight Ruby of Play, the one primary action lit with a restrained ruby glow.
 pub fn play(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32) {
+    let r = r.min(t::RADIUS_CONTROL);
+    solid(out, ctx, rect, r, *crate::theme::MOON);
     if high_contrast() {
-        solid(out, ctx, rect, r, ob::HC_RUBY_FILL);
         rim(out, ctx, rect, r, 1.5, &|_| ob::HC_RIM);
-        return;
     }
-    soft(
-        out,
-        ctx,
-        rect.translate(vec2(0.0, 6.0)),
-        r,
-        ob::PLAY_GLOW_BLUR,
-        shade::PLAY_GLOW.get(),
-    );
-    soft(
-        out,
-        ctx,
-        rect.translate(vec2(0.0, 2.0)),
-        r,
-        6.0,
-        Color32::from_rgba_premultiplied(0, 0, 0, 82),
-    );
-    let fill = gradient(
-        rect,
-        180.0,
-        &[
-            (0.0, shade::PLAY_FILL_TOP.get()),
-            (1.0, shade::PLAY_FILL_BOTTOM.get()),
-        ],
-    );
-    shaded(out, ctx, rect, r, &[], &fill);
-    let sheen = gradient(
-        rect,
-        180.0,
-        &[
-            (0.0, Color32::from_rgba_premultiplied(36, 36, 36, 36)),
-            (0.42, Color32::TRANSPARENT),
-            (1.0, Color32::TRANSPARENT),
-        ],
-    );
-    shaded(out, ctx, rect, r, &[0.42], &sheen);
-    let edge = gradient(
-        rect,
-        180.0,
-        &[
-            (0.0, ob::PLAY_RIM_TOP),
-            (0.38, Color32::TRANSPARENT),
-            (1.0, shade::PLAY_RIM_BOTTOM.get()),
-        ],
-    );
-    rim(out, ctx, rect, r, 1.1, &edge);
 }
 
 /// A cover's crisp 1 px hairline lip over its art (zero heavy glossy sheen).
@@ -634,16 +402,17 @@ pub fn cover_finish(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, hov
     rim(out, ctx, rect, r, 1.0, &color);
 }
 
-/// How a control or cover feels this frame: its states and the sprung scale that follows them.
+/// How a control or cover feels this frame: the current input and eased visual feedback.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Feel {
     pub hovered: bool,
     pub focused: bool,
     pub pressed: bool,
     pub scale: f32,
+    pub lift: f32,
 }
 
-/// The states of `response` and the scale they spring to: `focus_scale` on focus, `hover_scale`
+/// The states of `response` and their target scale: `focus_scale` on focus, `hover_scale`
 /// under the pointer, the press scale while held. With reduced motion nothing scales.
 pub fn feel(ctx: &Context, response: &egui::Response, focus_scale: f32, hover_scale: f32) -> Feel {
     let (hovered, focused, pressed) = (
@@ -662,13 +431,10 @@ pub fn feel(ctx: &Context, response: &egui::Response, focus_scale: f32, hover_sc
     } else {
         1.0
     };
-    let tune = if pressed {
-        spring::PRESS
-    } else {
-        spring::FOCUS
-    };
-    let scale = spring::animate(ctx, response.id.with("feel"), target, tune);
+    let scale = spring::glide(ctx, response.id.with("feel"), target);
+    let lift = spring::glide(ctx, response.id.with("lift"), if pressed { 2.0 } else { f32::from(hovered) });
     Feel {
+        lift,
         hovered,
         focused,
         pressed,

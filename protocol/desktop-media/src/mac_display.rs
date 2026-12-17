@@ -155,27 +155,6 @@ impl DisplayTiming {
     pub fn range_hz(&self) -> (f64, f64) {
         (1.0 / self.maximum_refresh_interval, 1.0 / self.minimum_refresh_interval)
     }
-
-    /// Quantizes `desired_secs` onto the ProMotion update grid anchored at `anchor_secs` when the
-    /// display reports a discrete `display_update_granularity` (e.g. 1/240 s on Apple Silicon
-    /// ProMotion panels). Continuous Adaptive-Sync (`granularity == 0`) keeps `desired_secs` as-is.
-    pub fn snap_present_time(&self, desired_secs: f64, anchor_secs: Option<f64>) -> f64 {
-        if !self.valid() || !desired_secs.is_finite() {
-            return desired_secs;
-        }
-        let step = if self.display_update_granularity > 0.0 {
-            self.display_update_granularity
-        } else if !self.variable_refresh() {
-            self.minimum_refresh_interval
-        } else {
-            return desired_secs;
-        };
-        let Some(anchor) = anchor_secs.filter(|a| a.is_finite()) else {
-            return desired_secs;
-        };
-        let steps = ((desired_secs - anchor) / step).ceil();
-        anchor + steps * step
-    }
 }
 
 /// One `CADisplayLink` vblank latch sample in `CACurrentMediaTime()` seconds, bridged to

@@ -4,7 +4,7 @@
 use sdl3_sys::everything::*;
 
 pub use nightjar_desktop_ui::live_glass::{
-    forced_by, frame_differs, frame_print, level_size, set_tier, Glass, Stage, Tier, LEVELS,
+    frame_differs, frame_print, level_size, set_tier, Glass, Stage, Tier, LEVELS,
     LIVE_BACKDROP,
 };
 #[cfg(test)]

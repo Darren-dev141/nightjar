@@ -184,11 +184,7 @@ impl Launcher {
         let source = self.input_source;
         let style = Style::of(view.pads);
         let quit = self.settings.gamepad_quit_combo;
-        let steps: [(&str, &str); 3] = [
-            (en("Find your PC"), en("Start a Moonlight-compatible streaming app on a PC on the same network. If it doesn’t show under PCs, add it by its address.")),
-            (en("Pair"), en("Select the PC and enter the PIN Nightjar shows in the PC’s web UI.")),
-            (en("Play"), en("Open the PC’s library and choose a game.")),
-        ];
+        let steps = PAIRING_STEPS;
         let halves = safe_area::duo_column_gap(ui.ctx(), ui.ctx().content_rect()).is_some();
         let columns = if width >= 960.0 { 3 } else if halves { 2 } else { 1 };
         grid(ui, "help-steps", columns, steps.len(), |ui, n| {

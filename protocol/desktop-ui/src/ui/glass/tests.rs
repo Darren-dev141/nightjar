@@ -122,7 +122,8 @@ fn a_nine_slice_never_overlaps_its_halves_on_a_fractional_side() {
             for width in [20.3, 20.7, 432.6] {
                 let mut out = Vec::new();
                 let rect = Rect::from_min_size(pos2(50.25, 50.25), vec2(width, height));
-                soft_around(&mut out, ctx, rect, 34.0, 26.0, t::FOCUS_HALO_COLOR);
+                // Exercise the mesh geometry independently of the theme's disabled halo.
+                soft_around(&mut out, ctx, rect, 34.0, 26.0, Color32::WHITE);
                 let Some(Shape::Mesh(mesh)) = out.first() else {
                     panic!("a mesh")
                 };
@@ -265,7 +266,7 @@ fn day_glass_has_its_own_recipe_and_solid_stays_the_same_in_every_look() {
 }
 
 #[test]
-fn live_glass_samples_the_screen_and_baked_samples_the_ambient() {
+fn opaque_surfaces_never_sample_video_or_art() {
     crate::theme::own_palette();
     let textures = |tier_set: Tier| {
         let ctx = Context::default();
@@ -296,9 +297,11 @@ fn live_glass_samples_the_screen_and_baked_samples_the_ambient() {
         delta.clear();
         seen
     };
-    assert!(textures(Tier::Live).contains(&LIVE_BACKDROP));
-    assert!(!textures(Tier::Baked).contains(&LIVE_BACKDROP));
-    assert!(textures(Tier::Baked).contains(&TextureId::User(77)));
+    for tier in [Tier::Live, Tier::Baked, Tier::Solid] {
+        let drawn = textures(tier);
+        assert!(!drawn.is_empty());
+        assert!(drawn.into_iter().all(|id| id == TextureId::default()));
+    }
 }
 
 /// A stream plays under the menu: nothing it paints may read a backdrop, on any tier.

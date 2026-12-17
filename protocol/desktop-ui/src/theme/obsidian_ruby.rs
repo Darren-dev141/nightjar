@@ -262,7 +262,7 @@ pub const SURFACE_HUD_FILL: Color32 = rgba(0x11, 0x13, 0x19, 0xD8);
 pub const SURFACE_HUD_RIM: Color32 = rgba(0xFF, 0xFF, 0xFF, 0x24);
 pub const SURFACE_HUD_LABEL: Color32 = NIGHT_ON_SURFACE;
 
-pub const DRAWER_PANEL_FILL: Color32 = rgba(0x11, 0x13, 0x19, 0xF4);
+pub const DRAWER_PANEL_FILL: Color32 = NIGHT_SURFACE;
 pub const DRAWER_PANEL_RIM: Color32 = rgba(0xFF, 0xFF, 0xFF, 0x22);
 pub const DRAWER_PANEL_RIM_TOP: Color32 = rgba(0xFF, 0xFF, 0xFF, 0x30);
 pub const DRAWER_CARD_FILL: Color32 = NIGHT_SURFACE_HIGH;

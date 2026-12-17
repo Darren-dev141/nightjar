@@ -25,6 +25,8 @@ pub enum Command {
     LaunchInputOnly { host: u64, app: i32, resume: bool },
     /// Only this device's microphone, on a PC that offers it (`Feature::MicOnly`).
     MicOnly { host: u64 },
+    /// Local navigation only. No stream or session action accompanies this choice.
+    RememberHome { host: u64, work: bool },
     SetQuitOnLeave { host: u64, uuid: String, id: i32, enabled: bool },
     QuitApp { host: u64, named: Option<i32> },
     ControlAction { host: u64, app: i32 },
@@ -310,6 +312,8 @@ pub enum Dialog {
     ConnectionTest { host: u64, result: crate::network_test::Connection },
     /// Settings' Presets: this preset replaces the stream settings it sets, once confirmed.
     ConfirmPreset(nightjar_policy::presets::Preset),
+    /// Restore the main streaming profile without changing navigation or any PC/game overrides.
+    ConfirmStreamReset,
     Otp { host: u64, pin: String, passphrase: String, error: Option<String> },
     Message { title: String, body: String },
     /// An away-wake attempt ended with an error where retrying may succeed.
@@ -343,7 +347,7 @@ pub enum Dialog {
     /// Records the next chord pressed for the stream hotkey `id`; `error` says why the last was refused.
     StreamHotkey { id: &'static str, error: Option<String> },
     ImportShortcuts(crate::shortcuts::Shortcuts),
-    /// A PC's actions in one list, in the order of `host_options`.
+    /// A PC's actions, including its management and power pages.
     HostOptions { host: u64 },
     /// The PCs, from the top bar's capsule with two or more: `current` is the one it shows.
     PcSheet { current: u64 },
@@ -388,7 +392,7 @@ pub enum Dialog {
     ConfirmPower(crate::power_types::Offer),
     /// A start that failed before its first frame: the launch scene's card, with the start's
     /// stream settings in a line and the network test it offers (`launch_scene`).
-    ConnectFailed { launch: ConnectingView, body: String, settings: Option<String>, test: launch_scene::CardTest },
+    ConnectFailed { launch: ConnectingView, interrupted: bool, body: String, settings: Option<String>, test: launch_scene::CardTest },
     /// A synced Hub profile changed on two devices and needs user choice.
     HubConflict { host: u64, conflict: Box<nightjar_policy::hub_sync::ProfileConflict> },
     /// Settings → Video → 3D LUT color calibration modal for the current display.
@@ -410,6 +414,16 @@ pub struct ConnectingView {
     pub app_id: i32,
     /// Optional non-blocking pre-launch warning (such as Steam Performance Overlay off with VRR).
     pub notice: Option<String>,
+}
+
+/// The launcher's local Wake action needs both a usable address and permission
+/// from the active settings. Power confirmations and automatic start explain
+/// the same reason when it is unavailable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WakeAvailability {
+    Ready,
+    Disabled,
+    NoAddress,
 }
 
 /// What the waking dialog shows while a PC is woken on the LAN or from away through a relay.

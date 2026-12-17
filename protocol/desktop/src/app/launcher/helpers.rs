@@ -291,8 +291,7 @@ impl App {
         too: bool,
         read: Option<nightjar_core::http::StreamMove>,
     ) {
-                    self.select_read = false;
-                    if self.streaming.is_some() || self.attempts.is_connecting() {
+                    if self.streaming.is_some() || self.launch_pending() {
                         eprintln!("nightjar: another stream started while the PC said who plays; this start is dropped");
                         return;
                     }
@@ -347,7 +346,7 @@ impl App {
     /// start under way, stops it; on the page the device it reports is read once, the test
     /// advances, and while the timing test runs this frame is a sample.
     pub(super) fn latency_bench_frame(&mut self) {
-        if self.launcher.screen != Screen::LatencyBenchmark || self.attempts.is_connecting() || self.network_launch.is_some() || self.probe.is_some() {
+        if self.launcher.screen != Screen::LatencyBenchmark || self.launch_pending() {
             if self.latency_bench.running() || self.latency_bench.device.is_some() {
                 self.latency_bench.leave();
             }

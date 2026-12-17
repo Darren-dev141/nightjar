@@ -38,13 +38,13 @@ mod worker;
 #[cfg(target_os = "linux")]
 pub use backend::LinuxHidrawBackend;
 pub use backend::SdlHidBackend;
-#[allow(unused_imports)]
+#[cfg(test)]
 pub(crate) use backend::{
     linux_hidiocgfeature, linux_hidiocsfeature, parse_hex_interface, parse_hid_id_uevent,
 };
 pub(crate) use controller::Sc26Controller;
 pub use controller::{Sc26Drained, Sc26QueuedEvent};
-#[allow(unused_imports)]
+#[cfg(test)]
 pub(crate) use hid::is_macos_hid_permission_error;
 pub use hid::{
     HidBackend, HidDevice, HidDeviceInfo, is_sc26_hid_ids, is_sc26_hid_interface,

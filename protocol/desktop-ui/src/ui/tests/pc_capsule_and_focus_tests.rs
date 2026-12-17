@@ -29,7 +29,7 @@ fn back_from_a_game_restores_the_focus_on_home() {
         f.press(Key::ArrowDown);
         let id = f.ctx.memory(|m| m.focused())?;
         let rect = f.ctx.read_response(id)?.rect;
-        (rect.height() > 200.0 && rect.top() > 300.0).then_some(id)
+        (rect.height() == cover_height(rect.width()) && rect.top() > chrome::page_top(&f.ctx)).then_some(id)
     });
     let shelf = shelf.expect("a shelf's cover");
     f.press(Key::Enter);
@@ -317,6 +317,11 @@ fn an_empty_library_offers_a_way_to_games() {
     let wake = f.placed.iter().find(|(t, ..)| t == "Wake Desk").map(|p| p.1).unwrap_or_else(|| panic!("{:?}", f.drawn));
     let commands = f.click_at(wake.center(), egui::PointerButton::Primary);
     assert!(commands.iter().any(|c| matches!(c, Command::Wake(_))));
+    f.hosts.list[0].record.settings = Some(serde_json::from_str(r#"{"wake_on_lan":false}"#).unwrap());
+    f.settle();
+    assert!(shows(&f, "Go to PCs") && !shows(&f, "Wake Desk"));
+    assert!(click_text(&mut f, "Go to PCs").is_empty());
+    assert_eq!(f.l.screen, Screen::Hosts);
 }
 
 /// All games is reachable over Home's first shelf even when every row fits and no All tile shows.
@@ -611,7 +616,8 @@ fn a_cover_menu_opens_by_the_cover_and_gives_focus_back() {
     f.click_at(at, egui::PointerButton::Secondary);
     assert!(matches!(f.l.dialog, Dialog::GameMenu { .. }));
     let details = f.placed.iter().find(|(t, ..)| t == "Game details").map(|p| p.1).unwrap();
-    assert!((details.left() - at.x).abs() < 80.0 && (details.top() - at.y).abs() < 120.0, "at the pointer: {details:?} for {at:?}");
+    let menu = f.ctx.memory(|m| m.area_rect(Id::unique(("menu", "game-menu")))).expect("visible menu");
+    assert!(menu.contains_rect(details) && menu.expand(12.0).contains(at), "menu at the pointer: {menu:?} for {at:?}");
     // A press outside closes it.
     f.click_at(Pos2::new(1200.0, 700.0), egui::PointerButton::Primary);
     assert!(f.no_dialog(), "a press outside closes the menu");
@@ -640,8 +646,10 @@ fn a_menu_by_its_card_leaves_the_page_undimmed_and_out_of_reach() {
     f.click_at(dots.center(), egui::PointerButton::Primary);
     assert!(f.options_open());
     assert!(rects_filled(&f, Color32::from_black_alpha(150)).is_empty(), "no backdrop over the page");
-    let rename = f.placed.iter().find(|(t, ..)| t == "Rename").map(|p| p.1).unwrap();
-    assert!(rename.left() < dots.right(), "by the dots: {rename:?} by {dots:?}");
+    let manage = f.placed.iter().find(|(t, ..)| t == "Manage PC").map(|p| p.1).unwrap();
+    assert!(manage.left() < dots.right(), "by the dots: {manage:?} by {dots:?}");
+    f.click_at(manage.center(), egui::PointerButton::Primary);
+    assert!(shows(&f, "Rename"), "{:?}", f.drawn);
     // A click on the card under the page closes the menu without starting anything.
     let commands = f.click_at(card.left_center() + vec2(20.0, 0.0), egui::PointerButton::Primary);
     assert!(f.no_dialog(), "a press outside closes the menu");
@@ -652,10 +660,13 @@ fn a_menu_by_its_card_leaves_the_page_undimmed_and_out_of_reach() {
 #[test]
 fn destructive_options_come_last_in_red() {
     let mut f = Frames::new(record("Desk", true, true), Reach::Online);
-    let options = host_options(&f.hosts.list[0]);
+    let options = HostMenuPage::Manage.options(&f.hosts.list[0]);
     assert_eq!(&options[options.len() - 2..], [HostOption::Unpair, HostOption::Remove]);
     assert!(options[..options.len() - 2].iter().all(|o| !o.destructive()));
     f.press(Key::F2);
+    assert!(!shows(&f, "Remove PC") && !shows(&f, "Unpair"));
+    f.select_pc_option(HostOption::Manage);
+    f.settle();
     let mut colours = Vec::new();
     for clipped in &f.shapes {
         fn walk(shape: &egui::Shape, out: &mut Vec<(String, Color32)>) {
@@ -669,6 +680,6 @@ fn destructive_options_come_last_in_red() {
     }
     for (name, red) in [("Remove PC", true), ("Unpair", true), ("Rename", false)] {
         let colour = colours.iter().find(|(t, _)| t == name).map(|c| c.1).expect(name);
-        assert_eq!(colour == *ERROR, red, "{name}");
+        assert_eq!(colour == *ERROR, red, "{name}: {colour:?}, expected error {:?}", *ERROR);
     }
 }

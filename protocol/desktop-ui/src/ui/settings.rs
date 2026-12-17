@@ -1,10 +1,10 @@
-//! The settings page: a list of sections on the left (chips on a narrow window), Profiles above
-//! them, and the open section's rows on the right. Each section shows its main rows first, as
-//! Android's `settings_tiers.xml` lists them, then a counted fold, "More … settings (n)", over the
+//! Settings opens on Essentials, a view over the main controls from Video, Controller and Audio.
+//! The list of sections sits beside the rows or above them on a narrow window. Each section shows its main rows first, as
+//! Android's `settings_tiers.xml` lists them, then a "More settings" fold over the
 //! rest in their groups. A row shows its value; its one-line hint shows while the pointer is over
 //! it or focus is in it. A row that another setting or this device rules out is not drawn. A search
 //! finds rows in every section, folded or not. A PC's, game's or profile's settings show the same
-//! rows, each with a box that keeps its value for that layer.
+//! rows, where an edit or Keep this value stores a choice for that layer.
 
 use super::*;
 use nightjar_policy::choices::{BackButton, LowerBitrate, Roaming, SystemKeys};
@@ -14,6 +14,11 @@ use nightjar_policy::presets::{self, Preset};
 use nightjar_policy::simple_profile as simple;
 use crate::config::FramePacing;
 use nightjar_policy::stream_menu::{Hotkey, NO_TILE};
+
+mod essentials;
+use essentials::ESSENTIALS;
+
+pub(super) const STREAM_RESET_LINK: &str = "stream-reset-link";
 
 /// The settings sections in the order Android lists them (App only on the main settings). Recommended is
 /// the simple layer (SimpleProfile): three plain choices over the settings the other sections hold.
@@ -29,7 +34,7 @@ pub(super) const RAIL_MAIN: [&str; 5] = [en("Recommended"), en("Controller"), en
 /// Whether this section's entry sits behind "More settings" on the main settings. An Apple TV
 /// lists every section: a fold is one more stop for the remote, and its few sections fit.
 pub(super) fn rail_folded(section: &str) -> bool {
-    !cfg!(target_os = "tvos") && !RAIL_MAIN.contains(&section)
+    !cfg!(target_os = "tvos") && section != ESSENTIALS && !RAIL_MAIN.contains(&section)
 }
 
 /// Shared default [`Settings`] instance so per-frame settings rendering and diff checks never
@@ -129,7 +134,7 @@ const SIDE_LIST_W: f32 = if cfg!(target_os = "tvos") {
 /// The section list's inner margin: on an Apple TV room for the focus ring (6 out from an item)
 /// inside the list's edge.
 const SIDE_INSET: f32 = if cfg!(target_os = "tvos") { 12.0 } else { 6.0 };
-const SIDE_ITEM_H: f32 = 44.0;
+const SIDE_ITEM_H: f32 = if cfg!(target_os = "tvos") { 72.0 } else { 48.0 };
 /// The width a row's control column takes, as on the other settings pages.
 const CONTROL_W: f32 = 240.0;
 /// The PC list in a test's row.
@@ -140,6 +145,7 @@ mod choices;
 pub(super) mod controller_section;
 mod controls_sections;
 pub(in crate::ui) mod ios;
+mod profiles;
 mod rows;
 mod tv;
 mod view;
@@ -204,7 +210,7 @@ use rows::{
 use rows::{stream_menu_button_choice, stream_menu_button_name};
 use view::{found, search_id, search_words, section_index, simple_picture_name};
 pub(in crate::ui) use view::{simple_hdr_name, simple_smoothness_name};
-use widgets::{notice, section_chip, KEYS_IN_HAND};
+use widgets::{notice, section_chip, section_chip_with, Badge, KEYS_IN_HAND};
 #[cfg(test)]
 use widgets::banner;
 
@@ -230,11 +236,13 @@ pub(super) struct SectionsCtx<'a, 'h> {
     pub(super) game_info_keys: &'a mut nightjar_policy::game_info::job::Keys,
     pub(super) links: &'a mut Vec<(&'static str, Response)>,
     pub(super) reset_all: bool,
+    pub(super) reset_stream: bool,
     pub(super) open_controllers: Option<bool>,
     pub(super) open_help: bool,
     /// Settings' Restart now, after a change to or from a Mac's Own Space.
     pub(super) restart: bool,
     pub(super) open_page: Option<Screen>,
+    pub(super) jump_section: Option<&'static str>,
     pub(super) open_hdr_calibration: bool,
     pub(super) hdr_calibration_summary: String,
     pub(super) open_color_lut: bool,
@@ -282,22 +290,26 @@ impl Launcher {
         commands.push(Command::SaveSettings);
     }
 
-    /// Escape or B on a settings page: closes the search first (leaves its field, then clears
-    /// it). True when it did, so the page stays.
+    /// Escape or B dismisses one layer at a time: an inline confirmation, the search field,
+    /// then its results. True when the page stays.
     pub(super) fn escape_search(&mut self) -> bool {
         if !matches!(self.screen, Screen::Settings | Screen::HostSettings(_) | Screen::AppSettings(_) | Screen::ProfileSettings(_)) {
             return false;
         }
         let view = &mut self.settings_view;
+        if std::mem::take(&mut view.confirm_reset) {
+            view.focus_reset = true;
+            return true;
+        }
         if view.search_focused {
             // The rows take the focus the field gives up, so the D-pad carries on from there.
             (view.search_focused, view.focus_rows) = (false, true);
             view.to_top = true;
             return true;
         }
-        if view.searching() || view.confirm_reset {
+        if view.searching() {
             view.query.clear();
-            view.confirm_reset = false;
+            view.focus_rows = true;
             view.to_top = true;
             return true;
         }
@@ -306,11 +318,21 @@ impl Launcher {
 
     pub(super) fn settings_page(&mut self, ui: &mut Ui, view: &View<'_>, commands: &mut Vec<Command>) {
         let layered = self.screen != Screen::Settings;
+        // A profile editor has its own search. Back steps through Profiles and then restores
+        // the search and focus in the main settings, even if a different setting was edited.
+        if let Screen::ProfileSettings(id) = self.screen {
+            if self.settings_view.profile_editor.is_none() && self.settings_return == Screen::Profiles {
+                self.settings_view.profile_editor = Some((id, std::mem::take(&mut self.settings_view.query)));
+            }
+        } else {
+            self.settings_view.profile_editor = None;
+        }
         // Debug only on request, while one of its settings is changed (here or in the layer being
         // edited), while it is open (a link led there) or while a search looks everywhere.
         let debug = self.settings_view.section == en("Debug") || self.settings_view.searching()
             || debug_listed(&self.settings, layered.then_some(&self.edit_overrides));
-        let sections: Vec<&'static str> = SETTINGS_SECTIONS.into_iter()
+        let sections: Vec<&'static str> = (!layered).then_some(ESSENTIALS).into_iter()
+            .chain(SETTINGS_SECTIONS)
             .filter(|s| !(layered && (*s == "App" || *s == "Recommended" || *s == "Advanced")) && (debug || *s != en("Debug")))
             .filter(|s| !(self.tv && tv::hides_section(s)))
             .collect();
@@ -320,23 +342,35 @@ impl Launcher {
             self.settings_view.from_layered = true;
         } else if std::mem::take(&mut self.settings_view.from_layered) {
             self.settings_view.section = self.settings_view.main_section;
+        } else if self.focus_screen && self.restore_key.is_none() && !self.settings_view.focus_rows
+            && self.settings_view.section == self.settings_view.main_section
+            && self.settings_view.last_main_frame.is_some_and(|last| last + 1 < ui.ctx().cumulative_frame_nr())
+        {
+            // A fresh tab visit starts at the defaults. Explicit links and Back keep their destination.
+            self.settings_view.open(ESSENTIALS);
+            self.settings_view.customize = false;
         }
         if !sections.contains(&self.settings_view.section) {
-            // A page opened anew starts on its first section: Recommended on the main settings, the
+            // A page opened anew starts on its first section: Essentials on the main settings, the
             // few choices most people need, and Video on a PC's, game's or profile's.
             self.settings_view.section = sections[0];
         }
         if !layered {
             self.settings_view.main_section = self.settings_view.section;
+            self.settings_view.last_main_frame = Some(ui.ctx().cumulative_frame_nr());
         }
         // A page opened anew starts without the last visit's search; the section stays.
         if self.focus_screen && self.restore_key.is_none() {
             let view = &mut self.settings_view;
             view.query.clear();
+            view.open_previews.clear();
             (view.confirm_reset, view.to_top) = (false, true);
             view.hdr_probed = false;
         }
         // Not under a dialog, which keeps the focus as long as it is open.
+        if std::mem::take(&mut self.settings_view.focus_reset) {
+            ui.memory_mut(|m| m.request_focus(widgets::reset_id(self.screen)));
+        }
         if matches!(self.dialog, Dialog::None) && ui.input(|i| i.modifiers.command && i.key_pressed(Key::F)) {
             ui.memory_mut(|m| m.request_focus(search_id()));
         }
@@ -356,10 +390,11 @@ impl Launcher {
         self.header(ui, view, commands);
         if layered {
             self.layer_header(ui);
-        } else if let Some(profile) = self.active_profile().map(|p| p.name.clone()) {
+        } else if self.settings_view.section != ESSENTIALS && !self.settings_view.searching() && let Some(profile) = self.active_profile().map(|p| p.name.clone()) {
             let manage = notice(ui, &trf("Streams on this network use the profile {}. The settings it changes win over the ones here.", &[&profile]), en("Manage profiles"));
             self.focus_item(&manage, "profiles-notice", false);
             if manage.clicked() {
+                self.focused_key = Some("profiles-notice".into());
                 commands.push(Command::SaveSettings);
                 self.open(Screen::Profiles);
                 return;
@@ -400,18 +435,23 @@ impl Launcher {
         } else {
             self.search_field(ui);
             ui.add_space(space::S);
-            let size = if duo { Size::DUO_CHIP } else { Size::CHIP };
+            let size = if duo {
+                Size::DUO_CHIP
+            } else {
+                Size { height: 48.0, pad: 11.0, ..Size::CHIP }
+            };
             let section_chips = |ui: &mut Ui| {
                 // The list's order on a wide window: the simple sections, More settings, then
                 // Profiles (a page of its own, not a section) and the sections of detail.
+                let searching = self.settings_view.searching();
                 let open = layered || self.settings_view.rail_open() || cfg!(target_os = "tvos");
                 let mut toggled = false;
                 let mut opened_at = None;
                 let mut current_at = None;
                 for folded in [false, true] {
                     if folded && !layered {
-                        if !self.settings_view.searching() && !cfg!(target_os = "tvos") {
-                            let more = section_chip(ui, en("More settings"), false, size);
+                        if !searching && !cfg!(target_os = "tvos") {
+                            let more = section_chip_with(ui, en("More settings"), false, Badge::None, Some(open), size);
                             more.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, tr("More settings")));
                             self.focus_item(&more, "rail-more", false);
                             chips.push(more.id);
@@ -429,8 +469,18 @@ impl Launcher {
                         if folded && !open {
                             break;
                         }
-                        let current = !self.settings_view.searching() && self.settings_view.section == *name;
-                        let chip = section_chip(ui, name, current, size);
+                        let at = section_index(name);
+                        let badge = if *name == ESSENTIALS {
+                            Badge::None
+                        } else if searching {
+                            Badge::Found(self.settings_view.found[at])
+                        } else if layered {
+                            Badge::Set(SECTION_KEYS[at].iter().filter(|keys| self.edit_overrides.has(keys)).count())
+                        } else {
+                            Badge::None
+                        };
+                        let current = !searching && self.settings_view.section == *name;
+                        let chip = section_chip_with(ui, name, current, badge, None, size);
                         if current {
                             current_at = Some(chip.rect);
                         }
@@ -495,6 +545,7 @@ impl Launcher {
             Rect::from_min_max(rest.min, page.max)
         };
         if profiles {
+            self.focused_key = Some("profiles-link".into());
             commands.push(Command::SaveSettings);
             self.open(Screen::Profiles);
             return;
@@ -504,7 +555,12 @@ impl Launcher {
         let keys = !matches!(self.input_source, crate::input_source::InputSource::None);
         column.data_mut(|d| d.insert_temp(Id::unique(KEYS_IN_HAND), keys));
         let screen = self.screen;
-        self.section_title(&mut column);
+        let profile_result = !layered && self.profiles_match_search();
+        if self.section_title(&mut column, profile_result) {
+            commands.push(Command::SaveSettings);
+            self.open(Screen::Profiles);
+            return;
+        }
         // Android's Presets, under the section's title and above the rows they change; a PC's,
         // game's or profile's settings and a search have none.
         if !layered && !self.settings_view.searching() && preset_section(self.settings_view.section) {
@@ -512,7 +568,25 @@ impl Launcher {
             // A card of its own: the rows' group would otherwise join it.
             column.add_space(space::L);
         }
-        self.settings_rows(&mut column, view, commands);
+        let before = (layered && keys).then(|| self.edit_overrides.keys().count());
+        self.settings_rows(&mut column, view, commands, profile_result);
+        if !layered && self.settings_view.section == ESSENTIALS && !self.settings_view.searching() {
+            self.customization(&mut column, view, commands);
+            column.add_space(space::XL);
+        }
+        // The first override adds Clear all above the rows and the row's scope can wrap.
+        // Follow the same control once the new layout has placed it, even if its id didn't change.
+        if let Some(id) = self.settings_view.reveal_after_edit.take()
+            && keys && ui.memory(|m| m.has_focus(id))
+            && let Some(control) = ui.ctx().read_response(id)
+            && control.layer_id == ui.layer_id()
+        {
+            self.reveal(&control);
+        }
+        if before.is_some_and(|count| count != self.edit_overrides.keys().count()) {
+            self.settings_view.reveal_after_edit = ui.memory(|m| m.focused());
+            ui.ctx().request_repaint();
+        }
         // Neither child moved the page along: the rows and the list are what it holds.
         let bottom = column.min_rect().bottom().max(side_bottom);
         ui.advance_cursor_after_rect(Rect::from_min_max(page.min, Pos2::new(page.right(), bottom)));
@@ -723,31 +797,64 @@ impl Launcher {
     }
 
     /// The open section's name over its presets and rows, or what a search found.
-    fn section_title(&self, ui: &mut Ui) {
+    fn section_title(&mut self, ui: &mut Ui, profile_result: bool) -> bool {
+        let mut manage = None;
         if self.settings_view.searching() {
-            ui.label(
-                RichText::new(trf("Results for “{}”", &[&self.settings_view.query.trim()]))
-                    .font(semibold(text::SECTION))
-                    .color(PAPER),
-            );
+            let total: usize = self.settings_view.found.iter().sum();
+            let width = ui.available_width().min(SETTINGS_W);
+            let mut clear = false;
+            ui.allocate_ui(vec2(width, 0.0), |ui| {
+                ui.set_width(width);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(trf("Results for “{}”", &[&self.settings_view.query.trim()]))
+                            .font(semibold(text::SECTION))
+                            .color(PAPER),
+                    );
+                    if total > 0 || profile_result {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            clear = text_button(ui, "Clear search").clicked();
+                        });
+                    }
+                });
+            });
+            if clear {
+                self.settings_view.query.clear();
+                self.settings_view.to_top = true;
+                ui.memory_mut(|m| m.request_focus(search_id()));
+            } else if profile_result {
+                let link = button(ui, Some(Icon::Sliders), tr("Manage profiles"), Tone::Quiet, Size::CONTROL);
+                if std::mem::take(&mut self.settings_view.focus_rows) {
+                    link.request_focus();
+                }
+                manage = Some(link);
+            }
         } else {
-            // Under a layer's own title and notice, the section is one step down.
-            let size = if self.screen != Screen::Settings {
-                text::SECTION
+            let section = self.settings_view.section;
+            if section == ESSENTIALS {
+                ui.label(RichText::new(tr("Blanket defaults")).font(semibold(30.)).color(ON_SURFACE));
             } else {
-                chrome::PAGE_TITLE
-            };
-            ui.label(
-                RichText::new(tr(self.settings_view.section))
-                    .font(semibold(size))
-                    .color(PAPER),
-            );
+                let size = if self.screen == Screen::Settings { text::TITLE } else { text::SECTION };
+                ui.label(RichText::new(tr(section)).font(semibold(size)).color(ON_SURFACE));
+            }
+            if self.screen == Screen::Settings {
+                ui.label(RichText::new(tr("Applies to every PC and game unless overridden"))
+                    .font(regular(text::BODY)).color(ON_SURFACE_VARIANT));
+            }
         }
-        ui.add_space(space::M);
+        ui.add_space(space::S);
+        if let Some(link) = manage {
+            self.focus_item(&link, "profiles-notice", false);
+            if link.clicked() {
+                self.focused_key = Some("profiles-notice".into());
+                return true;
+            }
+        }
+        false
     }
 
     /// The open section's rows, or every row the search finds.
-    fn settings_rows(&mut self, ui: &mut Ui, view: &View<'_>, commands: &mut Vec<Command>) {
+    fn settings_rows(&mut self, ui: &mut Ui, view: &View<'_>, commands: &mut Vec<Command>, profile_result: bool) {
         let display = self.display;
         let (screen_keyboard, wayland) = (self.screen_keyboard, self.wayland);
         let layered = self.screen != Screen::Settings;
@@ -770,6 +877,8 @@ impl Launcher {
         let focus_first = focus_first || self.settings_view.focus_rows;
         let mut rows = Rows {
             layer: layered.then_some((inherited, overrides)),
+            layer_id: Id::unique(("settings-layer", self.screen, self.editing_app.as_ref().map(|app| app.id))),
+            display_modes: true,
             sources: &self.inherited_from,
             own,
             words: search_words(&self.settings_view.query),
@@ -801,6 +910,9 @@ impl Launcher {
             reset_clicked: false,
             custom_reset: None,
             preview: None,
+            preview_override: None,
+            preview_matched: false,
+            open_previews: &mut self.settings_view.open_previews,
             tv: self.tv,
             ios: self.ios,
         };
@@ -842,11 +954,13 @@ impl Launcher {
         );
         let before_digest = (!self.settings_dirty).then(|| s.digest());
         let (mut reset_all, mut clear_search) = (false, false);
+        let reset_stream;
         // A page the rows open: Controller buttons (with the test on or off), Help, About, the
         // latency benchmark.
         let (mut open_controllers, mut open_help) = (None, false);
         let mut restart = false;
         let mut open_page: Option<Screen> = None;
+        let mut jump_section: Option<&'static str> = None;
         let open_hdr_cal;
         let open_color_lut;
         {
@@ -888,10 +1002,12 @@ impl Launcher {
                 game_info_keys,
                 links: &mut links,
                 reset_all,
+                reset_stream: false,
                 open_controllers,
                 open_help,
                 restart,
                 open_page,
+                jump_section,
                 open_hdr_calibration: false,
                 hdr_calibration_summary: hdr_calibration::summary_for_display(
                     &self.hdr_calibration_store,
@@ -923,20 +1039,22 @@ impl Launcher {
             advanced_sections::draw_advanced_sections(ui, commands, s, &mut rows, &mut ctx);
             mobile_limit = ctx.mobile_limit;
             reset_all = ctx.reset_all;
+            reset_stream = ctx.reset_stream;
             open_controllers = ctx.open_controllers;
             open_help = ctx.open_help;
             restart = ctx.restart;
             open_page = ctx.open_page;
+            jump_section = ctx.jump_section;
             open_hdr_cal = ctx.open_hdr_calibration;
             open_color_lut = ctx.open_color_lut;
             self.hdr_display = ctx.hdr_display;
             self.settings_view.hdr_probed = ctx.hdr_probed;
             rows.finish(ui);
 
-            if searching && rows.found.iter().sum::<usize>() == 0 {
+            if searching && !profile_result && rows.found.iter().sum::<usize>() == 0 {
                 clear_search = no_results(ui, self.settings_view.query.trim());
             }
-            ui.add_space(space::XL);
+            if open != ESSENTIALS || searching { ui.add_space(space::XL); }
         }
         if clear_search {
             self.settings_view.query.clear();
@@ -995,9 +1113,17 @@ impl Launcher {
         if restart {
             commands.push(Command::RestartNightjar);
         }
+        if let Some(section) = jump_section {
+            self.settings_view.open(section);
+            self.settings_view.focus_rows = true;
+            ui.ctx().request_repaint();
+        }
         if let Some(page) = open_page {
             commands.push(Command::SaveSettings);
             self.open(page);
+        }
+        if reset_stream && self.screen == Screen::Settings {
+            self.ask(Dialog::ConfirmStreamReset);
         }
         if open_hdr_cal {
             commands.push(Command::SaveSettings);
@@ -1009,6 +1135,21 @@ impl Launcher {
             self.dialog = Dialog::ColorLut;
             self.focus_dialog = true;
         }
+    }
+
+    /// Use the current screen's capabilities, as a choice in the Recommended section would.
+    pub(super) fn reset_stream_settings(&mut self, commands: &mut Vec<Command>) {
+        if self.screen != Screen::Settings {
+            return;
+        }
+        let caps = simple_caps(&self.display, self.hdr_display, Self::vrr_offered_for(self.tearing_supported));
+        let before_sharp_color = sharp_color(&self.settings);
+        simple_apply(&mut self.settings, &self.display, &caps, simple::recommended(&caps));
+        (self.custom_size, self.custom_fps) = (None, None);
+        if sharp_color(&self.settings) != before_sharp_color {
+            commands.push(Command::AskFullChromaAgain);
+        }
+        commands.push(Command::SaveSettings);
     }
 
     /// Settings at one of its sections with the focus on its rows: a game's page opens the controller editor so.

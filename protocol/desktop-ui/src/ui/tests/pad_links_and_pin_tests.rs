@@ -129,11 +129,10 @@ fn facts_are_asked_for_only_with_igdb_keys_and_once() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Regression for Review Bug #5: wide hero art is still requested while a PC is offline (so disk
-/// or SteamGridDB cached hero art renders) and whenever SteamGridDB art lookup is configured even
-/// if the host library omits `artwork.hero`.
+/// The cover is the only artwork displayed in the launcher. No wide downloads
+/// are needed even with a cached PC or an optional art provider.
 #[test]
-fn hero_art_requested_offline_and_when_steamgriddb_art_is_offered() {
+fn no_redundant_hero_art_requested_offline_or_when_steamgriddb_art_is_offered() {
     struct OfferedArt;
     impl crate::hosts::FactsSource for OfferedArt {
         fn offers_facts(&self) -> bool { false }
@@ -151,8 +150,8 @@ fn hero_art_requested_offline_and_when_steamgriddb_art_is_offered() {
     f.l.go(Screen::Game { host: host_id, app: app_id });
     let cmds = f.frame(Vec::new());
     assert!(
-        cmds.iter().any(|c| matches!(c, Command::RequestHeroArt { host, app, .. } if *host == host_id && *app == app_id as i32)),
-        "offline host must still request cached hero art (got {} commands)",
+        !cmds.iter().any(|c| matches!(c, Command::RequestHeroArt { host, app, .. } if *host == host_id && *app == app_id as i32)),
+        "offline host must not request unused hero art (got {} commands)",
         cmds.len()
     );
 
@@ -162,8 +161,8 @@ fn hero_art_requested_offline_and_when_steamgriddb_art_is_offered() {
     f2.l.go(Screen::Game { host: host_id2, app: app_id });
     let cmds2 = f2.frame(Vec::new());
     assert!(
-        cmds2.iter().any(|c| matches!(c, Command::RequestHeroArt { host, app, .. } if *host == host_id2 && *app == app_id as i32)),
-        "SteamGridDB art source must trigger hero art lookup even without host artwork.hero (got {} commands)",
+        !cmds2.iter().any(|c| matches!(c, Command::RequestHeroArt { host, app, .. } if *host == host_id2 && *app == app_id as i32)),
+        "SteamGridDB art source must not trigger an unused hero art lookup (got {} commands)",
         cmds2.len()
     );
 }

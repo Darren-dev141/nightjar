@@ -1,10 +1,8 @@
-//! The chrome over every page: the brand, the destinations in a capsule with a springing pill, the
-//! search field and the PC capsule. Also the shared hero controls: solid Play, tinted capsules and
-//! the chips above a title. One hover and focus language throughout.
+//! Launcher navigation, search, PC switching and shared playback controls.
 
 use super::design_tokens as t;
 use super::*;
-use super::{glass, spring};
+use super::glass;
 use egui::Shape;
 
 /// The capsules' top edge and height.
@@ -16,19 +14,26 @@ pub(super) const PAGE_TOP: f32 = 88.0;
 /// [`PAGE_TOP`] below the screen's top safe area (a TV's overscan margin, an iPhone's notch held
 /// upright), where the chrome's capsules sit too: what a page measures "below the chrome" from.
 pub(super) fn page_top(ctx: &egui::Context) -> f32 {
-    PAGE_TOP + safe_area::safe_area(ctx).top
+    let more = ctx.data(|d| d.get_temp::<bool>(Id::unique("home-controls-below"))).unwrap_or_default();
+    PAGE_TOP + safe_area::safe_area(ctx).top + if more { BAR_H + CAPSULE_GAP } else { 0.0 }
 }
+/// Phones keep the active PC and Settings within thumb reach. Reserve its
+/// height for content and controller-driven reveal as well as the safe inset.
+pub(super) fn home_footer_height(ctx: &egui::Context) -> f32 {
+    ctx.data(|d| d.get_temp::<f32>(Id::unique("home-footer-height"))).unwrap_or_default()
+}
+
 /// The brand's width with its wordmark, near enough.
 const BRAND_WORDED_W: f32 = 118.0;
 /// The round Back, at rest at the head of a page and held in the brand's place once scrolled there.
-pub(crate) const BACK_SIZE: f32 = 44.0;
+pub(crate) const BACK_SIZE: f32 = 48.0;
 const BACK_HELD_AT: f32 = BAR_TOP + (BAR_H - BACK_SIZE) / 2.0;
 /// How far a page has scrolled when the brand starts to give way to Back, and when it is gone.
 const BRAND_FADES_FROM: f32 = 16.0;
 const BRAND_GONE_AT: f32 = 36.0;
 /// A page's title beside Back.
 pub(crate) const PAGE_TITLE: f32 = 30.0;
-const CAPSULE_GAP: f32 = 14.0;
+const CAPSULE_GAP: f32 = 10.0;
 const SEARCH_W: f32 = 220.0;
 /// Below this window width the search field folds to its icon, below the second the wordmark goes.
 const SEARCH_FOLDS_BELOW: f32 = 1120.0;
@@ -99,12 +104,6 @@ fn brand_rect_with_safe(screen: Rect, safe: safe_area::SafeAreaInsets) -> Rect {
         pos2(left, screen.top() + BAR_TOP + safe.top + BAR_H / 2.0 - 15.0),
         vec2(width, 30.0),
     )
-}
-
-/// Where the brand sits in a window: the mark, and the wordmark when there is room for it. It has no
-/// glass of its own, so the veil over the page keeps its words readable.
-pub(super) fn brand_rect(screen: Rect) -> Rect {
-    brand_rect_with_safe(screen, safe_area::SafeAreaInsets::ZERO)
 }
 
 /// Where Back shows with its page's slot starting at `slot_top`, respecting `safe.top`.
@@ -189,9 +188,9 @@ fn on_selected() -> Color32 {
 }
 
 /// A tab, capsule or button under the pointer or held: the one lift every control takes.
-fn hover_lift(ui: &Ui, rect: Rect, r: f32, feel: glass::Feel) {
+pub(super) fn hover_lift(ui: &Ui, rect: Rect, r: f32, feel: glass::Feel) {
     let mut out = Vec::new();
-    lift_shapes(&mut out, ui.ctx(), rect, r, feel.hovered, feel.pressed);
+    paint_lift(&mut out, ui.ctx(), rect, r, feel.lift);
     extend(ui, out);
 }
 
@@ -201,15 +200,31 @@ fn top_bar_layer() -> egui::LayerId {
 }
 
 impl Launcher {
+    /// Reserve a second line for Games and Work before positioning the page.
+    pub(super) fn layout_destination_bar(&self, ctx: &egui::Context, view: &View<'_>) {
+        let screen = ctx.content_rect();
+        let safe = safe_area::safe_area(ctx);
+        let margin = page_margin(screen.width());
+        let room = screen.width() - margin.max(side_clear(safe.left)) - margin.max(side_clear(safe.right));
+        let below = self.destination_pc(view).is_some() && room < 760.0;
+        let footer = matches!(self.screen, Screen::Home | Screen::Apps(_)) && !self.tv
+            && screen.width() < 600.0 && screen.height() >= 540.0 && safe_area::duo(ctx).is_none();
+        ctx.data_mut(|d| {
+            d.insert_temp(Id::unique("home-controls-below"), below);
+            d.insert_temp(Id::unique("home-footer-height"), if footer { t::SIZE_TAB_BAR_HEIGHT } else { 0.0 });
+        });
+    }
+
     /// The chrome, in an area above the page so content scrolls beneath it and pointer and focus
     /// reach it first. Its first shape is the boundary the live chain blurs up to.
     pub(super) fn top_bar(
         &mut self,
-        ctx: &egui::Context,
+        page: &Ui,
         view: &View<'_>,
         blocked: bool,
         commands: &mut Vec<Command>,
     ) -> egui::layers::ShapeIdx {
+        let ctx = page.ctx();
         let screen = ctx.content_rect();
         let safe = safe_area::safe_area(ctx);
         // The destinations are in the bottom bar, or in iPhone Duo's side rail.
@@ -221,12 +236,19 @@ impl Launcher {
             pos2(left_edge, screen.top() + BAR_TOP + safe.top),
             pos2(right_edge.max(left_edge + 120.0), screen.top() + BAR_TOP + safe.top + BAR_H),
         );
+        let pc_choice = self.destination_pc(view);
+        let below = ctx.data(|d| d.get_temp::<bool>(Id::unique("home-controls-below"))).unwrap_or_default();
         egui::Area::new(Id::unique("top-bar"))
+            .accessibility_parent(page.unique_id())
             .order(egui::Order::Middle)
             .fixed_pos(bar.min)
             .constrain(false)
             .show(ctx, |ui| {
-                ui.set_min_size(bar.size());
+                let height = if below { 2.0 * BAR_H + CAPSULE_GAP } else { BAR_H };
+                ui.set_min_size(vec2(bar.width(), height));
+                let bottom = bar.top() + height + 8.0;
+                ui.painter().rect_filled(screen.with_max_y(bottom), 0.0, *SURFACE);
+                ui.painter().hline(screen.x_range(), bottom, Stroke::new(1.0, *OUTLINE_VARIANT));
                 let mut regions = vec![bar];
                 if self.has_back() {
                     regions.push(back_column_with_safe(screen, safe));
@@ -246,8 +268,14 @@ impl Launcher {
                 let mut x = bar.left();
                 // The brand's place: what it shows waits for the page, which tells how far it scrolled.
                 let brand = ui.painter().add(Shape::Noop);
+                // Home with no destination switcher still needs a current-page
+                // announcement. Keep it on the static mark, out of the tab order.
+                if self.screen == Screen::Home && pc_choice.is_none() {
+                    let mark = ui.interact(brand_rect_with_safe(screen, safe), Id::unique("home-brand"), Sense::hover());
+                    mark.widget_info(|| egui::WidgetInfo::selected(egui::Role::Heading, true, true, tr("Home")));
+                }
                 x += 30.0 + 10.0;
-                if screen.width() >= WORDMARK_GOES_BELOW {
+                if screen.width() >= WORDMARK_GOES_BELOW || (matches!(self.screen, Screen::Home | Screen::Apps(_)) && (screen.width() >= 370.0 || home_footer_height(ctx) > 0.0)) {
                     x += measure(ui, "Nightjar", bold(19.0)) + 6.0;
                 }
                 x += CAPSULE_GAP;
@@ -277,26 +305,80 @@ impl Launcher {
                     self.add_pc_capsule(ui, add, sense);
                     return brand;
                 }
-                // The right end: the PC capsule, then the search pill left of it (hidden while
-                // the full-screen Search stage is open so there is never a duplicate search box).
-                let hide_top_search = self.search_open && self.screen == Screen::AllGames;
+                // Settings has its own search. The game search would take the user out of the
+                // page they're editing. Its global keyboard shortcut remains available.
+                let hide_top_search = (self.search_open && self.screen == Screen::AllGames)
+                    || matches!(self.screen, Screen::Settings | Screen::HostSettings(_) | Screen::AppSettings(_) | Screen::ProfileSettings(_));
                 let pc_w = self.pc_capsule_width(ui, view);
-                let nav_ends_by = if hide_top_search {
-                    bar.right() - pc_w - CAPSULE_GAP
-                } else {
-                    bar.right() - pc_w - BAR_H - 2.0 * CAPSULE_GAP
-                };
-                if !use_bottom_tabs {
-                    x = self.nav_capsule(ui, x, nav_ends_by, bar, sense, commands);
+                if matches!(self.screen, Screen::Home | Screen::Apps(_)) {
+                    // Keep the search, switcher and settings stable when Work becomes available.
+                    // Help remains in Settings, and the platform's own rail carries its shortcuts.
+                    let tool = |right| Rect::from_min_size(
+                        pos2(right - BAR_H, bar.top()), Vec2::splat(BAR_H));
+                    if home_footer_height(ctx) > 0.0 {
+                        self.search_capsule(ui, tool(bar.right()), true, sense);
+                        if let Some(host) = pc_choice {
+                            let tabs = Rect::from_min_size(
+                                bar.min + vec2(0.0, BAR_H + CAPSULE_GAP),
+                                vec2(bar.width().min(190.0), BAR_H),
+                            );
+                            self.destination_tabs(ui, host, tabs, sense, commands);
+                        }
+                        return brand;
+                    }
+                    let settings = tool(bar.right());
+                    let pc_right = if use_bottom_tabs { bar.right() } else { settings.left() - CAPSULE_GAP };
+                    let management = !use_bottom_tabs && bar.width() >= 540.0;
+                    let shortcuts = if management { 2.0 } else { 1.0 };
+                    let tools_w = shortcuts * (BAR_H + CAPSULE_GAP);
+                    let reserve = if pc_choice.is_some() && !below { 260.0 } else { 0.0 };
+                    let free = pc_right - x - tools_w - reserve;
+                    let pc_w = if free < 96.0 { BAR_H } else { pc_w.min(free) };
+                    let pc = Rect::from_min_size(pos2(pc_right - pc_w, bar.top()), vec2(pc_w, BAR_H));
+                    let pcs = tool(pc.left() - CAPSULE_GAP);
+                    let search = if management { tool(pcs.left() - CAPSULE_GAP) } else { pcs };
+                    let tabs = pc_choice.map(|host| {
+                        let rect = if below {
+                            Rect::from_min_size(bar.min + vec2(0.0, BAR_H + CAPSULE_GAP), vec2(bar.width().min(214.0), BAR_H))
+                        } else {
+                            let end = search.left() - CAPSULE_GAP;
+                            let width = (end - x).min(260.0);
+                            let left = (bar.center().x - width / 2.0).clamp(x, (end - width).max(x));
+                            Rect::from_min_size(pos2(left, bar.top()), vec2(width, BAR_H))
+                        };
+                        (host, rect)
+                    });
+                    if let Some((host, rect)) = tabs.filter(|_| !below) {
+                        self.destination_tabs(ui, host, rect, sense, commands);
+                    }
+                    self.search_capsule(ui, search, true, sense);
+                    if management {
+                        self.navigation_tool(ui, pcs, Screen::Hosts, sense, commands);
+                    }
+                    self.pc_capsule(ui, pc, view, sense);
+                    if !use_bottom_tabs {
+                        self.navigation_tool(ui, settings, Screen::Settings, sense, commands);
+                    }
+                    if let Some((host, rect)) = tabs.filter(|_| below) {
+                        self.destination_tabs(ui, host, rect, sense, commands);
+                    }
+                    return brand;
                 }
-                let pc =
-                    Rect::from_min_max(pos2(bar.right() - pc_w, bar.top()), bar.right_bottom());
+                let controls = bar;
+                let reserve = if hide_top_search { 0.0 } else { BAR_H + CAPSULE_GAP };
+                let room = bar.right() - x - reserve - if use_bottom_tabs { 0.0 } else { 204.0 };
+                let pc_w = if room < 96.0 && self.capsule_host(view).is_some() { BAR_H } else { pc_w.min(room.max(96.0)) };
+                if !use_bottom_tabs {
+                    let end = bar.right() - pc_w - reserve - CAPSULE_GAP;
+                    x = self.nav_capsule(ui, x, end, bar, sense, commands) + CAPSULE_GAP;
+                }
+                let pc = Rect::from_min_max(pos2(controls.right() - pc_w, controls.top()), controls.right_bottom());
                 if !hide_top_search {
-                    let folds = screen.width() < SEARCH_FOLDS_BELOW;
-                    let room = (pc.left() - CAPSULE_GAP - x - CAPSULE_GAP).max(BAR_H);
-                    let search_w = if folds { BAR_H } else { SEARCH_W.min(room) };
+                    let search_room = pc.left() - x - CAPSULE_GAP;
+                    let folds = screen.width() < SEARCH_FOLDS_BELOW || search_room < SEARCH_W;
+                    let search_w = if folds { BAR_H } else { SEARCH_W };
                     let search = Rect::from_min_size(
-                        pos2(pc.left() - CAPSULE_GAP - search_w, bar.top()),
+                        pos2(pc.left() - CAPSULE_GAP - search_w, controls.top()),
                         vec2(search_w, BAR_H),
                     );
                     self.search_capsule(ui, search, folds, sense);
@@ -305,6 +387,25 @@ impl Launcher {
                 brand
             })
             .inner
+    }
+
+    fn navigation_tool(&mut self, ui: &mut Ui, rect: Rect, screen: Screen, sense: Sense, commands: &mut Vec<Command>) {
+        let Some((name, _)) = DESTINATIONS.iter().find(|(_, s)| *s == screen) else { return };
+        let label = tr(name);
+        let response = ui.interact(rect, Id::unique(("nav", name)), sense).on_hover_text(label);
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, sense.interactive(), self.screen.destination() == screen, label));
+        self.focus_chrome(&response, &format!("top-{name}"));
+        let ink = if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, radius::CONTROL, *SURFACE_HIGH);
+            *ON_SURFACE
+        } else {
+            secondary()
+        };
+        icons::paint(ui.painter(), destination_icon(screen), Rect::from_center_size(rect.center(), Vec2::splat(21.0)), ink);
+        focus_ring(ui, rect, &response, radius::CONTROL);
+        if response.clicked() {
+            self.go_destination(screen, commands);
+        }
     }
 
     /// The brand in the place [`Self::top_bar`] kept for it, giving way to Back as a page scrolls.
@@ -325,7 +426,7 @@ impl Launcher {
         let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
         let tint = Color32::WHITE.gamma_multiply(alpha);
         let mut shapes = vec![Shape::image(logo, mark, uv, tint)];
-        if screen.width() >= WORDMARK_GOES_BELOW {
+        if screen.width() >= WORDMARK_GOES_BELOW || (matches!(self.screen, Screen::Home | Screen::Apps(_)) && (screen.width() >= 370.0 || home_footer_height(ctx) > 0.0)) {
             let ink = PAPER.gamma_multiply(alpha);
             let word =
                 ctx.fonts_mut(|f| f.layout_no_wrap("Nightjar".to_owned(), bold(19.0), ink));
@@ -363,7 +464,7 @@ impl Launcher {
         let mut ui = Ui::new(
             ctx.clone(),
             Id::unique("sticky-back"),
-            UiBuilder::new().layer_id(top_bar_layer()).max_rect(rect),
+            UiBuilder::new().layer_id(top_bar_layer()).accessibility_parent(page.unique_id()).max_rect(rect),
         );
         // A new Ui clips to its rect, which would square off the shadow and the focus halo.
         ui.set_clip_rect(ctx.content_rect());
@@ -444,16 +545,7 @@ impl Launcher {
             vec2(widths.iter().sum::<f32>() + PAD * 2.0, BAR_H),
         );
         let ctx = ui.ctx().clone();
-        let mut out = Vec::new();
-        glass::surface(
-            &mut out,
-            &ctx,
-            capsule,
-            BAR_H / 2.0,
-            glass::Material::Chrome,
-        );
-        extend(ui, out);
-        let r = (BAR_H - 2.0 * PAD) / 2.0;
+        let r = t::RADIUS_CONTROL;
         let mut x = capsule.left() + PAD;
         let mut tabs = Vec::with_capacity(shown.len());
         for ((name, screen), width) in shown.iter().zip(&widths) {
@@ -467,46 +559,20 @@ impl Launcher {
             ));
             x += width;
         }
-        // The pill springs from tab to tab, under their labels.
         if let Some((_, _, tab)) = tabs.iter().find(|(_, s, _)| *s == marked) {
-            let id = Id::unique("nav-pill");
-            let at = spring::animate(&ctx, id.with("x"), tab.left(), spring::TAB_PILL);
-            let width = spring::animate(&ctx, id.with("w"), tab.width(), spring::TAB_PILL);
-            let pill = Rect::from_min_size(
-                pos2(at, tab.top()),
-                vec2(width.max(tab.height()), tab.height()),
+            let key = Id::unique(("nav-mark", worded, shown.len()));
+            let mark = Rect::from_x_y_ranges(
+                spring::glide(&ctx, key.with("left"), tab.left())
+                    ..=spring::glide(&ctx, key.with("right"), tab.right()),
+                tab.y_range(),
             );
-            let mut out = Vec::new();
-            if high_contrast() {
-                glass::solid(&mut out, &ctx, pill, r, crate::theme::obsidian_ruby::HC_RUBY_SOFT);
-                glass::rim(&mut out, &ctx, pill, r, 1.5, &|_| crate::theme::obsidian_ruby::HC_RIM);
-            } else {
-                glass::solid(&mut out, &ctx, pill, r, shade::TINT_SELECTED_FILL.get());
-                let sheen = glass::gradient(
-                    pill,
-                    180.0,
-                    &[
-                        (0.0, Color32::from_rgba_premultiplied(20, 20, 20, 20)),
-                        (0.55, Color32::TRANSPARENT),
-                        (1.0, Color32::TRANSPARENT),
-                    ],
-                );
-                glass::shaded(&mut out, &ctx, pill, r, &[0.55], &sheen);
-                let rim_grad = glass::gradient(
-                    pill,
-                    180.0,
-                    &[
-                        (0.0, Color32::from_rgba_unmultiplied(255, 117, 150, 96)),
-                        (1.0, shade::TINT_SELECTED_RIM_TOP.get()),
-                    ],
-                );
-                glass::rim(&mut out, &ctx, pill, r, 1.0, &rim_grad);
-            }
-            extend(ui, out);
+            ui.painter().rect_filled(mark, radius::CONTROL, *SURFACE_HIGH);
+            ui.painter().hline(mark.x_range().shrink(6.0), mark.bottom() - 1.5, Stroke::new(3.0, *ACCENT_TEXT));
         }
         for (name, screen, tab) in tabs {
             let is_marked = marked == screen;
-            let response = ui.interact(tab, Id::unique(("nav", name)), sense);
+            let hit = tab.expand2(vec2(((48.0 - tab.width()) * 0.5).max(0.0), PAD));
+            let response = ui.interact(hit, Id::unique(("nav", name)), sense);
             // The marked one reads as selected, as the chosen filter chip does.
             response.widget_info(|| {
                 egui::WidgetInfo::selected(egui::Role::Button, true, is_marked, tr(name))
@@ -555,7 +621,7 @@ impl Launcher {
 
     /// Chrome's own [`Self::focus_item`]: remembered and restored like any item, but it floats, so
     /// nothing scrolls to it.
-    fn focus_chrome(&mut self, response: &Response, key: &str) {
+    pub(super) fn focus_chrome(&mut self, response: &Response, key: &str) {
         // Focus moved by the arrow keys never reads as gained: a new key is what tells.
         if response.has_focus() && self.focused_key.as_deref() != Some(key) {
             self.focused_key = Some(key.to_owned());
@@ -597,14 +663,49 @@ impl Launcher {
         true
     }
 
+    pub(super) fn home_footer(
+        &mut self,
+        page: &Ui,
+        view: &View<'_>,
+        blocked: bool,
+        commands: &mut Vec<Command>,
+    ) {
+        let ctx = page.ctx();
+        let screen = ctx.content_rect();
+        let safe = safe_area::safe_area(ctx);
+        let y = screen.bottom() - safe.bottom - home_footer_height(ctx);
+        let panel = screen.with_min_y(y);
+        let (left, right) = page_margins(ctx, screen.width());
+        let cy = y + home_footer_height(ctx) * 0.5;
+        let pcs = Rect::from_center_size(pos2(screen.left() + left + BAR_H / 2.0, cy), Vec2::splat(BAR_H));
+        let settings = Rect::from_center_size(pos2(screen.right() - right - BAR_H / 2.0, cy), Vec2::splat(BAR_H));
+        let sense = if blocked { Sense::hover() } else { Sense::click() };
+        egui::Area::new(Id::unique("home-footer"))
+            .accessibility_parent(page.unique_id())
+            .order(egui::Order::Middle)
+            .fixed_pos(panel.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                ui.set_min_size(panel.size());
+                ui.painter().rect_filled(panel, 0.0, *SURFACE);
+                ui.painter().hline(panel.x_range(), y, Stroke::new(1.0, *OUTLINE_VARIANT));
+                self.navigation_tool(ui, pcs, Screen::Hosts, sense, commands);
+                let width = self.pc_capsule_width(ui, view).min(settings.left() - pcs.right() - 2.0 * CAPSULE_GAP);
+                let pc = Rect::from_min_size(pcs.right_top() + vec2(CAPSULE_GAP, 0.0), vec2(width, BAR_H));
+                self.pc_capsule(ui, pc, view, sense);
+                self.navigation_tool(ui, settings, Screen::Settings, sense, commands);
+            });
+    }
+
     /// Compact portrait-phone bottom navigation bar (`width < 600pt` on touch devices) inset
     /// above the home indicator safe area.
     pub(super) fn bottom_tab_bar(
         &mut self,
-        ctx: &egui::Context,
+        page: &Ui,
         blocked: bool,
         commands: &mut Vec<Command>,
     ) {
+        let ctx = page.ctx();
         let screen = ctx.content_rect();
         let safe = safe_area::safe_area(ctx);
         let bottom_inset = safe.bottom.max(safe_area::keyboard_inset_bottom(ctx));
@@ -626,6 +727,7 @@ impl Launcher {
         }
         let sense = if blocked { Sense::hover() } else { Sense::click() };
         egui::Area::new(Id::unique("mobile-bottom-tabs"))
+            .accessibility_parent(page.unique_id())
             .order(egui::Order::Middle)
             .fixed_pos(bar.min)
             .constrain(false)
@@ -677,7 +779,8 @@ impl Launcher {
     }
 
     /// iPhone Duo's destinations, in a rail at the side (`safe_area::nav_rail_rect`).
-    pub(super) fn side_rail(&mut self, ctx: &egui::Context, duo: safe_area::Duo, blocked: bool, commands: &mut Vec<Command>) {
+    pub(super) fn side_rail(&mut self, page: &Ui, duo: safe_area::Duo, blocked: bool, commands: &mut Vec<Command>) {
+        let ctx = page.ctx();
         let marked = self.screen.destination();
         let shown = self.rail_tabs();
         if shown.is_empty() {
@@ -686,6 +789,7 @@ impl Launcher {
         let rail = safe_area::nav_rail_rect(ctx.content_rect(), safe_area::safe_area(ctx), duo, shown.len());
         let sense = if blocked { Sense::hover() } else { Sense::click() };
         egui::Area::new(Id::unique("duo-side-rail"))
+            .accessibility_parent(page.unique_id())
             .order(egui::Order::Middle)
             .fixed_pos(rail.min)
             .constrain(false)

@@ -582,6 +582,7 @@ impl PollBarrier {
 
     /// Blocks until any in-flight joystick update completes and keeps new updates out until the
     /// returned guard drops.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn pause(&self) -> PollPauseGuard<'_> {
         let mut state = lock(&self.state);
         state.paused = state.paused.saturating_add(1);
@@ -622,6 +623,7 @@ impl PollBarrier {
 }
 
 /// RAII guard returned by [`PollBarrier::pause`]; unpauses on drop.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct PollPauseGuard<'a> {
     barrier: &'a PollBarrier,
 }
@@ -710,18 +712,16 @@ impl Drop for ResumeGamepadPollerGuard {
 /// go through the filter on it.
 struct Poller {
     state: Arc<(Mutex<PollState>, Condvar)>,
-    barrier: Arc<PollBarrier>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Poller {
     fn start(direct_shared: Arc<Shared>) -> Option<Self> {
         let state = Arc::new((Mutex::new(PollState::default()), Condvar::new()));
-        let barrier = global_poll_barrier().clone();
         let shared = state.clone();
-        let shared_barrier = barrier.clone();
+        let shared_barrier = global_poll_barrier().clone();
         match std::thread::Builder::new().name("nightjar-controllers".into()).spawn(move || poll_controllers(&shared, &direct_shared, &shared_barrier)) {
-            Ok(thread) => Some(Self { state, barrier, thread: Some(thread) }),
+            Ok(thread) => Some(Self { state, thread: Some(thread) }),
             Err(e) => {
                 eprintln!("nightjar: controllers wait for the main loop: no thread to read them ({e})");
                 None
@@ -1078,13 +1078,6 @@ impl DirectMotion {
         if let Some(poller) = &self.poller {
             poller.set(poll);
         }
-    }
-
-    /// Pauses the controller poller thread and waits until any in-flight `SDL_UpdateJoysticks()`
-    /// call completes; resumes when the returned guard drops.
-    #[allow(dead_code)]
-    pub(crate) fn pause_poller(&self) -> Option<PollPauseGuard<'_>> {
-        self.poller.as_ref().map(|poller| poller.barrier.pause())
     }
 
     /// How many moves left from the filter and from the main loop.

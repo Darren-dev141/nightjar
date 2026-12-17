@@ -659,19 +659,9 @@ pub(super) fn draw_controls_sections(
         };
         rows.action("reset_all");
         setting_row(ui, s, rows, &[], reset_label, "Reset all settings to defaults. Paired PCs, games, profiles, and language are kept.", |ui, _| {
-            if *confirm_reset {
-                if primary_button(ui, "Reset all").clicked() {
-                    reset_all = true;
-                    *confirm_reset = false;
-                }
-                let cancel = quiet_button(ui, "Cancel");
-                if cancel.clicked() { *confirm_reset = false; }
-                cancel
-            } else {
-                let button = quiet_button(ui, "Reset all…");
-                if button.clicked() { *confirm_reset = true; }
-                button
-            }
+            let (button, applied) = widgets::reset_actions(ui, ctx.screen, confirm_reset, en("Reset all…"), en("Reset all"));
+            reset_all = applied;
+            button
         });
         rows.group(en("Accessibility"));
         setting_row(ui, s, rows, &["ui_zoom"], "Interface scale", "Scale menu text and buttons without affecting stream video. Auto adapts to your screen resolution.", |ui, s| {

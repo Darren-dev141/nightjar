@@ -28,7 +28,7 @@ pub struct PopoverPalette {
     pub selected_count_ink: Color32,
     pub hover_fill: Color32,
     pub separator: Color32,
-    pub shadow: Color32,
+
 }
 
 impl PopoverPalette {
@@ -43,7 +43,7 @@ impl PopoverPalette {
                 selected_count_ink: t::HC_POPOVER_SELECTED_INK,
                 hover_fill: Color32::from_gray(232),
                 separator: Color32::BLACK,
-                shadow: Color32::TRANSPARENT,
+
             },
             Look::Day => Self {
                 fill: Color32::from_rgb(0x14, 0x17, 0x20),
@@ -54,7 +54,7 @@ impl PopoverPalette {
                 selected_count_ink: Color32::from_rgb(0x4B, 0x55, 0x63),
                 hover_fill: Color32::from_rgb(0x1F, 0x24, 0x33),
                 separator: Color32::from_rgba_unmultiplied(255, 255, 255, 28),
-                shadow: Color32::from_black_alpha(110),
+
             },
             Look::Night | Look::Oled => Self {
                 fill: Color32::WHITE,
@@ -65,7 +65,7 @@ impl PopoverPalette {
                 selected_count_ink: Color32::from_rgb(0xD5, 0xD9, 0xE2),
                 hover_fill: Color32::from_rgb(0xF1, 0xF3, 0xF7),
                 separator: Color32::from_rgba_unmultiplied(0, 0, 0, 22),
-                shadow: Color32::from_black_alpha(132),
+
             },
         }
     }
@@ -137,20 +137,11 @@ pub fn trigger(
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     let feel = glass::feel(ui.ctx(), &response, t::FOCUS_SCALE_CONTROL, 1.0);
     let rect = glass::scaled_rect(slot, feel.scale);
-    let r = rect.height() / 2.0;
+    let r = t::RADIUS_CONTROL;
 
     let mut shapes = Vec::new();
     if use_inverted {
-        if !high_contrast() {
-            glass::soft(
-                &mut shapes,
-                ui.ctx(),
-                rect.translate(vec2(0.0, 5.0)),
-                r,
-                18.0,
-                palette.shadow.gamma_multiply(0.55),
-            );
-        }
+
         glass::solid(&mut shapes, ui.ctx(), rect, r, palette.fill);
         if high_contrast() {
             glass::rim(&mut shapes, ui.ctx(), rect, r, 2.0, &|_| Color32::BLACK);
@@ -357,18 +348,9 @@ pub fn menu(
         .show(ctx, |ui| {
             ui.set_min_size(popup_rect.size());
             ui.set_max_size(popup_rect.size());
-            let r = 20.0;
+            let r = t::RADIUS_PANEL;
             let mut bg = Vec::new();
-            if !high_contrast() {
-                glass::soft(
-                    &mut bg,
-                    ui.ctx(),
-                    popup_rect.translate(vec2(0.0, 14.0)),
-                    r,
-                    38.0,
-                    palette.shadow,
-                );
-            }
+
             glass::solid(&mut bg, ui.ctx(), popup_rect, r, palette.fill);
             let border_w = if high_contrast() { 2.0 } else { 1.0 };
             glass::rim(&mut bg, ui.ctx(), popup_rect, r, border_w, &|_| {

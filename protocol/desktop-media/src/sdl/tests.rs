@@ -308,6 +308,42 @@ fn screenshot_retention_keeps_the_newest_and_trims_oldest_first() {
 }
 
 #[test]
+fn screenshot_retention_preserves_other_images_and_named_demo_exports() {
+    use std::fs;
+    let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis();
+    let dir = std::env::temp_dir().join(format!("nightjar-capture-{}-{stamp}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let unrelated = [
+        "picture.png", "art.PNG", "nightjar-launcher-draft.png", "nightjar-cover-1780000000000.png",
+        "nightjar-stream-123.png", "nightjar-launcher-1780000000000 (1).png",
+        "nightjar-stream-1780000000000.png.backup.png", "nightjar-stream-1780000000000.jpg",
+    ];
+    for file in unrelated {
+        fs::write(dir.join(file), b"keep").unwrap();
+    }
+    let existing: Vec<_> = (0..=MAX_SCREENSHOTS)
+        .map(|n| {
+            let kind = if n % 2 == 0 { "stream" } else { "launcher" };
+            let path = dir.join(format!("nightjar-{kind}-{}.png", 1_780_000_000_000u64 + n as u64));
+            fs::write(&path, b"old capture").unwrap();
+            path
+        })
+        .collect();
+    let pixel = || CapturedScreenshot { width: 1, height: 1, pixels: vec![1, 2, 3, 255] };
+    let demo = dir.join("home.png");
+    encode_screenshot(pixel(), &demo).unwrap();
+    assert!(existing.iter().all(|path| path.exists()));
+    let current = dir.join("nightjar-stream-1790000000000.png");
+    encode_screenshot(pixel(), &current).unwrap();
+    assert!(demo.exists() && current.exists());
+    assert_eq!(existing.iter().filter(|path| path.exists()).count(), MAX_SCREENSHOTS - 1);
+    for file in unrelated {
+        assert_eq!(fs::read(dir.join(file)).unwrap(), b"keep");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn spawn_screenshot_encode_fires_waker_after_pushing_result() {
     use std::sync::{
         atomic::{AtomicBool, Ordering},

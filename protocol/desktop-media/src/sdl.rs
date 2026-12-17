@@ -890,7 +890,8 @@ pub fn capture_screenshot(renderer: *mut SDL_Renderer) -> Result<CapturedScreens
     }
 }
 
-/// Encodes captured pixels as a PNG at `path`, then trims the screenshots folder.
+/// Encodes captured pixels as a PNG at `path`. Scripted demo exports can be
+/// arbitrary filenames, and never trigger cleanup in their destination.
 fn encode_screenshot(captured: CapturedScreenshot, path: &Path) -> Result<PathBuf, String> {
     let CapturedScreenshot {
         mut pixels,
@@ -905,7 +906,7 @@ fn encode_screenshot(captured: CapturedScreenshot, path: &Path) -> Result<PathBu
     }
     image::save_buffer(path, &pixels, width, height, image::ColorType::Rgba8)
         .map_err(|e| e.to_string())?;
-    if let Some(dir) = path.parent() {
+    if managed_screenshot(path) && let Some(dir) = path.parent() {
         trim_screenshots(dir);
     }
     Ok(path.to_path_buf())
@@ -1001,7 +1002,19 @@ fn screenshots_to_trim(mut shots: Vec<(PathBuf, SystemTime, u64)>) -> Vec<PathBu
     trim
 }
 
-/// Deletes screenshots past the retention cap in `dir`, oldest first.
+/// The launcher and stream shortcuts both use Unix milliseconds. The
+/// destination may be a shared pictures folder, so leave other PNGs alone.
+fn managed_screenshot(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    name.strip_prefix("nightjar-launcher-")
+        .or_else(|| name.strip_prefix("nightjar-stream-"))
+        .and_then(|tail| tail.strip_suffix(".png"))
+        .is_some_and(|stamp| stamp.len() == 13 && stamp.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Deletes only Nightjar screenshots past the retention cap in `dir`.
 fn trim_screenshots(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -1010,13 +1023,10 @@ fn trim_screenshots(dir: &Path) {
         .flatten()
         .filter_map(|entry| {
             let path = entry.path();
-            let png = path
-                .extension()
-                .is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("png"));
-            let meta = entry.metadata().ok()?;
-            if !png || !meta.is_file() {
+            if !managed_screenshot(&path) || !entry.file_type().ok()?.is_file() {
                 return None;
             }
+            let meta = entry.metadata().ok()?;
             Some((path, meta.modified().ok()?, meta.len()))
         })
         .collect();

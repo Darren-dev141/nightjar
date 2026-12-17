@@ -593,6 +593,9 @@ mod tests {
             })
         );
         assert_eq!(parse("contrast on"), Ok(Step::Contrast(true)));
+        assert_eq!(parse("work-offer on"), Ok(Step::WorkOffer(true)));
+        assert_eq!(parse("work-offer off"), Ok(Step::WorkOffer(false)));
+        assert!(parse("work-offer start").is_err());
         assert_eq!(
             parse("stats C:\\s.txt"),
             Ok(Step::Stats("C:\\s.txt".into()))

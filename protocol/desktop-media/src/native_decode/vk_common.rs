@@ -1868,8 +1868,7 @@ pub(super) unsafe fn allocate_and_bind_session_memory(
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn create_session_queue_objects(
     device: &ash::Device,
-    queue_family: u32,
-    copy_family: u32,
+    (queue_family, copy_family): (u32, u32),
     mem_props: &vk::PhysicalDeviceMemoryProperties,
     profile: &vk::VideoProfileInfoKHR<'_>,
     bitstream_capacity: usize,

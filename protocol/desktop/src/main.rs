@@ -43,6 +43,7 @@ mod update_check;
 mod update_net;
 mod window_place;
 mod wol;
+mod workstation;
 
 mod crates;
 pub use crates::*;
@@ -84,6 +85,7 @@ struct App {
     identity_store: nightjar_core::hosts::IdentityStore,
     hosts: Hosts,
     launcher: Launcher,
+    work: workstation::WorkCoordinator,
     latency_bench: latency_bench::Bench,
     hdr_cal_painter: hdr_calibration_render::Painter,
     pads: Gamepads,
@@ -242,7 +244,7 @@ struct App {
     /// The stream start that waits for the PIN screen.
     pin_pending: Option<PinPending>,
     /// Selecting a game waits for the PC to say who plays it.
-    select_read: bool,
+    select_read: SelectRead,
     /// The reads for the open "Now playing on ...".
     move_watch: move_watch::MoveWatch,
     /// This launch's update check (Windows); command-line and test streams make none.
@@ -905,15 +907,7 @@ fn init_app_inner(
     } else {
         Hosts::new(records, waker.clone())
     };
-    hosts.set_wake_on_lan(
-        launcher
-            .profiles
-            .settings(
-                &launcher.settings,
-                launcher.network.kind(&launcher.profiles.home_wifi),
-            )
-            .wake_on_lan,
-    );
+    hosts.set_wake_on_lan(launcher.wake_enabled_for(None));
     let cli = match launch {
         Some(_) if std::env::var_os("NIGHTJAR_AUTOSTREAM").is_some() => {
             return Err("--host and NIGHTJAR_AUTOSTREAM both ask for a stream; give one".into());
@@ -1038,6 +1032,7 @@ fn init_app_inner(
         identity_store,
         hosts,
         launcher,
+        work: workstation::WorkCoordinator::new(),
         latency_bench: Default::default(),
         hdr_cal_painter: Default::default(),
         pads,
@@ -1144,7 +1139,7 @@ fn init_app_inner(
         #[cfg(target_os = "linux")]
         hdr_leave_retry: None,
         pin_pending: None,
-        select_read: false,
+        select_read: SelectRead::default(),
         move_watch: Default::default(),
         title_bar: *theme::NIGHT,
         launcher_window_mode: launcher_mode,
@@ -1184,12 +1179,7 @@ impl App {
         if !self.running {
             return;
         }
-        self.updates.hold(
-            self.streaming.is_some()
-                || self.attempts.is_connecting()
-                || self.network_launch.is_some()
-                || self.probe.is_some(),
-        );
+        self.updates.hold(self.streaming.is_some() || self.launch_pending());
         if self.streaming.is_some() {
             // The stream watches the network itself (`RoamWatch`), and the launcher's pages are
             // not on screen to show it.

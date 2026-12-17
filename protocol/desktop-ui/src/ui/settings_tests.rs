@@ -34,7 +34,7 @@ fn fresh_settings(width: f32) -> Frames {
 /// The entries of the list beside the rows (chips on a narrow window), top to bottom and left to
 /// right: the sections, Profiles and "More settings". The page's own title is not one of them.
 fn rail_entries(f: &Frames) -> Vec<&str> {
-    let named = |t: &str| SETTINGS_SECTIONS.contains(&t) || t == "Profiles" || t == "More settings";
+    let named = |t: &str| SETTINGS_SECTIONS.contains(&t) || t == "Essentials" || t == "Profiles" || t == "More settings";
     let small = f.placed.iter().filter(|(t, ..)| named(t)).map(|p| p.1.height()).fold(f32::MAX, f32::min);
     // The title is the open section's name again, in the page title's size.
     let mut entries: Vec<(&str, Rect)> = f.placed.iter().filter(|(t, r, _)| named(t) && r.height() < small * 1.3).map(|(t, r, _)| (t.as_str(), *r)).collect();
@@ -43,19 +43,21 @@ fn rail_entries(f: &Frames) -> Vec<&str> {
     entries.into_iter().map(|e| e.0).collect()
 }
 
-const RAIL_SIMPLE: [&str; 6] = ["Recommended", "Controller", "Mouse & keyboard", "Audio", "App", "More settings"];
+const RAIL_SIMPLE: [&str; 7] = ["Essentials", "Recommended", "Controller", "Mouse & keyboard", "Audio", "App", "More settings"];
 /// The list unfolded at the defaults: Debug is listed only on request
 /// (`debug_is_listed_on_request_or_while_a_debug_setting_is_changed`).
-const RAIL_ALL: [&str; 11] = ["Recommended", "Controller", "Mouse & keyboard", "Audio", "App", "More settings", "Profiles", "Video", "Display & image", "Streaming", "Advanced"];
+const RAIL_ALL: [&str; 12] = ["Essentials", "Recommended", "Controller", "Mouse & keyboard", "Audio", "App", "More settings", "Profiles", "Video", "Display & image", "Streaming", "Advanced"];
 
-/// Simple first: a first visit opens Recommended and lists the four sections most people need;
+/// A first visit opens Essentials and lists the four sections most people need;
 /// More settings unfolds Profiles and the sections of detail under them, and folds them again.
 #[test]
 fn the_list_is_simple_first_and_more_settings_unfolds_the_rest() {
     for width in [1280.0, 800.0] {
         let mut f = fresh_settings(width);
-        assert_eq!(f.l.settings_view.section, "Recommended", "at {width}");
-        assert!(shows(&f, "Stream smoothness"), "{:?}", f.drawn);
+        assert_eq!(f.l.settings_view.section, "Essentials", "at {width}");
+        assert!(shows(&f, "Blanket defaults") && shows(&f, "Applies to every PC and game unless overridden"));
+        assert!(!shows(&f, "Manage profiles") && !shows(&f, "Stream smoothness"));
+        assert_eq!(setting_keys(&f), ["width", "fps", "bitrate_kbps", "hdr", "controllers", "audio"]);
         assert_eq!(rail_entries(&f), RAIL_SIMPLE, "at {width}");
         click_text(&mut f, "More settings");
         assert_eq!(rail_entries(&f), RAIL_ALL, "at {width}");
@@ -65,7 +67,39 @@ fn the_list_is_simple_first_and_more_settings_unfolds_the_rest() {
         // never hides what the rows show.
         click_text(&mut f, "More settings");
         assert_eq!(rail_entries(&f), RAIL_SIMPLE, "at {width}");
-        assert_eq!(f.l.settings_view.section, "Recommended", "at {width}");
+        assert_eq!(f.l.settings_view.section, "Essentials", "at {width}");
+    }
+}
+
+/// Changing a default uses the same stored setting as Video. Opening a PC or game edits a layer.
+#[test]
+fn essentials_keep_defaults_separate_from_pc_and_game_edits() {
+    for game_scope in [false, true] {
+        let mut f = Frames::with(record("Den PC", true, false), Reach::Online, Some(answer(true, 7)), vec![game(7)]);
+        f.size = vec2(1280.0, 1200.0);
+        f.l.go(Screen::Settings);
+        f.settle();
+        for _ in 0..2 {
+            f.press(Key::ArrowDown);
+        }
+        let toggle = f.ctx.memory(|m| m.focused()).and_then(|id| f.ctx.read_response(id)).expect("bitrate switch");
+        assert!(toggle.rect.height() >= 48., "touch target {:?}", toggle.rect);
+        f.press(Key::Enter);
+        assert!(f.l.settings.bitrate_kbps > 0 && shows(&f, "Bitrate"));
+        let defaults = f.l.settings.clone();
+        click_text(&mut f, "Customize for one PC or game");
+        assert!(shows(&f, "Overrides & profiles"));
+        click_text(&mut f, if game_scope { "Game settings" } else { "PC settings" });
+        f.settle();
+        let name = if game_scope { "Den PC · Game" } else { "Den PC" };
+        let item = f.placed.iter().filter(|(label, ..)| label == name).map(|p| p.1)
+            .max_by(|a, b| a.top().total_cmp(&b.top())).expect("paired PC or game in the picker");
+        f.click_at(item.center(), egui::PointerButton::Primary);
+        f.settle();
+        let pc = f.hosts.list[0].id;
+        assert_eq!(f.l.screen, if game_scope { Screen::AppSettings(pc) } else { Screen::HostSettings(pc) });
+        assert!(shows(&f, "Only settings you change here override your defaults."));
+        assert!(f.l.edit_overrides.is_empty() && f.l.settings == defaults);
     }
 }
 
@@ -147,16 +181,16 @@ fn a_pcs_settings_do_not_unfold_the_main_list() {
     assert_eq!(f.l.settings_view.section, "Video");
     f.l.go(Screen::Settings);
     f.settle();
-    assert_eq!(f.l.settings_view.section, "Recommended");
+    assert_eq!(f.l.settings_view.section, "Essentials");
     assert_eq!(rail_entries(&f), RAIL_SIMPLE);
-    // The user's own choice stays: More settings and Video, away and back.
+    // The fold stays open but a new visit goes back to the defaults.
     click_text(&mut f, "More settings");
     click_text(&mut f, "Video");
     f.l.go(Screen::Home);
     f.settle();
     f.l.go(Screen::Settings);
     f.settle();
-    assert_eq!(f.l.settings_view.section, "Video");
+    assert_eq!(f.l.settings_view.section, "Essentials");
     assert_eq!(rail_entries(&f), RAIL_ALL);
 }
 
@@ -467,6 +501,54 @@ fn a_changed_row_offers_its_default_back() {
 }
 
 #[test]
+fn keyboard_space_accepts_a_choice_and_returns_to_the_row() {
+    let mut f = settings_with(Settings { fps: 120, ..Settings::default() });
+    f.l.input_source = crate::input_source::InputSource::Keyboard;
+    f.press(Key::ArrowDown);
+    assert!(focus_shows(&f, "120 fps"));
+    for key in [Key::Space, Key::ArrowDown, Key::ArrowDown, Key::Space] {
+        f.press(key);
+    }
+    assert_eq!(f.l.settings.fps, 60);
+    assert!(!egui::Popup::is_any_open(&f.ctx));
+    assert!(focus_shows(&f, "60 fps"));
+}
+
+#[test]
+fn keyboard_reset_returns_to_the_value_when_reset_disappears() {
+    let mut f = settings_with(Settings { fps: 120, ..Settings::default() });
+    f.l.input_source = crate::input_source::InputSource::Keyboard;
+    f.press(Key::ArrowDown);
+    assert!(focus_shows(&f, "120 fps"));
+    let value = f.ctx.memory(|m| m.focused());
+    f.press(Key::ArrowLeft);
+    assert!(focus_shows(&f, "Reset"));
+    f.press(Key::Enter);
+    assert_eq!(f.l.settings.fps, Settings::default().fps);
+    assert!(!shows(&f, "Reset"));
+    assert_eq!(f.ctx.memory(|m| m.focused()), value);
+}
+
+#[test]
+fn keyboard_cancel_keeps_the_reset_result_and_its_focus() {
+    let mut f = settings_with(Settings { fps: 120, ..Settings::default() });
+    f.l.input_source = crate::input_source::InputSource::Keyboard;
+    f.press_with(Key::F, egui::Modifiers::COMMAND);
+    f.frame(vec![egui::Event::Text("reset all settings".into())]);
+    f.settle();
+    f.press(Key::Escape);
+    assert!(focus_shows(&f, "Reset all…"), "{:?}", f.drawn);
+    for cancel in [Key::Enter, Key::Escape] {
+        f.press(Key::Enter);
+        assert!(focus_shows(&f, "Cancel"), "{:?}", f.drawn);
+        f.press(cancel);
+        assert_eq!(f.l.settings.fps, 120);
+        assert_eq!(f.l.settings_view.query, "reset all settings");
+        assert!(focus_shows(&f, "Reset all…"));
+    }
+}
+
+#[test]
 fn reset_all_asks_first_and_keeps_the_language() {
     let mut f = settings_with(Settings { fps: 120, hdr: true, language: Language::English, ..Settings::default() });
     click_text(&mut f, "App");
@@ -493,16 +575,27 @@ fn a_pcs_row_says_whether_it_follows_the_main_settings_or_its_own() {
     f.l.open_host_settings(id, &f.hosts.list[0]);
     f.settle();
     let main_fps = value_text("fps", &f.l.inherited_settings, &f.l.display, crate::glyphs::Style::Xbox);
-    for text in ["1 setting is set here.", "From main settings", "For this PC", &format!("Otherwise {main_fps}")] {
+    for text in [
+        "1 setting is set here.",
+        "Only settings you change here override your defaults.",
+        "From main settings",
+        "For this PC",
+        &format!("Otherwise {main_fps}"),
+        "Reset",
+    ] {
         assert!(shows(&f, text), "{text}: {:?}", f.drawn);
     }
-    assert!(!shows(&f, "Reset"), "a PC's rows go back with their box, not Reset");
-    // Unticking the Frame rate's box gives the row back to the main settings.
-    let menu = f.placed.iter().find(|(t, ..)| t == "120 fps").expect("the PC's own rate").1;
-    let boxed = f.placed.iter().filter(|(t, r, _)| t == "For this PC" && r.top() >= menu.bottom()).map(|p| p.1)
-        .min_by(|a, b| a.top().total_cmp(&b.top())).expect("its box");
-    f.click_at(boxed.center(), egui::PointerButton::Primary);
-    assert!(f.l.edit_overrides.is_empty() && shows(&f, "Nothing is set here yet."), "{:?}", f.drawn);
+    // Resetting Frame rate gives the row back to the main settings without leaving the PC scope.
+    click_value(&mut f, "Frame rate", "Reset");
+    assert!(
+        f.l.edit_overrides.is_empty()
+            && shows(&f, "Using main settings")
+            && shows(&f, "Only settings you change here override your defaults.")
+            && !shows(&f, "Reset overrides"),
+        "{:?}",
+        f.drawn
+    );
+    assert_eq!(f.l.screen, Screen::HostSettings(id), "restoring keeps PC scope");
     // A PC's settings have no App section and no Profiles.
     assert!(!shows(&f, "App") && !shows(&f, "Profiles"), "{:?}", f.drawn);
 }
@@ -545,7 +638,7 @@ fn a_section_without_matches_shows_no_count_and_opens_from_its_entry() {
 fn profiles_sit_above_the_sections_and_open_their_page() {
     let mut f = settings_with(Settings::default());
     // Above the sections of detail, under More settings.
-    assert_eq!(rail_entries(&f)[5..8], ["More settings", "Profiles", "Video"], "{:?}", f.drawn);
+    assert_eq!(rail_entries(&f)[6..9], ["More settings", "Profiles", "Video"], "{:?}", f.drawn);
     let commands = click_text(&mut f, "Profiles");
     assert_eq!(f.l.screen, Screen::Profiles);
     assert!(commands.iter().any(|c| matches!(c, Command::SaveSettings)), "{} commands", commands.len());
@@ -556,50 +649,139 @@ fn profiles_sit_above_the_sections_and_open_their_page() {
     assert_eq!(rail_entries(&f), RAIL_ALL, "{:?}", f.drawn);
 }
 
-/// A PC's row box: unticked and ticked as a checkbox for readers, named for its row, and a click
-/// keeps the row's value for the PC.
+/// Editing a setting on a PC's page captures an override immediately, marks it "For this PC",
+/// exposes a screen-reader-labeled Reset button, and clicking Reset restores the inherited value.
 #[test]
-fn a_pcs_row_box_is_a_named_checkbox_that_toggles() {
-    use egui::accesskit::{Role, Toggled};
+fn a_pcs_row_captures_on_edit_and_resets_with_a_named_button() {
+    use egui::accesskit::Role;
     let mut f = Frames::new(record("PC", true, false), Reach::Online);
     f.size = vec2(1280.0, 4000.0);
     f.ctx.enable_accesskit();
     let id = f.hosts.list[0].id;
     f.l.open_host_settings(id, &f.hosts.list[0]);
     f.settle();
-    let frame_rate_box = |f: &Frames| {
-        f.access.as_ref().expect("AccessKit is on").nodes.iter()
-            .find(|(_, n)| n.role() == Role::CheckBox && n.label() == Some("For this PC") && n.description() == Some("Frame rate"))
-            .map(|(_, n)| (n.toggled(), n.bounds().expect("laid out")))
-            .expect("the Frame rate row's box")
-    };
-    let (toggled, bounds) = frame_rate_box(&f);
-    assert_eq!(toggled, Some(Toggled::False));
-    assert!(bounds.y1 - bounds.y0 >= 24.0, "a box easy to hit: {bounds:?}");
-    let at = Pos2::new(((bounds.x0 + bounds.x1) / 2.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32);
+    assert!(shows(&f, "Using main settings") && !shows(&f, "Reset"), "{:?}", f.drawn);
+    click_value(&mut f, "Frame rate", "Display (60 Hz)");
+    click_last(&mut f, "120 fps");
+    f.settle();
+    assert!(f.l.edit_overrides.has(&["fps"]), "editing Frame rate captures it for this PC");
+    assert!(shows(&f, "For this PC") && shows(&f, "Otherwise Display (60 Hz)"), "{:?}", f.drawn);
+    let reset_bounds = f
+        .access
+        .as_ref()
+        .expect("AccessKit is on")
+        .nodes
+        .iter()
+        .find(|(_, n)| {
+            n.role() == Role::Button
+                && n.label() == Some("Reset Frame rate to its default, Display (60 Hz)")
+        })
+        .map(|(_, n)| n.bounds().expect("laid out"))
+        .expect("the Frame rate row's Reset button");
+    assert!(reset_bounds.y1 - reset_bounds.y0 >= 24.0, "easy to hit: {reset_bounds:?}");
+    let at = Pos2::new(
+        ((reset_bounds.x0 + reset_bounds.x1) / 2.0) as f32,
+        ((reset_bounds.y0 + reset_bounds.y1) / 2.0) as f32,
+    );
     f.click_at(at, egui::PointerButton::Primary);
-    assert!(f.l.edit_overrides.has(&["fps"]), "the click keeps Frame rate for this PC");
-    assert_eq!(frame_rate_box(&f).0, Some(Toggled::True));
-    f.click_at(at, egui::PointerButton::Primary);
-    assert!(f.l.edit_overrides.is_empty() && frame_rate_box(&f).0 == Some(Toggled::False), "a second click gives it back");
+    assert!(
+        f.l.edit_overrides.is_empty() && shows(&f, "Using main settings"),
+        "Reset gives the row back to main settings: {:?}",
+        f.drawn
+    );
 }
 
-/// A PC's row box sits on the row's last line, beside where the value comes from, under a short
-/// switch as under a menu.
+/// Scoped inherited rows stay compact without a gaping gap between label and provenance, and a
+/// customized row aligns its Reset button cleanly beside its control.
 #[test]
-fn a_pcs_row_box_lines_up_with_where_the_value_comes_from() {
+fn a_pcs_rows_stay_compact_and_align_provenance_under_each_label() {
     let mut f = Frames::new(record("PC", true, false), Reach::Online);
     f.size = vec2(1280.0, 4000.0);
+    f.hosts.list[0].record.settings = Some(serde_json::from_str(r#"{"fps":120}"#).unwrap());
     let id = f.hosts.list[0].id;
     f.l.open_host_settings(id, &f.hosts.list[0]);
     f.settle();
-    for row in ["Resolution", "Frame rate", "Automatic bitrate"] {
-        let top = f.placed.iter().find(|(t, ..)| t == row).expect("the row").1.top();
-        let below = |text: &str| f.placed.iter().filter(|(t, r, _)| t == text && r.top() > top).map(|p| p.1)
-            .min_by(|a, b| a.top().total_cmp(&b.top())).unwrap_or_else(|| panic!("{text} under {row}"));
-        let (state, boxed) = (below("From main settings"), below("For this PC"));
-        assert!((state.center().y - boxed.center().y).abs() < 3.0, "{row}: {state:?} beside {boxed:?}");
-    }
+    // Unfocused inherited row: "From main settings" sits closely beneath its label.
+    let bitrate = f.placed.iter().find(|(t, ..)| t == "Automatic bitrate").expect("row").1;
+    let from = f
+        .placed
+        .iter()
+        .filter(|(t, r, _)| t == "From main settings" && r.top() >= bitrate.bottom() - 1.0)
+        .map(|p| p.1)
+        .min_by(|a, b| a.top().total_cmp(&b.top()))
+        .expect("From main settings under Automatic bitrate");
+    assert!(
+        (from.left() - bitrate.left()).abs() < 2.0 && from.top() - bitrate.bottom() < 12.0,
+        "provenance aligns tightly under label: label={bitrate:?} from={from:?}"
+    );
+    // Customized row: "Reset" aligns vertically beside "120 fps".
+    let value = f.placed.iter().find(|(t, ..)| t == "120 fps").expect("120 fps").1;
+    let reset = f.placed.iter().find(|(t, ..)| t == "Reset").expect("Reset").1;
+    assert!(
+        (value.center().y - reset.center().y).abs() < 4.0 && reset.right() < value.left(),
+        "Reset sits left of the value on the same line: reset={reset:?} value={value:?}"
+    );
+}
+
+/// Game, PC, and Profile settings explain their scope clearly, show override badges on narrow
+/// section chips, and search results offer a direct Clear search button.
+#[test]
+fn scoped_headers_explain_scope_narrow_chips_show_override_counts_and_search_has_clear() {
+    let mut f = Frames::new(record("PC", true, false), Reach::Online);
+    f.size = vec2(740.0, 4000.0);
+    let id = f.hosts.list[0].id;
+    // Game settings scope explanation + override count badge on narrow chip.
+    f.l.open_app_settings(id, &f.hosts.list[0], game(7));
+    f.settle();
+    assert!(
+        shows(&f, "Using main settings") && shows(&f, "Only settings you change here override your defaults."),
+        "{:?}",
+        f.drawn
+    );
+    click_value(&mut f, "Frame rate", "Display (60 Hz)");
+    click_last(&mut f, "120 fps");
+    f.settle();
+    assert!(
+        shows(&f, "1 setting is set here.")
+            && shows(&f, "For this game")
+            && shows(&f, "Clear all for this game"),
+        "{:?}",
+        f.drawn
+    );
+    let video_chip = f
+        .placed
+        .iter()
+        .filter(|(t, ..)| t == "Video")
+        .map(|p| p.1)
+        .min_by(|a, b| a.height().total_cmp(&b.height()))
+        .expect("narrow Video chip");
+    assert!(
+        f.placed
+            .iter()
+            .any(|(t, r, _)| t == "1" && (r.center().y - video_chip.center().y).abs() < 8.0),
+        "narrow chip shows override count badge: {:?}",
+        f.placed
+    );
+    // Search results show a direct Clear search action when results exist.
+    f.l.settings_view.query = "bitrate".into();
+    f.settle();
+    assert!(shows(&f, "Results for “bitrate”") && shows(&f, "Clear search"), "{:?}", f.drawn);
+    click_text(&mut f, "Clear search");
+    assert!(f.l.settings_view.query.is_empty(), "Clear search exits search");
+    assert_eq!(f.l.screen, Screen::AppSettings(id), "still inside game settings scope");
+    // Profile settings scope explanation.
+    let pid = f.l.profiles.create("Couch", Overrides::default()).unwrap();
+    f.l.edit_overrides = Overrides::default();
+    f.l.inherited_settings = f.l.settings.clone();
+    f.l.edit_settings = f.l.settings.clone();
+    f.l.go(Screen::ProfileSettings(pid));
+    f.settle();
+    assert!(
+        shows(&f, "Using main settings")
+            && shows(&f, "Only settings you change here override your defaults."),
+        "{:?}",
+        f.drawn
+    );
 }
 
 /// Left from a row's control lands on the open section's entry (or chip), not on the widget
@@ -795,3 +977,70 @@ mod presets_and_display_tests;
 mod simple_and_debug_tests;
 #[path = "settings_tests/preview_tests.rs"]
 mod preview_tests;
+#[path = "settings_tests/scoped_profiles_tests.rs"]
+mod scoped_profiles_tests;
+
+/// Whole-page settings captures, including the keyboard focus and the narrower handheld height.
+#[test]
+#[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
+fn settings_scope_screenshots() {
+    use crate::config::{Language, Theme};
+    let Some(dir) = std::env::var_os("NIGHTJAR_SHOTS").map(std::path::PathBuf::from) else { return };
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, theme, language, height) in [
+        ("night", Theme::Dark, Language::English, 800.),
+        ("day", Theme::Light, Language::English, 720.),
+        ("oled", Theme::Oled, Language::English, 800.),
+        ("hc", Theme::Dark, Language::English, 720.),
+        ("de", Theme::Dark, Language::German, 720.),
+        ("ja", Theme::Light, Language::Japanese, 800.),
+        ("pc", Theme::Dark, Language::English, 800.),
+        ("customize", Theme::Dark, Language::English, 800.),
+        ("manual", Theme::Light, Language::German, 800.),
+        ("4k", Theme::Dark, Language::English, 1080.),
+    ] {
+        if std::env::var("NIGHTJAR_SHOTS_ONLY").is_ok_and(|only| !only.split(',').any(|s| s == name)) {
+            continue;
+        }
+        let mut f = if name == "customize" {
+            Frames::with(record("Living Room PC", true, false), Reach::Online, Some(answer(true, 7)), vec![game(7)])
+        } else {
+            Frames::new(record("Living Room PC", true, false), Reach::Online)
+        };
+        f.size = vec2(1280., height);
+        if name == "4k" {
+            f.size.x = 1920.;
+            f.native_ppp = 2.;
+        }
+        f.l.settings.ui_zoom = 100;
+        f.l.settings.theme = theme;
+        f.l.settings.language = language;
+        f.l.settings.high_contrast = name == "hc";
+        f.l.go(Screen::Settings);
+        if name == "pc" {
+            f.hosts.list[0].record.settings = Some(serde_json::from_str(r#"{"fps":120}"#).unwrap());
+            f.l.open_host_settings(f.hosts.list[0].id, &f.hosts.list[0]);
+        }
+        f.settle();
+        if name == "customize" {
+            click_text(&mut f, "Customize for one PC or game");
+        } else if name == "manual" {
+            f.l.settings.bitrate_kbps = 40_000;
+        }
+        if language == Language::Japanese {
+            let Some(path) = std::env::var_os("NIGHTJAR_SHOTS_JA_FONT") else { continue };
+            let font = egui::FontData::from_owned(std::fs::read(path).unwrap());
+            f.ctx.data_mut(|d| d.insert_temp(crate::theme::fonts_key(), crate::strings::Lang::Ja));
+            f.ctx.set_fonts(crate::theme::definitions(crate::theme::SystemFonts {
+                regular: Some(font.clone()), semibold: Some(font), ..Default::default()
+            }));
+        }
+        if name == "hc" {
+            f.press(Key::ArrowDown);
+        }
+        for _ in 0..6 {
+            f.settle();
+        }
+        f.shoot(&dir, name);
+    }
+}

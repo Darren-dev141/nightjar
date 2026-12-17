@@ -10,12 +10,11 @@
 
 use std::sync::Arc;
 
-use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::Galley;
 use nightjar_policy::launch_curtain::{Attention, View, HINT, SHOW_SCREEN};
 
 use super::design_tokens as t;
-use super::launch_scene::{cover_rect, curtain_words, turning_ring, words_column, COVER_AT, GLOW_BLUR, SHADOW_BLUR, SHADOW_Y};
+use super::launch_scene::{cover_rect, curtain_words, turning_ring, words_column, COVER_AT};
 use super::*;
 use crate::strings::fill;
 
@@ -78,25 +77,15 @@ pub fn show(ui: &mut Ui, scene: &Scene<'_>) -> Option<Pressed> {
     let cover = cover_rect(screen, COVER_AT);
     let mut out = vec![backdrop(screen)];
     turning_ring(&mut out, &ctx, cover);
-    glass::cover_glow(&mut out, &ctx, cover, t::RADIUS_COVER, shade::SKY_GLOW.get(), GLOW_BLUR, SHADOW_Y, SHADOW_BLUR);
     let cover_id = Id::unique(("curtain-cover", scene.host_id, scene.app_id));
     cover_shapes(ui, &mut out, cover, cover.width(), t::RADIUS_COVER, cover_id, scene.title(), scene.art, 1.0);
     ui.painter().extend(out);
     words(ui, screen, cover, scene)
 }
 
-/// The curtain's own sky, opaque from edge to edge so nothing of the picture shows through: the
-/// launch scene's stage colours, darkening downwards.
+/// A solid backdrop keeps all video behind the curtain until the user can see it.
 fn backdrop(screen: Rect) -> egui::Shape {
-    let rect = screen.expand(2.0);
-    let opaque = |c: Color32| Color32::from_rgb(c.r(), c.g(), c.b());
-    let (top, bottom) = (opaque(shade::SKY_TOP.get()), opaque(shade::SKY_BOTTOM.get()));
-    let mut mesh = Mesh::default();
-    for (pos, color) in [(rect.left_top(), top), (rect.right_top(), top), (rect.right_bottom(), bottom), (rect.left_bottom(), bottom)] {
-        mesh.vertices.push(Vertex { pos, uv: WHITE_UV, color });
-    }
-    mesh.indices.extend([0, 1, 2, 0, 2, 3]);
-    egui::Shape::mesh(mesh)
+    egui::Shape::rect_filled(screen.expand(2.0), 0.0, *NIGHT)
 }
 
 /// Beside the cover: the game, its PC, the stage word or the attention card, and the buttons.

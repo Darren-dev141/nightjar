@@ -143,6 +143,8 @@ pub enum Step {
         path: PathBuf,
     },
     Contrast(bool),
+    /// Advertise or withdraw workspace support on the demo library PC, without attaching.
+    WorkOffer(bool),
     Input(crate::input_source::InputSource),
     /// Writes the frames presented so far.
     Stats(PathBuf),
@@ -218,6 +220,11 @@ pub fn parse(line: &str) -> Result<Step, String> {
             },
         },
         "contrast" => Step::Contrast(rest == "on"),
+        "work-offer" => Step::WorkOffer(match rest {
+            "on" => true,
+            "off" => false,
+            _ => return Err(format!("{line:?}: expected on or off")),
+        }),
         "input" => Step::Input(match rest {
             "keyboard" => crate::input_source::InputSource::Keyboard,
             "pad" => crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox),

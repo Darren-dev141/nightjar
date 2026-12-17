@@ -50,7 +50,7 @@ const CLASS_HUB: u8 = 9;
 
 /// Transport backend chosen for an unblocked USB device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
+#[allow(dead_code)] // Each OS target constructs only its own transport variants outside tests.
 pub(crate) enum Backend {
     /// libusb (control, bulk, interrupt, and async isochronous transfers via [`iso`]).
     Libusb,
@@ -62,7 +62,7 @@ pub(crate) enum Backend {
 
 /// Platform capabilities relevant to choosing a USB forwarding transport backend.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
+#[allow(dead_code)] // Each OS target constructs only its own platform variant outside tests.
 pub(crate) enum Platform {
     Windows { uses_winusb: bool },
     Linux { has_kernel_usbip: bool },
@@ -73,7 +73,7 @@ pub(crate) enum Platform {
 /// desktop platforms without blocking: Windows inbox WinUSB uses [`Backend::WinUsbIso`], Linux
 /// prefers `usbip-host` when available and falls back to [`Backend::Libusb`], and macOS uses
 /// [`Backend::Libusb`].
-#[allow(dead_code)]
+#[cfg_attr(not(any(windows, target_os = "linux", test)), allow(dead_code))]
 pub(crate) fn select_backend(platform: Platform, isochronous: bool) -> Backend {
     match platform {
         Platform::Windows { uses_winusb } if isochronous && uses_winusb => Backend::WinUsbIso,

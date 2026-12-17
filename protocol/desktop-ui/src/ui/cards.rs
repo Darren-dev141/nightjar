@@ -14,7 +14,7 @@ pub(super) const COMPACT_CARD_H: f32 = 84.0;
 /// The card's inner margin left and right of its status and detail lines.
 pub(super) const CARD_PAD: f32 = 20.0;
 /// The widest a cover in a grid gets: past it a row takes one more.
-pub(super) const POSTER_MAX_W: f32 = 170.0;
+pub(super) const POSTER_MAX_W: f32 = 164.0;
 /// The gap between covers in a grid.
 pub(super) const POSTER_GAP: f32 = 16.0;
 /// The gap between the rows of a grid of bare covers.
@@ -31,7 +31,7 @@ pub(super) fn cover_height(width: f32) -> f32 {
 }
 
 /// WCAG relative luminance of an opaque colour.
-fn tile_luminance(color: Color32) -> f32 {
+pub(super) fn tile_luminance(color: Color32) -> f32 {
     let linear = |c: u8| {
         let v = f32::from(c) / 255.0;
         if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
@@ -96,6 +96,8 @@ pub(super) fn grid(width: f32) -> (usize, f32) {
 /// [`grid`] with covers at most `widest` wide: Home's covers at its View's card size.
 pub(super) fn grid_up_to(width: f32, widest: f32) -> (usize, f32) {
     let columns = ((width + POSTER_GAP) / (widest + POSTER_GAP)).ceil().max(1.0);
+    // Keep phones at three readable covers across at the default size.
+    let columns = if widest == POSTER_MAX_W && (275.0..515.0).contains(&width) { 3.0 } else { columns };
     (columns as usize, ((width - POSTER_GAP * (columns - 1.0)) / columns).floor())
 }
 
@@ -197,11 +199,13 @@ pub(super) fn hint_said(ctx: &egui::Context) -> Option<&'static str> {
 /// A PC's card on Home: as compact as Home's game cards, its state and what it knows of the games on
 /// one line.
 pub(super) fn host_card(ui: &mut Ui, host: &Host, line: &str, width: f32) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(width, COMPACT_CARD_H), Sense::click());
+    let checking = pcs::card_checking(host);
+    let sense = if checking { Sense::focusable_noninteractive() } else { Sense::click() };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, COMPACT_CARD_H), sense);
     let painter = ui.painter_at(rect.expand(6.0));
     card_fill(&painter, rect, &response);
     let (status, color, ring) = host_status(host);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{}, {status}", host.display_name())));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !checking, format!("{}, {status}", host.display_name())));
     // The status dot: full and green when the PC is up and paired, a ring otherwise. Amber stays the
     // action's colour, so it never stands for a state.
     let top = 28.0;
@@ -296,7 +300,7 @@ pub(super) fn cover_shapes(ui: &Ui, out: &mut Vec<Shape>, rect: Rect, text_w: f3
 }
 
 #[allow(clippy::too_many_arguments)]
-fn cover_shapes_with_title(
+pub(super) fn cover_shapes_with_title(
     ui: &Ui,
     out: &mut Vec<Shape>,
     rect: Rect,
@@ -310,9 +314,6 @@ fn cover_shapes_with_title(
 ) {
     let ctx = ui.ctx();
     let anim_id = Id::unique(("cover-in", cover_id));
-    if !high_contrast() {
-        glass::soft(out, ctx, rect.translate(vec2(0.0, t::COVER_SHADOW_Y)), r, t::COVER_SHADOW_BLUR, shade::COVER_SHADOW.get());
-    }
     match art {
         Some(Art::Ready(texture)) => {
             // Over its placeholder when it arrives while the cover is on screen; a cover that was
@@ -639,7 +640,7 @@ fn cover_slot(
             shapes.push(Shape::galley(pill.center() - words.size() / 2.0, words, Color32::WHITE));
         }
     }
-    if let Some(store_key) = store_badge {
+    if let Some(Some(store_key)) = store_badge {
         let badge_sz = super::store_badges::CORNER_BADGE_SIZE;
         let dots_here = (active || super::safe_area::is_touch_device(&ctx)) && badge != Badge::Running;
         if !dots_here {
@@ -651,11 +652,11 @@ fn cover_slot(
                 }
             };
             let badge_rect = Rect::from_min_size(badge_pos, Vec2::splat(badge_sz));
-            shapes.extend(super::store_badges::corner_badge_shapes(badge_rect, store_key));
+            shapes.extend(super::store_badges::corner_badge_shapes(badge_rect, Some(store_key)));
         }
     }
-    if feel.focused {
-        glass::focus(&mut shapes, &ctx, shown, t::RADIUS_COVER, false);
+    if let Some(bounds) = focus_bounds(&ctx, shown, &response) {
+        glass::focus(&mut shapes, &ctx, bounds, t::RADIUS_COVER, false);
     }
     // A cover at rest paints in its place; a raised one goes over its neighbours.
     if feel.focused {
@@ -742,15 +743,15 @@ pub(super) fn all_tile(ui: &mut Ui, count: usize, said: &str, width: f32) -> Res
     let tile = glass::scaled_rect(Rect::from_min_size(rect.min, vec2(width, height)), feel.scale);
     let mut shapes = Vec::new();
     glass::group(&mut shapes, &ctx, tile, t::RADIUS_COVER, shade::TINT_GROUP_FILL.get());
-    lift_shapes(&mut shapes, &ctx, tile, t::RADIUS_COVER, feel.hovered, feel.pressed);
+    paint_lift(&mut shapes, &ctx, tile, t::RADIUS_COVER, feel.lift);
     let ink = if feel.hovered || feel.focused { *ON_SURFACE } else { *ON_SURFACE_VARIANT };
     let words = ui.painter().layout_no_wrap(label, semibold(text::BODY), ink);
     let total = 28.0 + space::S + words.size().y;
     let top = tile.center().y - total / 2.0;
     shapes.extend(icons::shapes(Icon::Grid, Rect::from_center_size(pos2(tile.center().x, top + 14.0), Vec2::splat(28.0)), ink));
     shapes.push(Shape::galley(pos2(tile.center().x - words.size().x / 2.0, top + 28.0 + space::S), words, ink));
-    if feel.focused {
-        glass::focus(&mut shapes, &ctx, tile, t::RADIUS_COVER, false);
+    if let Some(bounds) = focus_bounds(&ctx, tile, &response) {
+        glass::focus(&mut shapes, &ctx, bounds, t::RADIUS_COVER, false);
     }
     if feel.focused {
         glass::defer_focused(ui, shapes);

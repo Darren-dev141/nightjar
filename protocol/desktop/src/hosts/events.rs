@@ -131,9 +131,9 @@ impl Hosts {
                     }
                     out.push(Event::Paired { id, request, result });
                 }
-                Event::Apps { id, result } => {
+                Event::Apps { id, epoch, result } => {
                     let mut save = false;
-                    if let Some(host) = self.get_mut(id) {
+                    if let Some(host) = self.get_mut(id).filter(|h| h.native_epoch == epoch) {
                         host.apps = match result {
                             Ok(mut apps) => {
                                 apps.sort_by_key(|a| a.host_index.unwrap_or(u32::MAX));
@@ -300,16 +300,22 @@ impl Hosts {
                     let mut save = false;
                     let mut wake_relay_sync = None;
                     let mut sync_hub = false;
-                    // A read that started before an unpair says nothing about the PC now.
-                    if let Some(host) = self.get_mut(id).filter(|h| h.native_epoch == epoch && h.record.server_certificate.is_some()) {
+                    let mut work_status_event = None;
+                    // A reply from before an outage cannot re-enable Work or finish a newer check.
+                    if let Some(host) = self.get_mut(id).filter(|h| {
+                        h.native_epoch == epoch && seq > h.interrupted_native_seq && h.record.server_certificate.is_some()
+                    }) {
                         host.native.loading = false;
                         let newest = seq > host.action_seq;
+                        let mut read_work_status = None;
                         match result {
                             Ok(read) => {
                                 let read = *read;
+                                read_work_status = read.workstation_status;
                                 host.native.error = None;
                                 host.native.pairing_requests = read.pairing_requests;
                                 if let Some(capabilities) = read.capabilities {
+                                    host.native.work_offered = capabilities.offers_workstation_workspaces();
                                     host.native.update = read.update;
                                     if let Some(info) = host.info.as_mut() {
                                         merge_native(info, Some(&capabilities));
@@ -356,6 +362,57 @@ impl Hosts {
                                 host.native.error = Some(e);
                             }
                         }
+                        if host.native.error.is_some() || host.reach != Reach::Online || !host.paired() {
+                            host.native.work_offered = false;
+                            host.native.work = None;
+                        }
+                        if !host.native.work_offered {
+                            host.native.workspace = None;
+                        }
+                        // STRICT GATE: Populate `host.native.work` ONLY when the host advertises
+                        // `Feature::WorkstationControl` AND `workstation_status()` succeeds.
+                        let work_control_offered = host.reach == Reach::Online
+                            && host.paired()
+                            && host.native.error.is_none()
+                            && host
+                                .native
+                                .capabilities
+                                .as_ref()
+                                .is_some_and(NativeCapabilities::offers_workstation_control)
+                            && host
+                                .info
+                                .as_ref()
+                                .is_some_and(|info| info.capabilities.has(Feature::WorkstationControl));
+                        if !work_control_offered {
+                            host.native.work = None;
+                        } else {
+                            match read_work_status {
+                                Some(Ok(status)) => {
+                                    let local_name = device_name();
+                                    let extras = crate::workstation::projection::WorkExtras::default();
+                                    host.native.work =
+                                        crate::workstation::projection::project_if_offered(
+                                            true,
+                                            Some(&status),
+                                            host.native.work.as_ref(),
+                                            &extras,
+                                            &local_name,
+                                        );
+                                    work_status_event = Some(Event::Workstation {
+                                        id,
+                                        epoch,
+                                        reply: WorkstationEvent::Status(Ok(status)),
+                                    });
+                                }
+                                Some(Err(_)) => {
+                                    host.native.work = None;
+                                }
+                                None => {}
+                            }
+                        }
+                    }
+                    if let Some(ev) = work_status_event {
+                        out.push(ev);
                     }
                     if let Some((uid, sync)) = wake_relay_sync {
                         self.wake_relay_keys.apply(&uid, sync);
@@ -514,6 +571,14 @@ impl Hosts {
                             changed = true;
                         }
                         out.push(Event::Unpaired { id, result });
+                    }
+                }
+                Event::Workstation { id, epoch, reply } => {
+                    let valid = self
+                        .get(id)
+                        .is_some_and(|h| h.native_epoch == epoch && h.record.server_certificate.is_some());
+                    if valid {
+                        out.push(Event::Workstation { id, epoch, reply });
                     }
                 }
             }
@@ -769,6 +834,7 @@ impl Hosts {
                         forget_uid = Some(host.record.unique_id.clone());
                         clear_hub_id = Some(host.record.unique_id.clone());
                         host.record.notices.clear();
+                        host.record.last_home_work = false;
                         host.record.other_http_ports.clear();
                         host.record.mac = None;
                         host.record.wake_macs.clear();
@@ -777,6 +843,7 @@ impl Hosts {
                     }
                     host.native = Native::default();
                     host.reset_hub_state();
+                    host.apps = Apps::NotLoaded;
                     host.set_classic_apps(None);
                     host.native_epoch += 1;
                     host.foundation_probe = None;
@@ -836,6 +903,25 @@ impl Hosts {
                 host.reach = Reach::Offline;
                 host.error = Some(e);
             }
+        }
+        let disconnected = host.reach != Reach::Online || !host.paired() || !host.native_api();
+        if disconnected
+            || !host.info.as_ref().is_some_and(|info| info.capabilities.has(Feature::WorkstationWorkspaces))
+        {
+            // A PC can return before the old read finishes. Let its first new poll
+            // request current permissions without waiting for the usual full-read interval.
+            if host.native.work_offered || (disconnected && host.native.loading) {
+                host.interrupted_native_seq = host.native_seq;
+                host.native.loading = false;
+                host.native.full_at = None;
+            }
+            host.native.work_offered = false;
+            host.native.workspace = None;
+        }
+        if disconnected
+            || !host.info.as_ref().is_some_and(|info| info.capabilities.has(Feature::WorkstationControl))
+        {
+            host.native.work = None;
         }
         host.sync_classic();
         if let Some(uid) = forget_uid
@@ -1069,7 +1155,7 @@ mod drain_tracked_tests {
         // and `changed == false`, yet MUST report `drained_any == true` so the launcher repaints.
         hosts
             .sender
-            .send(Event::Apps { id, result: Ok(vec![]) })
+            .send(Event::Apps { id, epoch: hosts.list[0].native_epoch, result: Ok(vec![]) })
             .unwrap();
         let (events, changed, drained_any) = hosts.drain_tracked(&ctx);
         assert!(events.is_empty());

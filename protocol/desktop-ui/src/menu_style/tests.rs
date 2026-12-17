@@ -500,14 +500,16 @@ fn a_closed_menu_adds_nothing_to_the_stream() {
 #[test]
 fn leaving_sits_right_under_the_grid() {
     let (overlay, center) = stream_overlay_source();
-    let at = |needle: &str| center.find(needle).unwrap_or_else(|| panic!("{needle} in the Control Center"));
-    assert!(at("host.page(") < at("stream_menu::dock_footer("), "the page, then the footer");
+    let drawer = function_source(&center, "fn drawer(");
+    let at = |needle: &str| drawer.find(needle).unwrap_or_else(|| panic!("{needle} in the Control Center"));
+    assert!(at("body(ui,") < at("stream_menu::dock_footer_with_policy("), "the page, then the footer");
     assert_eq!(center.matches("Exit::Reconnect").count(), 1, "Reconnect is drawn once");
     let menu = include_str!("../stream_menu.rs");
-    let footer = function_source(menu, "pub fn dock_footer(");
+    let footer = function_source(menu, "pub fn dock_footer_with_policy(");
     let at = |needle: &str| footer.find(needle).unwrap_or_else(|| panic!("{needle} in the footer"));
     assert!(at("tr(\"Return to stream\")") < at("tr(\"Disconnect\")"), "Return to stream, then Disconnect");
     assert_eq!(footer.matches("tr(\"Disconnect\")").count(), 1, "Disconnect is drawn once");
+    assert_eq!(footer.matches("tr(\"Leave and quit\")").count(), 1, "one exit when leaving quits");
     for source in [overlay.as_str(), center.as_str()] {
         assert!(!source.contains("tr(\"Disconnect\")"), "Disconnect is the footer's");
     }

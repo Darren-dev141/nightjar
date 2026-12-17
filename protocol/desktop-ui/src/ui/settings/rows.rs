@@ -323,9 +323,13 @@ pub(in crate::ui) fn main_row(id: &str) -> bool {
 /// search finds while searching, each section's and group's heading over its first row drawn.
 pub(in crate::ui) struct Rows<'a> {
     pub(super) layer: Option<(&'a Settings, &'a mut Overrides)>,
-    /// Where an unchecked row's value comes from when not the main settings (`Launcher::inherited_from`).
+    /// Keep and Reset share a focus target for this scope only, even when the row moves.
+    pub(super) layer_id: Id,
+    /// A PC without display modes shows only its physical/virtual choice.
+    pub(super) display_modes: bool,
+    /// Where a row's inherited value comes from when not the main settings (`Launcher::inherited_from`).
     pub(super) sources: &'a [(Overrides, String)],
-    /// What a layered row's box says: "For this PC", "For this game" or "In this profile".
+    /// The scope of a local change: "For this PC", "For this game" or "In this profile".
     pub(super) own: &'static str,
     /// The search's words; none while browsing.
     pub(super) words: Vec<String>,
@@ -384,8 +388,14 @@ pub(in crate::ui) struct Rows<'a> {
     pub(super) reset_clicked: bool,
     /// Per-row default label and changed flag for rows that share one underlying map/setting key.
     pub(super) custom_reset: Option<(&'static str, bool)>,
-    /// The next row's preview card, drawn under its control; a search finds the row by its words too.
+    /// The next row's preview card, shown on deliberate interaction; search indexes its words too.
     pub(super) preview: Option<Preview>,
+    /// Optional picture/caption override for a preview card (e.g. Recommended VRR/HDR rows).
+    pub(super) preview_override: Option<(Picture, &'static str)>,
+    /// True when the active search matched the next row specifically through its preview words.
+    pub(super) preview_matched: bool,
+    /// Previewable row ids whose visual details diagram is currently expanded.
+    pub(super) open_previews: &'a mut Vec<&'static str>,
 }
 
 /// The fold row of the open section, drawn before its first folded row; its words come once the
@@ -468,9 +478,23 @@ impl Rows<'_> {
         self.room = width;
     }
 
-    /// The next row shows `card`: a picture of the value chosen, under its control.
+    /// The next row offers `card`: a contextual picture of the value chosen, shown on interaction.
     pub(super) fn preview(&mut self, card: Preview) {
         self.preview = Some(card);
+        self.preview_override = None;
+    }
+
+    /// Like [`preview`], with a custom picture and caption (used by Recommended's summary rows).
+    pub(super) fn preview_with(&mut self, card: Preview, picture: Picture, caption: &'static str) {
+        self.preview = Some(card);
+        self.preview_override = Some((picture, caption));
+    }
+
+    /// Marks `id`'s contextual preview diagram open for this visit.
+    pub(super) fn reveal_preview(&mut self, id: &'static str) {
+        if !self.open_previews.contains(&id) {
+            self.open_previews.push(id);
+        }
     }
 
     /// The next row can do something only while `applies` (its mode, the setting it belongs to, or
@@ -495,7 +519,7 @@ impl Rows<'_> {
             && !(self.tv && super::tv::hides(id))
             && !(self.ios && super::ios::hides(id))
             && (self.ios || !super::ios::is_ios_only(id))
-            && (self.searching() || self.section == self.open)
+            && (self.searching() || self.section == self.open || (self.open == ESSENTIALS && essentials::includes(id)))
     }
 
     /// Whether the row `id` is drawn; draws the fold and the headings waiting for it. An `idle`
@@ -511,16 +535,26 @@ impl Rows<'_> {
         // A section without main rows here (Advanced on most computers) lists its rows straight away.
         let behind = folded && self.mains > 0;
         if folded { self.folded += 1 } else { self.mains += 1 }
-        let browsing = !self.searching() && self.section == self.open;
+        let browsing = !self.searching() && (self.section == self.open || self.open == ESSENTIALS);
         if behind && !self.past_fold && browsing {
             // The rows it opens follow the main rows in the same card; the fold row ends it.
             self.fold_at = Some(at);
         }
         self.past_fold |= folded;
+        self.preview_matched = false;
         let visible = if self.searching() {
-            let mut texts = vec![tr(label), tr(description), tr(self.section), if self.group.is_empty() { "" } else { tr(self.group) }];
-            texts.extend(self.preview.map(Preview::search_words).unwrap_or_default());
-            found(&self.words, &texts)
+            let base = [tr(label), tr(description), tr(self.section), if self.group.is_empty() { "" } else { tr(self.group) }];
+            if found(&self.words, &base) {
+                true
+            } else if let Some(preview) = self.preview {
+                let mut texts = base.to_vec();
+                texts.extend(preview.search_words());
+                let matched = found(&self.words, &texts);
+                self.preview_matched = matched;
+                matched
+            } else {
+                false
+            }
         } else {
             browsing && !(behind && !self.more[at])
         };
@@ -550,14 +584,16 @@ impl Rows<'_> {
     pub(super) fn fold_row(&mut self, ui: &mut Ui, at: usize) {
         let open = self.more[at];
         let rect = group_row(ui, |ui| {
-            ui.allocate_space(vec2(ui.available_width(), design_tokens::SIZE_ROW_HEIGHT - 16.0));
+            ui.allocate_space(vec2(ui.available_width(), design_tokens::SIZE_ROW_HEIGHT - 8.0));
         });
         let spot = rect.shrink(4.0);
-        let response = ui.interact(spot, Id::unique("settings-fold").with(self.section), Sense::click());
+        let response = ui.interact(spot, Id::unique("settings-fold").with(self.section), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         let painter = ui.painter().clone();
-        let mut shapes = Vec::new();
-        lift_shapes(&mut shapes, ui.ctx(), spot, f32::from(radius::CONTROL), response.hovered(), response.is_pointer_button_down_on());
-        painter.extend(shapes);
+        if response.is_pointer_button_down_on() {
+            painter.rect_filled(spot, CornerRadius::same(radius::CONTROL), *SURFACE_HIGHEST);
+        } else if super::safe_area::shows_hover(ui.ctx(), response.hovered()) {
+            painter.rect_filled(spot, CornerRadius::same(radius::CONTROL), *SURFACE_HIGH);
+        }
         let words = painter.add(egui::Shape::Noop);
         // A chevron that points where the rows go: down to open, up to close.
         let c = Pos2::new(rect.right() - 30.0, rect.center().y);
@@ -580,9 +616,9 @@ impl Rows<'_> {
         let Some(fold) = self.fold.take() else { return };
         let name = tr(self.section);
         let words = if fold.open { trf("Fewer {} settings", &[&name]) } else { trf("More {} settings ({})", &[&name, &self.folded]) };
-        let galley = fold.painter.layout_no_wrap(words.clone(), semibold(text::BODY), *ACCENT_TEXT);
+        let galley = fold.painter.layout_no_wrap(words.clone(), semibold(text::BODY), *ON_SURFACE);
         let at = Pos2::new(fold.rect.left() + 18.0, fold.rect.center().y - galley.size().y / 2.0);
-        fold.painter.set(fold.words, egui::Shape::galley(at, galley, *ACCENT_TEXT));
+        fold.painter.set(fold.words, egui::Shape::galley(at, galley, *ON_SURFACE));
         fold.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words));
         fold.painter.ctx().accesskit_node_builder(fold.response.id, |node| node.set_expanded(fold.open));
     }

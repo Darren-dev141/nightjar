@@ -98,7 +98,7 @@ fn back_holds_in_the_bar_when_the_page_scrolled_far() {
     assert!(shows(&f, "Nightjar"), "the brand is there at rest: {:?}", f.drawn);
     f.scroll_to_end();
     let held = back_rect(&f).expect("Back after scrolling");
-    assert!((held.top() - 22.0).abs() < 0.5 && held.left() == rest.left(), "held in the bar: {held:?}");
+    assert!((held.top() - chrome::BAR_TOP).abs() < 0.5 && held.left() == rest.left(), "held in the bar: {held:?}");
     assert!(!shows(&f, "Nightjar"), "the brand gave way: {:?}", f.drawn);
     f.click_at(held.center(), egui::PointerButton::Primary);
     assert_eq!(f.l.screen, Screen::Home, "the click left the page and opened no game");
@@ -116,7 +116,7 @@ fn the_brand_is_gone_before_back_reaches_it() {
     assert_eq!(alpha_at(36.0), 0.0);
     // Back's top passes the mark's foot (59) at 29 scrolled: the brand is mostly gone by then.
     assert!(alpha_at(29.0) < 0.4);
-    assert_eq!(chrome::back_top(screen, chrome::PAGE_TOP - 500.0), 22.0);
+    assert_eq!(chrome::back_top(screen, chrome::PAGE_TOP - 500.0), chrome::BAR_TOP);
     assert_eq!(chrome::back_top(screen, chrome::PAGE_TOP), chrome::PAGE_TOP);
 }
 
@@ -229,8 +229,30 @@ fn the_first_run_is_one_line_and_add_pc_from_home_too() {
     }
 }
 
-/// With no search running it says so in the page's own ink, not as an error: Add PC is the way on,
-/// and Search again the fix.
+#[test]
+fn live_discovery_offers_guidance_after_ten_seconds_without_restarting_it() {
+    let mut f = first_run_frames(Vec::new());
+    f.l.go(Screen::Hosts);
+    f.settle();
+    assert!(shows(&f, "Searching for PCs…"));
+    let started = std::time::Instant::now() - std::time::Duration::from_secs(11);
+    f.ctx.data_mut(|d| d.insert_temp(Id::unique("first-run-search-since"), Some(started)));
+    f.settle();
+    assert!(!shows(&f, "Searching for PCs…") && !shows(&f, "Search again"));
+    if !cfg!(target_os = "macos") {
+        assert!(shows(&f, "Connect to your PC"));
+        assert!(shows(&f, "Still looking for PCs. Check that the PC is on, on the same network, and its streaming app is running."));
+    }
+    assert!(shows(&f, "Add PC") && shows(&f, "How to connect"));
+    f.hosts.discovering = false;
+    f.settle();
+    assert!(shows(&f, "Search again"));
+    f.hosts.discovering = true;
+    f.settle();
+    assert!(shows(&f, "Searching for PCs…"));
+}
+
+/// A stopped search offers Search again alongside Add PC.
 #[test]
 fn a_first_run_that_cannot_search_says_so() {
     let mut f = first_run_frames(Vec::new());
@@ -318,8 +340,7 @@ fn a_found_pc_rises_in_with_pair_and_add_pc_steps_down() {
     assert!(!shows(&f, "Searching for PCs\u{2026}"), "{:?}", f.drawn);
 }
 
-/// How to connect stays on the first run, searching and found: under Add PC, centred on it, by
-/// pointer and by keyboard; Tab scrolls it into a short window.
+/// First-run Help is usable offline. Only its explicit guide action opens a browser.
 #[test]
 fn the_first_run_links_how_to_connect_in_both_states() {
     let link = |f: &Frames| f.placed.iter().find(|(t, ..)| t == "How to connect").map(|p| p.1);
@@ -345,7 +366,15 @@ fn the_first_run_links_how_to_connect_in_both_states() {
                     assert!(at.top() >= under.bottom(), "{at:?} under {under:?}");
                     assert!((at.center().x - under.center().x).abs() < 16.0, "{at:?} over {under:?}");
                     assert!(at.bottom() <= size.y, "{at:?} in {size:?}");
-                    assert!(opens(&f.press(Key::Enter)), "Enter on the link");
+                    assert!(!opens(&f.press(Key::Enter)), "instructions stay in Nightjar");
+                    assert!(matches!(f.l.dialog, Dialog::PairingHelp));
+                    for (title, body) in PAIRING_STEPS {
+                        assert!(shows(&f, title) && shows(&f, body), "{title}: {:?}", f.drawn);
+                    }
+                    assert!(opens(&click_in_dialog(&mut f, "Pairing guide")));
+                    f.press(Key::Escape);
+                    assert!(f.no_dialog());
+                    assert_eq!(f.ctx.memory(|m| m.focused()), Some(Id::unique("first-run-help")));
                     tabbed = true;
                     break;
                 }
@@ -476,7 +505,13 @@ fn add_pc_takes_a_pasted_pairing_link_or_one_from_the_clipboard() {
 #[test]
 fn add_pc_keeps_an_address_that_does_not_read_with_its_reason() {
     let mut f = Frames::new(record("PC", false, false), Reach::Online);
-    for (typed, why) in [("den:notaport", crate::hosts::ADDRESS_INVALID), ("rubylight://pair?v=1", crate::hosts::LINK_INVALID)] {
+    for (typed, why) in [
+        ("den:notaport", crate::hosts::PORT_INVALID),
+        ("desk:0", crate::hosts::PORT_INVALID),
+        ("[::1]:65536", crate::hosts::PORT_INVALID),
+        ("[]:1", crate::hosts::ADDRESS_INVALID),
+        ("rubylight://pair?v=1", crate::hosts::LINK_INVALID),
+    ] {
         f.l.dialog = Dialog::AddHost { text: typed.into(), error: None };
         f.l.focus_dialog = true;
         f.settle();

@@ -74,7 +74,7 @@ fn at_150_percent_in_german_a_1280x720_window_clips_no_button() {
             Dialog::NowPlaying { host: id, app: 7, device: "A long name for a television".into() },
             Dialog::GameCameBack { host: id, app: 7 },
             Dialog::MoveFailed { host: id, app: 7 },
-            Dialog::PairError { host: id, body: "PIN rejected. Generate a new one-time PIN in the PC’s web UI and check the passphrase.".into(), one_time: true },
+            Dialog::PairError { host: id, body: crate::hosts::PAIR_OTP_PIN_WRONG.into(), one_time: true },
             Dialog::Message { title: "Network test failed".into(), body: "The PC did not answer.".into() },
             Dialog::WakeFailed { host: id, title: "Could not wake the PC".into(), body: "Your wake relay (Living Room NUC) is offline.".into() },
             Dialog::ConfirmSleep { host: id, ask: 1, name: "A long name for a gaming PC".into(), offer: None },
@@ -105,11 +105,25 @@ fn at_150_percent_in_german_a_1280x720_window_clips_no_button() {
             f.l.dialog = dialog;
             f.settle();
             assert_fits(&f, &format!("dialog {name} on {}", state.name), true);
-            // The options a long list hides at first are checked too.
+            // Exercise the long lists at both ends, including the management
+            // and power pages at the same scale as the root menu.
             if options {
-                f.scroll_to_end();
-                assert!(f.drawn.iter().any(|t| t == tr(HostOption::Remove.label())), "{}: the list ends with Remove: {:?}", state.name, f.drawn);
-                assert_fits(&f, &format!("dialog {name} on {}, scrolled to the end", state.name), true);
+                let mut pages = vec![HostMenuPage::Main(None), HostMenuPage::Manage];
+                if host_options(&f.hosts.list[0]).contains(&HostOption::Power) {
+                    pages.push(HostMenuPage::Power);
+                }
+                for page in pages {
+                    f.l.host_menu_page = page;
+                    f.l.focus_dialog = true;
+                    f.settle();
+                    let what = format!("{page:?} on {}", state.name);
+                    assert_fits(&f, &what, true);
+                    f.scroll_to_end();
+                    let last = *page.options(&f.hosts.list[0]).last().unwrap();
+                    assert!(shows(&f, tr(last.label())), "{what}: the list ends with {last:?}: {:?}", f.drawn);
+                    assert_fits(&f, &format!("{what}, scrolled to the end"), true);
+                }
+                f.l.host_menu_page = HostMenuPage::Main(None);
             }
             f.l.dialog = Dialog::None;
             f.settle();
@@ -119,14 +133,13 @@ fn at_150_percent_in_german_a_1280x720_window_clips_no_button() {
 
 #[test]
 fn at_150_percent_the_longest_options_list_scrolls_to_the_option_with_focus() {
-    let mut f = every_state().into_iter().find(|s| s.name == "sleep not allowed").unwrap().frames();
+    let mut f = paired_menu_state(true).frames();
     fit_150(&mut f);
     f.press(Key::F2);
     assert!(f.options_open());
     let screen = Rect::from_min_size(Pos2::ZERO, f.size);
     let labels: Vec<&str> = host_options(&f.hosts.list[0]).iter().map(|o| tr(o.label())).collect();
-    // Sleep is listed but cannot take focus here.
-    for _ in 2..labels.len() {
+    for _ in 1..labels.len() {
         f.press(Key::ArrowDown);
         // egui animates the scroll for up to 0.3 s; the frames keep coming until it ends.
         f.settle();
@@ -144,14 +157,14 @@ fn at_150_percent_the_longest_options_list_scrolls_to_the_option_with_focus() {
         assert!(clip.expand(1.0).contains_rect(rect), "the option with focus is in the list's visible area: {rect:?} in {clip:?}");
     }
     f.press(Key::Enter);
-    assert!(matches!(f.l.dialog, Dialog::ConfirmRemove { .. }), "the last option is Remove");
+    assert!(matches!(f.l.dialog, Dialog::ConfirmQuit { .. }), "the last option is Quit game");
 }
 
 #[test]
 fn the_options_dialog_shows_every_option_whole_or_fades_the_edge_it_scrolls_past() {
     // The 1920x1200 screenshot (at 150 %), the smallest window SDL allows, and 1280x720 at 150 %.
     for window in ["1280x800", "720x480", "1280x720 at 150 %"] {
-        let mut f = every_state().into_iter().find(|s| s.name == "sleep not allowed").unwrap().frames();
+        let mut f = paired_menu_state(true).frames();
         match window {
             "1280x800" => f.size = vec2(1280.0, 800.0),
             "720x480" => f.size = vec2(720.0, 480.0),
@@ -173,21 +186,22 @@ fn the_options_dialog_shows_every_option_whole_or_fades_the_edge_it_scrolls_past
                 "{what}: menu area leaves the window: {past:?} in {screen:?}"
             );
             let menu_id = Id::unique(("menu", "host-options"));
-            if let Some(menu_rect) = f.ctx.memory(|m| m.area_rect(menu_id)) {
-                assert!(
-                    menu_rect.top() >= super::chrome::BAR_TOP + super::chrome::BAR_H - 1.0
-                        && menu_rect.bottom() <= screen.bottom() - 8.0 + 1.0,
-                    "{what}: menu {menu_rect:?} must stay below top bar and inside window {screen:?}"
-                );
-            }
-            let rows: Vec<(Rect, Rect)> =
-                f.placed.iter().filter(|(t, ..)| labels.contains(&t.as_str())).map(|(_, rect, clip)| (*rect, *clip)).collect();
+            let menu_rect = f.ctx.memory(|m| m.area_rect(menu_id)).expect("PC options menu");
+            assert!(
+                menu_rect.top() >= super::chrome::BAR_TOP + super::chrome::BAR_H - 1.0
+                    && menu_rect.bottom() <= screen.bottom() - 8.0 + 1.0,
+                "{what}: menu {menu_rect:?} must stay below top bar and inside window {screen:?}"
+            );
+            // Resume is also on the card behind the menu.
+            let rows: Vec<(Rect, Rect)> = f.placed.iter()
+                .filter(|(t, rect, _)| labels.contains(&t.as_str()) && menu_rect.x_range().contains(rect.center().x))
+                .map(|(_, rect, clip)| (*rect, *clip)).collect();
             // egui does not paint a row wholly out of view.
             let whole = |(rect, clip): &(Rect, Rect)| rect.top() >= clip.top() - 1.0 && rect.bottom() <= clip.bottom() + 1.0;
             let fades = fades(&f);
             if end {
-                let remove = f.placed.iter().find(|(t, ..)| t == tr(HostOption::Remove.label())).map(|(_, rect, clip)| (*rect, *clip));
-                assert!(remove.as_ref().is_some_and(whole), "{what}: the list ends on Remove, whole: {remove:?}");
+                let quit = f.placed.iter().find(|(t, ..)| t == tr(HostOption::QuitApp.label())).map(|(_, rect, clip)| (*rect, *clip));
+                assert!(quit.as_ref().is_some_and(whole), "{what}: the list ends on Quit game, whole: {quit:?}");
             }
             if rows.len() == labels.len() && rows.iter().all(whole) {
                 assert!(fades.is_empty(), "{what}: the whole list shows, so no edge fades: {fades:?}");
@@ -230,6 +244,9 @@ fn at_150_percent_in_german_a_40_character_pc_name_fits_its_card_options_and_det
     f.settle();
     assert!(shows(&f, name), "{:?}", f.drawn);
     assert_fits(&f, "options", true);
+    f.l.host_menu_page = HostMenuPage::Manage;
+    f.settle();
+    assert!(shows(&f, name), "management names the PC: {:?}", f.drawn);
     f.scroll_to_end();
     assert!(shows(&f, tr(HostOption::Remove.label())), "the list ends with Remove: {:?}", f.drawn);
     assert_fits(&f, "options, scrolled to the end", true);
@@ -460,9 +477,8 @@ fn ctrl_equals_minus_and_zero_step_the_zoom_except_in_a_text_field() {
     assert_eq!(f.l.settings.ui_zoom, 0, "Ctrl+0 returns to Auto");
     // The Rename dialog's name field has the keyboard.
     f.press(Key::F2);
-    f.press(Key::ArrowDown);
-    f.press(Key::ArrowDown);
-    f.press(Key::Enter);
+    f.select_pc_option(HostOption::Manage);
+    f.select_pc_option(HostOption::Rename);
     assert!(matches!(f.l.dialog, Dialog::Rename { .. }));
     assert!(f.ctx.text_edit_focused(), "the name field is focused");
     f.press_with(Key::Equals, egui::Modifiers::COMMAND);
@@ -472,30 +488,19 @@ fn ctrl_equals_minus_and_zero_step_the_zoom_except_in_a_text_field() {
 #[test]
 fn the_options_list_follows_the_pc_state() {
     let mut host = Frames::new(record("PC", false, false), Reach::Online).hosts.list.remove(0);
-    assert_eq!(
-        host_options(&host),
-        [HostOption::Pair, HostOption::Settings, HostOption::Rename, HostOption::Details, HostOption::PairingHelp, HostOption::CheckAgain, HostOption::Remove]
-    );
+    use HostOption::*;
+    assert_eq!(host_options(&host), [Pair, PairingHelp, Settings, Manage]);
+    assert_eq!(HostMenuPage::Manage.options(&host), [Back, Rename, Details, CheckAgain, Remove]);
     host.record.server_certificate = Some("pem".into());
     host.reach = Reach::Offline;
     host.record.mac = Some("00:1a:2b:3c:4d:5e".into());
-    assert_eq!(
-        host_options(&host),
-        [
-            HostOption::OpenLibrary,
-            HostOption::Wake,
-            HostOption::Settings,
-            HostOption::Rename,
-            HostOption::Details,
-            HostOption::CheckAgain,
-            HostOption::Remove
-        ]
-    );
+    assert_eq!(host_options(&host), [Wake, CheckAgain, OpenLibrary, Settings, Details, Manage]);
+    assert_eq!(HostMenuPage::Manage.options(&host), [Back, Rename, Remove]);
     host.record.mac = None;
-    assert!(!host_options(&host).contains(&HostOption::Wake), "no MAC, no Wake");
-    assert!(!host_options(&host).contains(&HostOption::Unpair), "an offline PC cannot be asked to unpair");
+    assert!(!host_options(&host).contains(&Wake), "no MAC, no Wake");
+    assert!(!HostMenuPage::Manage.options(&host).contains(&Unpair), "an offline PC cannot be asked to unpair");
     host.reach = Reach::Online;
-    assert!(host_options(&host).contains(&HostOption::Unpair));
+    assert!(HostMenuPage::Manage.options(&host).contains(&Unpair));
     assert!(!host_options(&host).contains(&HostOption::PairingHelp), "the help is for a PC that is not paired");
 }
 
@@ -505,8 +510,8 @@ fn the_pairing_help_steps_read_in_the_chosen_language() {
     f.l.settings.language = Language::German;
     f.l.ask(Dialog::PairingHelp);
     f.settle();
-    assert!(shows(&f, "2. Wähle hier den PC im selben Netzwerk und tippe auf Koppeln."), "{:?}", f.drawn);
-    assert!(!shows(&f, PAIRING_STEPS[1]), "{:?}", f.drawn);
+    assert!(shows(&f, tr(PAIRING_STEPS[1].1)), "{:?}", f.drawn);
+    assert!(!shows(&f, PAIRING_STEPS[1].1), "{:?}", f.drawn);
 }
 
 #[test]
@@ -590,6 +595,32 @@ fn waking_shows_the_pc_and_cancel_stops_it() {
 }
 
 #[test]
+fn retry_wake_rechecks_the_pc_and_setting_but_allows_a_relay_only_pc() {
+    for (reach, enabled, listed) in [
+        (Reach::Offline, true, true),
+        (Reach::Offline, false, true),
+        (Reach::Online, true, true),
+        (Reach::Offline, true, false),
+    ] {
+        let mut f = Frames::new(record("Den", true, false), reach);
+        f.l.settings.wake_on_lan = enabled;
+        let id = f.hosts.list[0].id;
+        if !listed {
+            f.hosts.list.clear();
+        }
+        f.l.ask(Dialog::WakeFailed { host: id, title: "Could not wake the PC".into(), body: "Relay offline".into() });
+        f.settle();
+        if reach == Reach::Offline && enabled && listed {
+            assert!(focus_shows(&f, "Retry"));
+            assert!(matches!(f.press(Key::Enter).as_slice(), [Command::Wake(pc)] if *pc == id));
+        } else {
+            assert!(!shows(&f, "Retry") && focus_shows(&f, "OK"), "{:?}", f.drawn);
+            assert!(!f.press(Key::Enter).iter().any(|cmd| matches!(cmd, Command::Wake(_))));
+        }
+    }
+}
+
+#[test]
 fn the_open_play_dialog_keeps_its_cancel_after_the_countdown() {
     let mut f = Frames::new(record("Den", true, true), Reach::Online);
     f.l.ask(Dialog::OpenPlay { game: "Hades".into(), pc: "Den".into(), left: 0 });
@@ -630,8 +661,8 @@ fn wake_is_offered_until_the_pc_answers_and_resume_while_it_runs_a_game() {
     assert!(!host_options(&by("paired")).contains(&HostOption::Wake), "a PC that answers is awake");
 
     let busy = host_options(&by("running a game"));
-    let at = |option| busy.iter().position(|o| *o == option).unwrap();
-    assert!(at(HostOption::OpenLibrary) < at(HostOption::Resume) && at(HostOption::Resume) < at(HostOption::QuitApp));
+    assert_eq!(&busy[..3], [HostOption::Resume, HostOption::OpenLibrary, HostOption::Settings]);
+    assert_eq!(busy.last(), Some(&HostOption::QuitApp));
     assert!(!host_options(&by("paired")).contains(&HostOption::Resume));
     // Without its library the running game has no name, and it resumes by its number all the same.
     let mut unlisted = by("running a game");

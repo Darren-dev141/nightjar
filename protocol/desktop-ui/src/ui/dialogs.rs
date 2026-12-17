@@ -5,11 +5,11 @@ use super::*;
 use super::settings::{apply_preset, preset_label};
 use nightjar_policy::http::{valid_pairing_pin, PairingRequest};
 
-/// What the pairing help says, in the order of Nightjar Android's guide.
-pub(super) const PAIRING_STEPS: [&str; 3] = [
-    en("1. Start a Moonlight-compatible streaming app on the PC, such as Apollo, Rubylight, Sunshine or Vibepollo."),
-    en("2. Here, choose the PC on the same network and select Pair."),
-    en("3. Enter the PIN shown here in the PC’s settings or web UI, usually on its PIN or pairing page."),
+/// The in-app guide and Help use the same host-independent instructions.
+pub(super) const PAIRING_STEPS: [(&str, &str); 3] = [
+    (en("Find your PC"), en("Start a Moonlight-compatible streaming app on a PC on the same network. If it doesn’t show under PCs, add it by its address.")),
+    (en("Pair"), en("Select the PC, choose Pair, then enter the PIN in the PC’s streaming app.")),
+    (en("Play"), en("Open the PC’s library and choose a game.")),
 ];
 
 /// What a PC's options list can hold.
@@ -36,6 +36,9 @@ pub enum HostOption {
     CheckAgain,
     Remove,
     MicOnly,
+    Manage,
+    Power,
+    Back,
 }
 
 impl HostOption {
@@ -54,7 +57,7 @@ impl HostOption {
             Self::UpdateHost => Icon::Gear,
             Self::PairAnother => Icon::Key,
             Self::Files => Icon::Folder,
-            Self::Settings => Icon::Sliders,
+            Self::Settings => Icon::Gear,
             Self::Details => Icon::Info,
             Self::Rename => Icon::Pencil,
             Self::Unpair => Icon::Unlink,
@@ -62,12 +65,49 @@ impl HostOption {
             Self::CheckAgain => Icon::Refresh,
             Self::Remove => Icon::Trash,
             Self::MicOnly => Icon::Mic,
+            Self::Manage => Icon::Sliders,
+            Self::Power => Icon::Power,
+            Self::Back => Icon::Back,
         }
     }
 
-    /// Unpair and Remove undo the pairing or the PC itself: they sit last, apart, in red.
+    /// Destructive actions sit last, apart, in red. Each asks for confirmation.
     pub fn destructive(self) -> bool {
-        matches!(self, Self::Unpair | Self::Remove)
+        matches!(self, Self::QuitApp | Self::ShutDownPc | Self::Unpair | Self::Remove)
+    }
+
+    pub(super) fn blocked(self, host: &Host) -> Option<&'static str> {
+        match self {
+            Self::CheckAgain if host.checking => return Some(en("Checking…")),
+            Self::Sleep => host.sleep_option(),
+            Self::HibernatePc => host.pc_power_option(PcPower::Hibernate),
+            Self::RestartPc => host.pc_power_option(PcPower::Restart),
+            Self::ShutDownPc => host.pc_power_option(PcPower::ShutDown),
+            Self::PairAnother => host.pair_another_option(),
+            _ => None,
+        }.and_then(Result::err)
+    }
+
+    fn row(self, host: &Host, enter: Option<Self>) -> MenuRow {
+        let submenu = match self {
+            Self::Manage => {
+                let other = if host.reach == Reach::Online { Self::Details } else { Self::Remove };
+                Some(format!("{} · {}", tr(Self::Rename.label()), tr(other.label())))
+            }
+            Self::Power => {
+                let locked = power_options(host).iter().all(|option| option.blocked(host).is_some());
+                Some(if locked { tr("Device permissions").to_owned() } else { String::new() })
+            }
+            _ => None,
+        };
+        MenuRow {
+            icon: self.icon(),
+            label: self.label(),
+            hint: (Some(self) == enter && self.blocked(host).is_none()).then_some(en("Enter")),
+            destructive: self.destructive(),
+            blocked: self.blocked(host),
+            submenu,
+        }
     }
 
     pub fn label(self) -> &'static str {
@@ -85,7 +125,7 @@ impl HostOption {
             Self::UpdateHost => en("Update the PC’s streaming app"),
             Self::PairAnother => en("Pair another device"),
             Self::Files => en("Files"),
-            Self::Settings => en("PC settings"),
+            Self::Settings => en("Customize for this PC"),
             Self::Details => en("View details"),
             Self::Rename => en("Rename"),
             Self::Unpair => en("Unpair"),
@@ -93,32 +133,62 @@ impl HostOption {
             Self::CheckAgain => en("Check again"),
             Self::Remove => en("Remove PC"),
             Self::MicOnly => en("Microphone only"),
+            Self::Manage => en("Manage PC"),
+            Self::Power => en("Power"),
+            Self::Back => en("Back"),
         }
     }
 }
 
-/// The options a PC offers now, in the order they are listed.
-pub fn host_options(host: &Host) -> Vec<HostOption> {
+/// Keep the same PC and anchor through both pages. On return, find the opener by
+/// action, since a poll may have inserted or removed rows while it was away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HostMenuPage {
+    Main(Option<HostOption>),
+    Manage,
+    Power,
+}
+
+impl HostMenuPage {
+    fn opener(self) -> Option<HostOption> {
+        match self {
+            Self::Main(_) => None,
+            Self::Manage => Some(HostOption::Manage),
+            Self::Power => Some(HostOption::Power),
+        }
+    }
+
+    pub(super) fn options(self, host: &Host) -> Vec<HostOption> {
+        match self {
+            Self::Main(_) => host_options(host),
+            Self::Manage => {
+                let mut options = vec![HostOption::Back, HostOption::Rename];
+                if host.reach == Reach::Online {
+                    options.extend([HostOption::Details, HostOption::CheckAgain]);
+                }
+                if host.update_offer().is_some() {
+                    options.push(HostOption::UpdateHost);
+                }
+                // Unpairing asks the PC to forget this device, so the PC must be reachable.
+                if host.paired() && host.reach == Reach::Online {
+                    options.push(HostOption::Unpair);
+                }
+                options.push(HostOption::Remove);
+                options
+            }
+            Self::Power => {
+                let mut options = vec![HostOption::Back];
+                options.extend(power_options(host));
+                options
+            }
+        }
+    }
+}
+
+/// A missing permission is explained once for Sleep/Hibernate and once for
+/// Restart/Shut down. A PC that offers none of these has no Power page.
+fn power_options(host: &Host) -> Vec<HostOption> {
     let mut options = Vec::new();
-    if host.paired() {
-        options.push(HostOption::OpenLibrary);
-        if host.running_app().is_some() {
-            options.push(HostOption::Resume);
-        }
-        if host.running_app().is_some() {
-            options.push(HostOption::QuitApp);
-        }
-    } else {
-        options.push(HostOption::Pair);
-        if host.info.as_ref().is_some_and(|i| i.capabilities.has(nightjar_policy::http::Feature::OtpPairing)) {
-            options.push(HostOption::PairOtp);
-        }
-    }
-    // Not reached yet counts too: a PC that is asleep has not answered since this started.
-    if host.reach != Reach::Online && host.record.can_wake() {
-        options.push(HostOption::Wake);
-    }
-    // Only where the PC offers it; listed but not selectable when it does not allow this device.
     if host.sleep_option().is_some() {
         options.push(HostOption::Sleep);
     }
@@ -128,34 +198,59 @@ pub fn host_options(host: &Host) -> Vec<HostOption> {
     if host.pc_power_option(PcPower::Restart).is_some() {
         options.push(HostOption::RestartPc);
     }
-    // Not allowed for this device: Restart PC alone is listed off, its reason naming both.
     if host.pc_power_option(PcPower::ShutDown).is_some_and(|o| o.is_ok() || host.pc_power_option(PcPower::Restart).is_none()) {
         options.push(HostOption::ShutDownPc);
     }
-    if host.update_offer().is_some() {
-        options.push(HostOption::UpdateHost);
+    options.sort_by_key(|o| o.blocked(host).is_some());
+    options
+}
+
+/// Quick actions for this PC. Lead with recovery while it is unreachable,
+/// keeping its saved library and connection details available.
+pub fn host_options(host: &Host) -> Vec<HostOption> {
+    let mut options = Vec::new();
+    let online = host.reach == Reach::Online;
+    let running = online && host.paired() && library::has_list_access(host) && host.running_app().is_some();
+    if !online {
+        if host.record.can_wake() {
+            options.push(HostOption::Wake);
+        }
+        options.push(HostOption::CheckAgain);
     }
-    if host.pair_another_option().is_some() {
-        options.push(HostOption::PairAnother);
+    if host.paired() {
+        if running && resume_target(host).is_some() {
+            options.push(HostOption::Resume);
+        }
+        options.push(HostOption::OpenLibrary);
+    } else {
+        if online {
+            options.push(HostOption::Pair);
+            if host.info.as_ref().is_some_and(|i| i.capabilities.has(nightjar_policy::http::Feature::OtpPairing)) {
+                options.push(HostOption::PairOtp);
+            }
+        }
+        options.push(HostOption::PairingHelp);
     }
-    if crate::device::HAS_FILES && files::offers_files(host) {
-        options.push(HostOption::Files);
+    options.push(HostOption::Settings);
+    if !online {
+        options.push(HostOption::Details);
     }
     if crate::device::HAS_MICROPHONE && offers_mic_only(host) {
         options.push(HostOption::MicOnly);
     }
-    options.push(HostOption::Settings);
-    options.push(HostOption::Rename);
-    options.push(HostOption::Details);
-    if !host.paired() {
-        options.push(HostOption::PairingHelp);
+    if crate::device::HAS_FILES && files::offers_files(host) {
+        options.push(HostOption::Files);
     }
-    options.push(HostOption::CheckAgain);
-    // Unpairing asks the PC to forget this device, so it needs the PC to be reachable.
-    if host.paired() && host.reach == Reach::Online {
-        options.push(HostOption::Unpair);
+    if host.pair_another_option().is_some() {
+        options.push(HostOption::PairAnother);
     }
-    options.push(HostOption::Remove);
+    options.push(HostOption::Manage);
+    if !power_options(host).is_empty() {
+        options.push(HostOption::Power);
+    }
+    if running {
+        options.push(HostOption::QuitApp);
+    }
     options
 }
 
@@ -172,7 +267,7 @@ pub fn enter_option(host: &Host, quick_resume: bool) -> HostOption {
         HostOption::Resume
     } else if host.paired() {
         HostOption::OpenLibrary
-    } else if host.reach == Reach::Offline {
+    } else if host.reach != Reach::Online {
         HostOption::CheckAgain
     } else {
         HostOption::Pair
@@ -196,6 +291,7 @@ pub enum GameAction {
     Open,
     Play,
     Resume,
+    End,
     Star,
     Unstar,
     /// Off Home and All games on this device.
@@ -216,6 +312,7 @@ impl GameAction {
             Self::Open => (Icon::Info, en("Game details")),
             Self::Play => (Icon::Play, en("Play")),
             Self::Resume => (Icon::Play, en("Resume")),
+            Self::End => (Icon::Power, en("Quit game")),
             Self::Star => (Icon::Star, en("Add to favourites")),
             Self::Unstar => (Icon::StarOff, en("Remove from favourites")),
             Self::Hide => (Icon::EyeOff, en("Hide game")),
@@ -232,7 +329,7 @@ impl GameAction {
         } else {
             None
         };
-        MenuRow { icon, label, hint, destructive: false, blocked: None }
+        MenuRow { icon, label, hint, destructive: self == Self::End, blocked: None, submenu: None }
     }
 }
 
@@ -248,6 +345,19 @@ pub(super) fn now_playing_title(device: &str) -> String {
     }
 }
 
+/// egui gives a modal's area the dialog role. Use its visible title as the accessible
+/// name, leaving the instructions and any pairing PIN as separate readable content.
+fn name_dialog(title: Response) -> Response {
+    title.ctx.accesskit_node_builder(title.layer_id.id, |dialog| {
+        dialog.set_modal();
+        dialog.push_labelled_by(title.id.accesskit_id());
+    });
+    title
+}
+
+fn dialog_title(ui: &mut Ui, title: impl Into<String>) -> Response {
+    name_dialog(ui.label(RichText::new(title).font(semibold(text::SECTION))))
+}
 
 /// Per-frame state threaded through dialog drawing helpers.
 pub(super) struct DialogFlow {
@@ -262,7 +372,14 @@ pub(super) struct DialogFlow {
 
 impl Launcher {
     pub(super) fn dialogs(&mut self, ctx: &egui::Context, view: &View<'_>, commands: &mut Vec<Command>) {
+        // Release input and the sheet's contents immediately. Only its dimming
+        // layer fades out, so a dismissed pairing PIN never lingers on screen.
+        let dim = spring::glide(ctx, Id::unique("sheet-dim"), f32::from(self.centered_dialog()));
         if matches!(self.dialog, Dialog::None) {
+            if dim > 0.0 {
+                let layer = egui::LayerId::new(egui::Order::Foreground, Id::unique("sheet-out"));
+                ctx.layer_painter(layer).rect_filled(ctx.content_rect(), 0.0, widgets::DIALOG_SCRIM.gamma_multiply(dim));
+            }
             if self.next_queued() {
                 ctx.request_repaint();
             }
@@ -350,6 +467,20 @@ impl Launcher {
     /// Closes the dialog. Those opened from a PC's card give focus back to it, the rest to the
     /// screen's first item.
     pub(super) fn close_dialog(&mut self) {
+        if matches!(self.dialog, Dialog::HostOptions { .. })
+            && let Some(opener) = self.host_menu_page.opener()
+        {
+            self.host_menu_page = HostMenuPage::Main(Some(opener));
+            self.focus_dialog = true;
+            return;
+        }
+        if matches!(self.dialog, Dialog::ConfirmStreamReset) && self.screen == Screen::Settings {
+            // Treat returning from this prompt like a settings subpage. Initial screen focus
+            // would clear the search, collapse previews and jump to the first row.
+            self.dialog = Dialog::None;
+            self.restore_key = Some(settings::STREAM_RESET_LINK.to_owned());
+            return;
+        }
         let from_card = matches!(
             self.dialog,
             Dialog::HostOptions { .. }
@@ -363,6 +494,9 @@ impl Launcher {
                 | Dialog::ConfirmUpdate { .. }
                 | Dialog::PairRequests { .. }
                 | Dialog::ApprovePairing { .. }
+                | Dialog::Otp { .. }
+                | Dialog::AddHost { .. }
+                | Dialog::Pairing { .. }
                 | Dialog::PairError { .. }
                 | Dialog::PairingHelp
                 | Dialog::HomeView
@@ -383,6 +517,14 @@ impl Launcher {
         let id = host.id;
         let name = host.display_name().to_owned();
         match option {
+            HostOption::Manage | HostOption::Power | HostOption::Back => {
+                self.host_menu_page = match option {
+                    HostOption::Manage => HostMenuPage::Manage,
+                    HostOption::Power => HostMenuPage::Power,
+                    _ => HostMenuPage::Main(self.host_menu_page.opener()),
+                };
+                return Some(Dialog::HostOptions { host: id });
+            }
             HostOption::OpenLibrary => commands.push(Command::OpenApps(id)),
             HostOption::Resume => {
                 if let Some(app) = resume_target(host) {
@@ -392,11 +534,20 @@ impl Launcher {
             HostOption::QuitApp => {
                 return Some(Dialog::ConfirmQuit { host: id, start: None, running: running_name(host), resume: None, named: host.running_app() });
             }
-            HostOption::Pair => commands.push(Command::Pair(id)),
-            HostOption::PairOtp => {
-                return Some(Dialog::Otp { host: id, pin: String::new(), passphrase: String::new(), error: None });
+            HostOption::Pair | HostOption::PairOtp => {
+                if !host_options(host).contains(&option) {
+                    return None;
+                }
+                if option == HostOption::PairOtp {
+                    return Some(Dialog::Otp { host: id, pin: String::new(), passphrase: String::new(), error: None });
+                }
+                commands.push(Command::Pair(id));
             }
-            HostOption::Wake => commands.push(Command::Wake(id)),
+            HostOption::Wake => {
+                if host.reach != Reach::Online && self.can_wake(host) {
+                    commands.push(Command::Wake(id));
+                }
+            }
             HostOption::Sleep => {
                 if host.sleep_option() == Some(Ok(())) {
                     self.sleep_asks += 1;
@@ -423,7 +574,11 @@ impl Launcher {
                     return Some(Dialog::ConfirmUpdate { host: id, name, version: version.to_owned() });
                 }
             }
-            HostOption::PairAnother => return Some(Dialog::PairRequests { only: Some(id) }),
+            HostOption::PairAnother => {
+                if host.may_approve_pairing() {
+                    return Some(Dialog::PairRequests { only: Some(id) });
+                }
+            }
             HostOption::Files => {
                 if let Some(save) = self.screen.save_command() {
                     commands.push(save);
@@ -440,11 +595,26 @@ impl Launcher {
             HostOption::Rename => return Some(Dialog::Rename { host: id, text: host.rename_prefill().to_owned() }),
             HostOption::Unpair => return Some(Dialog::ConfirmUnpair { host: id, name }),
             HostOption::PairingHelp => return Some(Dialog::PairingHelp),
-            HostOption::CheckAgain => commands.push(Command::Refresh(id)),
+            HostOption::CheckAgain => {
+                if !host.checking {
+                    commands.push(Command::Refresh(id));
+                }
+            }
             HostOption::Remove => return Some(Dialog::ConfirmRemove { host: id, name }),
             HostOption::MicOnly => commands.push(Command::MicOnly { host: id }),
         }
         None
+    }
+
+    /// Re-evaluate the exact title on this PC before offering or confirming Quit.
+    fn end_game_prompt(&self, host: &Host, target: GameTarget) -> Option<Dialog> {
+        let GameTarget::Library { app, .. } = target else { return None };
+        if !host.paired() || host.reach != Reach::Online || host.native.acting {
+            return None;
+        }
+        let game = host.library()?.games.iter().find(|g| g.app_id == app)?;
+        let state = self.play_state(host, &Source::of(host), game);
+        (state.detail.end != EndAction::None).then(|| Self::end_prompt(host, game, &state))
     }
 
     /// Acts on an entry of a game's menu; a dialog to ask first is returned.
@@ -460,6 +630,7 @@ impl Launcher {
                     commands.push(Command::ToggleFavourite(star));
                 }
             }
+            (GameAction::End, _) => return self.end_game_prompt(host, game),
             (GameAction::Library, _) => commands.push(Command::OpenApps(id)),
             (GameAction::OpenOnStart, _) => {
                 if let Some(chosen) = open_game_of(host, game, &self.favourites) {
@@ -489,6 +660,7 @@ impl Launcher {
     pub(super) fn open_menu(&mut self, dialog: Dialog, anchor: Anchor, key: String) {
         self.focused_key = Some(key);
         self.menu_anchor = anchor;
+        self.host_menu_page = HostMenuPage::Main(None);
         self.dialog = dialog;
         self.focus_dialog = true;
     }
@@ -504,6 +676,7 @@ impl Launcher {
         match result {
             Ok(()) => {
                 self.dialog = Dialog::None;
+                self.paired_notice = Some(host);
                 true
             }
             Err(e) => {
@@ -635,7 +808,7 @@ mod pair_dialogs;
 mod pairing_panel;
 mod session_dialogs;
 
-pub use menus::{pc_sheet, popover, Anchor, MenuOutcome, MenuRow};
+pub use menus::{pc_sheet, Anchor, MenuOutcome, MenuRow};
 #[cfg(test)]
 pub use menus::place;
 pub(super) use menus::{
@@ -644,4 +817,4 @@ pub(super) use menus::{
 };
 #[cfg(test)]
 pub(super) use menus::MENU_FADE;
-use menus::{asking_line, next_of, pin_pad, short_window, stored_favourite, two_rows, PIN_LENGTH};
+use menus::{asking_line, popover, next_of, pin_pad, short_window, stored_favourite, two_rows, PopoverOptions, PIN_LENGTH};

@@ -113,23 +113,21 @@ pub(crate) fn overlay_back_to_main(
 /// UI-owned in-stream menu/overlay state lifted off [`stream::Streaming`].
 #[derive(Default)]
 pub(crate) struct StreamOverlay {
-    /// The Control Center's module and focus, kept while the stream runs.
-    pub(crate) center: nightjar_desktop_ui::ui::control_center::State,
+    pub(crate) menu: control_center::Navigation,
     /// What was in the hand last while the Control Center was open: its hints name that device.
     pub(crate) input: input_source::InputSource,
-    pub(crate) triggers: control_center::Triggers,
     pub(crate) controller_audio: ControllerAudioCache,
-    pub(crate) menu_focus: Option<egui::Id>,
+    /// Row to restore when returning from a PC command confirmation.
+    pub(crate) command_focus: Option<egui::Id>,
     pub(crate) session_page: Option<session_page::Page>,
     pub(crate) session_link: String,
     pub(crate) session_page_requested: bool,
     pub(crate) pending_exit: Option<session_page::HostExit>,
     pub(crate) hints: session_page::Hints,
-    pub(crate) menu_page: stream_menu::Page,
-    pub(crate) menu_hotkey: Option<nightjar_policy::stream_menu::Hotkey>,
+    /// The launch option for this game, including CLI and secondary display policy.
+    pub(crate) disconnect_quits: bool,
     /// The held buttons while the menu is open, for its show/hide combo (`menu_combo::Gate`).
     pub(crate) menu_gate: nightjar_policy::controller::menu_combo::Gate,
-    pub(crate) menu_hotkeys: Vec<nightjar_policy::stream_menu::Hotkey>,
     /// The game's cover from the launcher's PC, while the launch curtain is down.
     pub(crate) curtain_art: Option<nightjar_desktop_ui::hosts::Art>,
     /// Whether the previous overlay pass had the Control Center open, so closing it flushes
@@ -241,13 +239,12 @@ impl StreamOverlay {
             self.session_page = None;
             self.pending_exit = None;
             self.session_page_requested = false;
-            self.menu_page = stream_menu::Page::Grid;
-            self.menu_hotkey = None;
             self.menu_gate = Default::default();
             streaming.pending_command = None;
+            self.command_focus = None;
             self.controller_audio.on_fold_closed();
             // Closed: the next frame the Control Center draws is an opening, back where it was left.
-            self.center.closed();
+            self.menu.closed();
         }
         streaming.session_page_open = self.session_page.is_some();
         streaming.session_page_busy = self.session_page.as_ref().is_some_and(session_page::Page::busy);
@@ -520,7 +517,7 @@ pub(crate) fn draw_overlay(gui: &mut Gui, window: *mut SDL_Window, renderer: *mu
                 session_ui::Outcome::Back => {
                     overlay.close_session_page(s);
                     // Back on the module's page, the card that opened this one has the focus again.
-                    overlay.center.restore_focus(&ctx);
+                    overlay.menu.center.restore_focus(&ctx);
                 }
                 session_ui::Outcome::Disconnect | session_ui::Outcome::Leave => s.exit = Some(Exit::User),
             }
@@ -537,7 +534,7 @@ pub(crate) fn draw_overlay(gui: &mut Gui, window: *mut SDL_Window, renderer: *mu
             if back {
                 s.close_shortcut_sheet(window, pads);
                 if from_menu {
-                    overlay.center.restore_focus(&ctx);
+                    overlay.menu.center.restore_focus(&ctx);
                 }
             }
         } else if s.menu_visible && overlay.session_page.is_none() {
@@ -778,6 +775,22 @@ pub(crate) enum MenuStep {
     /// Back from a page a tile opened to the grid.
     ClosePage,
     CloseMenu,
+}
+
+/// Escape, the pad's Back button, or the face button assigned to Back.
+pub(super) fn menu_back(event: &SDL_Event, swap: bool) -> bool {
+    // SAFETY: union members read by event type.
+    unsafe {
+        match SDL_EventType(event.r#type) {
+            SDL_EVENT_KEY_DOWN => event.key.scancode == SDL_SCANCODE_ESCAPE,
+            SDL_EVENT_GAMEPAD_BUTTON_DOWN => {
+                let back = if swap { SDL_GAMEPAD_BUTTON_SOUTH } else { SDL_GAMEPAD_BUTTON_EAST };
+                let button = SDL_GamepadButton(i32::from(event.gbutton.button));
+                button == back || button == SDL_GAMEPAD_BUTTON_BACK
+            }
+            _ => false,
+        }
+    }
 }
 
 /// The step for a stream chord (`action`), Escape or B (`back`), with the menu's pages. Back acts

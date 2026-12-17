@@ -12,7 +12,12 @@ use crate::logf;
 use crate::settings::StreamOptions;
 use crate::stream::{self, LaunchIntent};
 
-use super::{App, Connecting, Event, LaunchSpec, send_event};
+use super::{App, Connecting, Event, LaunchSpec, Launcher, UiHosts, send_event};
+
+/// Check the same profile and selected PC override as the launcher's Wake up action.
+pub(super) fn wake_allowed(launcher: &Launcher, model: &UiHosts, host: u64) -> bool {
+    launcher.wake_enabled_for(model.get(host).map(|h| &h.record))
+}
 
 impl<'a> App<'a> {
     pub(super) fn toast(&mut self, text: String) {
@@ -163,7 +168,7 @@ impl<'a> App<'a> {
                 }
             }
             Command::Wake(host) => {
-                if !self.launcher.settings.wake_on_lan {
+                if !wake_allowed(&self.launcher, &self.model, host) {
                     self.launcher
                         .toast("Wake-on-LAN is turned off in Settings.".to_owned());
                     return;

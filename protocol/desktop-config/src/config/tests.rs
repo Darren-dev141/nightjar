@@ -96,6 +96,22 @@ fn forget_host_empty_or_punctuation_keys_never_wipe_other_hosts_art() {
 }
 
 #[test]
+fn home_destination_is_local_to_each_pc_and_defaults_to_games() {
+    let dir = std::env::temp_dir().join(format!("nightjar-home-choice-{}", std::process::id()));
+    let store = Store::at(dir.clone()).unwrap();
+    let mut first: HostRecord = serde_json::from_str(r#"{"unique_id":"a"}"#).unwrap();
+    assert!(!first.last_home_work);
+    first.last_home_work = true;
+    let second = HostRecord { unique_id: "b".into(), ..Default::default() };
+    store.save_hosts(&[first, second]).unwrap();
+    let records = Store::at(dir.clone()).unwrap().hosts();
+    assert_eq!(records.len(), 2);
+    assert!(records[0].last_home_work);
+    assert!(!records[1].last_home_work);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn recents_survive_a_restart() {
     let dir = std::env::temp_dir().join(format!("nightjar-recent-{}", std::process::id()));
     let store = Store::at(dir.clone()).unwrap();
@@ -397,6 +413,15 @@ fn addresses_parse() {
     assert_eq!(parse_address("fe80::1"), Some(("fe80::1".into(), None)));
     assert_eq!(parse_address("pc:notaport"), None);
     assert_eq!(parse_address(""), None);
+    for bad in ["desk:0", "[::1]:65536", "den_pc:", "desk:+1", "den:pc"] {
+        assert_eq!(parse_manual_address(bad), Err(AddressError::Port), "{bad}");
+    }
+    for bad in ["[]:80", "[::1", ":42", "[bad]:oops", "pc name:wrong", "https://pc", "desk::wrong"] {
+        assert_eq!(parse_manual_address(bad), Err(AddressError::Host), "{bad}");
+    }
+    assert_eq!(parse_address("desk_pc:1"), Some(("desk_pc".into(), Some(1))));
+    assert_eq!(parse_address("fe80::"), Some(("fe80::".into(), None)));
+    assert_eq!(parse_address("[fe80::1%12]:65535"), Some(("fe80::1%12".into(), Some(65535))));
 }
 
 #[test]

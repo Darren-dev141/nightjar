@@ -226,8 +226,10 @@ pub fn card_width(ui: &Ui) -> f32 {
     ((ui.available_width() - GAP * (columns - 1.0)) / columns).floor()
 }
 
-/// Lays `count` cards out [`COLUMNS`] to a row; `draw` draws the one at an index, as wide as it is told.
+/// The last card spans a row on its own. This keeps navigation actions legible
+/// beside a controller hint, even when the drawer only offers three controls.
 pub fn grid(ui: &mut Ui, count: usize, mut draw: impl FnMut(&mut Ui, usize, f32)) {
+    let full = ui.available_width();
     let width = card_width(ui);
     for row in 0..count.div_ceil(COLUMNS) {
         if row > 0 {
@@ -235,8 +237,10 @@ pub fn grid(ui: &mut Ui, count: usize, mut draw: impl FnMut(&mut Ui, usize, f32)
         }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
-            for index in row * COLUMNS..count.min((row + 1) * COLUMNS) {
-                draw(ui, index, width);
+            let first = row * COLUMNS;
+            let row_width = if count - first == 1 { full } else { width };
+            for index in first..count.min(first + COLUMNS) {
+                draw(ui, index, row_width);
             }
         });
     }

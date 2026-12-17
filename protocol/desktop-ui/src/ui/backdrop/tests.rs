@@ -209,6 +209,8 @@ fn a_new_hero_cross_fades_and_then_asks_for_no_more_frames() {
     let done = 2.0 + f64::from(t::MOTION_AMBIENT_MS) / 1000.0 + 0.01;
     let after = frame(&ctx, &mut ambient, art("b", &b), done);
     assert_eq!(during.len(), after.len() + 1, "the old layer is let go");
+    ambient.renderer_changed(&ctx);
+    assert!(!ambient.shows_art());
 }
 
 #[test]

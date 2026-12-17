@@ -233,18 +233,8 @@ impl Pad {
     /// [`Self::exposes_motion`] (arrival advertisement), an explicit host motion request under
     /// `Automatic` activates the Game Mode Steam Deck hidraw reader once the host attaches a
     /// virtual Steam Deck (`usbip-win2`).
-    #[allow(dead_code)]
-    pub(super) fn accepts_motion_request(&self) -> bool {
-        self.accepts_motion_request_for(CTYPE_UNKNOWN)
-    }
-
     pub(super) fn accepts_motion_request_for(&self, forced_ctype: u8) -> bool {
         !drops_motion_and_touchpad_for(self.mapping.effective_connect_as(forced_ctype))
-    }
-
-    #[allow(dead_code)]
-    pub(super) fn cancel_touchpad_contacts(&mut self, queue: &mut nightjar_core::input::InputQueue) {
-        self.cancel_touchpad_contacts_for(CTYPE_UNKNOWN, queue);
     }
 
     pub(super) fn cancel_touchpad_contacts_for(

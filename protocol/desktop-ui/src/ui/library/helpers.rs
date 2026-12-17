@@ -107,11 +107,41 @@ fn loading_chip(ui: &mut Ui, room: Rect, words: &str) {
 }
 
 /// A Play that waits for its PC's app list, and the page it was pressed on.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(in crate::ui) struct PendingPlay {
     pub host: u64,
+    pub host_uid: String,
     pub app: u32,
+    pub install_id: String,
     pub screen: Screen,
+}
+
+/// A fixed button can change targets when a poll arrives in the same frame as Enter
+/// or between pointer down and release. Keep focus, but accept only the action shown.
+pub(in crate::ui) fn clicked_for(response: &Response, target: impl std::hash::Hash) -> bool {
+    let target = egui::util::hash(target);
+    let held = response.is_pointer_button_down_on();
+    let unchanged = response.ctx.data_mut(|data| {
+        let last = data.get_temp_mut_or_insert_with(response.id.with("action-target"), || target);
+        let same = *last == target;
+        if !held {
+            *last = target;
+        }
+        same
+    });
+    response.clicked() && unchanged
+}
+
+/// Home and both detail layouts keep one focus stop for Wake, Play and Resume.
+pub(in crate::ui) fn game_action_clicked(
+    response: &Response,
+    host: &Host,
+    game: &rubylight_native_api::library::Game,
+    label: &str,
+    working: bool,
+) -> bool {
+    let target = (host.id, &host.record.unique_id, game.app_id, &game.install_id, &game.title);
+    clicked_for(response, (target, label, working)) && !working
 }
 
 /// What a game can do on its PC now ([`Launcher::play_state`]).
@@ -133,11 +163,14 @@ impl PlayState {
 
     /// Why the PC's app list stops a game that could start, once the list has had its say.
     pub(in crate::ui) fn list_problem(&self, host: &Host) -> Option<String> {
+        if host.reach == Reach::Online && host.paired() && !availability::has_list_access(host) {
+            return Some(tr("Library access required").to_owned());
+        }
         if !self.detail.can_start || self.classic.is_some() {
             return None;
         }
         match &host.apps {
-            Apps::Failed(e) => Some(trf("The app list could not be loaded. {}", &[&e])),
+            Apps::Failed(e) => Some(trf("The app list could not be loaded. {}", &[&tr(e)])),
             Apps::Loaded(_) => Some(tr("The PC’s app list has no entry for this game.").to_owned()),
             Apps::NotLoaded | Apps::Loading => None,
         }
@@ -193,17 +226,25 @@ pub(in crate::ui) fn card_neighbour(cards: &[(String, String)], key: &str) -> Op
     cards[at + 1..].iter().chain(cards[..at].iter().rev()).find(|(_, other)| other != game).map(|(card, _)| card.clone())
 }
 
+/// A PC card can switch from opening the library to resuming a game during a click.
+pub(in crate::ui) fn pc_card_clicked(response: &Response, host: &Host, quick_resume: bool) -> bool {
+    let resume = quick_resume.then(|| running_target(host));
+    let checking = pcs::card_checking(host);
+    clicked_for(response, (host.id, &host.record.unique_id, host.paired(), host.reach == Reach::Online, checking, resume))
+        && !checking
+}
+
 /// Quick resume: a paired PC running a game from its known library goes straight back into it.
 pub(in crate::ui) fn host_clicked(host: &Host, quick_resume: bool, commands: &mut Vec<Command>) {
-    let running = running_entry(host).filter(|_| host.paired());
+    let running = running_entry(host);
     if let Some(app) = running.filter(|_| nightjar_policy::launch::resumes_on_pc_tap(quick_resume, true)) {
         commands.push(Command::Launch { host: host.id, app: app.id, resume: true });
     } else if host.paired() {
         commands.push(Command::OpenApps(host.id));
-    } else if host.reach == Reach::Offline {
-        commands.push(Command::Refresh(host.id));
-    } else {
+    } else if host.reach == Reach::Online {
         commands.push(Command::Pair(host.id));
+    } else if !host.checking {
+        commands.push(Command::Refresh(host.id));
     }
 }
 
@@ -247,13 +288,30 @@ pub(in crate::ui) fn policy_control(control: nightjar_policy::http::AppControl) 
     }
 }
 
+/// A PC can reuse an app number or move an installation to another number.
+pub(in crate::ui) fn is_running_entry(host: &Host, app: &nightjar_policy::http::App) -> bool {
+    host.info.as_ref().is_some_and(|info| {
+        info.current_game != 0 && app.matches_running_app(info.current_game, info.current_game_uuid.as_deref())
+    })
+}
+
 /// The library entry of the app the PC is running, when its library is known.
 pub(in crate::ui) fn running_entry(host: &Host) -> Option<&nightjar_policy::http::App> {
-    let running = host.running_app()?;
+    host.running_app()?;
+    if availability::Availability::of(host, None) != availability::Availability::Ready {
+        return None;
+    }
     match &host.apps {
-        Apps::Loaded(apps) => apps.iter().find(|a| a.matches_running_app(running, None) && !a.is_control_action()),
+        Apps::Loaded(apps) => apps.iter().find(|a| is_running_entry(host, a) && !a.is_control_action()),
         _ => None,
     }
+}
+
+/// Identify what Resume or Quit would affect even on PCs without a current-game UUID.
+pub(in crate::ui) fn running_target(host: &Host) -> impl std::hash::Hash + '_ {
+    let current = host.info.as_ref().map(|info| (info.current_game, info.current_game_uuid.as_deref()));
+    let entry = running_entry(host).map(|app| (app.id, &app.uuid, &app.name));
+    (host.id, &host.record.unique_id, current, entry)
 }
 
 /// A name that starts a sentence: the stand-in "the running app" gets its capital, a game's own
@@ -336,7 +394,16 @@ pub(in crate::ui) fn head_refresh(host: &Host, refreshing_empty: Option<u64>) ->
 
 /// What a Resume names: the list's entry, else the id the PC reports, which is all a resume needs.
 pub(in crate::ui) fn resume_target(host: &Host) -> Option<i32> {
-    running_app_id(host).or(host.running_app())
+    running_app_id(host).or_else(|| {
+        let running = host.running_app()?;
+        // A missing entry can resume by number. An entry with a conflicting UUID cannot.
+        if let Apps::Loaded(apps) = &host.apps
+            && apps.iter().any(|a| a.id == running && !a.is_control_action() && !is_running_entry(host, a))
+        {
+            return None;
+        }
+        Some(running)
+    })
 }
 
 /// Where the game page's stream size, rate and bitrate come from, for those not from the main

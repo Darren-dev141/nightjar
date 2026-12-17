@@ -116,25 +116,18 @@ fn a_found_pc_takes_the_pulses_place_and_the_page_rests() {
     assert!(!shows(&f, "Pair"), "{:?}", f.drawn);
 }
 
-/// Standing scan rings schedule zero animation repaints; on macOS, an active empty search
-/// still schedules only the ~10 s Local Network TCC settle timer.
+/// A standing scan repaints only for the change to guidance after 10 seconds.
 fn assert_standing_repaints(asked: &Mutex<Vec<Duration>>) {
     let delays = asked.lock().unwrap();
-    if cfg!(target_os = "macos") {
-        assert!(!delays.is_empty(), "macOS empty search schedules the settle timer");
-        assert!(
-            delays
-                .iter()
-                .all(|d| *d >= Duration::from_secs(5) && *d <= Duration::from_secs(11)),
-            "expected only ~10 s macOS settle repaints, got {delays:?}"
-        );
-    } else {
-        assert!(delays.is_empty(), "{delays:?}");
-    }
+    assert!(!delays.is_empty(), "empty search schedules the change to guidance");
+    assert!(
+        delays.iter().all(|d| *d >= Duration::from_secs(5) && *d <= Duration::from_secs(11)),
+        "expected only the 10 s settle timer, got {delays:?}"
+    );
 }
 
 #[test]
-fn with_reduced_motion_three_rings_stand_and_ask_for_nothing() {
+fn with_reduced_motion_three_rings_stand_without_animation_repaints() {
     let mut f = first_run_frames(Vec::new());
     f.l.settings.reduce_motion = ReduceMotion::Reduce;
     f.l.go(Screen::Hosts);

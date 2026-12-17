@@ -65,6 +65,7 @@ pub enum Event {
     },
     Apps {
         id: u64,
+        epoch: u64,
         result: Result<Vec<App>, String>,
     },
     Art {
@@ -128,6 +129,7 @@ pub enum Event {
     },
     /// Who plays the running game, read for selecting `app`; None when the PC did not say in time.
     SelectRead {
+        token: u64,
         id: u64,
         app: i32,
         resume: bool,
@@ -233,6 +235,26 @@ pub enum Event {
         cover_etags: std::collections::BTreeMap<u32, String>,
         updated_covers: Vec<u32>,
     },
+    /// Paired Work native API response (`GET/POST /api/native/v1/workstation/*`).
+    Workstation {
+        id: u64,
+        epoch: u64,
+        reply: WorkstationEvent,
+    },
+}
+
+/// Typed reply carried by [`Event::Workstation`].
+pub enum WorkstationEvent {
+    Status(Result<nightjar_core::http::native_api::workstation::Status, String>),
+    Session {
+        action: nightjar_core::http::native_api::workstation::SessionAction,
+        result: Result<nightjar_core::http::native_api::workstation::SessionReply, String>,
+    },
+    Viewers(Result<nightjar_core::http::native_api::workstation::Viewers, String>),
+    Displays(Result<nightjar_core::http::native_api::workstation::Displays, String>),
+    Apps(Result<nightjar_core::http::native_api::workstation::Apps, String>),
+    Manage(Result<nightjar_core::http::native_api::workstation::Manage, String>),
+    Browser(Result<nightjar_core::http::native_api::workstation::Browser, String>),
 }
 
 /// The mDNS browse currently running, for the unicast probe below: each
@@ -254,10 +276,11 @@ static IOS_BONJOUR_ACTIVE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 impl Hosts {
-    pub(super) fn spawn(&self, name: &str, work: impl FnOnce() -> Option<Event> + Send + 'static) {
+    /// False when no reply can come. A launch waiting on a read must not wait forever.
+    pub(super) fn spawn(&self, name: &str, work: impl FnOnce() -> Option<Event> + Send + 'static) -> bool {
         // The demo library never reaches for a network, even by accident.
         if cfg!(feature = "demo-library") {
-            return;
+            return false;
         }
         let sender = self.sender.clone();
         let waker = self.waker.clone();
@@ -271,7 +294,9 @@ impl Hosts {
             })
         {
             eprintln!("nightjar: cannot start {name} worker: {e}");
+            return false;
         }
+        true
     }
 
     /// Runs `work` on PC `id`'s worker for `lane`, started on its first request: the lane's
@@ -612,6 +637,11 @@ impl Hosts {
         self.poll_one(id);
         if let Some(host) = self.get_mut(id) {
             host.checking = host.polling;
+            // Work checks need current permissions. Make the next native read full
+            // now, even if a background poll answers before this check does.
+            if host.native.work_offered && host.record.last_home_work {
+                host.native.full_at = None;
+            }
         }
     }
 

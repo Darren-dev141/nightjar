@@ -35,6 +35,8 @@ pub struct NativeRead {
     pub(super) update: Option<HostUpdate>,
     /// `GET /pairing/requests` where this device may approve; empty otherwise, or when the read failed.
     pub(super) pairing_requests: Vec<PairingRequest>,
+    /// `GET /workstation/status` where the PC lists `workstation.control.v1`; `None` when not offered.
+    pub(super) workstation_status: Option<Result<nightjar_core::http::native_api::workstation::Status, String>>,
 }
 
 pub struct Host {
@@ -73,10 +75,12 @@ pub struct Host {
     /// earlier run), and the same as a library with the running app marked ([`Host::library`]).
     pub classic_apps: Option<Arc<crate::config::ClassicApps>>,
     pub classic: Option<Arc<Library>>,
-    /// Bumped when the PC is unpaired, so a native read that started before is dropped.
+    /// Unpairing or changing PCs invalidates both native reads and app lists in flight.
     pub(super) native_epoch: u64,
     /// Counts native reads and actions, in the order they started or landed.
     pub(super) native_seq: u64,
+    /// Reads started through this number belong to a connection the PC has since lost.
+    pub(super) interrupted_native_seq: u64,
     /// `native_seq` when the last session action landed: older reads carry an older session.
     pub(super) action_seq: u64,
     /// The newest read whose session was taken in.

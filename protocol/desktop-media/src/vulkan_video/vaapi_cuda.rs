@@ -298,20 +298,6 @@ impl VaapiMap {
             Ok(synced_at)
         }
     }
-
-    /// Maps the VAAPI picture `source` into `target`, flattening errors to a message string.
-    ///
-    /// # Safety
-    /// As [`Self::map_typed`].
-    #[allow(dead_code)]
-    pub unsafe fn map(
-        &mut self,
-        source: *const AVFrame,
-        target: *mut AVFrame,
-    ) -> Result<Option<std::time::Instant>, String> {
-        // SAFETY: Caller upholds the `map_typed` safety contract.
-        unsafe { self.map_typed(source, target).map_err(VaapiMapError::into_message) }
-    }
 }
 
 impl Drop for VaapiMap {

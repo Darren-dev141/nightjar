@@ -180,6 +180,7 @@ impl App {
     pub(crate) fn shutdown(&mut self) {
         // Remove the tray icon and release the UI feedback audio stream immediately before
         // shutdown/SDL_Quit so no orphan icon or dangling SDL audio stream stays behind.
+        self.work.shutdown();
         self.tray.destroy();
         self.ui_feedback.suspend_for_stream();
         self.hosts.cancel_wake();
@@ -350,7 +351,7 @@ impl App {
     pub(crate) fn pair_link(&mut self, link: rubylight_protocol::pairing_uri::PairingUri) {
         let id = self.hosts.add_manual(&link.host, Some(link.port));
         self.save_hosts();
-        self.launcher.dialog = Dialog::Pairing { host: id, pin: String::new() };
+        self.launcher.ask(Dialog::Pairing { host: id, pin: String::new() });
         self.hosts.pair_link(id, link);
     }
 
@@ -370,7 +371,7 @@ impl App {
     /// Shows a link the system opened with Nightjar, once nothing else is in the way: a stream
     /// (this runs only between them), a stream being started, an open dialog or the PIN screen.
     fn open_waiting_link(&mut self) {
-        if self.attempts.is_connecting() || self.network_launch.is_some() || self.probe.is_some() || !self.launcher.can_open_link() {
+        if self.launch_pending() || !self.launcher.can_open_link() {
             return;
         }
         let Some(link) = self.links.take() else { return };

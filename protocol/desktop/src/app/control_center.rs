@@ -7,15 +7,82 @@
 //! presenter hands its frame to a blur pass, so the video is never sampled.
 
 use nightjar_desktop_ui::ui::control_center as center;
-use nightjar_policy::control_center::{Gates, Live, Surface};
-
+use nightjar_policy::control_center::{Dock, Gates, Live, Surface};
+use nightjar_policy::stream_menu::Hotkey;
 use super::*;
+use stream_menu::{Leave, Page};
 
 mod pages;
 
+/// Drawer navigation lives for one stream. Only a confirmation opened from a sub-page
+/// needs to keep another page alive (for example a partly written shortcut).
+#[derive(Default)]
+pub(crate) struct Navigation {
+    pub(crate) center: center::State,
+    pub(crate) page: Page,
+    focus: Option<egui::Id>,
+    before_exit: Option<Box<Page>>,
+    hotkey: Option<Hotkey>,
+    hotkeys: Vec<Hotkey>,
+    triggers: Triggers,
+}
+
+impl Navigation {
+    fn title(&self, disconnect_quits: bool) -> &'static str {
+        if self.page == Page::ConfirmDisconnect && disconnect_quits {
+            tr("Leave and quit")
+        } else {
+            self.page.title()
+        }
+    }
+
+    pub(crate) fn closed(&mut self) {
+        self.page = Page::Grid;
+        self.before_exit = None;
+        self.focus = None;
+        self.hotkey = None;
+        self.center.closed();
+    }
+
+    pub(crate) fn button(&mut self, button: SDL_GamepadButton) -> bool {
+        if let Some(key) = stream_menu::offered_hotkey(hotkey_sdl::menu_nav_button(button), &self.hotkeys) {
+            self.hotkey = Some(key);
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn trigger(&mut self, right: bool, value: i16, covered: bool) -> bool {
+        if let Some(forward) = self.triggers.pull(right, value)
+            && !covered && self.page == Page::Grid
+        {
+            self.center.request_step(forward);
+            return true;
+        }
+        false
+    }
+
+    fn change(&mut self, ctx: &egui::Context, next: Page) {
+        if next == Page::Grid {
+            self.center.restore_focus(ctx);
+        } else {
+            ctx.memory_mut(|m| m.surrender_focus(m.focused().unwrap_or(egui::Id::NULL)));
+        }
+        self.page = next;
+    }
+
+    pub(crate) fn back_from_page(&mut self, ctx: &egui::Context, pending_command: &mut Option<usize>) {
+        if let Some(previous) = self.before_exit.take() {
+            self.change(ctx, *previous);
+        } else if let Some(next) = back(&self.page, pending_command) {
+            self.change(ctx, next);
+        }
+    }
+}
+
 /// LT and RT while the Control Center is open: one step along the rail for each pull.
 #[derive(Default)]
-pub(crate) struct Triggers {
+struct Triggers {
     held: [bool; 2],
 }
 
@@ -26,7 +93,7 @@ impl Triggers {
     const RELEASED: i16 = 8000;
 
     /// The left or the `right` trigger now reads `value`: Some(forward) the moment it is pulled.
-    pub(crate) fn pull(&mut self, right: bool, value: i16) -> Option<bool> {
+    fn pull(&mut self, right: bool, value: i16) -> Option<bool> {
         let held = &mut self.held[usize::from(right)];
         if !*held && value > Self::PULLED {
             *held = true;
@@ -140,8 +207,8 @@ fn telemetry_header(s: &Streaming, mode_line: &str) -> (String, Option<[u8; 3]>)
 pub(crate) fn show_page(ctx: &egui::Context, s: &Streaming, overlay: &mut StreamOverlay, pads: &Gamepads, saved: usize, title: &str, line: &str, page: impl FnOnce(&mut egui::Ui)) {
     let dock = dock_now(s, overlay, pads, saved);
     let frame = center::Frame { title, line, telemetry_dot: None, surface: surface(ctx), input: overlay.input, sub_page: true };
-    let menu_focus = &mut overlay.menu_focus;
-    center::show(ctx, &mut overlay.center, &dock, &frame, |ui, _| {
+    let menu_focus = &mut overlay.menu.focus;
+    center::show(ctx, &mut overlay.menu.center, &dock, &frame, |ui, _| {
         gui::follow_focus(ui, menu_focus);
         page(ui);
     }, |_| {});
@@ -150,41 +217,23 @@ pub(crate) fn show_page(ctx: &egui::Context, s: &Streaming, overlay: &mut Stream
 /// One frame of the open Control Center. True when a shortcut was saved or deleted in it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn show(ctx: &egui::Context, window: *mut SDL_Window, renderer_name: &str, s: &mut Streaming, overlay: &mut StreamOverlay, pads: &mut Gamepads, shortcuts: &mut shortcuts::Shortcuts, title: &str) -> bool {
-    if !overlay.center.is_open() {
-        overlay.triggers.prime();
+    if !overlay.menu.center.is_open() {
+        overlay.menu.triggers.prime();
     }
     let dock = dock_now(s, overlay, pads, shortcuts.data.len());
-    overlay.menu_hotkeys = dock.buttons.keys().copied().collect();
-    let mut page = std::mem::take(&mut overlay.menu_page);
-    let was_party_audio = page == stream_menu::Page::PartyAudio;
-    let on_module = page == stream_menu::Page::Grid;
-    let question = matches!(
-        page,
-        stream_menu::Page::Confirm(_)
-            | stream_menu::Page::ConfirmDisconnect
-            | stream_menu::Page::ConfirmUpdateHost { .. }
-    );
-    let (heading, line, telemetry_dot) = if on_module {
+    let was_party_audio = overlay.menu.page == stream_menu::Page::PartyAudio;
+    let (heading, line, telemetry_dot) = if overlay.menu.page == stream_menu::Page::Grid {
         let (h, mode_line) = s.menu_header();
         let (telemetry, dot) = telemetry_header(s, &mode_line);
         (h, telemetry, dot)
     } else {
-        (page.title().to_owned(), title.to_owned(), None)
+        (overlay.menu.title(overlay.disconnect_quits).to_owned(), title.to_owned(), None)
     };
-    // Y and X run what the user gave them, on whichever drawer tab owns that card.
-    let pressed = overlay.menu_hotkey.take().filter(|_| on_module);
-    let button = pressed.and_then(|key| stream_menu::dock_button_leave(&dock, key));
-    if let Some((module, index)) = pressed.and_then(|key| dock.hotkey(key)) {
-        overlay.center.select(ctx, module);
-        if let Some(nightjar_policy::stream_menu::Cell::Tile { id, .. }) = dock.page(module).and_then(|page| page.cards.get(index))
-            && *id != stream_menu::SLIDER
-        {
-            ctx.memory_mut(|m| m.request_focus(stream_menu::card_id(id)));
-        }
-    }
-    // The key or button that also returns to the stream, beside Return to stream.
-    let back = Some(glyphs::spoken(&overlay.input.back(pads.swap_face_buttons))).filter(|keys| on_module && !keys.is_empty());
-    let frame = center::Frame { title: &heading, line: &line, telemetry_dot, surface: surface(ctx), input: overlay.input, sub_page: !on_module };
+    let frame = center::Frame {
+        title: &heading, line: &line, telemetry_dot, surface: surface(ctx), input: overlay.input,
+        sub_page: overlay.menu.page != stream_menu::Page::Grid,
+    };
+    let swap = pads.swap_face_buttons;
     let mut host = pages::Host {
         ctx,
         window,
@@ -193,8 +242,8 @@ pub(crate) fn show(ctx: &egui::Context, window: *mut SDL_Window, renderer_name: 
         pads: &mut *pads,
         shortcuts: &mut *shortcuts,
         controller_audio: &mut overlay.controller_audio,
+        command_focus: &mut overlay.command_focus,
         session_page_requested: &mut overlay.session_page_requested,
-        pending_exit: &mut overlay.pending_exit,
         host_update: overlay.host_update_version.as_deref(),
         install_host_update: &mut overlay.install_host_update,
         osc_editor: &mut overlay.osc_editor,
@@ -206,35 +255,15 @@ pub(crate) fn show(ctx: &egui::Context, window: *mut SDL_Window, renderer_name: 
         slider_drawn: false,
         audio_fold_drawn: false,
     };
-    let menu_focus = &mut overlay.menu_focus;
-    let mut leave = None;
-    let shown = center::show(
-        ctx,
-        &mut overlay.center,
-        &dock,
-        &frame,
-        |ui, tab| {
-            gui::follow_focus(ui, menu_focus);
-            // Nothing focused: the Control Center just opened or a tab changed. The first card
-            // takes the focus, so A right after opening never leaves the stream.
-            let focus_first = ctx.memory(|m| m.focused().is_none());
-            host.page(ui, &dock, tab, &mut page, pressed, focus_first);
-        },
-        |ui| {
-            leave = if question {
-                // The question has the one red control: under it only the way back to the stream stays.
-                menu_style::primary(ui, tr("Return to stream"), None).clicked().then_some(stream_menu::Leave::Close)
-            } else {
-                stream_menu::dock_footer(ui, &dock, back.as_deref())
-            };
+    let leave = drawer(
+        ctx, &dock, &frame, &mut overlay.menu, swap, overlay.disconnect_quits,
+        |ui, input| {
+            host.page(ui, input);
+            host.next.take()
         },
     );
-    let (mut next, select, shortcuts_changed, slider_drawn, audio_fold_drawn) = (
-        host.next.take(),
-        host.select,
-        host.shortcuts_changed,
-        host.slider_drawn,
-        host.audio_fold_drawn,
+    let (select, shortcuts_changed, slider_drawn, audio_fold_drawn) = (
+        host.select, host.shortcuts_changed, host.slider_drawn, host.audio_fold_drawn,
     );
     if !audio_fold_drawn {
         overlay.controller_audio.on_fold_closed();
@@ -243,46 +272,127 @@ pub(crate) fn show(ctx: &egui::Context, window: *mut SDL_Window, renderer_name: 
         // The slider left the screen with a change still waiting: it goes out now.
         s.settle_bitrate_slider(nightjar_desktop_ui::stream_overlay_widgets::take_pending_bitrate_slider(ctx));
     }
-    // A click on the video beside the dock returns to the stream.
-    let leave = leave.or(shown.scrim_clicked.then_some(stream_menu::Leave::Close));
-    // From a button Disconnect asks first, as the ways out that end the game do.
-    let leave = match (leave, button) {
-        (None, Some(stream_menu::Leave::Disconnect)) => {
-            next = Some(stream_menu::Page::ConfirmDisconnect);
-            None
-        }
-        (None, button) => button,
-        (clicked, _) => clicked,
-    };
     match leave {
         Some(stream_menu::Leave::Close) => s.toggle_menu(window, pads),
         Some(stream_menu::Leave::Disconnect) => s.exit = Some(Exit::User),
-        Some(stream_menu::Leave::Exit(exit)) => next = Some(stream_menu::Page::Confirm(exit)),
+        Some(stream_menu::Leave::Exit(exit)) => {
+            // A failed host action can return to this menu. Discard any command it covered.
+            s.pending_command = None;
+            overlay.command_focus = None;
+            if s.session_page_available() {
+                overlay.pending_exit = Some(exit);
+                overlay.session_page_requested = true;
+            } else {
+                s.quit_app_and_leave();
+            }
+        }
         None => {}
     }
-    if let Some(next) = next {
-        if next == stream_menu::Page::Grid && !on_module {
-            // Back on the module's page, the focus returns to the card that opened the page left.
-            overlay.center.restore_focus(ctx);
-        } else {
-            // The new page starts with nothing focused, so its first control takes the focus.
-            ctx.memory_mut(|m| m.surrender_focus(m.focused().unwrap_or(egui::Id::NULL)));
-        }
-        page = next;
-    }
     if let Some(module) = select {
-        overlay.center.select(ctx, module);
+        overlay.menu.center.select(ctx, module);
     }
-    // Closing from a page (Disconnect, a shortcut) already reset it to the module's page.
-    if s.menu_visible {
-        overlay.menu_page = page;
-    }
-    if was_party_audio && (!s.menu_visible || overlay.menu_page != stream_menu::Page::PartyAudio) {
+    if was_party_audio && (!s.menu_visible || overlay.menu.page != stream_menu::Page::PartyAudio) {
         s.flush_party_audio();
     }
     overlay.sync_to_stream(s);
     shortcuts_changed
 }
+
+/// Pointer Back, Escape and controller Back all dismiss just the innermost step.
+fn back(page: &Page, pending_command: &mut Option<usize>) -> Option<Page> {
+    if pending_command.take().is_some() && *page == Page::Commands {
+        None
+    } else if matches!(page, Page::Editor(_)) {
+        Some(Page::Shortcuts)
+    } else {
+        Some(Page::Grid)
+    }
+}
+
+/// Draw the live menu and apply navigation before returning a confirmed way out to the session.
+/// The caller supplies the stream's cards and rows, never the confirmation handling.
+fn drawer(
+    ctx: &egui::Context,
+    dock: &Dock,
+    frame: &center::Frame<'_>,
+    menu: &mut Navigation,
+    swap: bool,
+    disconnect_quits: bool,
+    body: impl FnOnce(&mut egui::Ui, pages::Input<'_>) -> Option<Page>,
+) -> Option<Leave> {
+    menu.hotkeys.clear();
+    menu.hotkeys.extend(dock.buttons.keys().copied());
+    let page = &mut menu.page;
+
+    let on_module = *page == Page::Grid;
+    let question = matches!(page, Page::Confirm(_) | Page::ConfirmDisconnect | Page::ConfirmUpdateHost { .. });
+    let pressed = menu.hotkey.take().filter(|_| on_module);
+    let button = pressed.and_then(|key| stream_menu::dock_button_leave(dock, key));
+    if let Some((module, index)) = pressed.and_then(|key| dock.hotkey(key)) {
+        menu.center.select(ctx, module);
+        if let Some(nightjar_policy::stream_menu::Cell::Tile { id, .. }) = dock.page(module).and_then(|page| page.cards.get(index))
+            && *id != stream_menu::SLIDER
+        {
+            ctx.memory_mut(|m| m.request_focus(stream_menu::card_id(id)));
+        }
+    }
+    let back = glyphs::spoken(&frame.input.back(swap));
+    let back = (!back.is_empty()).then_some(back.as_str());
+    let mut next = None;
+    let mut confirmed = None;
+    let mut clicked = None;
+    let shown = center::show(
+        ctx,
+        &mut menu.center,
+        dock,
+        frame,
+        |ui, tab| {
+            gui::follow_focus(ui, &mut menu.focus);
+            let focus_first = ctx.memory(|m| m.focused().is_none());
+            let answer = match page {
+                Page::Confirm(exit) => stream_menu::confirm(ui, *exit, focus_first).map(|yes| (yes, Leave::Exit(*exit))),
+                Page::ConfirmDisconnect => stream_menu::confirm_disconnect(ui, disconnect_quits, focus_first).map(|yes| (yes, Leave::Disconnect)),
+                _ => {
+                    next = body(ui, pages::Input { dock, tab, page, pressed, focus_first, back });
+                    None
+                }
+            };
+            if let Some((yes, way)) = answer {
+                confirmed = yes.then_some(way);
+                next = Some(Page::Grid);
+            }
+        },
+        |ui| {
+            clicked = if question {
+                menu_style::primary(ui, tr("Return to stream"), None).clicked().then_some(Leave::Close)
+            } else {
+                stream_menu::dock_footer_with_policy(ui, dock, back.filter(|_| on_module), disconnect_quits)
+            };
+        },
+    );
+    let clicked = clicked.or(shown.scrim_clicked.then_some(Leave::Close));
+    // Controller shortcuts always ask, as does any disconnect that would quit the game.
+    match clicked.or(button) {
+        Some(Leave::Disconnect) if disconnect_quits || clicked.is_none() => next = Some(Page::ConfirmDisconnect),
+        Some(Leave::Exit(exit)) => next = Some(Page::Confirm(exit)),
+        Some(way) => confirmed = Some(way),
+        None => {}
+    }
+    if let Some(mut next) = next {
+        if question {
+            if let Some(previous) = menu.before_exit.take() && confirmed.is_none() {
+                next = *previous;
+            }
+        } else if !on_module && matches!(next, Page::Confirm(_) | Page::ConfirmDisconnect) {
+            menu.before_exit = Some(Box::new(std::mem::take(page)));
+        }
+        menu.change(ctx, next);
+    }
+    confirmed
+}
+
+#[cfg(test)]
+mod journey;
 
 #[cfg(test)]
 mod tests {

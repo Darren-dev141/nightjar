@@ -140,6 +140,24 @@ impl App {
                 self.window_changed = true;
             }
             Step::Contrast(on) => self.launcher.settings.high_contrast = on,
+            Step::WorkOffer(on) => {
+                // Supply the same two pieces of evidence as a poll. The normal
+                // live projection still decides whether to expose the tab.
+                let Some(host) = self.hosts.list.iter_mut().find(|pc| pc.record.unique_id == "demo-Living Room PC") else {
+                    return;
+                };
+                let Some(info) = host.info.as_mut() else { return };
+                let features = if on { vec!["workstation.workspaces.v1"] } else { Vec::new() };
+                let native: nightjar_policy::http::NativeCapabilities = serde_json::from_value(serde_json::json!({
+                    "api_version": 1,
+                    "host": { "name": host.record.name, "version": "8", "unique_id": host.record.unique_id },
+                    "features": features,
+                    "permissions": { "list": true, "view": true, "launch": true, "host_control": false }
+                })).expect("demo workspace capabilities");
+                info.capabilities = info.capabilities.with_native(&native);
+                host.native.work_offered = native.offers_workstation_workspaces();
+                host.native.capabilities = Some(native);
+            }
             Step::Input(source) => self.launcher.input_source = source,
             Step::Stats(path) => {
                 if let Err(e) = std::fs::write(&path, format!("presents={}\n", self.demo.presents))

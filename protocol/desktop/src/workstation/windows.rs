@@ -1,0 +1,1195 @@
+//! Multi-window surface registry driven by `nightjar_policy::workstation::windows::WindowController`.
+//!
+//! Reconciles host [`SurfaceSnapshot`]s (`Monitor`, `Application`, `Dialog`) into
+//! per-surface native window descriptors and SDL3 window handles:
+//! - Each remote `Application` gets its own top-level native window.
+//! - Each remote `Dialog` is parented to its parent surface's native window (and
+//!   marked modal when `surface.modal` is true).
+//! - Switching between `PresentationMode::Desktop`, `PresentationMode::AppWindows`,
+//!   and `PresentationMode::SingleMonitor { display_id }` updates surface visibility
+//!   without ending or detaching the active `WorkSession`.
+//! - Resize, minimize, close, and focus events forward through [`WindowController`]
+//!   with DPI/letterbox coordinate mapping.
+//! - Leaves the single-window GameStream path in `main.rs` 100% untouched.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::CString;
+
+use nightjar_core::video::{COLORSPACE_REC_601, COLORSPACE_REC_2020};
+use nightjar_desktop_media::workstation::video::{DecodedWorkFrame, DecodedWorkPixels};
+use nightjar_desktop_ui::ui::work::PresentationMode;
+use nightjar_policy::workstation::{
+    InputId,
+    windows::{
+        Error as WindowError, FocusChange, PointerAction, Rect, ReleaseReport, Surface,
+        SurfaceFrame, SurfaceKey, SurfaceKind, SurfacePoint, SurfaceSnapshot, ViewLayout,
+        ViewSize, WindowAction, WindowController,
+    },
+};
+use sdl3_sys::everything::*;
+
+/// Opaque handle to a native OS window managed by [`NativeWindowBackend`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct NativeWindowId(pub u64);
+
+/// Platform-independent descriptor of one managed remote workstation surface window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SurfaceWindowDescriptor {
+    pub key: SurfaceKey,
+    pub kind: SurfaceKind,
+    pub parent: Option<SurfaceKey>,
+    pub modal: bool,
+    pub bounds: Rect,
+    pub scale_pct: u16,
+    pub view_size: ViewSize,
+    pub layout: Option<ViewLayout>,
+    pub visible: bool,
+    pub minimized: bool,
+    pub focused: bool,
+    pub presented_revision: Option<u64>,
+    pub frame_cleared: bool,
+    pub title: String,
+}
+
+/// Platform window backend abstraction so SDL3 drives real native windows on
+/// desktop while unit tests exercise every multi-window invariant headlessly.
+pub trait NativeWindowBackend {
+    fn create_window(
+        &mut self,
+        desc: &SurfaceWindowDescriptor,
+        parent: Option<NativeWindowId>,
+    ) -> Result<NativeWindowId, String>;
+    fn update_window(&mut self, handle: NativeWindowId, desc: &SurfaceWindowDescriptor);
+    fn set_parent(&mut self, handle: NativeWindowId, parent: Option<NativeWindowId>);
+    fn set_visible(&mut self, handle: NativeWindowId, visible: bool);
+    fn focus_window(&mut self, handle: NativeWindowId);
+    fn present_window_frame(
+        &mut self,
+        _handle: NativeWindowId,
+        _frame: &DecodedWorkFrame,
+        _view_size: ViewSize,
+        _layout: Option<ViewLayout>,
+    ) -> bool {
+        true
+    }
+    fn clear_window_frame(&mut self, handle: NativeWindowId);
+    fn destroy_window(&mut self, handle: NativeWindowId);
+}
+
+struct SdlWindowTexture {
+    raw: *mut SDL_Texture,
+    width: u32,
+    height: u32,
+    pixel_format: SDL_PixelFormat,
+    colorspace: SDL_Colorspace,
+}
+
+struct SdlManagedWindow {
+    window: *mut SDL_Window,
+    renderer: *mut SDL_Renderer,
+    texture: Option<SdlWindowTexture>,
+}
+
+/// Real SDL3 multi-window backend creating separate top-level `SDL_Window`s +
+/// dedicated `SDL_Renderer`s for remote workstation apps and parented/modal
+/// windows for remote dialogs.
+pub struct SdlWindowBackend {
+    next_handle: u64,
+    windows: BTreeMap<NativeWindowId, SdlManagedWindow>,
+    sdl_id_to_handle: BTreeMap<u32, NativeWindowId>,
+}
+
+impl Default for SdlWindowBackend {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SdlWindowBackend {
+    pub fn new() -> Self {
+        Self {
+            next_handle: 1,
+            windows: BTreeMap::new(),
+            sdl_id_to_handle: BTreeMap::new(),
+        }
+    }
+
+    /// Resolves an incoming SDL3 `windowID` to its [`NativeWindowId`], if managed
+    /// by the Work multi-window manager (never matches the launcher/GameStream window).
+    pub fn handle_for_sdl_window_id(&self, sdl_window_id: u32) -> Option<NativeWindowId> {
+        self.sdl_id_to_handle.get(&sdl_window_id).copied()
+    }
+
+    /// Returns the raw `SDL_Window` pointer for a managed handle, if still live.
+    #[allow(dead_code)]
+    pub fn raw_window(&self, handle: NativeWindowId) -> Option<*mut SDL_Window> {
+        self.windows.get(&handle).map(|m| m.window)
+    }
+
+    pub fn open_count(&self) -> usize {
+        self.windows.len()
+    }
+}
+
+fn sdl_colorspace_for_yuv(colorspace: u8, full_range: bool) -> SDL_Colorspace {
+    match (colorspace, full_range) {
+        (COLORSPACE_REC_601, true) => SDL_COLORSPACE_BT601_FULL,
+        (COLORSPACE_REC_601, false) => SDL_COLORSPACE_BT601_LIMITED,
+        (COLORSPACE_REC_2020, true) => SDL_COLORSPACE_BT2020_FULL,
+        (COLORSPACE_REC_2020, false) => SDL_COLORSPACE_BT2020_LIMITED,
+        (_, true) => SDL_COLORSPACE_BT709_FULL,
+        (_, false) => SDL_COLORSPACE_BT709_LIMITED,
+    }
+}
+
+fn create_sdl_surface_texture(
+    renderer: *mut SDL_Renderer,
+    width: u32,
+    height: u32,
+    pixel_format: SDL_PixelFormat,
+    colorspace: SDL_Colorspace,
+) -> *mut SDL_Texture {
+    // SAFETY: `renderer` is a live SDL3 renderer owned by `SdlWindowBackend`.
+    unsafe {
+        let props = SDL_CreateProperties();
+        if props.0 != 0 {
+            let _ = SDL_SetNumberProperty(
+                props,
+                SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER,
+                i64::from(pixel_format.0),
+            );
+            let _ = SDL_SetNumberProperty(
+                props,
+                SDL_PROP_TEXTURE_CREATE_ACCESS_NUMBER,
+                i64::from(SDL_TEXTUREACCESS_STREAMING.0),
+            );
+            let _ = SDL_SetNumberProperty(
+                props,
+                SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER,
+                i64::from(width),
+            );
+            let _ = SDL_SetNumberProperty(
+                props,
+                SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER,
+                i64::from(height),
+            );
+            let _ = SDL_SetNumberProperty(
+                props,
+                SDL_PROP_TEXTURE_CREATE_COLORSPACE_NUMBER,
+                i64::from(colorspace.0),
+            );
+            let tex = SDL_CreateTextureWithProperties(renderer, props);
+            SDL_DestroyProperties(props);
+            if !tex.is_null() {
+                let _ = SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+                return tex;
+            }
+        }
+        let tex = SDL_CreateTexture(
+            renderer,
+            pixel_format,
+            SDL_TEXTUREACCESS_STREAMING,
+            width as i32,
+            height as i32,
+        );
+        if !tex.is_null() {
+            let _ = SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+        }
+        tex
+    }
+}
+
+impl NativeWindowBackend for SdlWindowBackend {
+    fn create_window(
+        &mut self,
+        desc: &SurfaceWindowDescriptor,
+        parent: Option<NativeWindowId>,
+    ) -> Result<NativeWindowId, String> {
+        let title = CString::new(desc.title.as_str()).unwrap_or_else(|_| c"Nightjar Work".into());
+        let width = desc.bounds.width.clamp(160, 16_384) as i32;
+        let height = desc.bounds.height.clamp(120, 16_384) as i32;
+        let mut flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+        if !desc.visible {
+            flags |= SDL_WINDOW_HIDDEN;
+        }
+        // SAFETY: called on the UI thread after SDL_Init.
+        let win = unsafe { SDL_CreateWindow(title.as_ptr(), width, height, flags) };
+        if win.is_null() {
+            return Err(nightjar_desktop_media::sdl::error());
+        }
+        // SAFETY: `win` is non-null and owned by this backend until `destroy_window`.
+        let renderer = unsafe {
+            SDL_SetWindowPosition(win, desc.bounds.x, desc.bounds.y);
+            if let Some(parent_id) = parent
+                && let Some(parent_win) = self.windows.get(&parent_id).map(|m| m.window)
+            {
+                let _ = SDL_SetWindowParent(win, parent_win);
+                if desc.modal {
+                    let _ = SDL_SetWindowModal(win, true);
+                }
+            }
+            let mut r = SDL_CreateRenderer(win, std::ptr::null());
+            if r.is_null() {
+                r = SDL_CreateRenderer(win, c"software".as_ptr());
+            }
+            if !r.is_null() {
+                // Present opaque black immediately so zero uninitialized pixels ever appear.
+                let _ = SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+                let _ = SDL_RenderClear(r);
+                let _ = SDL_RenderPresent(r);
+            }
+            r
+        };
+        let sdl_id = unsafe { SDL_GetWindowID(win) }.0;
+        let handle = NativeWindowId(self.next_handle);
+        self.next_handle = self.next_handle.saturating_add(1);
+        self.windows.insert(
+            handle,
+            SdlManagedWindow {
+                window: win,
+                renderer,
+                texture: None,
+            },
+        );
+        if sdl_id != 0 {
+            self.sdl_id_to_handle.insert(sdl_id, handle);
+        }
+        Ok(handle)
+    }
+
+    fn update_window(&mut self, handle: NativeWindowId, desc: &SurfaceWindowDescriptor) {
+        let Some(managed) = self.windows.get(&handle) else {
+            return;
+        };
+        let win = managed.window;
+        let width = desc.bounds.width.clamp(160, 16_384) as i32;
+        let height = desc.bounds.height.clamp(120, 16_384) as i32;
+        // SAFETY: live main-thread SDL_Window owned by this backend.
+        unsafe {
+            SDL_SetWindowSize(win, width, height);
+            let _ = SDL_SetWindowModal(win, desc.modal);
+            if desc.minimized {
+                let _ = SDL_MinimizeWindow(win);
+            }
+        }
+    }
+
+    fn set_parent(&mut self, handle: NativeWindowId, parent: Option<NativeWindowId>) {
+        let Some(win) = self.windows.get(&handle).map(|m| m.window) else {
+            return;
+        };
+        let parent_ptr = parent
+            .and_then(|pid| self.windows.get(&pid).map(|m| m.window))
+            .unwrap_or(std::ptr::null_mut());
+        // SAFETY: live main-thread SDL_Windows owned by this backend.
+        unsafe {
+            let _ = SDL_SetWindowParent(win, parent_ptr);
+        }
+    }
+
+    fn set_visible(&mut self, handle: NativeWindowId, visible: bool) {
+        let Some(win) = self.windows.get(&handle).map(|m| m.window) else {
+            return;
+        };
+        // SAFETY: live main-thread SDL_Window owned by this backend.
+        unsafe {
+            if visible {
+                let _ = SDL_ShowWindow(win);
+            } else {
+                let _ = SDL_HideWindow(win);
+            }
+        }
+    }
+
+    fn focus_window(&mut self, handle: NativeWindowId) {
+        let Some(win) = self.windows.get(&handle).map(|m| m.window) else {
+            return;
+        };
+        // SAFETY: live main-thread SDL_Window owned by this backend.
+        unsafe {
+            let _ = SDL_RaiseWindow(win);
+        }
+    }
+
+    fn present_window_frame(
+        &mut self,
+        handle: NativeWindowId,
+        frame: &DecodedWorkFrame,
+        view_size: ViewSize,
+        layout: Option<ViewLayout>,
+    ) -> bool {
+        let Some(managed) = self.windows.get_mut(&handle) else {
+            return false;
+        };
+        if managed.renderer.is_null() || frame.width == 0 || frame.height == 0 {
+            return false;
+        }
+        let (pixel_format, colorspace) = match &frame.pixels {
+            DecodedWorkPixels::Yuv420p {
+                full_range,
+                colorspace,
+                ..
+            } => (
+                SDL_PIXELFORMAT_IYUV,
+                sdl_colorspace_for_yuv(*colorspace, *full_range),
+            ),
+            DecodedWorkPixels::Nv12 {
+                full_range,
+                colorspace,
+                ..
+            } => (
+                SDL_PIXELFORMAT_NV12,
+                sdl_colorspace_for_yuv(*colorspace, *full_range),
+            ),
+            DecodedWorkPixels::Rgba32 { .. } => (SDL_PIXELFORMAT_RGBA32, SDL_COLORSPACE_SRGB),
+        };
+
+        let needs_new = managed.texture.as_ref().is_none_or(|t| {
+            t.width != frame.width
+                || t.height != frame.height
+                || t.pixel_format != pixel_format
+                || t.colorspace != colorspace
+        });
+        if needs_new {
+            if let Some(old) = managed.texture.take() {
+                // SAFETY: `old.raw` was created on `managed.renderer`.
+                unsafe { SDL_DestroyTexture(old.raw) };
+            }
+            let raw = create_sdl_surface_texture(
+                managed.renderer,
+                frame.width,
+                frame.height,
+                pixel_format,
+                colorspace,
+            );
+            if raw.is_null() {
+                return false;
+            }
+            managed.texture = Some(SdlWindowTexture {
+                raw,
+                width: frame.width,
+                height: frame.height,
+                pixel_format,
+                colorspace,
+            });
+        }
+
+        let Some(tex) = managed.texture.as_ref() else {
+            return false;
+        };
+
+        // SAFETY: `tex.raw` matches the exact pixel format and dimensions of `frame.pixels`.
+        let uploaded = unsafe {
+            match &frame.pixels {
+                DecodedWorkPixels::Yuv420p {
+                    y,
+                    u,
+                    v,
+                    y_pitch,
+                    uv_pitch,
+                    ..
+                } => SDL_UpdateYUVTexture(
+                    tex.raw,
+                    std::ptr::null(),
+                    y.as_ptr(),
+                    *y_pitch as i32,
+                    u.as_ptr(),
+                    *uv_pitch as i32,
+                    v.as_ptr(),
+                    *uv_pitch as i32,
+                ),
+                DecodedWorkPixels::Nv12 {
+                    y,
+                    uv,
+                    y_pitch,
+                    uv_pitch,
+                    ..
+                } => SDL_UpdateNVTexture(
+                    tex.raw,
+                    std::ptr::null(),
+                    y.as_ptr(),
+                    *y_pitch as i32,
+                    uv.as_ptr(),
+                    *uv_pitch as i32,
+                ),
+                DecodedWorkPixels::Rgba32 { bytes, pitch } => SDL_UpdateTexture(
+                    tex.raw,
+                    std::ptr::null(),
+                    bytes.as_ptr().cast(),
+                    *pitch as i32,
+                ),
+            }
+        };
+        if !uploaded {
+            return false;
+        }
+
+        // SAFETY: render black letterbox background, draw texture into fitted layout rect, present.
+        unsafe {
+            let mut out_w: i32 = 0;
+            let mut out_h: i32 = 0;
+            let has_out = SDL_GetCurrentRenderOutputSize(managed.renderer, &mut out_w, &mut out_h)
+                && out_w > 0
+                && out_h > 0;
+            let _ = SDL_SetRenderDrawColor(managed.renderer, 0, 0, 0, 255);
+            let _ = SDL_RenderClear(managed.renderer);
+            let dst = if let (Some(lay), true) = (layout, has_out && view_size.width > 0 && view_size.height > 0) {
+                let sx = out_w as f32 / view_size.width as f32;
+                let sy = out_h as f32 / view_size.height as f32;
+                Some(SDL_FRect {
+                    x: lay.content_x * sx,
+                    y: lay.content_y * sy,
+                    w: lay.content_width * sx,
+                    h: lay.content_height * sy,
+                })
+            } else {
+                None
+            };
+            let dst_ptr = dst.as_ref().map_or(std::ptr::null(), |r| r as *const SDL_FRect);
+            SDL_RenderTexture(managed.renderer, tex.raw, std::ptr::null(), dst_ptr)
+                && SDL_RenderPresent(managed.renderer)
+        }
+    }
+
+    fn clear_window_frame(&mut self, handle: NativeWindowId) {
+        let Some(managed) = self.windows.get_mut(&handle) else {
+            return;
+        };
+        // Immediately drop GPU texture so zero stale pixels can remain in VRAM.
+        if let Some(old) = managed.texture.take() {
+            // SAFETY: `old.raw` was created on `managed.renderer`.
+            unsafe { SDL_DestroyTexture(old.raw) };
+        }
+        // SAFETY: clear auxiliary window's renderer immediately to opaque black.
+        if !managed.renderer.is_null() {
+            unsafe {
+                let _ = SDL_SetRenderDrawColor(managed.renderer, 0, 0, 0, 255);
+                let _ = SDL_RenderClear(managed.renderer);
+                let _ = SDL_RenderPresent(managed.renderer);
+            }
+        }
+    }
+
+    fn destroy_window(&mut self, handle: NativeWindowId) {
+        if let Some(mut managed) = self.windows.remove(&handle) {
+            if let Some(tex) = managed.texture.take() {
+                // SAFETY: `tex.raw` belongs to `managed.renderer`.
+                unsafe { SDL_DestroyTexture(tex.raw) };
+            }
+            if !managed.renderer.is_null() {
+                // SAFETY: destroy renderer before its owning window.
+                unsafe { SDL_DestroyRenderer(managed.renderer) };
+            }
+            // SAFETY: live main-thread SDL_Window owned by this backend.
+            let sdl_id = unsafe { SDL_GetWindowID(managed.window) }.0;
+            self.sdl_id_to_handle.remove(&sdl_id);
+            unsafe { SDL_DestroyWindow(managed.window) };
+        }
+    }
+}
+
+impl Drop for SdlWindowBackend {
+    fn drop(&mut self) {
+        let handles: Vec<NativeWindowId> = self.windows.keys().copied().collect();
+        for handle in handles {
+            self.destroy_window(handle);
+        }
+    }
+}
+
+struct ManagedSurface {
+    handle: NativeWindowId,
+    desc: SurfaceWindowDescriptor,
+}
+
+/// Summary of one [`MultiWindowManager::reconcile_snapshot`] pass.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReconcileReport {
+    pub created: Vec<SurfaceKey>,
+    pub updated: Vec<SurfaceKey>,
+    pub destroyed: Vec<SurfaceKey>,
+    pub release: ReleaseReport,
+}
+
+/// Multi-window surface registry reconciling [`SurfaceSnapshot`]s with a
+/// [`NativeWindowBackend`] and [`WindowController`].
+pub struct MultiWindowManager<B: NativeWindowBackend> {
+    backend: B,
+    presentation: PresentationMode,
+    surfaces: BTreeMap<SurfaceKey, ManagedSurface>,
+    handle_to_surface: BTreeMap<NativeWindowId, SurfaceKey>,
+}
+
+#[allow(dead_code)]
+impl<B: NativeWindowBackend> MultiWindowManager<B> {
+    pub fn new(backend: B) -> Self {
+        Self {
+            backend,
+            presentation: PresentationMode::Desktop,
+            surfaces: BTreeMap::new(),
+            handle_to_surface: BTreeMap::new(),
+        }
+    }
+
+    pub fn backend(&self) -> &B {
+        &self.backend
+    }
+
+    pub fn backend_mut(&mut self) -> &mut B {
+        &mut self.backend
+    }
+
+    pub fn presentation(&self) -> PresentationMode {
+        self.presentation
+    }
+
+    pub fn surface_count(&self) -> usize {
+        self.surfaces.len()
+    }
+
+    pub fn descriptor(&self, key: SurfaceKey) -> Option<&SurfaceWindowDescriptor> {
+        self.surfaces.get(&key).map(|m| &m.desc)
+    }
+
+    pub fn handle_for(&self, key: SurfaceKey) -> Option<NativeWindowId> {
+        self.surfaces.get(&key).map(|m| m.handle)
+    }
+
+    pub fn surface_for_handle(&self, handle: NativeWindowId) -> Option<SurfaceKey> {
+        self.handle_to_surface.get(&handle).copied()
+    }
+
+    pub fn visible_surfaces(&self) -> Vec<SurfaceKey> {
+        self.surfaces
+            .iter()
+            .filter_map(|(&key, managed)| managed.desc.visible.then_some(key))
+            .collect()
+    }
+
+    /// Reconciles a host [`SurfaceSnapshot`] atomically through `controller` and
+    /// syncs native window creation, dialog parenting, geometry updates, and removal.
+    pub fn reconcile_snapshot(
+        &mut self,
+        controller: &mut WindowController,
+        snapshot: SurfaceSnapshot,
+    ) -> Result<ReconcileReport, WindowError> {
+        let release = controller.apply_snapshot(snapshot)?;
+        let Some(applied) = controller.snapshot().cloned() else {
+            return Ok(ReconcileReport {
+                release,
+                ..Default::default()
+            });
+        };
+        let focused = controller.focused();
+        let mut report = ReconcileReport {
+            release,
+            ..Default::default()
+        };
+
+        let live_keys: BTreeSet<SurfaceKey> = applied.surfaces.iter().map(|s| s.key).collect();
+        // Destroy removed or re-incarnated surfaces first (dialogs before parents).
+        let stale: Vec<SurfaceKey> = self
+            .surfaces
+            .keys()
+            .copied()
+            .filter(|k| !live_keys.contains(k))
+            .collect();
+        for key in stale {
+            if let Some(managed) = self.surfaces.remove(&key) {
+                self.handle_to_surface.remove(&managed.handle);
+                self.backend.clear_window_frame(managed.handle);
+                self.backend.destroy_window(managed.handle);
+                report.destroyed.push(key);
+            }
+        }
+
+        // Order parents before child dialogs so `parent_handle` always exists at creation.
+        let ordered = order_parents_first(&applied.surfaces);
+        for surface in ordered {
+            let visible = surface_visible_in_mode(surface, self.presentation);
+            let parent_handle = surface.parent.and_then(|p| self.handle_for(p));
+            let is_focused = focused == Some(surface.key);
+            let view_size = ViewSize {
+                width: surface.bounds.width,
+                height: surface.bounds.height,
+            };
+            let layout = surface.fit_in(view_size).ok();
+
+            if let Some(existing) = self.surfaces.get_mut(&surface.key) {
+                let parent_changed = existing.desc.parent != surface.parent;
+                let visibility_changed = existing.desc.visible != visible;
+                let geom_changed = existing.desc.bounds != surface.bounds
+                    || existing.desc.scale_pct != surface.scale_pct
+                    || existing.desc.modal != surface.modal;
+                existing.desc.kind = surface.kind;
+                existing.desc.parent = surface.parent;
+                existing.desc.modal = surface.modal;
+                existing.desc.bounds = surface.bounds;
+                existing.desc.scale_pct = surface.scale_pct;
+                existing.desc.view_size = view_size;
+                existing.desc.layout = layout;
+                existing.desc.visible = visible;
+                existing.desc.focused = is_focused;
+                if geom_changed {
+                    existing.desc.presented_revision = None;
+                    self.backend.update_window(existing.handle, &existing.desc);
+                }
+                if parent_changed {
+                    self.backend.set_parent(existing.handle, parent_handle);
+                }
+                if visibility_changed {
+                    self.backend.set_visible(existing.handle, visible);
+                }
+                if geom_changed || parent_changed || visibility_changed {
+                    report.updated.push(surface.key);
+                }
+            } else {
+                let desc = SurfaceWindowDescriptor {
+                    key: surface.key,
+                    kind: surface.kind,
+                    parent: surface.parent,
+                    modal: surface.modal,
+                    bounds: surface.bounds,
+                    scale_pct: surface.scale_pct,
+                    view_size,
+                    layout,
+                    visible,
+                    minimized: false,
+                    focused: is_focused,
+                    presented_revision: None,
+                    frame_cleared: true,
+                    title: default_surface_title(surface),
+                };
+                if let Ok(handle) = self.backend.create_window(&desc, parent_handle) {
+                    self.handle_to_surface.insert(handle, surface.key);
+                    self.surfaces
+                        .insert(surface.key, ManagedSurface { handle, desc });
+                    report.created.push(surface.key);
+                }
+            }
+        }
+
+        if let Some(focus_key) = focused
+            && let Some(managed) = self.surfaces.get(&focus_key)
+            && managed.desc.visible
+        {
+            self.backend.focus_window(managed.handle);
+        }
+
+        Ok(report)
+    }
+
+    /// Switches presentation mode seamlessly (`Desktop` <-> `AppWindows` <-> `SingleMonitor`)
+    /// without ending the `WorkSession` or tearing down the attachment.
+    pub fn set_presentation_mode(&mut self, mode: PresentationMode) {
+        if self.presentation == mode {
+            return;
+        }
+        self.presentation = mode;
+        for managed in self.surfaces.values_mut() {
+            let synthetic = Surface {
+                key: managed.desc.key,
+                kind: managed.desc.kind,
+                parent: managed.desc.parent,
+                modal: managed.desc.modal,
+                bounds: managed.desc.bounds,
+                scale_pct: managed.desc.scale_pct,
+            };
+            let next_visible = surface_visible_in_mode(&synthetic, mode);
+            if managed.desc.visible != next_visible {
+                managed.desc.visible = next_visible;
+                self.backend.set_visible(managed.handle, next_visible);
+            }
+        }
+    }
+
+    /// Records a presented frame on `frame.surface` through `controller`.
+    pub fn accept_surface_frame(
+        &mut self,
+        controller: &mut WindowController,
+        frame: SurfaceFrame,
+    ) -> Result<(), WindowError> {
+        controller.accept_surface_frame(frame)?;
+        if let Some(managed) = self.surfaces.get_mut(&frame.surface) {
+            managed.desc.presented_revision = Some(frame.revision);
+            managed.desc.frame_cleared = false;
+        }
+        Ok(())
+    }
+
+    /// Routes native window focus through `controller` (respecting modal dialog trees).
+    pub fn focus_surface(
+        &mut self,
+        controller: &mut WindowController,
+        target: SurfaceKey,
+    ) -> Result<FocusChange, WindowError> {
+        let change = controller.focus_surface(target)?;
+        for (&key, managed) in &mut self.surfaces {
+            managed.desc.focused = change.current == Some(key);
+        }
+        if let Some(actual) = change.current
+            && let Some(managed) = self.surfaces.get(&actual)
+            && managed.desc.visible
+        {
+            self.backend.focus_window(managed.handle);
+        }
+        Ok(change)
+    }
+
+    /// Forwards a local window resize into `controller` and updates the cached viewport layout.
+    pub fn handle_resize(
+        &mut self,
+        controller: &mut WindowController,
+        key: SurfaceKey,
+        width: u32,
+        height: u32,
+    ) -> Result<InputId, WindowError> {
+        let id = controller.queue_action(key, WindowAction::Resize { width, height })?;
+        if let Some(managed) = self.surfaces.get_mut(&key) {
+            managed.desc.view_size = ViewSize { width, height };
+            let synthetic = Surface {
+                key: managed.desc.key,
+                kind: managed.desc.kind,
+                parent: managed.desc.parent,
+                modal: managed.desc.modal,
+                bounds: managed.desc.bounds,
+                scale_pct: managed.desc.scale_pct,
+            };
+            managed.desc.layout = synthetic.fit_in(managed.desc.view_size).ok();
+        }
+        Ok(id)
+    }
+
+    /// Forwards a local window minimize event into `controller`.
+    pub fn handle_minimize(
+        &mut self,
+        controller: &mut WindowController,
+        key: SurfaceKey,
+    ) -> Result<InputId, WindowError> {
+        let id = controller.queue_action(key, WindowAction::Minimize)?;
+        if let Some(managed) = self.surfaces.get_mut(&key) {
+            managed.desc.minimized = true;
+        }
+        Ok(id)
+    }
+
+    /// Forwards a local window close request into `controller`.
+    pub fn handle_close(
+        &mut self,
+        controller: &mut WindowController,
+        key: SurfaceKey,
+    ) -> Result<InputId, WindowError> {
+        controller.queue_action(key, WindowAction::Close)
+    }
+
+    /// Maps a local viewport coordinate `(x, y)` on `key` to host physical and DPI-logical pixels.
+    /// Returns `Ok(None)` inside letterbox black bars.
+    pub fn map_pointer(
+        &self,
+        controller: &WindowController,
+        key: SurfaceKey,
+        x: f32,
+        y: f32,
+    ) -> Result<Option<SurfacePoint>, WindowError> {
+        let view = self
+            .surfaces
+            .get(&key)
+            .map(|m| m.desc.view_size)
+            .ok_or(WindowError::UnknownSurface)?;
+        controller.map_pointer(key, view, x, y)
+    }
+
+    /// Queues a mapped pointer event for `key` using its current local viewport size.
+    pub fn queue_pointer(
+        &self,
+        controller: &mut WindowController,
+        key: SurfaceKey,
+        x: f32,
+        y: f32,
+        action: PointerAction,
+    ) -> Result<InputId, WindowError> {
+        let view = self
+            .surfaces
+            .get(&key)
+            .map(|m| m.desc.view_size)
+            .ok_or(WindowError::UnknownSurface)?;
+        controller.queue_pointer(key, view, x, y, action)
+    }
+
+    /// Uploads and presents a decoded frame on `key`'s native window, preserving its
+    /// aspect-ratio letterbox layout. Returns `false` if the surface is unknown or hidden.
+    pub fn present_decoded_frame(&mut self, key: SurfaceKey, frame: &DecodedWorkFrame) -> bool {
+        let Some(managed) = self.surfaces.get_mut(&key) else {
+            return false;
+        };
+        if !managed.desc.visible {
+            return false;
+        }
+        let presented = self.backend.present_window_frame(
+            managed.handle,
+            frame,
+            managed.desc.view_size,
+            managed.desc.layout,
+        );
+        if presented {
+            managed.desc.frame_cleared = false;
+        }
+        presented
+    }
+
+    /// Immediately clears presented pixels on one managed surface window.
+    pub fn clear_surface_frame(&mut self, key: SurfaceKey) {
+        if let Some(managed) = self.surfaces.get_mut(&key) {
+            managed.desc.frame_cleared = true;
+            managed.desc.presented_revision = None;
+            self.backend.clear_window_frame(managed.handle);
+        }
+    }
+
+    /// Immediately clears presented frames across all managed windows (e.g. on focus loss,
+    /// ReleaseInput, disconnect, handoff, or revocation).
+    pub fn clear_all_frames(&mut self) {
+        for managed in self.surfaces.values_mut() {
+            managed.desc.frame_cleared = true;
+            managed.desc.presented_revision = None;
+            self.backend.clear_window_frame(managed.handle);
+        }
+    }
+
+    /// Immediately clears frames and destroys every managed native window.
+    pub fn destroy_all(&mut self) {
+        let entries = std::mem::take(&mut self.surfaces);
+        self.handle_to_surface.clear();
+        for (_, managed) in entries {
+            self.backend.clear_window_frame(managed.handle);
+            self.backend.destroy_window(managed.handle);
+        }
+    }
+}
+
+fn surface_visible_in_mode(surface: &Surface, mode: PresentationMode) -> bool {
+    match mode {
+        PresentationMode::Desktop => matches!(surface.kind, SurfaceKind::Monitor),
+        PresentationMode::AppWindows => {
+            matches!(surface.kind, SurfaceKind::Application | SurfaceKind::Dialog)
+        }
+        PresentationMode::SingleMonitor { display_id } => {
+            surface.kind == SurfaceKind::Monitor && surface.key.window.raw() == display_id
+        }
+    }
+}
+
+fn default_surface_title(surface: &Surface) -> String {
+    match surface.kind {
+        SurfaceKind::Monitor => format!("Workstation Display {}", surface.key.window.raw()),
+        SurfaceKind::Application => format!("Work App {}", surface.key.window.raw()),
+        SurfaceKind::Dialog => format!("Work Dialog {}", surface.key.window.raw()),
+    }
+}
+
+fn order_parents_first(surfaces: &[Surface]) -> Vec<&Surface> {
+    let mut ordered = Vec::with_capacity(surfaces.len());
+    let mut added = BTreeSet::new();
+    for _ in 0..=surfaces.len() {
+        let before = ordered.len();
+        for s in surfaces {
+            if added.contains(&s.key) {
+                continue;
+            }
+            if s.parent.is_none_or(|p| added.contains(&p)) {
+                ordered.push(s);
+                added.insert(s.key);
+            }
+        }
+        if ordered.len() == before {
+            break;
+        }
+    }
+    ordered
+}
+
+#[cfg(test)]
+pub(crate) mod test_backend {
+    use super::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct FakeWindow {
+        pub parent: Option<NativeWindowId>,
+        pub visible: bool,
+        pub modal: bool,
+        pub cleared_count: u32,
+        pub focus_count: u32,
+        pub bounds: Rect,
+        pub presented_frames: Vec<(u32, u32, u32)>,
+    }
+
+    #[derive(Default, Debug)]
+    pub struct FakeWindowBackend {
+        next: u64,
+        pub windows: BTreeMap<NativeWindowId, FakeWindow>,
+        pub destroyed: Vec<NativeWindowId>,
+    }
+
+    impl NativeWindowBackend for FakeWindowBackend {
+        fn create_window(
+            &mut self,
+            desc: &SurfaceWindowDescriptor,
+            parent: Option<NativeWindowId>,
+        ) -> Result<NativeWindowId, String> {
+            self.next += 1;
+            let id = NativeWindowId(self.next);
+            self.windows.insert(
+                id,
+                FakeWindow {
+                    parent,
+                    visible: desc.visible,
+                    modal: desc.modal,
+                    cleared_count: 0,
+                    focus_count: 0,
+                    bounds: desc.bounds,
+                    presented_frames: Vec::new(),
+                },
+            );
+            Ok(id)
+        }
+
+        fn update_window(&mut self, handle: NativeWindowId, desc: &SurfaceWindowDescriptor) {
+            if let Some(win) = self.windows.get_mut(&handle) {
+                win.bounds = desc.bounds;
+                win.modal = desc.modal;
+            }
+        }
+
+        fn set_parent(&mut self, handle: NativeWindowId, parent: Option<NativeWindowId>) {
+            if let Some(win) = self.windows.get_mut(&handle) {
+                win.parent = parent;
+            }
+        }
+
+        fn set_visible(&mut self, handle: NativeWindowId, visible: bool) {
+            if let Some(win) = self.windows.get_mut(&handle) {
+                win.visible = visible;
+            }
+        }
+
+        fn focus_window(&mut self, handle: NativeWindowId) {
+            if let Some(win) = self.windows.get_mut(&handle) {
+                win.focus_count += 1;
+            }
+        }
+
+        fn present_window_frame(
+            &mut self,
+            handle: NativeWindowId,
+            frame: &DecodedWorkFrame,
+            _view_size: ViewSize,
+            _layout: Option<ViewLayout>,
+        ) -> bool {
+            let Some(win) = self.windows.get_mut(&handle) else {
+                return false;
+            };
+            win.presented_frames
+                .push((frame.width, frame.height, frame.frame_number));
+            true
+        }
+
+        fn clear_window_frame(&mut self, handle: NativeWindowId) {
+            if let Some(win) = self.windows.get_mut(&handle) {
+                win.cleared_count += 1;
+                win.presented_frames.clear();
+            }
+        }
+
+        fn destroy_window(&mut self, handle: NativeWindowId) {
+            if self.windows.remove(&handle).is_some() {
+                self.destroyed.push(handle);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_backend::FakeWindowBackend;
+    use super::*;
+    use nightjar_policy::workstation::{
+        AttachmentResponse, AttachmentResult, FrameStamp, PresentationId, Role, Scope, WorkOffer,
+        windows::{Incarnation, WindowId},
+    };
+
+    fn key(window: u64, incarnation: u64) -> SurfaceKey {
+        SurfaceKey::new(WindowId::new(window), Incarnation::new(incarnation))
+    }
+
+    fn attached_controller() -> (WindowController, FrameStamp) {
+        let mut controller = WindowController::new();
+        controller.negotiate(WorkOffer::Compatible);
+        let scope = Scope {
+            presentation: PresentationId::new(1),
+            role: Role::Control,
+        };
+        let req = controller.begin_attach(scope).unwrap().request;
+        controller
+            .receive_attachment(AttachmentResponse {
+                request: req.request,
+                selection_revision: req.selection_revision,
+                result: AttachmentResult::Affirmative {
+                    generation: 5,
+                    isolation_verified: true,
+                    scope,
+                },
+            })
+            .unwrap();
+        let stamp = FrameStamp {
+            generation: 5,
+            selection_revision: req.selection_revision,
+            presentation: scope.presentation,
+        };
+        (controller, stamp)
+    }
+
+    #[test]
+    fn reconciles_two_app_windows_modal_dialog_parenting_resize_close_and_mode_switch() {
+        let (mut controller, stamp) = attached_controller();
+        let mut manager = MultiWindowManager::new(FakeWindowBackend::default());
+        manager.set_presentation_mode(PresentationMode::AppWindows);
+
+        let monitor = Surface {
+            key: key(1, 1),
+            kind: SurfaceKind::Monitor,
+            parent: None,
+            modal: false,
+            bounds: Rect {
+                x: 0,
+                y: 0,
+                width: 2560,
+                height: 1440,
+            },
+            scale_pct: 100,
+        };
+        let app_a = Surface {
+            key: key(10, 1),
+            kind: SurfaceKind::Application,
+            parent: None,
+            modal: false,
+            bounds: Rect {
+                x: 100,
+                y: 100,
+                width: 1280,
+                height: 720,
+            },
+            scale_pct: 125,
+        };
+        let app_b = Surface {
+            key: key(20, 1),
+            kind: SurfaceKind::Application,
+            parent: None,
+            modal: false,
+            bounds: Rect {
+                x: 300,
+                y: 200,
+                width: 1024,
+                height: 768,
+            },
+            scale_pct: 100,
+        };
+        let dialog = Surface {
+            key: key(30, 1),
+            kind: SurfaceKind::Dialog,
+            parent: Some(app_a.key),
+            modal: true,
+            bounds: Rect {
+                x: 400,
+                y: 300,
+                width: 480,
+                height: 320,
+            },
+            scale_pct: 125,
+        };
+
+        // Pass dialog before its parent in input slice; manager must create parent first.
+        let report = manager
+            .reconcile_snapshot(
+                &mut controller,
+                SurfaceSnapshot {
+                    stamp,
+                    revision: 1,
+                    surfaces: vec![dialog, monitor, app_a, app_b],
+                    focused: Some(app_a.key),
+                },
+            )
+            .unwrap();
+        assert_eq!(report.created.len(), 4);
+        assert_eq!(manager.surface_count(), 4);
+
+        // Modal dialog must be parented to app_a's native handle and receive routed focus!
+        let app_a_handle = manager.handle_for(app_a.key).unwrap();
+        let dialog_handle = manager.handle_for(dialog.key).unwrap();
+        let fake_dialog = &manager.backend().windows[&dialog_handle];
+        assert_eq!(fake_dialog.parent, Some(app_a_handle));
+        assert!(fake_dialog.modal);
+        assert_eq!(controller.focused(), Some(dialog.key));
+
+        // In AppWindows mode, monitor is hidden and the two apps + dialog are visible.
+        let visible = manager.visible_surfaces();
+        assert_eq!(visible, vec![app_a.key, app_b.key, dialog.key]);
+
+        // Present frames so actions & input work on app_b and dialog.
+        for s_key in [monitor.key, app_a.key, app_b.key, dialog.key] {
+            manager
+                .accept_surface_frame(
+                    &mut controller,
+                    SurfaceFrame {
+                        stamp,
+                        snapshot_revision: 1,
+                        surface: s_key,
+                        revision: 1,
+                    },
+                )
+                .unwrap();
+        }
+
+        // Resize & close on app_b forward cleanly through WindowController.
+        let resize_id = manager
+            .handle_resize(&mut controller, app_b.key, 1440, 900)
+            .unwrap();
+        assert_eq!(
+            controller.dispatch(resize_id).unwrap(),
+            nightjar_policy::workstation::windows::QueuedEvent::Action {
+                surface: app_b.key,
+                action: WindowAction::Resize {
+                    width: 1440,
+                    height: 900
+                }
+            }
+        );
+        let close_id = manager.handle_close(&mut controller, app_b.key).unwrap();
+        assert_eq!(
+            controller.dispatch(close_id).unwrap(),
+            nightjar_policy::workstation::windows::QueuedEvent::Action {
+                surface: app_b.key,
+                action: WindowAction::Close,
+            }
+        );
+
+        // Switching to Desktop mode shows monitor and hides app windows WITHOUT ending session.
+        manager.set_presentation_mode(PresentationMode::Desktop);
+        assert_eq!(manager.visible_surfaces(), vec![monitor.key]);
+        assert_eq!(
+            controller.session().phase(),
+            nightjar_policy::workstation::Phase::Attached
+        );
+
+        // Switching back to AppWindows restores app windows cleanly.
+        manager.set_presentation_mode(PresentationMode::AppWindows);
+        assert_eq!(
+            manager.visible_surfaces(),
+            vec![app_a.key, app_b.key, dialog.key]
+        );
+
+        // Clear all frames marks every surface cleared and notifies backend.
+        manager.clear_all_frames();
+        assert!(manager.descriptor(app_a.key).unwrap().frame_cleared);
+        assert_eq!(manager.backend().windows[&app_a_handle].cleared_count, 1);
+    }
+}

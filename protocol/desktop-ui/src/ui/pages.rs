@@ -1,5 +1,5 @@
-//! A PC's own pages (details, address, co-op sessions, shared folders) and the profile,
-//! shortcut and controller pages.
+//! A PC's own pages (details, address, co-op sessions, shared folders) and the shortcut
+//! and controller pages.
 
 use super::host_details_limiter::value_row;
 use super::*;
@@ -263,6 +263,11 @@ impl Launcher {
             section(ui, "PC");
             value_row(ui, tr("Streaming app"), &software);
             value_row(ui, tr("Address"), host.connect_address());
+            if host.reach == Reach::Offline && !host.checking
+                && let Some(reason) = host.error.as_deref().filter(|s| !s.trim().is_empty())
+            {
+                value_row(ui, tr("PC unreachable"), reason);
+            }
             if let Some(gpu) = host.info.as_ref().and_then(|info| info.gpu_type.as_deref()).filter(|gpu| !gpu.is_empty()) {
                 value_row(ui, tr("GPU"), gpu);
             }
@@ -582,210 +587,6 @@ impl Launcher {
         if cancel {
             self.folders.cancel_transfer(id);
         }
-    }
-
-    pub(super) fn profiles_page(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
-        let mut dirty = false;
-        let active_id = self.profiles.active;
-        let active = self.profiles.entries.iter().find(|p| Some(p.id) == active_id)
-            .map_or(tr("Main settings"), |p| p.name.as_str());
-        row(ui, "Active profile", "Main settings apply wherever the profile has no override.", |ui| {
-            Combo::from_id_salt("active-profile").selected_text(active).show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.profiles.active, None, tr("Main settings"));
-                for profile in &self.profiles.entries {
-                    ui.selectable_value(&mut self.profiles.active, Some(profile.id), &profile.name);
-                }
-            }).response
-        });
-        dirty |= self.profiles.active != active_id;
-        let button = primary_button(ui, "New profile");
-        if std::mem::take(&mut self.focus_screen) { button.request_focus(); }
-        if button.clicked() {
-            self.dialog = Dialog::ProfileName { id: None, name: String::new(), settings: Overrides::default(), error: None };
-            self.focus_dialog = true;
-        }
-        // An Apple TV has one screen, and tvOS keeps Wi-Fi names from apps without Apple's own
-        // entitlement: no profile per screen, no network choices, no mobile data. Its profiles
-        // are the active one and the saved ones.
-        let one_screen_no_ssid = cfg!(target_os = "tvos");
-        if let Some(screen) = self.profiles.screen.clone().filter(|_| !one_screen_no_ssid) {
-            ui.add_space(16.0);
-            section(ui, "This screen");
-            ui.label(trf("Nightjar is on {}.", &[&screen.name]));
-            let kept = self.profiles.for_screen();
-            let mut chosen = kept;
-            let name = self.profiles.entries.iter().find(|p| Some(p.id) == kept).map_or(tr("Follow the network choices"), |p| p.name.as_str());
-            row(ui, "Profile for this screen", "A stream started on this screen uses this profile, ahead of the network choices.", |ui| {
-                Combo::from_id_salt("screen-profile").selected_text(name).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut chosen, None, tr("Follow the network choices"));
-                    for profile in &self.profiles.entries { ui.selectable_value(&mut chosen, Some(profile.id), &profile.name); }
-                }).response
-            });
-            if chosen != kept {
-                match (chosen, kept) {
-                    (Some(id), _) => self.profiles.keep_for_screen(id, Some(&screen)),
-                    (None, Some(id)) => self.profiles.keep_for_screen(id, None),
-                    (None, None) => {}
-                }
-                dirty = true;
-            }
-        }
-        if !one_screen_no_ssid {
-            ui.add_space(16.0);
-            section(ui, "Network choices");
-            ui.label(self.network.description(&self.profiles.home_wifi));
-            if self.network.link_mbps > 0 {
-                ui.label(trf("Link speed: {} Mbps", &[&self.network.link_mbps]));
-            }
-            let selected = self
-                .profiles
-                .selected(self.network.kind(&self.profiles.home_wifi));
-            let selected_name = selected
-                .map(|id| {
-                    self.profiles
-                        .entries
-                        .iter()
-                        .find(|p| p.id == id)
-                        .map_or(tr("Missing profile; main settings apply"), |p| {
-                            p.name.as_str()
-                        })
-                })
-                .unwrap_or(tr("Main settings"));
-            ui.label(trf(
-                "Next stream: {}, then PC and game overrides.",
-                &[&selected_name],
-            ));
-            let before_auto = self.profiles.automatic;
-            row(
-                ui,
-                en("Choose automatically"),
-                en("Select a profile when a stream starts on this network."),
-                |ui| toggle(ui, &mut self.profiles.automatic),
-            );
-            dirty |= self.profiles.automatic != before_auto;
-            ui.add_enabled_ui(self.profiles.automatic, |ui| {
-                for (id, title, selected) in [("mobile-profile", en("Mobile or metered"), &mut self.profiles.mobile),
-                    ("home-profile", en("Home Wi-Fi"), &mut self.profiles.home), ("wifi-profile", en("Other Wi-Fi"), &mut self.profiles.wifi)] {
-                    let before_rule = *selected;
-                    let name = self.profiles.entries.iter().find(|p| Some(p.id) == before_rule).map_or(tr("Active profile"), |p| p.name.as_str());
-                    row(ui, title, "An unset rule follows your active profile.", |ui| {
-                        Combo::from_id_salt(id).selected_text(name).show_ui(ui, |ui| {
-                            ui.selectable_value(selected, None, tr("Active profile"));
-                            for profile in &self.profiles.entries { ui.selectable_value(selected, Some(profile.id), &profile.name); }
-                        }).response
-                    });
-                    dirty |= *selected != before_rule;
-                }
-                ui.label(tr("Home Wi-Fi names stay on this device. Names are case-sensitive."));
-                if !self.ssid_supported {
-                    ui.label(tr("macOS restricts Wi-Fi network names (SSIDs) without Location Services permission, so Wi-Fi connections match Other Wi-Fi instead of Home Wi-Fi."));
-                }
-                ui.add_enabled_ui(self.ssid_supported, |ui| {
-                    button_line(ui, |ui| {
-                        let edit = ui.add(egui::TextEdit::singleline(&mut self.home_wifi_name).hint_text(tr("Wi-Fi name")).char_limit(32));
-                        // Trimmed, so a name typed with stray spaces is added as it will be matched, and
-                        // Enter in the field adds it as the button does.
-                        let name = self.home_wifi_name.trim().to_owned();
-                        let valid = self.ssid_supported && !name.is_empty() && name.len() <= 32
-                            && !self.profiles.home_wifi.contains(&name) && self.profiles.home_wifi.len() < 50;
-                        let submitted = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                        if ui.add_enabled(valid, egui::Button::new(tr("Add"))).clicked() || (valid && submitted) {
-                            self.profiles.home_wifi.push(name);
-                            self.home_wifi_name.clear();
-                            dirty = true;
-                        }
-                        if self.ssid_supported
-                            && let Some(ssid) = &self.network.ssid
-                            && ui.add_enabled(!self.profiles.home_wifi.contains(ssid) && self.profiles.home_wifi.len() < 50, egui::Button::new(tr("Add current Wi-Fi"))).clicked() {
-                                self.profiles.home_wifi.push(ssid.clone());
-                                dirty = true;
-                            }
-                    });
-                });
-                if self.ssid_supported && self.profiles.automatic && self.wants_text_pad() {
-                    ui.add_space(space::S);
-                    text_pad(ui, &mut self.home_wifi_name, Some(32));
-                }
-                let wifi_before = self.profiles.home_wifi.len();
-                self.profiles.home_wifi.retain(|name| {
-                    !ui.horizontal(|ui| { ui.label(name); text_button(ui, "Remove").clicked() }).inner
-                });
-                dirty |= self.profiles.home_wifi.len() != wifi_before;
-            });
-            let before_limit = self.profiles.mobile_limit_kbps;
-            let limit_resp = row(
-                ui,
-                en("Mobile data bitrate limit"),
-                en(
-                    "Also applies to metered Wi-Fi or Ethernet, after all profile, PC and game overrides. 0 means no limit.",
-                ),
-                |ui| {
-                    step_value(
-                        ui,
-                        &mut self.profiles.mobile_limit_kbps,
-                        0..=500_000,
-                        1000.0,
-                        |d| d.speed(100).suffix(" kbps"),
-                    )
-                },
-            );
-            let drag_dirty_id = Id::unique("mobile-limit-drag-dirty");
-            let limit_edited =
-                self.profiles.mobile_limit_kbps != before_limit || limit_resp.changed();
-            if limit_resp.dragged() {
-                if limit_edited {
-                    ui.ctx().data_mut(|d| d.insert_temp(drag_dirty_id, true));
-                }
-            } else {
-                let was_dragging = ui.ctx().data_mut(|d| {
-                    let had = d.get_temp::<bool>(drag_dirty_id).unwrap_or(false);
-                    d.remove::<bool>(drag_dirty_id);
-                    had
-                });
-                if was_dragging || limit_edited {
-                    dirty = true;
-                }
-            }
-        }
-        section(ui, "Saved profiles");
-        let mut forget = None;
-        for profile in &self.profiles.entries {
-            ui.push_id(profile.id, |ui| {
-                let state = if Some(profile.id) == self.profiles.active { tr("Active for new streams") } else { tr("Saved profile") };
-                let state = profile.display_matcher.as_ref().map_or_else(|| state.to_owned(), |m| format!("{state} \u{b7} {}", trf("Kept for {}", &[&m.name])));
-                row(ui, &profile.name, &state, |ui| {
-                    ui.horizontal(|ui| {
-                        if quiet_button(ui, "Edit").clicked() { commands.push(Command::ProfileSettings(profile.id)); }
-                        ui.menu_button(tr("More"), |ui| {
-                            if profile.display_matcher.is_some() && ui.button(tr("Forget screen")).clicked() {
-                                forget = Some(profile.id);
-                                ui.close();
-                            }
-                            if ui.button(tr("Rename")).clicked() {
-                                self.dialog = Dialog::ProfileName { id: Some(profile.id), name: profile.name.clone(), settings: Overrides::default(), error: None };
-                                self.focus_dialog = true;
-                                ui.close();
-                            }
-                            if ui.button(tr("Duplicate")).clicked() {
-                                self.dialog = Dialog::ProfileName { id: None, name: String::new(), settings: profile.settings.clone(), error: None };
-                                self.focus_dialog = true;
-                                ui.close();
-                            }
-                            if ui.button(tr("Delete")).clicked() {
-                                self.dialog = Dialog::DeleteProfile { id: profile.id, name: profile.name.clone() };
-                                self.focus_dialog = true;
-                                ui.close();
-                            }
-                        }).response
-                    }).inner
-                });
-            });
-        }
-        if let Some(id) = forget {
-            self.profiles.keep_for_screen(id, None);
-            dirty = true;
-        }
-        if dirty { commands.push(Command::SaveProfiles); }
     }
 }
 

@@ -937,7 +937,6 @@ pub(crate) struct StreamLut {
     /// for zero-hitch re-enable.
     session_enabled: bool,
     loaded: Option<LoadedLut>,
-    last_decision: ActiveLutDecision,
     last_failed_file_id: Option<String>,
     renderer_unsupported_notified: bool,
     missing_asset_notified: Option<String>,
@@ -985,7 +984,6 @@ impl StreamLut {
             cached_hdr_slot,
             session_enabled: true,
             loaded: None,
-            last_decision: ActiveLutDecision::None,
             last_failed_file_id: None,
             renderer_unsupported_notified: false,
             missing_asset_notified: None,
@@ -1020,7 +1018,6 @@ impl StreamLut {
             self.bypass_notified = None;
             if !self.has_any_enabled_for_display() {
                 self.clear_loaded();
-                self.last_decision = ActiveLutDecision::None;
             }
         }
     }
@@ -1061,12 +1058,6 @@ impl StreamLut {
         self.loaded.is_some() && self.session_enabled
     }
 
-    /// Current policy decision from the last `prepare` call.
-    #[allow(dead_code)]
-    pub fn last_decision(&self) -> ActiveLutDecision {
-        self.last_decision
-    }
-
     /// Resolves the active LUT slot for `(display_id, effective_hdr_output, transfer)` and ensures
     /// its GPU texture is uploaded before KMS scanout, `video_only`, or `draw_direct` run.
     ///
@@ -1082,7 +1073,6 @@ impl StreamLut {
             if self.loaded.is_some() {
                 self.clear_loaded();
             }
-            self.last_decision = ActiveLutDecision::None;
             return PrepareOutcome {
                 active: false,
                 toast: None,
@@ -1126,7 +1116,6 @@ impl StreamLut {
                 StreamTransfer::Sdr => unreachable!(),
             }
         };
-        self.last_decision = decision;
 
         let Some(kind) = slot_kind_and_ref else {
             if self.loaded.is_some() {

@@ -1057,7 +1057,6 @@ mod linux {
     const VIDIOC_STREAMOFF: u32 = ioc(1, 19, 4);
     const VIDIOC_G_CTRL: u32 = iowr(27, std::mem::size_of::<Control>());
     const VIDIOC_S_CTRL: u32 = iowr(28, std::mem::size_of::<Control>());
-    const VIDIOC_G_EXT_CTRLS: u32 = iowr(71, std::mem::size_of::<ExtControls>());
     const VIDIOC_S_EXT_CTRLS: u32 = iowr(72, std::mem::size_of::<ExtControls>());
     const VIDIOC_DQEVENT: u32 = ioc(2, 89, std::mem::size_of::<Event>());
     const VIDIOC_SUBSCRIBE_EVENT: u32 = ioc(1, 90, std::mem::size_of::<EventSubscription>());
@@ -1598,11 +1597,6 @@ mod linux {
     }
 
     impl OutputLease {
-        /// The capture buffer this lease holds (session-internal identity, for logging).
-        pub fn buffer_index(&self) -> u32 {
-            self.index
-        }
-
         /// The generation of the session that decoded this picture.
         pub fn generation(&self) -> u64 {
             self.generation
@@ -2382,24 +2376,6 @@ mod linux {
                 .field("codec", &self.inner.params.codec)
                 .finish()
         }
-    }
-
-    /// Unused-by-demo kept ABI-visible: `VIDIOC_G_CTRL`/`VIDIOC_G_EXT_CTRLS` are part of the
-    /// control surface (profile reads for logging/tuning) even though open only sets values.
-    #[allow(dead_code)]
-    fn get_control(fd: BorrowedFd<'_>, id: u32) -> Result<i32> {
-        let mut control = Control {
-            id,
-            ..Default::default()
-        };
-        // SAFETY: `control` is a live v4l2_control for VIDIOC_G_CTRL on `fd`.
-        unsafe { ioctl(fd, VIDIOC_G_CTRL, &mut control, "VIDIOC_G_CTRL")? };
-        Ok(control.value)
-    }
-
-    #[allow(dead_code)]
-    fn ext_controls_request() -> (u32, u32) {
-        (VIDIOC_G_EXT_CTRLS, VIDIOC_S_EXT_CTRLS)
     }
 
     #[cfg(all(test, target_pointer_width = "64"))]

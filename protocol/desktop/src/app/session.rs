@@ -130,6 +130,7 @@ impl App {
         // A bitrate the player set before a reconnect keeps automatic bitrate off, as it was.
         let manual_bitrate = connecting.plan().bitrate_before_manual.is_some();
         let mut streaming = Streaming::new(connecting, session, facts, display);
+        self.overlay.disconnect_quits = self.disconnect_quits(&streaming);
         // Load custom mobile virtual pad layouts if saved in the config folder.
         let osc_land_path = self.store.dir().join("osc_layout_landscape.json");
         if let Ok(bytes) = std::fs::read(&osc_land_path)
@@ -529,6 +530,30 @@ impl App {
         }
     }
 
+    /// Use the same choice for the Control Center's warning and the actual
+    /// disconnect. An explicit CLI choice wins over this game's saved preference.
+    fn disconnect_quits(&self, streaming: &Streaming) -> bool {
+        let host = streaming.host_id;
+        let app = streaming.app();
+        let given = self
+            .cli
+            .as_ref()
+            .filter(|cli| cli.host == host)
+            .and_then(|cli| cli.launch.options.quit_after);
+        let chosen = streaming.quit_on_leave
+            || given.unwrap_or_else(|| {
+                self.hosts
+                    .get(host)
+                    .is_some_and(|h| h.record.quits_on_leave(&app.uuid, app.id))
+            });
+        nightjar_policy::launch::quits_on_leave(
+            chosen,
+            ui::policy_role(streaming.facts.role),
+            true,
+            second_screen::this_process(),
+        )
+    }
+
     pub(crate) fn end_stream(&mut self, exit: Exit) {
         // Before the overlay plane's renderer goes with the stream.
         self.gui_back_from_overlay();
@@ -601,37 +626,17 @@ impl App {
         if matches!(exit, Exit::User)
             && settings_after.is_none()
             && !install_host_update
-            && !second_screen::this_process()
+            && self.disconnect_quits(&streaming)
         {
             let app = streaming.app();
-            // Quit game confirmed in the stream menu, or the launch's own choice to quit on leaving.
-            // moonlight-qt's --quit-after or --no-quit-after on the command line stands for the game's own choice.
-            let given = self
-                .cli
-                .as_ref()
-                .filter(|cli| cli.host == host)
-                .and_then(|cli| cli.launch.options.quit_after);
-            let chosen = streaming.quit_on_leave
-                || given.unwrap_or_else(|| {
-                    self.hosts
-                        .get(host)
-                        .is_some_and(|h| h.record.quits_on_leave(&app.uuid, app.id))
-                });
-            if nightjar_policy::launch::quits_on_leave(
-                chosen,
-                ui::policy_role(streaming.facts.role),
-                true,
-                second_screen::this_process(),
-            ) {
-                eprintln!(
-                    "nightjar: quitting {} on the PC, as chosen for leaving its stream",
-                    app.name
-                );
-                self.launcher
-                    .toast(trf("Quitting {} on the PC…", &[&app.name]));
-                self.quitting_on_leave = Some((host, app.name.clone()));
-                self.hosts.quit_app(host);
-            }
+            eprintln!(
+                "nightjar: quitting {} on the PC, as chosen for leaving its stream",
+                app.name
+            );
+            self.launcher
+                .toast(trf("Quitting {} on the PC…", &[&app.name]));
+            self.quitting_on_leave = Some((host, app.name.clone()));
+            self.hosts.quit_app(host);
         }
         let streaming_app = streaming.app().id;
         // Settings → Advanced → Export latency CSV saves this file: the measurements of the last
@@ -880,12 +885,12 @@ impl App {
                 streaming.toggle_menu(window, &mut self.pads);
             }
             if streaming.menu_visible
-                && self.overlay.menu_page == stream_menu::Page::Grid
+                && self.overlay.menu.page == stream_menu::Page::Grid
                 && self.overlay.session_page.is_none()
                 && streaming.shortcut_sheet.is_none()
             {
                 // Who waits to join is on the Control Center's Guests page.
-                self.overlay.center.select(
+                self.overlay.menu.center.select(
                     &self.gui.ctx,
                     nightjar_policy::control_center::Module::Guests,
                 );

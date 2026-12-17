@@ -379,18 +379,6 @@ impl SharedImages {
         }
     }
 
-    /// Waits up to `timeout` for the decode that signals `value`.
-    pub fn wait_decode(&self, value: u64, timeout: Duration) -> Result<(), String> {
-        let semaphores = [self.decode];
-        let values = [value];
-        // SAFETY: The semaphore lives as long as self.
-        match unsafe { self.device.wait_semaphores(&vk::SemaphoreWaitInfo::default().semaphores(&semaphores).values(&values), timeout.as_nanos() as u64) } {
-            Ok(()) => Ok(()),
-            Err(vk::Result::TIMEOUT) => Err(format!("the PyroWave decode did not finish within {timeout:?}: the Vulkan device may be hung or lost")),
-            Err(e) => Err(format!("waiting for the PyroWave decode failed ({e})")),
-        }
-    }
-
     /// Signals the next value on the reuse timeline once everything queued so far is done, the
     /// presenter's copy out of a set among it, and returns the value. Under SDL's queue lock, so
     /// it follows SDL's last submission and the values reach the queue in order.

@@ -1,9 +1,6 @@
-//! Home: the cinematic full-bleed hero stage (`hero_stage.rs`), followed directly by clean
-//! edge-to-edge cover shelves (Recently played / Continue, Favourites, library rows, and PCs).
+//! Home, with a compact Play or Resume row above recent games, favourites, library and PCs.
 
-use super::backdrop::Want;
 use super::design_tokens as t;
-use super::hero_stage::Under;
 use super::*;
 
 mod recent;
@@ -74,38 +71,6 @@ impl HomeData {
             slices,
             hero,
         }
-    }
-}
-
-/// What a page about game `app` wants behind it.
-pub(super) fn ambient_for(view: &View<'_>, host: u64, app: u32, title: &str) -> Want {
-    let Some(pc) = view.hosts.get(host) else {
-        return Want::Keep;
-    };
-    match pc.art.get(&(app as i32)) {
-        // A cover comes with its ambient, baked off this thread and handed over together; until
-        // then, and while it is on its way, what shows stays.
-        // One whose cover was given up for room kept its ambient.
-        Some(Art::Ready(_) | Art::Dropped) => match pc.ambient.get(&(app as i32)) {
-            Some(texture) => Want::Art {
-                key: format!("{host}:{app}"),
-                texture: texture.clone(),
-                glow: pc
-                    .ambient_glow
-                    .get(&(app as i32))
-                    .copied()
-                    .unwrap_or(Color32::TRANSPARENT),
-            },
-            None => Want::Keep,
-        },
-        Some(Art::Loading) => Want::Keep,
-        Some(Art::Missing) => Want::Tile {
-            title: title.to_owned(),
-        },
-        None if pc.reach == Reach::Online => Want::Keep,
-        None => Want::Tile {
-            title: title.to_owned(),
-        },
     }
 }
 
@@ -193,10 +158,10 @@ impl Launcher {
             library,
             slices,
             hero,
-        } = data;
+        } = &data;
         let (playing, recent, starred) = (&slices.playing, &slices.recent, &slices.starred);
         let entries = library.shown();
-        let home_rows = cached_home_rows(ui.ctx(), &library, sources, &self.settings, &self.recents);
+        let home_rows = cached_home_rows(ui.ctx(), library, sources, &self.settings, &self.recents);
         let group = home_rows.shown_group;
         let rows = &home_rows.rows;
         let loading = library_loading(view);
@@ -235,11 +200,6 @@ impl Launcher {
         let scrolled = page_scroll(ui, "home", to_top, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let mut first = true;
-            // The hero's art lies under everything on the page, from its top.
-            let under = Under {
-                slot: ui.painter().add(egui::Shape::Noop),
-                page_top: ui.cursor().top() - chrome::page_top(ui.ctx()),
-            };
             // A failed read stays on screen beside the last good data.
             for host in &view.hosts.list {
                 if let Some(error) = &host.native.error {
@@ -263,16 +223,36 @@ impl Launcher {
             }
             let width = ui.available_width();
             let card_w = card_grid_on(ui, CARD_GAP).1;
-            match &hero {
-                Some(hero) => {
-                    let entry = entry_for(hero.host, hero.app);
-                    this.hero_stage(ui, view, sources, hero, entry, under, &mut first, commands);
-                }
-                // No games at all: the dark stage and its one line, once the library has been read.
-                None if entries.is_empty() && !loading => this.empty_stage(ui, view, commands),
-                None => {}
+            this.hero_stage(ui, view, sources, &data, &mut first, commands);
+            if hero.is_some() && gap.is_none() {
+                ui.add_space(space::S);
+                ui.painter().hline(page.x_range(), ui.cursor().top() + 2.0,
+                    Stroke::new(1.0, OUTLINE_VARIANT.gamma_multiply(0.65)));
             }
             let mut actions_shown = false;
+            // The primary action may be to the right of a whole shelf. Down always
+            // moves to its first item, including in List where geometry would skip it.
+            if ui.memory(|m| m.has_focus(Id::unique("hero-play"))) && ui.input(|i| i.key_pressed(Key::ArrowDown)) {
+                let next = recent_shelf.first().map(|item| item.key.clone())
+                    .or_else(|| starred.first().map(favourite_key))
+                    .or_else(|| {
+                        let row = rows.first()?;
+                        let idx = row.game_indices.iter().copied().find(|idx| {
+                            this.settings.home_layout != HomeLayout::Rows || row.game_indices.len() == 1
+                                || !entries[*idx].copies.iter().any(|c| is_hero(c.host, c.app_id))
+                        })?;
+                        if this.settings.home_layout == HomeLayout::Rows && grid_up_to(width, this.cover_widest()).0 == 1 {
+                            return None;
+                        }
+                        Some(format!("{}:game:{}", row.key, entries[idx].key))
+                    });
+                if let Some(next) = next
+                    && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowDown))
+                {
+                    ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+                    this.restore_key = Some(next);
+                }
+            }
             if !recent_shelf.is_empty() {
                 this.shelf_head(ui, tr("Recently played"), None, &mut actions_shown);
                 // A Duo's screens are narrow enough for the cards to fill the row.
@@ -281,9 +261,10 @@ impl Launcher {
                 } else {
                     recent::WIDEST
                 };
+                let spacing = recent::gap(width);
                 let width = recent::card_width(width, recent_shelf.len(), widest);
                 ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::splat(CARD_GAP);
+                    ui.spacing_mut().item_spacing = Vec2::splat(spacing);
                     for item in &recent_shelf {
                         if let Some(source) = sources.iter().find(|s| s.id == item.host) {
                             this.recent_card(
@@ -563,7 +544,7 @@ impl Launcher {
                     let response = host_card(ui, host, &line, card_w);
                     let key = format!("host:{}", host.id);
                     this.focus_item(&response, &key, std::mem::take(&mut first));
-                    if response.clicked() {
+                    if pc_card_clicked(&response, host, this.settings.quick_resume) {
                         host_clicked(host, this.settings.quick_resume, commands);
                     }
                     if let Some(anchor) = menu_request(ui, &response, None) {
@@ -610,7 +591,7 @@ impl Launcher {
                     let action = |ui: &mut Ui, icon, label| {
                         if compact {
                             let (rect, _) = ui.allocate_exact_size(Vec2::splat(size.height), Sense::hover());
-                            round_button(ui, rect, icon, label)
+                            quiet_icon(ui, rect, Id::unique(("home-shelf", label)), icon, label, true)
                         } else {
                             button(ui, Some(icon), label, Tone::Quiet, size)
                         }

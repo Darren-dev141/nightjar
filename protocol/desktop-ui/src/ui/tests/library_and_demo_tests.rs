@@ -185,7 +185,7 @@ fn add_and_rename_say_what_a_field_takes_in_its_placeholder() {
     f.l.add_host_dialog();
     f.settle();
     assert!(shows(&f, "IP address or name"), "{:?}", f.drawn);
-    assert!(f.drawn.iter().all(|t| !t.trim_end().ends_with('.')), "no sentence: {:?}", f.drawn);
+    assert!(shows(&f, "Start the streaming app on your PC and connect both devices to the same network."), "{:?}", f.drawn);
     f.l.dialog = Dialog::Rename { host: f.hosts.list[0].id, text: String::new() };
     f.settle();
     assert!(shows(&f, "Desk"), "the name an empty field leaves: {:?}", f.drawn);
@@ -286,7 +286,15 @@ fn the_go_hint_names_what_the_control_does() {
     f.l.go(Screen::Home);
     f.settle();
     tab_until(&mut f, "Resume", "Resume");
-    tab_until(&mut f, "Quit game", "Quit game");
+    f.press(Key::Tab);
+    assert!(f.ctx.memory(|m| m.has_focus(Id::unique("hero-options"))));
+    assert!(shows(&f, "Options"));
+    f.press(Key::Enter);
+    assert!(matches!(f.l.dialog, Dialog::GameMenu { .. }));
+    let quit = last_text_at(&f, "Quit game");
+    let commands = f.click_at(quit, egui::PointerButton::Primary);
+    assert!(!commands.iter().any(|c| matches!(c, Command::CloseGame(_) | Command::QuitApp { .. } | Command::QuitAndLaunch { .. } | Command::Launch { .. })), "Quit must first ask for confirmation");
+    assert!(matches!(f.l.dialog, Dialog::ConfirmClose { .. } | Dialog::ConfirmQuit { .. }));
 }
 
 /// A key cap and a word for what has focus, for the device in the hand; nothing for a mouse.
@@ -366,7 +374,7 @@ fn try_again_on_a_failed_list_does_not_say_no_apps() {
     assert!(f.press(Key::Enter).iter().any(|c| matches!(c, Command::Refresh(_))), "Try again has the focus");
     f.hosts.list[0].apps = Apps::Loading;
     f.settle();
-    assert!(!shows(&f, "This PC lists no apps."), "{:?}", f.drawn);
+    assert!(!shows(&f, "No apps shared yet"), "{:?}", f.drawn);
     // The empty page's Refresh, answered empty, then read by something else.
     f.hosts.list[0].apps = Apps::Loaded(Arc::new(Vec::new()));
     f.l.refocus();
@@ -375,12 +383,12 @@ fn try_again_on_a_failed_list_does_not_say_no_apps() {
     assert!(f.frame(tap_key(Key::Enter).to_vec()).iter().any(|c| matches!(c, Command::Refresh(_))));
     f.hosts.list[0].apps = Apps::Loading;
     f.settle();
-    assert!(shows(&f, "This PC lists no apps."), "held while it reads: {:?}", f.drawn);
+    assert!(shows(&f, "No apps shared yet"), "held while it reads: {:?}", f.drawn);
     f.hosts.list[0].apps = Apps::Loaded(Arc::new(Vec::new()));
     f.settle();
     f.hosts.list[0].apps = Apps::Loading;
     f.settle();
-    assert!(!shows(&f, "This PC lists no apps."), "the answer ended it: {:?}", f.drawn);
+    assert!(!shows(&f, "No apps shared yet"), "the answer ended it: {:?}", f.drawn);
 }
 
 /// The smallest window holds the hero's whole row when Try again joins it: Play (or Resume) and
@@ -511,7 +519,7 @@ fn opening_the_page_already_open_adds_no_back_press() {
     f.l.open(Screen::Apps(id));
     f.settle();
     let depth = f.l.trail.len();
-    let picked = pcs::pc_action(&f.hosts.list[0]).command(id);
+    let picked = f.l.pc_action(&f.hosts.list[0]).command(id);
     assert!(matches!(picked, Command::OpenApps(host) if host == id), "what the sheet's row sends");
     f.l.open(Screen::Apps(id));
     assert_eq!(f.l.trail.len(), depth);
@@ -531,44 +539,58 @@ fn the_details_page_shows_the_address_and_the_gpu() {
     assert!(shows(&f, "192.0.2.7") && !shows(&f, "GPU"), "no empty line: {:?}", f.drawn);
 }
 
-/// A PC's page with a list has a round Refresh in its head, by keyboard too; it spins and keeps the
-/// focus while it reads, and leaves room for what a running game offers.
+/// A PC library shows text beside its toolbar icons where it fits. Refresh keeps
+/// keyboard focus while reading, and leaves room for the running game's actions.
 #[test]
-fn a_list_has_a_round_refresh_in_its_head() {
-    let square = |f: &Frames| {
-        f.ctx.memory(|m| m.focused()).and_then(|i| f.ctx.read_response(i)).map(|r| r.rect).filter(|r| (r.width() - r.height()).abs() < 1.0 && r.height() == 48.0)
+fn a_list_has_a_round_refresh_on_narrow_screens_and_a_labeled_refresh_on_wide_screens() {
+    let tool = |f: &Frames| {
+        f.ctx.memory(|m| m.focused()).filter(|id| *id != Id::unique("back"))
+            .and_then(|i| f.ctx.read_response(i)).map(|r| r.rect)
+            .filter(|r| r.center().y >= chrome::page_top(&f.ctx) && r.width() >= 48.0 && r.height() == 48.0)
     };
     let mut f = Frames::with(record("Den", true, true), Reach::Online, Some(answer(true, 0)), vec![game(7)]);
     let id = f.hosts.list[0].id;
     f.l.go(Screen::Apps(id));
     f.settle();
+    assert!(shows(&f, "View") && shows(&f, "Refresh"));
     let mut tabs = 0;
-    while square(&f).is_none() {
+    while tool(&f).is_none() {
         f.press(Key::Tab);
         tabs += 1;
         assert!(tabs < 12, "Tab reaches it");
     }
     // The list's View comes first, left of Refresh.
-    let sort = square(&f).expect("View");
+    let sort = tool(&f).expect("View");
     f.press(Key::Tab);
-    let at = square(&f).expect("it");
+    let at = tool(&f).expect("it");
+    assert_eq!(f.ctx.read_response(Id::unique(("apps-view", id))).unwrap().rect, sort);
+    assert_eq!(f.ctx.read_response(Id::unique(("apps-refresh", id))).unwrap().rect, at);
+    assert!(sort.width() > sort.height() && at.width() > at.height());
     assert!(sort.right() < at.left(), "{sort:?} {at:?}");
     assert!(at.right() > f.size.x - 120.0 && at.top() < 200.0, "the head's right: {at:?}");
     assert!(f.press(Key::Enter).iter().any(|c| matches!(c, Command::Refresh(host) if *host == id)));
     f.hosts.list[0].apps = Apps::Loading;
     f.settle();
     assert_eq!(library::head_refresh(&f.hosts.list[0], None), Some(true));
-    assert_eq!(square(&f), Some(at), "it keeps the focus while it spins");
+    assert_eq!(tool(&f), Some(at), "it keeps the focus while it spins");
     assert!(!f.press(Key::Enter).iter().any(|c| matches!(c, Command::Refresh(_))), "one read at a time");
     f.hosts.list[0].apps = Apps::Loaded(Arc::new(vec![game(7)]));
     f.settle();
-    assert_eq!(square(&f), Some(at));
+    assert_eq!(tool(&f), Some(at));
     assert_eq!(library::head_refresh(&f.hosts.list[0], None), Some(false));
     // Beside what a running game offers.
     f.hosts.list[0].info = Some(answer(true, 7));
     f.settle();
     let quit = f.placed.iter().find(|(t, ..)| t == "Quit game").map(|p| p.1).expect("Quit game");
     assert!(quit.right() < sort.left() && sort.right() < at.left(), "{quit:?} {sort:?} {at:?}");
+    // Resize without losing Refresh or the controls’ minimum touch targets.
+    f.size = vec2(375.0, 780.0);
+    f.settle();
+    let narrow = tool(&f).expect("Refresh keeps focus on a narrow device");
+    assert_eq!(narrow.size(), Vec2::splat(48.0));
+    let view = f.ctx.read_response(Id::unique(("apps-view", id))).unwrap().rect;
+    assert_eq!(view.size(), Vec2::splat(48.0));
+    assert!(view.right() < narrow.left());
     // No list, no second Refresh: the page's middle has it.
     f.hosts.list[0].apps = Apps::Loaded(Arc::new(Vec::new()));
     assert_eq!(library::head_refresh(&f.hosts.list[0], None), None);
@@ -669,12 +691,9 @@ fn a_control_tile_with_the_running_id_is_never_what_resume_runs() {
     assert!(matches!(crate::hosts::launch_target(host, 77, false), crate::hosts::LaunchApp::Ready(a) if a.is_control_action()), "the tile's own press still is its action");
 }
 
-/// Behind a page without art is the stage and nothing else: the canvas, the stage's one layer and
-/// the page colour, on every such page, in the default window at 150 %, a large window, the
-/// smallest one and 150 % in German. No disc, ring or speck is painted behind or between a page's
-/// cards, chips, rows and titles.
+/// No background layers behind the page, including at 150% and in German.
 #[test]
-fn behind_a_page_without_art_is_the_stage_and_nothing_else() {
+fn pages_without_art_have_one_opaque_canvas() {
     let pages = [Screen::Hosts, Screen::Settings, Screen::Help, Screen::Profiles, Screen::Controllers, Screen::Shortcuts, Screen::StreamHotkeys];
     let windows = [(vec2(1280.0, 800.0), 150, false), (vec2(1280.0, 800.0), 100, false), (vec2(1920.0, 1080.0), 100, false), (vec2(720.0, 490.0), 100, false), (vec2(1280.0, 800.0), 150, true)];
     for (window, zoom, german) in windows {
@@ -689,16 +708,8 @@ fn behind_a_page_without_art_is_the_stage_and_nothing_else() {
             f.settle();
             f.settle();
             let what = format!("{page:?} at {window:?}, {zoom} %{}", if german { ", German" } else { "" });
-            let screen = f.ctx.content_rect();
-            let behind = backdrop_shapes(&f);
-            let [egui::Shape::Rect(canvas), egui::Shape::Mesh(stage), egui::Shape::Mesh(ground)] = behind else {
-                panic!("{what}: the canvas, the stage and the page colour: {behind:?}");
-            };
-            assert_eq!(canvas.rect, screen, "{what}");
-            assert_eq!(Some(stage.texture_id), glass::backdrop_of(&f.ctx).top.map(|layer| layer.texture), "{what}: what glass samples");
-            assert!(stage.calc_bounds().contains_rect(screen), "{what}: the stage covers the window");
-            assert_eq!(ground.texture_id, egui::TextureId::default(), "{what}");
-            assert!((ground.calc_bounds().bottom() - screen.bottom()).abs() < 0.5 && ground.calc_bounds().width() >= screen.width() - 0.5, "{what}: the page colour to the window's foot");
+            assert_eq!(canvas_fill(&f), *NIGHT, "{what}");
+            assert_eq!(glass::backdrop_of(&f.ctx), glass::Backdrop::default());
         }
     }
 }

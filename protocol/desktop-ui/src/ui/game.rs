@@ -6,7 +6,7 @@ use super::design_tokens as t;
 use super::dialogs::hide_keys_of;
 use super::game_detail_cards;
 use super::hero_stage;
-use super::pcs::{pc_action, pc_line_of, PcAction, PcLine};
+use super::pcs::{pc_line_of, PcAction, PcLine};
 use super::store_badges::{self, StoreKind};
 use super::*;
 use super::{glass, spring};
@@ -24,10 +24,6 @@ pub(super) const COVER_MAX_W: f32 = crate::hosts::COVER_POINTS[0];
 const DETAIL_COVER_MAX_W: f32 = 248.0;
 #[cfg(test)]
 const COVER_FOOT: f32 = 40.0;
-/// The glow of the cover's colour and the dark shadow under it.
-const GLOW_BLUR: f32 = 90.0;
-const SHADOW_Y: f32 = 22.0;
-const SHADOW_BLUR: f32 = 54.0;
 /// Between cover and column, as a share of the page and at most.
 #[cfg(test)]
 const GAP_SHARE: f32 = 0.034;
@@ -149,11 +145,10 @@ impl ArtRow {
     }
 }
 
-/// The PC lists Neural Rendering's frame generation for this device.
-fn offers_neural(host: &Host) -> bool {
-    host.info.as_ref().is_some_and(|info| {
-        info.capabilities
-            .has(nightjar_policy::http::Feature::NeuralFrameGeneration)
+/// A saved cover can open offline. Reading or changing a game on the PC needs a live, paired offer.
+pub(super) fn offers_neural(host: &Host) -> bool {
+    host.reach == Reach::Online && host.paired() && host.info.as_ref().is_some_and(|info| {
+        info.capabilities.has(nightjar_policy::http::Feature::NeuralFrameGeneration)
     })
 }
 
@@ -349,61 +344,13 @@ impl Launcher {
             commands.push(Command::LoadApps(host_id));
         }
         let has_cover = game.artwork.cover.is_some();
-        // Always check hero art (works offline from disk cache and via SteamGridDB when offered).
-        hero_stage::request_hero_art(view, host_id, app_id, commands);
-
         let ctx = ui.ctx().clone();
-        let window = ctx.content_rect();
         let width = ui.available_width();
         let origin = ui.cursor().min;
-
-        // Unobstructed full-bleed sharp hero art banner spanning the upper ~48% of the viewport
-        // with a silky obsidian bottom dissolve and zero horizontal seam.
         let art = shown_cover_art(view, host_id, app_id, has_cover);
-        let banner_tex = match host.hero_art.get(&(app_id as i32)) {
-            Some(Art::Ready(tex)) => {
-                crate::hosts::cover_used(&ctx, tex);
-                Some(tex)
-            }
-            // iPhone Duo: no cover blown up to the window's width behind the title. Its logo or
-            // lettering made the title unreadable; the page's own tint of the cover stays.
-            _ if safe_area::duo(&ctx).is_some() => None,
-            _ => match art {
-                Some(Art::Ready(tex)) => {
-                    crate::hosts::cover_used(&ctx, tex);
-                    Some(tex)
-                }
-                _ => None,
-            },
-        };
-        // iPhone Duo has no header row here (its Back stands on the side rail).
         let header = if safe_area::duo(&ctx).is_some() { 0.0 } else { chrome::BACK_SIZE + space::L };
-        let page_top = (origin.y - chrome::page_top(&ctx) - header).min(window.top());
-        // iPhone Duo half open like a laptop: the art, the title and Play fill the upper half, and the
-        // rows start below the fold.
         let fold = safe_area::duo_fold_across(&ctx)
             .map(|fold| fold.translate(vec2(0.0, origin.y - chrome::page_top(&ctx) - header)));
-        let banner_h = match fold {
-            Some(fold) => fold.bottom() - page_top,
-            None => (window.height() * 0.48).clamp(280.0, 420.0),
-        };
-        if let Some(tex) = banner_tex {
-            let banner = Rect::from_min_max(
-                pos2(window.left(), page_top),
-                pos2(window.right(), page_top + banner_h),
-            );
-            let banner_shapes = hero_stage::hero_banner_shapes(
-                banner,
-                tex.id(),
-                tex.size_vec2(),
-                look(),
-                1.0,
-                true,
-            );
-            ui.painter()
-                .with_clip_rect(window)
-                .extend(banner_shapes);
-        }
 
         // Lookup IGDB facts once so header metadata, open editorial synopsis, and More details cards share them.
         let store_ref = game.store.as_ref().map(|s| (s.source.as_str(), s.id.as_str()));
@@ -418,13 +365,7 @@ impl Launcher {
             .map(str::trim)
             .filter(|s| !s.is_empty());
 
-        // Let the upper hero art breathe unobstructed while keeping Publisher & Time to beat above the 800p fold.
-        let hero_pad_top = if banner_tex.is_some() && window.height() >= 680.0 {
-            42.0
-        } else {
-            0.0
-        };
-        let mut header_origin = pos2(origin.x, origin.y + hero_pad_top);
+        let mut header_origin = origin;
         // As tall as the title and the buttons were last time.
         let head_h_id = Id::unique(("duo-game-head", host_id, app_id));
         let head_h = fold.and_then(|_| ctx.data(|d| d.get_temp::<f32>(head_h_id)));
@@ -433,14 +374,22 @@ impl Launcher {
         }
         let cover_w = (width * 0.085).clamp(84.0, 98.0).floor();
         let cover_h = (cover_w * 1.5).floor();
-        let cover_radius = 12.0;
+        let cover_radius = design_tokens::RADIUS_COVER;
         let cover = Rect::from_min_size(header_origin, vec2(cover_w, cover_h));
         let gap = 20.0;
-        let beside = width - cover_w - gap;
+        // Keep Play and its settings in the same column. A wide window gives
+        // the synopsis and game facts a separate, non-interactive reading column.
+        let has_details = facts.is_some_and(game_detail_cards::has_detail_cards);
+        let split = has_details && width >= 840.0;
+        let split_gap = space::L;
+        let left_w = ((width - split_gap) * 0.48).floor();
+        let beside_title = split && width >= 1040.0 && summary.is_some() && fold.is_none();
+        let head_w = if beside_title { left_w } else { width };
+        let beside = head_w - cover_w - gap;
         let head_col = if beside >= 260.0 {
             Rect::from_min_max(
                 pos2(cover.right() + gap, cover.top()),
-                pos2(origin.x + width, f32::INFINITY),
+                pos2(origin.x + head_w, f32::INFINITY),
             )
         } else {
             Rect::from_min_max(
@@ -454,16 +403,6 @@ impl Launcher {
         cover_response
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, game.title.clone()));
         let mut out = Vec::new();
-        glass::cover_glow(
-            &mut out,
-            &ctx,
-            cover,
-            cover_radius,
-            self.ambient.glow(),
-            GLOW_BLUR * 0.55,
-            SHADOW_Y * 0.5,
-            SHADOW_BLUR * 0.55,
-        );
         cover_shapes(
             ui,
             &mut out,
@@ -646,8 +585,7 @@ impl Launcher {
         let band_bottom = if let Some(summary_text) = summary
             && width >= 760.0
         {
-            let col_gap = 34.0;
-            let action_w = ((width - col_gap) * 0.42).clamp(320.0, 480.0).floor();
+            let action_w = if split { left_w } else { ((width - split_gap) * 0.42).max(320.0).floor() };
             let mut ay = band_top;
             if let Some((words, ink)) = note {
                 let line = ui
@@ -668,14 +606,10 @@ impl Launcher {
                 ay,
                 commands,
             );
-            // Open editorial synopsis directly beside the Play + 50/50 glass pills (no box container!).
-            let syn_left = origin.x + action_w + col_gap;
+            let syn_left = origin.x + action_w + split_gap;
+            let syn_top = if beside_title { header_origin.y + 8.0 } else { band_top + 2.0 };
             let syn_w = (origin.x + width - syn_left).max(160.0);
-            let syn_ink = if look() == Look::Day {
-                *ON_SURFACE
-            } else {
-                Color32::from_rgb(206, 212, 224)
-            };
+            let syn_ink = *ON_SURFACE_VARIANT;
             let syn_fmt = egui::TextFormat {
                 font_id: regular(15.0),
                 color: syn_ink,
@@ -693,8 +627,8 @@ impl Launcher {
             let syn_galley = ui.painter().layout_job(syn_job);
             let syn_h = syn_galley.size().y;
             ui.painter()
-                .galley(pos2(syn_left, band_top + 2.0), syn_galley, syn_ink);
-            actions_end.max(band_top + 2.0 + syn_h)
+                .galley(pos2(syn_left, syn_top), syn_galley, syn_ink);
+            actions_end.max(syn_top + syn_h)
         } else {
             let mut ay = band_top;
             if let Some((words, ink)) = note {
@@ -749,95 +683,47 @@ impl Launcher {
                 ctx.request_repaint();
             }
         }
-        let has_details = facts.is_some_and(game_detail_cards::has_detail_cards);
         let rows = self.game_rows(host, source, game, &state, &sources);
-
-        let bottom = if has_details && width >= 840.0 {
-            let facts = facts.expect("checked");
-            let card_data = detail_card_data(facts);
-            let split_gap = 24.0;
-            let left_w = ((width - split_gap) * 0.48).floor();
-            let details_end = game_detail_cards::paint_more_details(
-                ui,
-                facts,
-                &card_data,
-                origin.x,
-                origin.x + left_w,
-                below_y,
-            );
-            let rows_left = origin.x + left_w + split_gap;
-            let rows_heading = ui.painter().layout_no_wrap(
+        let rows_width = if split { left_w } else if has_details { width } else { width.min(COLUMN_MOST) };
+        let rows_right = origin.x + rows_width;
+        let mut rows_top = below_y;
+        if has_details {
+            let heading = ui.painter().layout_no_wrap(
                 tr("Stream & controls").to_owned(),
                 bold(t::TYPE_SECTION_SIZE),
                 *ON_SURFACE,
             );
-            ui.painter()
-                .galley(pos2(rows_left, below_y), rows_heading.clone(), *ON_SURFACE);
-            let rows_top = below_y + rows_heading.size().y + 12.0;
-            let mut rows_end = self.paint_rows(
-                ui,
-                &rows,
-                Rect::from_min_max(pos2(rows_left, rows_top), pos2(origin.x + width, f32::INFINITY)),
-                host,
-                commands,
-            );
-            rows_end = crate::ui::hub_conflict::draw_override_notice(
-                ui,
-                &host.native.hub,
-                game.app_id,
-                rows_left,
-                origin.x + width,
-                rows_end,
-            );
-            details_end.max(rows_end)
-        } else if has_details {
-            let facts = facts.expect("checked");
-            let card_data = detail_card_data(facts);
-            let details_end = game_detail_cards::paint_more_details(
+            ui.painter().galley(pos2(origin.x, rows_top), heading.clone(), *ON_SURFACE);
+            rows_top += heading.size().y + 12.0;
+        }
+        let rows_end = self.paint_rows(
+            ui,
+            &rows,
+            Rect::from_min_max(pos2(origin.x, rows_top), pos2(rows_right, f32::INFINITY)),
+            host,
+            commands,
+        );
+        let rows_end = crate::ui::hub_conflict::draw_override_notice(
+            ui,
+            &host.native.hub,
+            game.app_id,
+            origin.x,
+            rows_right,
+            rows_end,
+        );
+        let mut bottom = rows_end.max(cover.bottom());
+        if let Some(facts) = facts.filter(|_| has_details) {
+            let left = if split { rows_right + split_gap } else { origin.x };
+            let top = if beside_title { band_top } else if split { below_y } else { rows_end + space::L };
+            bottom = bottom.max(game_detail_cards::paint_more_details(
                 ui,
                 facts,
-                &card_data,
-                origin.x,
+                &detail_card_data(facts),
+                left,
                 origin.x + width,
-                below_y,
-            );
-            let rows_top = details_end + 8.0;
-            let mut rows_end = self.paint_rows(
-                ui,
-                &rows,
-                Rect::from_min_max(pos2(origin.x, rows_top), pos2(origin.x + width, f32::INFINITY)),
-                host,
-                commands,
-            );
-            rows_end = crate::ui::hub_conflict::draw_override_notice(
-                ui,
-                &host.native.hub,
-                game.app_id,
-                origin.x,
-                origin.x + width,
-                rows_end,
-            );
-            rows_end
-        } else {
-            let rows_left = origin.x;
-            let rows_right = (origin.x + width).min(origin.x + COLUMN_MOST);
-            let mut rows_end = self.paint_rows(
-                ui,
-                &rows,
-                Rect::from_min_max(pos2(rows_left, below_y), pos2(rows_right, f32::INFINITY)),
-                host,
-                commands,
-            );
-            rows_end = crate::ui::hub_conflict::draw_override_notice(
-                ui,
-                &host.native.hub,
-                game.app_id,
-                rows_left,
-                rows_right,
-                rows_end,
-            );
-            rows_end.max(cover.bottom())
-        };
+                top,
+            ));
+        }
 
         ui.advance_cursor_after_rect(Rect::from_min_max(origin, pos2(origin.x + width, bottom + 24.0)));
     }
@@ -913,16 +799,17 @@ impl Launcher {
 
         let play_rect = Rect::from_min_size(pos2(left, top), vec2(col_w, PLAY_H));
         if away {
-            let action = pc_action(host);
-            let words = action.words();
+            let action = self.pc_action(host);
+            let checking = action.checking(host);
+            let words = if checking { tr("Checking…") } else { action.words() };
             let icon = match action {
                 PcAction::Pair => Icon::Lock,
                 other => other.icon().unwrap_or(Icon::Refresh),
             };
-            let r = play_button(ui, play_rect, Id::unique("game-play"), icon, words, true, false);
+            let r = play_button(ui, play_rect, Id::unique("game-play"), icon, words, !checking, checking);
             self.focus_item(&r, "play", true);
             any_first = true;
-            if r.clicked() {
+            if game_action_clicked(&r, host, game, words, checking) {
                 commands.push(action.command(host.id));
             }
         } else {
@@ -939,7 +826,7 @@ impl Launcher {
             );
             self.focus_item(&r, "play", could_play);
             any_first |= could_play;
-            if r.clicked() {
+            if game_action_clicked(&r, host, game, label, working) {
                 self.press_play(host, game, state, commands);
             }
             let go = if state.resumes { en("Resume") } else { en("Play") };
@@ -956,7 +843,7 @@ impl Launcher {
         }
 
         let sec_gap = 10.0;
-        let sec_h = 46.0;
+        let sec_h = 48.0;
         let half_w = ((col_w - sec_gap) / 2.0).floor();
         let mut row_y = play_rect.bottom() + sec_gap;
 
@@ -1047,7 +934,7 @@ impl Launcher {
                             );
                             ui.scope_builder(UiBuilder::new().max_rect(spin), |ui| spinner(ui, 9.0));
                         }
-                        if end.clicked() {
+                        if game_action_clicked(&end, host, game, words, closing) {
                             self.press_end(host, game, state);
                         }
                     }
@@ -1111,18 +998,19 @@ impl Launcher {
         let could_play = state.could_play(host);
         let mut any_first = false;
         if away {
-            let action = pc_action(host);
-            let words = action.words();
+            let action = self.pc_action(host);
+            let checking = action.checking(host);
+            let words = if checking { tr("Checking…") } else { action.words() };
             let w = play_width(ui, words).max(PLAY_LEAST_W);
             let rect = flow.place(w, PLAY_H);
             let icon = match action {
                 PcAction::Pair => Icon::Lock,
                 other => other.icon().unwrap_or(Icon::Refresh),
             };
-            let r = play_button(ui, rect, Id::unique("game-play"), icon, words, true, false);
+            let r = play_button(ui, rect, Id::unique("game-play"), icon, words, !checking, checking);
             self.focus_item(&r, "play", true);
             any_first = true;
-            if r.clicked() {
+            if game_action_clicked(&r, host, game, words, checking) {
                 commands.push(action.command(host.id));
             }
         } else {
@@ -1145,7 +1033,7 @@ impl Launcher {
             );
             self.focus_item(&r, "play", could_play);
             any_first |= could_play;
-            if r.clicked() {
+            if game_action_clicked(&r, host, game, label, working) {
                 self.press_play(host, game, state, commands);
             }
             let go = if state.resumes { en("Resume") } else { en("Play") };
@@ -1215,7 +1103,7 @@ impl Launcher {
                 );
                 ui.scope_builder(UiBuilder::new().max_rect(spin), |ui| spinner(ui, 9.0));
             }
-            if r.clicked() {
+            if game_action_clicked(&r, host, game, words, closing) {
                 self.press_end(host, game, state);
             }
         }

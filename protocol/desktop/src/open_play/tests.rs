@@ -13,7 +13,7 @@ fn target() -> Target {
 }
 
 fn online(apps: AppsSeen) -> Option<HostSeen> {
-    Some(HostSeen { reach: Reach::Online, can_wake: true, paired: true, apps, session: SessionSeen::Free, reads: None })
+    Some(HostSeen { reach: Reach::Online, wake: WakeAvailability::Ready, paired: true, apps, session: SessionSeen::Free, reads: None })
 }
 
 fn ready() -> Seen {
@@ -26,7 +26,8 @@ fn going() -> Seen {
 }
 
 fn offline(can_wake: bool) -> Option<HostSeen> {
-    Some(HostSeen { reach: Reach::Offline, can_wake, paired: true, apps: AppsSeen::NotLoaded, session: SessionSeen::Waiting, reads: None })
+    let wake = if can_wake { WakeAvailability::Ready } else { WakeAvailability::NoAddress };
+    Some(HostSeen { reach: Reach::Offline, wake, paired: true, apps: AppsSeen::NotLoaded, session: SessionSeen::Waiting, reads: None })
 }
 
 /// A native PC's page during the start, with its session reads as counted.
@@ -261,6 +262,18 @@ fn a_prompt_waits_and_its_cancel_is_the_players_doing() {
 }
 
 #[test]
+fn a_disabled_wake_skips_automatic_start_without_claiming_the_address_is_missing() {
+    let now = Instant::now();
+    let host = HostSeen { wake: WakeAvailability::Disabled, ..offline(true).unwrap() };
+    let seen = Seen { host: Some(host), ..going() };
+    assert_eq!(begun(now).next(&seen, now), Step::Failed(Some(tr("Wake-on-LAN is turned off in Settings.").to_owned())));
+    // At sign-in an offline PC gets a chance to answer on its own.
+    let mut sign_in = Run { at_sign_in: true, ..begun(now) };
+    assert_eq!(sign_in.next(&seen, now), Step::Wait);
+    assert_eq!(sign_in.next(&going(), now), Step::Start(7));
+}
+
+#[test]
 fn an_offline_pc_is_woken_and_then_started() {
     let now = Instant::now();
     let mut run = begun(now);
@@ -356,11 +369,11 @@ fn what_cannot_start_says_why() {
     let failed = |seen: Seen| matches!(begun(now).next(&seen, now), Step::Failed(Some(_)));
     assert!(failed(Seen { host: None, ..going() }), "the PC was removed");
     assert!(failed(Seen { host: offline(false), ..going() }), "no address");
-    assert!(failed(Seen { host: Some(HostSeen { reach: Reach::Online, can_wake: true, paired: false, apps: AppsSeen::NotLoaded, session: SessionSeen::Waiting, reads: None }), ..going() }), "not paired");
+    assert!(failed(Seen { host: Some(HostSeen { reach: Reach::Online, wake: WakeAvailability::Ready, paired: false, apps: AppsSeen::NotLoaded, session: SessionSeen::Waiting, reads: None }), ..going() }), "not paired");
     assert!(failed(Seen { host: online(AppsSeen::Loaded(None)), ..going() }), "not in the list");
     assert!(failed(Seen { host: online(AppsSeen::Failed("x".into())), ..going() }), "no list");
     let mut run = begun(now);
-    let unknown = Seen { host: Some(HostSeen { reach: Reach::Unknown, can_wake: true, paired: true, apps: AppsSeen::NotLoaded, session: SessionSeen::Waiting, reads: None }), ..going() };
+    let unknown = Seen { host: Some(HostSeen { reach: Reach::Unknown, wake: WakeAvailability::Ready, paired: true, apps: AppsSeen::NotLoaded, session: SessionSeen::Waiting, reads: None }), ..going() };
     assert_eq!(run.next(&unknown, now), Step::Wait);
     assert!(matches!(run.next(&unknown, now + START_LIMIT + Duration::from_secs(10)), Step::Failed(Some(_))), "a PC that never answers");
 }

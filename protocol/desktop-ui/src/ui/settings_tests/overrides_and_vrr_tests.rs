@@ -232,11 +232,11 @@ fn sharper_colored_text_is_one_choice_hidden_under_pyrowave() {
     assert!(!shows(&f, "Video decoding") && shows(&f, "PyroWave decoder"), "{:?}", f.drawn);
 }
 
-/// A PC's own value on a row its codec hides (Sharper colored text under PyroWave) still counts;
-/// with the codec given back, the row shows with its box ticked, and the box gives it back.
+/// A PC's own value on a row its codec hides (4:4:4 full color under PyroWave) still counts;
+/// once the codec is reset back to main settings, the row reappears customized with its own Reset.
 #[test]
 fn a_pcs_own_value_on_a_hidden_row_comes_back_with_its_row() {
-    use egui::accesskit::{Role, Toggled};
+    use egui::accesskit::Role;
     let mut f = Frames::new(record("PC", true, false), Reach::Online);
     f.size = vec2(1280.0, 4000.0);
     f.ctx.enable_accesskit();
@@ -245,19 +245,23 @@ fn a_pcs_own_value_on_a_hidden_row_comes_back_with_its_row() {
     let id = f.hosts.list[0].id;
     f.l.open_host_settings(id, &f.hosts.list[0]);
     f.settle();
-    let row_box = |f: &Frames, row: &str| {
-        f.access.as_ref().expect("AccessKit is on").nodes.iter()
-            .find(|(_, n)| n.role() == Role::CheckBox && n.label() == Some("For this PC") && n.description() == Some(row))
-            .map(|(_, n)| (n.toggled(), n.bounds().expect("laid out")))
+    let row_reset = |f: &Frames, row: &str| {
+        let prefix = format!("Reset {row} to its default,");
+        f.access
+            .as_ref()
+            .expect("AccessKit is on")
+            .nodes
+            .iter()
+            .find(|(_, n)| n.role() == Role::Button && n.label().is_some_and(|l| l.starts_with(&prefix)))
+            .map(|(_, n)| n.bounds().expect("laid out"))
     };
-    assert!(row_box(&f, "4:4:4 full color").is_none() && shows(&f, "2 settings are set here."), "{:?}", f.drawn);
+    assert!(row_reset(&f, "4:4:4 full color").is_none() && shows(&f, "2 settings are set here."), "{:?}", f.drawn);
     let click = |f: &mut Frames, bounds: egui::accesskit::Rect| {
         f.click_at(Pos2::new(((bounds.x0 + bounds.x1) / 2.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32), egui::PointerButton::Primary);
     };
-    let (_, codec) = row_box(&f, "Video codec").expect("the codec's box");
+    let codec = row_reset(&f, "Video codec").expect("the codec's Reset button");
     click(&mut f, codec);
-    let (toggled, bounds) = row_box(&f, "4:4:4 full color").expect("the row is back");
-    assert_eq!(toggled, Some(Toggled::True), "with the PC's own value");
+    let bounds = row_reset(&f, "4:4:4 full color").expect("the row is back with its PC override");
     click(&mut f, bounds);
     assert!(f.l.edit_overrides.is_empty(), "{:?}", f.l.edit_overrides);
 }
@@ -343,9 +347,9 @@ fn a_pcs_value_without_a_row_counts_and_clears() {
     f.l.open_host_settings(id, &f.hosts.list[0]);
     f.settle();
     assert!(shows(&f, "1 setting is set here.") && shows(&f, "1 of them has no row on this page; Clear all clears it too."), "{:?}", f.drawn);
-    click_text(&mut f, "Clear all for this PC");
+    click_text(&mut f, "Reset overrides");
     click_text(&mut f, "Clear all");
-    assert!(f.l.edit_overrides.is_empty() && shows(&f, "Nothing is set here yet."), "{:?}", f.drawn);
+    assert!(f.l.edit_overrides.is_empty() && shows(&f, "Using main settings"), "{:?}", f.drawn);
 }
 
 /// Bitrate on mobile data is the profiles' cap, Android's list: on the main settings once this
@@ -599,7 +603,7 @@ fn desktop_menu_and_quit_combo_pickers_exclude_each_other() {
         gamepad_menu_combo: GamepadMenuCombo::SelectLbRbY,
         ..Settings::default()
     });
-    f.size = vec2(1920.0, 1600.0);
+    f.size = vec2(1920.0, 3200.0);
     open_folds(&mut f);
     in_section(&mut f, "Controller");
     let style = crate::glyphs::Style::Xbox;

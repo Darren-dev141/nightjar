@@ -15,6 +15,31 @@ use super::session::{server_command_payload, stream_controls_hint};
 use super::{Event, host_record_from_entry};
 
 #[test]
+fn wake_command_applies_the_active_profile_and_the_selected_pcs_override() {
+    use super::command::wake_allowed;
+    use super::{Display, Launcher, UiHosts};
+    use nightjar_desktop_config::config::{HostRecord, Profile};
+
+    let display = Display { width: 1920, height: 1080, refresh_hz: 60.0, refresh_reported: true };
+    let mut launcher = Launcher::new(Settings::default(), Default::default(), Default::default(), display);
+    launcher.tv = true;
+    let setting = |on: bool| serde_json::from_value(serde_json::json!({"wake_on_lan": on})).unwrap();
+    let mut model = UiHosts::without_discovery(vec![HostRecord::default(), HostRecord::default()], std::sync::Arc::new(|| {}));
+    let (a, b) = (model.list[0].id, model.list[1].id);
+    launcher.settings.wake_on_lan = true;
+    model.list[0].record.settings = Some(setting(false));
+    assert!(!wake_allowed(&launcher, &model, a));
+    assert!(wake_allowed(&launcher, &model, b));
+    launcher.profiles.entries = vec![Profile::new(1, "Quiet", setting(false))];
+    launcher.profiles.active = Some(1);
+    model.list[0].record.settings = Some(setting(true));
+    assert!(wake_allowed(&launcher, &model, a));
+    assert!(!wake_allowed(&launcher, &model, b));
+    launcher.settings.wake_on_lan = false;
+    assert!(wake_allowed(&launcher, &model, a));
+}
+
+#[test]
 fn stream_controls_hint_names_start_plus_back_not_quit_combo() {
     for capture in [false, true] {
         let with_pad = stream_controls_hint(1, capture);

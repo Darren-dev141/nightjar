@@ -183,14 +183,14 @@ impl WaitableLatencyState {
     }
 }
 
-/// Windows DXGI waitable-swapchain handle & MPO capability probe.
+/// Windows DXGI waitable-swapchain handle.
 #[cfg(windows)]
 pub mod native {
     use sdl3_sys::everything::*;
     use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
     use windows::Win32::Graphics::Dxgi::{
-        DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT, IDXGIOutput2,
-        IDXGISwapChain, IDXGISwapChain2,
+        DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT, IDXGISwapChain,
+        IDXGISwapChain2,
     };
     use windows::Win32::System::Threading::WaitForSingleObject;
     use windows::core::Interface;
@@ -326,33 +326,6 @@ pub mod native {
             }
         }
     }
-
-    /// Probes whether the swapchain's current DXGI output supports hardware Multi-Plane Overlays.
-    ///
-    /// # Safety
-    /// `renderer` must be the live D3D11 `SDL_Renderer` on the presenting thread.
-    pub unsafe fn probe_mpo_support(renderer: *mut SDL_Renderer) -> bool {
-        let raw = crate::render_device::live_renderer_pointer(
-            renderer,
-            SDL_PROP_RENDERER_D3D11_SWAPCHAIN_POINTER,
-        );
-        if raw.is_null() {
-            return false;
-        }
-        // SAFETY: borrowed live DXGI swapchain from SDL's D3D11 renderer on this thread.
-        unsafe {
-            let Some(sc) = IDXGISwapChain::from_raw_borrowed(&raw) else {
-                return false;
-            };
-            let Ok(output) = sc.GetContainingOutput() else {
-                return false;
-            };
-            let Ok(output2) = output.cast::<IDXGIOutput2>() else {
-                return false;
-            };
-            output2.SupportsOverlays().as_bool()
-        }
-    }
 }
 
 #[cfg(test)]
@@ -363,9 +336,18 @@ mod credit_tests {
     fn waitable_latency_enforces_strict_1_to_1_vsync_credit_gating() {
         // Gated strictly to blocking V-Sync presents.
         assert!(waitable_wait_allowed(true, false, false));
-        assert!(!waitable_wait_allowed(false, false, false), "Immediate/HostTimes must not wait");
-        assert!(!waitable_wait_allowed(true, true, false), "NoWait mode must not wait");
-        assert!(!waitable_wait_allowed(true, false, true), "blank_present must not wait");
+        assert!(
+            !waitable_wait_allowed(false, false, false),
+            "Immediate/HostTimes must not wait"
+        );
+        assert!(
+            !waitable_wait_allowed(true, true, false),
+            "NoWait mode must not wait"
+        );
+        assert!(
+            !waitable_wait_allowed(true, false, true),
+            "blank_present must not wait"
+        );
 
         let mut state = WaitableLatencyState::new(true);
         assert!(state.should_wait(true));
@@ -374,7 +356,10 @@ mod credit_tests {
         // 1. Wait succeeds -> credit held; a second wait before Present is suppressed.
         assert!(state.record(WaitOutcome::Signaled));
         assert!(state.has_wait_credit());
-        assert!(!state.should_wait(true), "refused/aborted frame must not double-wait");
+        assert!(
+            !state.should_wait(true),
+            "refused/aborted frame must not double-wait"
+        );
 
         // 2. Actual Present completes -> credit consumed, next frame (or redraw) waits 1:1.
         state.note_presented();

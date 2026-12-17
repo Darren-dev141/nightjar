@@ -5,7 +5,7 @@ use super::*;
 /// A PC's one action says what the screen and the line say, and does it.
 #[test]
 fn a_pc_offers_the_one_action_its_state_calls_for() {
-    let action_of = |f: &Frames| crate::ui::pcs::pc_action(&f.hosts.list[0]);
+    let action_of = |f: &Frames| f.l.pc_action(&f.hosts.list[0]);
     let line_of = |f: &Frames| crate::ui::pcs::pc_line_of(&f.hosts.list[0]);
     use crate::ui::pcs::{PcAction, PcLine};
     let click_action = |f: &mut Frames| {
@@ -42,6 +42,16 @@ fn a_pc_offers_the_one_action_its_state_calls_for() {
     assert_eq!((action_of(&f), line_of(&f)), (PcAction::Wake, PcLine::Offline));
     assert!(shows(&f, "Wake up") && shows(&f, "Offline"), "{:?}", f.drawn);
     assert!(click_action(&mut f).iter().any(|c| matches!(c, Command::Wake(_))));
+    f.l.profiles.entries = vec![crate::config::Profile::new(1, "Quiet", serde_json::from_str(r#"{"wake_on_lan":false}"#).unwrap())];
+    f.l.profiles.active = Some(1);
+    f.settle();
+    assert_eq!(action_of(&f), PcAction::TryAgain);
+    assert!(shows(&f, "Try again") && !shows(&f, "Wake up"));
+    assert!(matches!(click_action(&mut f).as_slice(), [Command::Refresh(_)]));
+    f.hosts.list[0].record.settings = Some(serde_json::from_str(r#"{"wake_on_lan":true}"#).unwrap());
+    f.settle();
+    assert_eq!(action_of(&f), PcAction::Wake);
+    assert!(matches!(click_action(&mut f).as_slice(), [Command::Wake(_)]));
     let mut f = Frames::new(HostRecord { mac: None, ..record("Den", true, true) }, Reach::Offline);
     assert_eq!(action_of(&f), PcAction::TryAgain);
     assert!(click_action(&mut f).iter().any(|c| matches!(c, Command::Refresh(_))));
@@ -54,8 +64,7 @@ fn a_pc_offers_the_one_action_its_state_calls_for() {
     assert!(click_action(&mut f).iter().any(|c| matches!(c, Command::Pair(_))));
 }
 
-/// An offline PC says why it did not answer in its options, and Try again shows Checking… on the
-/// card until the PC answers.
+/// The menu gives the next step, the details carry the diagnostic, and a new check hides it.
 #[test]
 fn an_offline_pc_says_why_and_try_again_shows_checking() {
     let refused = "The PC refused the connection. Is its streaming app running?";
@@ -65,12 +74,15 @@ fn an_offline_pc_says_why_and_try_again_shows_checking() {
     assert!(shows(&f, "Offline"), "{:?}", f.drawn);
     f.press(Key::F2);
     assert!(f.options_open());
-    assert!(shows(&f, refused), "the options name the reason: {:?}", f.drawn);
+    assert!(shows(&f, "Check that the PC is awake, connected and running its streaming app."));
+    assert!(!shows(&f, refused));
+    f.select_pc_option(HostOption::Details);
+    assert!(shows(&f, refused));
     f.press(Key::Escape);
     f.hosts.list[0].checking = true;
     f.settle();
     assert!(shows(&f, "Checking…") && !shows(&f, "Offline"), "{:?}", f.drawn);
-    assert!(crate::ui::pcs::offline_reason(&f.hosts.list[0]).is_none(), "no old reason while it checks");
+    assert!(crate::ui::pcs::offline_guidance(&f.hosts.list[0]).is_none(), "no old reason while it checks");
 }
 
 /// The rest of the card still does what selecting a PC always did.
@@ -88,7 +100,7 @@ fn selecting_a_pcs_card_opens_it_and_a_right_click_offers_its_menu() {
 
 /// Tab meets each card's action, then its More. The card itself takes no focus.
 #[test]
-fn a_pcs_card_has_two_stops_for_focus() {
+fn paired_card_exposes_settings_between_the_action_and_more() {
     let mut f = Frames::new(record("Den", true, true), Reach::Online);
     let (action, more) = f.card_and_dots();
     let card = pc_card_rect(&f);
@@ -97,7 +109,15 @@ fn a_pcs_card_has_two_stops_for_focus() {
     assert_eq!((more.width(), more.height()), (48.0, 48.0));
     f.press(Key::Tab);
     let focused = f.ctx.memory(|m| m.focused()).and_then(|id| f.ctx.read_response(id)).unwrap();
-    assert_eq!(focused.rect, more, "More comes after the action");
+    let id = f.hosts.list[0].id;
+    assert!(focused.rect.left() > action.right() && focused.rect.right() < more.left());
+    assert_eq!(focused.rect.size(), vec2(48.0, 48.0));
+    let commands = f.press(Key::Enter);
+    assert!(commands.iter().any(|cmd| matches!(cmd, Command::HostSettings(pc) if *pc == id)));
+    assert!(!commands.iter().any(|cmd| matches!(cmd, Command::Launch { .. })));
+    f.press(Key::Tab);
+    let focused = f.ctx.memory(|m| m.focused()).and_then(|id| f.ctx.read_response(id)).unwrap();
+    assert_eq!(focused.rect, more, "More comes after settings");
 }
 
 /// The halo of a focused action paints over the card beside it, so no neighbour cuts it.
@@ -265,13 +285,13 @@ fn a_running_app_offers_resume_and_quit_game_beside_its_name() {
     let name = "App 3";
     assert_eq!(f.drawn.iter().filter(|t| **t == name).count(), 2, "its chip and its cover: {:?}", f.drawn);
     assert!(shows(&f, "Resume") && shows(&f, "Quit game"), "{:?}", f.drawn);
-    for gone in ["Refresh", "PC settings"] {
-        assert!(!shows(&f, gone), "{gone} lives in the PC's menu now: {:?}", f.drawn);
-    }
+    assert!(!shows(&f, "PC settings"), "PC settings stay in the PC's menu: {:?}", f.drawn);
     let at = |f: &Frames, word: &str| f.placed.iter().find(|(t, ..)| t == word).map(|p| p.1).unwrap();
     let (resume, quit) = (at(&f, "Resume"), at(&f, "Quit game"));
     assert!(resume.right() < quit.left(), "{resume:?} {quit:?}");
-    assert!(1280.0 - quit.right() < 210.0, "at the right edge, by the round View and Refresh: {quit:?}");
+    let (view, refresh) = (at(&f, "View"), at(&f, "Refresh"));
+    assert!(quit.right() < view.left() && view.right() < refresh.left());
+    assert!((quit.center().y - refresh.center().y).abs() < 2.0 && 1280.0 - refresh.right() < 100.0);
     // The row does not grow for them: what runs does not move the grid.
     let top = f.ctx.memory(|m| m.focused()).and_then(|i| f.ctx.read_response(i)).expect("the running cover has focus").rect.top();
     let idle = app_grid(5, 0);
@@ -397,7 +417,7 @@ fn keys_walk_the_pcs_from_the_first_row_and_back_to_the_capsule() {
 
 /// A focused row's ring was cut thin at the list's top and its glow ended in a line across the panel.
 #[test]
-fn a_menu_rows_ring_and_glow_end_before_the_list_cuts_them() {
+fn a_menu_rows_focus_ring_ends_before_the_list_cuts_it() {
     let (mut f, _) = three_pcs();
     for key in [Key::Enter, Key::F2] {
         focus_capsule(&mut f);
@@ -405,21 +425,22 @@ fn a_menu_rows_ring_and_glow_end_before_the_list_cuts_them() {
         f.settle();
         assert!(!f.no_dialog(), "{key:?} opens a list");
         let row = f.ctx.memory(|m| m.focused()).and_then(|id| f.ctx.read_response(id)).expect("the first row has the focus").rect;
-        let (glow, clip) = meshes_drawn(&f)
+        let (ring, clip) = meshes_drawn(&f)
             .iter()
-            .find(|(mesh, _)| mesh.vertices.first().is_some_and(|v| v.color == shade::FOCUS_HALO_COLOR.get()))
+            .find(|(mesh, _)| mesh.vertices.iter().any(|v| v.color == shade::FOCUS_RING_COLOR.get())
+                && mesh.calc_bounds().contains_rect(row))
             .map(|(mesh, clip)| (mesh.calc_bounds(), *clip))
-            .expect("the focused row glows");
-        assert!(glow.contains_rect(row.expand(crate::theme::obsidian_ruby::FOCUS_GAP + crate::theme::obsidian_ruby::FOCUS_RING_WIDTH)), "{glow:?} goes around the ring of {row:?}");
-        assert!(clip.expand(0.6).contains_rect(glow), "{glow:?} is cut by {clip:?}");
+            .expect("the focused row has a crisp ring");
+        assert!(ring.contains_rect(row.expand(crate::theme::obsidian_ruby::FOCUS_GAP + crate::theme::obsidian_ruby::FOCUS_RING_WIDTH)), "{ring:?} goes around {row:?}");
+        assert!(clip.expand(0.6).contains_rect(ring), "{ring:?} is cut by {clip:?}");
         f.press(Key::Escape);
         f.settle();
     }
 }
 
-/// Enter on the card, on the PCs page: the card's own action.
+/// Selecting a paired PC in the switcher opens its page, even when it could wake up.
 #[test]
-fn picking_a_pc_does_what_enter_does_on_its_card() {
+fn picking_a_pc_opens_its_library_or_pairs_without_waking_or_launching() {
     for (name, want) in [("Den", 0), ("Attic", 1), ("Cellar", 2)] {
         let (mut f, ids) = three_pcs();
         f.click_at(capsule_at(&f, "Den"), egui::PointerButton::Primary);
@@ -429,45 +450,47 @@ fn picking_a_pc_does_what_enter_does_on_its_card() {
         assert!(f.no_dialog(), "{name}: the sheet closes");
         let id = ids[want];
         let did = commands.iter().any(|c| match want {
-            0 => matches!(c, Command::OpenApps(h) if *h == id),
             1 => matches!(c, Command::Pair(h) if *h == id),
-            _ => matches!(c, Command::Wake(h) if *h == id),
+            _ => matches!(c, Command::OpenApps(h) if *h == id),
         });
         assert!(did, "{name} did something else");
+        assert!(!commands.iter().any(|c| matches!(c, Command::Wake(_) | Command::Launch { .. })));
     }
 }
 
-/// A PC with no apps has nothing to start: no Desktop tile that could only fail, one line and Refresh.
+/// An empty list offers instructions and a stable Refresh. No Desktop tile is invented.
 #[test]
-fn a_pc_with_no_apps_shows_one_line_and_refresh() {
+fn a_pc_with_no_apps_shows_help_and_refresh() {
     let mut f = Frames::with(record("Den", true, true), Reach::Online, Some(answer(true, 0)), Vec::new());
     f.hosts.list[0].apps = Apps::Loaded(Arc::new(Vec::new()));
     let id = f.hosts.list[0].id;
     f.l.go(Screen::Apps(id));
     f.settle();
-    assert!(shows(&f, "This PC lists no apps.") && shows(&f, "Refresh"), "{:?}", f.drawn);
+    assert!(shows(&f, "No apps shared yet") && shows(&f, "Refresh"), "{:?}", f.drawn);
     assert!(!shows(&f, "Desktop"), "no tile to fail: {:?}", f.drawn);
     let focused = f.ctx.memory(|m| m.focused()).and_then(|i| f.ctx.read_response(i)).expect("Refresh has focus").rect;
     let at = |f: &Frames, text: &str| f.placed.iter().find(|(t, ..)| t == text).unwrap().1;
     assert!(focused.contains(at(&f, "Refresh").center()), "{focused:?}");
-    assert!(at(&f, "This PC lists no apps.").bottom() < focused.top());
+    assert!(at(&f, "No apps shared yet").bottom() < focused.top());
     let commands = f.frame(tap_key(Key::Enter).to_vec());
     assert!(commands.iter().any(|c| matches!(c, Command::Refresh(host) if *host == id)));
     assert!(!commands.iter().any(|c| matches!(c, Command::Launch { .. })));
     // While the answer is on its way the page holds still: no covers' places for a list that had none.
-    let line = at(&f, "This PC lists no apps.");
+    let line = at(&f, "No apps shared yet");
     f.hosts.list[0].apps = Apps::Loading;
     f.settle();
-    assert_eq!(at(&f, "This PC lists no apps."), line);
+    assert_eq!(at(&f, "No apps shared yet"), line);
     assert!(!shows(&f, "Loading the library\u{2026}"), "{:?}", f.drawn);
     // A list with a game in it lands as any.
     f.hosts.list[0].apps = Apps::Loaded(Arc::new(vec![game(7)]));
     f.settle();
-    assert!(!shows(&f, "This PC lists no apps.") && !shows(&f, "Refresh"), "{:?}", f.drawn);
+    assert!(!shows(&f, "No apps shared yet") && shows(&f, "Game"), "{:?}", f.drawn);
+    assert_eq!(f.drawn.iter().filter(|t| **t == "Refresh").count(), 1);
+    assert!(f.ctx.read_response(Id::unique(("apps-refresh", id))).unwrap().rect.contains(at(&f, "Refresh").center()));
     // Failed, it says so out loud with the way to try again.
     f.hosts.list[0].apps = Apps::Failed("The PC did not answer".into());
     f.settle();
-    assert!(shows(&f, "The library could not be loaded.") && shows(&f, "The PC did not answer") && shows(&f, "Try again"), "{:?}", f.drawn);
+    assert!(shows(&f, "Library unavailable") && shows(&f, "The PC did not answer") && shows(&f, "Try again"), "{:?}", f.drawn);
 }
 
 /// A PC that lists a Desktop entry has an ordinary tile for it, which starts it.
@@ -478,7 +501,8 @@ fn a_desktop_entry_the_pc_lists_is_a_normal_tile() {
     let id = f.hosts.list[0].id;
     f.l.go(Screen::Apps(id));
     f.settle();
-    assert!(!shows(&f, "Refresh") && !shows(&f, "This PC lists no apps."), "{:?}", f.drawn);
+    assert!(shows(&f, "Desktop") && !shows(&f, "No apps shared yet"), "{:?}", f.drawn);
+    assert_eq!(f.drawn.iter().filter(|t| **t == "Refresh").count(), 1);
     let commands = f.press(Key::Enter);
     assert!(commands.iter().any(|c| matches!(c, Command::Launch { host, app: 3, resume: false } if *host == id)));
 }

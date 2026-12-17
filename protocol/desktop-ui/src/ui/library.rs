@@ -24,10 +24,6 @@ const LOADING_ROWS: usize = 2;
 /// The capsules at the right of a PC's page.
 const ACTION_H: f32 = 48.0;
 const ACTIONS_GAP: f32 = 14.0;
-/// A PC's page with no list: the words' widest, and the room it holds under its header.
-const BARE_WORDS_W: f32 = 520.0;
-const BARE_FOOT: f32 = 120.0;
-const BARE_LEAST: f32 = 200.0;
 /// What a page's title keeps before the name of the running game gives way.
 const MIN_TITLE_ROOM: f32 = 160.0;
 
@@ -233,7 +229,7 @@ impl Launcher {
     /// Under an empty library, the way to games: wake a paired PC that can be woken, else go to the
     /// PCs, else add one.
     pub(super) fn empty_library_way(&mut self, ui: &mut Ui, view: &View<'_>, commands: &mut Vec<Command>) {
-        let asleep = view.hosts.list.iter().find(|h| h.paired() && h.reach == Reach::Offline && h.record.can_wake());
+        let asleep = view.hosts.list.iter().find(|h| h.paired() && h.reach == Reach::Offline && self.can_wake(h));
         ui.add_space(space::S);
         let (words, key) = match asleep {
             Some(host) => (trf("Wake {}", &[&host.display_name()]), "empty-library-wake"),
@@ -243,7 +239,7 @@ impl Launcher {
         // Alone, so a centred page (Home's empty stage) centres it and a column keeps it at its start.
         let r = quiet_button(ui, &words);
         self.focus_item(&r, key, true);
-        if r.clicked() {
+        if clicked_for(&r, (key, asleep.map(|h| (h.id, &h.record.unique_id)))) {
             match asleep {
                 Some(host) => commands.push(Command::Wake(host.id)),
                 None if !view.hosts.list.is_empty() => self.go(Screen::Hosts),
@@ -265,166 +261,135 @@ impl Launcher {
             self.go(Screen::Hosts);
             return;
         };
-        let running = host.running_app();
-        let (columns, width) = grid_up_to(ui.available_width(), self.cover_widest());
+        use availability::Availability;
+        let state = Availability::of(host, self.refreshing_empty);
+        if state != Availability::Empty || !matches!(host.apps, Apps::Loading) {
+            self.refreshing_empty = None;
+        }
+        self.library_focus(ui, host, state);
+        if state != Availability::Ready {
+            self.library_status(ui, view, host, state, commands);
+            return;
+        }
+        let Apps::Loaded(apps) = &host.apps else { return };
         ui.spacing_mut().item_spacing.y = GRID_ROW_GAP;
-        match &host.apps {
-            // Read again from an empty list: the same place, its button at work.
-            Apps::NotLoaded | Apps::Loading if self.refreshing_empty == Some(id) => {
-                self.bare_list(ui, id, tr("This PC lists no apps."), None, tr("Refresh"), true, false, commands);
+        // Hidden games stay out of the PC's list as off Home, unless asked for.
+        let source = Source::of(host);
+        // The sort chosen for Home orders this list too; by title A to Z it stays as the PC arranged it.
+        let sources: Vec<Source> = view.hosts.list.iter().map(Source::of).collect();
+        let library = self.library.get(&sources, &self.hidden_games);
+        let pc_list = self.library.pc_apps(
+            &source,
+            apps,
+            &library,
+            self.show_hidden_apps,
+            console::Sort::of(&self.settings),
+            &self.hidden_games,
+        );
+        let shown = &pc_list.indices;
+        let any_hidden = pc_list.any_hidden;
+        let slots = self.app_slots(ui, shown.len()).arrange(ui, shown.len(), any_hidden);
+        let columns = slots.columns;
+        // The running game lights the page from its cover, on screen or not (`page_backdrop`).
+        let running = running_app_id(host);
+        if let Some(app) = running {
+            request_cover_unseen(ui, view, id, app as u32, commands);
+        }
+        let total_rows = shown.len().div_ceil(columns);
+        let mut pinned = Vec::with_capacity(3);
+        let default = self.focus_screen.then(|| {
+            running.and_then(|id| shown.iter().position(|&idx| apps[idx].id == id)).unwrap_or(0)
+        });
+        if !shown.is_empty() {
+            push_pinned_row(&mut pinned, default.map(|i| i / columns));
+        }
+        for wanted in [&self.restore_key, &self.focused_key].into_iter().flatten() {
+            if let Some(raw) = wanted.strip_prefix("app:")
+                && let Ok(app_id) = raw.parse::<i32>()
+                && let Some(pos) = shown.iter().position(|&idx| apps[idx].id == app_id)
+            {
+                push_pinned_row(&mut pinned, Some(pos / columns));
             }
-            Apps::NotLoaded | Apps::Loading => {
-                // The covers' own places, so the list lands without a jump, under one word of what is
-                // going on.
-                loading_covers(ui, tr("Loading the library…"), LOADING_ROWS, false, self.cover_widest());
-            }
-            Apps::Failed(e) => {
-                self.refreshing_empty = None;
-                self.bare_list(ui, id, tr("The library could not be loaded."), Some(e), tr("Try again"), false, false, commands);
-            }
-            Apps::Loaded(apps) => {
-                self.refreshing_empty = None;
-                if apps.is_empty() {
-                    // Nothing listed is nothing to start, so no tile: the way on is to read it again.
-                    self.bare_list(ui, id, tr("This PC lists no apps."), None, tr("Refresh"), false, true, commands);
-                    return;
+        }
+        draw_culled_rows(ui, total_rows, slots.height, &pinned, |ui, row| {
+            let start = row * columns;
+            let chunk = &shown[start..(start + columns).min(shown.len())];
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = POSTER_GAP;
+                if slots.compact {
+                    let width = columns as f32 * (slots.width + POSTER_GAP) - POSTER_GAP;
+                    ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
                 }
-                // Hidden games stay out of the PC's list as off Home, unless asked for.
-                let source = Source::of(host);
-                // The sort chosen for Home orders this list too; by title A to Z it stays as the PC arranged it.
-                let sources: Vec<Source> = view.hosts.list.iter().map(Source::of).collect();
-                let library = self.library.get(&sources, &self.hidden_games);
-                let pc_list = self.library.pc_apps(
-                    &source,
-                    apps,
-                    &library,
-                    self.show_hidden_apps,
-                    console::Sort::of(&self.settings),
-                    &self.hidden_games,
-                );
-                let shown = &pc_list.indices;
-                let any_hidden = pc_list.any_hidden;
-                // The running game lights the page from its cover, on screen or not (`page_backdrop`).
-                if let Some(app) = running_app_id(host) {
-                    request_cover_unseen(ui, view, id, app as u32, commands);
-                }
-                let total_rows = shown.len().div_ceil(columns);
-                let mut pinned = Vec::with_capacity(3);
-                if self.focus_screen {
-                    let target = running
-                        .and_then(|r| {
-                            shown
-                                .iter()
-                                .position(|&idx| apps[idx].matches_running_app(r, None))
-                        })
-                        .unwrap_or(0);
-                    push_pinned_row(&mut pinned, (!shown.is_empty()).then_some(target / columns));
-                }
-                for wanted in [&self.restore_key, &self.focused_key].into_iter().flatten() {
-                    if let Some(raw) = wanted.strip_prefix("app:")
-                        && let Ok(app_id) = raw.parse::<i32>()
-                        && let Some(pos) = shown.iter().position(|&idx| apps[idx].id == app_id)
-                    {
-                        push_pinned_row(&mut pinned, Some(pos / columns));
-                    }
-                }
-                draw_culled_rows(ui, total_rows, cover_height(width), &pinned, |ui, row| {
-                    let start = row * columns;
-                    let chunk = &shown[start..(start + columns).min(shown.len())];
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = POSTER_GAP;
-                        for (i, &idx) in chunk.iter().enumerate() {
-                            let app = &apps[idx];
-                            let is_running = running.is_some_and(|r| app.matches_running_app(r, None));
-                            let art = shown_art(view, id, app.id as u32);
-                            let response = bare_poster(ui, Id::unique(("cover-in", id, app.id)), &app.name, art, if is_running { Badge::Running } else { Badge::None }, width);
-                            request_cover(ui, view, id, app.id as u32, &response, commands);
-                            let first = if running.is_some() { is_running } else { row == 0 && i == 0 };
-                            let key = format!("app:{}", app.id);
-                            self.focus_card(&response, &key, &key, first);
-                            let dots = cover_dots(ui, &response, response.rect, if is_running { Badge::Running } else { Badge::None });
-                            if response.clicked()
-                                && let Some(ask) = self.start_app(host, app, commands) {
-                                    self.ask(ask);
-                                }
-                            if let Some(anchor) = menu_request(ui, &response, dots.as_ref()) {
-                                self.open_menu(Dialog::GameMenu { host: id, game: GameTarget::Classic { app: app.id } }, anchor, key);
-                            }
+                for (i, &idx) in chunk.iter().enumerate() {
+                    let app = &apps[idx];
+                    let is_running = running == Some(app.id);
+                    let art = shown_art(view, id, app.id as u32);
+                    let cover = Id::unique(("cover-in", id, app.id));
+                    let mut action = en("Open");
+                    let (response, dots) = if slots.compact {
+                        let hidden = self.show_hidden_apps && any_hidden
+                            && console::is_hidden(&source, &app.uuid, app.id as u32, &self.hidden_games);
+                        let status = compact::status(host, app, is_running, hidden);
+                        action = match status {
+                            Some(compact::Status::Play) => en("Play"),
+                            Some(compact::Status::Resume | compact::Status::Running) => en("Resume"),
+                            _ => en("Open"),
+                        };
+                        slots.card(ui, cover, &app.name, art, status, true)
+                    } else {
+                        let badge = if is_running { Badge::Running } else { Badge::None };
+                        let response = bare_poster(ui, cover, &app.name, art, badge, slots.width);
+                        let dots = cover_dots(ui, &response, response.rect, badge);
+                        (response, dots)
+                    };
+                    request_cover(ui, view, id, app.id as u32, &response, commands);
+                    let first = default == Some(start + i);
+                    let key = format!("app:{}", app.id);
+                    self.focus_card(&response, &key, &key, first);
+                    if clicked_for(&response, (&host.record.unique_id, &app.name, &app.uuid, app.control, is_running))
+                        && let Some(ask) = self.start_app(host, app, commands) {
+                            self.ask(ask);
                         }
-                    });
-                });
-                // A focused-but-unloaded first poster still gets focus next frame.
-                if self.focus_screen && running.is_some() {
-                    self.focus_screen = false;
-                }
-                if any_hidden {
-                    let r = quiet_button(ui, if self.show_hidden_apps { tr("Hide hidden games") } else { tr("Show hidden games") });
-                    self.focus_item(&r, "show-hidden", shown.is_empty());
-                    if r.clicked() {
-                        self.show_hidden_apps = !self.show_hidden_apps;
+                    if let Some(anchor) = menu_request_going(ui, &response, dots.as_ref(), action) {
+                        self.open_menu(Dialog::GameMenu { host: id, game: GameTarget::Classic { app: app.id } }, anchor, key);
                     }
                 }
+            });
+        });
+        if any_hidden {
+            let r = quiet_button(ui, if self.show_hidden_apps { tr("Hide hidden games") } else { tr("Show hidden games") });
+            self.focus_item(&r, "show-hidden", shown.is_empty());
+            if r.clicked() {
+                self.show_hidden_apps = !self.show_hidden_apps;
             }
         }
     }
 
-    /// A PC's page with no list to show: one line (and what went wrong) and the action that reads the
-    /// list again, in the middle of the room the covers would have had. A press holds the page as it
-    /// is, its action at work, until the answer; only an empty list's (`empty`) stays that page.
-    #[allow(clippy::too_many_arguments)]
-    fn bare_list(&mut self, ui: &mut Ui, id: u64, line: &str, error: Option<&str>, action: &str, working: bool, empty: bool, commands: &mut Vec<Command>) {
-        const GAP: f32 = 20.0;
-        let top = ui.cursor().top();
-        let room = (ui.ctx().content_rect().bottom() - top - BARE_FOOT).max(BARE_LEAST);
-        let width = ui.available_width();
-        let (area, _) = ui.allocate_exact_size(vec2(width, room), Sense::hover());
-        let head = ui.painter().layout(line.to_owned(), semibold(t::TYPE_SECTION_SIZE), *ON_SURFACE, width.min(BARE_WORDS_W));
-        let cause = error.map(|e| ui.painter().layout(e.to_owned(), regular(t::TYPE_BODY_SIZE), *ERROR, width.min(BARE_WORDS_W)));
-        let words_h = head.size().y + cause.as_ref().map_or(0.0, |c| c.size().y + 6.0);
-        let mut y = area.center().y - (words_h + GAP + ACTION_H) / 2.0;
-        ui.painter().galley(pos2(area.center().x - head.size().x / 2.0, y), head.clone(), *ON_SURFACE);
-        y += head.size().y;
-        if let Some(cause) = cause {
-            y += 6.0;
-            ui.painter().galley(pos2(area.center().x - cause.size().x / 2.0, y), cause.clone(), *ERROR);
-            y += cause.size().y;
-        }
-        y += GAP;
-        let w = capsule_width(ui, action);
-        let rect = Rect::from_min_size(pos2(area.center().x - w / 2.0, y), vec2(w, ACTION_H));
-        let r = control_capsule(ui, rect, Id::unique(("bare-list", id)), Icon::Refresh, action, action, !working);
-        if working {
-            let spin = Rect::from_min_size(pos2(rect.left() + 20.0, rect.center().y - 9.5), Vec2::splat(19.0));
-            ui.scope_builder(UiBuilder::new().max_rect(spin), |ui| spinner(ui, 9.0));
-        }
-        self.focus_item(&r, "bare-list", true);
-        if r.clicked() {
-            self.refreshing_empty = empty.then_some(id);
-            commands.push(Command::Refresh(id));
-        }
-    }
-
-    /// The right of a PC's page: what a running game offers, then the list's round View and Refresh,
+    /// The right of a PC's page: what a running game offers, then the list's View and Refresh,
     /// which come and go together so neither moves while the list is read again. Returns how wide
     /// they are.
     pub(super) fn apps_head(&mut self, ui: &mut Ui, host: &Host, commands: &mut Vec<Command>) -> f32 {
-        let refresh = head_refresh(host, self.refreshing_empty);
-        let sortable = refresh.is_some();
-        let kept = refresh.map_or(0.0, |_| ACTION_H) + if sortable { ACTION_H + ACTIONS_GAP } else { 0.0 };
-        let running = self.running_actions(ui, host, kept + ACTIONS_GAP, commands);
-        let Some(working) = refresh else { return running };
-        let slot = ui.available_rect_before_wrap();
-        let top = ui.min_rect().center().y - ACTION_H / 2.0;
-        if sortable {
-            let rect = Rect::from_min_size(pos2(slot.right() - 2.0 * ACTION_H - ACTIONS_GAP, top), Vec2::splat(ACTION_H));
-            let r = round_button(ui, rect, Icon::Sliders, tr("View"));
-            self.focus_item(&r, "apps-view", false);
-            if r.clicked() {
-                self.open_menu(Dialog::ListView { host: Some(host.id) }, Anchor::Below(r.rect), "apps-view".into());
-            }
+        use availability::Availability;
+        if matches!(Availability::of(host, self.refreshing_empty),
+            Availability::Checking | Availability::Offline | Availability::Pair | Availability::Permission)
+        {
+            return 0.0;
         }
-        let rect = Rect::from_min_size(pos2(slot.right() - ACTION_H, top), Vec2::splat(ACTION_H));
-        let r = round_button_working(ui, rect, Icon::Refresh, tr("Refresh"), working);
+        let Some(working) = head_refresh(host, self.refreshing_empty) else {
+            return self.running_actions(ui, host, ACTIONS_GAP, commands);
+        };
+        let buttons = compact::Tools::fit(ui, self.tv);
+        let kept = buttons.width();
+        let top = ui.min_rect().center().y - tools_height(self.tv) / 2.0;
+        let running = self.running_actions(ui, host, kept + ACTIONS_GAP, commands);
+        let slot = ui.available_rect_before_wrap();
+        let start = pos2(slot.right() - kept, top);
+        let r = buttons.view(ui, host.id, start);
+        self.focus_item(&r, "apps-view", false);
+        if r.clicked() {
+            self.open_menu(Dialog::ListView { host: Some(host.id) }, Anchor::Below(r.rect), "apps-view".into());
+        }
+        let r = buttons.refresh(ui, host.id, start, working);
         self.focus_item(&r, "apps-refresh", false);
         if r.clicked() && !working {
             commands.push(Command::Refresh(host.id));
@@ -626,18 +591,19 @@ impl Launcher {
         slot.right() - plat_slot.left()
     }
 
-    /// What a running game offers at the right of its PC's page, `kept` from its edge: its name, Resume
-    /// and Quit game. They hang on the row's centre, so the row keeps its height whether something runs
-    /// or not. Returns how wide they are.
+    /// What a running game offers beside the PC name. Return the width taken from the title.
+    /// On a narrow window the actions move below it, leaving View and Refresh in place.
     fn running_actions(&mut self, ui: &mut Ui, host: &Host, kept: f32, commands: &mut Vec<Command>) -> f32 {
         if host.running_app().is_none() {
             return 0.0;
         }
+        let height = tools_height(self.tv);
         let mut slot = ui.available_rect_before_wrap();
         slot.max.x -= kept;
         let row = ui.min_rect();
-        let mid = row.center().y;
+        let mut mid = row.center().y;
         let name = at_sentence_start(&running_name(host));
+        let current = running_target(host);
         let quit_words = tr("Quit game");
         let quit_w = capsule_width(ui, quit_words);
         let resume = resume_target(host).map(|app| (app, action_width(ui, PcAction::Resume(app), f32::MAX)));
@@ -645,33 +611,49 @@ impl Launcher {
         let chip_w = info_chip_width(ui, Some(9.0), &name);
         // The title of the page comes first: a narrow window drops the chip, the dot on the cover and
         // Resume still say it.
-        let chip = slot.right() - row.left() - chrome::BACK_SIZE - wide - chip_w - ACTIONS_GAP >= MIN_TITLE_ROOM;
+        let title_room = slot.right() - row.left() - chrome::BACK_SIZE - wide;
+        let chip = title_room - chip_w - ACTIONS_GAP >= MIN_TITLE_ROOM;
+        let below = title_room < MIN_TITLE_ROOM;
+        let available = slot.right() + kept - row.left();
+        let stack = below && wide > available;
         if chip {
             wide += chip_w + ACTIONS_GAP;
         }
-        let mut x = slot.right() - wide;
+        let mut x = if below { row.left() } else { slot.right() - wide };
+        if below {
+            mid = row.bottom() + ACTIONS_GAP + height / 2.0;
+        }
         if chip {
             info_chip(ui, x, mid, Some(*OK), &name);
             x += chip_w + ACTIONS_GAP;
         }
         if let Some((app, w)) = resume {
-            let rect = Rect::from_min_size(pos2(x, mid - ACTION_H / 2.0), vec2(w, ACTION_H));
+            let w = if stack { available } else { w };
+            let rect = Rect::from_min_size(pos2(x, mid - height / 2.0), vec2(w, height));
             let said = trf("Resume {}", &[&name]);
-            let r = action_button(ui, rect, Id::unique(("apps-resume", host.id)), PcAction::Resume(app), &said);
+            let r = action_button(ui, rect, Id::unique(("apps-resume", host.id)), PcAction::Resume(app), &said, false);
             self.focus_item(&r, "apps-resume", false);
-            if r.clicked() {
+            if clicked_for(&r, (&current, app)) {
                 commands.push(PcAction::Resume(app).command(host.id));
             }
-            x += w + ACTIONS_GAP;
+            if stack {
+                mid += height + ACTIONS_GAP;
+            } else {
+                x += w + ACTIONS_GAP;
+            }
         }
-        let rect = Rect::from_min_size(pos2(x, mid - ACTION_H / 2.0), vec2(quit_w, ACTION_H));
+        let quit_w = if stack { available } else { quit_w };
+        let rect = Rect::from_min_size(pos2(x, mid - height / 2.0), vec2(quit_w, height));
+        if below {
+            ui.expand_to_include_y(rect.bottom());
+        }
         let r = control_capsule(ui, rect, Id::unique(("apps-quit", host.id)), Icon::Power, quit_words, quit_words, true);
         self.focus_item(&r, "apps-quit", false);
-        if r.clicked() {
+        if clicked_for(&r, current) {
             self.dialog = Dialog::ConfirmQuit { host: host.id, start: None, running: running_name(host), resume: None, named: host.running_app() };
             self.focus_dialog = true;
         }
-        wide
+        if below { 0.0 } else { wide }
     }
 
     /// "TV wants to pair" while a PC this device may approve for has a device waiting.
@@ -1111,10 +1093,40 @@ impl Launcher {
         }
         // The room a raised cover's ring needs at the top of the scroll comes out of the gap.
         ui.add_space(space::L - LIFT);
-        // Installed is offered while anything is not, so with nothing installed it holds no game.
         if shown.is_empty() {
             ui.add_space(LIFT);
-            ui.label(RichText::new(tr("No games match this filter.")).color(ON_SURFACE_VARIANT));
+            let searching = self.search_open && !self.library_query.trim().is_empty();
+            let filtered = self.library_filter != console::LibraryFilter::All
+                || self.genre_filter.is_some()
+                || self.length_filter.is_some();
+            let message = if searching {
+                tr("No games match your search.")
+            } else {
+                tr("No games match this filter.")
+            };
+            ui.label(RichText::new(message).color(ON_SURFACE_VARIANT));
+            ui.add_space(space::S);
+            ui.horizontal_wrapped(|ui| {
+                if searching {
+                    let clear = quiet_button(ui, "Clear search");
+                    self.focus_item(&clear, "clear-library-search", true);
+                    if clear.clicked() {
+                        self.library_query.clear();
+                        self.search_focus = true;
+                        self.focus_screen = false;
+                    }
+                }
+                if filtered {
+                    let reset = quiet_button(ui, "Clear filters");
+                    self.focus_item(&reset, "clear-library-filters", !searching);
+                    if reset.clicked() {
+                        self.library_filter = console::LibraryFilter::All;
+                        self.genre_filter = None;
+                        self.length_filter = None;
+                        self.focus_screen = true;
+                    }
+                }
+            });
             return;
         }
         let (columns, width) = grid_up_to(ui.available_width(), self.cover_widest());
@@ -1192,7 +1204,9 @@ impl Launcher {
         };
         // Named under the cover, on Home's shelves and in the grid of all games alike.
         let cover_id = cover.map_or_else(|| Id::unique(("cover-in", &entry.key)), |c| Id::unique(("cover-in", c.host, c.app_id)));
-        let response = poster_with_store(ui, cover_id, &entry.title, art, badge, entry.best().store.as_deref(), width);
+        // The store is already identified by its shelf header.
+        let store = entry.best().store.as_deref().filter(|_| !row.is_some_and(|name| name.starts_with("row:store:")));
+        let response = poster_with_store(ui, cover_id, &entry.title, art, badge, store, width);
         if let Some(c) = cover {
             request_cover(ui, view, c.host, c.app_id, &response, commands);
         }
@@ -1218,7 +1232,7 @@ impl Launcher {
     pub fn start_app(&mut self, host: &Host, app: &nightjar_policy::http::App, commands: &mut Vec<Command>) -> Option<Dialog> {
         let id = host.id;
         let running = host.running_app();
-        let is_running = running.is_some_and(|r| app.matches_running_app(r, None));
+        let is_running = helpers::is_running_entry(host, app);
         if app.is_control_action() {
             return Some(Dialog::ConfirmAction { host: id, app: app.id, name: app.name.clone() });
         }
@@ -1244,18 +1258,42 @@ impl Launcher {
     /// Home's hero read the same answer.
     pub(super) fn play_state(&self, host: &Host, source: &Source<'_>, game: &rubylight_native_api::library::Game) -> PlayState {
         let app_id = game.app_id;
-        let detail = console::detail(source, app_id, host.native_api());
+        let mut detail = console::detail(source, app_id, host.native_api());
         let classic = match &host.apps {
             Apps::Loaded(apps) => {
                 let pairs: Vec<(i32, &str)> = apps.iter().map(|a| (a.id, a.uuid.as_str())).collect();
-                console::classic_app(&pairs, &game.install_id, app_id).and_then(|id| apps.iter().find(|a| a.id == id)).cloned()
+                // The library may be a saved snapshot, or older than the app list. A reused
+                // number must never start another installation or invoke a control tile.
+                console::saved_classic_app(&pairs, &game.install_id, app_id)
+                    .and_then(|id| apps.iter().find(|a| a.id == id))
+                    .filter(|a| a.control == nightjar_policy::http::AppControl::None)
+                    .cloned()
             }
             _ => None,
         };
         let online = host.reach == Reach::Online;
-        // The classic app list can know a run the native session does not.
-        let classic_running = online
-            && classic.as_ref().zip(host.running_app()).is_some_and(|(app, running)| app.matches_running_app(running, None));
+        let access = availability::has_list_access(host);
+        let classic_running = online && access && classic.as_ref().is_some_and(|app| helpers::is_running_entry(host, app));
+        // Serverinfo and the library arrive independently. Never offer Quit for one title
+        // while the command would name the PC's different current game.
+        if !access {
+            detail.can_start = false;
+            detail.end = EndAction::None;
+            detail.state = GameState::Idle;
+        } else if online && let Some(running) = host.running_app() {
+            let same = classic.as_ref().map_or_else(|| {
+                match host.info.as_ref().and_then(|info| info.current_game_uuid.as_deref()) {
+                    Some(uuid) if !uuid.is_empty() && !game.install_id.is_empty() => uuid.eq_ignore_ascii_case(&game.install_id),
+                    _ => running as u32 == app_id,
+                }
+            }, |_| classic_running);
+            if !same {
+                detail.state = GameState::Idle;
+                detail.end = EndAction::None;
+                detail.can_start &= detail.installed;
+                detail.other_running = Some(running_name(host));
+            }
+        }
         let resumes = detail.resumes() || classic_running;
         let other_running = if resumes {
             None
@@ -1271,10 +1309,21 @@ impl Launcher {
 
     /// Play or Resume: asks first when it would replace another running game.
     pub(super) fn press_play(&mut self, host: &Host, game: &rubylight_native_api::library::Game, state: &PlayState, commands: &mut Vec<Command>) {
+        // The list can land as Enter repeats, even before the first loading frame.
+        // settle_play has already acted on the original press in that frame.
+        if commands.iter().any(|c| matches!(c, Command::Launch { .. })) {
+            return;
+        }
         let Some(app) = &state.classic else {
             // The list starts a stream and is not here yet: Play holds until it lands.
             if state.could_play(host) {
-                self.pending_play = Some(PendingPlay { host: host.id, app: game.app_id, screen: self.screen });
+                self.pending_play = Some(PendingPlay {
+                    host: host.id,
+                    host_uid: host.record.unique_id.clone(),
+                    app: game.app_id,
+                    install_id: game.install_id.clone(),
+                    screen: self.screen,
+                });
                 commands.push(Command::LoadApps(host.id));
             }
             return;
@@ -1298,14 +1347,14 @@ impl Launcher {
 
     /// Whether Play on this game is waiting for its PC's app list.
     pub(super) fn playing_soon(&self, host: u64, app: u32) -> bool {
-        self.pending_play.is_some_and(|p| p.host == host && p.app == app)
+        self.pending_play.as_ref().is_some_and(|p| p.host == host && p.app == app)
     }
 
     /// A Play that waited for the list: starts once the entry is there, and says so out loud if it
     /// cannot be. Leaving the page where it was pressed lets it go; an open dialog holds it, so no
     /// stream starts under a menu and no typed text gets replaced.
     pub(super) fn settle_play(&mut self, view: &View<'_>, sources: &[Source<'_>], commands: &mut Vec<Command>) {
-        let Some(pending) = self.pending_play else { return };
+        let Some(pending) = &self.pending_play else { return };
         if self.screen != pending.screen {
             self.pending_play = None;
             return;
@@ -1321,7 +1370,11 @@ impl Launcher {
             return;
         };
         let state = self.play_state(host, source, game);
-        let why = if !state.detail.can_start {
+        let why = if host.record.unique_id != pending.host_uid || !game.install_id.eq_ignore_ascii_case(&pending.install_id) {
+            Some(tr("This game is no longer in the PC’s library.").to_owned())
+        } else if !availability::has_list_access(host) {
+            Some(tr("Library access required").to_owned())
+        } else if !state.detail.can_start {
             Some(pc_line_of(host).words().to_owned())
         } else if matches!(host.apps, Apps::NotLoaded | Apps::Loading) {
             return;
@@ -1347,12 +1400,16 @@ impl Launcher {
 
     /// Quit game, through the native Close game where the PC allows it, else the classic quit.
     pub(super) fn press_end(&mut self, host: &Host, game: &rubylight_native_api::library::Game, state: &PlayState) {
-        self.dialog = if state.detail.end == EndAction::CloseGame {
+        self.dialog = Self::end_prompt(host, game, state);
+        self.focus_dialog = true;
+    }
+
+    pub(super) fn end_prompt(host: &Host, game: &rubylight_native_api::library::Game, state: &PlayState) -> Dialog {
+        if state.detail.end == EndAction::CloseGame {
             Dialog::ConfirmClose { host: host.id, name: game.title.clone() }
         } else {
             Dialog::ConfirmQuit { host: host.id, start: None, running: game.title.clone(), resume: None, named: host.running_app() }
-        };
-        self.focus_dialog = true;
+        }
     }
 
     /// Leaves the current screen for the one it was opened from.
@@ -1387,15 +1444,19 @@ fn filter_leading(filter: &console::LibraryFilter) -> super::popover::PopoverLea
     }
 }
 
+mod availability;
+mod compact;
+pub(super) use compact::tools_height;
 mod helpers;
 
+pub(super) use availability::has_list_access;
 pub use helpers::{
     asked_start, at_sentence_start, join_target, playing_elsewhere, policy_role, running_name,
 };
 pub(super) use helpers::{
-    card_neighbour, entry_index_in, favourite_key, favourite_neighbour, head_refresh, host_clicked,
-    length_name, library_loading, loading_covers, policy_control,
-    resume_target, ring_clearance, running_app_id, running_entry, shown_art, shown_cover_art,
+    card_neighbour, clicked_for, entry_index_in, favourite_key, favourite_neighbour, game_action_clicked, head_refresh, host_clicked,
+    is_running_entry, length_name, library_loading, loading_covers, pc_card_clicked, policy_control,
+    resume_target, ring_clearance, running_app_id, running_entry, running_target, shown_art, shown_cover_art,
     small_stream_offer, summary_sources, PendingPlay, PlayState,
 };
 #[cfg(test)]

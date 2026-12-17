@@ -152,7 +152,7 @@ pub(super) enum RebuildKind {
 /// reconfigures at every IDR (resolution/format switching at each keyframe)
 /// is served by rebuilds that succeed — capping successes would re-break
 /// exactly that stream. The rebuild count is kept for the log line instead.
-#[allow(dead_code)]
+#[cfg_attr(not(any(windows, target_os = "linux", test)), allow(dead_code))]
 pub(super) fn rebuild_decision(kind: RebuildKind, is_keyframe: bool) -> bool {
     kind == RebuildKind::ParameterChange && is_keyframe
 }

@@ -1,7 +1,6 @@
 //! The launcher: PCs, pairing, apps, settings, and launch card. Collects [`Command`]s for `App::command`.
 
 mod about;
-mod backdrop;
 mod cards;
 mod chrome;
 mod color_lut;
@@ -12,6 +11,7 @@ mod controller_studio;
 pub(crate) mod design_tokens;
 #[cfg(any(feature = "demo-library", test))]
 pub mod demo;
+mod destinations;
 mod dialogs;
 pub mod doctor_card;
 pub mod files;
@@ -50,6 +50,7 @@ mod store_badges;
 pub mod stream_hud;
 mod types;
 mod widgets;
+pub mod work;
 
 use egui::{
     pos2, vec2, Align, Align2, Color32, CornerRadius, Frame, Id, Key, Layout, Margin, Pos2, Rect, Response,
@@ -90,12 +91,14 @@ pub(crate) use icons::Icon;
 use navigation::{destination_icon, page_area};
 pub use types::{
     Command, ConnectingView, Dialog, HubConflictChoice, Screen, UpdateCheckStatus, View,
-    WakeRelayView, WakingView, DESTINATIONS, GUIDES,
+    WakeAvailability, WakeRelayView, WakingView, DESTINATIONS, GUIDES,
 };
 
 pub struct Launcher {
     pub screen: Screen,
     pub dialog: Dialog,
+    /// The current connection attempt is recovering a stream that was already running.
+    pub reconnecting: bool,
     pub settings: Settings,
     pub profiles: Profiles,
     pub network: crate::network_types::Network,
@@ -161,6 +164,7 @@ pub struct Launcher {
     focused_key: Option<String>,
     /// Where the open menu (PC options, a game's menu) is anchored.
     menu_anchor: Anchor,
+    host_menu_page: HostMenuPage,
     /// The All games page's filter.
     library_filter: console::LibraryFilter,
     /// All games' genre and length filters, from IGDB's facts; None shows every game.
@@ -179,6 +183,8 @@ pub struct Launcher {
     home_ready: bool,
     /// No PC is known yet: Home is the PCs' first run (`Launcher::ui`).
     no_pcs: bool,
+    /// Resolve the successful pairing's name from the current PC list on arrival.
+    paired_notice: Option<u64>,
     /// Some PC has a native library: Home is where Back ends. App lists alone leave that to the
     /// list of PCs, as on Android.
     home_root: bool,
@@ -186,8 +192,18 @@ pub struct Launcher {
     header_width: f32,
     /// The game Home is about; the chrome's PC capsule speaks of its PC.
     hero: Option<home::Hero>,
-    /// What lies behind the page.
-    ambient: backdrop::Ambient,
+    /// Current, eligible Work page only. The local preference lives on the PC record.
+    work_host: Option<u64>,
+    /// Only a check requested here should keep the Work action busy during a native read.
+    work_check: Option<u64>,
+    /// Origin for a controller step between paints. Only the live host can
+    /// accept the choice, and every frame resolves eligibility afresh.
+    home_tabs: Option<(Screen, u64)>,
+    workspace_panel: crate::workspaces::WorkspacePanel,
+    /// Nightjar 8.0 Work destination state (sub-tabs, search, drafts, confirmation dialogs).
+    pub work_ui: work::WorkUiState,
+    /// Typed Work intents emitted by `work_ui` for `nightjar-desktop` to dispatch.
+    work_intents: Vec<work::HostWorkIntent>,
     /// The top bar's search field is open on All games, with these words.
     search_open: bool,
     search_focus: bool,
@@ -287,6 +303,8 @@ pub struct Launcher {
     pub hdr_calibration_notice: HdrCalibrationNotice,
     /// A short notice over the launcher, such as the game quitting after leaving its stream.
     toast: Option<(String, std::time::Instant)>,
+    /// Only explicit checks of an unreachable PC get a result, even if they finish between frames.
+    pc_rechecks: Vec<pcs::Recheck>,
     /// The PIN lock; None in tests that do not look at it.
     pub pin: Option<crate::pin_ui::PinLock>,
     /// Live status of the desktop LAN wake relay, fed by `App`.
@@ -367,6 +385,7 @@ impl Launcher {
             logo: None,
             focus_screen: true,
             focus_dialog: false,
+            reconnecting: false,
             pad_back: false,
             sleep_asks: 0,
             queued: Default::default(),
@@ -374,6 +393,7 @@ impl Launcher {
             trail: Vec::new(),
             focused_key: None,
             menu_anchor: Anchor::Center,
+            host_menu_page: HostMenuPage::Main(None),
             library_filter: console::LibraryFilter::All,
             genre_filter: None,
             length_filter: None,
@@ -383,10 +403,16 @@ impl Launcher {
             cards: Vec::new(),
             home_ready: false,
             no_pcs: false,
+            paired_notice: None,
             home_root: false,
             header_width: 0.0,
             hero: None,
-            ambient: Default::default(),
+            work_host: None,
+            work_check: None,
+            home_tabs: None,
+            workspace_panel: Default::default(),
+            work_ui: Default::default(),
+            work_intents: Vec::new(),
             search_open: false,
             search_focus: false,
             search_pushed: false,
@@ -437,6 +463,7 @@ impl Launcher {
             hdr_calibration_output_hdr: false,
             hdr_calibration_notice: HdrCalibrationNotice::None,
             toast: None,
+            pc_rechecks: Vec::new(),
             pin: None,
             wake_relay: WakeRelayView::default(),
             update_status: UpdateCheckStatus::Idle,
@@ -541,7 +568,9 @@ impl Launcher {
             Screen::Game { host, app } => Some((*host, *app)),
             _ => None,
         });
-        self.neural.poll(game);
+        // A saved game may still be open after a disconnect. Retire the worker immediately
+        // so returning to that page starts a fresh read on the next live offer.
+        self.neural.poll(game.filter(|(pc, _)| view.hosts.get(*pc).is_some_and(game::offers_neural)));
         // Likewise a Files page that was left goes, once its transfers are done and a failure among
         // them has been shown.
         let files = std::iter::once(&self.screen).chain(self.trail.iter().rev().map(|(screen, _)| screen)).find_map(|screen| match screen {
@@ -553,19 +582,16 @@ impl Launcher {
         // above run under them, so a check, transfer or join in flight still ends or is cancelled.
         if let Some(pin) = &mut self.pin {
             let pcs: Vec<(String, String)> = view.hosts.list.iter().map(|h| (h.record.unique_id.clone(), h.display_name().to_owned())).collect();
-            // The stage goes under it as under the launcher's pages, painted once it is drawn.
-            let slot = pin.up().then(|| {
-                self.ambient.prepare(&ctx, backdrop::Want::Stage);
-                let under = ui.painter().clone();
-                let slot = under.add(egui::Shape::Noop);
-                (under, slot)
-            });
+            if pin.up() {
+                ui.painter().rect_filled(ctx.content_rect(), 0.0, *NIGHT);
+            }
             if pin.ui(ui, &pcs, &mut commands) {
-                if let Some((under, slot)) = slot {
-                    under.set(slot, egui::Shape::Vec(self.ambient.finish(&ctx)));
-                }
                 return commands;
             }
+        }
+        self.update_pc_rechecks(&ctx, view.hosts);
+        if let Some(pc) = self.paired_notice.take().and_then(|id| view.hosts.get(id)) {
+            self.toast(trf("Paired with {}", &[&pc.display_name()]));
         }
         let sources: Vec<Source> = view.hosts.list.iter().map(Source::of).collect();
         self.home_ready = console::has_library(&sources);
@@ -578,7 +604,12 @@ impl Launcher {
         let menu_open = egui::Popup::is_any_open(&ctx);
         let popover_open = self.library_popover.is_some();
         let numpad_open = numpad::is_open(&ctx);
-        let escape = ctx.input(|i| i.key_pressed(Key::Escape)) && !menu_open && !popover_open && !numpad_open;
+        let work_dialog_open = self.work_ui.has_open_dialog();
+        let escape = ctx.input(|i| i.key_pressed(Key::Escape))
+            && !menu_open
+            && !popover_open
+            && !numpad_open
+            && !work_dialog_open;
         let pad = std::mem::take(&mut self.pad_back);
         // From Play until the stream takes the window, or a failed start's card: the launch scene
         // covers the launcher whole.
@@ -614,23 +645,18 @@ impl Launcher {
         if self.screen == Screen::Home && view.hosts.list.is_empty() {
             self.go(Screen::Hosts);
         }
-        let want = self.page_backdrop(&view, &sources);
-        // The backdrop goes under the page: glass samples it while the page is drawn, and it is
-        // painted into its place once that is done.
-        self.ambient.prepare(&ctx, want);
-        let under = ui.painter().clone();
-        let backdrop_slot = under.add(egui::Shape::Noop);
+        self.sync_destination(ui, &view);
+        self.layout_destination_bar(&ctx, &view);
+        ui.painter().rect_filled(full, 0.0, *NIGHT);
         let (left, right) = chrome::page_margins(&ctx, full.width());
         let content = Rect::from_min_max(
             Pos2::new(full.left() + left, full.top() + chrome::page_top(&ctx)),
-            Pos2::new(full.right() - right, full.bottom() - 16.0),
+            Pos2::new(full.right() - right, full.bottom() - 16.0 - chrome::home_footer_height(&ctx)),
         );
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(content).layout(Layout::top_down(Align::Min)));
         let ui = &mut child;
         self.cards.clear();
-        // A menu by its card leaves the page as it is (it holds the input itself); a dialog dims it.
-        let menu = matches!(self.dialog, Dialog::HostOptions { .. } | Dialog::PcSheet { .. } | Dialog::GameMenu { .. } | Dialog::HomeView | Dialog::ListView { .. }) && self.menu_anchor != Anchor::Center;
-        let blocked = (!matches!(self.dialog, Dialog::None) && !menu)
+        let blocked = self.centered_dialog()
             || numpad_open
             || view.connecting.is_some()
             || view.waking.is_some();
@@ -639,39 +665,48 @@ impl Launcher {
         if blocked {
             self.focus_screen = false;
         }
+        let brand = self.top_bar(ui, &view, blocked, &mut commands);
         self.settle_play(&view, &sources, &mut commands);
-        let brand = self.top_bar(&ctx, &view, blocked, &mut commands);
         self.back_slot = None;
         // Every page scrolls whole beneath the chrome, so whatever is revealed rests below it.
         self.scroll_inset = chrome::page_top(&ctx);
+        let drawn_screen = self.screen;
         ui.add_enabled_ui(!blocked, |ui| {
-            match self.screen {
-                Screen::Home => {
-                    let data = home_data.take().unwrap_or_else(|| home::HomeData::gather(self, &sources));
-                    self.home(ui, &view, &sources, data, &mut commands)
-                }
-                Screen::Settings | Screen::HostSettings(_) | Screen::AppSettings(_) | Screen::ProfileSettings(_) => self.settings_page(ui, &view, &mut commands),
-                screen => {
-                    let to_top = self.chrome_to_top();
-                    self.page_scrolled = page_scroll(ui, page_area(screen), to_top, |ui| {
-                        self.header(ui, &view, &mut commands);
-                        match screen {
-                            Screen::AllGames => self.all_games(ui, &view, &mut commands),
-                            Screen::Game { host, app } => self.game(ui, &view, host, app, &mut commands),
-                            Screen::Hosts => self.hosts(ui, &view, &mut commands),
-                            Screen::Apps(id) => self.apps(ui, &view, id, &mut commands),
-                            Screen::HostDetails(id) => self.host_details(ui, &view, id, &mut commands),
-                            Screen::Files(id) => self.files_page(ui, &view, id, &mut commands),
-                            Screen::Profiles => self.profiles_page(ui, &mut commands),
-                            Screen::Controllers => self.controllers_page(ui, view.pads, &mut commands),
-                            Screen::Shortcuts => self.shortcuts_page(ui, &mut commands),
-                            Screen::StreamHotkeys => self.stream_hotkeys_page(ui, &mut commands),
-                            Screen::Help => self.help_page(ui, &view, &mut commands),
-                            Screen::About => self.about_page(ui, &mut commands),
-                            Screen::LatencyBenchmark => self.latency_benchmark_page(ui, &view, &mut commands),
-                            Screen::Home | Screen::Settings | Screen::HostSettings(_) | Screen::AppSettings(_) | Screen::ProfileSettings(_) | Screen::HdrCalibration => {}
-                        }
-                    });
+            if let Some(pc) = self.destination_pc(&view).filter(|pc| self.work_host == Some(pc.id)) {
+                let to_top = self.chrome_to_top();
+                self.page_scrolled = page_scroll(ui, ("work", self.screen, pc.id), to_top, |ui| {
+                    self.header(ui, &view, &mut commands);
+                    self.work_page(ui, pc, &mut commands);
+                });
+            } else {
+                match self.screen {
+                    Screen::Home => {
+                        let data = home_data.take().unwrap_or_else(|| home::HomeData::gather(self, &sources));
+                        self.home(ui, &view, &sources, data, &mut commands)
+                    }
+                    Screen::Settings | Screen::HostSettings(_) | Screen::AppSettings(_) | Screen::ProfileSettings(_) => self.settings_page(ui, &view, &mut commands),
+                    screen => {
+                        let to_top = self.chrome_to_top();
+                        self.page_scrolled = page_scroll(ui, page_area(screen), to_top, |ui| {
+                            self.header(ui, &view, &mut commands);
+                            match screen {
+                                Screen::AllGames => self.all_games(ui, &view, &mut commands),
+                                Screen::Game { host, app } => self.game(ui, &view, host, app, &mut commands),
+                                Screen::Hosts => self.hosts(ui, &view, &mut commands),
+                                Screen::Apps(id) => self.apps(ui, &view, id, &mut commands),
+                                Screen::HostDetails(id) => self.host_details(ui, &view, id, &mut commands),
+                                Screen::Files(id) => self.files_page(ui, &view, id, &mut commands),
+                                Screen::Profiles => self.profiles_page(ui, &mut commands),
+                                Screen::Controllers => self.controllers_page(ui, view.pads, &mut commands),
+                                Screen::Shortcuts => self.shortcuts_page(ui, &mut commands),
+                                Screen::StreamHotkeys => self.stream_hotkeys_page(ui, &mut commands),
+                                Screen::Help => self.help_page(ui, &view, &mut commands),
+                                Screen::About => self.about_page(ui, &mut commands),
+                                Screen::LatencyBenchmark => self.latency_benchmark_page(ui, &view, &mut commands),
+                                Screen::Home | Screen::Settings | Screen::HostSettings(_) | Screen::AppSettings(_) | Screen::ProfileSettings(_) | Screen::HdrCalibration => {}
+                            }
+                        });
+                    }
                 }
             }
             // Back, once the page it leaves is drawn: the next one starts in its own scroll area.
@@ -682,20 +717,15 @@ impl Launcher {
             self.paint_brand(&ctx, brand, logo);
             // What rose over its neighbours, under the chrome and whatever covers the page.
             glass::flush_deferred(ui);
-            let bg_shapes = if self.screen == Screen::AllGames && self.search_open {
-                let _ = self.ambient.finish(&ctx);
-                search::backdrop_shapes(full)
-            } else {
-                self.ambient.finish(&ctx)
-            };
-            under.set(backdrop_slot, egui::Shape::Vec(bg_shapes));
-            let veil = self.ambient.veil(&ctx, full, chrome::brand_rect(full), self.page_scrolled);
-            ui.painter().with_clip_rect(full).extend(veil);
         });
         if blocked {
             self.focus_screen = held_focus;
-        } else if self.restore_key.take().is_some() {
-            // The remembered item is gone (or not loaded yet): the first one takes focus.
+        } else if self.restore_key.is_some() {
+            // Header Back runs after the old page draws. Only discard a missing focus target
+            // after its own page has had a pass to draw it, then fall back to the first item.
+            if self.screen == drawn_screen {
+                self.restore_key = None;
+            }
             ctx.request_repaint();
         }
         // Issue #330: LT / RT also switch main menu tabs after focused sliders and open numpads
@@ -704,6 +734,7 @@ impl Launcher {
             && !menu_open
             && !popover_open
             && !numpad_open
+            && !work_dialog_open
             && !ctx.text_edit_focused()
             && self.screen != Screen::HdrCalibration
         {
@@ -733,16 +764,25 @@ impl Launcher {
         if menu_open && activated && egui::Popup::is_any_open(&ctx) {
             egui::Popup::close_all(&ctx);
         }
+        // A page action may just have opened a dialog, after the input check above.
+        let centered = self.centered_dialog();
         self.dialogs(&ctx, &view, &mut commands);
         numpad::show(&ctx);
+        // Disabled controls are still readable. Hide the page and its navigation together.
+        // The numpad gives focus back to its owner in the very pass that closes it.
+        if centered || view.waking.is_some() || numpad::is_open(&ctx) {
+            ctx.accesskit_node_builder(ui.unique_id(), egui::accesskit::Node::set_hidden);
+        }
         if let Some(waking_view) = &view.waking {
             waking(&ctx, waking_view, &mut commands);
         }
         self.button_hints(&ctx, &view);
-        if safe_area::uses_bottom_tab_bar(&ctx, full) {
-            self.bottom_tab_bar(&ctx, blocked, &mut commands);
+        if chrome::home_footer_height(&ctx) > 0.0 {
+            self.home_footer(ui, &view, blocked, &mut commands);
+        } else if safe_area::uses_bottom_tab_bar(&ctx, full) {
+            self.bottom_tab_bar(ui, blocked, &mut commands);
         } else if let Some(duo) = safe_area::duo(&ctx) {
-            self.side_rail(&ctx, duo, blocked, &mut commands);
+            self.side_rail(ui, duo, blocked, &mut commands);
         }
         // A Files page left while it transfers: its transfers go on, and this opens it again. One
         // that failed meanwhile keeps it until the page shows the failure.
@@ -764,13 +804,39 @@ impl Launcher {
         {
             crate::gui::tv_focus(&ctx, focus_before);
         }
+        if !self.panel_is_up(&view) && self.toast.is_none() {
+            self.draw_pc_recheck(&ctx, view.hosts);
+        }
         self.draw_toast(&ctx);
         commands
     }
 
+    /// Drains all typed Work intents emitted since the last call.
+    pub fn take_work_intents(&mut self) -> Vec<work::HostWorkIntent> {
+        std::mem::take(&mut self.work_intents)
+    }
+
+    /// Inspects queued Work intents without draining them.
+    pub fn work_intents(&self) -> &[work::HostWorkIntent] {
+        &self.work_intents
+    }
+
     /// A dialog or a connecting or waking card is over the page.
     fn panel_is_up(&self, view: &View<'_>) -> bool {
-        !matches!(self.dialog, Dialog::None) || view.connecting.is_some() || view.waking.is_some()
+        !matches!(self.dialog, Dialog::None)
+            || self.work_ui.has_open_dialog()
+            || view.connecting.is_some()
+            || view.waking.is_some()
+    }
+
+    /// A menu by its card leaves the page visible. A centered sheet dims it like a dialog.
+    fn centered_dialog(&self) -> bool {
+        match self.dialog {
+            Dialog::None => false,
+            Dialog::HostOptions { .. } | Dialog::PcSheet { .. } | Dialog::GameMenu { .. }
+            | Dialog::HomeView | Dialog::ListView { .. } => self.menu_anchor == Anchor::Center,
+            _ => true,
+        }
     }
 
     /// Focus that went up into the chrome brings the page back to its top.
@@ -779,32 +845,6 @@ impl Launcher {
             ToTop::Glide
         } else {
             ToTop::No
-        }
-    }
-
-    /// What the page wants behind it: its game's ambient, the stage on a page of cards or rows. A
-    /// page that belongs to what came before it keeps what shows.
-    fn page_backdrop(&self, view: &View<'_>, sources: &[Source<'_>]) -> backdrop::Want {
-        use backdrop::Want;
-        match self.screen {
-            Screen::Home => match &self.hero {
-                Some(hero) if self.settings.home_artwork => home::ambient_for(view, hero.host, hero.app, &hero.title),
-                _ => Want::Stage,
-            },
-            Screen::Game { host, app } => {
-                let game = sources.iter().find(|s| s.id == host).and_then(|s| s.library).and_then(|l| l.games.iter().find(|g| g.app_id == app));
-                match game {
-                    Some(game) => home::ambient_for(view, host, app, &game.title),
-                    None => Want::Keep,
-                }
-            }
-            // The game the PC runs lights its page; with none, what shows stays.
-            Screen::Apps(id) => match view.hosts.get(id).and_then(|host| Some((host, running_app_id(host)?))) {
-                Some((host, app)) => home::ambient_for(view, id, app as u32, &running_name(host)),
-                None => Want::Keep,
-            },
-            Screen::AllGames => Want::Keep,
-            _ => Want::Stage,
         }
     }
 
@@ -817,8 +857,16 @@ impl Launcher {
             Screen::AllGames if self.search_open => return,
             // The page itself is headed by the game's title, beside its cover.
             Screen::Game { .. } => String::new(),
+            Screen::Apps(id) if self.work_host == Some(id) => String::new(),
             Screen::AllGames => tr("All games").to_owned(),
-            Screen::Apps(id) | Screen::HostDetails(id) | Screen::Files(id) => view.hosts.get(id).map_or("", |h| h.display_name()).to_owned(),
+            Screen::Apps(id) => {
+                let name = view.hosts.get(id).map_or("", |h| h.display_name());
+                // A compact or truncated PC selector still needs the name on the page.
+                let named = ui.available_width() >= 760.0 && ui.ctx().read_response(Id::unique("top-pc"))
+                    .is_some_and(|pc| pc.rect.width() >= 96.0 && chrome::measure(ui, name, semibold(15.0)) <= pc.rect.width() - 74.0 + 0.5);
+                if named { tr("Library").to_owned() } else { name.to_owned() }
+            }
+            Screen::HostDetails(id) | Screen::Files(id) => view.hosts.get(id).map_or("", |h| h.display_name()).to_owned(),
             Screen::HostSettings(_) | Screen::AppSettings(_) | Screen::ProfileSettings(_) => self.edit_name.clone(),
             Screen::Profiles => tr("Profiles").to_owned(),
             Screen::Controllers => tr("Button remapping").to_owned(),
@@ -832,13 +880,15 @@ impl Launcher {
         // it from the destination of the same name in the row above.
         let said = match self.screen {
             Screen::Apps(_) if self.trail.last().is_none_or(|(s, _)| *s == Screen::Hosts) => en("Back to PCs"),
+            Screen::Profiles if matches!(self.trail.last(), Some((Screen::Game { .. }, _))) => en("Back"),
             Screen::Profiles | Screen::Controllers | Screen::Shortcuts | Screen::StreamHotkeys | Screen::About | Screen::LatencyBenchmark | Screen::HdrCalibration => en("Back to Settings"),
             _ => en("Back"),
         };
         // iPhone Duo's Back stands on the side rail: the row keeps no room for it, and a page with
         // nothing else in its row has no row.
         let on_rail = safe_area::duo(ui.ctx()).is_some();
-        if on_rail {
+        // Work keeps Back alongside its PC heading instead of an otherwise empty title row.
+        if on_rail || matches!(self.screen, Screen::Apps(id) if self.work_host == Some(id)) {
             let slot = Rect::from_min_size(ui.cursor().min, Vec2::splat(chrome::BACK_SIZE));
             if self.sticky_back(ui, slot, tr(said)).clicked() {
                 self.back_pressed = true;
@@ -849,19 +899,29 @@ impl Launcher {
         }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 14.0;
-            ui.set_min_height(chrome::BACK_SIZE);
+            let library = matches!(self.screen, Screen::Apps(_));
+            let height = if library { library::tools_height(self.tv) } else { chrome::BACK_SIZE };
+            ui.set_min_height(height);
             if !on_rail {
-                let (slot, _) = ui.allocate_exact_size(Vec2::splat(chrome::BACK_SIZE), Sense::hover());
+                let (row, _) = ui.allocate_exact_size(vec2(chrome::BACK_SIZE, height), Sense::hover());
+                let slot = Rect::from_center_size(row.center(), Vec2::splat(chrome::BACK_SIZE));
                 if self.sticky_back(ui, slot, tr(said)).clicked() {
                     self.back_pressed = true;
                 }
             }
             // A long name ends in an ellipsis before the page's actions.
-            let room = ui.available_width() - self.header_width - 2.0 * space::M;
+            let gap = if library { space::M } else { 2.0 * space::M };
+            let room = ui.available_width() - self.header_width - gap;
             // A folded Duo held upright has room for the actions alone: no title rather than three dots.
             if !title.is_empty() && (!on_rail || room >= 2.0 * chrome::BACK_SIZE) {
+                // Keep a short PC name legible beside View and Refresh on a narrow screen.
+                let mut font = bold(chrome::PAGE_TITLE);
+                if library {
+                    let width = chrome::measure(ui, &title, font.clone());
+                    font.size = (font.size * (room - 2.0) / width.max(1.0)).clamp(text::SECTION, font.size);
+                }
                 ui.allocate_ui(vec2(room.max(0.0), chrome::BACK_SIZE), |ui| {
-                    ui.add(egui::Label::new(RichText::new(title).font(bold(chrome::PAGE_TITLE)).color(PAPER)).truncate());
+                    ui.add(egui::Label::new(RichText::new(title).font(font).color(PAPER)).truncate());
                 });
             }
             self.actions(ui, view, commands);
@@ -877,6 +937,9 @@ pub fn inherited_from(pc: Option<&Overrides>, profile: Option<&crate::config::Pr
     pc.into_iter().chain(profile).collect()
 }
 
+// The standalone raster fixtures still exercise the legacy backdrop renderer.
+#[cfg(test)]
+mod backdrop;
 #[cfg(test)]
 mod glass_shots;
 #[cfg(test)]

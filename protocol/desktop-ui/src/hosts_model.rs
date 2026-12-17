@@ -109,6 +109,12 @@ pub enum UpdateStep {
 /// What the Rubylight native API told us about a PC, cached per PC.
 #[derive(Clone, Default)]
 pub struct Native {
+    /// Set on a successful, current native capability read. Cleared on disconnect or error.
+    pub work_offered: bool,
+    /// Only the Work session for this PC can supply the live workspace controller.
+    pub workspace: Option<Arc<dyn nightjar_policy::workstation::panel::WorkspaceUi + Send + Sync>>,
+    /// Live host-verified Work control projection. `None` keeps the truthful placeholder.
+    pub work: Option<crate::ui::work::WorkHostState>,
     /// Its features and this device's permissions; `Host::info` carries them merged in.
     pub capabilities: Option<NativeCapabilities>,
     pub library: Option<Arc<Library>>,
@@ -299,20 +305,6 @@ impl Host {
         Some(version)
     }
 
-    pub fn has_hero_artwork(&self, app: u32) -> bool {
-        self.library()
-            .and_then(|l| l.games.iter().find(|g| g.app_id == app))
-            .is_some_and(|g| g.artwork.hero.is_some())
-    }
-
-    pub fn hero_art_wanted(&self, app: i32, version: &str) -> bool {
-        !self.has_hero_art(app)
-            || self
-                .hero_art_versions
-                .get(&app)
-                .is_none_or(|known| known != version && !version.is_empty())
-    }
-
     fn has_hero_art(&self, app: i32) -> bool {
         match self.hero_art.get(&app) {
             Some(Art::Missing) => self
@@ -347,6 +339,16 @@ impl Host {
 
     pub fn paired(&self) -> bool {
         self.record.server_certificate.is_some() && self.info.as_ref().is_none_or(|i| i.paired)
+    }
+
+    /// Recheck live state even if the underlying snapshot previously offered Work.
+    pub fn work_available(&self) -> bool {
+        self.native.work_offered
+            && self.reach == Reach::Online
+            && self.paired()
+            && self.native.error.is_none()
+            && self.native.capabilities.as_ref().is_some_and(NativeCapabilities::offers_workstation_workspaces)
+            && self.info.as_ref().is_some_and(|info| info.capabilities.has(Feature::WorkstationWorkspaces))
     }
 
     pub fn confirms_replacement(&self) -> bool {
@@ -673,10 +675,10 @@ fn running_app_unlisted(host: &Host, app_id: i32) -> App {
 pub const PAIR_OFFLINE: &str = en("Wake the PC and start its streaming app. Use the same network, then retry.");
 pub const PAIR_IN_GAME: &str = en("Stop the stream on the PC, then pair again.");
 pub const PAIR_PIN_WRONG: &str =
-    en("PIN rejected. Try pairing again and enter the new PIN shown on this device in the PC’s settings or web UI.");
+    en("PIN rejected. Start pairing again and enter the new PIN on the PC.");
 pub const PAIR_OTP_PIN_WRONG: &str =
-    en("PIN rejected. Generate a new one-time PIN in the PC’s web UI and check the passphrase.");
-pub const PAIR_IN_PROGRESS: &str = en("Finish or cancel the pending request on the PC.");
+    en("PIN rejected. Get a new one-time PIN from this PC, then enter it with the matching passphrase.");
+pub const PAIR_IN_PROGRESS: &str = en("Another pairing request is pending. Finish it on the PC or wait for it to expire, then try again.");
 pub const PAIR_DECLINED: &str =
     en("The PC ended the pairing, for example because the PIN was not entered in time. Start pairing again and enter the new PIN on the PC.");
 pub const PAIR_UNVERIFIED: &str = en("The PC failed its identity check, so nothing was paired. Another device on this network may be posing as your PC: pair only on a network you trust.");
@@ -685,8 +687,9 @@ pub const PAIR_LINK_MISMATCH: &str =
     en("This PC’s certificate does not match the pairing link, so Nightjar did not pair. Pair only with a link or QR code from your own PC.");
 pub const LINK_INVALID: &str = en("That pairing link is not valid. Show a new QR code on the PC and copy its link again.");
 pub const ADDRESS_INVALID: &str = en("That address is not valid");
+pub const PORT_INVALID: &str = en("Use a port from 1 to 65535, or remove the port to use the default.");
 pub const CLIPBOARD_NO_LINK: &str =
-    en("Copy the link under the QR code on the PC’s Devices page, then paste it here.");
+    en("Copy a pairing link from the PC, then paste it here.");
 pub const INVITE_INVALID: &str = en("This is not a Nightjar invite link");
 
 pub fn invite_error(error: &str) -> String {
@@ -739,9 +742,12 @@ pub fn parse_entry(text: &str) -> Result<Entry, &'static str> {
     if let Some(link) = PairingUri::extract(text) {
         return parse_link(link).map(Entry::Link);
     }
-    config::parse_address(text)
+    config::parse_manual_address(text)
         .map(|(address, port)| Entry::Address(address, port))
-        .ok_or(ADDRESS_INVALID)
+        .map_err(|error| match error {
+            config::AddressError::Host => ADDRESS_INVALID,
+            config::AddressError::Port => PORT_INVALID,
+        })
 }
 
 pub fn parse_link(text: &str) -> Result<Box<PairingUri>, &'static str> {

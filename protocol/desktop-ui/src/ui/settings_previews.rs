@@ -19,7 +19,7 @@ mod tone;
 #[cfg(test)]
 mod tests;
 
-pub(in crate::ui) use strip::recommended_strip;
+pub(in crate::ui) use strip::{recommended_hdr_picture, recommended_pacing_picture};
 
 /// The numbers a picture is drawn from; a change of value springs each to its new place.
 pub(in crate::ui) type Pose = [f32; POSE];
@@ -181,9 +181,13 @@ pub(in crate::ui) struct Card<'a> {
     pub picture: Picture,
 }
 
-/// The card's own tint on the row's: one step off its surface, with the group's rim.
+/// Flat neutral surface for contextual inline preview cards (zero glass/glow).
 fn fill() -> Color32 {
-    shade::TINT_GROUP_FILL.get()
+    if high_contrast() {
+        *SURFACE_LOWEST
+    } else {
+        *SURFACE_LOW
+    }
 }
 
 /// Compact height for inline setting preview cards (tighter than the legacy 132 px card
@@ -204,14 +208,27 @@ pub(in crate::ui) fn card(ui: &mut Ui, card: &Card<'_>) -> Response {
         return response;
     }
     let ink = Ink::now();
-    let mut shapes = Vec::new();
-    glass::group(&mut shapes, ui.ctx(), rect, f32::from(radius::CONTROL), fill());
-    ui.painter().extend(shapes);
+    let round = CornerRadius::same(radius::CONTROL);
+    let border = if high_contrast() {
+        Stroke::new(1.5, crate::theme::obsidian_ruby::HC_RIM)
+    } else {
+        Stroke::new(1.0, shade::TINT_SEPARATOR.get())
+    };
+    ui.painter().rect(rect, round, fill(), border, StrokeKind::Inside);
     let inner = rect.shrink(PAD);
     let width = (inner.width() - space::L - WORDS_MIN).clamp(96.0, PICTURE_W);
     let picture = Rect::from_min_size(inner.min, vec2(width, inner.height()));
+    if !high_contrast() {
+        ui.painter().rect(
+            picture,
+            CornerRadius::same(radius::SMALL),
+            *SURFACE_LOWEST,
+            Stroke::new(1.0, shade::TINT_SEPARATOR.get()),
+            StrokeKind::Inside,
+        );
+    }
     let mut drawn = Vec::new();
-    card.picture.paint(&pose, picture, &ink, &mut drawn);
+    card.picture.paint(&pose, picture.shrink2(vec2(4.0, 2.0)), &ink, &mut drawn);
     ui.painter().with_clip_rect(picture.expand(1.0).intersect(ui.clip_rect())).extend(drawn);
     words(ui, card, Rect::from_min_max(pos2(picture.right() + space::L, inner.top()), inner.max), &ink);
     response

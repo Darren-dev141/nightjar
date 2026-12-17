@@ -407,13 +407,8 @@ impl Gui {
             readable: true,
             ran: Instant::now(),
             repaint_delay: Duration::MAX,
-            glass: {
-                let glass = Glass::new(live_glass::forced_by(std::env::var("NIGHTJAR_GLASS").ok().as_deref()));
-                // The probe's result and crash guard live beside the settings; tests keep theirs in memory.
-                #[cfg(not(test))]
-                let glass = glass.remembering(nightjar_desktop_ui::live_glass::Memory::in_config_dir());
-                glass
-            },
+            // Opaque desktop surfaces need no live blur probe, GPU readback or crash guard.
+            glass: Glass::new(Some(Tier::Baked)),
             chain: Chain::default(),
             over_video_set: None,
             tier_set: None,

@@ -3,6 +3,50 @@
 use super::*;
 
 #[test]
+fn a_manual_pc_recheck_uses_the_answer_even_when_the_worker_beats_the_next_frame() {
+    let mut hosts = Hosts::without_discovery(
+        vec![config::HostRecord { address: "192.0.2.7".into(), manual: true, ..Default::default() }],
+        Arc::new(|| {}),
+    );
+    let id = hosts.list[0].id;
+    hosts.list[0].reach = hosts::Reach::Offline;
+    let mut launcher = Launcher::new(
+        Default::default(), Default::default(), Default::default(),
+        nightjar_desktop_ui::stream_types::Display {
+            width: 1280, height: 720, refresh_hz: 60., refresh_reported: true,
+        },
+    );
+    launcher.go(Screen::Hosts);
+    assert!(!command::refresh_pc(&mut hosts, &mut launcher, id + 1));
+    hosts::tests::with_reserved_check(&mut hosts, id, |hosts| {
+        assert!(command::refresh_pc(hosts, &mut launcher, id));
+        assert!(!command::refresh_pc(hosts, &mut launcher, id), "no duplicate while checking");
+    });
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let hosts = hosts.ui_view();
+    let pads = Gamepads::default().view();
+    let mut announced = false;
+    for frame in 0..4 {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280., 720.))),
+            time: Some(frame as f64 * 0.1),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            let _ = launcher.ui(ui, View { hosts: &hosts, pads: &pads, connecting: None, waking: None });
+        });
+        output.textures_delta.clear();
+        announced |= output.platform_output.accesskit_update.as_ref().is_some_and(|tree| {
+            tree.nodes.iter().any(|(_, n)| {
+                n.live() == Some(egui::accesskit::Live::Polite) && n.value() == Some("192.0.2.7 is still offline.")
+            })
+        });
+    }
+    assert!(announced);
+}
+
+#[test]
 fn windows_only_uses_scrgb_swapchain_for_hdr_10bit_sdr_and_ai_on_hdr_display() {
     let default = config::Settings::default();
     // PyroWave, 4:4:4 and shader upscaling in 8-bit SDR stay on 8-bit BGRA.
@@ -374,6 +418,58 @@ fn pending_bitrate_slider_flushes_immediately_when_taken_on_menu_close() {
 }
 
 #[test]
+fn cancelled_preflight_replies_cannot_launch_a_previous_or_reselected_game() {
+    let mut read = SelectRead::default();
+    assert_eq!(read.target(), None);
+    let first = read.begin(41, 7);
+    assert_eq!(read.target(), Some((41, 7)));
+    read.cancel();
+    assert!(!read.answered(first, 41, 7));
+    let second = read.begin(41, 7);
+    assert!(!read.answered(first, 41, 7));
+    assert!(!read.answered(second, 99, 7));
+    assert!(!read.answered(second, 41, 8));
+    assert_eq!(read.target(), Some((41, 7)));
+    assert!(read.answered(second, 41, 7));
+    assert!(!read.answered(second, 41, 7), "a reply is used once");
+    assert_eq!(read.target(), None);
+}
+
+#[test]
+fn retry_reads_a_failed_list_only_when_the_same_launch_needs_it() {
+    let mut hosts = Hosts::without_discovery(vec![config::HostRecord::default()], Arc::new(|| {}));
+    let pc = &mut hosts.list[0];
+    let mut info = crate::hosts::tests::stock_info();
+    info.current_game = 7;
+    pc.info = Some(info);
+    pc.apps = Apps::Failed("No reply".into());
+    assert!(retry_needs_apps(pc, 7, false, LaunchKind::Stream));
+    assert!(retry_needs_apps(pc, 7, false, LaunchKind::SmallInputOnly));
+    assert!(!retry_needs_apps(pc, 7, true, LaunchKind::Stream), "the PC already reports this running session");
+    assert!(!retry_needs_apps(pc, 7, true, LaunchKind::JoinRunning));
+    assert!(!retry_needs_apps(pc, 0, false, LaunchKind::MicOnly));
+    pc.apps = Apps::Loading;
+    assert!(!retry_needs_apps(pc, 7, false, LaunchKind::Stream));
+    pc.apps = Apps::Loaded(Arc::new(Vec::new()));
+    assert!(!retry_needs_apps(pc, 7, false, LaunchKind::Stream));
+}
+
+#[test]
+fn list_failure_preserves_pairing_blockers_and_translates_the_reason() {
+    use nightjar_core::http::Error;
+    strings::with_lang(strings::Lang::De, || {
+        for error in [Error::NotPaired, Error::CertificateMismatch] {
+            let reason = hosts::describe(&error);
+            assert_eq!(launch::list_failure(&reason), tr(&reason));
+        }
+        let reason = "The PC did not answer.";
+        let message = launch::list_failure(reason);
+        assert!(message.contains(tr(reason)) && !message.contains(reason));
+        assert_ne!(message, tr(reason));
+    });
+}
+
+#[test]
 fn unreadable_list_names_removed_pc_or_unready_key() {
     use crate::hosts::Hosts;
     use std::sync::Arc;
@@ -526,7 +622,7 @@ fn away_wake_outcome_awake_waits_for_online_reach_without_disarming_open_play() 
         identity: true,
         host: Some(HostSeen {
             reach,
-            can_wake: true,
+            wake: ui::WakeAvailability::Ready,
             paired: true,
             apps: AppsSeen::NotLoaded,
             session: SessionSeen::Free,

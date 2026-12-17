@@ -31,7 +31,7 @@ pub(crate) fn native_caps(features: &[&str], shared_folders: bool) -> NativeCapa
 /// A full native read of `id` with these capabilities lands, as the worker would send it.
 pub(crate) fn native_lands(hosts: &mut Hosts, id: u64, capabilities: NativeCapabilities) {
     let epoch = hosts.get(id).unwrap().native_epoch;
-    let read = NativeRead { pairing_requests: Vec::new(), capabilities: Some(capabilities), library: Some(library().into()), session: Ok(session("idle")), wake: None, wake_relay: None, update: None };
+    let read = NativeRead { pairing_requests: Vec::new(), workstation_status: None, capabilities: Some(capabilities), library: Some(library().into()), session: Ok(session("idle")), wake: None, wake_relay: None, update: None };
     send(hosts, Event::Native { id, epoch, seq: 1, result: Ok(Box::new(read)) });
 }
 
@@ -40,6 +40,24 @@ pub(crate) fn info_lands(hosts: &mut Hosts, id: u64, info: ServerInfo) {
     let seq = hosts.get(id).unwrap().info_seq + 1;
     let address = hosts.get(id).unwrap().record.address.clone();
     send(hosts, Event::Info { path: InfoPath::Pinned, id, seq, address, result: Ok(Box::new(info)) });
+}
+
+/// Hold an asked poll so the next manual check is reserved without sending any
+/// network requests. Supply that answer directly in the same event drain.
+pub(crate) fn with_reserved_check(hosts: &mut Hosts, id: u64, request: impl FnOnce(&mut Hosts)) {
+    hosts.identity = Some(Arc::new(ClientIdentity::generate().expect("a key")));
+    let host = hosts.get_mut(id).unwrap();
+    (host.asked_poll, host.poll_seq) = (Some(1), 1);
+    request(hosts);
+    let host = hosts.get_mut(id).unwrap();
+    assert!(host.checking && host.asked_again);
+    assert_eq!(host.poll_seq, 2, "one manual retry");
+    host.asked_poll = Some(2);
+    host.asked_again = false;
+    let address = host.record.address.clone();
+    send(hosts, Event::Info { path: InfoPath::Plain, id, seq: 2, address, result: Err("reset".into()) });
+    assert!(!hosts.get(id).unwrap().checking);
+    assert!(hosts.pc_workers.is_empty());
 }
 
 /// Serverinfo of a paired PC with the native API and the clipboard permission.
@@ -164,6 +182,7 @@ fn grants_go_when_the_pc_forgets_this_device_or_another_pc_answers() {
     for (answer, why) in [(native_info_of("uid", false), "the PC no longer lists this device"), (native_info_of("other", true), "another PC answers")] {
         let mut hosts = Hosts::without_discovery(vec![paired_record("uid")], Arc::new(|| {}));
         hosts.list[0].record.claim_notice(crate::config::NOTICE_PYROWAVE_FALLBACK);
+        hosts.list[0].record.last_home_work = true;
         let id = hosts.list[0].id;
         info_lands(&mut hosts, id, native_info());
         native_lands(&mut hosts, id, granted.clone());
@@ -173,13 +192,14 @@ fn grants_go_when_the_pc_forgets_this_device_or_another_pc_answers() {
         assert_eq!(gated(&hosts), [false; 4], "{why}: no old grant opens a row or a gate");
         assert!(hosts.list[0].native.capabilities.is_none() && hosts.list[0].native.library.is_none(), "{why}");
         // A read that started before lands now: dropped.
-        let read = NativeRead { pairing_requests: Vec::new(), capabilities: Some(granted.clone()), library: Some(library().into()), session: Ok(session("idle")), wake: None, wake_relay: None, update: None };
+        let read = NativeRead { pairing_requests: Vec::new(), workstation_status: None, capabilities: Some(granted.clone()), library: Some(library().into()), session: Ok(session("idle")), wake: None, wake_relay: None, update: None };
         hosts.list[0].record.server_certificate = Some("pem".into());
         send(&mut hosts, Event::Native { id, epoch: in_flight, seq: 9, result: Ok(Box::new(read)) });
         assert!(hosts.list[0].native.capabilities.is_none(), "{why}: the old read is not taken in");
         // A notice told for the old PC is told again for another one; the same PC keeps it.
         let told = hosts.list[0].record.notices.contains(crate::config::NOTICE_PYROWAVE_FALLBACK);
         assert_eq!(told, why != "another PC answers", "{why}");
+        assert_eq!(hosts.list[0].record.last_home_work, why != "another PC answers", "{why}");
     }
 }
 
@@ -219,6 +239,168 @@ fn the_native_read_reaches_every_gate_and_stays_across_polls() {
     let mut fresh = stock_info();
     merge_native(&mut fresh, Some(&native_caps(NATIVE_EXTRAS, true)));
     assert_eq!(gated(&fresh), [false; 3], "offered by capability, never by an old read");
+}
+
+#[test]
+fn a_native_read_from_before_an_outage_cannot_restore_work_after_reconnect() {
+    let mut hosts = Hosts::without_discovery(vec![paired_record("uid")], Arc::new(|| {}));
+    let id = hosts.list[0].id;
+    info_lands(&mut hosts, id, native_info());
+    let offered = native_caps(&["workstation.workspaces.v1"], false);
+    native_lands(&mut hosts, id, offered.clone());
+    assert!(hosts.offers_workstation_workspaces(id));
+    let host = &mut hosts.list[0];
+    host.native.loading = true;
+    host.native.full_at = Some(Instant::now());
+    host.native_seq = 2;
+    let epoch = host.native_epoch;
+    let lost = Event::Info {
+        path: InfoPath::Pinned,
+        id,
+        seq: host.info_seq + 1,
+        address: host.record.address.clone(),
+        result: Err("offline".into()),
+    };
+    send(&mut hosts, lost);
+    assert!(!hosts.list[0].native.loading);
+    info_lands(&mut hosts, id, native_info());
+    assert!(hosts.list[0].native.full_at.is_none());
+    hosts.list[0].native_seq = 3;
+    hosts.list[0].native.loading = true;
+    let mut stale = full_read(session("idle"));
+    stale.capabilities = Some(offered.clone());
+    send(&mut hosts, Event::Native { id, epoch, seq: 2, result: Ok(stale) });
+    assert!(!hosts.ui_view().get(id).unwrap().work_available());
+    assert!(hosts.list[0].native.loading, "the current check is still out");
+    let mut fresh = full_read(session("idle"));
+    fresh.capabilities = Some(offered);
+    send(&mut hosts, Event::Native { id, epoch, seq: 3, result: Ok(fresh) });
+    assert!(hosts.ui_view().get(id).unwrap().work_available());
+}
+
+#[test]
+fn workstation_workspaces_gates_on_current_listing_and_view_without_fallback() {
+    use nightjar_core::http::native_api::error::ErrorCode;
+    use nightjar_core::http::native_api::workstation_workspaces::{Operation, Request};
+    let request = Request {
+        attachment: "opaque-private-attachment".into(),
+        generation: 1,
+        request_id: 1,
+        operation: Operation::List {},
+    };
+    let mut hosts = Hosts::without_discovery(vec![paired_record("uid")], Arc::new(|| {}));
+    let id = hosts.list[0].id;
+    // Offline before serverinfo answers.
+    assert!(!hosts.offers_workstation_workspaces(id));
+    let offline = hosts.workstation_workspaces(id, &request).unwrap_err();
+    assert!(matches!(offline, nightjar_core::http::Error::Io(_)));
+
+    info_lands(&mut hosts, id, native_info());
+    assert!(!hosts.offers_workstation_workspaces(id));
+    let unlisted = hosts.workstation_workspaces(id, &request).unwrap_err();
+    assert_eq!(
+        unlisted.api_error().unwrap().code,
+        ErrorCode::PermissionRequired
+    );
+
+    // Gaming grants alone never enable it without the current native listing.
+    let mut granted: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../native-api/tests/fixtures/capabilities.json"
+    ))
+    .unwrap();
+    granted["permissions"]["view"] = true.into();
+    granted["permissions"]["launch"] = true.into();
+    granted["permissions"]["host_control"] = true.into();
+    native_lands(
+        &mut hosts,
+        id,
+        serde_json::from_value(granted.clone()).unwrap(),
+    );
+    assert!(!hosts.offers_workstation_workspaces(id));
+    assert!(hosts.workstation_workspaces(id, &request).is_err());
+
+    // Advertised: the exact listing plus live View streams is offered.
+    granted["features"]
+        .as_array_mut()
+        .unwrap()
+        .push("workstation.workspaces.v1".into());
+    native_lands(
+        &mut hosts,
+        id,
+        serde_json::from_value(granted.clone()).unwrap(),
+    );
+    assert!(hosts.offers_workstation_workspaces(id));
+    assert!(hosts.ui_view().get(id).unwrap().work_available());
+    // Work's Check again requests fresh permissions before any older read
+    // finishes. Background polls and manual checks in Games keep the interval.
+    let recent = Some(Instant::now());
+    hosts.list[0].native.full_at = recent;
+    hosts.check_now(id);
+    assert_eq!(hosts.list[0].native.full_at, recent);
+    hosts.list[0].record.last_home_work = true;
+    info_lands(&mut hosts, id, native_info());
+    assert_eq!(hosts.list[0].native.full_at, recent);
+    hosts.list[0].native.loading = true;
+    hosts.check_now(id);
+    assert_eq!(hosts.list[0].native.full_at, None);
+    native_lands(&mut hosts, id, serde_json::from_value(granted.clone()).unwrap());
+    assert_eq!(hosts.list[0].native.full_at, None);
+    assert!(!hosts.list[0].native.loading);
+    // Losing the host's native interface drops Work. The old cached grant
+    // cannot revive it if the interface reappears before the next native read.
+    info_lands(&mut hosts, id, stock_info());
+    assert!(!hosts.ui_view().get(id).unwrap().work_available());
+    info_lands(&mut hosts, id, native_info());
+    assert!(!hosts.offers_workstation_workspaces(id));
+    native_lands(&mut hosts, id, serde_json::from_value(granted.clone()).unwrap());
+    assert!(hosts.offers_workstation_workspaces(id));
+    // Rediscovery may merge cached permissions into serverinfo. A fresh native answer is
+    // required before a previously offline PC can display Work again.
+    let host = hosts.get(id).unwrap();
+    let offline = Event::Info {
+        path: InfoPath::Pinned,
+        id,
+        seq: host.info_seq + 1,
+        address: host.record.address.clone(),
+        result: Err("offline".into()),
+    };
+    send(&mut hosts, offline);
+    assert!(!hosts.ui_view().get(id).unwrap().work_available());
+    info_lands(&mut hosts, id, native_info());
+    assert!(!hosts.ui_view().get(id).unwrap().work_available());
+    native_lands(&mut hosts, id, serde_json::from_value(granted.clone()).unwrap());
+    assert!(hosts.ui_view().get(id).unwrap().work_available());
+    hosts.get_mut(id).unwrap().native.error = Some("unavailable".into());
+    assert!(!hosts.ui_view().get(id).unwrap().work_available());
+    hosts.get_mut(id).unwrap().native.error = None;
+    // No identity to send with in this offline test; it fails before any network request and
+    // keeps no fallback.
+    let not_ready = hosts.workstation_workspaces(id, &request).unwrap_err();
+    assert!(matches!(
+        not_ready,
+        nightjar_core::http::Error::InvalidIdentity(_)
+    ));
+
+    // Permission lost: View withdrawn while the listing and other gaming grants remain.
+    granted["permissions"]["view"] = false.into();
+    native_lands(
+        &mut hosts,
+        id,
+        serde_json::from_value(granted.clone()).unwrap(),
+    );
+    assert!(!hosts.offers_workstation_workspaces(id));
+    assert!(!hosts.ui_view().get(id).unwrap().work_available());
+    let lost = hosts.workstation_workspaces(id, &request).unwrap_err();
+    assert_eq!(
+        lost.api_error().unwrap().code,
+        ErrorCode::PermissionRequired
+    );
+
+    // A refreshed listing that withdraws the feature also disables it.
+    granted["permissions"]["view"] = true.into();
+    granted["features"] = serde_json::json!([]);
+    native_lands(&mut hosts, id, serde_json::from_value(granted).unwrap());
+    assert!(!hosts.offers_workstation_workspaces(id));
 }
 
 // A PC's remote address: its own ExternalIP, else this device's STUN answer, tried last.
@@ -717,7 +899,7 @@ pub(super) fn session(state: &str) -> Session {
 }
 
 pub(super) fn full_read(session: Session) -> Box<NativeRead> {
-    Box::new(NativeRead { pairing_requests: Vec::new(), capabilities: None, library: Some(library().into()), session: Ok(session), wake: None, wake_relay: None, update: None })
+    Box::new(NativeRead { pairing_requests: Vec::new(), workstation_status: None, capabilities: None, library: Some(library().into()), session: Ok(session), wake: None, wake_relay: None, update: None })
 }
 
 #[test]

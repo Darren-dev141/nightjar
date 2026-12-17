@@ -992,15 +992,19 @@ fn all_control_center_tabs_render_localized_rows_with_no_raw_keys() {
     }
 }
 
-/// D-2 regression: when the Control Center page overflows (e.g. 720x480 Quick or 1280x800 Quick
-/// with notice), scroll_fades paints a bottom fade over the scroll viewport and maintains >= 16 px
-/// clearance above the footer.
+/// D-2 regression: only pages that overflow need a scroll fade, with >= 16 px clearance above
+/// the footer. Quick with a notice fits on desktop, while the full Controls & PC page scrolls.
 #[test]
 fn overflowing_control_center_page_emits_scroll_fade_and_clears_footer() {
-    for size in [vec2(720.0, 480.0), vec2(1280.0, 800.0)] {
+    for (size, tab, overflows) in [
+        (vec2(720.0, 480.0), DrawerTab::Quick, true),
+        (vec2(1280.0, 800.0), DrawerTab::Quick, false),
+        (vec2(1280.0, 800.0), DrawerTab::ControlsPc, true),
+    ] {
         let ctx = context();
         let mut demo = Demo::new();
         demo.size = size;
+        demo.state.tab = tab;
         demo.available.mouse = Some(true);
         demo.available.dvr = Some(true);
         demo.notice = Some("The game started at 1920×1080: the PC could not switch its display to 2560×1440.");
@@ -1017,7 +1021,7 @@ fn overflowing_control_center_page_emits_scroll_fade_and_clears_footer() {
                 egui::Shape::Vec(list) => list.iter().for_each(|s| walk_fades(s, out)),
                 egui::Shape::Mesh(mesh) => {
                     let colors: Vec<Color32> = mesh.vertices.iter().map(|v| v.color).collect();
-                    if colors.contains(&Color32::TRANSPARENT)
+                    if mesh.vertices.len() == 4 && colors.contains(&Color32::TRANSPARENT)
                         && (colors.contains(&ob::DRAWER_PANEL_FILL) || colors.contains(&ob::GLASS_SOLID_FILL))
                     {
                         out.push(Rect::from_points(
@@ -1030,7 +1034,7 @@ fn overflowing_control_center_page_emits_scroll_fade_and_clears_footer() {
         }
         let mut fades = Vec::new();
         shapes.iter().for_each(|c| walk_fades(&c.shape, &mut fades));
-        assert!(!fades.is_empty(), "{size:?}: expected scroll fade mesh on overflow");
+        assert_eq!(!fades.is_empty(), overflows, "{size:?} {tab:?}: only overflowing pages need a fade");
         for fade in &fades {
             assert!(
                 fade.bottom() <= footer_top - 16.0 + 0.5,

@@ -242,7 +242,10 @@ fn add_pc_reads_addresses_and_pairing_links() {
         Ok(Entry::Address("192.168.1.20".into(), Some(48123)))
     );
     assert_eq!(parse_entry("[::1]"), Ok(Entry::Address("::1".into(), None)));
-    assert_eq!(parse_entry("pc:port"), Err(ADDRESS_INVALID));
+    for bad_port in ["pc:port", "pc:0", "[::1]:65536"] {
+        assert_eq!(parse_entry(bad_port), Err(PORT_INVALID));
+    }
+    assert_eq!(parse_entry("not a host"), Err(ADDRESS_INVALID));
     let invitation = PairingUri {
         host: "192.168.4.2".into(),
         port: 48123,
@@ -1053,6 +1056,7 @@ fn away_wake_keys_follow_native_offerings_unpair_and_remove() {
             bundle.clone(),
         ))),
         update: None,
+        workstation_status: None,
     };
     send(
         &mut hosts,
@@ -1131,6 +1135,7 @@ fn away_wake_keys_follow_native_offerings_unpair_and_remove() {
         wake: None,
         wake_relay: Some(crate::hosts::wake_relay::WakeRelaySync::NotOffered),
         update: None,
+        workstation_status: None,
     };
     send(
         &mut hosts,
@@ -1152,6 +1157,7 @@ fn away_wake_keys_follow_native_offerings_unpair_and_remove() {
         wake: None,
         wake_relay: Some(crate::hosts::wake_relay::WakeRelaySync::Offered(None)),
         update: None,
+        workstation_status: None,
     };
     send(
         &mut hosts,

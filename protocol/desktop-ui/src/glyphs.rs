@@ -391,6 +391,7 @@ pub enum Icon {
     ClipboardDown,
     Image,
     Keyboard,
+    Shortcut,
     Gauge,
     Pulse,
     Sliders,
@@ -496,6 +497,12 @@ pub fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                 painter.circle_filled(p(x, -2.0), 0.9 * s, color);
             }
             line(&[p(-4.0, 2.0), p(4.0, 2.0)]);
+        }
+        Icon::Shortcut => {
+            round(r(-7.8, -3.6, -3.6, 3.6), 1.3);
+            round(r(3.6, -3.6, 7.8, 3.6), 1.3);
+            line(&[p(-1.7, 0.0), p(1.7, 0.0)]);
+            line(&[p(0.0, -1.7), p(0.0, 1.7)]);
         }
         Icon::Gauge => {
             arc(p(0.0, 3.0), 7.5, PI, 2.0 * PI);

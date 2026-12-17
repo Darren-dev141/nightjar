@@ -2,6 +2,29 @@
 
 use super::*;
 
+/// Remember the explicit retry before its worker can answer on the next drain.
+/// Background polls never come here, and online refreshes keep their own progress.
+pub(super) fn refresh_pc(hosts: &mut Hosts, launcher: &mut Launcher, id: u64) -> bool {
+    let Some(pc) = hosts.get(id) else { return false };
+    let retry = pc.reach != hosts::Reach::Online;
+    if retry && pc.checking {
+        return false;
+    }
+    if retry && hosts.identity().is_none() {
+        launcher.toast(tr("This device’s pairing key is not ready yet. Try again in a moment."));
+        return false;
+    }
+    hosts.check_now(id);
+    if retry && let Some(pc) = hosts.get(id) {
+        if !pc.checking {
+            launcher.toast(tr("The page could not start its worker."));
+            return false;
+        }
+        launcher.pc_recheck_started(id, &pc.record.unique_id);
+    }
+    true
+}
+
 impl App {
     pub(crate) fn command(&mut self, command: Command) {
         match command {
@@ -114,6 +137,16 @@ impl App {
                     console::Running::Same => self.hosts.quit_app(host),
                 }
             }
+            Command::RememberHome { host, work } => {
+                if (self.hosts.offers_workstation_workspaces(host)
+                    || self.hosts.offers_workstation_control(host))
+                    && let Some(pc) = self.hosts.get_mut(host)
+                    && pc.record.last_home_work != work
+                {
+                    pc.record.last_home_work = work;
+                    self.save_hosts();
+                }
+            }
             Command::SetQuitOnLeave {
                 host,
                 uuid,
@@ -149,10 +182,7 @@ impl App {
             }
             Command::ConfirmReplace => {
                 if let Some(mut plan) = self.pending_replace.take() {
-                    if self.attempts.is_connecting()
-                        || self.network_launch.is_some()
-                        || self.probe.is_some()
-                    {
+                    if self.launch_pending() {
                         eprintln!(
                             "nightjar: another launch is under way; not launching app {} again",
                             plan.app.id
@@ -170,15 +200,16 @@ impl App {
                 }
             }
             Command::Pair(host) => {
-                if let Some(why) = self.hosts.get(host).and_then(|h| h.pairing_blocked()) {
+                let Some(pc) = self.hosts.get(host).filter(|pc| !pc.paired()) else { return };
+                if let Some(why) = pc.pairing_blocked() {
                     self.launcher.pair_failed(host, why, false);
                     return;
                 }
                 let pin = hosts::random_pin();
-                self.launcher.dialog = Dialog::Pairing {
+                self.launcher.ask(Dialog::Pairing {
                     host,
                     pin: pin.clone(),
-                };
+                });
                 self.hosts.pair(host, pin, None);
             }
             Command::PairOtp {
@@ -186,14 +217,15 @@ impl App {
                 pin,
                 passphrase,
             } => {
-                if let Some(why) = self.hosts.get(host).and_then(|h| h.pairing_blocked()) {
+                let Some(pc) = self.hosts.get(host).filter(|pc| !pc.paired()) else { return };
+                if let Some(why) = pc.pairing_blocked() {
                     self.launcher.pair_failed(host, why, true);
                     return;
                 }
-                self.launcher.dialog = Dialog::Pairing {
+                self.launcher.ask(Dialog::Pairing {
                     host,
                     pin: String::new(),
-                };
+                });
                 self.hosts.pair(host, pin, Some(passphrase));
             }
             Command::ApprovePairing {
@@ -208,19 +240,9 @@ impl App {
                 name,
             } => self.hosts.deny_pairing(host, request, name),
             Command::Wake(host) => {
-                let base_wake = self
-                    .launcher
-                    .profiles
-                    .settings(
-                        &self.launcher.settings,
-                        self.launcher
-                            .network
-                            .kind(&self.launcher.profiles.home_wifi),
-                    )
-                    .wake_on_lan;
-                self.hosts.set_wake_on_lan(base_wake);
+                self.hosts.set_wake_on_lan(self.launcher.wake_enabled_for(None));
                 let host_record = self.hosts.get(host).map(|h| &h.record);
-                if !wake_on_lan_enabled_for(&self.launcher, host_record) {
+                if !self.launcher.wake_enabled_for(host_record) {
                     self.launcher.notify(
                         tr("Could not wake the PC"),
                         tr("Wake-on-LAN is turned off in Settings."),
@@ -372,17 +394,7 @@ impl App {
                     self.launcher
                         .message(tr("Could not save profiles"), e.to_string());
                 }
-                let base_wake = self
-                    .launcher
-                    .profiles
-                    .settings(
-                        &self.launcher.settings,
-                        self.launcher
-                            .network
-                            .kind(&self.launcher.profiles.home_wifi),
-                    )
-                    .wake_on_lan;
-                self.hosts.set_wake_on_lan(base_wake);
+                self.hosts.set_wake_on_lan(self.launcher.wake_enabled_for(None));
             }
             Command::NetworkTest {
                 host: id,
@@ -846,7 +858,9 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                 }
             }
             Command::Refresh(host) => {
-                self.hosts.check_now(host);
+                if !refresh_pc(&mut self.hosts, &mut self.launcher, host) {
+                    return;
+                }
                 match self.launcher.screen {
                     Screen::Apps(id) if id == host => self.hosts.load_apps(host),
                     // Play needs the classic app list; a failed one is read again.
@@ -899,17 +913,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                 if self.streaming.is_none() && wanted_launcher != self.launcher_window_mode {
                     self.apply_launcher_window_mode();
                 }
-                let base_wake = self
-                    .launcher
-                    .profiles
-                    .settings(
-                        &self.launcher.settings,
-                        self.launcher
-                            .network
-                            .kind(&self.launcher.profiles.home_wifi),
-                    )
-                    .wake_on_lan;
-                self.hosts.set_wake_on_lan(base_wake);
+                self.hosts.set_wake_on_lan(self.launcher.wake_enabled_for(None));
                 self.sync_wake_relay();
                 self.sync_tray();
             }
@@ -926,7 +930,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
             }
             Command::RetryLaunch => {
                 if let Some((host, app, resume, kind)) = self.failed_launch.take() {
-                    self.launch(host, app, resume, kind, LaunchFrom::Launcher);
+                    self.launch(host, app, resume, kind, LaunchFrom::Retry);
                 }
             }
             Command::TestConnection => self.launcher.test_connection(self.waker.clone()),
@@ -940,7 +944,10 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                 if let Some(cli) = self.cli.as_mut() {
                     cli.cancel();
                 }
+                self.select_read.cancel();
                 self.network_launch = None;
+                self.network_query = None;
+                self.launcher.refocus();
                 self.hdr_wait = None;
                 self.dock_vrr_checked = false;
                 self.dock_vrr_note = None;

@@ -16,6 +16,10 @@ impl Launcher {
         let look = crate::theme::Look::of(s.theme, self.system_light, s.high_contrast);
         if self.look != Some((look, still)) {
             crate::theme::set_theme_look(ctx, look, still);
+            if !still {
+                // egui's modal and menu areas use this duration for their opening fade.
+                ctx.global_style_mut(|style| style.animation_time = spring::GLIDE_SECONDS);
+            }
             self.look = Some((look, still));
         }
         // The stream's overlay runs without the launcher and resolves Auto itself (`Gui::follow_auto_zoom`).
@@ -213,7 +217,7 @@ impl Launcher {
     pub(super) fn reveal(&self, response: &Response) {
         let mut clear = response.clone();
         // Clear of the screen's bottom safe area too (a TV's overscan), as `gui::follow_focus`.
-        let below = super::safe_area::safe_area(&response.ctx).bottom;
+        let below = super::safe_area::safe_area(&response.ctx).bottom + chrome::home_footer_height(&response.ctx);
         let below = if below > 0.0 { below + 16.0 } else { 0.0 };
         clear.rect = clear
             .rect
@@ -383,26 +387,32 @@ impl Launcher {
             ctx.request_repaint();
             return;
         };
+        Self::paint_toast(ctx, notice);
+        ctx.request_repaint_after(left);
+    }
+
+    pub(super) fn paint_toast(ctx: &egui::Context, notice: &str) {
         egui::Area::new(Id::unique("launcher-toast"))
             .order(egui::Order::Tooltip)
             .anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -40.0))
             .interactable(false)
             .show(ctx, |ui| {
+                ui.set_max_width((ctx.content_rect().width() - 24.0).max(64.0));
                 let place = ui.painter().add(egui::Shape::Noop);
                 let shown = Frame::new().inner_margin(Margin::symmetric(18, 10)).show(ui, |ui| {
-                    ui.label(RichText::new(notice).font(regular(text::LABEL)).color(ON_SURFACE));
+                    let line = ui.add(egui::Label::new(RichText::new(notice).font(regular(text::LABEL)).color(ON_SURFACE)).wrap());
+                    ctx.accesskit_node_builder(line.id, |node| node.set_live(egui::accesskit::Live::Polite));
                 });
                 let rect = shown.response.rect;
                 let mut shapes = Vec::new();
                 // The stream menu's recipe, not the thin chip: with no blur, the words of a page under
                 // a chip read through a toast's own.
-                glass::without_backdrop(&mut shapes, ctx, rect, rect.height() / 2.0, glass::Material::Menu);
+                glass::without_backdrop(&mut shapes, ctx, rect, (rect.height() / 2.0).min(24.0), glass::Material::Menu);
                 // The shadow falls past the area's clip.
                 let mut painter = ui.painter().clone();
                 painter.set_clip_rect(ctx.content_rect());
                 painter.set(place, egui::Shape::Vec(shapes));
             });
-        ctx.request_repaint_after(left);
     }
 
     /// A new renderer (Linux's switch to the GPU renderer): every texture the launcher made went with
@@ -413,7 +423,7 @@ impl Launcher {
         {
             self.demo_video = None;
         }
-        self.ambient.renderer_changed(ctx);
+        crate::ambient::clear_covers(ctx);
         glass::forget_soft(ctx);
     }
 
@@ -450,6 +460,12 @@ impl Launcher {
                     commands.extend(self.screen.save_command());
                     self.go(self.settings_return);
                 }
+                // A network or screen rule sends the game's profile row here. Back returns to
+                // that row, even if a pointer opened it while Play still had keyboard focus.
+                Screen::Profiles if matches!(self.trail.last(), Some((Screen::Game { .. }, _))) => {
+                    self.pop(Screen::Settings);
+                    self.restore_key = Some("profile".into());
+                }
                 Screen::Profiles | Screen::Shortcuts | Screen::StreamHotkeys | Screen::About | Screen::LatencyBenchmark | Screen::HdrCalibration => self.leave_subpage(),
                 Screen::Controllers => {
                     commands.push(Command::SaveControllerMapping);
@@ -459,7 +475,7 @@ impl Launcher {
             Dialog::NetworkTest { .. } => { commands.push(Command::CancelNetworkTest); self.dialog = Dialog::None; }
             Dialog::Pairing { .. } => {
                 commands.push(Command::CancelPair);
-                self.dialog = Dialog::None;
+                self.close_dialog();
             }
             _ => self.close_dialog(),
         }
@@ -480,6 +496,20 @@ impl Launcher {
     /// first. Not over a dialog or while a text field takes the keys.
     pub fn step_destination(&mut self, ctx: &egui::Context, forward: bool, commands: &mut Vec<Command>) {
         if !matches!(self.dialog, Dialog::None) || ctx.text_edit_focused() {
+            return;
+        }
+        // Include the second visible destination in the shoulder sequence.
+        // The app rechecks the live offer before saving it. The next frame
+        // reads that choice and drops any prior PC's private panel state.
+        if let Some((screen, host)) = self.home_tabs
+            && screen == self.screen
+            && forward != self.work_host.is_some()
+        {
+            self.pending_play = None;
+            self.page_to_top = true;
+            commands.push(Command::RememberHome { host, work: forward });
+            super::feedback_hook::report(ctx, nightjar_policy::ui_feedback_contract::Event::FocusTick);
+            ctx.request_repaint();
             return;
         }
         // With no PC at all Home is the PCs' first run, so the shoulders step past it.
@@ -535,7 +565,7 @@ impl Launcher {
     pub(super) fn actions(&mut self, ui: &mut Ui, view: &View<'_>, commands: &mut Vec<Command>) {
         let mut used = 0.0;
         match self.screen {
-            Screen::Apps(id) => {
+            Screen::Apps(id) if self.work_host != Some(id) => {
                 if let Some(host) = view.hosts.get(id) {
                     used = self.apps_head(ui, host, commands);
                 }

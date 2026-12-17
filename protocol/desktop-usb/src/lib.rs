@@ -10,6 +10,7 @@
 pub mod helper;
 pub mod iso;
 pub mod libusb;
+pub mod workstation;
 
 /// Linux's name for the device at `ports` on `bus`: `1-2.4`.
 pub fn busid(bus: u8, ports: &[u8]) -> String {

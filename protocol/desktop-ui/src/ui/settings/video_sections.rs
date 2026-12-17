@@ -32,15 +32,14 @@ pub(super) fn draw_video_sections(
             ctx.hdr_probed = true;
         }
         let caps = simple_caps(&display, ctx.hdr_display, vrr_capable);
-        if open == en("Recommended") && !rows.searching() {
-            settings_previews::recommended_strip(ui, s, &display, vrr_capable, ctx.hdr_display);
-            ui.add_space(space::M);
-        }
-        // Stream smoothness
+        let windowed = crate::platform_hooks::hooks().windowed_stream(s.window_mode);
+        // Stream smoothness (with contextual Pacing diagram on deliberate interaction)
         let (mut choices, _) = simple_state(s, &display, &caps, vrr_capable);
         let smoothness_custom = simple_row_custom(s, &display, &caps, vrr_capable, SimpleRow::Smoothness);
         let mut smoothness = choices.smoothness;
         let smoothness_text = if smoothness_custom { tr("Custom") } else { tr(simple_smoothness_name(smoothness)) };
+        let pacing_pic = settings_previews::recommended_pacing_picture(s, vrr_capable, windowed);
+        rows.preview_with(Preview::FramePacing, pacing_pic, smoothness_text);
         rows.defer_reset();
         setting_row(ui, s, rows, &["simple_smoothness"], "Stream smoothness",
             "Auto uses VRR when available or tear-free V-Sync. Balanced paces to the stream’s rate with the newest frame. Smoothest prioritizes even motion with extra delay; Lowest delay turns V-Sync and VRR off to show frames immediately.",
@@ -90,16 +89,30 @@ pub(super) fn draw_video_sections(
             choices.picture = simple::Picture::Auto;
             simple_apply_row(s, &display, &caps, choices, SimpleRow::Picture);
         }
-        // The screen the simple layer streams at: this one, read-only.
+        // The screen the simple layer streams at: shows native mode and offers a direct jump to Video.
         rows.action("simple_screen");
+        let mut jump_video = false;
         setting_row(ui, s, rows, &[], "Screen",
             "Uses this display's native resolution and refresh rate. Lower them in Video if the stream stutters.",
-            |ui, _| ui.label(RichText::new(trf("{0}×{1} at {2} Hz", &[&display.width, &display.height, &(display.refresh_hz.round() as u32)])).color(*ON_SURFACE)));
-        // HDR
+            |ui, _| {
+                let button = button(ui, None, tr("Details"), Tone::Quiet, Size::CHIP);
+                jump_video = button.clicked();
+                ui.label(
+                    RichText::new(trf("{0}×{1} at {2} Hz", &[&display.width, &display.height, &(display.refresh_hz.round() as u32)]))
+                        .color(*ON_SURFACE_VARIANT),
+                );
+                button
+            });
+        if jump_video {
+            ctx.jump_section = Some(en("Video"));
+        }
+        // HDR (with contextual HDR tone ramp on deliberate interaction)
         let (mut choices, _) = simple_state(s, &display, &caps, vrr_capable);
         let hdr_custom = simple_row_custom(s, &display, &caps, vrr_capable, SimpleRow::Hdr);
         let mut hdr = choices.hdr;
         let hdr_text = if hdr_custom { tr("Custom") } else { tr(simple_hdr_name(hdr)) };
+        let hdr_pic = settings_previews::recommended_hdr_picture(s, hdr_custom, choices.hdr, ctx.hdr_display);
+        rows.preview_with(Preview::Hdr, hdr_pic, hdr_text);
         rows.defer_reset();
         setting_row(ui, s, rows, &["simple_hdr"], "HDR",
             "Enables brighter highlights and richer color on HDR displays. Auto turns HDR on only when your screen, decoder, and PC all support it.",
@@ -134,20 +147,16 @@ pub(super) fn draw_video_sections(
                 }
                 response
             });
-        // Back to recommended
+        // This resets settings outside this section too, so explain the scope before applying it.
         rows.action("simple_back");
-        let mut back = false;
-        setting_row(ui, s, rows, &[], "Back to recommended",
-            "Resets the three choices above (and the settings they control) back to recommended defaults.",
+        setting_row(ui, s, rows, &[], "Reset stream settings",
+            "Restore recommended video settings. Console mode stays the same.",
             |ui, _| {
                 let response = button(ui, Some(Icon::Refresh), tr("Reset"), Tone::Quiet, Size::CHIP);
-                back = response.clicked();
+                ctx.reset_stream = response.clicked();
+                ctx.links.push((STREAM_RESET_LINK, response.clone()));
                 response
             });
-        if back {
-            let recommended = simple::recommended(&caps);
-            simple_apply(s, &display, &caps, recommended);
-        }
     }
 
     rows.section(ui, en("Video"));
@@ -742,9 +751,15 @@ pub(super) fn draw_video_sections(
     let upscaler = tr(s.upscaling.label());
     // Never left out: a PC's, game's or profile's upscaler that sharpens takes this sharpness.
     rows.unused(s.upscaling.is_shader(), || trf("Not used with {}", &[&upscaler]));
+    let mut sharpness_changed = false;
     setting_row(ui, s, rows, &["upscale_sharpness"], "Upscaling sharpness", "Sharpness strength for FSR or SGSR. Lower if edges show bright halos.", |ui, s| {
-        slider(ui, &mut s.upscale_sharpness, 0..=100, 5.0, percent, |rail| rail, |field| field.suffix("%"))
+        let r = slider(ui, &mut s.upscale_sharpness, 0..=100, 5.0, percent, |rail| rail, |field| field.suffix("%"));
+        sharpness_changed = r.changed();
+        r
     });
+    if sharpness_changed {
+        rows.reveal_preview("upscaling");
+    }
     rows.always();
     rows.when(matches!(s.video_scaling, crate::config::VideoScaling::Fit | crate::config::VideoScaling::Native));
     setting_row(ui, s, rows, &["align_video_top"], "Video position", "Places Fit or 1:1 video in the center or aligned to the top of the screen.", |ui, s| {
@@ -763,6 +778,7 @@ pub(super) fn draw_video_sections(
     let availability = |feature| test_host.and_then(|h| h.info.as_ref())
         .map_or(nightjar_policy::http::Availability::Unknown, |i| i.capabilities.availability(feature));
     let modes = display_scale_gate(availability(nightjar_policy::http::Feature::HostDisplayModes));
+    rows.display_modes = modes;
     // Such a PC streams as the switch says: a saved arrangement that implies otherwise says why
     // until a choice is made here.
     if !modes && s.host_display != HostDisplay::HostDefault

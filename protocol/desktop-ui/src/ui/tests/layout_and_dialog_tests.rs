@@ -96,27 +96,30 @@ fn every_option_is_reachable_with_the_keyboard() {
         let state = scenario.name;
         let frames = scenario.frames();
         let host = &frames.hosts.list[0];
-        let options = host_options(host);
-        seen.extend(&options);
-        // Sleep PC listed for a device the PC does not allow cannot take focus.
-        let reachable = options.iter().filter(|o| match o {
-            HostOption::Sleep => host.sleep_option() == Some(Ok(())),
-            HostOption::HibernatePc => host.pc_power_option(PcPower::Hibernate) == Some(Ok(())),
-            HostOption::RestartPc => host.pc_power_option(PcPower::Restart) == Some(Ok(())),
-            HostOption::ShutDownPc => host.pc_power_option(PcPower::ShutDown) == Some(Ok(())),
-            HostOption::PairAnother => host.pair_another_option() == Some(Ok(())),
-            _ => true,
-        });
-        for (n, option) in reachable.enumerate() {
+        let main = host_options(host);
+        let mut pages = vec![(None, main.clone()), (Some(HostOption::Manage), HostMenuPage::Manage.options(host))];
+        if main.contains(&HostOption::Power) {
+            pages.push((Some(HostOption::Power), HostMenuPage::Power.options(host)));
+        }
+        for (opener, option) in pages.into_iter().flat_map(|(opener, options)| options.into_iter().map(move |o| (opener, o))) {
             let mut f = scenario.frames();
             f.press(Key::F2);
             assert!(f.options_open(), "{state}");
-            for _ in 0..n {
-                f.press(Key::ArrowDown);
+            if let Some(group) = opener {
+                f.select_pc_option(group);
+                assert!(focus_shows(&f, "Back"), "{state}: {group:?}");
             }
-            let commands = f.press(Key::Enter);
+            let commands = f.select_pc_option(option);
+            if option.blocked(host).is_some() {
+                assert!(f.options_open() && commands.is_empty(), "{state}: {option:?} is locked");
+                continue;
+            }
+            seen.push(option);
             let said = |what: fn(&Command) -> bool| commands.iter().any(what);
             let ok = match option {
+                HostOption::Manage => f.options_open() && f.l.host_menu_page == HostMenuPage::Manage,
+                HostOption::Power => f.options_open() && f.l.host_menu_page == HostMenuPage::Power,
+                HostOption::Back => f.options_open() && focus_shows(&f, tr(opener.unwrap().label())),
                 HostOption::OpenLibrary => said(|c| matches!(c, Command::OpenApps(_))),
                 HostOption::Resume => said(|c| matches!(c, Command::Launch { app: 7, resume: true, .. })),
                 HostOption::PairingHelp => matches!(f.l.dialog, Dialog::PairingHelp),
@@ -150,13 +153,13 @@ fn every_option_is_reachable_with_the_keyboard() {
                 HostOption::QuitApp => matches!(f.l.dialog, Dialog::ConfirmQuit { .. }),
                 HostOption::MicOnly => said(|c| matches!(c, Command::MicOnly { .. })) && f.no_dialog(),
             };
-            assert!(ok, "{state}: {} by keys (entry {n})", option.label());
+            assert!(ok, "{state}: {} by keys from {opener:?}", option.label());
         }
     }
     use HostOption::*;
     for option in [
-        OpenLibrary, Resume, QuitApp, Pair, PairOtp, Wake, Sleep, RestartPc, ShutDownPc, UpdateHost, PairAnother, Files, Settings, Details, Rename, Unpair,
-        PairingHelp, CheckAgain, Remove, MicOnly,
+        OpenLibrary, Resume, QuitApp, Pair, PairOtp, Wake, Sleep, HibernatePc, RestartPc, ShutDownPc, UpdateHost, PairAnother, Files, Settings, Details, Rename, Unpair,
+        PairingHelp, CheckAgain, Remove, MicOnly, Manage, Power, Back,
     ] {
         assert!(seen.contains(&option), "no state reaches {}", option.label());
     }
@@ -331,11 +334,8 @@ fn view_details_opens_the_page_and_back_returns_to_the_card() {
     let mut f = Frames::with(record("uid", true, false), Reach::Online, Some(host_answer("SUNSHINE_SERVER_FREE", RUBYLIGHT)), Vec::new());
     let card = f.ctx.memory(|m| m.focused());
     f.press(Key::F2);
-    let at = host_options(&f.hosts.list[0]).iter().position(|o| *o == HostOption::Details).unwrap();
-    for _ in 0..at {
-        f.press(Key::ArrowDown);
-    }
-    f.press(Key::Enter);
+    f.select_pc_option(HostOption::Manage);
+    f.select_pc_option(HostOption::Details);
     assert_eq!(f.l.screen, Screen::HostDetails(f.hosts.list[0].id));
     // The web UI is the first item; Enter opens it.
     let commands = f.press(Key::Enter);
@@ -540,6 +540,40 @@ fn the_sleep_offer_arriving_moves_nothing_under_cancel() {
     assert!(!commands.iter().any(|c| matches!(c, Command::Sleep { .. })) && f.no_dialog(), "the click cancels");
 }
 
+#[test]
+fn power_confirmations_explain_when_this_device_cannot_wake_the_pc() {
+    let off = "Wake-on-LAN is turned off in Settings.";
+    let button = "Once off, this PC may only start with its power button.";
+    let can_wake = "The PC sleeps only while no app or stream runs on it. Wake it with Wake up.";
+    let condition = "The PC can sleep only when no app or stream is running.";
+    for (mac, enabled) in [(true, true), (true, false), (false, true)] {
+        let mut f = Frames::new(record("PC", true, mac), Reach::Online);
+        f.l.settings.wake_on_lan = enabled;
+        let host = f.hosts.list[0].id;
+        f.l.ask(Dialog::ConfirmSleep { host, ask: 1, name: "PC".into(), offer: None });
+        f.settle();
+        assert_eq!(shows(&f, can_wake), enabled && mac);
+        assert_eq!(shows(&f, condition), !enabled || !mac);
+        assert_eq!(shows(&f, off), !enabled);
+        assert_eq!(shows(&f, button), !mac);
+        assert!(focus_shows(&f, "Cancel"));
+        for action in [PcPower::Hibernate, PcPower::ShutDown, PcPower::Restart] {
+            f.l.ask(Dialog::ConfirmPcPower { host, ask: 2, name: "PC".into(), action, offer: None });
+            f.settle();
+            let cancel = f.ctx.memory(|m| m.focused()).and_then(|id| f.ctx.read_response(id)).unwrap().rect;
+            f.l.pc_power_answered(host, 2, "PC", action, false, Ok(PcPowerStep::Offer {
+                token: "tok".into(), at: Handed::now(), wake_from_off: true,
+            }));
+            f.settle();
+            assert!(focus_shows(&f, "Cancel"));
+            assert_eq!(f.ctx.memory(|m| m.focused()).and_then(|id| f.ctx.read_response(id)).unwrap().rect, cancel);
+            assert_eq!(shows(&f, off), !enabled && action != PcPower::Restart);
+            assert_eq!(shows(&f, button), !mac && action != PcPower::Restart);
+            assert!(f.press(Key::Enter).is_empty() && f.no_dialog());
+        }
+    }
+}
+
 /// Restart PC and Shut down PC confirm as Sleep PC does: Cancel has the focus and keeps its
 /// place when the offer arrives; a shutdown warns when the PC may not wake from off; only the
 /// confirm button spends the token.
@@ -548,6 +582,7 @@ fn restart_and_shut_down_wait_for_the_offer_keep_cancel_focused_and_warn_before_
     const NO_WAKE: &str = "Once off, this PC may only start with its power button.";
     for (action, label, wake_from_off) in [(PcPower::Restart, "Restart", false), (PcPower::ShutDown, "Shut down", true), (PcPower::ShutDown, "Shut down", false)] {
         let mut f = every_state().into_iter().find(|s| s.name == "power").unwrap().frames();
+        f.hosts.list[0].record.mac = record("Power", true, true).mac;
         let id = f.hosts.list[0].id;
         f.l.dialog = Dialog::ConfirmPcPower { host: id, ask: 1, name: "PC".into(), action, offer: None };
         f.l.focus_dialog = true;

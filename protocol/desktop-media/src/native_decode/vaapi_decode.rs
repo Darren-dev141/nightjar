@@ -51,8 +51,6 @@ use super::v4l2_decode::capture_buffer_count;
 
 // ---- VA constants (va/va.h unless noted; values verified against the headers) ----
 
-/// `VAProfileNone`.
-pub const VA_PROFILE_NONE: i32 = -1;
 /// `VAProfileH264Baseline` (deprecated enum value, still queried by drivers).
 pub const VA_PROFILE_H264_BASELINE: i32 = 5;
 /// `VAProfileH264Main`.

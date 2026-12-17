@@ -7,13 +7,14 @@ fn opening_search_hides_top_bar_pill_and_focuses_single_stage_input() {
     let mut f = store_mix();
     f.settle();
     assert!(
-        f.placed.iter().any(|(t, r, _)| t == "Search" && r.top() < 68.0),
-        "closed search pill sits in the top bar"
+        f.ctx.read_response(Id::unique("top-search-button")).is_some_and(|r| r.rect.top() < 68.0),
+        "closed search button sits in the top bar"
     );
     f.l.open_search();
     f.settle();
     assert!(
-        !f.placed.iter().any(|(t, r, _)| t == "Search" && r.top() < 68.0),
+        f.ctx.read_response(Id::unique("top-search-button")).is_none()
+            && !f.placed.iter().any(|(t, r, _)| t == "Search" && r.top() < 68.0),
         "top-bar search pill hides while the full-screen Search stage is open so there is no duplicate search bar"
     );
     let stage_id = egui::Id::unique(crate::ui::search::STAGE_SEARCH_ID);
@@ -25,6 +26,51 @@ fn opening_search_hides_top_bar_pill_and_focuses_single_stage_input() {
     f.press(Key::ArrowDown);
     f.settle();
     assert_ne!(f.ctx.memory(|m| m.focused()), Some(stage_id), "ArrowDown steps out of search input into results");
+}
+
+#[test]
+fn empty_search_allows_keyboard_and_pointer_recovery_without_losing_filters() {
+    let mut f = store_mix();
+    f.ctx.enable_accesskit();
+    f.l.open_search();
+    f.l.library_filter = console::LibraryFilter::Installed;
+    f.settle();
+    let stage_id = Id::unique(crate::ui::search::STAGE_SEARCH_ID);
+    for keyboard in [true, false] {
+        f.frame(vec![egui::Event::Text("zzzz".into())]);
+        f.settle();
+        assert!(shows(&f, "No games match your search."), "{:?}", f.drawn);
+        assert!(read_out(&f).iter().any(|(s, _)| s == "Clear search"));
+        let clear = f.ctx.read_response(Id::unique("stage-search-clear")).unwrap();
+        assert!(clear.rect.width() >= 44. && clear.rect.height() >= 44.);
+        if keyboard {
+            f.press(Key::ArrowDown);
+            f.settle();
+            f.press(Key::Enter);
+        } else {
+            f.click_at(clear.rect.center(), egui::PointerButton::Primary);
+        }
+        f.settle();
+        assert!(f.l.search_open && f.l.library_query.is_empty(), "{:?}", f.drawn);
+        assert_eq!(f.l.library_filter, console::LibraryFilter::Installed);
+        assert_eq!(f.ctx.memory(|m| m.focused()), Some(stage_id));
+    }
+}
+
+#[test]
+fn clearing_filters_on_an_empty_search_preserves_the_words() {
+    let mut f = home_with_stores(&[("Halo Infinite", "microsoft", true), ("Diablo IV", "battlenet", false)]);
+    f.l.open_search();
+    f.l.library_filter = console::LibraryFilter::NotInstalled;
+    f.settle();
+    f.frame(vec![egui::Event::Text("Halo".into())]);
+    f.settle();
+    assert!(shows(&f, "Clear filters") && !shows(&f, "Halo Infinite"), "{:?}", f.drawn);
+    click_text(&mut f, "Clear filters");
+    f.settle();
+    assert_eq!(f.l.library_query, "Halo");
+    assert_eq!(f.l.library_filter, console::LibraryFilter::All);
+    assert!(shows(&f, "Halo Infinite"), "{:?}", f.drawn);
 }
 
 /// Regression for Review Bug #2: disabling `settings.ui_sounds` suppresses all emitted `Sound`
@@ -106,13 +152,11 @@ fn page_screenshots() {
         f.l.go(Screen::Settings);
         shoot(&mut f, "settings");
         let mut f = fresh();
-        let last = host_options(&f.hosts.list[0]).len() - 1;
         f.press(Key::F2);
         shoot(&mut f, "host-options");
-        for _ in 0..last {
-            f.press(Key::ArrowDown);
-        }
-        f.press(Key::Enter);
+        f.select_pc_option(HostOption::Manage);
+        shoot(&mut f, "host-manage");
+        f.select_pc_option(HostOption::Remove);
         shoot(&mut f, "confirm-remove");
         // The smallest window SDL allows: the list scrolls and fades its edge.
         let mut f = fresh();

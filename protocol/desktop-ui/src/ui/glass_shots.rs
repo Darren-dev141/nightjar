@@ -100,87 +100,23 @@ fn split(screen: Rect, edge: f32) -> Vec<Shape> {
     ]
 }
 
-/// Where along the row `y` a dark-to-light step crosses a fraction of its height, in pixels.
-fn crossing(canvas: &Canvas, y: usize, from: usize, to: usize, fraction: f32) -> f32 {
-    let value = |x: usize| canvas.pixel(x, y)[1];
-    let (low, high) = (value(from), value(to - 1));
-    // Baked chrome is nearly opaque: what is left of the ambient's step is small, and still a step.
-    assert!(high > low + 0.04, "a step to measure: {low} to {high}");
-    let level = low + (high - low) * fraction;
-    for x in from..to - 1 {
-        let (a, b) = (value(x), value(x + 1));
-        if a <= level && b > level {
-            return x as f32 + 0.5 + (level - a) / (b - a).max(1e-6);
+#[test]
+fn a_panel_is_uniform_over_light_and_dark_content_at_every_scale() {
+    for tier in [Tier::Live, Tier::Baked] {
+        for ppp in [1.0, 1.25, 1.5, 2.0] {
+            let mut fixture = Fixture::new(vec2(640.0, 400.0), ppp, tier);
+            let bar = rect(40.0, 100.0, 560.0, 120.0);
+            let canvas = fixture.paint(&|ctx, screen| {
+                with_glass(ctx, split(screen, 317.0), &[(bar, 6.0, Material::Chrome)])
+            });
+            let y = (bar.center().y * ppp) as usize;
+            let left = canvas.pixel((100.0 * ppp) as usize, y);
+            let right = canvas.pixel((500.0 * ppp) as usize, y);
+            // Barycentric interpolation can differ by one float ULP across triangles.
+            for (a, b) in left.into_iter().zip(right) {
+                assert!((a - b).abs() <= f32::EPSILON, "{ppp} {tier:?}: {left:?} vs {right:?}");
+            }
         }
-    }
-    panic!("the row never crosses {level}");
-}
-
-#[test]
-fn live_glass_samples_what_is_behind_it_with_no_offset_and_really_blurs() {
-    for ppp in [1.0, 1.25, 1.5, 2.0] {
-        let mut fixture = Fixture::new(vec2(640.0, 400.0), ppp, Tier::Live);
-        let (bar, edge) = (rect(40.0, 100.0, 560.0, 120.0), 317.0);
-        let canvas = fixture.paint(&|ctx, screen| {
-            with_glass(ctx, split(screen, edge), &[(bar, 24.0, Material::Chrome)])
-        });
-        let y = (bar.center().y * ppp) as usize;
-        let (from, to) = (((bar.left() + 30.0) * ppp) as usize, ((bar.right() - 30.0) * ppp) as usize);
-        let middle = crossing(&canvas, y, from, to, 0.5);
-        let wanted = edge * ppp;
-        assert!(
-            (middle - wanted).abs() <= 2.0,
-            "at {ppp}: the step is at {middle}, the content's edge at {wanted}"
-        );
-        let wide = crossing(&canvas, y, from, to, 0.9) - crossing(&canvas, y, from, to, 0.1);
-        assert!(wide > 12.0, "at {ppp}: a real blur spreads the step, here {wide} pixels");
-    }
-}
-
-#[test]
-fn baked_glass_samples_its_ambient_in_place_and_ignores_the_content() {
-    for ppp in [1.0, 1.5] {
-        let mut fixture = Fixture::new(vec2(640.0, 400.0), ppp, Tier::Baked);
-        // Black left, white right, sharp: the same kind of step, in the ambient alone.
-        let ambient = fixture.ctx.load_texture(
-            "ambient",
-            egui::ColorImage::new([2, 1], vec![Color32::BLACK, Color32::WHITE]),
-            egui::TextureOptions::NEAREST,
-        );
-        let screen = rect(0.0, 0.0, 640.0, 400.0);
-        glass::set_backdrop(
-            &fixture.ctx,
-            glass::Backdrop {
-                base: Some(glass::Layer {
-                    texture: ambient.id(),
-                    alpha: 1.0,
-                    area: screen,
-                }),
-                top: None,
-            },
-        );
-        let bar = rect(40.0, 100.0, 560.0, 120.0);
-        let paint = |fixture: &mut Fixture, content: Color32| {
-            fixture.paint(&|ctx, screen| {
-                with_glass(
-                    ctx,
-                    vec![Shape::rect_filled(screen, 0.0, content)],
-                    &[(bar, 24.0, Material::Chrome)],
-                )
-            })
-        };
-        let canvas = paint(&mut fixture, Color32::from_rgb(200, 0, 0));
-        let y = (bar.center().y * ppp) as usize;
-        let (from, to) = (((bar.left() + 30.0) * ppp) as usize, ((bar.right() - 30.0) * ppp) as usize);
-        let middle = crossing(&canvas, y, from, to, 0.5);
-        assert!((middle - 320.0 * ppp).abs() <= 1.0, "at {ppp}: {middle}");
-        let other = paint(&mut fixture, Color32::from_rgb(0, 0, 200));
-        let at = ((bar.center().x * 0.5) * ppp) as usize;
-        assert_eq!(
-            canvas.pixel(at, y),
-            other.pixel(at, y),
-            "live content does not show through baked glass"
-        );
     }
 }
 

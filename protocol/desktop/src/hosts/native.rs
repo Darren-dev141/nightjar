@@ -47,6 +47,7 @@ impl Hosts {
             host.native.full_at = Some(Instant::now());
         }
         let approves = host.native.capabilities.as_ref().is_some_and(NativeCapabilities::may_approve_pairing);
+        let prev_work_control = host.native.capabilities.as_ref().is_some_and(NativeCapabilities::offers_workstation_control);
         let server_caps = host.info.as_ref().map_or(nightjar_policy::http::HostCapabilities::UNKNOWN, |i| i.capabilities.clone());
         host.native_seq += 1;
         let (epoch, seq) = (host.native_epoch, host.native_seq);
@@ -95,12 +96,20 @@ impl Hosts {
                 } else {
                     Vec::new()
                 };
+                let work_control_offered = capabilities
+                    .as_ref()
+                    .map_or(prev_work_control, NativeCapabilities::offers_workstation_control);
+                let workstation_status = if work_control_offered {
+                    Some(client.workstation_status().map_err(|e| describe(&e)))
+                } else {
+                    None
+                };
                 let session = client.session().map_err(|e| describe(&e));
                 // Without a library in this read, a failed session is the whole failure; with
                 // one, Home still has the games and shows the session error beside them.
                 match (&session, full) {
                     (Err(e), false) => Err(e.clone()),
-                    _ => Ok(Box::new(NativeRead { capabilities, library, session, wake, wake_relay, update, pairing_requests })),
+                    _ => Ok(Box::new(NativeRead { capabilities, library, session, wake, wake_relay, update, pairing_requests, workstation_status })),
                 }
             });
             Some(Event::Native { id, epoch, seq, result })
@@ -125,6 +134,331 @@ impl Hosts {
         self.get(id)
             .and_then(|host| host.native.capabilities.as_ref())
             .is_some_and(nightjar_core::http::NativeCapabilities::offers_session_guests)
+    }
+
+    /// Whether this PC currently offers paired Work controller workspace sync: online, paired,
+    /// and its latest native capabilities list `workstation.workspaces.v1` with live View
+    /// streams. Other gaming grants alone never enable it.
+    pub fn offers_workstation_workspaces(&self, id: u64) -> bool {
+        self.get(id).is_some_and(|host| {
+            host.reach == Reach::Online
+                && host.paired()
+                && host.native.work_offered
+                && host.native.error.is_none()
+                && host.native.capabilities.as_ref().is_some_and(NativeCapabilities::offers_workstation_workspaces)
+                && host
+                    .info
+                    .as_ref()
+                    .is_some_and(|info| info.capabilities.has(Feature::WorkstationWorkspaces))
+        })
+    }
+
+    /// Calls paired `POST /workstation/workspaces` and returns the host's typed answer. Refuses
+    /// offline or unsupported PCs (no fallback), enforces the client's 16 KiB request bound, and
+    /// never logs or caches the attachment or body. Blocks on HTTPS: call from a worker thread.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Work remains hidden pending Windows isolation verification"
+        )
+    )]
+    pub fn workstation_workspaces(
+        &self,
+        id: u64,
+        request: &nightjar_core::http::native_api::workstation_workspaces::Request,
+    ) -> Result<
+        nightjar_core::http::native_api::workstation_workspaces::Response,
+        nightjar_core::http::Error,
+    > {
+        use nightjar_core::http::Error;
+        let Some(host) = self.get(id) else {
+            return Err(Error::workspace_access_lost());
+        };
+        if !host.paired() {
+            return Err(Error::workspace_access_lost());
+        }
+        if host.reach != Reach::Online {
+            return Err(Error::Io(std::io::Error::new(
+                std::io::ErrorKind::NotConnected,
+                en("The PC is offline").to_string(),
+            )));
+        }
+        if !self.offers_workstation_workspaces(id) {
+            return Err(Error::workspace_access_lost());
+        }
+        let Some(identity) = self.identity.clone() else {
+            return Err(Error::InvalidIdentity(
+                en("Nightjar is not ready to contact PCs yet.").into(),
+            ));
+        };
+        let record = host.connect_record();
+        let client =
+            client_for(&identity, &record, &record.address).map_err(Error::InvalidIdentity)?;
+        // The PC list can outlive a Work attachment. Recheck before sending its token.
+        if !client
+            .native_capabilities_with_files()?
+            .offers_workstation_workspaces()
+        {
+            return Err(Error::workspace_access_lost());
+        }
+        client.workstation_workspaces(request)
+    }
+
+    /// Whether this PC currently offers paired Work session control: online, paired,
+    /// without a native error, and its current capabilities list `workstation.control.v1`
+    /// (`Feature::WorkstationControl`) with live View streams permission.
+    pub fn offers_workstation_control(&self, id: u64) -> bool {
+        self.get(id).is_some_and(|host| {
+            host.reach == Reach::Online
+                && host.paired()
+                && host.native.error.is_none()
+                && host
+                    .native
+                    .capabilities
+                    .as_ref()
+                    .is_some_and(NativeCapabilities::offers_workstation_control)
+                && host
+                    .info
+                    .as_ref()
+                    .is_some_and(|info| info.capabilities.has(Feature::WorkstationControl))
+        })
+    }
+
+    fn workstation_control_client(
+        &self,
+        id: u64,
+    ) -> Result<PooledHostClient, nightjar_core::http::Error> {
+        use nightjar_core::http::Error;
+        let Some(host) = self.get(id) else {
+            return Err(Error::workspace_access_lost());
+        };
+        if !host.paired() {
+            return Err(Error::workspace_access_lost());
+        }
+        if host.reach != Reach::Online {
+            return Err(Error::Io(std::io::Error::new(
+                std::io::ErrorKind::NotConnected,
+                en("The PC is offline").to_string(),
+            )));
+        }
+        if !self.offers_workstation_control(id) {
+            return Err(Error::workspace_access_lost());
+        }
+        let Some(identity) = self.identity.clone() else {
+            return Err(Error::InvalidIdentity(
+                en("Nightjar is not ready to contact PCs yet.").into(),
+            ));
+        };
+        let record = host.connect_record();
+        let client =
+            client_for(&identity, &record, &record.address).map_err(Error::InvalidIdentity)?;
+        if !client
+            .native_capabilities_with_files()?
+            .offers_workstation_control()
+        {
+            return Err(Error::workspace_access_lost());
+        }
+        Ok(client)
+    }
+
+    /// Calls `GET /api/native/v1/workstation/status` on a paired PC offering
+    /// `Feature::WorkstationControl`. Blocks on HTTPS: call from a worker thread.
+    #[allow(dead_code)]
+    pub fn workstation_status(
+        &self,
+        id: u64,
+    ) -> Result<nightjar_core::http::native_api::workstation::Status, nightjar_core::http::Error>
+    {
+        self.workstation_control_client(id)?.workstation_status()
+    }
+
+    /// Calls `POST /api/native/v1/workstation/session`. Never logs or caches attachment tokens.
+    #[allow(dead_code)]
+    pub fn workstation_session(
+        &self,
+        id: u64,
+        request: &nightjar_core::http::native_api::workstation::SessionRequest,
+    ) -> Result<
+        nightjar_core::http::native_api::workstation::SessionReply,
+        nightjar_core::http::Error,
+    > {
+        self.workstation_control_client(id)?
+            .workstation_session(request)
+    }
+
+    /// Calls `POST /api/native/v1/workstation/viewers`.
+    #[allow(dead_code)]
+    pub fn workstation_viewers(
+        &self,
+        id: u64,
+        request: &nightjar_core::http::native_api::workstation::ViewersRequest,
+    ) -> Result<nightjar_core::http::native_api::workstation::Viewers, nightjar_core::http::Error>
+    {
+        self.workstation_control_client(id)?
+            .workstation_viewers(request)
+    }
+
+    /// Calls `POST /api/native/v1/workstation/displays`.
+    #[allow(dead_code)]
+    pub fn workstation_displays(
+        &self,
+        id: u64,
+        request: &nightjar_core::http::native_api::workstation::DisplaysRequest,
+    ) -> Result<nightjar_core::http::native_api::workstation::Displays, nightjar_core::http::Error>
+    {
+        self.workstation_control_client(id)?
+            .workstation_displays(request)
+    }
+
+    /// Calls `POST /api/native/v1/workstation/apps`.
+    #[allow(dead_code)]
+    pub fn workstation_apps(
+        &self,
+        id: u64,
+        request: &nightjar_core::http::native_api::workstation::AppsRequest,
+    ) -> Result<nightjar_core::http::native_api::workstation::Apps, nightjar_core::http::Error>
+    {
+        self.workstation_control_client(id)?
+            .workstation_apps(request)
+    }
+
+    /// Calls `POST /api/native/v1/workstation/manage`.
+    #[allow(dead_code)]
+    pub fn workstation_manage(
+        &self,
+        id: u64,
+        request: &nightjar_core::http::native_api::workstation::ManageRequest,
+    ) -> Result<nightjar_core::http::native_api::workstation::Manage, nightjar_core::http::Error>
+    {
+        self.workstation_control_client(id)?
+            .workstation_manage(request)
+    }
+
+    /// Calls `POST /api/native/v1/workstation/browser`.
+    #[allow(dead_code)]
+    pub fn workstation_browser(
+        &self,
+        id: u64,
+        request: &nightjar_core::http::native_api::workstation::BrowserRequest,
+    ) -> Result<nightjar_core::http::native_api::workstation::Browser, nightjar_core::http::Error>
+    {
+        self.workstation_control_client(id)?
+            .workstation_browser(request)
+    }
+
+    fn run_workstation_job<F>(&mut self, id: u64, work: F) -> bool
+    where
+        F: FnOnce(&PooledHostClient) -> WorkstationEvent + Send + 'static,
+    {
+        if !self.offers_workstation_control(id) {
+            return false;
+        }
+        let (Some(identity), Some(host)) = (self.identity.clone(), self.get(id)) else {
+            return false;
+        };
+        let epoch = host.native_epoch;
+        let record = host.connect_record();
+        self.run_on(id, Lane::Asked, move || {
+            let reply = match client_for(&identity, &record, &record.address) {
+                Ok(client) => work(&client),
+                Err(err) => WorkstationEvent::Status(Err(err)),
+            };
+            Some(Event::Workstation { id, epoch, reply })
+        })
+    }
+
+    /// Refreshes `GET /workstation/status` on the PC's worker lane.
+    pub fn refresh_workstation_status(&mut self, id: u64) -> bool {
+        self.run_workstation_job(id, |client| {
+            WorkstationEvent::Status(client.workstation_status().map_err(|e| describe(&e)))
+        })
+    }
+
+    /// Dispatches `POST /workstation/session` on the PC's worker lane.
+    pub fn workstation_session_async(
+        &mut self,
+        id: u64,
+        request: nightjar_core::http::native_api::workstation::SessionRequest,
+    ) -> bool {
+        let action = request.action.clone();
+        self.run_workstation_job(id, move |client| {
+            let result = client
+                .workstation_session(&request)
+                .map_err(|e| describe(&e));
+            WorkstationEvent::Session { action, result }
+        })
+    }
+
+    /// Dispatches `POST /workstation/viewers` on the PC's worker lane.
+    pub fn workstation_viewers_async(
+        &mut self,
+        id: u64,
+        request: nightjar_core::http::native_api::workstation::ViewersRequest,
+    ) -> bool {
+        self.run_workstation_job(id, move |client| {
+            WorkstationEvent::Viewers(
+                client
+                    .workstation_viewers(&request)
+                    .map_err(|e| describe(&e)),
+            )
+        })
+    }
+
+    /// Dispatches `POST /workstation/displays` on the PC's worker lane.
+    pub fn workstation_displays_async(
+        &mut self,
+        id: u64,
+        request: nightjar_core::http::native_api::workstation::DisplaysRequest,
+    ) -> bool {
+        self.run_workstation_job(id, move |client| {
+            WorkstationEvent::Displays(
+                client
+                    .workstation_displays(&request)
+                    .map_err(|e| describe(&e)),
+            )
+        })
+    }
+
+    /// Dispatches `POST /workstation/apps` on the PC's worker lane.
+    pub fn workstation_apps_async(
+        &mut self,
+        id: u64,
+        request: nightjar_core::http::native_api::workstation::AppsRequest,
+    ) -> bool {
+        self.run_workstation_job(id, move |client| {
+            WorkstationEvent::Apps(client.workstation_apps(&request).map_err(|e| describe(&e)))
+        })
+    }
+
+    /// Dispatches `POST /workstation/manage` on the PC's worker lane.
+    pub fn workstation_manage_async(
+        &mut self,
+        id: u64,
+        request: nightjar_core::http::native_api::workstation::ManageRequest,
+    ) -> bool {
+        self.run_workstation_job(id, move |client| {
+            WorkstationEvent::Manage(
+                client
+                    .workstation_manage(&request)
+                    .map_err(|e| describe(&e)),
+            )
+        })
+    }
+
+    /// Dispatches `POST /workstation/browser` on the PC's worker lane.
+    pub fn workstation_browser_async(
+        &mut self,
+        id: u64,
+        request: nightjar_core::http::native_api::workstation::BrowserRequest,
+    ) -> bool {
+        self.run_workstation_job(id, move |client| {
+            WorkstationEvent::Browser(
+                client
+                    .workstation_browser(&request)
+                    .map_err(|e| describe(&e)),
+            )
+        })
     }
 
     /// After a stream ended, unless the player left it on purpose: asks the PC whether it moved
@@ -172,7 +506,7 @@ impl Hosts {
     /// for at most [`SELECT_READ_WAIT`], and answers with [`Event::SelectRead`]. False when it cannot
     /// ask, and no answer comes.
     /// `too`: the user pressed Stream here too on "did not move" (`continue_here::joins_after_read`).
-    pub fn read_before_start(&mut self, id: u64, app: i32, resume: bool, too: bool) -> bool {
+    pub fn read_before_start(&mut self, id: u64, app: i32, resume: bool, too: bool, token: u64) -> bool {
         let (Some(identity), Some(host)) = (self.identity.clone(), self.get(id)) else {
             return false;
         };
@@ -188,9 +522,8 @@ impl Hosts {
                     None
                 }
             };
-            Some(Event::SelectRead { id, app, resume, too, read })
-        });
-        true
+            Some(Event::SelectRead { token, id, app, resume, too, read })
+        })
     }
 
     /// Continue here: the other device's stream of the running game ends. The launch follows

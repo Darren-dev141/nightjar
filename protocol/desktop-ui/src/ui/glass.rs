@@ -640,7 +640,7 @@ pub fn rim(
 mod surfaces;
 
 pub use surfaces::{
-    control, cover_finish, cover_glow, defer, defer_focused, deferred, deferred_sig, feel,
+    control, cover_finish, defer, defer_focused, deferred, deferred_sig, feel,
     flush_deferred, focus, forget_soft, group, on_play,
     play, soft, soft_around, soft_textures, surface, tinted, with_halo_reach, without_backdrop,
     Feel, SoftTextures,

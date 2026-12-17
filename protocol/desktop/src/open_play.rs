@@ -17,7 +17,7 @@ use crate::console;
 use crate::hosts::{Apps, Hosts, Reach};
 use crate::self_update;
 use crate::strings::{tr, trf};
-use crate::ui::{Command, Dialog, Launcher};
+use crate::ui::{Command, Dialog, Launcher, WakeAvailability};
 
 /// How long the PC gets to answer and its app list to load, outside a wake's own wait.
 const START_LIMIT: Duration = Duration::from_secs(45);
@@ -95,7 +95,7 @@ pub struct SessionReads {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostSeen {
     pub reach: Reach,
-    pub can_wake: bool,
+    pub wake: WakeAvailability,
     pub paired: bool,
     pub apps: AppsSeen,
     pub session: SessionSeen,
@@ -285,12 +285,13 @@ impl Run {
                 // The wait is over without the PC or a message: the player stopped it.
                 Step::Over { disarm: true }
             }
-            Reach::Offline if host.can_wake => {
+            Reach::Offline if host.wake == WakeAvailability::Ready => {
                 self.phase = Phase::Starting { wake_asked: true, apps_asked, since: now, shown: false };
                 Step::Wake
             }
             // Right after sign-in the PC may simply not have been reached yet.
             Reach::Offline if self.at_sign_in => in_time(Step::Wait),
+            Reach::Offline if host.wake == WakeAvailability::Disabled => Step::Failed(Some(tr("Wake-on-LAN is turned off in Settings.").to_owned())),
             Reach::Offline => Step::Failed(Some(trf("{} is offline and has no address to wake it at.", &[&pc]))),
             Reach::Online if !host.paired => Step::Failed(Some(trf("{} is not paired.", &[&pc]))),
             // Before what the session says: the other device may have stopped during the countdown too.
@@ -563,7 +564,7 @@ impl crate::App {
             identity: self.hosts.identity().is_some(),
             host: host.map(|h| HostSeen {
                 reach: h.reach,
-                can_wake: h.record.can_wake(),
+                wake: self.launcher.wake_availability(&h.record),
                 paired: h.paired(),
                 session: SessionSeen::of(h.native_api(), h.native.session.as_ref(), h.native.error.is_some()),
                 reads: h.native_api().then(|| h.session_reads()),
@@ -580,7 +581,7 @@ impl crate::App {
             }),
             network: !holding || host.is_none_or(|h| crate::network::has_route(&h.record.address)),
             waking: self.waking.host().is_some(),
-            busy: self.attempts.is_connecting() || self.network_launch.is_some() || self.probe.is_some() || self.pin_pending.is_some() || self.pending_replace.is_some() || self.pending_launch.is_some(),
+            busy: self.launch_pending() || self.pin_pending.is_some() || self.pending_replace.is_some() || self.pending_launch.is_some(),
             streaming: self.streaming.is_some(),
             left_by_player: self.open_play.left_by_player,
         }

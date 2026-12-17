@@ -2,86 +2,18 @@
 
 use super::*;
 
-/// From a game's ambient to the stage the fade starts faint, runs forward to its end and leaves
-/// the stage alone behind the page.
 #[test]
-fn from_art_to_the_stage_the_fade_runs_to_its_end() {
-    for (window, zoom, page) in [(vec2(1280.0, 800.0), 100, Screen::Hosts), (vec2(1280.0, 800.0), 150, Screen::Profiles), (vec2(1280.0, 800.0), 150, Screen::Hosts)] {
-        let mut f = home_with_games(2);
-        let pc = f.hosts.list[0].id;
-        f.hosts.list[0].apps = Apps::Loaded(Arc::new(vec![nightjar_policy::http::App { name: "Game 00".into(), uuid: "install-0".into(), ..game(1000) }]));
-        Arc::make_mut(&mut f.hosts.list[0].art).insert(1000, Art::Missing);
-        f.l.settings.ui_zoom = zoom;
-        f.size = window;
-        f.l.go(Screen::Game { host: pc, app: 1000 });
-        f.settle();
-        f.settle();
-        let what = format!("{page:?} at {window:?}, {zoom} %");
-        assert!(f.l.ambient.shows_art(), "{what}: the game's tile shows");
-        let art = glass::backdrop_of(&f.ctx).top.expect("the game's tile").texture;
+fn the_launcher_uses_a_static_canvas_without_sampling_game_art_on_navigation_or_resize() {
+    let mut f = demo_frames(vec2(1280.0, 800.0));
+    let host = f.hosts.list[0].id;
+    for page in [Screen::Home, Screen::Game { host, app: 1001 }, Screen::Hosts, Screen::Profiles, Screen::Settings, Screen::Controllers] {
         f.l.go(page);
-        let frames = follow_the_fade(&mut f, &what);
-        let first = &frames[0];
-        assert!(first.fading && first.along < 0.35, "{what}: the stage fades in from the art: {first:?}");
-        let behind = glass::backdrop_of(&f.ctx);
-        assert!(!f.l.ambient.shows_art() && behind.base.is_none(), "{what}: the stage alone: {behind:?}");
-        assert!(behind.top.is_some_and(|stage| stage.texture != art && stage.alpha == 1.0), "{what}: {behind:?}");
-        assert_eq!(backdrop_shapes(&f).len(), 3, "{what}: the canvas, the stage and the page colour");
-    }
-}
-
-/// From one page without art to the next the stage holds still: it is the same on every one of
-/// them, so nothing fades, nothing moves and no frame is asked for behind the page.
-#[test]
-fn from_page_to_page_the_stage_holds_still() {
-    let pairs = [(Screen::Settings, Screen::Help), (Screen::Profiles, Screen::Hosts), (Screen::Hosts, Screen::Profiles), (Screen::Profiles, Screen::Controllers), (Screen::Hosts, Screen::Settings), (Screen::StreamHotkeys, Screen::Profiles)];
-    let windows = [(vec2(1280.0, 800.0), 150), (vec2(1280.0, 800.0), 100), (vec2(1100.0, 650.0), 100)];
-    for (window, zoom) in windows {
-        for (from, to) in pairs {
-            let mut f = four_pcs();
+        for (window, zoom) in [(vec2(1280.0, 800.0), 150), (vec2(960.0, 600.0), 100), (vec2(1920.0, 1080.0), 125)] {
             f.l.settings.ui_zoom = zoom;
             f.size = window;
-            f.l.go(from);
             f.settle();
-            f.settle();
-            let before = glass::backdrop_of(&f.ctx);
-            assert!(before.base.is_none() && before.top.is_some(), "{from:?}: the stage: {before:?}");
-            f.l.go(to);
-            let what = format!("{from:?} to {to:?} at {window:?}, {zoom} %");
-            for n in 0..6 {
-                f.frame(Vec::new());
-                assert_eq!(glass::backdrop_of(&f.ctx), before, "{what}, frame {n}: the same stage in the same place");
-                assert_eq!(backdrop::painted(&f.ctx), backdrop::Painted { along: 1.0, fading: false }, "{what}, frame {n}");
-            }
-        }
-    }
-}
-
-/// A window resized or zoomed keeps the stage whole: the frame it changes in, the one layer covers
-/// the new window past its edges, and nothing fades for it.
-#[test]
-fn a_resized_or_zoomed_window_keeps_the_stage_whole() {
-    for page in [Screen::Hosts, Screen::Profiles, Screen::Controllers, Screen::Settings] {
-        let mut f = four_pcs();
-        f.size = vec2(1280.0, 800.0);
-        f.l.go(page);
-        f.settle();
-        f.settle();
-        let stage = glass::backdrop_of(&f.ctx).top.expect("the stage").texture;
-        // A window drag changes the size; a zoom changes the points the next frame.
-        let steps = [(vec2(1100.0, 650.0), 100), (vec2(1100.0, 650.0), 150), (vec2(1280.0, 800.0), 150), (vec2(1920.0, 1080.0), 150), (vec2(1920.0, 1080.0), 100), (vec2(720.0, 490.0), 100), (vec2(1280.0, 800.0), 100), (vec2(1280.0, 800.0), 125)];
-        for (window, zoom) in steps {
-            f.l.settings.ui_zoom = zoom;
-            f.size = window;
-            for n in 0..3 {
-                f.frame(Vec::new());
-                let what = format!("{page:?}, frame {n} at {window:?}, {zoom} %");
-                let behind = glass::backdrop_of(&f.ctx);
-                let layer = behind.top.unwrap_or_else(|| panic!("{what}: the stage"));
-                let screen = f.ctx.content_rect();
-                assert!(behind.base.is_none() && layer.texture == stage && layer.alpha == 1.0, "{what}: {behind:?}");
-                assert!(layer.area.contains_rect(screen) && layer.area.width() > screen.width(), "{what}: {:?} covers {screen:?}", layer.area);
-            }
+            assert_eq!(canvas_fill(&f), *NIGHT, "{page:?} {window:?}");
+            assert_eq!(glass::backdrop_of(&f.ctx), glass::Backdrop::default());
         }
     }
 }
@@ -99,51 +31,10 @@ fn the_pin_page_stands_on_the_stage() {
             f.settle();
             f.settle();
             let what = format!("the PIN page ({mode:?}) at {window:?}, {zoom} %");
-            assert_eq!(backdrop_shapes(&f).len(), 3, "{what}: the canvas, the stage and the page colour");
-            assert!(!f.l.ambient.shows_art(), "{what}");
+            assert_eq!(canvas_fill(&f), *NIGHT, "{what}");
         }
     }
     std::fs::remove_dir_all(dir).ok();
-}
-
-/// Back to the art a fade is leaving, the fade turns where it stands: what shows never jumps.
-#[test]
-fn a_fade_turned_back_turns_where_it_stands() {
-    for frames_on in [0, 1, 2] {
-        let mut f = home_with_games(2);
-        let pc = f.hosts.list[0].id;
-        f.hosts.list[0].apps = Apps::Loaded(Arc::new(vec![nightjar_policy::http::App { name: "Game 00".into(), uuid: "install-0".into(), ..game(1000) }]));
-        Arc::make_mut(&mut f.hosts.list[0].art).insert(1000, Art::Missing);
-        f.l.go(Screen::Game { host: pc, app: 1000 });
-        f.settle();
-        f.settle();
-        let art = glass::backdrop_of(&f.ctx).top.expect("the game's tile shows").texture;
-        // How much of the art shows.
-        let shows = |f: &Frames| {
-            let b = glass::backdrop_of(&f.ctx);
-            match (b.base, b.top) {
-                (_, Some(top)) if top.texture == art => top.alpha,
-                (Some(base), Some(top)) if base.texture == art => 1.0 - top.alpha,
-                (Some(base), None) if base.texture == art => 1.0,
-                _ => 0.0,
-            }
-        };
-        let mut seen = vec![shows(&f)];
-        f.l.go(Screen::Hosts);
-        for _ in 0..frames_on {
-            f.frame(Vec::new());
-            seen.push(shows(&f));
-        }
-        f.l.go(Screen::Game { host: pc, app: 1000 });
-        for _ in 0..8 {
-            f.frame(Vec::new());
-            seen.push(shows(&f));
-        }
-        for pair in seen.windows(2) {
-            assert!((pair[1] - pair[0]).abs() <= 0.35, "turned back after {frames_on} frames, the art jumps: {seen:?}");
-        }
-        assert!((seen.last().copied().unwrap_or_default() - 1.0).abs() < 1e-3, "and ends on the art: {seen:?}");
-    }
 }
 
 /// A page on the stage paints nothing more at rest.
@@ -297,22 +188,10 @@ fn offline_all_games_requests_only_visible_covers_at_their_saved_versions() {
     assert!(asked.iter().all(|(app, version)| version == &format!("v{app}")));
 }
 
-/// Giving a cover up changes nothing on a page that only stands on it: the backdrop was baked
-/// from it and is kept, and its card waits as one whose cover is on its way.
+/// Dropped covers show the same temporary state as a cover being loaded.
 #[test]
-fn a_page_keeps_its_backdrop_when_its_cover_is_given_up_for_room() {
-    let mut f = app_grid(1, 0);
-    let id = f.hosts.list[0].id;
-    let ambient = cover_texture(&f, "ambient");
-    let pc = &mut f.hosts.list[0];
-    Arc::make_mut(&mut pc.art).insert(1, Art::Dropped);
-    Arc::make_mut(&mut pc.ambient).insert(1, ambient.clone());
-    Arc::make_mut(&mut pc.ambient_glow).insert(1, Color32::RED);
-    let view = View { hosts: &f.hosts, pads: &f.pads, connecting: None, waking: None };
-    match super::home::ambient_for(&view, id, 1, "App 1") {
-        super::backdrop::Want::Art { texture, glow, .. } => assert_eq!((texture.id(), glow), (ambient.id(), Color32::RED)),
-        _ => panic!("the ambient of the cover that was given up"),
-    }
+fn a_dropped_cover_waits_for_reload() {
+    let f = app_grid(1, 0);
     let draw = |art: Option<&Art>| {
         let mut drawn = Vec::new();
         let mut output = f.ctx.run_ui(egui::RawInput::default(), |ui| {

@@ -1,6 +1,5 @@
-//! Pairing as one centred panel: the PC's mark and name, the PIN in large separate cells, one line
-//! saying where to type it, and Cancel. When pairing failed the same panel says so with a mark in
-//! the error colour and the app's own message, whole, and Try again as its amber action.
+//! The PC selected for pairing, where to enter its PIN, and recovery after a failed attempt.
+//! Keep the actions within reach even if a translation or PC name needs another line.
 
 use super::*;
 use crate::ui::design_tokens as t;
@@ -20,9 +19,103 @@ const SHORT: f32 = 0.75;
 const SPINNER_R: f32 = 9.0;
 /// Between the panel's two buttons: room for the focus ring of the one beside the other.
 const BUTTON_GAP: f32 = space::L;
-/// Each of the panel's buttons: two of them fill its column.
-fn button_w(ui: &Ui) -> f32 {
-    (ui.available_width() - BUTTON_GAP) / 2.0
+const BUTTON: Size = Size { height: t::SIZE_TOUCH_MIN, ..Size::CONTROL };
+
+/// A small window or a folded phone still keeps the panel clear of both edges.
+pub(super) fn fit_width(ui: &mut Ui, width: f32) {
+    let room = ui.ctx().content_rect().width() - 2.0 * (DIALOG_MARGIN + space::M);
+    dialog_width(ui, width.min(room.max(160.0)));
+}
+
+/// Manual addresses and one-time PINs use the same order as the other dialogs.
+/// Longer translations can take another row instead of pushing Cancel off screen.
+pub(super) fn form_actions(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let order = Layout::right_to_left(Align::Center).with_main_wrap(true);
+    ui.add_space(gaps(ui).0);
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), BUTTON.height), order, |ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(space::M);
+        add(ui);
+    });
+}
+
+pub(super) fn form_button(ui: &mut Ui, words: &str, tone: Tone, enabled: bool) -> Response {
+    ui.add_enabled(enabled, |ui: &mut Ui| button(ui, None, words, tone, BUTTON))
+}
+
+/// Keep Add and Cancel together. On a narrow window the clipboard shortcut
+/// takes its own row, next to the address it fills.
+pub(super) fn separate_paste(ui: &Ui) -> bool {
+    let buttons: f32 = [tr("Add"), tr("Paste link"), tr("Cancel")].into_iter()
+        .map(|label| chrome::measure(ui, label, semibold(BUTTON.font)) + 2.0 * BUTTON.pad)
+        .sum();
+    crate::device::HAS_CLIPBOARD && buttons + 2.0 * space::M > ui.available_width()
+}
+
+pub(super) fn paste_row(ui: &mut Ui) -> Response {
+    ui.add_space(space::S);
+    button_at_least(ui, None, None, tr("Paste link"), None, Tone::Quiet, BUTTON, ui.available_width())
+}
+
+/// Keep the controller keyboard's key sizes and let focus reveal the next
+/// column or row in a small window. The address and actions remain visible.
+pub(super) fn form_pad(ui: &mut Ui, words: &mut String, limit: Option<usize>, rows: usize, first: bool) -> Response {
+    let width = ui.available_width();
+    let footer = rows as f32 * (BUTTON.height + BUTTON_GAP);
+    let room = ui.ctx().content_rect().height() - 2.0 * (DIALOG_MARGIN + space::M) - footer - ui.min_rect().height();
+    let pad = Id::unique("pairing-form-pad");
+    let mut keys = egui::ScrollArea::both();
+    if first {
+        keys = keys.scroll_offset(Vec2::ZERO);
+    }
+    keys
+        .id_salt(pad)
+        .auto_shrink([false, true])
+        .max_height(room.max(48.0))
+        .show(ui, |ui| {
+            // text_pad has ten 36-point keys per row with four-point gaps.
+            // The focus follower needs the full content bounds before layout.
+            const RING: i8 = 7;
+            ui.set_width(width.max(396.0 + 2.0 * f32::from(RING)));
+            crate::gui::follow_focus_under(ui, pad, 0.0);
+            egui::Frame::new().inner_margin(Margin::same(RING)).show(ui, |ui| text_pad(ui, words, limit)).inner
+        })
+        .inner
+}
+
+/// The instructions can scroll in landscape. The actions stay on screen.
+fn body(ui: &mut Ui, rows: usize, first: bool, add: impl FnOnce(&mut Ui)) {
+    let (large, _) = gaps(ui);
+    let footer = rows as f32 * (BUTTON.height + BUTTON_GAP);
+    let room = ui.ctx().content_rect().height() - 2.0 * (DIALOG_MARGIN + space::M) - footer - large;
+    let height = room.max(72.0);
+    ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
+    let mut steps = egui::ScrollArea::vertical();
+    if first {
+        steps = steps.vertical_scroll_offset(0.0);
+    }
+    steps
+        .max_height(height)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            add(ui);
+            // This text has no focusable controls. The D-pad must be able to
+            // read the rest even with focus on the last action in the dialog.
+            if ui.min_rect().height() > height {
+                let direction = ui.input(|i| {
+                    if i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::PageDown) {
+                        -1.0
+                    } else if i.key_pressed(Key::ArrowUp) || i.key_pressed(Key::PageUp) {
+                        1.0
+                    } else {
+                        0.0
+                    }
+                });
+                if direction != 0.0 {
+                    ui.scroll_with_delta(vec2(0.0, direction * height * 0.7));
+                }
+            }
+        });
+    ui.add_space(large);
 }
 
 /// The larger and the smaller gap between the panel's parts: closer in a short window.
@@ -32,7 +125,7 @@ fn gaps(ui: &Ui) -> (f32, f32) {
 
 /// The mark at the panel's top, in its well. A short window does without: the PIN keeps its room.
 fn mark(ui: &mut Ui, draw: impl FnOnce(&mut Vec<Shape>, &egui::Context, Rect)) {
-    if short_window(ui.ctx()) {
+    if short_window(ui.ctx()) || ui.available_width() < 340.0 {
         return;
     }
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), WELL), Sense::hover());
@@ -55,7 +148,23 @@ fn alert(out: &mut Vec<Shape>, well: Rect, ink: Color32) {
 
 /// The panel's heading, centred; a long PC name wraps.
 fn heading(ui: &mut Ui, words: &str) {
-    ui.vertical_centered(|ui| ui.label(RichText::new(words).font(semibold(text::SECTION)).color(ON_SURFACE)));
+    ui.vertical_centered(|ui| name_dialog(ui.heading(RichText::new(words).font(bold(text::TITLE)).color(ON_SURFACE))));
+}
+
+/// Name each step in Help. Next to a live PIN, the instructions stand on their own.
+fn step(ui: &mut Ui, icon: Icon, title: Option<&str>, words: &str) {
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = space::M;
+        let (mark, _) = ui.allocate_exact_size(Vec2::splat(text::TITLE), Sense::hover());
+        icons::paint(ui.painter(), icon, mark, *ACCENT_TEXT);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = space::XS;
+            if let Some(title) = title {
+                ui.label(RichText::new(title).font(semibold(text::BODY)).color(ON_SURFACE));
+            }
+            ui.add(egui::Label::new(RichText::new(words).font(regular(text::BODY)).color(ON_SURFACE_VARIANT)).wrap());
+        });
+    });
 }
 
 /// The PIN, a cell for each digit, centred. A screen reader hears it as one.
@@ -93,59 +202,95 @@ fn waiting_line(ui: &mut Ui, words: &str) {
         ui.spacing_mut().item_spacing.x = space::S;
         ui.add_space(lead);
         spinner(ui, SPINNER_R);
-        ui.add(egui::Label::new(RichText::new(words).font(font).color(ON_SURFACE_VARIANT)).truncate());
+        ui.add(egui::Label::new(RichText::new(words).font(font).color(ON_SURFACE)).wrap());
     });
 }
 
 /// The panel while the PC is waited for: its PIN, where to type it, and Cancel, which it returns.
 /// A pairing with no PIN to show (a one-time PIN was typed here) waits with its name alone.
-pub(super) fn waiting(ui: &mut Ui, name: &str, pin: &str) -> Response {
-    dialog_width(ui, WIDTH);
+pub(super) fn waiting(ui: &mut Ui, name: &str, pin: &str, guide: bool, first: bool) -> Response {
+    fit_width(ui, WIDTH);
     let (large, small) = gaps(ui);
-    mark(ui, |out, ctx, well| display_well(out, ctx, well, *ON_SURFACE));
-    heading(ui, &trf("Pair with {}", &[&name]));
-    if !pin.is_empty() {
-        ui.add_space(large);
-        cells(ui, pin);
+    body(ui, 1, first, |ui| {
+        if pin.is_empty() {
+            mark(ui, |out, ctx, well| display_well(out, ctx, well, *ACCENT_TEXT));
+        }
+        heading(ui, &trf("Pair with {}", &[&name]));
+        if !pin.is_empty() {
+            ui.add_space(large);
+            cells(ui, pin);
+            ui.add_space(large);
+            let where_to_pair = if guide {
+                tr("On the PC, open the streaming app’s console and select Devices.")
+            } else {
+                tr("On the PC, open the streaming app and look for the pairing request.")
+            };
+            step(ui, Icon::Monitor, None, where_to_pair);
+            ui.add_space(small);
+            step(ui, Icon::Key, None, tr("Choose this device and enter the PIN above."));
+            ui.add_space(small);
+            ui.separator();
+        }
         ui.add_space(small);
-        ui.vertical_centered(|ui| {
-            ui.label(RichText::new(tr("Enter this PIN in the PC’s settings or web UI, usually on its PIN or pairing page.")).color(ON_SURFACE_VARIANT));
-        });
-    }
-    ui.add_space(small);
-    waiting_line(ui, tr("Waiting for the PC…"));
-    ui.add_space(large);
-    let wide = button_w(ui);
-    ui.vertical_centered(|ui| button_at_least(ui, None, None, tr("Cancel"), None, Tone::Quiet, Size::CONTROL, wide)).inner
-}
-
-/// What the failed panel's two buttons are.
-pub(super) struct Failed {
-    pub(super) retry: Response,
-    pub(super) close: Response,
-}
-
-/// The panel when pairing failed: `why` is the app's own message, shown whole in the error colour
-/// under a mark in it, then Try again (amber, the first in the focus order) beside Close.
-pub(super) fn failed(ui: &mut Ui, name: &str, why: &str) -> Failed {
-    dialog_width(ui, WIDTH);
-    let (large, small) = gaps(ui);
-    mark(ui, |out, ctx, well| {
-        well_under(out, ctx, well);
-        alert(out, well, *ERROR);
+        waiting_line(ui, tr("Waiting for the PC…"));
     });
-    heading(ui, &trf("Pairing with {} failed", &[&name]));
-    ui.add_space(small);
-    ui.vertical_centered(|ui| ui.label(RichText::new(why).color(ERROR)));
-    ui.add_space(large);
-    let wide = button_w(ui);
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), Size::CONTROL.height), Layout::right_to_left(Align::Center), |ui| {
-        ui.spacing_mut().item_spacing.x = BUTTON_GAP;
-        let retry = button_at_least(ui, None, None, tr("Try again"), None, Tone::Primary, Size::CONTROL, wide);
-        let close = button_at_least(ui, None, None, tr("Close"), None, Tone::Quiet, Size::CONTROL, wide);
-        Failed { retry, close }
-    })
-    .inner
+    let wide = if ui.available_width() < 320.0 { ui.available_width() } else { (ui.available_width() - BUTTON_GAP) / 2.0 };
+    ui.vertical_centered(|ui| button_at_least(ui, Some(Id::unique("pairing-cancel")), None, tr("Cancel"), None, Tone::Quiet, BUTTON, wide)).inner
+}
+
+/// Allow two translated button labels to share a row only when both fit.
+fn stacked(ui: &Ui, primary: &str, secondary: &str) -> bool {
+    let label = |words| chrome::measure(ui, words, semibold(BUTTON.font));
+    let wide = label(primary).max(label(secondary)) + BUTTON.pad * 2.0;
+    2.0 * wide + BUTTON_GAP > ui.available_width()
+}
+
+fn buttons(ui: &mut Ui, primary: &str, secondary: &str, stack: bool, enabled: bool) -> (Response, Response) {
+    let wide = if stack { ui.available_width() } else { (ui.available_width() - BUTTON_GAP) / 2.0 };
+    let layout = if stack { Layout::top_down(Align::Center) } else { Layout::right_to_left(Align::Center) };
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), BUTTON.height), layout, |ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(BUTTON_GAP);
+        let main = ui.add_enabled(enabled, |ui: &mut Ui| button_at_least(ui, None, None, primary, None, Tone::Primary, BUTTON, wide));
+        let other = button_at_least(ui, None, None, secondary, None, Tone::Quiet, BUTTON, wide);
+        (main, other)
+    }).inner
+}
+
+pub(super) fn help(ui: &mut Ui, first: bool) -> (Response, Option<Response>) {
+    fit_width(ui, WIDTH);
+    let (done, guide) = (tr("Got it"), tr("Pairing guide"));
+    let stack = crate::device::HAS_BROWSER && stacked(ui, done, guide);
+    body(ui, if stack { 2 } else { 1 }, first, |ui| {
+        heading(ui, tr("Connect to your PC"));
+        for ((title, words), icon) in PAIRING_STEPS.into_iter().zip([Icon::Monitor, Icon::Key, Icon::Gamepad]) {
+            ui.add_space(gaps(ui).0);
+            step(ui, icon, Some(tr(title)), tr(words));
+        }
+    });
+    if crate::device::HAS_BROWSER {
+        let (done, guide) = buttons(ui, done, guide, stack, true);
+        (done, Some(guide))
+    } else {
+        (button_at_least(ui, None, None, done, None, Tone::Primary, BUTTON, ui.available_width()), None)
+    }
+}
+
+/// Show the complete reason supplied by the pairing policy, including its recovery step.
+pub(super) fn failed(ui: &mut Ui, name: &str, why: &str, first: bool, can_retry: bool) -> (Response, Response) {
+    fit_width(ui, WIDTH);
+    let (retry, close) = (tr("Try again"), tr("Close"));
+    let stack = stacked(ui, retry, close);
+    let (_, small) = gaps(ui);
+    body(ui, if stack { 2 } else { 1 }, first, |ui| {
+        mark(ui, |out, ctx, well| {
+            well_under(out, ctx, well);
+            alert(out, well, *ERROR);
+        });
+        heading(ui, &trf("Pairing with {} failed", &[&name]));
+        ui.add_space(small);
+        ui.vertical_centered(|ui| ui.label(RichText::new(why).color(ERROR)));
+    });
+    buttons(ui, retry, close, stack, can_retry)
 }
 
 #[cfg(test)]

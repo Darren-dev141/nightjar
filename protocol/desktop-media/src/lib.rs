@@ -74,3 +74,4 @@ pub mod usb_winusb;
 #[cfg(any(unix, test, feature = "test-support"))]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod vulkan_video;
+pub mod workstation;

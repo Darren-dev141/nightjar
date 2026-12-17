@@ -214,6 +214,19 @@ impl Frames {
         (card, dots)
     }
 
+    /// Select a row from the top of the current PC options page using only
+    /// direction keys and Enter, just like a controller or TV remote.
+    pub(super) fn select_pc_option(&mut self, option: HostOption) -> Vec<Command> {
+        let Dialog::HostOptions { host } = self.l.dialog else { panic!("PC options are not open") };
+        let page = self.l.host_menu_page;
+        let options = page.options(self.hosts.get(host).unwrap());
+        let index = options.iter().position(|o| *o == option).unwrap_or_else(|| panic!("{option:?} in {page:?}: {options:?}"));
+        for _ in 0..index {
+            self.press(Key::ArrowDown);
+        }
+        self.press(Key::Enter)
+    }
+
     pub(super) fn options_open(&self) -> bool {
         matches!(self.l.dialog, Dialog::HostOptions { .. })
     }
@@ -239,12 +252,13 @@ pub(super) fn collect_placed(shape: &egui::Shape, clip: Rect, out: &mut Vec<(Str
     }
 }
 
-/// What the PC said last, as the host sends it.
+/// A typical PC grants permission to list apps.
 pub(super) fn answer(paired: bool, running: i32) -> nightjar_policy::http::ServerInfo {
     let xml = format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?><root status_code=\"200\"><hostname>PC</hostname><uniqueid>uid</uniqueid>             <HttpsPort>47984</HttpsPort><ExternalPort>47989</ExternalPort><PairStatus>{}</PairStatus>             <currentgame>{running}</currentgame><state>SUNSHINE_SERVER_{}</state><Permission>1</Permission></root>",
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?><root status_code=\"200\"><hostname>PC</hostname><uniqueid>uid</uniqueid>             <HttpsPort>47984</HttpsPort><ExternalPort>47989</ExternalPort><PairStatus>{}</PairStatus>             <currentgame>{running}</currentgame><state>SUNSHINE_SERVER_{}</state><Permission>{}</Permission></root>",
         u8::from(paired),
         if running == 0 { "FREE" } else { "BUSY" },
+        1 | nightjar_policy::http::PERMISSION_LIST,
     );
     nightjar_policy::http::ServerInfo::parse(&xml, 47989).expect("the answer parses")
 }
@@ -302,6 +316,8 @@ pub(super) fn every_state() -> Vec<State> {
         state("native api", record("Native", true, false), Reach::Online, Some(files::tests::native_answer()), Vec::new()),
         // Has Microphone only.
         state("microphone only", record("Mic", true, false), Reach::Online, Some(mic_only_answer(true)), Vec::new()),
+        paired_menu_state(false),
+        paired_menu_state(true),
         // Has Restart PC, Shut down PC and Update the PC's host.
         State { native: Some(power_native(true, true)), ..state("power", record("Power", true, false), Reach::Online, Some(answer(true, 0)), Vec::new()) },
         // Lists Restart PC and Shut down PC, not selectable, with the reason; no update without Host control.
@@ -310,6 +326,26 @@ pub(super) fn every_state() -> Vec<State> {
             ..state("power not allowed", record("Locked", true, false), Reach::Online, Some(answer(true, 0)), Vec::new())
         },
     ]
+}
+
+/// A freshly paired PC: files and microphone available, two missing power grants.
+/// With a game running, it also exercises the longest main menu and allowed power actions.
+pub(super) fn paired_menu_state(running: bool) -> State {
+    let mut info = mic_only_answer(true);
+    if running {
+        info.current_game = 7;
+    }
+    let (mut native, _) = power_native(running, true);
+    native.capabilities.features.push(PcPower::Hibernate.feature().to_owned());
+    native.files.sleep = running;
+    State {
+        name: if running { "full game menu" } else { "freshly paired" },
+        record: record("Studio PC", true, true),
+        reach: Reach::Online,
+        info: Some(info),
+        apps: vec![game(7)],
+        native: Some((native, None)),
+    }
 }
 
 /// A native PC listing Restart, Shut down and Update, with 3.4.0 waiting; the grant and Host
@@ -473,7 +509,7 @@ pub(super) fn fades(f: &Frames) -> Vec<Rect> {
     for clipped in &f.shapes {
         if let egui::Shape::Mesh(mesh) = &clipped.shape {
             let colours: Vec<Color32> = mesh.vertices.iter().map(|v| v.color).collect();
-            if (colours.contains(&*SURFACE_HIGH) || colours.contains(&dialogs::MENU_FADE)) && colours.contains(&Color32::TRANSPARENT) {
+            if mesh.vertices.len() == 4 && (colours.contains(&*SURFACE_HIGH) || colours.contains(&dialogs::MENU_FADE)) && colours.contains(&Color32::TRANSPARENT) {
                 found.push(Rect::from_points(&mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>()));
             }
         }

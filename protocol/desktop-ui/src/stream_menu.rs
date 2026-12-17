@@ -302,7 +302,7 @@ fn icon(id: &str) -> Icon {
         "onscreen_controls" | "controls_layout" => Icon::Controller,
         "audio_haptics" => Icon::Pulse,
         "overlay" => Icon::Overlay,
-        "shortcuts" => Icon::Keyboard,
+        "shortcuts" => Icon::Shortcut,
         "microphone" => Icon::Microphone,
         "bitrate" => Icon::Gauge,
         "clipboard_send" => Icon::ClipboardUp,
@@ -522,8 +522,16 @@ pub fn card_text(id: &str, on: Option<bool>) -> (&'static str, Option<&'static s
 /// key or button that also returns), then the ways out side by side, Disconnect and Quit game,
 /// the one red control.
 pub fn dock_footer(ui: &mut Ui, dock: &Dock, back: Option<&str>) -> Option<Leave> {
+    dock_footer_with_policy(ui, dock, back, false)
+}
+
+/// When the launch already requests a quit, show one destructive exit. Keep the
+/// original hotkey bindings and the separate host session actions intact.
+pub fn dock_footer_with_policy(ui: &mut Ui, dock: &Dock, back: Option<&str>, disconnect_quits: bool) -> Option<Leave> {
     let mut picked = menu_style::primary(ui, tr("Return to stream"), back).clicked().then_some(Leave::Close);
-    let exits: Vec<Leave> = dock.footer.iter().filter_map(|id| leave(id)).filter(|leave| *leave != Leave::Close).collect();
+    let exits: Vec<Leave> = dock.footer.iter().filter_map(|id| leave(id)).filter(|leave| {
+        *leave != Leave::Close && !(disconnect_quits && matches!(leave, Leave::Exit(HostExit::CloseGame | HostExit::QuitApp)))
+    }).collect();
     if exits.is_empty() {
         return picked;
     }
@@ -546,7 +554,11 @@ pub fn dock_footer(ui: &mut Ui, dock: &Dock, back: Option<&str>) -> Option<Leave
                     let keys = cap(way).map(str::to_owned).or_else(|| {
                         crate::shortcuts::chord_for(crate::shortcuts::Scope::Stream, crate::shortcuts::Action::Disconnect).map(crate::shortcuts::Chord::text)
                     });
-                    menu_style::exit_button(ui, width, Icon::Leave, tr("Disconnect"), keys.as_deref(), Tone::Quiet)
+                    if disconnect_quits {
+                        menu_style::quiet_danger_exit_button(ui, width, Icon::Power, tr("Leave and quit"), keys.as_deref())
+                    } else {
+                        menu_style::exit_button(ui, width, Icon::Leave, tr("Disconnect"), keys.as_deref(), Tone::Quiet)
+                    }
                 }
                 // Quiet with red words: the question that follows keeps the solid red.
                 Leave::Exit(exit) => menu_style::quiet_danger_exit_button(ui, width, Icon::Power, tr(exit.label()), cap(way)),
@@ -566,9 +578,13 @@ pub fn confirm(ui: &mut Ui, exit: HostExit, focus_first: bool) -> Option<bool> {
     ask(ui, tr(exit.confirm()), tr(exit.label()), focus_first)
 }
 
-/// Asks before Disconnect run from a controller button, as [`confirm`] does.
-pub fn confirm_disconnect(ui: &mut Ui, focus_first: bool) -> Option<bool> {
-    ask(ui, tr("Disconnect from the stream?"), tr("Disconnect"), focus_first)
+/// Clarify what happens on the PC before accepting a controller or destructive exit.
+pub fn confirm_disconnect(ui: &mut Ui, disconnect_quits: bool, focus_first: bool) -> Option<bool> {
+    if disconnect_quits {
+        ask(ui, tr("This game is set to quit on disconnect. Unsaved progress will be lost."), tr("Leave and quit"), focus_first)
+    } else {
+        ask(ui, tr("Nightjar won’t quit the game. You can resume if the PC keeps the session open."), tr("Disconnect"), focus_first)
+    }
 }
 
 /// Asks before installing a host update from inside a live stream, with Cancel focused by default.

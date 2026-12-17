@@ -290,6 +290,7 @@ pub(super) fn pick_inherited_frame_rate(by_reader: bool) {
     assert!(f.l.edit_overrides.has(&["fps"]), "the chosen item overrides the row");
     assert_eq!(f.l.edit_overrides.apply(&f.l.inherited_settings).fps, 60);
     assert!(!shows(&f, "240 fps"), "choosing closes the menu: {:?}", f.drawn);
+    assert!(focus_shows(&f, "60 fps"), "choosing returns to the edited row");
     let commands = f.press(Key::Escape);
     assert!(commands.iter().any(|c| matches!(c, Command::SaveAppSettings(_))), "B leaves and saves");
 }
@@ -385,6 +386,9 @@ pub(super) fn wheel(f: &mut Frames, at: Pos2, points: f32) {
 
 /// Where a destination of the top bar is drawn.
 pub(super) fn destination_at(f: &Frames, name: &str) -> Rect {
+    if let Some(response) = f.ctx.read_response(Id::unique(("nav", name))) {
+        return response.rect;
+    }
     f.placed.iter().filter(|(t, ..)| t == name).map(|p| p.1).min_by(|a, b| a.top().total_cmp(&b.top())).expect(name)
 }
 
@@ -476,34 +480,12 @@ pub(super) fn blurred_share(f: &Frames) -> f32 {
     regions[0].area() / (f.size.x * f.size.y)
 }
 
-/// Steps frames until the backdrop's fade ends, checking each against the one before: the fade only
-/// runs forward, a frame's step at a time, and it ends.
-pub(super) fn follow_the_fade(f: &mut Frames, what: &str) -> Vec<backdrop::Painted> {
-    let mut last = backdrop::painted(&f.ctx);
-    let mut frames = Vec::new();
-    for n in 0..12 {
-        f.frame(Vec::new());
-        let now = backdrop::painted(&f.ctx);
-        if last.fading && now.fading {
-            assert!(now.along >= last.along, "{what}, frame {n}: the fade starts over: {last:?} then {now:?}");
-            assert!(now.along - last.along <= 0.35, "{what}, frame {n}: the fade jumps: {last:?} then {now:?}");
-        }
-        frames.push(now);
-        last = now;
-    }
-    assert!(!last.fading, "{what}: the fade ends");
-    frames
-}
-
-/// What the backdrop painted under the last frame's page: its shapes, in their order.
-pub(super) fn backdrop_shapes(f: &Frames) -> &[egui::Shape] {
-    f.shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Vec(shapes) if matches!(shapes.first(), Some(egui::Shape::Rect(r)) if r.rect.min == Pos2::ZERO && r.fill == crate::theme::obsidian_ruby::NIGHT_CANVAS) => Some(shapes.as_slice()),
-            _ => None,
-        })
-        .expect("the backdrop under the page")
+/// The first full-window fill under the page, before any controls or dialogs.
+pub(super) fn canvas_fill(f: &Frames) -> Color32 {
+    f.shapes.iter().find_map(|clipped| match &clipped.shape {
+        egui::Shape::Rect(r) if r.rect == f.ctx.content_rect() && r.fill != Color32::TRANSPARENT => Some(r.fill),
+        _ => None,
+    }).expect("opaque canvas")
 }
 
 /// The demo's PCs page: one running a game, one online, one asleep and one not paired.

@@ -377,6 +377,31 @@ pub fn logo_rgba(size: usize) -> Vec<u8> {
     out
 }
 
+/// The launcher header caches this texture at four times its display size.
+/// The tray and the OS window icon continue to use the round logo above.
 pub fn logo_image(size: usize) -> egui::ColorImage {
-    egui::ColorImage::from_rgba_unmultiplied([size, size], &logo_rgba(size))
+    let mut image = egui::ColorImage::filled([size, size], Color32::TRANSPARENT);
+    let scale = 64.0 / size as f32;
+    for y in 0..size {
+        for x in 0..size {
+            let px = (x as f32 + 0.5) * scale;
+            let py = (y as f32 + 0.5) * scale;
+            if let Some((colour, _)) = t::NIGHTJAR.iter().rev().find(|(_, face)| inside(face, px, py)) {
+                image[(x, y)] = *colour;
+            }
+        }
+    }
+    image
+}
+
+#[test]
+fn folded_mark_keeps_the_wing_beak_and_tail_on_a_clear_canvas() {
+    let mark = logo_image(128);
+    for (x, y) in [(7, 9), (57, 23), (12, 55), (34, 30)] {
+        assert_eq!(mark[(2 * x, 2 * y)].a(), 255);
+    }
+    for (x, y) in [(1, 1), (12, 36), (61, 43), (63, 63)] {
+        assert_eq!(mark[(2 * x, 2 * y)], Color32::TRANSPARENT);
+    }
+    assert_ne!(mark[(68, 60)], mark[(92, 54)]);
 }

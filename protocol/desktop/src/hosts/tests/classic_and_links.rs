@@ -51,8 +51,9 @@ fn a_classic_pcs_app_list_becomes_its_home_library_and_is_saved() {
     let mut hosts = Hosts::without_discovery(vec![paired_record("uid")], Arc::new(|| {}));
     let id = hosts.list[0].id;
     info_lands(&mut hosts, id, stock_info());
+    let epoch = hosts.list[0].native_epoch;
     assert!(hosts.list[0].library().is_none(), "nothing before the list is read");
-    send(&mut hosts, Event::Apps { id, result: Ok(apps.clone()) });
+    send(&mut hosts, Event::Apps { id, epoch, result: Ok(apps.clone()) });
     let pc = &hosts.list[0];
     let games: Vec<_> = pc.library().unwrap().games.iter().map(|g| (g.app_id, g.title.as_str(), g.running)).collect();
     assert_eq!(games, [(1, "Desktop", false), (2, "Hades", false)], "the games, not the control tiles");
@@ -63,7 +64,7 @@ fn a_classic_pcs_app_list_becomes_its_home_library_and_is_saved() {
     let saves = hosts.take_classic_saves();
     assert_eq!(saves.len(), 1);
     assert_eq!((saves[0].0.as_str(), saves[0].1.as_ref().map(|a| a.apps.len())), ("uid", Some(2)));
-    send(&mut hosts, Event::Apps { id, result: Ok(apps.clone()) });
+    send(&mut hosts, Event::Apps { id, epoch, result: Ok(apps.clone()) });
     assert!(hosts.take_classic_saves().is_empty(), "the same list is not saved again");
 
     // currentgame marks the running app while the PC answers; away, nothing runs.
@@ -85,10 +86,39 @@ fn a_classic_pcs_app_list_becomes_its_home_library_and_is_saved() {
     hosts.list[0].classic_apps = Some(Arc::new(crate::config::ClassicApps::of(&apps)));
     let id = hosts.list[0].id;
     info_lands(&mut hosts, id, native_info());
-    send(&mut hosts, Event::Apps { id, result: Ok(apps) });
+    let epoch = hosts.list[0].native_epoch;
+    send(&mut hosts, Event::Apps { id, epoch, result: Ok(apps) });
     assert!(hosts.list[0].classic.is_none() && !crate::console::Source::of(&hosts.list[0].ui_view()).classic);
     let saves = hosts.take_classic_saves();
     assert_eq!((saves.len(), saves[0].1.is_none()), (1, true), "the saved list is forgotten");
+}
+
+#[test]
+fn an_old_app_list_cannot_replace_the_new_pcs_games_or_restore_a_forgotten_pairing() {
+    let make_list = |name| vec![classic_app(1, name, name, AppControl::None)];
+    for next in [native_info_of("uid", false), native_info_of("other", true)] {
+        let mut hosts = Hosts::without_discovery(vec![paired_record("uid")], Arc::new(|| {}));
+        let id = hosts.list[0].id;
+        info_lands(&mut hosts, id, stock_info());
+        hosts.list[0].apps = Apps::Loading;
+        let epoch = hosts.list[0].native_epoch;
+        info_lands(&mut hosts, id, next);
+        assert!(matches!(hosts.list[0].apps, Apps::NotLoaded));
+        let replaced = hosts.list[0].paired();
+        if replaced {
+            let epoch = hosts.list[0].native_epoch;
+            send(&mut hosts, Event::Apps { id, epoch, result: Ok(make_list("Current game")) });
+        }
+        for result in [Ok(make_list("Old game")), Err("Old error".into())] {
+            send(&mut hosts, Event::Apps { id, epoch, result });
+            let view = hosts.list[0].ui_view();
+            if replaced {
+                assert!(matches!(&view.apps, Apps::Loaded(apps) if apps[0].name == "Current game"));
+            } else {
+                assert!(matches!(view.apps, Apps::NotLoaded));
+            }
+        }
+    }
 }
 
 #[test]

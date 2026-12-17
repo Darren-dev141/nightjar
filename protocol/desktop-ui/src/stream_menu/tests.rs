@@ -114,7 +114,16 @@ fn every_desktop_offer_is_a_tile_the_model_knows_with_a_label() {
         assert!(!label(id).is_empty());
     }
     let quick = d.page(Module::Quick).unwrap();
-    assert_eq!(quick.cards[quick.cards.len() - 2..], [Cell::Shortcut(0), Cell::Add]);
+    // The shortcut library has its own page, including Add and Edit. Long saved lists must
+    // never bury the runtime controls on Quick.
+    assert_eq!(quick.cards.len(), 3);
+    for (index, id) in ["controller_mouse", "overlay", "shortcuts"].iter().enumerate() {
+        assert_eq!(dock_tile_id(&d, Module::Quick, index), Some(*id));
+    }
+    let pc = d.page(Module::Pc).unwrap();
+    assert!(matches!(pc.cards[0], Cell::Tile { id: "clipboard_send", .. }));
+    assert!(matches!(pc.cards[1], Cell::Tile { id: "clipboard_receive", .. }));
+    assert!(pc.rows.contains(&"image_clipboard_send") && pc.rows.contains(&"image_clipboard_receive"));
     assert_eq!(d.footer, ["close", "disconnect", "close_game"]);
     let rows: Vec<_> = d.pages.iter().flat_map(|p| p.rows.iter().copied()).collect();
     for expected in ["picture", "night_mode", "image_clipboard_send", "image_clipboard_receive", "usb_devices", "controller_settings",
@@ -308,6 +317,36 @@ fn the_ways_out_sit_side_by_side_across_the_panel() {
     assert!(!nodes.iter().any(|(label, _)| label.starts_with("End session")), "End session is under Power");
     let spoken = nodes.iter().find(|(label, _)| label.starts_with("Disconnect")).unwrap().0.clone();
     assert!(spoken.starts_with("Disconnect, "), "Disconnect's keys are read out: {spoken}");
+}
+
+#[test]
+fn quitting_on_disconnect_shows_one_clear_exit_and_cancel_owns_initial_focus() {
+    crate::theme::own_palette();
+    let ctx = egui::Context::default();
+    crate::theme::apply(&ctx);
+    ctx.enable_accesskit();
+    for exits in [vec![], vec![HostExit::QuitApp], vec![HostExit::End, HostExit::CloseGame]] {
+        let d = test_dock(&Available { exits, ..everything() }, 0);
+        let mut nodes = Vec::new();
+        for _ in 0..3 {
+            nodes = frame(&ctx, |ui| {
+                assert!(dock_footer_with_policy(ui, &d, Some("Esc"), true).is_none());
+            }).0;
+        }
+        let count = |text: &str| nodes.iter().filter(|(s, _)| s.starts_with(text)).count();
+        assert_eq!(count("Leave and quit"), 1);
+        assert_eq!(count("Return to stream"), 1);
+        assert_eq!(count("Disconnect") + count("Quit game"), 0);
+    }
+    for quitting in [true, false] {
+        let mut focus = None;
+        for _ in 0..3 {
+            focus = frame(&ctx, |ui| {
+                assert!(confirm_disconnect(ui, quitting, true).is_none());
+            }).1;
+        }
+        assert_eq!(focus.as_deref(), Some("Cancel"));
+    }
 }
 
 /// nightjar#61: Game Bar and Record that, new built-ins, landed ahead of a user's own list. The

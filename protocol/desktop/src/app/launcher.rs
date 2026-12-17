@@ -13,6 +13,26 @@ pub(crate) use helpers::{
 };
 use helpers::decodes_on_device;
 
+impl App {
+    /// A retry must keep the original PC, app and resume intent, even if discovery has
+    /// changed the current selection. The PC may have disappeared while connecting.
+    fn attempt_failed(&mut self, connecting: &Connecting, body: String) {
+        let plan = connecting.plan();
+        let kind = LaunchKind::of_plan(plan.join, plan.small_stream_input_only, plan.mic_only);
+        let mode = stream::stream_mode(&connecting.settings, plan.display);
+        let view = ConnectingView {
+            host_id: plan.host_id,
+            app_id: plan.app.id,
+            app: connecting.app_name.clone(),
+            host: connecting.host_name.clone(),
+            stage: String::new(),
+            notice: None,
+        };
+        self.failed_launch = Some((plan.host_id, plan.app.id, plan.resume, kind));
+        self.launcher.connection_failed(view, body, Some(ui::settings_line(mode)), plan.recovery.is_some());
+    }
+}
+
 thread_local! {
     /// Monotonic counter bumped on the main thread whenever `handle_launcher_event` processes a
     /// waking SDL event, letting `launcher_frame` tell a timeout wakeup from real input/wakeups.
@@ -214,7 +234,7 @@ impl App {
                         // What the other buttons do is the binding list's (shortcuts.rs, which Help shows).
                         _ => match shortcuts::Button::from_sdl(button).and_then(|b| shortcuts::pad_action(b, swap)) {
                             Some(Action::OpenSettings) => {
-                                if self.streaming.is_none() && matches!(self.launcher.dialog, Dialog::None) && !self.attempts.is_connecting() && self.probe.is_none() {
+                                if self.streaming.is_none() && matches!(self.launcher.dialog, Dialog::None) && !self.launch_pending() {
                                     if let Some(command) = self.launcher.screen.save_command() { self.command(command); }
                                     self.launcher.open_settings();
                                 }
@@ -232,7 +252,7 @@ impl App {
                                         true
                                     };
                                 }
-                                if self.streaming.is_none() && !self.attempts.is_connecting() && self.probe.is_none() {
+                                if self.streaming.is_none() && !self.launch_pending() {
                                     // Resolve the current window display BEFORE drawing modals or emitting LUT commands so
         // mutations never race across monitor moves, and clear unknown displays immediately.
         match screen_of(self.window) {
@@ -361,6 +381,10 @@ impl App {
     }
 
     pub(super) fn handle_launcher_event(&mut self, event: &SDL_Event) {
+        if self.work.handle_sdl_event(event) {
+            self.window_changed = true;
+            return;
+        }
         let controller_test =
             self.launcher.screen == Screen::Controllers && self.launcher.controller_test;
         if launcher_event_wakes_frame(event, controller_test, self.stick_nav.any_held()) {
@@ -535,12 +559,12 @@ impl App {
         // Drain screenshot completions that arrived before wait so toasts render immediately.
         state_changed |= self.drain_screenshot_results();
         // Wait for input or a worker; animate the spinner while something runs.
-        let busy = self.attempts.is_connecting() || self.waking.host().is_some() || self.network_launch.is_some() || self.network_test.is_some()
-            || self.probe.is_some()
+        let busy = self.launch_pending() || self.waking.host().is_some() || self.network_test.is_some()
             || self.launcher.remote.running() || self.launcher.files.busy()
             || matches!(self.launcher.dialog, Dialog::Pairing { .. })
             || self.identity.is_some() || self.autostream.is_some()
-            || self.launcher.pin.as_ref().is_some_and(pin_ui::PinLock::busy);
+            || self.launcher.pin.as_ref().is_some_and(pin_ui::PinLock::busy)
+            || self.work.has_active_session();
         // SAFETY: a live window, read on the main thread.
         let flags_before = unsafe { SDL_GetWindowFlags(self.window) };
         let seen = animations_seen(flags_before);
@@ -869,6 +893,10 @@ impl App {
                 HostEvent::PairingAnswer { id, request, name, denied, result } => self.launcher.pairing_answered(id, &request, &name, denied, result),
                 HostEvent::Unpaired { id, result } => {
                     if crate::hosts::now_unpaired(&result) {
+                        self.work.teardown_host_session(
+                            id,
+                            Some(nightjar_policy::workstation::LossReason::Revoked),
+                        );
                         self.forget_library(id);
                     }
                     if let Err(e) = result {
@@ -890,8 +918,10 @@ impl App {
                     self.launcher.notify(tr("Could not continue here"), e);
                 }
                 HostEvent::ContinueHere { id, app, result: Ok(()) } => self.launch(id, app, true, LaunchKind::Stream, LaunchFrom::Launcher),
-                HostEvent::SelectRead { id, app, resume, too, read } => self.handle_select_read(id, app, resume, too, read),
-                HostEvent::StreamMoved { id, app, device: Some(device) } if self.streaming.is_none() && !self.attempts.is_connecting() => {
+                HostEvent::SelectRead { token, id, app, resume, too, read } if self.select_read.answered(token, id, app) => {
+                    self.handle_select_read(id, app, resume, too, read);
+                }
+                HostEvent::StreamMoved { id, app, device: Some(device) } if self.streaming.is_none() && !self.launch_pending() => {
                     eprintln!("nightjar: the stream moved to {device}");
                     self.show_moved(id, app, device);
                 }
@@ -904,8 +934,16 @@ impl App {
                     }
                 }
                 HostEvent::Action { result: Err(e), .. } => self.launcher.notify(tr("The PC action failed"), e),
+                HostEvent::Workstation { id, reply, .. } => {
+                    self.work
+                        .handle_event(id, reply, &mut self.launcher, &mut self.hosts);
+                    state_changed = true;
+                }
                 _ => {}
             }
+        }
+        if self.work.poll_runtime() {
+            state_changed = true;
         }
         // A launch without a network query in flight is waiting for its app list (see
         // `launch_ready`); it goes on once the list is no longer loading.
@@ -951,7 +989,7 @@ impl App {
                         let why = connecting.plan().device.removed_reason().map_or(String::new(), |why| format!(" (the old one was removed: {why})"));
                         eprintln!("nightjar: the renderer's Direct3D 11 device changed while connecting{why}; the stream ends");
                         self.push_teardown(stream::reap_session(session));
-                        self.launcher.notify(tr("The stream could not start"), tr("The graphics driver was reset, which ended the stream. Connect again."));
+                        self.attempt_failed(&connecting, tr("The graphics driver was reset, which ended the stream. Connect again.").to_owned());
                     } else {
                         self.begin_stream(connecting, session, facts);
                         return;
@@ -968,12 +1006,7 @@ impl App {
                     let gone = self.attempts.take();
                     match failed {
                         ConnectFailed::Message(e) => match gone {
-                            Some(c) => {
-                                let plan = c.plan();
-                                let launch = (plan.host_id, plan.app.id, plan.resume, LaunchKind::of_plan(plan.join, plan.small_stream_input_only, plan.mic_only));
-                                let mode = stream::stream_mode(&c.settings, plan.display);
-                                self.start_failed(launch, Some(c.app_name.clone()), Some(mode), e);
-                            }
+                            Some(c) => self.attempt_failed(&c, e),
                             None => self.launcher.message(tr("The stream could not start"), e),
                         },
                         ConnectFailed::ConfirmReplace(plan) => {
@@ -993,12 +1026,8 @@ impl App {
             // resets): the screen ends the attempt and says so instead of waiting for ever.
             let connecting = self.attempts.take().expect("an overdue start");
             eprintln!("nightjar: the start did not answer within {} s; the attempt ends", stream::CONNECT_TIMEOUT.as_secs());
-            let plan = connecting.plan();
-            let launch = (plan.host_id, plan.app.id, plan.resume, LaunchKind::of_plan(plan.join, plan.small_stream_input_only, plan.mic_only));
-            let mode = stream::stream_mode(&connecting.settings, plan.display);
-            let name = connecting.app_name.clone();
+            self.attempt_failed(&connecting, stream::connect_timeout_text());
             self.attempts.end(connecting);
-            self.start_failed(launch, Some(name), Some(mode), stream::connect_timeout_text());
         }
         state_changed |= answered;
 
@@ -1076,6 +1105,7 @@ impl App {
             (None, Some(b)) => Some(b.clone()),
             (None, None) => None,
         };
+        self.launcher.reconnecting = self.attempts.current().is_some_and(|c| c.plan().recovery.is_some());
         let connecting = self.attempts.current().map(|c| ConnectingView {
             app: c.app_name.clone(),
             host: c.host_name.clone(),
@@ -1094,13 +1124,18 @@ impl App {
                 app_id: app,
                 notice: launch_notice.clone(),
             }
-        })).or_else(|| self.network_launch.map(|(host, app, ..)| {
+        })).or_else(|| self.select_read.target().or_else(|| self.network_launch.map(|(host, app, ..)| (host, app))).map(|(host, app)| {
             let pc = self.hosts.get(host);
             ConnectingView {
                 app: pc.and_then(|h| app_name_of(h, app)).unwrap_or_else(|| tr("Starting stream").into()),
                 host: pc.map_or(String::new(), |h| h.display_name().to_owned()),
-                // What the player waits for; the network read behind it is the log's business.
-                stage: strings::en("Connecting").into(),
+                stage: if self.select_read.target().is_some() {
+                    strings::en("Checking your paired PC…")
+                } else if self.network_query.is_none() && pc.is_some_and(|h| matches!(h.apps, Apps::Loading)) {
+                    strings::en("Loading the games…")
+                } else {
+                    strings::en("Connecting")
+                }.into(),
                 host_id: host,
                 app_id: app,
                 notice: launch_notice,
@@ -1281,6 +1316,21 @@ impl App {
         for command in commands {
             self.command(command);
         }
+        let work_display = stream_display_of(self.window);
+        let client_display = nightjar_core::http::native_api::workstation::ClientDisplay {
+            width: work_display.width.max(240),
+            height: work_display.height.max(240),
+            refresh_millihz: (work_display.refresh_hz.max(30.0) * 1000.0).round() as u32,
+            hdr: self.launcher.hdr_display,
+        };
+        if self
+            .work
+            .drain_intents(&mut self.launcher, &mut self.hosts, client_display)
+        {
+            self.window_changed = true;
+            self.gui.ctx.request_repaint();
+        }
+        self.work.render_surfaces();
         // Apply post-frame HDR calibration screen transitions AFTER `paint_if_changed`/present so
         // recreating the swapchain never wipes egui's font atlas mid-frame.
         let now_calibrating = self.launcher.screen == Screen::HdrCalibration;

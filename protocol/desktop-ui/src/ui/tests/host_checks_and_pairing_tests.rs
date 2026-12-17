@@ -194,12 +194,16 @@ fn covers_name_the_game_inside_without_art_and_under_art_always() {
 /// and shelf rows; and a single-store Home shelf filters out the hero so 8 games don't wrap onto
 /// an orphan clipped row 2.
 #[test]
-fn games_without_cover_url_render_gradient_tiles_and_shelf_omits_duplicate_hero() {
+fn games_without_cover_url_render_named_tiles_and_shelf_omits_duplicate_hero() {
+    // The toolbar and loading placeholder share a neutral fill. Only a
+    // cover-shaped mesh can be a loading cover.
+    let no_placeholders = |f: &Frames| meshes_holding(&f.shapes, design_tokens::COVER_PLACEHOLDER)
+        .iter().all(|rect| rect.height() < 60.0 || (rect.aspect_ratio() - design_tokens::COVER_ASPECT).abs() > 0.03);
     let mut f = home_with_games(8);
     f.l.settings.setup_card_host = Some(f.hosts.list[0].id);
     f.settle();
     assert!(
-        meshes_holding(&f.shapes, design_tokens::COVER_PLACEHOLDER).is_empty(),
+        no_placeholders(&f),
         "Home must not draw grey COVER_PLACEHOLDER boxes when games have no cover URL"
     );
     // Game 00 is the hero (cover tile + hero title), so the single-store Shelf row shows Game 01..Game 07 on 1 row.
@@ -217,7 +221,7 @@ fn games_without_cover_url_render_gradient_tiles_and_shelf_omits_duplicate_hero(
     f.l.open(Screen::Game { host: pc, app: 1000 });
     f.settle();
     assert!(
-        meshes_holding(&f.shapes, design_tokens::COVER_PLACEHOLDER).is_empty(),
+        no_placeholders(&f),
         "Game detail page must not draw grey COVER_PLACEHOLDER when artwork.cover is None"
     );
 }
@@ -409,6 +413,7 @@ fn a_games_page_is_one_play_beside_favourite_over_its_rows() {
     f.l.go(Screen::Game { host: pc, app: 1000 });
     f.settle();
     let at = |f: &Frames, text: &str| f.placed.iter().rfind(|(t, r, _)| t == text && r.top() > chrome::PAGE_TOP).map(|p| p.1).unwrap_or_else(|| panic!("{text} in {:?}", f.drawn));
+    assert!(f.drawn.iter().any(|line| line.contains("Uses blanket defaults")));
     let (title, play, star, settings) = (at(&f, "Game 00"), at(&f, "Play"), at(&f, "Add to favourites"), at(&f, "Stream settings"));
     assert!(title.bottom() <= play.top() && play.bottom() <= settings.top(), "{title:?} {play:?} {settings:?}");
     assert!((play.center().y - star.center().y).abs() < 2.0 && play.right() < star.left(), "{play:?} {star:?}");
@@ -563,9 +568,28 @@ fn a_game_page_that_changes_size_keeps_its_one_ambient() {
     f.size = vec2(1280.0, 1000.0);
     for n in 0..24 {
         f.frame(Vec::new());
-        assert!(f.l.ambient.shows_art(), "frame {n}");
-        assert_eq!(backdrop::painted(&f.ctx), backdrop::Painted { along: 1.0, fading: false }, "frame {n}");
+        assert_eq!(canvas_fill(&f), *NIGHT, "frame {n}");
+        assert_eq!(glass::backdrop_of(&f.ctx), glass::Backdrop::default(), "frame {n}");
     }
+}
+
+#[test]
+fn cached_game_stops_reading_frame_generation_until_the_pc_answers_again() {
+    use rubylight_native_api::radeon::ControlState;
+    let mut f = game_page_with_neural(false, ControlState::Configurable, None);
+    let pc = f.hosts.list[0].id;
+    assert!(shows(&f, "Frame generation"));
+    for reach in [Reach::Offline, Reach::Unknown] {
+        f.hosts.list[0].reach = reach;
+        assert!(!f.settle().iter().any(|cmd| matches!(cmd, Command::Neural { .. })));
+        assert!(f.l.neural.state_for(pc, 1000).is_none());
+        assert!(!shows(&f, "Frame generation"));
+    }
+    f.hosts.list[0].reach = Reach::Online;
+    f.hosts.list[0].info.as_mut().unwrap().paired = false;
+    assert!(!f.settle().iter().any(|cmd| matches!(cmd, Command::Neural { .. })));
+    f.hosts.list[0].info.as_mut().unwrap().paired = true;
+    assert!(f.settle().iter().any(|cmd| matches!(cmd, Command::Neural { host, game: 1000, .. } if *host == pc)));
 }
 
 /// The frame generation row's line is sentences a player reads whole: it wraps, never cut.

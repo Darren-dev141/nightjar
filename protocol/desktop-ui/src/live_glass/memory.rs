@@ -54,20 +54,10 @@ pub struct Memory {
 }
 
 /// The file's name in the settings folder.
-pub const FILE: &str = "glass_probe.txt";
+#[cfg(test)]
+const FILE: &str = "glass_probe.txt";
 
 impl Memory {
-    /// The app's: `glass_probe.txt` in the settings folder.
-    pub fn in_config_dir() -> Memory {
-        match crate::config::config_dir() {
-            Ok(dir) => Memory::at(dir.join(FILE)),
-            Err(why) => {
-                eprintln!("nightjar: live glass remembers nothing between launches: {why}");
-                Memory::default()
-            }
-        }
-    }
-
     /// A file at `path`.
     pub fn at(path: PathBuf) -> Memory {
         let stored = std::fs::read_to_string(&path).map(|text| Stored::parse(&text)).unwrap_or_default();

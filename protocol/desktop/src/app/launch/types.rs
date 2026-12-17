@@ -95,6 +95,38 @@ pub(crate) fn probed_once<K: PartialEq, T: Clone>(cache: &mut Option<(K, T)>, ha
     }
 }
 
+/// One pending check of who is already playing. Cancelling dismisses the selection
+/// immediately, even when the player starts the same game again before the reply.
+#[derive(Default)]
+pub(crate) struct SelectRead {
+    token: u64,
+    target: Option<(u64, i32)>,
+}
+
+impl SelectRead {
+    pub(crate) fn begin(&mut self, host: u64, app: i32) -> u64 {
+        self.token = self.token.wrapping_add(1);
+        self.target = Some((host, app));
+        self.token
+    }
+
+    pub(crate) fn target(&self) -> Option<(u64, i32)> {
+        self.target
+    }
+
+    pub(crate) fn cancel(&mut self) {
+        self.target = None;
+    }
+
+    pub(crate) fn answered(&mut self, token: u64, host: u64, app: i32) -> bool {
+        if self.token != token || self.target != Some((host, app)) {
+            return false;
+        }
+        self.cancel();
+        true
+    }
+}
+
 /// A stream start the PIN lock holds until the PIN is entered.
 pub(crate) enum PinPending {
     Launch { host: u64, app: i32, resume: bool, kind: LaunchKind, from: LaunchFrom },
@@ -108,6 +140,8 @@ pub(crate) enum PinPending {
 pub(crate) enum LaunchFrom {
     /// A tile, Continue playing or Resume in the launcher.
     Launcher,
+    /// An explicit retry from the failed start's card, still subject to the PIN.
+    Retry,
     /// The launcher's prompt to quit the running app and start this one.
     Replace,
     /// `--autostream`.
@@ -120,6 +154,7 @@ impl LaunchFrom {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             LaunchFrom::Launcher => "launcher",
+            LaunchFrom::Retry => "launcher, retry",
             LaunchFrom::Replace => "launcher, quit and start",
             LaunchFrom::Autostream => "autostream",
             LaunchFrom::CommandLine => "command line",
@@ -253,6 +288,14 @@ pub(crate) fn launch_target(host: &hosts::Host, app_id: i32, resume: bool) -> La
         LaunchApp::Ready(_) => LaunchApp::Missing,
         other => other,
     }
+}
+
+/// A failed read would otherwise keep failing immediately from the cache. Only reread on
+/// an explicit retry, once after the PIN, and only if this launch actually needs the list.
+pub(crate) fn retry_needs_apps(host: &hosts::Host, app: i32, resume: bool, kind: LaunchKind) -> bool {
+    matches!(kind, LaunchKind::Stream | LaunchKind::SmallInputOnly)
+        && matches!(host.apps, Apps::Failed(_))
+        && matches!(launch_target(host, app, resume), LaunchApp::Failed(_))
 }
 
 /// The session the PC runs, for a resume its list has no entry for.
