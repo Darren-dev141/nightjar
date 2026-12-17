@@ -35,7 +35,7 @@ On first launch, allow **Local Network** access when iOS prompts so Nightjar can
 
 ## Build the .ipa and Simulator .app
 
-On macOS with Xcode 16 or later (iOS 16+ SDK), Rust stable and Python 3.10+:
+On macOS with Xcode 27.1 or later (iOS 27.1 SDK for iPhone Duo; `IPHONEOS_DEPLOYMENT_TARGET` stays 16.0 so the app still supports iOS 16+), Rust stable and Python 3.10+:
 
 ```sh
 brew install cmake meson ninja pkg-config

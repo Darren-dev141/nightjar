@@ -1363,12 +1363,13 @@ jobs:
     # The universal iOS & iPadOS 16+ client (arm64): protocol/desktop/package-ios.py --ipa builds
     # static SDL3, Opus, dav1d and decode-only FFmpeg (ios-deps.sh), compiles the Rust client with
     # Apple VideoToolbox/Metal/MetalFX/CoreHaptics bridges, packages an ad-hoc-signed sideloadable
-    # .ipa (Payload/Nightjar.app), and verifies it with verify_ios_bundle.py.
+    # .ipa (Payload/Nightjar.app), and verifies it with verify_ios_bundle.py. Builds with the
+    # iOS 27.1 SDK (xcode-27) so iPhone Duo fills its inner screen; deployment target stays 16.0.
     needs: preflight
     if: needs.preflight.outputs.promote_run == ''
     # The release audit applies the same policy as for the universal Mac package.
     continue-on-error: true
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 75
     permissions:
       contents: read

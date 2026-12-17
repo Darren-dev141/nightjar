@@ -22,8 +22,8 @@ permissions:
 
 jobs:
   ios-device:
-    name: iOS device on macos-15
-    runs-on: macos-15
+    name: iOS device on xcode-27
+    runs-on: xcode-27
     timeout-minutes: 75
     env:
       IPHONEOS_DEPLOYMENT_TARGET: '16.0'
@@ -79,8 +79,8 @@ jobs:
           retention-days: 7
 
   ios-simulator:
-    name: iOS simulator on macos-15
-    runs-on: macos-15
+    name: iOS simulator on xcode-27
+    runs-on: xcode-27
     timeout-minutes: 75
     env:
       IPHONEOS_DEPLOYMENT_TARGET: '16.0'

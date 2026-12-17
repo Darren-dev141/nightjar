@@ -55,7 +55,7 @@ jobs:
               raise SystemExit(0)
           for job in failed:
               if (job["conclusion"] != "cancelled" or job["runner_name"] or job["steps"]
-                      or not any(label.startswith("macos-") for label in job["labels"])):
+                      or not any(label.startswith(("macos-", "xcode-")) for label in job["labels"])):
                   raise SystemExit(0)
               annotations = api(f"check-runs/{job['id']}/annotations")
               if not any(a["message"].startswith("The job was not acquired by Runner of type hosted")
