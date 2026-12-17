@@ -11,6 +11,8 @@ import android.os.Build;
 import android.preference.PreferenceManager;
 import android.provider.Settings;
 import android.util.TypedValue;
+import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 
 import com.limelight.R;
 
@@ -20,7 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * The one answer to "should this screen animate": the Reduce motion setting, and under Follow system the
  * system's animation scale. Reduced means no zoom or slide, only a state change; a focus ring still shows.
- * Screens ask {@link #reduced}; resources follow it through the theme (see AppTheme.apply).
+ * Screens use {@link #canAnimate} before starting animations. The theme follows {@link #reduced}.
  */
 public final class Motion {
     public static final String REDUCE_MOTION = "list_reduce_motion";
@@ -58,6 +60,65 @@ public final class Motion {
         if (REDUCE.equals(setting)) return true;
         if (FULL.equals(setting)) return false;
         return animatorScale <= 0f || !animatorsEnabled;
+    }
+
+    /** Even Full motion must not schedule custom transitions when the OS has stopped animators. */
+    public static boolean canAnimate(Context context) {
+        return !REDUCE.equals(setting(context)) && animatorsEnabled() && systemAnimatorScale(context) > 0f;
+    }
+
+    /** Only the incoming content moves. No snapshot of a retired PC or Work session is retained. */
+    public static void arrive(View view) {
+        view.animate().cancel();
+        if (!view.isLaidOut() || !view.isShown() || !canAnimate(view.getContext())) {
+            view.setTranslationY(0f);
+            return;
+        }
+        view.setTranslationY(6f * view.getResources().getDisplayMetrics().density);
+        view.animate().translationY(0f).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    /** Press and focus share one animator. The outline always follows actual focus immediately. */
+    static final class Feedback {
+        private ValueAnimator animator;
+
+        void finish() {
+            if (animator != null && animator.isStarted()) animator.end();
+        }
+
+        void cancel() {
+            if (animator != null) {
+                animator.cancel();
+                animator = null;
+            }
+        }
+
+        void move(View view, float target, float rest, boolean focused, boolean instant) {
+            cancel();
+            boolean enabled = canAnimate(view.getContext());
+            float scale = enabled ? target : rest;
+            float lift = enabled && focused && !view.isPressed()
+                    ? 2f * view.getResources().getDisplayMetrics().density : 0f;
+            float from = view.getScaleX();
+            float z = view.getTranslationZ();
+            if (!enabled || instant || !view.isLaidOut() || (from == scale && z == lift)) {
+                view.setScaleX(scale);
+                view.setScaleY(scale);
+                view.setTranslationZ(lift);
+                return;
+            }
+            animator = ValueAnimator.ofFloat(0f, 1f);
+            animator.setDuration(view.isPressed() ? 150 : 180);
+            animator.setInterpolator(new DecelerateInterpolator());
+            animator.addUpdateListener(value -> {
+                float t = value.getAnimatedFraction();
+                float size = from + (scale - from) * t;
+                view.setScaleX(size);
+                view.setScaleY(size);
+                view.setTranslationZ(z + (lift - z) * t);
+            });
+            animator.start();
+        }
     }
 
     private static float systemAnimatorScale(Context context) {

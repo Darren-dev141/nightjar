@@ -62,6 +62,8 @@ import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -236,6 +238,8 @@ public class ComputerManagerService extends Service {
     }
 
     public class ComputerManagerBinder extends Binder {
+        private final ConcurrentHashMap<String, CountDownLatch> manualPolls = new ConcurrentHashMap<>();
+
         public boolean isPersistent() { return true; }
 
         public void startPolling(ComputerManagerListener listener) {
@@ -355,6 +359,31 @@ public class ComputerManagerService extends Service {
                 out.add(live != null ? live : entry);
             }
             return out;
+        }
+
+        /** Checks just this saved PC and returns its current snapshot. Blocks on the network, so call off the UI thread. */
+        public ComputerDetails pollComputerNow(String uuid) {
+            long handle = awaitHostManagerHandle();
+            if (handle == 0 || uuid == null || uuid.isEmpty()) return null;
+            // Home and Details can request the same PC across a screen change. Share the in-flight poll.
+            CountDownLatch done = new CountDownLatch(1);
+            CountDownLatch running = manualPolls.putIfAbsent(uuid, done);
+            if (running == null) {
+                try {
+                    NightjarHostsJni.hostManagerPollNow(handle, uuid);
+                } finally {
+                    manualPolls.remove(uuid);
+                    done.countDown();
+                }
+            } else {
+                try {
+                    running.await();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                }
+            }
+            return getComputer(uuid);
         }
 
         public void invalidateStateForComputer(String uuid) {

@@ -1,0 +1,214 @@
+/** Live SurfaceView host with opaque blanking and WorkStation input routing. */
+package com.limelight.workstation;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.widget.FrameLayout;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+/**
+ * Hosts the {@link SurfaceView} that receives MediaCodec output for one Work display or
+ * application window, keeps an opaque black cover over it whenever the decoder is blanked or the
+ * session is detached, and routes touch, stylus, mouse, scroll and keyboard events through a
+ * {@link WorkInputRouter}. No stream-time blur or translucent effect is used: the cover is a
+ * plain opaque studio surface.
+ */
+public final class WorkSurfaceHost extends FrameLayout {
+    /** Notified when the platform surface becomes available or is destroyed. */
+    public interface Listener {
+        void onSurfaceAvailable(@NonNull Surface surface);
+
+        void onSurfaceDestroyed();
+    }
+
+    private final SurfaceView surfaceView;
+    private final View blankCover;
+    @Nullable private WorkInputRouter inputRouter;
+    @Nullable private Listener listener;
+    @Nullable private Surface currentSurface;
+    private boolean surfaceAvailable;
+    private long surfaceId;
+    private int surfaceWidth;
+    private int surfaceHeight;
+    private boolean blanked = true;
+
+    public WorkSurfaceHost(@NonNull Context context) {
+        super(context);
+        setClipChildren(true);
+        setClipToPadding(true);
+        setFocusable(true);
+        setFocusableInTouchMode(true);
+        setSaveEnabled(false);
+        setSaveFromParentEnabled(false);
+
+        surfaceView = new SurfaceView(context);
+        surfaceView.setFocusable(false);
+        surfaceView.setSaveEnabled(false);
+        addView(surfaceView, new LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        surfaceView.getHolder().addCallback(new SurfaceHolder.Callback() {
+            @Override
+            public void surfaceCreated(@NonNull SurfaceHolder holder) {
+                Surface surface = holder.getSurface();
+                if (surface == null) return;
+                currentSurface = surface;
+                surfaceAvailable = true;
+                if (listener != null) listener.onSurfaceAvailable(surface);
+            }
+
+            @Override
+            public void surfaceChanged(@NonNull SurfaceHolder holder, int format,
+                                       int width, int height) {
+                updateLetterbox();
+            }
+
+            @Override
+            public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
+                currentSurface = null;
+                surfaceAvailable = false;
+                if (listener != null) listener.onSurfaceDestroyed();
+                setBlanked(true);
+            }
+        });
+
+        blankCover = new View(context);
+        blankCover.setBackgroundColor(Color.BLACK);
+        blankCover.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        blankCover.setClickable(false);
+        blankCover.setFocusable(false);
+        blankCover.setVisibility(VISIBLE);
+        addView(blankCover, new LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+    }
+
+    public SurfaceView surfaceView() {
+        return surfaceView;
+    }
+
+    public View blankCover() {
+        return blankCover;
+    }
+
+    /** Registers the decoder surface lifecycle listener. */
+    public void setListener(@Nullable Listener listener) {
+        this.listener = listener;
+        if (listener != null && surfaceAvailable && currentSurface != null) {
+            listener.onSurfaceAvailable(currentSurface);
+        }
+    }
+
+    /** Binds or clears the Work input router used for every event on this surface. */
+    public void setInputRouter(@Nullable WorkInputRouter router) {
+        this.inputRouter = router;
+        applyRouterViewport();
+    }
+
+    /** Selects the Work surface id and client dimensions mapped by the input router. */
+    public void setSurfaceTarget(long surfaceId, int width, int height) {
+        this.surfaceId = surfaceId;
+        this.surfaceWidth = Math.max(0, width);
+        this.surfaceHeight = Math.max(0, height);
+        applyRouterViewport();
+    }
+
+    /** Shows or removes the opaque black cover over the surface. */
+    public void setBlanked(boolean blanked) {
+        this.blanked = blanked;
+        blankCover.setVisibility(blanked ? VISIBLE : GONE);
+    }
+
+    public boolean isBlanked() {
+        return blanked;
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        updateLetterbox();
+    }
+
+    private void updateLetterbox() {
+        WorkInputRouter router = inputRouter;
+        if (router == null) return;
+        int viewWidth = getWidth();
+        int viewHeight = getHeight();
+        if (viewWidth <= 0 || viewHeight <= 0) return;
+        if (surfaceWidth <= 0 || surfaceHeight <= 0) {
+            router.setContentRect(new android.graphics.Rect(0, 0, viewWidth, viewHeight));
+            return;
+        }
+        float scale = Math.min((float) viewWidth / surfaceWidth,
+                (float) viewHeight / surfaceHeight);
+        int contentWidth = Math.max(1, Math.round(surfaceWidth * scale));
+        int contentHeight = Math.max(1, Math.round(surfaceHeight * scale));
+        router.setLetterbox(viewWidth, viewHeight, contentWidth, contentHeight);
+    }
+
+    private void applyRouterViewport() {
+        WorkInputRouter router = inputRouter;
+        if (router == null) return;
+        router.setSurface((int) surfaceId, surfaceWidth, surfaceHeight);
+        updateLetterbox();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        WorkInputRouter router = inputRouter;
+        if (router == null || event == null) return super.dispatchTouchEvent(event);
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            requestFocus();
+        }
+        int toolType = event.getPointerCount() > 0 ? event.getToolType(0)
+                : MotionEvent.TOOL_TYPE_UNKNOWN;
+        boolean handled;
+        if (toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER) {
+            handled = router.handleStylus(event);
+        } else if (isMouseSource(event)) {
+            handled = router.handlePointerMotion(event);
+        } else {
+            handled = router.handleTouch(event);
+        }
+        return handled || super.dispatchTouchEvent(event);
+    }
+
+    @Override
+    public boolean onGenericMotionEvent(MotionEvent event) {
+        WorkInputRouter router = inputRouter;
+        if (router != null && event != null) {
+            if (event.getActionMasked() == MotionEvent.ACTION_SCROLL) {
+                if (router.handleScroll(event)) return true;
+            } else if (isMouseSource(event)) {
+                if (router.handlePointerMotion(event)) return true;
+            }
+        }
+        return super.onGenericMotionEvent(event);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        WorkInputRouter router = inputRouter;
+        if (router != null && event != null) {
+            boolean focused = hasFocus();
+            if (router.handleKeyEvent(event, focused)) return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private static boolean isMouseSource(MotionEvent event) {
+        int source = event.getSource();
+        if ((source & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) return true;
+        if ((source & InputDevice.SOURCE_TRACKBALL) == InputDevice.SOURCE_TRACKBALL) return true;
+        int toolType = event.getPointerCount() > 0 ? event.getToolType(0)
+                : MotionEvent.TOOL_TYPE_UNKNOWN;
+        return toolType == MotionEvent.TOOL_TYPE_MOUSE;
+    }
+}

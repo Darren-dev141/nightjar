@@ -199,11 +199,6 @@ abstract class AbstractSteamController2026Driver extends AbstractController {
         }
     }
 
-    protected final void stepTrackpad(byte pad, boolean touched, short rawX, short rawY, int rawPressure) {
-        stepActiveTrackpad(pad, touched, rawX, rawY, rawPressure);
-        stepTrackpadDown(pad, touched, rawX, rawY, rawPressure);
-    }
-
     protected final void releaseTouches() {
         synchronized (touchLock) {
             touchesSuppressed = true;

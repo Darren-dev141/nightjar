@@ -88,4 +88,5 @@
     <string name="host_hibernate_unconfirmed_title">%1$s wechselt möglicherweise noch in den Ruhezustand</string>
     <string name="title_home_artwork">Start-Hintergrundbild</string>
     <string name="summary_home_artwork">Zeigt Artwork des hervorgehobenen Spiels hinter Start. Ausschalten für einen schlichten Hintergrund; Kachelcover und Spielseiten bleiben unverändert.</string>
+    <string name="host_menu_manage">PC verwalten</string>
 </resources>

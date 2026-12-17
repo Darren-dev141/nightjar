@@ -31,16 +31,14 @@
     <string name="pair_pc_offline">PC をウェイクしてストリーミングアプリを起動してください。\n同じネットワークに接続してから再試行してください。</string>
     <string name="pair_pc_ingame">PC のストリームを停止してから、もう一度ペアリングしてください。</string>
     <string name="pair_pairing_title">PC とペアリング</string>
-    <string name="pair_pairing_help">この PIN を、PC のウェブ UI（通常は PIN またはペアリングのページ）に入力してください。</string>
-    <string name="pair_incorrect_pin">PIN が拒否されました。もう一度ペアリングし、このデバイスに表示された新しい PIN を PC のウェブ UI に入力してください。</string>
+    <string name="pair_pairing_help">PC で配信アプリのウェブ画面を開き、ペアリング要求を探します。</string>
+    <string name="pair_incorrect_pin">PIN が拒否されました。もう一度ペアリングを開始し、新しい PIN を PC に入力してください。</string>
     <string name="pair_fail">PIN が時間内に入力されなかったなどの理由で、PC がペアリングを終了しました。もう一度ペアリングを始め、新しい PIN を PC に入力してください。</string>
-    <string name="pair_already_in_progress">PC で保留中のリクエストを完了するか、キャンセルしてください。</string>
+    <string name="pair_already_in_progress">別のペアリング要求が保留中です。PC で完了するか、有効期限が切れるのを待ってから、もう一度お試しください。</string>
     <string name="wol_pc_online">PC はオンラインです</string>
     <string name="wol_no_mac">先に PC の電源が入っているときに接続してください。\nPC のメニューにある Wake-on-LAN の設定をご覧ください。</string>
     <string name="wol_waking_pc">PC をウェイクしています…</string>
-    <string name="wol_waking_msg">数秒お待ちください。\nPC がスリープのままの場合は、Wake-on-LAN を確認してください。</string>
     <string name="wol_fail">Wake-on-LAN パケットを送信できませんでした</string>
-    <string name="unpairing">ペアリングを解除しています…</string>
     <string name="unpair_success">ペアリングを解除しました</string>
     <string name="unpair_fail">ペアリングを解除できませんでした</string>
     <string name="unpair_error">このデバイスはペアリングされていませんでした</string>
@@ -66,14 +64,13 @@
     <string name="conn_establishing_msg">接続を開始しています</string>
     <string name="conn_metered">このネットワークではデータ通信料がかかる場合があります。ストリーミングは大量のデータを使用します。</string>
     <string name="conn_starting">開始しています</string>
-    <string name="conn_error_title">接続エラー</string>
-    <string name="conn_terminated_title">接続が終了しました</string>
+    <string name="conn_error_title">接続できませんでした</string>
+    <string name="conn_terminated_title">ストリームが終了しました</string>
     <string name="conn_terminated_msg">接続が終了しました。</string>
     <string name="error_code_prefix">エラーコード:</string>
     <string name="ip_hint">IP アドレスまたは PC 名</string>
     <string name="searching_pc">PC を検索しています…</string>
     <string name="yes">はい</string>
-    <string name="no">いいえ</string>
     <string name="lost_connection">PC との接続が切断されました</string>
     <string name="title_details">詳細</string>
     <string name="help">ヘルプ</string>
@@ -97,8 +94,8 @@
     <string name="applist_menu_resume">再開</string>
     <string name="applist_menu_quit">ゲームを終了</string>
     <string name="library_quit_on_leave">ストリームを離れるときにゲームを終了</string>
-    <string name="library_quit_on_leave_on">オン: 切断すると PC 上のゲームも終了します</string>
-    <string name="library_quit_on_leave_off">オフ: 切断してもゲームは PC 上で実行され続けます</string>
+    <string name="library_quit_on_leave_on">オン · 終了時に未保存の進行状況が失われる場合があります。</string>
+    <string name="library_quit_on_leave_off">オフ · PC でセッションが続いていれば再開できます。</string>
     <string name="applist_menu_cancel">キャンセル</string>
     <string name="applist_menu_details">詳細を表示</string>
     <string name="applist_menu_scut">ショートカットを作成</string>
@@ -161,7 +158,6 @@
     <string name="summary_checkbox_gamepad_motion_sensors">モーションエイム用にコントローラーのジャイロと加速度センサーを送信します。ゲームの表示が誤って PlayStation ボタンになる場合はオフにしてください。</string>
     <string name="title_checkbox_gamepad_motion_fallback">デバイスのモーションセンサーを使用</string>
     <string name="summary_checkbox_gamepad_motion_fallback">コントローラーにモーションセンサーがない時、このデバイスのジャイロと加速度センサーをプレイヤー1に使用します。PC が PlayStation コントローラーとして認識する場合があります。</string>
-    <string name="category_input_settings">タッチとマウス</string>
     <string name="title_trackpad_speed">トラックパッドの速度</string>
     <string name="title_mouse_speed">マウスの速度</string>
     <string name="title_trackpad_sensitivity_x">トラックパッド感度 X</string>
@@ -281,7 +277,6 @@
     <string name="latency_unavailable">データなし</string>
     <string name="title_export_latency_csv">遅延の CSV をエクスポート</string>
     <string name="latency_csv_empty">タイミングをエクスポートするには、先にストリームを終了してください。</string>
-    <string name="latency_csv_no_picker">CSV を保存するには、ファイル選択アプリをインストールしてください。</string>
     <string name="latency_csv_saved">遅延の CSV を保存しました。</string>
     <string name="latency_csv_failed">遅延の CSV を保存できませんでした。</string>
     <string name="latency_csv_lost">処理の遅れで失われた CSV の行: %1$d</string>
@@ -321,7 +316,6 @@
     <string name="stream_android_arr">Android ARR: 自動ポリシー。互換性のあるすべての PC で動作し、実際のリフレッシュレートは Android が選択します。</string>
     <string name="stream_android_max_refresh">Android ARR: この Android バージョンまたは画面では使えません。最高リフレッシュレートを要求します。フレームは次のリフレッシュを待ちます。</string>
     <string name="stream_host_action_failed">PC の操作に失敗しました: %1$s</string>
-    <string name="stream_quit_on_leave_progress">PC 上の %1$s を終了しています…</string>
     <string name="stream_quit_on_leave_failed">PC 上の %1$s を終了できなかったため、まだ実行中です。%2$s</string>
     <string name="host_launch_permission_denied">PC のウェブ UI で、このデバイスにアプリの起動を許可してください。</string>
     <string name="videoformat_pyrowave">PyroWave（PC の対応が必要）</string>
@@ -427,7 +421,7 @@
     <string name="keyboard_shortcuts_reorder">ドラッグするか、選択して上下を押して順番を変更</string>
     <string name="keyboard_shortcuts_move_up">上へ移動</string>
     <string name="keyboard_shortcuts_move_down">下へ移動</string>
-    <string name="stream_disconnect_confirm">ストリームから切断しますか？\nセッションはPCで待機し、再開できます。</string>
+    <string name="stream_disconnect_confirm">Nightjar はゲームを終了しません。PC でセッションが維持されていれば再開できます。</string>
     <string name="title_stream_menu_button_y">コントロールセンターの Y</string>
     <string name="title_stream_menu_button_x">コントロールセンターの X</string>
     <string name="title_stream_menu_button_lb">コントロールセンターの LB</string>
@@ -442,7 +436,6 @@
         <item>オン</item>
         <item>オン（ゲームに合わせる）</item>
     </string-array>
-    <string name="tag_unused_adaptive_screen">使用されません：この画面は独自にリフレッシュを設定します</string>
     <string name="tag_unused_refresh">使用されません：この画面の %1$d Hz はフレームレートの 2～4 倍ではありません</string>
     <string name="tag_unused_refresh_switched">使用されません：ストリームで切り替わるこの画面の %1$d Hz はフレームレートの 2～4 倍ではありません</string>
     <string name="tag_unused_with">%1$s とは併用できません</string>
@@ -503,8 +496,8 @@
     <string name="simple_hdr_auto">自動（おすすめ）</string>
     <string name="title_simple_console">コンソールモード</string>
     <string name="summary_simple_console">コントローラーやリモコン向けに設計されたフルスクリーンのゲームランチャーを直接開きます。オフにすると PC 一覧から開始します。</string>
-    <string name="simple_back_to_recommended">おすすめに戻す</string>
-    <string name="summary_simple_back_to_recommended">上記の3つの選択と、それらが制御する設定を推奨の初期値に戻します。</string>
+    <string name="simple_back_to_recommended">ストリーミング設定をリセット</string>
+    <string name="summary_simple_back_to_recommended">推奨の映像設定に戻します。コンソールモードは変わりません。</string>
     <string name="simple_profile_failed">このデバイスではおすすめ設定を読み取れませんでした</string>
     <string name="settings_section_simple">おすすめ</string>
     <string name="settings_section_simple_summary">滑らかさ、画質、HDR のクイックプリセットです。</string>
@@ -659,14 +652,10 @@
     <string name="backup_folder_not_set">フォルダが未選択です。ローカルまたはクラウドのフォルダを選んでください。</string>
     <string name="backup_folder_revoked">フォルダへのアクセス権限が失効しました。再度フォルダを選択してください。</string>
     <string name="backup_folder_ready">バックアップフォルダを接続しました。</string>
-    <string name="backup_folder_saved">バックアップフォルダを保存しました</string>
     <string name="backup_folder_last_synced">最終バックアップ: %1$s</string>
     <string name="backup_export_dialog_title">バックアップをパスワードで保護</string>
     <string name="backup_export_success">暗号化バックアップを保存しました</string>
-    <string name="backup_folder_sync_success">フォルダへバックアップしました</string>
-    <string name="backup_export_failed">バックアップに失敗しました: %1$s</string>
     <string name="backup_wrong_password">パスワードが間違っているか、バックアップファイルが破損しています。</string>
-    <string name="backup_restore_failed">復元に失敗しました: %1$s</string>
     <string name="backup_preview_title">復元内容のプレビュー</string>
     <string name="backup_preview_section_line">%1$s: %2$d件 (+%3$d 追加, ~%4$d 変更, -%5$d 削除)</string>
     <string name="backup_section_preferences">設定</string>
@@ -694,7 +683,7 @@
     <string name="widget_wake_sent">%1$s に起動パケットを送信しました</string>
     <string name="widget_config_title">PCウィジェットを設定</string>
     <string name="widget_config_empty">このウィジェットを追加する前に、NightjarでPCをペアリングしてください。</string>
-    <string name="pc_list_not_seen_hint">このネットワークに表示されませんか？両方のデバイスが同じネットワーク上にあるか確認するか、PC のアドレスを入力して PC を追加してください。</string>
+    <string name="pc_list_not_seen_hint">PC が見つからない場合は、両方の端末が同じネットワークにあることを確認するか、「PC を追加」を選んでください。</string>
     <string name="widget_config_prompt">ホーム画面にピン留めするPCを選択してください:</string>
     <string name="widget_quick_app_none">実行中のゲームを再開またはライブラリを開く</string>
     <string name="widget_config_pick_app_title">クイック起動の動作を選択</string>

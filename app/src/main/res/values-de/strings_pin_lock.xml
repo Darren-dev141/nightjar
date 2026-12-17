@@ -29,8 +29,6 @@
     <string name="pin_remove_title">PIN entfernen?</string>
     <string name="pin_remove_message">Nightjar fragt dann nicht mehr nach einer PIN.</string>
     <string name="pin_footer">Wenn du die PIN vergisst, kannst du sie nur zurücksetzen, indem du die App-Daten von Nightjar in den Android-Einstellungen löschst. Dadurch werden auch deine gekoppelten PCs entfernt und du musst sie erneut koppeln.</string>
-    <string name="pin_saved">PIN gespeichert</string>
-    <string name="pin_removed">PIN entfernt</string>
     <string name="pin_title_app">Nightjar ist gesperrt</string>
     <string name="pin_title_enter">PIN eingeben</string>
     <string name="pin_title_choose">PIN wählen</string>

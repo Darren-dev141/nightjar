@@ -56,7 +56,7 @@ public class StreamSettings extends NightjarActivity {
     static final int EXPORT_LATENCY_REQUEST = 1;
     private static final String STATE_SECTION = "section";
     private static final String STATE_MORE_OPEN = "more_open";
-    /** Opens this section of {@link #SECTIONS} instead of the list; an unknown name opens the list. */
+    /** Opens this section of {@link #SECTIONS} instead of Essentials. Unknown sections also open Essentials. */
     public static final String EXTRA_SECTION = "com.limelight.preferences.SECTION";
     /** The key of the setting to scroll to and select once the section shows; see {@link #open}. */
     public static final String EXTRA_FOCUS_KEY = "com.limelight.preferences.FOCUS_KEY";
@@ -183,6 +183,7 @@ public class StreamSettings extends NightjarActivity {
     static List<String> mainKeys(Context context, String section) {
         int tier;
         switch (section) {
+            case SettingsEssentials.SECTION: return SettingsEssentials.KEYS;
             case "simple": tier = R.array.settings_tier_simple; break;
             case "video": tier = R.array.settings_tier_video; break;
             case "display": tier = R.array.settings_tier_display; break;
@@ -348,11 +349,12 @@ public class StreamSettings extends NightjarActivity {
     static String normalizeSection(String section) {
         // Restore navigation saved by versions that placed these controls in a separate section.
         if ("developer".equals(section)) return "advanced";
-        return section != null && SECTIONS.containsKey(section) ? section : null;
+        return section != null && (SettingsEssentials.SECTION.equals(section) || SECTIONS.containsKey(section)) ? section : null;
     }
 
     static int sectionTitle(String section) {
         switch (section) {
+            case SettingsEssentials.SECTION: return R.string.settings_essentials;
             case "simple": return R.string.settings_section_simple;
             case "video": return R.string.settings_section_video;
             case "display": return R.string.settings_section_display;
@@ -418,6 +420,7 @@ public class StreamSettings extends NightjarActivity {
             else if (named != null && normalizeSection(named) == null) LimeLog.warning("Settings link to an unknown section: " + named);
             // A deep link names the setting to land on; it only makes sense inside a section.
             if (section != null) searchResultKey = focusKey;
+            else section = SettingsEssentials.SECTION;
             if (SettingRules.WHEN_ROWS.contains(focusKey)) revealed.add(focusKey);
             nav.unfoldFor(keySection, focusKey);
             nav.enterPane = focusRow = searchResultKey != null;

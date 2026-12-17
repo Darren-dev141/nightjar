@@ -60,7 +60,6 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
     private int upscaleProgram, rcasProgram, transformUniform, nativeResolutionUniform = -1;
     private int surfaceWidth, surfaceHeight;
     private long lastSurfaceQueryNs;
-    private volatile boolean surfaceSizeDirty;
     private int[] viewport;
     private long fence;
     // workStartNs is when the decoder released the frame (for the stall check); gpuStartNs is when
@@ -232,11 +231,6 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
 
     void setPictureCrop(float[] crop) {
         pictureCrop = crop.clone();
-    }
-
-    /** Marks the window size dirty so the next frame queries EGL surface dimensions immediately. */
-    void notifySurfaceResized() {
-        surfaceSizeDirty = true;
     }
 
     long releaseFrame(long targetNs) {
@@ -944,8 +938,7 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
             workStartNs = frame[0];
             gpuStartNs = System.nanoTime();
             pendingDrops = (int) frame[2];
-            if (surfaceSizeDirty || gpuStartNs - lastSurfaceQueryNs >= SURFACE_QUERY_INTERVAL_NS) {
-                surfaceSizeDirty = false;
+            if (gpuStartNs - lastSurfaceQueryNs >= SURFACE_QUERY_INTERVAL_NS) {
                 lastSurfaceQueryNs = gpuStartNs;
                 querySurfaceSize();
                 if (size[0] != surfaceWidth || size[1] != surfaceHeight) {

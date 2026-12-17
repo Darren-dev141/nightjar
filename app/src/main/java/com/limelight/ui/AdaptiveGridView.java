@@ -391,7 +391,7 @@ public class AdaptiveGridView extends GridView {
         for (int i = 0; i < getChildCount(); i++) {
             View child = getChildAt(i);
             if (child instanceof GridCover) ((GridCover) child).update();
-            else if (computers) child.invalidate();
+            else if (computers || child instanceof PcRow) child.invalidate();
         }
     }
 
@@ -561,6 +561,14 @@ public class AdaptiveGridView extends GridView {
                 columns = cell <= 0 ? columns : Math.max(1, width / cell);
             } else if (computers) {
                 columns = 1;
+            } else if (getAdapter() instanceof com.limelight.grid.AppGridAdapter
+                    && ((com.limelight.grid.AppGridAdapter) getAdapter()).showsRows()) {
+                com.limelight.grid.AppGridAdapter games = (com.limelight.grid.AppGridAdapter) getAdapter();
+                columns = games.rowColumns(width / density);
+                // Balance complete short libraries. Filtering keeps the underlying grid stable.
+                int count = games.getCount();
+                if (columns > 1 && count == 1 && games.getLibraryCount() == 1) columns = 1;
+                if (columns == 3 && count == 4 && games.getLibraryCount() == 4) columns = 2;
             } else {
                 columns = AdaptiveLayout.appColumns(GlassForm.of(getContext()), width / density, smallIcons);
             }

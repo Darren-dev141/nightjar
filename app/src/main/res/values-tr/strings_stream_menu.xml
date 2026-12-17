@@ -92,4 +92,6 @@
     <string name="stream_diagnostics">Akış ve cihaz tanılaması</string>
     <string name="diagnostics_copy">Tanılamayı kopyala</string>
     <string name="diagnostics_copied">Tanılama kopyalandı</string>
+    <string name="stream_leave_and_quit">Ayrıl ve kapat</string>
+    <string name="stream_leave_and_quit_confirm">Bu oyun bağlantı kesildiğinde kapanacak şekilde ayarlandı. Kaydedilmemiş ilerleme kaybolacak.</string>
 </resources>

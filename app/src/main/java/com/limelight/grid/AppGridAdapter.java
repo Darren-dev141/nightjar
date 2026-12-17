@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -12,7 +13,10 @@ import android.widget.TextView;
 import com.limelight.AppView;
 import com.limelight.LimeLog;
 import com.limelight.R;
+import com.google.android.material.color.MaterialColors;
+import com.limelight.computers.GameAction;
 import com.limelight.console.HomeView;
+import com.limelight.ui.GlassForm;
 import com.limelight.console.LibraryOrder;
 import com.limelight.grid.assets.CachedAppAssetLoader;
 import com.limelight.grid.assets.DiskAssetLoader;
@@ -369,11 +373,6 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
         hostSorted = true;
     }
 
-    public void removeApp(AppView.AppObject app) {
-        itemList.remove(app);
-        allApps.remove(app);
-    }
-
     /** A snapshot of the full catalogue, including apps omitted from the visible grid. */
     public List<AppView.AppObject> getAllApps() {
         return new ArrayList<>(allApps);
@@ -401,6 +400,88 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
         hostSorted = true;
     }
 
+    /** A search must not turn a poster wall into a list under the pointer. Use the original
+     * library size, and give large text a full row regardless of the number of games. */
+    public boolean showsRows() {
+        if (context.getResources().getConfiguration().fontScale > 1.3f) return true;
+        if (searchQuery.isEmpty()) return getCount() <= 6;
+        // Avoid walking a whole catalogue while binding each search result.
+        if (showHiddenApps || hiddenAppIds.isEmpty()) return allApps.size() <= 6;
+        int visible = 0;
+        for (AppView.AppObject app : allApps) if (!app.isHidden && ++visible > 6) return false;
+        return true;
+    }
+
+    public int rowColumns(float widthDp) {
+        float fontScale = Math.max(1f, context.getResources().getConfiguration().fontScale);
+        int target = GlassForm.of(context) == GlassForm.TELEVISION ? 380 : 320;
+        int columns = Math.max(1, (int) (widthDp / (target * fontScale)));
+        return Math.min(columns, Math.max(2, searchQuery.isEmpty() ? getCount() : getLibraryCount()));
+    }
+
+    @Override int itemLayout() {
+        return showsRows() ? R.layout.app_grid_item_row : super.itemLayout();
+    }
+
+    // GridView holds on to scrap when a poll crosses the row/poster threshold.
+    @Override public int getViewTypeCount() { return 2; }
+    @Override public int getItemViewType(int position) { return showsRows() ? 1 : 0; }
+
+    /** The loader supplies the full title whenever an image is unavailable. The row already
+     * names the item beside it, so the cover shows just its initial, including combining marks. */
+    private static final android.text.method.TransformationMethod INITIAL =
+            new android.text.method.SingleLineTransformationMethod() {
+        @Override public CharSequence getTransformation(CharSequence source, View view) {
+            String name = source == null ? "" : source.toString().trim();
+            if (name.isEmpty()) return "";
+            java.text.BreakIterator letters = java.text.BreakIterator.getCharacterInstance();
+            letters.setText(name);
+            return name.substring(0, letters.next());
+        }
+    };
+
+    private void bindRow(View card, TextView label, TextView title, AppView.AppObject obj, int roleLabel) {
+        if (label.getTransformationMethod() != INITIAL) label.setTransformationMethod(INITIAL);
+        title.setText(obj.app.getAppName());
+        boolean tv = GlassForm.of(context) == GlassForm.TELEVISION;
+        float dp = context.getResources().getDisplayMetrics().density;
+        boolean largeType = context.getResources().getConfiguration().fontScale > 1.3f;
+        int art = tv ? 96 : largeType ? 56 : smallCards ? 72 : 88;
+        View thumbnail = card.findViewById(R.id.library_thumbnail);
+        ViewGroup.LayoutParams media = thumbnail.getLayoutParams();
+        media.width = Math.round(art * dp);
+        media.height = Math.round(art * 1.5f * dp);
+        ViewGroup.LayoutParams more = card.findViewById(R.id.grid_more).getLayoutParams();
+        more.width = more.height = Math.round((tv ? 72 : 48) * dp);
+
+        TextView state = card.findViewById(R.id.library_item_state);
+        int word = stateWord(obj);
+        boolean playable = word == 0 && roleLabel == 0 && obj.app.getControl() == NvApp.Control.NONE
+                && GameAction.accessProblem(computer, true) == 0
+                && computer.hasPermission(ComputerDetails.PERMISSION_LIST) && !computer.hasRunningGame();
+        if (playable) word = R.string.library_play;
+        state.setVisibility(word == 0 ? View.GONE : View.VISIBLE);
+        if (word != 0) {
+            state.setText(word);
+            int color = MaterialColors.getColor(state, playable ? androidx.appcompat.R.attr.colorPrimary
+                    : com.google.android.material.R.attr.colorOnSurfaceVariant);
+            state.setTextColor(color);
+            setIcon(state, playable ? R.drawable.ic_glass_play : 0, 16);
+            state.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(color));
+        }
+    }
+
+    private void setIcon(TextView line, int resource, int dp) {
+        android.graphics.drawable.Drawable icon = resource == 0 ? null
+                : androidx.core.content.ContextCompat.getDrawable(context, resource);
+        if (icon != null) {
+            int size = Math.round(dp * context.getResources().getDisplayMetrics().density);
+            icon = icon.mutate();
+            icon.setBounds(0, 0, size, size);
+        }
+        line.setCompoundDrawablesRelative(icon, null, null, null);
+    }
+
     @Override
     public void populateView(View parentView, ImageView imgView, ProgressBar prgView, TextView txtView, AppView.AppObject obj) {
         // Let the cached asset loader handle it
@@ -417,19 +498,18 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
         txtView.setAlpha(art);
 
         TextView roleView = parentView.findViewById(R.id.grid_role);
+        TextView title = parentView.findViewById(R.id.library_item_title);
         NvApp.Role role = obj.app.getRole();
         int roleLabel = roleLabel(obj.app);
+        if (title != null) {
+            bindRow(parentView, txtView, title, obj, roleLabel);
+            roleView.setCompoundDrawableTintList(roleView.getTextColors());
+        }
         roleView.setVisibility(roleLabel == 0 ? View.GONE : View.VISIBLE);
         if (roleLabel != 0) {
             roleView.setText(roleLabel);
-            android.graphics.drawable.Drawable roleIcon = androidx.core.content.ContextCompat.getDrawable(
-                    context, role == NvApp.Role.REMOTE_MONITOR ? R.drawable.ic_remote_monitor : R.drawable.ic_input_only);
-            if (roleIcon != null) {
-                int size = Math.round((smallCards ? 10 : 12) * context.getResources().getDisplayMetrics().density);
-                roleIcon = roleIcon.mutate();
-                roleIcon.setBounds(0, 0, size, size);
-            }
-            roleView.setCompoundDrawablesRelative(roleIcon, null, null, null);
+            setIcon(roleView, role == NvApp.Role.REMOTE_MONITOR ? R.drawable.ic_remote_monitor : R.drawable.ic_input_only,
+                    title != null ? 16 : smallCards ? 10 : 12);
         }
 
         parentView.setActivated(obj.isRunning);

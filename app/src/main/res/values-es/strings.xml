@@ -31,16 +31,14 @@
     <string name="pair_pc_offline">Activa el PC e inicia su aplicación de transmisión.\nUsa la misma red y vuelve a intentarlo.</string>
     <string name="pair_pc_ingame">Detén la transmisión del PC y vuelve a vincular.</string>
     <string name="pair_pairing_title">Vincular con el PC</string>
-    <string name="pair_pairing_help">Introduce este PIN en la interfaz web del PC, normalmente en su página de PIN o de vinculación.</string>
-    <string name="pair_incorrect_pin">PIN rechazado. Vuelve a intentar la vinculación e introduce el nuevo PIN que aparece en este dispositivo en la interfaz web del PC.</string>
+    <string name="pair_pairing_help">En el PC, abre la interfaz web de la aplicación de streaming y busca la solicitud de vinculación.</string>
+    <string name="pair_incorrect_pin">PIN rechazado. Vuelve a iniciar la vinculación e introduce el nuevo PIN en el PC.</string>
     <string name="pair_fail">El PC terminó la vinculación, por ejemplo porque el PIN no se introdujo a tiempo. Vuelve a iniciar la vinculación e introduce el nuevo PIN en el PC.</string>
-    <string name="pair_already_in_progress">Completa o cancela la solicitud pendiente en el PC.</string>
+    <string name="pair_already_in_progress">Hay otra solicitud de vinculación pendiente. Complétala en el PC o espera a que caduque y vuelve a intentarlo.</string>
     <string name="wol_pc_online">El PC está en línea</string>
     <string name="wol_no_mac">Conéctate primero mientras el PC está activo.\nConsulta Configurar Wake-on-LAN en el menú del PC.</string>
     <string name="wol_waking_pc">Activando PC…</string>
-    <string name="wol_waking_msg">Espera unos segundos.\nSi el PC sigue en suspensión, comprueba Wake-on-LAN.</string>
     <string name="wol_fail">No se han podido enviar los paquetes Wake-on-LAN</string>
-    <string name="unpairing">Desvinculando…</string>
     <string name="unpair_success">Desvinculado correctamente</string>
     <string name="unpair_fail">No se ha podido desvincular</string>
     <string name="unpair_error">El dispositivo no estaba vinculado</string>
@@ -66,14 +64,13 @@
     <string name="conn_establishing_msg">Iniciando conexión</string>
     <string name="conn_metered">Puede que esta red cobre por los datos, y la transmisión usa muchos.</string>
     <string name="conn_starting">Iniciando</string>
-    <string name="conn_error_title">Error de conexión</string>
-    <string name="conn_terminated_title">Conexión finalizada</string>
+    <string name="conn_error_title">No se pudo conectar</string>
+    <string name="conn_terminated_title">Transmisión finalizada</string>
     <string name="conn_terminated_msg">La conexión ha finalizado.</string>
     <string name="error_code_prefix">Código de error:</string>
     <string name="ip_hint">Dirección IP o nombre del PC</string>
     <string name="searching_pc">Buscando PCs…</string>
     <string name="yes">Sí</string>
-    <string name="no">No</string>
     <string name="lost_connection">Se ha perdido la conexión con el PC</string>
     <string name="title_details">Detalles</string>
     <string name="help">Ayuda</string>
@@ -97,8 +94,8 @@
     <string name="applist_menu_resume">Reanudar</string>
     <string name="applist_menu_quit">Cerrar juego</string>
     <string name="library_quit_on_leave">Cerrar el juego al salir de la transmisión</string>
-    <string name="library_quit_on_leave_on">Activado: al desconectar también se cierra en el PC</string>
-    <string name="library_quit_on_leave_off">Desactivado: al desconectar sigue en ejecución en el PC</string>
+    <string name="library_quit_on_leave_on">Sí · Al salir podrías perder el progreso sin guardar.</string>
+    <string name="library_quit_on_leave_off">No · Podrás reanudar si el PC mantiene la sesión abierta.</string>
     <string name="applist_menu_cancel">Cancelar</string>
     <string name="applist_menu_details">Ver detalles</string>
     <string name="applist_menu_scut">Crear acceso directo</string>
@@ -161,7 +158,6 @@
     <string name="summary_checkbox_gamepad_motion_sensors">Envía datos del giroscopio y acelerómetro del mando para apuntar por movimiento. Desactívalo si los juegos cambian a iconos de PlayStation incorrectos.</string>
     <string name="title_checkbox_gamepad_motion_fallback">Usar sensores de movimiento del dispositivo</string>
     <string name="summary_checkbox_gamepad_motion_fallback">Usa el giroscopio y acelerómetro de este dispositivo para el Jugador 1 si el mando no tiene sensores de movimiento. El PC puede verlo como mando de PlayStation.</string>
-    <string name="category_input_settings">Táctil y ratón</string>
     <string name="title_trackpad_speed">Velocidad del trackpad</string>
     <string name="title_mouse_speed">Velocidad del ratón</string>
     <string name="title_trackpad_sensitivity_x">Sensibilidad del trackpad X</string>
@@ -281,7 +277,6 @@
     <string name="latency_unavailable">aún no hay datos</string>
     <string name="title_export_latency_csv">Exportar CSV de latencia</string>
     <string name="latency_csv_empty">Termina una transmisión antes de exportar sus tiempos.</string>
-    <string name="latency_csv_no_picker">Instala un selector de archivos para guardar el CSV.</string>
     <string name="latency_csv_saved">CSV de latencia guardado.</string>
     <string name="latency_csv_failed">No se ha podido guardar el CSV de latencia.</string>
     <string name="latency_csv_lost">Filas CSV perdidas por acumulación: %1$d</string>
@@ -321,7 +316,6 @@
     <string name="stream_android_arr">ARR de Android: política automática. Funciona con cualquier PC compatible; Android elige la frecuencia de actualización real.</string>
     <string name="stream_android_max_refresh">ARR de Android: no disponible en esta versión de Android o pantalla. Se pide la frecuencia más alta; los fotogramas siguen esperando a la siguiente actualización.</string>
     <string name="stream_host_action_failed">Error en la acción del PC: %1$s</string>
-    <string name="stream_quit_on_leave_progress">Cerrando %1$s en el PC…</string>
     <string name="stream_quit_on_leave_failed">No se pudo cerrar %1$s en el PC, así que sigue en ejecución. %2$s</string>
     <string name="host_launch_permission_denied">Permite que este dispositivo abra aplicaciones en la interfaz web del PC.</string>
     <string name="videoformat_pyrowave">PyroWave (requiere compatibilidad del PC)</string>
@@ -427,7 +421,7 @@
     <string name="keyboard_shortcuts_reorder">Arrastra, o selecciona y pulsa arriba o abajo, para cambiar el orden</string>
     <string name="keyboard_shortcuts_move_up">Subir</string>
     <string name="keyboard_shortcuts_move_down">Bajar</string>
-    <string name="stream_disconnect_confirm">¿Desconectarse de la transmisión?\nLa sesión espera en el PC, lista para reanudarse.</string>
+    <string name="stream_disconnect_confirm">Nightjar no cerrará el juego. Podrás reanudarlo si el PC mantiene la sesión abierta.</string>
     <string name="title_stream_menu_button_y">Y en el Centro de control</string>
     <string name="title_stream_menu_button_x">X en el Centro de control</string>
     <string name="title_stream_menu_button_lb">LB en el Centro de control</string>
@@ -442,7 +436,6 @@
         <item>Activado</item>
         <item>Activado, ajustado al juego</item>
     </string-array>
-    <string name="tag_unused_adaptive_screen">No se usa: esta pantalla fija su propia actualización</string>
     <string name="tag_unused_refresh">No se usa con los %1$d Hz de esta pantalla: no son de 2 a 4 veces la tasa de fotogramas</string>
     <string name="tag_unused_refresh_switched">No se usa con los %1$d Hz a los que las transmisiones cambian esta pantalla: no son de 2 a 4 veces la tasa de fotogramas</string>
     <string name="tag_unused_with">No se usa con %1$s</string>
@@ -503,8 +496,8 @@
     <string name="simple_hdr_auto">Auto (recomendado)</string>
     <string name="title_simple_console">Modo consola</string>
     <string name="summary_simple_console">Abre directamente un lanzador de juegos a pantalla completa pensado para mandos y mandos a distancia. Desactívalo para iniciar en la lista de PC.</string>
-    <string name="simple_back_to_recommended">Volver a recomendado</string>
-    <string name="summary_simple_back_to_recommended">Restablece las tres opciones anteriores (y los ajustes que controlan) a sus valores recomendados.</string>
+    <string name="simple_back_to_recommended">Restablecer ajustes de transmisión</string>
+    <string name="summary_simple_back_to_recommended">Restaura los ajustes de vídeo recomendados. El modo consola no cambia.</string>
     <string name="simple_profile_failed">No se pudieron leer los ajustes recomendados en este dispositivo</string>
     <string name="settings_section_simple">Recomendado</string>
     <string name="settings_section_simple_summary">Preajustes rápidos de fluidez, calidad y HDR.</string>
@@ -659,14 +652,10 @@
     <string name="backup_folder_not_set">No hay ninguna carpeta seleccionada. Elige una carpeta local o en la nube.</string>
     <string name="backup_folder_revoked">Se revocó el acceso a la carpeta. Vuelve a elegir la carpeta de copias.</string>
     <string name="backup_folder_ready">Carpeta de copias conectada y lista.</string>
-    <string name="backup_folder_saved">Carpeta de copias guardada</string>
     <string name="backup_folder_last_synced">Última copia: %1$s</string>
     <string name="backup_export_dialog_title">Proteger copia con contraseña</string>
     <string name="backup_export_success">Copia cifrada guardada</string>
-    <string name="backup_folder_sync_success">Copia guardada en la carpeta</string>
-    <string name="backup_export_failed">Error al crear la copia: %1$s</string>
     <string name="backup_wrong_password">Contraseña incorrecta o archivo de copia dañado.</string>
-    <string name="backup_restore_failed">Error al restaurar: %1$s</string>
     <string name="backup_preview_title">Revisar cambios de la copia</string>
     <string name="backup_preview_section_line">%1$s: %2$d elementos (+%3$d añadidos, ~%4$d cambiados, -%5$d eliminados)</string>
     <string name="backup_section_preferences">Ajustes</string>
@@ -694,7 +683,7 @@
     <string name="widget_wake_sent">Paquete de encendido enviado a %1$s</string>
     <string name="widget_config_title">Configurar widget de PC</string>
     <string name="widget_config_empty">Empareja primero un PC en Nightjar antes de añadir este widget.</string>
-    <string name="pc_list_not_seen_hint">¿No aparece en esta red? Comprueba que ambos dispositivos están en la misma red, o añade el PC por su dirección.</string>
+    <string name="pc_list_not_seen_hint">¿No ves tu PC? Comprueba que ambos dispositivos estén en la misma red o elige Añadir PC.</string>
     <string name="widget_config_prompt">Elige un PC emparejado para fijar en tu pantalla de inicio:</string>
     <string name="widget_quick_app_none">Reanudar juego en curso o abrir biblioteca</string>
     <string name="widget_config_pick_app_title">Elegir acción de inicio rápido</string>

@@ -78,14 +78,11 @@ public class AddComputerManually extends NightjarActivity {
     /** Opens the camera at once: the + on the PCs page offers it. */
     public static final String EXTRA_SCAN = "com.limelight.preferences.SCAN_PAIRING_CODE";
     private boolean openedFromLink;
-    // Pairs a PC added from a QR pairing link (Experimental); a typed address only adds it.
+    // Pairs a PC added from a QR pairing link. A typed address only adds it.
     private final HostActions hostActions = new HostActions(this, new HostActions.Callbacks() {
         @Override public ComputerManagerService.ComputerManagerBinder binder() { return managerBinder; }
         @Override public boolean isForeground() { return foreground; }
-        @Override public void onPaired(ComputerDetails computer) {
-            Toast.makeText(AddComputerManually.this, R.string.addpc_qr_paired, Toast.LENGTH_LONG).show();
-            finish();
-        }
+        @Override public void onPaired(ComputerDetails computer) { finish(); }
         @Override public void onRemoved(ComputerDetails computer) { }
         @Override public void onRenamed(ComputerDetails computer) { }
         @Override public void onWakeSent(ComputerDetails computer) { }
@@ -213,6 +210,11 @@ public class AddComputerManually extends NightjarActivity {
         if (rawUserInput == null || rawUserInput.isEmpty()) {
             return null;
         }
+        // URI treats an empty port as if no port were supplied. Keep a
+        // trailing colon on a raw IPv6 address, where it belongs to the host.
+        if (rawUserInput.endsWith(":") && portSeparator(rawUserInput) >= 0) {
+            return null;
+        }
         URI uri = parseRawUserInputToUri(rawUserInput);
         if (uri != null) {
             return new HostPort(uri.getHost(), uri.getPort());
@@ -253,6 +255,23 @@ public class AddComputerManually extends NightjarActivity {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    private static int portSeparator(String address) {
+        int colon = address.lastIndexOf(':');
+        if (colon <= 0) return -1;
+        if (address.startsWith("[")) return address.indexOf(']') == colon - 1 ? colon : -1;
+        return address.indexOf(':') == colon ? colon : -1;
+    }
+
+    /** Give a targeted correction only when removing the port leaves a usable address. */
+    static int addressError(String address) {
+        int colon = portSeparator(address);
+        if (colon > 0 && parseHostInput(address.substring(0, colon)) != null
+                && parsePortSuffix("", address.substring(colon + 1)) == null) {
+            return R.string.add_pc_port_error;
+        }
+        return R.string.add_pc_address_error;
     }
 
     /**
@@ -550,6 +569,8 @@ public class AddComputerManually extends NightjarActivity {
 
         this.hostText = content.findViewById(R.id.hostTextView);
         this.hostInput = content.findViewById(R.id.host_input);
+        // This field also accepts pairing and invite links. Only restore the address saved below.
+        hostText.setSaveEnabled(false);
         hostText.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
@@ -617,7 +638,8 @@ public class AddComputerManually extends NightjarActivity {
     @Override
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        state.putString("address", hostText.getText().toString());
+        String entered = hostText.getText().toString();
+        if (parseHostInput(entered.trim()) != null) state.putString("address", entered);
     }
 
     // Returns true if the event should be eaten
@@ -654,7 +676,7 @@ public class AddComputerManually extends NightjarActivity {
             return true;
         }
         if (!isLink && parseHostInput(hostAddress) == null) {
-            hostInput.setError(getString(R.string.add_pc_address_error));
+            hostInput.setError(getString(addressError(hostAddress)));
             hostText.requestFocus();
             return true;
         }

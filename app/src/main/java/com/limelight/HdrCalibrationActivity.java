@@ -559,8 +559,4 @@ public class HdrCalibrationActivity extends AppCompatActivity {
     HdrCalibrationStore.Volume currentVolume() {
         return volume;
     }
-
-    HdrCalibrationStore.PatternState currentPattern() {
-        return pattern;
-    }
 }

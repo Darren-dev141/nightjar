@@ -9,6 +9,7 @@ import android.widget.Toast;
 
 import com.google.android.material.snackbar.Snackbar;
 import com.limelight.computers.ComputerManagerService;
+import com.limelight.computers.GameAction;
 import com.limelight.grid.assets.CachedAppAssetLoader;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
@@ -24,6 +25,8 @@ import com.limelight.utils.Dialog;
 import com.limelight.utils.LaunchSource;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.UiHelper;
+
+import java.util.List;
 
 /**
  * Per-game action sheet construction and menu action handling extracted from {@link AppView}:
@@ -41,6 +44,7 @@ final class AppViewMenu {
 
     private final AppView view;
     private ActionSheet activeSheet;
+    private AppView.GameSelection selection;
     private com.limelight.computers.NeuralSheet neuralSheet;
 
     AppViewMenu(AppView view) {
@@ -50,6 +54,7 @@ final class AppViewMenu {
     void dismiss() {
         ActionSheet sheet = activeSheet;
         activeSheet = null;
+        selection = null;
         view.suspendGridUpdates = false;
         if (sheet != null && sheet.isShowing()) sheet.dismiss();
         if (neuralSheet != null) {
@@ -58,10 +63,28 @@ final class AppViewMenu {
         }
     }
 
+    boolean invalidateIfChanged(ComputerDetails pc, List<NvApp> apps) {
+        if (selection == null) return false;
+        int issue = selection.problem(pc, apps, false);
+        if (issue == 0 && view.computer.hasPermission(ComputerDetails.PERMISSION_LAUNCH)
+                && !pc.hasPermission(ComputerDetails.PERMISSION_LAUNCH)) issue = R.string.host_launch_permission_denied;
+        if (issue == 0 && pc.hasRunningGame() && view.hostConfirmsReplacement()
+                && !pc.caps.has(HostCapabilities.Feature.HOST_CONFIRMS_REPLACEMENT)) issue = R.string.library_replace_changed;
+        if (issue == selection.problem(view.computer, null, false)) {
+            // The PC can move to another address during the sheet. Use it without changing the selection.
+            return view.computer.permission != pc.permission
+                    || com.limelight.nativeapi.HostEndpoint.endpointChanged(view.computer, pc);
+        }
+        dismiss();
+        if (issue != 0) GameAction.allowed(view, issue);
+        return true;
+    }
+
     void showAppMenu(AppView.AppObject selectedApp, View selectedView) {
         if (activeSheet != null) return;
         ActionSheet sheet = new ActionSheet(view, selectedApp.app.getAppName());
         activeSheet = sheet;
+        selection = view.new GameSelection(selectedApp);
         view.suspendGridUpdates = true;
         boolean canLaunch = view.computer.hasPermission(ComputerDetails.PERMISSION_LAUNCH);
         if (selectedApp.app.getControl() != NvApp.Control.NONE) {
@@ -80,10 +103,8 @@ final class AppViewMenu {
                 // The host asks before it closes the running game; nothing is quit from here.
                 CharSequence note = running != null ? view.getString(R.string.library_host_asks_named, running.app.getAppName()) :
                         view.getString(R.string.library_host_asks);
-                sheet.addAction(R.drawable.ic_play, view.getString(R.string.library_play), note).setOnClickListener(v -> {
-                    sheet.dismiss();
-                    onAppAction(selectedApp, selectedView, START_OR_RESUME_ID);
-                });
+                sheet.addAction(R.drawable.ic_play, view.getString(R.string.library_play), note)
+                        .setOnClickListener(v -> onAppAction(sheet, selectedApp, selectedView, START_OR_RESUME_ID));
             } else {
                 addAppAction(sheet, selectedApp, selectedView, START_INSTEAD_ID, R.drawable.ic_play, running != null ?
                         view.getString(R.string.library_quit_named_and_play, running.app.getAppName()) :
@@ -133,6 +154,7 @@ final class AppViewMenu {
         sheet.setOnDismissListener(dialog -> {
             if (activeSheet == sheet) {
                 activeSheet = null;
+                selection = null;
                 view.suspendGridUpdates = false;
                 if (view.inForeground) view.pollLibraryNow();
             }
@@ -161,11 +183,7 @@ final class AppViewMenu {
                 hostListsInputOnly) != NightjarPolicyJni.INPUT_ONLY_MODE_SMALL_STREAM) {
             return;
         }
-        int blockerCode = NightjarPolicyJni.inputOnlySmallStreamBlocker(
-                view.computer.pairState == PairingManager.PairState.PAIRED, view.computer.permission);
-        int blocker = blockerCode == NightjarPolicyJni.INPUT_ONLY_BLOCKER_PAIR ? HostCapabilities.Reason.PAIR.text
-                : blockerCode == NightjarPolicyJni.INPUT_ONLY_BLOCKER_VIEW_PERMISSION ? HostCapabilities.Reason.VIEW_PERMISSION.text
-                : blockerCode == NightjarPolicyJni.INPUT_ONLY_BLOCKER_INPUT_PERMISSION ? R.string.input_only_reason_input_permission : 0;
+        int blocker = inputOnlyBlocker();
         com.google.android.material.button.MaterialButton action = sheet.addAction(R.drawable.ic_input_only,
                 view.getString(R.string.input_only_start), blocker != 0 ? view.getString(blocker) :
                         view.getString(R.string.input_only_small_stream_note,
@@ -173,13 +191,20 @@ final class AppViewMenu {
                                 NightjarPolicyJni.INPUT_ONLY_ESTIMATED_MB_PER_HOUR));
         action.setEnabled(blocker == 0);
         action.setOnClickListener(v -> {
+            if (sheet != activeSheet) return;
+            AppView.GameSelection choice = selection;
             sheet.dismiss();
-            if (view.managerBinder == null || view.computer.state == ComputerDetails.State.OFFLINE) {
-                view.showAppListStatus(R.string.library_offline);
-                return;
-            }
-            ServerHelper.doStart(view, app.app, view.computer, view.managerBinder, true, LaunchSource.LIBRARY_INPUT_ONLY);
+            if (choice == null || !choice.ready(false) || !GameAction.allowed(view, inputOnlyBlocker())) return;
+            ServerHelper.doStart(view, choice.selected, view.computer, view.managerBinder, true, LaunchSource.LIBRARY_INPUT_ONLY);
         });
+    }
+
+    private int inputOnlyBlocker() {
+        int code = NightjarPolicyJni.inputOnlySmallStreamBlocker(
+                view.computer.pairState == PairingManager.PairState.PAIRED, view.computer.permission);
+        return code == NightjarPolicyJni.INPUT_ONLY_BLOCKER_PAIR ? HostCapabilities.Reason.PAIR.text
+                : code == NightjarPolicyJni.INPUT_ONLY_BLOCKER_VIEW_PERMISSION ? HostCapabilities.Reason.VIEW_PERMISSION.text
+                : code == NightjarPolicyJni.INPUT_ONLY_BLOCKER_INPUT_PERMISSION ? R.string.input_only_reason_input_permission : 0;
     }
 
     /** Turns quit on leave on or off for this game in place; the sheet stays open and says what leaving now does. */
@@ -274,6 +299,7 @@ final class AppViewMenu {
         ActionSheet picker = com.limelight.preferences.StreamProfilePicker.chooser(view, null);
         if (picker == null) return;
         activeSheet = picker;
+        selection = null;
         view.suspendGridUpdates = true;
         picker.setOnDismissListener(dialog -> {
             if (activeSheet == picker) {
@@ -290,17 +316,18 @@ final class AppViewMenu {
     }
 
     private void addAppAction(ActionSheet sheet, AppView.AppObject app, View itemView, int action, int icon, String label) {
-        sheet.addAction(icon, label).setOnClickListener(v -> {
-            sheet.dismiss();
-            onAppAction(app, itemView, action);
-        });
+        sheet.addAction(icon, label).setOnClickListener(v -> onAppAction(sheet, app, itemView, action));
     }
 
-    private boolean onAppAction(AppView.AppObject app, View itemView, int action) {
-        if ((action == START_OR_RESUME_ID || action == START_INSTEAD_ID || action == QUIT_ID) &&
-                (view.computer == null || view.managerBinder == null || view.computer.state == ComputerDetails.State.OFFLINE)) {
-            view.showAppListStatus(R.string.library_offline);
-            return true;
+    private boolean onAppAction(ActionSheet sheet, AppView.AppObject app, View itemView, int action) {
+        if (sheet != activeSheet) return false;
+        AppView.GameSelection choice = selection;
+        sheet.dismiss();
+        if (action == START_OR_RESUME_ID || action == START_INSTEAD_ID || action == QUIT_ID) {
+            if (choice == null) return true;
+            boolean launch = action == QUIT_ID || choice.selected.getControl() == NvApp.Control.TERMINATE
+                    || choice.selected.getControl() == NvApp.Control.NONE && !choice.resume;
+            if (!choice.ready(launch)) return true;
         }
         switch (action) {
             case START_INSTEAD_ID:
@@ -309,14 +336,15 @@ final class AppViewMenu {
 
             case START_OR_RESUME_ID:
                 // Resume is the same as start for us
-                ServerHelper.doStart(view, app.app, view.computer, view.managerBinder, LaunchSource.LIBRARY_MENU);
+                ServerHelper.doStart(view, choice.selected, view.computer, view.managerBinder, LaunchSource.LIBRARY_MENU);
                 return true;
 
             case QUIT_ID:
                 // Display a confirmation dialog first
                 UiHelper.displayQuitConfirmationDialog(view, () -> {
+                    if (!choice.ready(true)) return;
                     view.suspendGridUpdates = true;
-                    ServerHelper.doQuit(view, view.computer, app.app, view.managerBinder, () -> {
+                    ServerHelper.doQuit(view, view.computer, choice.selected, view.managerBinder, () -> {
                         // Trigger a poll immediately
                         view.suspendGridUpdates = false;
                         view.pollLibraryIfReady();

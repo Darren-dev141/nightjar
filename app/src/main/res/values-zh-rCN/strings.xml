@@ -31,16 +31,14 @@
     <string name="pair_pc_offline">请唤醒电脑并启动其串流应用。\n使用同一网络，然后重试。</string>
     <string name="pair_pc_ingame">请停止电脑的串流，然后重新配对。</string>
     <string name="pair_pairing_title">与电脑配对</string>
-    <string name="pair_pairing_help">请在电脑的网页界面中输入此 PIN 码，通常位于 PIN 码或配对页面。</string>
-    <string name="pair_incorrect_pin">PIN 码被拒绝。请重新配对，并在电脑的网页界面中输入此设备上显示的新 PIN 码。</string>
+    <string name="pair_pairing_help">在电脑上打开串流应用的网页界面，找到配对请求。</string>
+    <string name="pair_incorrect_pin">PIN 码被拒绝。请重新开始配对并在电脑上输入新的 PIN 码。</string>
     <string name="pair_fail">电脑结束了配对，例如因为没有及时输入 PIN 码。请重新开始配对，并在电脑上输入新的 PIN 码。</string>
-    <string name="pair_already_in_progress">请在电脑上完成或取消待处理的请求。</string>
+    <string name="pair_already_in_progress">另一个配对请求正在等待处理。请在电脑上完成配对，或等待请求过期后再试。</string>
     <string name="wol_pc_online">电脑在线</string>
     <string name="wol_no_mac">请先在电脑处于唤醒状态时连接。\n请参阅电脑菜单中的 Wake-on-LAN 设置。</string>
     <string name="wol_waking_pc">正在唤醒电脑…</string>
-    <string name="wol_waking_msg">请稍候几秒。\n如果电脑仍处于睡眠状态，请检查 Wake-on-LAN。</string>
     <string name="wol_fail">无法发送 Wake-on-LAN 数据包</string>
-    <string name="unpairing">正在取消配对…</string>
     <string name="unpair_success">已成功取消配对</string>
     <string name="unpair_fail">无法取消配对</string>
     <string name="unpair_error">设备未配对</string>
@@ -66,14 +64,13 @@
     <string name="conn_establishing_msg">正在启动连接</string>
     <string name="conn_metered">此网络可能按流量计费，而串流会消耗大量流量。</string>
     <string name="conn_starting">正在启动</string>
-    <string name="conn_error_title">连接错误</string>
-    <string name="conn_terminated_title">连接已终止</string>
+    <string name="conn_error_title">无法连接</string>
+    <string name="conn_terminated_title">串流已结束</string>
     <string name="conn_terminated_msg">连接已终止。</string>
     <string name="error_code_prefix">错误代码：</string>
     <string name="ip_hint">IP 地址或电脑名称</string>
     <string name="searching_pc">正在搜索电脑…</string>
     <string name="yes">是</string>
-    <string name="no">否</string>
     <string name="lost_connection">与电脑的连接已断开</string>
     <string name="title_details">详情</string>
     <string name="help">帮助</string>
@@ -97,8 +94,8 @@
     <string name="applist_menu_resume">继续</string>
     <string name="applist_menu_quit">退出游戏</string>
     <string name="library_quit_on_leave">离开串流时退出游戏</string>
-    <string name="library_quit_on_leave_on">开：断开连接时也会在电脑上退出游戏</string>
-    <string name="library_quit_on_leave_off">关：断开连接后游戏仍在电脑上运行</string>
+    <string name="library_quit_on_leave_on">开 · 退出时可能会丢失未保存的进度。</string>
+    <string name="library_quit_on_leave_off">关 · 如果电脑保持会话开启，你就能继续游戏。</string>
     <string name="applist_menu_cancel">取消</string>
     <string name="applist_menu_details">查看详情</string>
     <string name="applist_menu_scut">创建快捷方式</string>
@@ -161,7 +158,6 @@
     <string name="summary_checkbox_gamepad_motion_sensors">发送手柄陀螺仪和加速度计数据用于体感瞄准。如果游戏错误切换为 PlayStation 按键提示，请关闭。</string>
     <string name="title_checkbox_gamepad_motion_fallback">使用设备体感传感器</string>
     <string name="summary_checkbox_gamepad_motion_fallback">当手柄没有体感传感器时，使用本设备的陀螺仪和加速度计供玩家 1 使用。电脑可能会将其识别为 PlayStation 手柄。</string>
-    <string name="category_input_settings">触控和鼠标</string>
     <string name="title_trackpad_speed">触控板速度</string>
     <string name="title_mouse_speed">鼠标速度</string>
     <string name="title_trackpad_sensitivity_x">触控板灵敏度 X</string>
@@ -281,7 +277,6 @@
     <string name="latency_unavailable">暂无数据</string>
     <string name="title_export_latency_csv">导出延迟 CSV</string>
     <string name="latency_csv_empty">请先完成一次串流，再导出其计时数据。</string>
-    <string name="latency_csv_no_picker">请安装文件选择器以保存 CSV。</string>
     <string name="latency_csv_saved">已保存延迟 CSV。</string>
     <string name="latency_csv_failed">无法保存延迟 CSV。</string>
     <string name="latency_csv_lost">因积压而丢失的 CSV 行数：%1$d</string>
@@ -321,7 +316,6 @@
     <string name="stream_android_arr">Android ARR：自动策略。适用于任何兼容的电脑；实际刷新率由 Android 决定。</string>
     <string name="stream_android_max_refresh">Android ARR：此 Android 版本或屏幕不可用。正在请求最高刷新率；帧仍要等待下一次刷新。</string>
     <string name="stream_host_action_failed">电脑操作失败：%1$s</string>
-    <string name="stream_quit_on_leave_progress">正在电脑上退出 %1$s…</string>
     <string name="stream_quit_on_leave_failed">无法在电脑上退出 %1$s，它仍在运行。%2$s</string>
     <string name="host_launch_permission_denied">请在电脑的网页界面中允许此设备启动应用。</string>
     <string name="videoformat_pyrowave">PyroWave（需要电脑支持）</string>
@@ -427,7 +421,7 @@
     <string name="keyboard_shortcuts_reorder">拖动，或选中后按上下键来调整顺序</string>
     <string name="keyboard_shortcuts_move_up">上移</string>
     <string name="keyboard_shortcuts_move_down">下移</string>
-    <string name="stream_disconnect_confirm">要断开串流吗？\n会话会在电脑上等待，可以随时继续。</string>
+    <string name="stream_disconnect_confirm">Nightjar 不会退出游戏。如果电脑保留了会话，你可以继续游戏。</string>
     <string name="title_stream_menu_button_y">控制中心中的 Y</string>
     <string name="title_stream_menu_button_x">控制中心中的 X</string>
     <string name="title_stream_menu_button_lb">控制中心中的 LB</string>
@@ -442,7 +436,6 @@
         <item>开启</item>
         <item>开启，跟随游戏</item>
     </string-array>
-    <string name="tag_unused_adaptive_screen">未使用：此屏幕自行设置刷新率</string>
     <string name="tag_unused_refresh">未使用：此屏幕的 %1$d Hz 不是帧率的 2 到 4 倍</string>
     <string name="tag_unused_refresh_switched">未使用：串流将此屏幕切换到的 %1$d Hz 不是帧率的 2 到 4 倍</string>
     <string name="tag_unused_with">不能与 %1$s 同时使用</string>
@@ -503,8 +496,8 @@
     <string name="simple_hdr_auto">自动（推荐）</string>
     <string name="title_simple_console">主机模式</string>
     <string name="summary_simple_console">启动后直接进入专为手柄和遥控器设计的全屏游戏启动器。关闭则启动时显示电脑列表。</string>
-    <string name="simple_back_to_recommended">恢复推荐设置</string>
-    <string name="summary_simple_back_to_recommended">将以上三项选择及其对应的设置恢复为推荐默认值。</string>
+    <string name="simple_back_to_recommended">重置串流设置</string>
+    <string name="summary_simple_back_to_recommended">恢复推荐的视频设置。主机模式保持不变。</string>
     <string name="simple_profile_failed">无法在此设备上读取推荐设置</string>
     <string name="settings_section_simple">推荐</string>
     <string name="settings_section_simple_summary">流畅度、画质与 HDR 的快速预设。</string>
@@ -659,14 +652,10 @@
     <string name="backup_folder_not_set">尚未选择文件夹。可通过系统存储选择器指定本地或网盘文件夹。</string>
     <string name="backup_folder_revoked">文件夹访问权限已失效，请重新选择备份文件夹。</string>
     <string name="backup_folder_ready">备份文件夹已连接并就绪。</string>
-    <string name="backup_folder_saved">已保存备份文件夹</string>
     <string name="backup_folder_last_synced">上次备份：%1$s</string>
     <string name="backup_export_dialog_title">为备份设置密码</string>
     <string name="backup_export_success">已保存加密备份</string>
-    <string name="backup_folder_sync_success">已备份到文件夹</string>
-    <string name="backup_export_failed">备份失败：%1$s</string>
     <string name="backup_wrong_password">密码错误或备份文件已损坏。</string>
-    <string name="backup_restore_failed">恢复失败：%1$s</string>
     <string name="backup_preview_title">预览备份差异</string>
     <string name="backup_preview_section_line">%1$s：%2$d 项（+%3$d 新增，~%4$d 变更，-%5$d 移除）</string>
     <string name="backup_section_preferences">偏好设置</string>
@@ -694,7 +683,7 @@
     <string name="widget_wake_sent">已向 %1$s 发送唤醒数据包</string>
     <string name="widget_config_title">配置电脑小组件</string>
     <string name="widget_config_empty">添加此小组件前，请先在 Nightjar 中配对一台电脑。</string>
-    <string name="pc_list_not_seen_hint">在此网络中看不到？请检查两台设备是否在同一网络上，或按地址添加电脑。</string>
+    <string name="pc_list_not_seen_hint">看不到电脑？请确认两台设备在同一网络中，或选择“添加电脑”。</string>
     <string name="widget_config_prompt">选择要固定到主屏幕的已配对电脑：</string>
     <string name="widget_quick_app_none">恢复运行中的游戏或打开游戏库</string>
     <string name="widget_config_pick_app_title">选择快速启动操作</string>

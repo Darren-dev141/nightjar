@@ -13,9 +13,7 @@
     <string name="invite_connecting_hint">這可能需要最多一分鐘。</string>
     <string name="invite_accepted_title">已接受邀請</string>
     <string name="invite_accepted">%1$s 已加入你的清單。加入有人在那裡玩的遊戲，對方會讓你進入。</string>
-    <string name="invite_make_failed">無法建立邀請：%1$s</string>
     <string name="invite_title">透過網際網路邀請朋友</string>
-    <string name="invite_making">正在建立邀請…</string>
     <string name="invite_made">請只把此邀請傳給一個人。它會將對方的 Nightjar 以訪客身分配對一次，有效期為一天。</string>
     <string name="invite_copy">複製邀請</string>
     <string name="invite_copied">已複製邀請</string>

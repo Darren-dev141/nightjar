@@ -47,6 +47,7 @@ public class PresetChipsTest {
     }
 
     private static View presetRow(StreamSettings screen) {
+        screen.showSection(null);
         SettingsStructureTest.settle(screen);
         View root = screen.findViewById(android.R.id.content);
         root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),

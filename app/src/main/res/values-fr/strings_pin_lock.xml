@@ -29,8 +29,6 @@
     <string name="pin_remove_title">Supprimer le code PIN ?</string>
     <string name="pin_remove_message">Nightjar ne demandera plus de code PIN.</string>
     <string name="pin_footer">Si vous oubliez le code PIN, le seul moyen de le réinitialiser est d’effacer les données de Nightjar dans les paramètres d’Android. Cela supprime aussi vos PC associés, que vous devrez associer de nouveau.</string>
-    <string name="pin_saved">Code PIN enregistré</string>
-    <string name="pin_removed">Code PIN supprimé</string>
     <string name="pin_title_app">Nightjar est verrouillé</string>
     <string name="pin_title_enter">Saisissez votre code PIN</string>
     <string name="pin_title_choose">Choisissez un code PIN</string>

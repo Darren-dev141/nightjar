@@ -103,4 +103,6 @@
     <string name="stream_shortcut_key_unsupported">%1$s can’t be part of a shortcut: tap it to take it out.</string>
     <string name="stream_shortcut_no_keyboard">Shortcut not sent: this device may not send keyboard input to the PC.</string>
     <string name="stream_shortcut_not_sent">Shortcut not sent: the stream isn’t taking input right now.</string>
+    <string name="stream_leave_and_quit">Leave and quit</string>
+    <string name="stream_leave_and_quit_confirm">This game is set to quit on disconnect. Unsaved progress will be lost.</string>
 </resources>

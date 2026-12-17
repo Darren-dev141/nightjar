@@ -88,4 +88,5 @@
     <string name="host_hibernate_unconfirmed_title">%1$s усе ще може перейти в гібернацію</string>
     <string name="title_home_artwork">Фон на Головній</string>
     <string name="summary_home_artwork">Показує фонове зображення виділеної гри на Головній. Вимкніть для чистого фону; обкладинки плиток і сторінки ігор залишаються без змін.</string>
+    <string name="host_menu_manage">Керування ПК</string>
 </resources>

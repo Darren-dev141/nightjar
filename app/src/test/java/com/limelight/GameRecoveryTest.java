@@ -220,6 +220,43 @@ public class GameRecoveryTest {
         }
     }
 
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aMissingGameOrPairingRequiresANewChoiceAndAnUnsupportedFormatOffersSettings() {
+        for (int reason : new int[]{R.string.startup_not_paired, R.string.stream_recovery_session_changed,
+                R.string.startup_app_missing, R.string.startup_resume_missing, R.string.startup_device_resolution_unsupported,
+                R.string.startup_launch_cancelled, R.string.input_only_other_game, R.string.startup_permission_denied}) {
+            Game game = recoveryGame();
+            game.conn = new MuteConnection() {
+                @Override public int getStartupFailureMessage() { return reason; }
+            };
+            game.connected = false;
+            game.connecting = true;
+            game.getIntent().putExtra(Game.EXTRA_PC_NAME, "Desk");
+            try {
+                game.displayMessage(game.getString(reason));
+                game.stageFailed("Game", 0, 0);
+                android.app.Dialog dialog = game.streamMenu;
+                assertNotNull(dialog);
+                assertEquals(game.getString(reason),
+                        dialog.<android.widget.TextView>findViewById(R.id.conn_error_message).getText().toString());
+                assertEquals("Desk", dialog.<android.widget.TextView>findViewById(R.id.conn_error_what).getText().toString());
+                assertEquals(reason == R.string.startup_permission_denied ? android.view.View.VISIBLE : android.view.View.GONE,
+                        dialog.findViewById(R.id.conn_retry).getVisibility());
+                assertEquals(android.view.View.GONE, dialog.findViewById(R.id.conn_test).getVisibility());
+                assertEquals(reason == R.string.startup_device_resolution_unsupported
+                                ? android.view.View.VISIBLE : android.view.View.GONE,
+                        dialog.findViewById(R.id.conn_settings).getVisibility());
+                dialog.findViewById(R.id.conn_back).performClick();
+                assertTrue(game.isFinishing());
+                assertNull(game.pendingRecovery);
+                assertNull(org.robolectric.Shadows.shadowOf(game).getNextStartedActivity());
+            } finally {
+                cleanupRecovery(game);
+            }
+        }
+    }
+
     // The review's regression: video showed, the network dropped, and the first reconnect had no frame
     // yet when it dropped too. The chain carries its video, so the next attempt follows; a stream whose
     // chain never showed video shows its error at once, and a network return does not reconnect it.
@@ -311,7 +348,7 @@ public class GameRecoveryTest {
                 assertNull(ReflectionHelpers.getField(game, "streamMenu"));
                 if (!recoveryEnabled) {
                     String toast = org.robolectric.shadows.ShadowToast.getTextOfLatestToast();
-                    assertEquals("Connection Terminated\nError code: -1", toast);
+                    assertEquals(game.getString(R.string.lost_connection) + "\nError code: -1", toast);
                 }
                 assertTrue(LimeLog.getRedactedLog().contains("Connection terminated: -1"));
             } finally {
@@ -380,7 +417,7 @@ public class GameRecoveryTest {
             // Not a graceful exit: the reason shows in a message that outlives the stream.
             assertTrue(game.isFinishing());
             String toast = org.robolectric.shadows.ShadowToast.getTextOfLatestToast();
-            assertTrue(toast, toast.equals("Connection Terminated\nError code: -1"));
+            assertEquals(game.getString(R.string.lost_connection) + "\nError code: -1", toast);
         } finally {
             cleanupRecovery(game);
         }
@@ -486,7 +523,7 @@ public class GameRecoveryTest {
             assertTrue(game.isFinishing());
             assertNull(ReflectionHelpers.getField(game, "streamMenu"));
             assertNull(ReflectionHelpers.getField(game, "pendingRecovery"));
-            assertEquals("Connection Terminated\nError code: 503",
+            assertEquals(game.getString(R.string.conn_terminated_title) + "\nError code: 503",
                     org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
         } finally {
             cleanupRecovery(game);
@@ -511,7 +548,8 @@ public class GameRecoveryTest {
                 assertNull(ReflectionHelpers.getField(game, "pendingRecovery"));
                 // Android 12+ shows two lines of a text toast: the title and the code.
                 String code = Math.abs(error) > 1000 ? Integer.toHexString(error) : Integer.toString(error);
-                assertEquals("code " + error, "Connection Terminated\nError code: " + code,
+                String cause = game.getString(error == -1 ? R.string.lost_connection : R.string.conn_terminated_title);
+                assertEquals("code " + error, cause + "\nError code: " + code,
                         org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
             } finally {
                 cleanupRecovery(game);
@@ -538,6 +576,13 @@ public class GameRecoveryTest {
             android.app.Dialog dialog = ReflectionHelpers.getField(game, "streamMenu");
             assertNotNull(dialog);
             assertTrue(dialog.isShowing());
+            assertEquals(game.getString(R.string.stream_reconnect),
+                    dialog.<android.widget.Button>findViewById(R.id.conn_retry).getText().toString());
+            String message = dialog.<android.widget.TextView>findViewById(R.id.conn_error_message).getText().toString();
+            assertTrue(message, message.contains(game.getString(R.string.stream_recovery_stopped)));
+            dialog.onBackPressed();
+            assertTrue(game.isFinishing());
+            assertNull(org.robolectric.Shadows.shadowOf(game).getNextStartedActivity());
         } finally {
             cleanupRecovery(game);
         }
@@ -557,6 +602,8 @@ public class GameRecoveryTest {
             game.connectionTerminated(-1);
             assertFalse(game.isFinishing());
             assertNotNull(ReflectionHelpers.getField(game, "streamMenu"));
+            String reason = game.streamMenu.<android.widget.TextView>findViewById(R.id.conn_error_message).getText().toString();
+            assertTrue(reason, reason.contains(game.getString(R.string.network_grace_gave_up, 30)));
         } finally {
             cleanupRecovery(game);
         }
@@ -576,6 +623,8 @@ public class GameRecoveryTest {
                 assertFalse(game.isFinishing());
                 assertNull(ReflectionHelpers.getField(game, "streamMenu"));
                 assertNotNull(ReflectionHelpers.getField(game, "pendingRecovery"));
+                assertEquals(game.getString(R.string.conn_stage_finding),
+                        game.spinner.dialog().<android.widget.TextView>findViewById(R.id.conn_word).getText().toString());
                 assertTrue(awaitRecoveryLaunch(game, 1).getBooleanExtra("RecoveryMediaFailure", false));
             } finally {
                 cleanupRecovery(game);

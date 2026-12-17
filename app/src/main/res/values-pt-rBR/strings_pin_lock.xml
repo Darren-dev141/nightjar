@@ -29,8 +29,6 @@
     <string name="pin_remove_title">Remover o PIN?</string>
     <string name="pin_remove_message">O Nightjar vai parar de pedir o PIN.</string>
     <string name="pin_footer">Se você esquecer o PIN, a única forma de redefini-lo é limpar os dados do Nightjar nas configurações do Android. Isso também remove seus PCs pareados, e você terá que pareá-los de novo.</string>
-    <string name="pin_saved">PIN salvo</string>
-    <string name="pin_removed">PIN removido</string>
     <string name="pin_title_app">O Nightjar está bloqueado</string>
     <string name="pin_title_enter">Digite seu PIN</string>
     <string name="pin_title_choose">Escolha um PIN</string>

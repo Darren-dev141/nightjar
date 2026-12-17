@@ -508,10 +508,6 @@ final class PadEditor extends FrameLayout {
         changed();
     }
 
-    void invalidateSurface() {
-        surface.invalidate();
-    }
-
     void addTouchZone() {
         if (draft.touchZones().size() >= PadTouchZone.MAX_ZONES) return;
         checkpoint(null);

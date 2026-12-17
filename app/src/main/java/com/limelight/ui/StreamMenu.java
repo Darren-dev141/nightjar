@@ -25,8 +25,8 @@ import java.util.function.Supplier;
 /**
  * The stream menu, shown as the Control Center over the stream ({@link ControlCenterDock}): the game over the stream's
  * mode in its header, a rail of modules, and the selected module's page of cards and rows as the shared model sorts
- * them ({@link ControlCenterModel}, the same one desktop Nightjar draws from), the user's shortcuts and Add at the end
- * of Quick. Return to stream and the ways out of the session stand under every page. The overlay, the host's page,
+ * them ({@link ControlCenterModel}, the same one desktop Nightjar draws from).
+ * Return to stream and the ways out of the session stand under every page. The overlay, the host's page,
  * the shortcuts and their editor open one level down, and Back there returns to the module. Y, X, LB and RB run the
  * cards that show them, on whichever module they are. Items a host or this stream cannot use are left out.
  */
@@ -79,6 +79,8 @@ public final class StreamMenu {
     public static final class Options {
         public final NvApp.Role role;
         public final ComputerDetails host;
+        /** Computed for this connection, including the game preference and secondary display policy. */
+        public boolean disconnectQuits;
         /** The streamed app's name for the line under the title; null leaves only the PC's name. */
         public String appName;
         /** The game's cover for the header; null leaves it out. */
@@ -310,7 +312,7 @@ public final class StreamMenu {
 
     /**
      * {@code radeon} reads and writes the host's Radeon settings for the native page; null leaves the panel out.
-     * {@code shortcuts} puts the user's shortcuts on Quick; null leaves them and the Shortcuts card out. {@code session}
+     * {@code shortcuts} enables the Shortcuts page from Quick. Null leaves its card out. {@code session}
      * opens the Control Center on the module and card it was left on; null opens it on Quick.
      */
     public StreamMenu(Activity activity, Supplier<Options> options, Listener listener, NativeMenuController radeon,
@@ -521,7 +523,7 @@ public final class StreamMenu {
         else if (target == Page.OVERLAY) renderOverlay(o);
         else renderList(nativePage(o));
         if (target == Page.NATIVE) addNativeFacts(o);
-        addFooter(offered, model == null ? FALLBACK_FOOTER : model.footer, labels);
+        addFooter(offered, model == null ? FALLBACK_FOOTER : model.footer, labels, o.disconnectQuits);
         dock.focusFirstAction();
         StepSlider slider = modulePage.bitrateSlider();
         if (focusSlider && slider != null && !slider.isInTouchMode()) {
@@ -536,7 +538,7 @@ public final class StreamMenu {
     private List<Entry> offered(Options o) {
         List<Entry> list = StreamMenuCatalog.pageEntries(activity, Page.MAIN, o);
         if (shortcuts != null && o.canSendInput) {
-            list.add(StreamMenuCatalog.action(Section.QUICK, Item.SHORTCUTS, R.string.stream_menu_shortcuts, R.drawable.ic_keyboard));
+            list.add(StreamMenuCatalog.action(Section.QUICK, Item.SHORTCUTS, R.string.stream_menu_shortcuts, R.drawable.ic_shortcut));
         }
         return list;
     }
@@ -589,17 +591,25 @@ public final class StreamMenu {
      * in this client's words, when it failed); the last that ends something is the one red control. A way out only
      * Android offers, a remote monitor's, keeps its own words.
      */
-    private void addFooter(List<Entry> offered, List<String> footer, Map<String, String> labels) {
+    private void addFooter(List<Entry> offered, List<String> footer, Map<String, String> labels, boolean disconnectQuits) {
         String back = labels != null ? StreamMenuCatalog.label(activity, labels, StreamMenuModel.CLOSE)
                 : activity.getString(R.string.stream_menu_return);
         rows.put(Item.CLOSE, dock.setPrimary(back));
         Entry red = null;
         for (Entry entry : offered) {
-            if (entry.section == Section.SESSION && entry.destructive && footer.contains(StreamMenuCatalog.id(entry.item))) red = entry;
+            if (entry.section == Section.SESSION && entry.destructive && footer.contains(StreamMenuCatalog.id(entry.item))
+                    && (!disconnectQuits || entry.item == Item.DISCONNECT)) red = entry;
         }
         for (Entry entry : offered) {
             if (entry.section != Section.SESSION || !footer.contains(StreamMenuCatalog.id(entry.item))) continue;
-            String name = labels != null && labels.containsKey(StreamMenuCatalog.id(entry.item))
+            if (disconnectQuits && (entry.item == Item.QUIT_GAME || entry.item == Item.CLOSE_GAME)) {
+                // Both buttons would quit the game. Keep the explicit controller
+                // shortcut available without repeating the action in the footer.
+                entries.add(entry);
+                continue;
+            }
+            String name = !(disconnectQuits && entry.item == Item.DISCONNECT)
+                    && labels != null && labels.containsKey(StreamMenuCatalog.id(entry.item))
                     ? StreamMenuCatalog.label(activity, labels, StreamMenuCatalog.id(entry.item)) : activity.getString(entry.label);
             int icon = entry == red ? R.drawable.ic_glass_power : entry.item == Item.DISCONNECT ? R.drawable.ic_stream_leave : entry.icon;
             MaterialButton button = dock.addExit(icon, name, entry == red,
@@ -672,10 +682,13 @@ public final class StreamMenu {
         String id = model.buttons.get(key);
         for (Entry entry : entries) {
             MaterialButton row = rows.get(entry.item);
-            if (row != null && StreamMenuCatalog.id(entry.item).equals(id)) {
+            if (StreamMenuCatalog.id(entry.item).equals(id)) {
                 // From a button Disconnect asks first, as Quit, Close and End always do: a stray press must not end the stream.
                 if (entry.item == Item.DISCONNECT) listener.onStreamMenuItem(Item.CONFIRM_DISCONNECT);
-                else row.performClick();
+                else if (row != null) row.performClick();
+                else if (entry.section == Section.SESSION && (entry.item == Item.QUIT_GAME || entry.item == Item.CLOSE_GAME)) {
+                    listener.onStreamMenuItem(entry.item);
+                } else return false;
                 return true;
             }
         }

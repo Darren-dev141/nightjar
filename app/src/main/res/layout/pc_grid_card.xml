@@ -41,15 +41,16 @@
                     android:textAppearance="@style/TextAppearance.Nightjar.Supporting.TileUpdate" android:textColor="?attr/colorPrimary"
                     android:maxLines="2" android:ellipsize="end" android:visibility="gone" android:importantForAccessibility="no" />
                 <com.limelight.ui.GlassButton android:id="@+id/grid_resume" style="@style/Widget.Nightjar.Glass.Play"
-                    android:layout_width="wrap_content" android:layout_height="40dp" android:minHeight="40dp" android:layout_marginTop="10dp"
+                    android:layout_width="wrap_content" android:layout_height="@dimen/home_destination_height" android:minHeight="@dimen/home_destination_height" android:layout_marginTop="10dp"
                     android:paddingStart="20dp" android:paddingEnd="20dp" android:textAppearance="@style/TextAppearance.Nightjar.Glass.Size15" android:maxLines="1" android:focusable="false"
                     android:text="@string/applist_menu_resume" app:iconSize="17dp" app:iconPadding="6dp" android:visibility="gone" />
                 <com.limelight.ui.GlassButton android:id="@+id/grid_action" style="@style/Widget.Nightjar.Glass.Control"
-                    android:layout_width="wrap_content" android:layout_height="40dp" android:minHeight="40dp" android:layout_marginTop="10dp"
+                    android:layout_width="wrap_content" android:layout_height="@dimen/home_destination_height" android:minHeight="@dimen/home_destination_height" android:layout_marginTop="10dp"
                     android:paddingStart="18dp" android:paddingEnd="18dp" android:textAppearance="@style/TextAppearance.Nightjar.Glass.Size15" android:maxLines="1" android:focusable="false"
                     app:iconSize="17dp" app:iconPadding="6dp" android:visibility="gone" />
             </LinearLayout>
-            <ImageButton android:id="@+id/grid_more" android:layout_width="44dp" android:layout_height="44dp" android:layout_gravity="top|end"
+            <ImageButton android:id="@+id/grid_more" android:layout_width="@dimen/home_destination_height" android:layout_height="@dimen/home_destination_height" android:layout_gravity="top|end"
+                android:paddingStart="@dimen/pc_more_inset" android:paddingBottom="@dimen/pc_more_inset"
                 android:background="@drawable/pc_more_quiet" android:focusable="false" android:scaleType="center"
                 android:importantForAccessibility="yes" android:src="@drawable/ic_glass_more"
                 android:contentDescription="@string/library_options" app:tint="?attr/colorOnSurfaceVariant" />

@@ -92,4 +92,6 @@
     <string name="stream_diagnostics">Diagnostica stream e dispositivo</string>
     <string name="diagnostics_copy">Copia diagnostica</string>
     <string name="diagnostics_copied">Diagnostica copiata</string>
+    <string name="stream_leave_and_quit">Esci e chiudi</string>
+    <string name="stream_leave_and_quit_confirm">Il gioco si chiuderà alla disconnessione. I progressi non salvati andranno persi.</string>
 </resources>

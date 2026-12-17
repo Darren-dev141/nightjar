@@ -31,16 +31,14 @@
     <string name="pair_pc_offline">Hãy đánh thức PC và khởi động ứng dụng stream của PC.\nDùng cùng một mạng rồi thử lại.</string>
     <string name="pair_pc_ingame">Hãy dừng stream trên PC rồi ghép đôi lại.</string>
     <string name="pair_pairing_title">Ghép đôi với PC</string>
-    <string name="pair_pairing_help">Nhập mã PIN này vào giao diện web của PC, thường ở trang PIN hoặc ghép đôi.</string>
-    <string name="pair_incorrect_pin">Mã PIN bị từ chối. Hãy thử ghép đôi lại và nhập mã PIN mới hiển thị trên thiết bị này vào giao diện web của PC.</string>
+    <string name="pair_pairing_help">Trên PC, mở giao diện web của ứng dụng phát trực tuyến rồi tìm yêu cầu ghép nối.</string>
+    <string name="pair_incorrect_pin">Mã PIN bị từ chối. Hãy bắt đầu ghép nối lại và nhập mã PIN mới trên PC.</string>
     <string name="pair_fail">PC đã kết thúc ghép đôi, ví dụ vì mã PIN không được nhập kịp lúc. Hãy bắt đầu ghép đôi lại và nhập mã PIN mới trên PC.</string>
-    <string name="pair_already_in_progress">Hãy hoàn tất hoặc hủy yêu cầu đang chờ trên PC.</string>
+    <string name="pair_already_in_progress">Đang có một yêu cầu ghép nối khác. Hãy hoàn tất trên PC hoặc chờ yêu cầu hết hạn rồi thử lại.</string>
     <string name="wol_pc_online">Máy tính đang trực tuyến</string>
     <string name="wol_no_mac">Hãy kết nối khi PC đang thức trước.\nXem Thiết lập Wake-on-LAN trong menu PC.</string>
     <string name="wol_waking_pc">Đang đánh thức PC…</string>
-    <string name="wol_waking_msg">Hãy chờ vài giây.\nNếu PC vẫn ngủ, hãy kiểm tra Wake-on-LAN.</string>
     <string name="wol_fail">Không thể gửi gói Wake-on-LAN</string>
-    <string name="unpairing">Đang hủy ghép đôi…</string>
     <string name="unpair_success">Hủy ghép đôi thành công</string>
     <string name="unpair_fail">Hủy ghép đôi thất bại</string>
     <string name="unpair_error">Thiết bị chưa được ghép đôi</string>
@@ -66,14 +64,13 @@
     <string name="conn_establishing_msg">Đang bắt đầu kết nối</string>
     <string name="conn_metered">Mạng này có thể tính phí dữ liệu, và stream dùng rất nhiều dữ liệu.</string>
     <string name="conn_starting">Đang bắt đầu</string>
-    <string name="conn_error_title">Lỗi kết nối</string>
-    <string name="conn_terminated_title">Kết nối bị chấm dứt</string>
+    <string name="conn_error_title">Không thể kết nối</string>
+    <string name="conn_terminated_title">Đã kết thúc phiên phát</string>
     <string name="conn_terminated_msg">Kết nối đã bị chấm dứt.</string>
     <string name="error_code_prefix">Mã lỗi:</string>
     <string name="ip_hint">Địa chỉ IP hoặc tên PC</string>
     <string name="searching_pc">Đang tìm PC…</string>
     <string name="yes">Có</string>
-    <string name="no">Không</string>
     <string name="lost_connection">Mất kết nối với PC</string>
     <string name="title_details">Chi tiết</string>
     <string name="help">Trợ giúp</string>
@@ -97,8 +94,8 @@
     <string name="applist_menu_resume">Tiếp tục</string>
     <string name="applist_menu_quit">Thoát trò chơi</string>
     <string name="library_quit_on_leave">Thoát trò chơi khi tôi rời stream</string>
-    <string name="library_quit_on_leave_on">Bật: Ngắt kết nối cũng thoát trò chơi trên PC</string>
-    <string name="library_quit_on_leave_off">Tắt: Ngắt kết nối để trò chơi tiếp tục chạy trên PC</string>
+    <string name="library_quit_on_leave_on">Bật · Khi thoát, bạn có thể mất tiến trình chưa lưu.</string>
+    <string name="library_quit_on_leave_off">Tắt · Bạn có thể tiếp tục nếu PC vẫn giữ phiên mở.</string>
     <string name="applist_menu_cancel">Hủy</string>
     <string name="applist_menu_details">Xem chi tiết</string>
     <string name="applist_menu_scut">Tạo lối tắt</string>
@@ -161,7 +158,6 @@
     <string name="summary_checkbox_gamepad_motion_sensors">Gửi dữ liệu con quay hồi chuyển và gia tốc kế của tay cầm để ngắm bằng chuyển động. Tắt nếu trò chơi chuyển nhầm sang biểu tượng nút PlayStation.</string>
     <string name="title_checkbox_gamepad_motion_fallback">Dùng cảm biến chuyển động của thiết bị</string>
     <string name="summary_checkbox_gamepad_motion_fallback">Dùng con quay hồi chuyển và gia tốc kế của thiết bị này cho Người chơi 1 khi tay cầm không có cảm biến chuyển động. PC có thể nhận diện là tay cầm PlayStation.</string>
-    <string name="category_input_settings">Cảm ứng &amp; chuột</string>
     <string name="title_trackpad_speed">Tốc độ bàn di chuột</string>
     <string name="title_mouse_speed">Tốc độ chuột</string>
     <string name="title_trackpad_sensitivity_x">Độ nhạy bàn di chuột X</string>
@@ -281,7 +277,6 @@
     <string name="latency_unavailable">chưa có dữ liệu</string>
     <string name="title_export_latency_csv">Xuất CSV độ trễ</string>
     <string name="latency_csv_empty">Hãy hoàn tất một stream trước khi xuất số liệu thời gian.</string>
-    <string name="latency_csv_no_picker">Hãy cài đặt một trình chọn tệp để lưu CSV.</string>
     <string name="latency_csv_saved">Đã lưu CSV độ trễ.</string>
     <string name="latency_csv_failed">Không thể lưu CSV độ trễ.</string>
     <string name="latency_csv_lost">Số dòng CSV bị mất do tồn đọng: %1$d</string>
@@ -321,7 +316,6 @@
     <string name="stream_android_arr">Android ARR: chính sách tự động. Hoạt động với mọi PC tương thích; Android chọn tần số quét thực tế.</string>
     <string name="stream_android_max_refresh">ARR Android: không khả dụng trên phiên bản Android hoặc màn hình này. Đang yêu cầu tần số quét cao nhất; khung hình vẫn chờ lần làm mới tiếp theo.</string>
     <string name="stream_host_action_failed">Thao tác trên PC thất bại: %1$s</string>
-    <string name="stream_quit_on_leave_progress">Đang thoát %1$s trên PC…</string>
     <string name="stream_quit_on_leave_failed">Không thể thoát %1$s trên PC nên trò chơi vẫn đang chạy. %2$s</string>
     <string name="host_launch_permission_denied">Hãy cho phép thiết bị này mở ứng dụng trong giao diện web của PC.</string>
     <string name="videoformat_pyrowave">PyroWave (cần PC hỗ trợ)</string>
@@ -427,7 +421,7 @@
     <string name="keyboard_shortcuts_reorder">Kéo, hoặc chọn rồi nhấn lên hay xuống, để đổi thứ tự</string>
     <string name="keyboard_shortcuts_move_up">Di chuyển lên</string>
     <string name="keyboard_shortcuts_move_down">Di chuyển xuống</string>
-    <string name="stream_disconnect_confirm">Ngắt kết nối khỏi luồng phát?\nPhiên vẫn chờ trên PC, sẵn sàng để tiếp tục.</string>
+    <string name="stream_disconnect_confirm">Nightjar sẽ không đóng trò chơi. Bạn có thể tiếp tục nếu PC vẫn giữ phiên mở.</string>
     <string name="title_stream_menu_button_y">Y trong Trung tâm điều khiển</string>
     <string name="title_stream_menu_button_x">X trong Trung tâm điều khiển</string>
     <string name="title_stream_menu_button_lb">LB trong Trung tâm điều khiển</string>
@@ -442,7 +436,6 @@
         <item>Bật</item>
         <item>Bật, khớp với trò chơi</item>
     </string-array>
-    <string name="tag_unused_adaptive_screen">Không dùng: màn hình này tự đặt tần số quét</string>
     <string name="tag_unused_refresh">Không dùng ở %1$d Hz của màn hình này: không gấp 2 đến 4 lần tốc độ khung hình</string>
     <string name="tag_unused_refresh_switched">Không dùng ở %1$d Hz mà luồng phát chuyển màn hình này sang: không gấp 2 đến 4 lần tốc độ khung hình</string>
     <string name="tag_unused_with">Không dùng với %1$s</string>
@@ -503,8 +496,8 @@
     <string name="simple_hdr_auto">Tự động (đề xuất)</string>
     <string name="title_simple_console">Chế độ console</string>
     <string name="summary_simple_console">Mở thẳng vào trình khởi chạy trò chơi toàn màn hình thiết kế cho tay cầm và điều khiển từ xa. Tắt để bắt đầu ở danh sách PC.</string>
-    <string name="simple_back_to_recommended">Quay lại đề xuất</string>
-    <string name="summary_simple_back_to_recommended">Đặt lại ba lựa chọn trên (và các cài đặt liên quan) về giá trị mặc định được khuyên dùng.</string>
+    <string name="simple_back_to_recommended">Đặt lại cài đặt phát trực tuyến</string>
+    <string name="summary_simple_back_to_recommended">Khôi phục cài đặt video đề xuất. Chế độ máy chơi game không thay đổi.</string>
     <string name="simple_profile_failed">Không thể đọc cài đặt đề xuất trên thiết bị này</string>
     <string name="settings_section_simple">Đề xuất</string>
     <string name="settings_section_simple_summary">Cấu hình nhanh cho độ mượt, chất lượng và HDR.</string>
@@ -659,14 +652,10 @@
     <string name="backup_folder_not_set">Chưa chọn thư mục. Hãy chọn thư mục cục bộ hoặc đám mây.</string>
     <string name="backup_folder_revoked">Quyền truy cập thư mục đã bị thu hồi. Hãy chọn lại thư mục sao lưu.</string>
     <string name="backup_folder_ready">Thư mục sao lưu đã kết nối và sẵn sàng.</string>
-    <string name="backup_folder_saved">Đã lưu thư mục sao lưu</string>
     <string name="backup_folder_last_synced">Sao lưu lần cuối: %1$s</string>
     <string name="backup_export_dialog_title">Bảo vệ bản sao lưu bằng mật khẩu</string>
     <string name="backup_export_success">Đã lưu bản sao lưu mã hóa</string>
-    <string name="backup_folder_sync_success">Đã sao lưu vào thư mục</string>
-    <string name="backup_export_failed">Sao lưu thất bại: %1$s</string>
     <string name="backup_wrong_password">Sai mật khẩu hoặc tệp sao lưu bị hỏng.</string>
-    <string name="backup_restore_failed">Khôi phục thất bại: %1$s</string>
     <string name="backup_preview_title">Xem trước thay đổi sao lưu</string>
     <string name="backup_preview_section_line">%1$s: %2$d mục (+%3$d thêm, ~%4$d đổi, -%5$d xóa)</string>
     <string name="backup_section_preferences">Cài đặt</string>
@@ -694,7 +683,7 @@
     <string name="widget_wake_sent">Đã gửi gói đánh thức tới %1$s</string>
     <string name="widget_config_title">Cấu hình tiện ích PC</string>
     <string name="widget_config_empty">Hãy ghép nối PC trong Nightjar trước khi thêm tiện ích này.</string>
-    <string name="pc_list_not_seen_hint">Không thấy trên mạng này? Kiểm tra xem cả hai thiết bị có ở cùng một mạng không, hoặc thêm PC bằng địa chỉ.</string>
+    <string name="pc_list_not_seen_hint">Không thấy PC? Kiểm tra xem hai thiết bị có cùng mạng hay không hoặc chọn Thêm PC.</string>
     <string name="widget_config_prompt">Chọn PC đã ghép nối để ghim lên màn hình chính:</string>
     <string name="widget_quick_app_none">Tiếp tục trò chơi đang chạy hoặc mở thư viện</string>
     <string name="widget_config_pick_app_title">Chọn thao tác khởi chạy nhanh</string>

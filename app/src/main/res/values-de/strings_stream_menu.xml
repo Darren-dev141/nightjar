@@ -95,4 +95,6 @@
     <string name="stream_diagnostics">Stream- &amp; Gerätediagnose</string>
     <string name="diagnostics_copy">Diagnose kopieren</string>
     <string name="diagnostics_copied">Diagnose kopiert</string>
+    <string name="stream_leave_and_quit">Spiel beenden</string>
+    <string name="stream_leave_and_quit_confirm">Dieses Spiel wird beim Trennen beendet. Ungespeicherter Fortschritt geht verloren.</string>
 </resources>

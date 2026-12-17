@@ -529,6 +529,22 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHostsJni_hostMana
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHostsJni_hostManagerPollNow(
+    mut env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    uuid: JString,
+) {
+    let Some(bridge) = HOST_MANAGERS.get(handle) else {
+        return;
+    };
+    if let Some(uuid) = jstr(&mut env, &uuid) {
+        // A manual check uses the saved PC's normal poll and event stream, bypassing its cooldown.
+        bridge.manager.poll_host(&uuid, true);
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHostsJni_hostManagerInvalidateState(
     mut env: JNIEnv,
     _: JClass,

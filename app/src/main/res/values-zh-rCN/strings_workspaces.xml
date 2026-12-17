@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ws_title">工作区</string>
+    <string name="ws_save_workspace">保存工作区</string>
+    <string name="ws_name">工作区名称</string>
+    <string name="ws_development">开发</string>
+    <string name="ws_office">办公</string>
+    <string name="ws_creative">创作</string>
+    <string name="ws_general">通用</string>
+    <string name="ws_refresh">刷新</string>
+    <string name="ws_retry">重试</string>
+    <string name="ws_save">保存</string>
+    <string name="ws_cancel">取消</string>
+    <string name="ws_rename">重命名</string>
+    <string name="ws_delete">删除</string>
+    <string name="ws_restore">恢复</string>
+    <string name="ws_update">更新布局</string>
+    <string name="ws_empty">没有已保存的工作区</string>
+    <string name="ws_loading">正在加载工作区…</string>
+    <string name="ws_saving">正在保存更改…</string>
+    <string name="ws_interrupted">连接中断</string>
+    <string name="ws_conflict">工作区已更改。请刷新后继续。</string>
+    <string name="ws_failed">无法同步工作区</string>
+    <string name="ws_confirm_update">替换为此设备保存的布局？</string>
+    <string name="ws_confirm_restore">恢复布局并重新打开未运行的应用？</string>
+    <string name="ws_confirm_delete">在所有设备上删除此工作区？</string>
+    <string name="ws_apps">应用</string>
+    <string name="ws_displays">显示器</string>
+    <string name="ws_invalid_name">名称不能包含控制字符，且不能超过 128 个 UTF-8 字节。</string>
+    <string name="ws_autosave">自动保存布局</string>
+    <string name="ws_autosave_stop">停止自动保存</string>
+    <string name="ws_confirm_autosave">是否将此设备后续的布局更改保存到此工作区，直到断开连接？</string>
+    <string name="ws_no_active_session">没有进行中的工作会话</string>
+    <string name="ws_session_connected">已连接到工作会话</string>
+    <string name="ws_check_device">在 %1$s 上打开“Workstations → Device access”，检查此设备的访问权限。</string>
+    <string name="ws_cannot_start">此版本的 Nightjar 无法启动工作会话。</string>
+</resources>

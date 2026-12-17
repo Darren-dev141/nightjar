@@ -31,16 +31,14 @@
     <string name="pair_pc_offline">Разбудите ПК и запустите на нём приложение для трансляции.\nПодключитесь к той же сети и повторите попытку.</string>
     <string name="pair_pc_ingame">Остановите трансляцию на ПК и повторите сопряжение.</string>
     <string name="pair_pairing_title">Сопряжение с ПК</string>
-    <string name="pair_pairing_help">Введите этот PIN-код в веб-интерфейсе ПК — обычно на странице PIN-кода или сопряжения.</string>
-    <string name="pair_incorrect_pin">PIN-код отклонён. Повторите сопряжение и введите новый PIN-код, показанный на этом устройстве, в веб-интерфейсе ПК.</string>
+    <string name="pair_pairing_help">На ПК откройте веб-интерфейс приложения для трансляции и найдите запрос на сопряжение.</string>
+    <string name="pair_incorrect_pin">PIN-код отклонён. Начните сопряжение заново и введите новый PIN-код на ПК.</string>
     <string name="pair_fail">ПК прервал сопряжение, например потому что PIN-код не был введён вовремя. Начните сопряжение снова и введите новый PIN-код на ПК.</string>
-    <string name="pair_already_in_progress">Завершите или отмените ожидающий запрос на ПК.</string>
+    <string name="pair_already_in_progress">Другой запрос на сопряжение ожидает ответа. Завершите сопряжение на ПК или дождитесь истечения срока запроса и повторите попытку.</string>
     <string name="wol_pc_online">Компьютер в сети</string>
     <string name="wol_no_mac">Сначала подключитесь, пока ПК не спит.\nСм. «Настройка Wake-on-LAN» в меню ПК.</string>
     <string name="wol_waking_pc">ПК просыпается…</string>
-    <string name="wol_waking_msg">Подождите несколько секунд.\nЕсли ПК не проснётся, проверьте Wake-on-LAN.</string>
     <string name="wol_fail">Не удалось отправить пакеты Wake-on-LAN</string>
-    <string name="unpairing">Отмена сопряжения…</string>
     <string name="unpair_success">Сопряжение отменено</string>
     <string name="unpair_fail">Не удалось отменить сопряжение</string>
     <string name="unpair_error">Устройство не было сопряжено</string>
@@ -66,14 +64,13 @@
     <string name="conn_establishing_msg">Установка соединения</string>
     <string name="conn_metered">В этой сети трафик может быть платным, а трансляция расходует его много.</string>
     <string name="conn_starting">Запуск</string>
-    <string name="conn_error_title">Ошибка подключения</string>
-    <string name="conn_terminated_title">Подключение прервано</string>
+    <string name="conn_error_title">Не удалось подключиться</string>
+    <string name="conn_terminated_title">Трансляция завершена</string>
     <string name="conn_terminated_msg">Подключение было прервано.</string>
     <string name="error_code_prefix">Код ошибки:</string>
     <string name="ip_hint">IP-адрес или имя ПК</string>
     <string name="searching_pc">Поиск ПК…</string>
     <string name="yes">Да</string>
-    <string name="no">Нет</string>
     <string name="lost_connection">Потеряно соединение с ПК</string>
     <string name="title_details">Подробности</string>
     <string name="help">Справка</string>
@@ -97,8 +94,8 @@
     <string name="applist_menu_resume">Продолжить</string>
     <string name="applist_menu_quit">Закрыть игру</string>
     <string name="library_quit_on_leave">Закрывать игру при выходе из трансляции</string>
-    <string name="library_quit_on_leave_on">Вкл.: при отключении игра закрывается и на ПК</string>
-    <string name="library_quit_on_leave_off">Выкл.: при отключении игра продолжает работать на ПК</string>
+    <string name="library_quit_on_leave_on">Вкл. · При выходе можно потерять несохранённый прогресс.</string>
+    <string name="library_quit_on_leave_off">Выкл. · Если ПК оставит сеанс открытым, вы сможете продолжить игру.</string>
     <string name="applist_menu_cancel">Отмена</string>
     <string name="applist_menu_details">Подробности</string>
     <string name="applist_menu_scut">Создать ярлык</string>
@@ -161,7 +158,6 @@
     <string name="summary_checkbox_gamepad_motion_sensors">Передаёт данные гироскопа и акселерометра для прицеливания движением. Выключите, если игры переключаются на неверные кнопки PlayStation.</string>
     <string name="title_checkbox_gamepad_motion_fallback">Датчики движения устройства</string>
     <string name="summary_checkbox_gamepad_motion_fallback">Использовать гироскоп и акселерометр этого устройства для Игрока 1, если у контроллера нет датчиков движения. ПК может определить его как контроллер PlayStation.</string>
-    <string name="category_input_settings">Сенсор и мышь</string>
     <string name="title_trackpad_speed">Скорость трекпада</string>
     <string name="title_mouse_speed">Скорость мыши</string>
     <string name="title_trackpad_sensitivity_x">Чувствительность трекпада X</string>
@@ -281,7 +277,6 @@
     <string name="latency_unavailable">данных пока нет</string>
     <string name="title_export_latency_csv">Экспорт задержки в CSV</string>
     <string name="latency_csv_empty">Завершите трансляцию, прежде чем экспортировать её тайминги.</string>
-    <string name="latency_csv_no_picker">Установите файловый менеджер, чтобы сохранить CSV.</string>
     <string name="latency_csv_saved">CSV задержки сохранён.</string>
     <string name="latency_csv_failed">Не удалось сохранить CSV задержки.</string>
     <string name="latency_csv_lost">Строк CSV потеряно из-за переполнения очереди: %1$d</string>
@@ -321,7 +316,6 @@
     <string name="stream_android_arr">Android ARR: автоматический режим. Работает с любым совместимым ПК; фактическую частоту обновления выбирает Android.</string>
     <string name="stream_android_max_refresh">ARR Android: недоступно в этой версии Android или на этом экране. Запрашивается максимальная частота; кадры по-прежнему ждут следующего обновления.</string>
     <string name="stream_host_action_failed">Ошибка действия на ПК: %1$s</string>
-    <string name="stream_quit_on_leave_progress">Закрытие %1$s на ПК…</string>
     <string name="stream_quit_on_leave_failed">Не удалось закрыть %1$s на ПК, игра продолжает работать. %2$s</string>
     <string name="host_launch_permission_denied">Разрешите этому устройству запускать приложения в веб-интерфейсе ПК.</string>
     <string name="videoformat_pyrowave">PyroWave (нужна поддержка ПК)</string>
@@ -427,7 +421,7 @@
     <string name="keyboard_shortcuts_reorder">Перетащите или выберите и нажмите вверх или вниз, чтобы изменить порядок</string>
     <string name="keyboard_shortcuts_move_up">Переместить вверх</string>
     <string name="keyboard_shortcuts_move_down">Переместить вниз</string>
-    <string name="stream_disconnect_confirm">Отключиться от трансляции?\nСеанс будет ждать на ПК, и его можно будет продолжить.</string>
+    <string name="stream_disconnect_confirm">Nightjar не закроет игру. Если сеанс на ПК останется открытым, вы сможете продолжить.</string>
     <string name="title_stream_menu_button_y">Y в Центре управления</string>
     <string name="title_stream_menu_button_x">X в Центре управления</string>
     <string name="title_stream_menu_button_lb">LB в Центре управления</string>
@@ -442,7 +436,6 @@
         <item>Вкл.</item>
         <item>Вкл., по игре</item>
     </string-array>
-    <string name="tag_unused_adaptive_screen">Не используется: этот экран сам задаёт обновление</string>
     <string name="tag_unused_refresh">Не используется при %1$d Гц этого экрана: это не в 2–4 раза больше частоты кадров</string>
     <string name="tag_unused_refresh_switched">Не используется при %1$d Гц, на которые трансляции переключают этот экран: это не в 2–4 раза больше частоты кадров</string>
     <string name="tag_unused_with">Не используется с %1$s</string>
@@ -503,8 +496,8 @@
     <string name="simple_hdr_auto">Авто (рекомендуется)</string>
     <string name="title_simple_console">Режим консоли</string>
     <string name="summary_simple_console">Открывает сразу полноэкранный лаунчер игр для контроллеров и пультов. Выключите, чтобы запускаться со списка ПК.</string>
-    <string name="simple_back_to_recommended">Вернуться к рекомендованному</string>
-    <string name="summary_simple_back_to_recommended">Сбрасывает три параметра выше (и связанные с ними настройки) к рекомендуемым значениям по умолчанию.</string>
+    <string name="simple_back_to_recommended">Сбросить настройки трансляции</string>
+    <string name="summary_simple_back_to_recommended">Восстановить рекомендуемые настройки видео. Консольный режим не изменится.</string>
     <string name="simple_profile_failed">Не удалось прочитать рекомендованные настройки на этом устройстве</string>
     <string name="settings_section_simple">Рекомендуется</string>
     <string name="settings_section_simple_summary">Быстрые пресеты плавности, качества и HDR.</string>
@@ -659,14 +652,10 @@
     <string name="backup_folder_not_set">Папка не выбрана. Выберите локальную или облачную папку.</string>
     <string name="backup_folder_revoked">Доступ к папке отозван. Выберите папку заново.</string>
     <string name="backup_folder_ready">Папка для копий подключена и готова.</string>
-    <string name="backup_folder_saved">Папка для копий сохранена</string>
     <string name="backup_folder_last_synced">Последняя копия: %1$s</string>
     <string name="backup_export_dialog_title">Защитить копию паролем</string>
     <string name="backup_export_success">Зашифрованная копия сохранена</string>
-    <string name="backup_folder_sync_success">Копия сохранена в папку</string>
-    <string name="backup_export_failed">Ошибка резервного копирования: %1$s</string>
     <string name="backup_wrong_password">Неверный пароль или повреждённый файл копии.</string>
-    <string name="backup_restore_failed">Ошибка восстановления: %1$s</string>
     <string name="backup_preview_title">Проверка изменений перед восстановлением</string>
     <string name="backup_preview_section_line">%1$s: %2$d записей (+%3$d добавлено, ~%4$d изменено, -%5$d удалено)</string>
     <string name="backup_section_preferences">Настройки</string>
@@ -694,7 +683,7 @@
     <string name="widget_wake_sent">Пакет пробуждения отправлен на %1$s</string>
     <string name="widget_config_title">Настройка виджета ПК</string>
     <string name="widget_config_empty">Сначала выполните сопряжение с ПК в Nightjar, прежде чем добавлять виджет.</string>
-    <string name="pc_list_not_seen_hint">Не видно в этой сети? Проверьте, что оба устройства находятся в одной сети, или добавьте ПК по адресу.</string>
+    <string name="pc_list_not_seen_hint">ПК не отображается? Проверьте, что оба устройства в одной сети, или выберите «Добавить ПК».</string>
     <string name="widget_config_prompt">Выберите сопряжённый ПК для закрепления на главном экране:</string>
     <string name="widget_quick_app_none">Продолжить запущенную игру или открыть библиотеку</string>
     <string name="widget_config_pick_app_title">Выберите действие быстрого запуска</string>

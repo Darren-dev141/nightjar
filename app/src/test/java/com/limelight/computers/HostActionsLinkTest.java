@@ -20,6 +20,16 @@ import static org.junit.Assert.*;
 
 public class HostActionsLinkTest {
     @Test
+    public void onlyReadableModelsAreNamedInThePairingInstructions() {
+        assertEquals("moto g(60)", HostFlowRoutes.pairingModel("moto g(60)"));
+        assertEquals("遊戲機 2", HostFlowRoutes.pairingModel("遊戲機 2"));
+        for (String model : new String[] {null, "", "   ", " Unknown ", "\u00a0", "A\nB", "A\u2028B",
+                "A\u202eB", "A<B", "A%B", "A`B", "A\\B", "A".repeat(65)}) {
+            assertNull(model, HostFlowRoutes.pairingModel(model));
+        }
+    }
+
+    @Test
     public void aLinkPairsAgainUntilACertificateIsPinned() throws Exception {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);

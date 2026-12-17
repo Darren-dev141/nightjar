@@ -503,7 +503,14 @@ public final class ControllerStudioCardView extends View {
         boolean tv = ControlCenterCards.television(getContext());
         float fontScale = Math.max(1f, getResources().getConfiguration().fontScale);
         float base = wide ? 264f : 376f;
-        float scaled = base * (tv ? 1.25f : 1f) + (fontScale - 1f) * (wide ? 80f : 104f);
+        float scaled = base * (tv ? 1.25f : 1f);
+        if (tv && wide) {
+            // Reserve room for the first focusable row below the diagram on a short TV.
+            // Grow for larger text after fitting the diagram, so labels still have room.
+            float screenHeight = getResources().getDisplayMetrics().heightPixels / dp;
+            scaled = Math.max(base, Math.min(scaled, screenHeight * 0.38f));
+        }
+        scaled += (fontScale - 1f) * (wide ? 80f : 104f);
         int desiredHeight = Math.round(scaled * dp);
         setMeasuredDimension(width, resolveSize(desiredHeight, heightMeasureSpec));
     }

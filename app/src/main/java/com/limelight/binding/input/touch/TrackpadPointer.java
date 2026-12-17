@@ -84,10 +84,6 @@ public final class TrackpadPointer {
         return acceleration;
     }
 
-    public boolean hasMomentum() {
-        return momentum != null;
-    }
-
     /** Whether either touch or physical mouse local cursor rendering is active. */
     public boolean isLocalCursor() {
         return touchLocalCursor || isMouseLocalCursor();

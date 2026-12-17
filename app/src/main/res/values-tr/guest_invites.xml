@@ -13,9 +13,7 @@
     <string name="invite_connecting_hint">Bu bir dakikaya kadar sürebilir.</string>
     <string name="invite_accepted_title">Davet kabul edildi</string>
     <string name="invite_accepted">%1$s artık listende. Orada birinin oynadığı bir oyuna katıl; o seni içeri alır.</string>
-    <string name="invite_make_failed">Davet oluşturulamadı: %1$s</string>
     <string name="invite_title">İnternet üzerinden arkadaş davet et</string>
-    <string name="invite_making">Davet oluşturuluyor…</string>
     <string name="invite_made">Bu daveti yalnızca bir kişiye gönder. Onun Nightjar’ını bir kez konuk olarak eşleştirir ve bir gün geçerlidir.</string>
     <string name="invite_copy">Daveti kopyala</string>
     <string name="invite_copied">Davet kopyalandı</string>

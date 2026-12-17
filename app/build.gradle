@@ -1,4 +1,4 @@
-// Local dev checks supply a locked output directory shared by worktrees.
+// Local dev checks supply a checkout-specific directory in the locked build pool.
 // Android Studio, CI and release scripts use the normal app/build layout.
 def devAppBuildDir = providers.gradleProperty('rubylightAppBuildDir').orNull
 if (devAppBuildDir) {
@@ -251,6 +251,11 @@ android {
             // -PunitTestForks=N for more 2 GB test JVMs; on CI's four cores four took 490 s, two 376 s.
             maxParallelForks = (project.findProperty('unitTestForks') ?: '2') as int
             def testTask = it
+            // Each Robolectric worker extracts native libraries. Keep them on
+            // the build volume when local Linux checks share a small /tmp.
+            if (devAppBuildDir && System.getProperty('os.name') == 'Linux') {
+                systemProperty 'java.io.tmpdir', testTask.temporaryDir.absolutePath
+            }
             def rubylightTestList = project.findProperty('rubylightTestList')
             if (rubylightTestList != null) {
                 def rawPath = rubylightTestList.toString().trim()
@@ -315,9 +320,9 @@ android {
                     testTask.include("${rel}.class", "${rel}\$*.class")
                 }
             }
-            // Robolectric retains resources across test classes. Even a batch of
-            // 100 can exhaust a 2 GB worker when running the full suite on Windows.
-            forkEvery = 32
+            // Robolectric retains resources across classes. A batch of 32
+            // activity tests can exhaust the 2 GB worker in the full suite.
+            forkEvery = 16
             maxHeapSize = '2g'
             // The suite takes about 5 minutes; a test that hangs fails the task here instead of
             // running into CI's 60-minute job limit.

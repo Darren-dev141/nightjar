@@ -31,16 +31,14 @@
     <string name="pair_pc_offline">Wecke den PC und starte seine Streaming-App.\nNutze dasselbe Netzwerk und versuch es erneut.</string>
     <string name="pair_pc_ingame">Beende den Stream am PC und kopple erneut.</string>
     <string name="pair_pairing_title">Mit PC koppeln</string>
-    <string name="pair_pairing_help">Gib diese PIN in der Web-UI des PCs ein, meist auf der PIN- oder Kopplungsseite.</string>
-    <string name="pair_incorrect_pin">PIN abgelehnt. Kopple erneut und gib die neue PIN dieses Geräts in der Web-UI des PCs ein.</string>
+    <string name="pair_pairing_help">Öffne am PC die Weboberfläche der Streaming-App und suche nach der Kopplungsanfrage.</string>
+    <string name="pair_incorrect_pin">PIN abgelehnt. Starte die Kopplung erneut und gib die neue PIN am PC ein.</string>
     <string name="pair_fail">Der PC hat das Koppeln beendet, zum Beispiel weil die PIN nicht rechtzeitig eingegeben wurde. Starte das Koppeln erneut und gib die neue PIN am PC ein.</string>
-    <string name="pair_already_in_progress">Schließe die offene Anfrage am PC ab oder brich sie ab.</string>
+    <string name="pair_already_in_progress">Eine andere Kopplungsanfrage ist offen. Schließe sie am PC ab oder warte, bis sie abläuft. Versuche es dann erneut.</string>
     <string name="wol_pc_online">PC ist online</string>
     <string name="wol_no_mac">Verbinde dich mit dem wachen PC.\nWake-on-LAN-Hilfe: im PC-Menü.</string>
     <string name="wol_waking_pc">PC wird aufgeweckt…</string>
-    <string name="wol_waking_msg">Warte ein paar Sekunden.\nBleibt der PC aus, prüfe Wake-on-LAN.</string>
     <string name="wol_fail">Aufwecken fehlgeschlagen</string>
-    <string name="unpairing">Kopplung wird aufgehoben…</string>
     <string name="unpair_success">Kopplung aufgehoben</string>
     <string name="unpair_fail">Kopplung konnte nicht aufgehoben werden</string>
     <string name="unpair_error">Gerät war nicht gekoppelt</string>
@@ -66,14 +64,13 @@
     <string name="conn_establishing_msg">Verbindung wird gestartet</string>
     <string name="conn_metered">In diesem Netzwerk können Kosten für Daten anfallen, und Streaming verbraucht viele Daten.</string>
     <string name="conn_starting">Wird gestartet</string>
-    <string name="conn_error_title">Verbindungsfehler</string>
-    <string name="conn_terminated_title">Verbindung beendet</string>
+    <string name="conn_error_title">Verbindung fehlgeschlagen</string>
+    <string name="conn_terminated_title">Stream beendet</string>
     <string name="conn_terminated_msg">Die Verbindung wurde beendet.</string>
     <string name="error_code_prefix">Fehlercode:</string>
     <string name="ip_hint">IP-Adresse oder PC-Name</string>
     <string name="searching_pc">Suche nach PCs…</string>
     <string name="yes">Ja</string>
-    <string name="no">Nein</string>
     <string name="lost_connection">Verbindung zum PC verloren</string>
     <string name="title_details">Details</string>
     <string name="help">Hilfe</string>
@@ -97,8 +94,8 @@
     <string name="applist_menu_resume">Fortsetzen</string>
     <string name="applist_menu_quit">Spiel beenden</string>
     <string name="library_quit_on_leave">Spiel beim Verlassen des Streams beenden</string>
-    <string name="library_quit_on_leave_on">An: Trennen beendet es auch auf dem PC</string>
-    <string name="library_quit_on_leave_off">Aus: Trennen lässt es auf dem PC weiterlaufen</string>
+    <string name="library_quit_on_leave_on">Ein · Beim Verlassen kann ungespeicherter Fortschritt verloren gehen.</string>
+    <string name="library_quit_on_leave_off">Aus · Du kannst fortsetzen, wenn die Sitzung auf dem PC offen bleibt.</string>
     <string name="applist_menu_cancel">Abbrechen</string>
     <string name="applist_menu_details">Details anzeigen</string>
     <string name="applist_menu_scut">Verknüpfung erstellen</string>
@@ -161,7 +158,6 @@
     <string name="summary_checkbox_gamepad_motion_sensors">Sendet Gyroskop- und Beschleunigungsdaten des Controllers für Bewegungssteuerung. Ausschalten, falls Spiele fälschlich PlayStation-Tastensymbole anzeigen.</string>
     <string name="title_checkbox_gamepad_motion_fallback">Gerätesensoren nutzen</string>
     <string name="summary_checkbox_gamepad_motion_fallback">Nutzt Gyroskop und Beschleunigungssensor dieses Geräts für Spieler 1, wenn der Controller keine Bewegungssensoren hat. Der PC erkennt ihn teils als PlayStation-Controller.</string>
-    <string name="category_input_settings">Touch und Maus</string>
     <string name="title_trackpad_speed">Trackpad-Tempo</string>
     <string name="title_mouse_speed">Maustempo</string>
     <string name="title_trackpad_sensitivity_x">Trackpad-Empfindlichkeit X</string>
@@ -281,7 +277,6 @@
     <string name="latency_unavailable">Noch keine Daten</string>
     <string name="title_export_latency_csv">Latenz als CSV exportieren</string>
     <string name="latency_csv_empty">Beende einen Stream, bevor du seine Messwerte exportierst.</string>
-    <string name="latency_csv_no_picker">Installiere eine Dateiauswahl, um die CSV zu speichern.</string>
     <string name="latency_csv_saved">Latenz-CSV gespeichert.</string>
     <string name="latency_csv_failed">Latenz-CSV konnte nicht gespeichert werden.</string>
     <string name="latency_csv_lost">Verlorene CSV-Zeilen: %1$d</string>
@@ -321,7 +316,6 @@
     <string name="stream_android_arr">Android ARR: automatische Steuerung. Funktioniert mit jedem kompatiblen PC; Android wählt die tatsächliche Bildwiederholrate.</string>
     <string name="stream_android_max_refresh">Android ARR: auf dieser Android-Version oder diesem Display nicht verfügbar. Die höchste Bildwiederholrate wird angefordert; Bilder warten weiter auf die nächste Bildwiederholung.</string>
     <string name="stream_host_action_failed">PC-Aktion fehlgeschlagen: %1$s</string>
-    <string name="stream_quit_on_leave_progress">%1$s wird auf dem PC beendet …</string>
     <string name="stream_quit_on_leave_failed">%1$s konnte auf dem PC nicht beendet werden und läuft weiter. %2$s</string>
     <string name="host_launch_permission_denied">Erlaube App-Starts für dieses Gerät in der Web-UI des PCs.</string>
     <string name="videoformat_pyrowave">PyroWave (braucht Unterstützung durch den PC)</string>
@@ -427,7 +421,7 @@
     <string name="keyboard_shortcuts_reorder">Ziehen oder auswählen und nach oben oder unten drücken, um die Reihenfolge zu ändern</string>
     <string name="keyboard_shortcuts_move_up">Nach oben</string>
     <string name="keyboard_shortcuts_move_down">Nach unten</string>
-    <string name="stream_disconnect_confirm">Die Verbindung zum Stream trennen?\nDie Sitzung wartet auf dem PC, bereit zum Fortsetzen.</string>
+    <string name="stream_disconnect_confirm">Nightjar beendet das Spiel nicht. Du kannst fortfahren, wenn der PC die Sitzung offen hält.</string>
     <string name="title_stream_menu_button_y">Y im Kontrollzentrum</string>
     <string name="title_stream_menu_button_x">X im Kontrollzentrum</string>
     <string name="title_stream_menu_button_lb">LB im Kontrollzentrum</string>
@@ -442,7 +436,6 @@
         <item>An</item>
         <item>An, am Spiel ausgerichtet</item>
     </string-array>
-    <string name="tag_unused_adaptive_screen">Nicht verwendet: Dieser Bildschirm legt seine Bildwiederholung selbst fest</string>
     <string name="tag_unused_refresh">Nicht verwendet bei %1$d Hz dieses Bildschirms: Das ist nicht das 2- bis 4-Fache der Bildrate</string>
     <string name="tag_unused_refresh_switched">Nicht verwendet bei den %1$d Hz, auf die Streams diesen Bildschirm umschalten: Das ist nicht das 2- bis 4-Fache der Bildrate</string>
     <string name="tag_unused_with">Nicht mit %1$s verwendbar</string>
@@ -503,8 +496,8 @@
     <string name="simple_hdr_auto">Auto (empfohlen)</string>
     <string name="title_simple_console">Konsolenmodus</string>
     <string name="summary_simple_console">Öffnet direkt einen Vollbild-Spielelauncher für Controller und Fernbedienungen. Ausschalten, um stattdessen mit der PC-Liste zu starten.</string>
-    <string name="simple_back_to_recommended">Zurück zu Empfohlen</string>
-    <string name="summary_simple_back_to_recommended">Setzt die drei obigen Auswahlen (und die gesteuerten Einstellungen) auf die empfohlenen Standardwerte zurück.</string>
+    <string name="simple_back_to_recommended">Streameinstellungen zurücksetzen</string>
+    <string name="summary_simple_back_to_recommended">Empfohlene Videoeinstellungen wiederherstellen. Der Konsolenmodus bleibt unverändert.</string>
     <string name="simple_profile_failed">Die empfohlenen Einstellungen konnten auf diesem Gerät nicht gelesen werden</string>
     <string name="settings_section_simple">Empfohlen</string>
     <string name="settings_section_simple_summary">Schnellvoreinstellungen für Flüssigkeit, Qualität und HDR.</string>
@@ -659,14 +652,10 @@
     <string name="backup_folder_not_set">Kein Ordner gewählt. Wählen Sie über den Android-Speicher einen lokalen oder Cloud-Ordner.</string>
     <string name="backup_folder_revoked">Der Zugriff auf den Ordner wurde entzogen. Wählen Sie den Sicherungsordner erneut aus.</string>
     <string name="backup_folder_ready">Sicherungsordner verbunden und bereit.</string>
-    <string name="backup_folder_saved">Sicherungsordner gespeichert</string>
     <string name="backup_folder_last_synced">Zuletzt gesichert: %1$s</string>
     <string name="backup_export_dialog_title">Sicherung mit Passwort schützen</string>
     <string name="backup_export_success">Verschlüsselte Sicherung gespeichert</string>
-    <string name="backup_folder_sync_success">In Ordner gesichert</string>
-    <string name="backup_export_failed">Sicherung fehlgeschlagen: %1$s</string>
     <string name="backup_wrong_password">Falsches Passwort oder beschädigte Sicherungsdatei.</string>
-    <string name="backup_restore_failed">Wiederherstellung fehlgeschlagen: %1$s</string>
     <string name="backup_preview_title">Änderungen vor dem Wiederherstellen prüfen</string>
     <string name="backup_preview_section_line">%1$s: %2$d Einträge (+%3$d neu, ~%4$d geändert, -%5$d entfernt)</string>
     <string name="backup_section_preferences">Einstellungen</string>
@@ -694,7 +683,7 @@
     <string name="widget_wake_sent">Wake-Paket an %1$s gesendet</string>
     <string name="widget_config_title">PC-Widget einrichten</string>
     <string name="widget_config_empty">Koppeln Sie zuerst einen PC in Nightjar, bevor Sie dieses Widget hinzufügen.</string>
-    <string name="pc_list_not_seen_hint">Nicht in diesem Netzwerk zu sehen? Prüfe, ob beide Geräte im selben Netzwerk sind, oder füge den PC per Adresse hinzu.</string>
+    <string name="pc_list_not_seen_hint">PC nicht zu sehen? Prüfe, ob beide Geräte im selben Netzwerk sind, oder wähle „PC hinzufügen“.</string>
     <string name="widget_config_prompt">Wählen Sie einen gekoppelten PC für Ihren Startbildschirm:</string>
     <string name="widget_quick_app_none">Laufendes Spiel fortsetzen oder Bibliothek öffnen</string>
     <string name="widget_config_pick_app_title">Schnellstart-Aktion wählen</string>

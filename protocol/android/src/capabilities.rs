@@ -102,6 +102,9 @@ fn feature_key(feature: Feature) -> &'static str {
         Feature::AckedLtr => "acked_ltr",
         Feature::HdrCalibration => "hdr_calibration",
         Feature::GamepadOverride => "gamepad_override",
+        Feature::WorkstationWorkspaces => "workstation_workspaces",
+        Feature::WorkstationControl => "workstation_control",
+        Feature::PairingGuide => "pairing_guide",
         Feature::WifiKeepAwake => "wifi_keep_awake",
     }
 }
@@ -299,6 +302,114 @@ mod tests {
         assert_eq!(
             round["ok"]["features"]["wifi_keep_awake"]["state"],
             "supported"
+        );
+    }
+
+    #[test]
+    fn workstation_workspaces_needs_current_listing_and_live_view_permission() {
+        let xml = r#"<root status_code="200"><PairStatus>1</PairStatus>
+            <RustHostVersion>8.0.0</RustHostVersion><Permission>4294967295</Permission>
+            <NativeApiVersion>1</NativeApiVersion>
+        </root>"#;
+        let out: Value = serde_json::from_str(&call(Some(
+            &json!({"op": "from_xml", "xml": xml}).to_string(),
+        )))
+        .unwrap();
+        let caps_json = out["ok"]["json"].as_str().unwrap().to_owned();
+        let with_native = |features: &str, view: bool, launch: bool, host_control: bool| -> Value {
+            let native = json!({
+                "api_version": 1,
+                "host": {"name": "RL", "version": "8.0.0", "unique_id": "rl"},
+                "features": if features.is_empty() { vec![] } else { vec![features] },
+                "permissions": {
+                    "list": true,
+                    "view": view,
+                    "launch": launch,
+                    "host_control": host_control
+                }
+            })
+            .to_string();
+            serde_json::from_str(&call(Some(
+                &json!({"op": "with_native", "caps": caps_json.as_str(), "native": native})
+                    .to_string(),
+            )))
+            .unwrap()
+        };
+        let advertised = with_native("workstation.workspaces.v1", true, false, false);
+        assert_eq!(
+            advertised["ok"]["features"]["workstation_workspaces"]["state"],
+            "supported"
+        );
+        let unsupported = with_native("", true, true, true);
+        assert_eq!(
+            unsupported["ok"]["features"]["workstation_workspaces"]["state"],
+            "unsupported"
+        );
+        assert!(unsupported["ok"]["features"]["workstation_workspaces"]["reason"].is_null());
+        let lost_view = with_native("workstation.workspaces.v1", false, true, true);
+        assert_eq!(
+            lost_view["ok"]["features"]["workstation_workspaces"]["state"],
+            "unsupported"
+        );
+        assert_eq!(
+            lost_view["ok"]["features"]["workstation_workspaces"]["reason"],
+            "VIEW_PERMISSION"
+        );
+    }
+
+    #[test]
+    fn pairing_guide_wire_projection_is_available_unpaired_only_on_known_version() {
+        let snapshot = |xml: &str| -> Value {
+            let out: Value = serde_json::from_str(&call(Some(
+                &json!({"op": "from_xml", "xml": xml}).to_string(),
+            )))
+            .unwrap();
+            out["ok"].clone()
+        };
+        let unpaired = snapshot(
+            r#"<root status_code="200"><PairStatus>0</PairStatus><Permission>0</Permission>
+                <RustHostVersion>3.1.0</RustHostVersion><PairingGuide>1</PairingGuide></root>"#,
+        );
+        assert_eq!(unpaired["features"]["pairing_guide"]["state"], "supported");
+        assert!(unpaired["features"]["pairing_guide"]["reason"].is_null());
+        let round_json = unpaired["json"].as_str().unwrap().to_owned();
+        let round: Value = serde_json::from_str(&call(Some(
+            &json!({"op": "from_json", "json": round_json}).to_string(),
+        )))
+        .unwrap();
+        assert_eq!(
+            round["ok"]["features"]["pairing_guide"]["state"],
+            "supported"
+        );
+
+        let known_host = r#"<root status_code="200"><RustHostVersion>3.1.0</RustHostVersion>"#;
+        for bad in ["0", "-1", "bad", "", "65536"] {
+            let xml = format!("{known_host}<PairingGuide>{bad}</PairingGuide></root>");
+            let caps = snapshot(&xml);
+            assert_eq!(
+                caps["features"]["pairing_guide"]["state"], "unsupported",
+                "{bad}"
+            );
+            assert!(
+                caps["features"]["pairing_guide"]["reason"].is_null(),
+                "{bad}"
+            );
+        }
+        let absent = snapshot(&format!("{known_host}</root>"));
+        assert_eq!(absent["features"]["pairing_guide"]["state"], "unsupported");
+        let newer = snapshot(&format!(
+            "{known_host}<PairingGuide>2</PairingGuide></root>"
+        ));
+        assert_eq!(newer["features"]["pairing_guide"]["state"], "unsupported");
+        assert!(newer["features"]["pairing_guide"]["reason"].is_null());
+        let unknown =
+            snapshot(r#"<root status_code="200"><appversion>7.1.431.0</appversion></root>"#);
+        assert_eq!(unknown["features"]["pairing_guide"]["state"], "unknown");
+        let unknown_caps: Value =
+            serde_json::from_str(&call(Some(&json!({"op": "unknown"}).to_string()))).unwrap();
+        assert_eq!(
+            unknown_caps["ok"]["features"]["pairing_guide"]["state"],
+            "unknown"
         );
     }
 

@@ -92,4 +92,6 @@
     <string name="stream_diagnostics">Diagnostyka strumienia i urządzenia</string>
     <string name="diagnostics_copy">Kopiuj diagnostykę</string>
     <string name="diagnostics_copied">Skopiowano diagnostykę</string>
+    <string name="stream_leave_and_quit">Wyjdź i zakończ grę</string>
+    <string name="stream_leave_and_quit_confirm">Gra zakończy się przy rozłączeniu. Niezapisane postępy zostaną utracone.</string>
 </resources>

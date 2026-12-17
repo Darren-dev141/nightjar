@@ -26,14 +26,6 @@ public class MaterialListPreference extends ListPreference {
         }
     }
 
-    /** A setting with a preview card shows the picture of its value in its row (SettingsPreviews). */
-    @Override
-    public View getView(View convertView, ViewGroup parent) {
-        View view = super.getView(convertView, parent);
-        SettingsPreviews.bind(this, view, parent);
-        return view;
-    }
-
     private void showHelp() {
         UiHelper.showDialog(getContext(), new NavigationDialogBuilder(getContext()).setTitle(getTitle())
                 .setMessage(getDialogMessage()).setPositiveButton(android.R.string.ok, null).create());

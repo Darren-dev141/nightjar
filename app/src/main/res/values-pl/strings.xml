@@ -31,16 +31,14 @@
     <string name="pair_pc_offline">Wybudź komputer i uruchom na nim aplikację do strumieniowania.\nUżyj tej samej sieci, a potem spróbuj ponownie.</string>
     <string name="pair_pc_ingame">Zatrzymaj strumień na komputerze, a potem sparuj ponownie.</string>
     <string name="pair_pairing_title">Parowanie z komputerem</string>
-    <string name="pair_pairing_help">Wpisz ten kod PIN w interfejsie WWW komputera, zwykle na stronie kodu PIN lub parowania.</string>
-    <string name="pair_incorrect_pin">Kod PIN odrzucony. Spróbuj sparować ponownie i wpisz nowy kod PIN wyświetlony na tym urządzeniu w interfejsie WWW komputera.</string>
+    <string name="pair_pairing_help">Na komputerze otwórz interfejs WWW aplikacji do strumieniowania i znajdź prośbę o sparowanie.</string>
+    <string name="pair_incorrect_pin">PIN został odrzucony. Rozpocznij parowanie ponownie i wpisz nowy PIN na komputerze.</string>
     <string name="pair_fail">Komputer zakończył parowanie, na przykład dlatego, że kod PIN nie został wpisany na czas. Rozpocznij parowanie ponownie i wpisz nowy kod PIN na komputerze.</string>
-    <string name="pair_already_in_progress">Dokończ lub anuluj oczekujące żądanie na komputerze.</string>
+    <string name="pair_already_in_progress">Inna prośba o sparowanie oczekuje na zatwierdzenie. Dokończ parowanie na komputerze lub poczekaj, aż prośba wygaśnie, i spróbuj ponownie.</string>
     <string name="wol_pc_online">Komputer jest online</string>
     <string name="wol_no_mac">Najpierw połącz się, gdy komputer jest włączony.\nZobacz Konfigurację Wake-on-LAN w menu komputera.</string>
     <string name="wol_waking_pc">Wybudzanie komputera…</string>
-    <string name="wol_waking_msg">Poczekaj kilka sekund.\nJeśli komputer nadal śpi, sprawdź Wake-on-LAN.</string>
     <string name="wol_fail">Nie udało się wysłać pakietów Wake-on-LAN</string>
-    <string name="unpairing">Usuwanie parowania…</string>
     <string name="unpair_success">Parowanie usunięte</string>
     <string name="unpair_fail">Nie udało się usunąć parowania</string>
     <string name="unpair_error">Urządzenie nie było sparowane</string>
@@ -66,14 +64,13 @@
     <string name="conn_establishing_msg">Nawiązywanie połączenia</string>
     <string name="conn_metered">Ta sieć może naliczać opłaty za dane, a strumieniowanie zużywa ich dużo.</string>
     <string name="conn_starting">Uruchamianie</string>
-    <string name="conn_error_title">Błąd połączenia</string>
-    <string name="conn_terminated_title">Połączenie zakończone</string>
+    <string name="conn_error_title">Nie udało się połączyć</string>
+    <string name="conn_terminated_title">Transmisja zakończona</string>
     <string name="conn_terminated_msg">Połączenie zostało przerwane.</string>
     <string name="error_code_prefix">Kod błędu:</string>
     <string name="ip_hint">Adres IP lub nazwa komputera</string>
     <string name="searching_pc">Wyszukiwanie komputerów…</string>
     <string name="yes">Tak</string>
-    <string name="no">Nie</string>
     <string name="lost_connection">Utracono połączenie z komputerem</string>
     <string name="title_details">Szczegóły</string>
     <string name="help">Pomoc</string>
@@ -97,8 +94,8 @@
     <string name="applist_menu_resume">Wznów</string>
     <string name="applist_menu_quit">Zamknij grę</string>
     <string name="library_quit_on_leave">Zamykaj grę po opuszczeniu strumienia</string>
-    <string name="library_quit_on_leave_on">Wł.: rozłączenie zamyka grę także na komputerze</string>
-    <string name="library_quit_on_leave_off">Wył.: po rozłączeniu gra działa dalej na komputerze</string>
+    <string name="library_quit_on_leave_on">Wł. · Po wyjściu możesz utracić niezapisane postępy.</string>
+    <string name="library_quit_on_leave_off">Wył. · Możesz wznowić grę, jeśli sesja na komputerze pozostanie otwarta.</string>
     <string name="applist_menu_cancel">Anuluj</string>
     <string name="applist_menu_details">Pokaż szczegóły</string>
     <string name="applist_menu_scut">Utwórz skrót</string>
@@ -161,7 +158,6 @@
     <string name="summary_checkbox_gamepad_motion_sensors">Wysyła dane żyroskopu i akcelerometru do celowania ruchem. Wyłącz, jeśli gry przełączają się na błędne ikony PlayStation.</string>
     <string name="title_checkbox_gamepad_motion_fallback">Używaj czujników ruchu urządzenia</string>
     <string name="summary_checkbox_gamepad_motion_fallback">Użyj żyroskopu i akcelerometru tego urządzenia dla Gracza 1, gdy kontroler nie ma czujników ruchu. Komputer może rozpoznać go jako kontroler PlayStation.</string>
-    <string name="category_input_settings">Dotyk i mysz</string>
     <string name="title_trackpad_speed">Szybkość touchpada</string>
     <string name="title_mouse_speed">Szybkość myszy</string>
     <string name="title_trackpad_sensitivity_x">Czułość touchpada X</string>
@@ -281,7 +277,6 @@
     <string name="latency_unavailable">brak danych</string>
     <string name="title_export_latency_csv">Eksportuj CSV opóźnień</string>
     <string name="latency_csv_empty">Zakończ strumień przed wyeksportowaniem jego czasów.</string>
-    <string name="latency_csv_no_picker">Zainstaluj selektor plików, aby zapisać CSV.</string>
     <string name="latency_csv_saved">CSV opóźnień zapisany.</string>
     <string name="latency_csv_failed">Nie udało się zapisać CSV opóźnień.</string>
     <string name="latency_csv_lost">Wiersze CSV utracone przez zaległości: %1$d</string>
@@ -321,7 +316,6 @@
     <string name="stream_android_arr">ARR Androida: zasada automatyczna. Działa z każdym zgodnym komputerem; Android wybiera rzeczywistą częstotliwość odświeżania.</string>
     <string name="stream_android_max_refresh">ARR Androida: niedostępne w tej wersji Androida lub na tym ekranie. Żądana jest najwyższa częstotliwość; klatki nadal czekają na kolejne odświeżenie.</string>
     <string name="stream_host_action_failed">Działanie komputera nie powiodło się: %1$s</string>
-    <string name="stream_quit_on_leave_progress">Zamykanie %1$s na komputerze…</string>
     <string name="stream_quit_on_leave_failed">Nie udało się zamknąć %1$s na komputerze, więc nadal działa. %2$s</string>
     <string name="host_launch_permission_denied">Zezwól temu urządzeniu na uruchamianie aplikacji w interfejsie WWW komputera.</string>
     <string name="videoformat_pyrowave">PyroWave (wymaga obsługi przez komputer)</string>
@@ -427,7 +421,7 @@
     <string name="keyboard_shortcuts_reorder">Przeciągnij albo wybierz i naciśnij w górę lub w dół, aby zmienić kolejność</string>
     <string name="keyboard_shortcuts_move_up">Przenieś w górę</string>
     <string name="keyboard_shortcuts_move_down">Przenieś w dół</string>
-    <string name="stream_disconnect_confirm">Rozłączyć się ze streamem?\nSesja czeka na PC, gotowa do wznowienia.</string>
+    <string name="stream_disconnect_confirm">Nightjar nie zakończy gry. Możesz ją wznowić, jeśli komputer zachowa otwartą sesję.</string>
     <string name="title_stream_menu_button_y">Y w Centrum sterowania</string>
     <string name="title_stream_menu_button_x">X w Centrum sterowania</string>
     <string name="title_stream_menu_button_lb">LB w Centrum sterowania</string>
@@ -442,7 +436,6 @@
         <item>Wł.</item>
         <item>Wł., dopasowana do gry</item>
     </string-array>
-    <string name="tag_unused_adaptive_screen">Nie używane: ten ekran sam ustawia odświeżanie</string>
     <string name="tag_unused_refresh">Nie używane przy %1$d Hz tego ekranu: to nie jest 2–4 razy liczba klatek na sekundę</string>
     <string name="tag_unused_refresh_switched">Nie używane przy %1$d Hz, na które strumienie przełączają ten ekran: to nie jest 2–4 razy liczba klatek na sekundę</string>
     <string name="tag_unused_with">Nie używane z %1$s</string>
@@ -503,8 +496,8 @@
     <string name="simple_hdr_auto">Automatycznie (zalecane)</string>
     <string name="title_simple_console">Tryb konsoli</string>
     <string name="summary_simple_console">Otwiera od razu pełnoekranowy launcher gier zaprojektowany dla kontrolerów i pilotów. Wyłącz, aby zamiast tego zaczynać od listy komputerów.</string>
-    <string name="simple_back_to_recommended">Wróć do zalecanych</string>
-    <string name="summary_simple_back_to_recommended">Przywraca powyższe trzy wybory (oraz powiązane z nimi ustawienia) do zalecanych wartości domyślnych.</string>
+    <string name="simple_back_to_recommended">Resetuj ustawienia transmisji</string>
+    <string name="summary_simple_back_to_recommended">Przywróć zalecane ustawienia wideo. Tryb konsoli nie zmieni się.</string>
     <string name="simple_profile_failed">Nie udało się odczytać zalecanych ustawień na tym urządzeniu</string>
     <string name="settings_section_simple">Zalecane</string>
     <string name="settings_section_simple_summary">Szybkie ustawienia płynności, jakości i HDR.</string>
@@ -659,14 +652,10 @@
     <string name="backup_folder_not_set">Nie wybrano folderu. Wybierz folder lokalny lub w chmurze.</string>
     <string name="backup_folder_revoked">Cofnięto dostęp do folderu. Wybierz folder kopii ponownie.</string>
     <string name="backup_folder_ready">Folder kopii jest połączony i gotowy.</string>
-    <string name="backup_folder_saved">Zapisano folder kopii</string>
     <string name="backup_folder_last_synced">Ostatnia kopia: %1$s</string>
     <string name="backup_export_dialog_title">Zabezpiecz kopię hasłem</string>
     <string name="backup_export_success">Zapisano zaszyfrowaną kopię</string>
-    <string name="backup_folder_sync_success">Zapisano kopię w folderze</string>
-    <string name="backup_export_failed">Błąd tworzenia kopii: %1$s</string>
     <string name="backup_wrong_password">Nieprawidłowe hasło lub uszkodzony plik kopii.</string>
-    <string name="backup_restore_failed">Błąd przywracania: %1$s</string>
     <string name="backup_preview_title">Przejrzyj zmiany przed przywróceniem</string>
     <string name="backup_preview_section_line">%1$s: %2$d pozycji (+%3$d dodanych, ~%4$d zmienionych, -%5$d usuniętych)</string>
     <string name="backup_section_preferences">Ustawienia</string>
@@ -694,7 +683,7 @@
     <string name="widget_wake_sent">Wysłano pakiet wybudzania do %1$s</string>
     <string name="widget_config_title">Konfiguruj widżet PC</string>
     <string name="widget_config_empty">Najpierw sparuj PC w Nightjar przed dodaniem tego widżetu.</string>
-    <string name="pc_list_not_seen_hint">Nie widać go w tej sieci? Sprawdź, czy oba urządzenia są w tej samej sieci, lub dodaj komputer po adresie.</string>
+    <string name="pc_list_not_seen_hint">Nie widzisz komputera? Sprawdź, czy oba urządzenia są w tej samej sieci, lub wybierz Dodaj komputer.</string>
     <string name="widget_config_prompt">Wybierz sparowany PC do przypięcia na ekranie głównym:</string>
     <string name="widget_quick_app_none">Wznów uruchomioną grę lub otwórz bibliotekę</string>
     <string name="widget_config_pick_app_title">Wybierz akcję szybkiego uruchomienia</string>

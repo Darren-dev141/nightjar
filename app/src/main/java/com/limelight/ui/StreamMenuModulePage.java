@@ -1,6 +1,6 @@
 /**
  * One module's page of the Control Center for {@link StreamMenu}: the cards nightjar-policy's {@code control_center::dock}
- * gives the module (the user's shortcuts and Add at the end of Quick), a switch among its rows as one more card, the
+ * gives the module, a switch among its rows as one more card, the
  * bitrate as a wide card with its track inside, the rows that say something about the stream with their value, then the
  * rows that lead one level down. Quick starts with what the stream had to say when it started, Picture ends with the
  * video encoder's load while the PC reports it, and Clips with Instant Replay's state.

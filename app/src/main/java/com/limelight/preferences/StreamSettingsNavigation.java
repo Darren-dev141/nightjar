@@ -37,8 +37,6 @@ final class StreamSettingsNavigation {
     ShellBar.Destination startRoot;
     int previousDisplayId = Display.INVALID_DISPLAY;
     int previousDisplayPixelCount;
-    /** The two-pane screen shows a section before one is picked; this one is only that default, not the user's choice. */
-    private boolean sectionDefaulted;
     /** The next right-pane list takes focus: a section was opened by the D-pad, or a result or deep link picked a row. */
     boolean enterPane;
     private boolean firstFocusPlaced;
@@ -111,9 +109,9 @@ final class StreamSettingsNavigation {
         if (fragment instanceof StreamSettings.RootFragment) ((StreamSettings.RootFragment) fragment).applyFold();
     }
 
-    /** The section the right pane shows before one is picked: Recommended, the first row of the list across all form factors. */
+    /** The section the right pane shows before one is picked: Essentials, the first row of the list across all form factors. */
     private String defaultSection() {
-        return "simple";
+        return SettingsEssentials.SECTION;
     }
 
     void reloadSettings() {
@@ -133,7 +131,6 @@ final class StreamSettingsNavigation {
         activity.section = StreamSettings.normalizeSection(activity.section);
         if (activity.twoPane && activity.section == null) {
             activity.section = defaultSection();
-            sectionDefaulted = true;
         }
         // A section behind More settings shows with its row: the fold is open while it does, and on a phone when Back
         // returns from it to the list.
@@ -295,6 +292,21 @@ final class StreamSettingsNavigation {
                 offset = Math.max(fade, row.getTop() - list.getListPaddingTop());
             }
             list.setSelectionFromTop(position, offset);
+            // ListView may apply its own selection after the initial focus transfer.
+            // Keep the gap above the first row so the fade cannot cover its ring.
+            if (position == 1 && list.getFirstVisiblePosition() > 0) {
+                int firstOffset = offset;
+                list.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                    @Override public boolean onPreDraw() {
+                        list.getViewTreeObserver().removeOnPreDrawListener(this);
+                        if (list.hasFocus() && list.getFirstVisiblePosition() > 0 && list.getSelectedItemPosition() == position) {
+                            list.scrollListBy(-firstOffset);
+                            return false;
+                        }
+                        return true;
+                    }
+                });
+            }
         }
     }
 
@@ -312,7 +324,7 @@ final class StreamSettingsNavigation {
      * would change under it. While a preview is on its way the mark waits for it, and moves with the pane.
      */
     void sectionRowSelected(String key) {
-        if (StreamSettings.SECTIONS.containsKey(key)) {
+        if (StreamSettings.normalizeSection(key) != null) {
             previewSection(key);
         } else {
             navigationHandler.removeCallbacks(sectionPreview);
@@ -396,14 +408,12 @@ final class StreamSettingsNavigation {
 
     void openSearchResult(String targetSection, String key) {
         activity.returnSearchQuery = activity.searchQuery;
-        returnSearchSection = savedSection();
+        returnSearchSection = activity.section;
         // The right pane always shows a section; a result that lives in the list of sections (the presets) keeps the one it had.
         if (targetSection != null || !activity.twoPane) {
             activity.section = targetSection;
-            sectionDefaulted = false;
         } else if (activity.section == null) {
             activity.section = defaultSection();
-            sectionDefaulted = true;
         }
         activity.searchResultKey = key;
         if (SettingRules.WHEN_ROWS.contains(key)) activity.revealed.add(key);
@@ -472,14 +482,8 @@ final class StreamSettingsNavigation {
         }
     }
 
-    /** The section the user picked: not the one a wide screen shows before any is, which a narrow screen would open inside. */
-    String savedSection() {
-        return sectionDefaulted ? null : activity.section;
-    }
-
     void showSection(String newSection) {
         activity.section = newSection;
-        sectionDefaulted = false;
         if (activity.twoPane && !activity.searchQuery.isEmpty()) {
             // Picking a section ends the search; setSearchQuery shows the section.
             activity.returnSearchQuery = null;
@@ -503,14 +507,13 @@ final class StreamSettingsNavigation {
         } else if (activity.returnSearchQuery != null) {
             String query = activity.returnSearchQuery;
             activity.section = returnSearchSection;
-            sectionDefaulted = false;
             activity.returnSearchQuery = null;
             returnSearchSection = null;
             setSearchQuery(query);
         } else if (activity.twoPane && inContentPane(focusOwner())) {
             focusSectionList();
-        } else if (activity.section != null && !activity.twoPane) {
-            showSection(null);
+        } else if (!activity.twoPane && !SettingsEssentials.SECTION.equals(activity.section)) {
+            showSection(activity.section == null ? SettingsEssentials.SECTION : null);
         } else {
             finishSettings();
         }
@@ -549,7 +552,7 @@ final class StreamSettingsNavigation {
     }
 
     void saveInstanceState(Bundle outState, String stateSection, String stateMoreOpen) {
-        outState.putString(stateSection, savedSection());
+        outState.putString(stateSection, activity.section);
         outState.putString("search", activity.searchQuery);
         outState.putString("return_search", activity.returnSearchQuery);
         outState.putString("return_section", returnSearchSection);

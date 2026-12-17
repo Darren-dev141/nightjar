@@ -25,6 +25,8 @@ use nightjar_core::http::native_api::audio::{Audio, AudioWrite};
 use nightjar_core::http::native_api::radeon::{Radeon, SettingsWrite};
 use nightjar_core::http::native_api::session::{ActionId, CouchMenu, CouchMenuRequest, Session};
 use nightjar_core::http::native_api::wake::Wake;
+use nightjar_core::http::native_api::workstation;
+use nightjar_core::http::native_api::workstation_workspaces as workspaces;
 use nightjar_core::http::{
     AddedGame, ClientIdentity, Coop, CoopJoined, Error, GuestAction, HostClient, HostUpdate,
     InviteCreate, InviteCreated, NativeCapabilities, NativeLibrary, PairingApprove,
@@ -48,6 +50,35 @@ pub struct Endpoint {
 /// The calls of `HostClient` this module makes, so the dispatch is testable without a host.
 pub trait Host {
     fn capabilities_with_files(&self) -> Result<NativeCapabilities, Error>;
+    fn workstation_workspaces(
+        &self,
+        request: &workspaces::Request,
+    ) -> Result<workspaces::Response, Error>;
+    fn workstation_status(&self) -> Result<workstation::Status, Error>;
+    fn workstation_session(
+        &self,
+        request: &workstation::SessionRequest,
+    ) -> Result<workstation::SessionReply, Error>;
+    fn workstation_viewers(
+        &self,
+        request: &workstation::ViewersRequest,
+    ) -> Result<workstation::Viewers, Error>;
+    fn workstation_displays(
+        &self,
+        request: &workstation::DisplaysRequest,
+    ) -> Result<workstation::Displays, Error>;
+    fn workstation_apps(
+        &self,
+        request: &workstation::AppsRequest,
+    ) -> Result<workstation::Apps, Error>;
+    fn workstation_manage(
+        &self,
+        request: &workstation::ManageRequest,
+    ) -> Result<workstation::Manage, Error>;
+    fn workstation_browser(
+        &self,
+        request: &workstation::BrowserRequest,
+    ) -> Result<workstation::Browser, Error>;
     fn library(&self) -> Result<NativeLibrary, Error>;
     fn library_with_unadded(&self, include_unadded: bool) -> Result<NativeLibrary, Error>;
     fn add_to_library(&self, game_id: &str) -> Result<Option<AddedGame>, Error>;
@@ -81,6 +112,51 @@ pub trait Host {
 }
 
 impl Host for HostClient {
+    fn workstation_workspaces(
+        &self,
+        request: &workspaces::Request,
+    ) -> Result<workspaces::Response, Error> {
+        HostClient::workstation_workspaces(self, request)
+    }
+    fn workstation_status(&self) -> Result<workstation::Status, Error> {
+        HostClient::workstation_status(self)
+    }
+    fn workstation_session(
+        &self,
+        request: &workstation::SessionRequest,
+    ) -> Result<workstation::SessionReply, Error> {
+        HostClient::workstation_session(self, request)
+    }
+    fn workstation_viewers(
+        &self,
+        request: &workstation::ViewersRequest,
+    ) -> Result<workstation::Viewers, Error> {
+        HostClient::workstation_viewers(self, request)
+    }
+    fn workstation_displays(
+        &self,
+        request: &workstation::DisplaysRequest,
+    ) -> Result<workstation::Displays, Error> {
+        HostClient::workstation_displays(self, request)
+    }
+    fn workstation_apps(
+        &self,
+        request: &workstation::AppsRequest,
+    ) -> Result<workstation::Apps, Error> {
+        HostClient::workstation_apps(self, request)
+    }
+    fn workstation_manage(
+        &self,
+        request: &workstation::ManageRequest,
+    ) -> Result<workstation::Manage, Error> {
+        HostClient::workstation_manage(self, request)
+    }
+    fn workstation_browser(
+        &self,
+        request: &workstation::BrowserRequest,
+    ) -> Result<workstation::Browser, Error> {
+        HostClient::workstation_browser(self, request)
+    }
     fn capabilities_with_files(&self) -> Result<NativeCapabilities, Error> {
         self.native_capabilities_with_files()
     }
@@ -403,6 +479,30 @@ fn argument_error(message: String) -> String {
     error_envelope(&Error::InvalidArgument(message))
 }
 
+fn execute_workstation_post<Q, R>(
+    host: &dyn Host,
+    argument: &str,
+    call: impl FnOnce(&Q) -> Result<R, Error>,
+) -> String
+where
+    Q: serde::de::DeserializeOwned,
+    R: Serialize,
+{
+    // Validate strictly before touching the network. Never echo parse errors,
+    // which could contain the caller's opaque attachment token.
+    let Some(request) = (argument.len() <= workstation::MAX_REQUEST_BYTES)
+        .then(|| serde_json::from_str::<Q>(argument).ok())
+        .flatten()
+    else {
+        return argument_error("Invalid workstation request.".into());
+    };
+    match host.capabilities_with_files() {
+        Ok(caps) if caps.offers_workstation_control() => ok(call(&request)),
+        Ok(_) => error_envelope(&Error::workspace_access_lost()),
+        Err(error) => ok::<Value>(Err(error)),
+    }
+}
+
 fn power_json(reply: &PowerReply) -> Value {
     json!({
         "status": reply.status,
@@ -480,6 +580,50 @@ pub fn execute(host: &dyn Host, op: &str, argument: &str) -> String {
                 Ok(None) => ok::<Value>(Ok(Value::Null)),
                 Err(e) => ok::<Value>(Err(e)),
             }
+        }
+        "workstation.workspaces" => {
+            // Validate before touching the network. A parse error may include private values.
+            let Some(request) = (argument.len() <= workspaces::MAX_REQUEST_BYTES)
+                .then(|| serde_json::from_str::<workspaces::Request>(argument).ok())
+                .flatten()
+            else {
+                return argument_error("Invalid workspace request.".into());
+            };
+            match host.capabilities_with_files() {
+                Ok(caps) if caps.offers_workstation_workspaces() => {
+                    ok(host.workstation_workspaces(&request))
+                }
+                Ok(_) => error_envelope(&Error::workspace_access_lost()),
+                Err(error) => ok::<Value>(Err(error)),
+            }
+        }
+        "workstation.status" => {
+            if !argument.trim().is_empty() {
+                return argument_error("Invalid workstation status request.".into());
+            }
+            match host.capabilities_with_files() {
+                Ok(caps) if caps.offers_workstation_control() => ok(host.workstation_status()),
+                Ok(_) => error_envelope(&Error::workspace_access_lost()),
+                Err(error) => ok::<Value>(Err(error)),
+            }
+        }
+        "workstation.session" => {
+            execute_workstation_post(host, argument, |r| host.workstation_session(r))
+        }
+        "workstation.viewers" => {
+            execute_workstation_post(host, argument, |r| host.workstation_viewers(r))
+        }
+        "workstation.displays" => {
+            execute_workstation_post(host, argument, |r| host.workstation_displays(r))
+        }
+        "workstation.apps" => {
+            execute_workstation_post(host, argument, |r| host.workstation_apps(r))
+        }
+        "workstation.manage" => {
+            execute_workstation_post(host, argument, |r| host.workstation_manage(r))
+        }
+        "workstation.browser" => {
+            execute_workstation_post(host, argument, |r| host.workstation_browser(r))
         }
         "session" => ok(host.session()),
         "session_move" => ok(host.stream_move()),

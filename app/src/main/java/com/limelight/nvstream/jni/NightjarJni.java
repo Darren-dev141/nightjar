@@ -434,6 +434,154 @@ public final class NightjarJni {
 
     public static native void echoDestroy(long handle);
 
+    // --- Work sessions (work_session.rs) ---
+
+    public static String workSessionOpen(
+            String address, int httpPort, int httpsPort, int workPort,
+            String serverCertificatePem, String uniqueId,
+            byte[] clientCertificateDer, byte[] clientPrivateKeyPkcs8,
+            String attachmentToken, long generation, String role, String scope,
+            boolean workspacesOffered) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionOpen(address, httpPort, httpsPort, workPort,
+                serverCertificatePem, uniqueId, clientCertificateDer, clientPrivateKeyPkcs8,
+                attachmentToken, generation, role, scope, workspacesOffered);
+    }
+
+    public static String workSessionClose(long handle, String reason) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionClose(handle, reason);
+    }
+
+    public static String workSessionSurfaces(long handle) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionSurfaces(handle);
+    }
+
+    public static String workSessionApplySnapshot(long handle, String snapshotJson) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionApplySnapshot(handle, snapshotJson);
+    }
+
+    public static String workSessionFocusSurface(long handle, long windowId, long incarnation) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionFocusSurface(handle, windowId, incarnation);
+    }
+
+    public static String workSessionSendKey(long handle, int hidCode, boolean down) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionSendKey(handle, hidCode, down);
+    }
+
+    public static String workSessionSendPointer(
+            long handle, long windowId, long incarnation, int viewWidth, int viewHeight,
+            float x, float y, int actionCode, int button) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionSendPointer(handle, windowId, incarnation, viewWidth, viewHeight,
+                x, y, actionCode, button);
+    }
+
+    public static String workSessionReleaseInput(long handle) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionReleaseInput(handle);
+    }
+
+    public static String workSessionPoll(long handle) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionPoll(handle);
+    }
+
+    public static String workSessionControlChannel(long handle, String opJson) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionControlChannel(handle, opJson);
+    }
+
+    public static String workSessionPeekVideoFrame(long handle) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionPeekVideoFrame(handle);
+    }
+
+    public static String workSessionDrainVideoFrame(long handle, byte[] out) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionDrainVideoFrame(handle, out);
+    }
+
+    public static String workSessionDrainAudioBlock(long handle, short[] out) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionDrainAudioBlock(handle, out);
+    }
+
+    public static String workSessionPollClipboard(long handle) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionPollClipboard(handle);
+    }
+
+    public static String workSessionCopyClipboardText(long handle, String text) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionCopyClipboardText(handle, text);
+    }
+
+    public static String workSessionPollWebAuthn(long handle) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionPollWebAuthn(handle);
+    }
+
+    public static String workSessionRespondWebAuthn(long handle, byte[] ceremonyId,
+                                                   byte[] cborResponse) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionRespondWebAuthn(handle, ceremonyId, cborResponse);
+    }
+
+    public static String workSessionCancelWebAuthn(long handle, byte[] ceremonyId) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionCancelWebAuthn(handle, ceremonyId);
+    }
+
+    private static native String nativeWorkSessionOpen(
+            String address, int httpPort, int httpsPort, int workPort,
+            String serverCertificatePem, String uniqueId,
+            byte[] clientCertificateDer, byte[] clientPrivateKeyPkcs8,
+            String attachmentToken, long generation, String role, String scope,
+            boolean workspacesOffered);
+
+    private static native String nativeWorkSessionClose(long handle, String reason);
+
+    private static native String nativeWorkSessionSurfaces(long handle);
+
+    private static native String nativeWorkSessionApplySnapshot(long handle, String snapshotJson);
+
+    private static native String nativeWorkSessionFocusSurface(
+            long handle, long windowId, long incarnation);
+
+    private static native String nativeWorkSessionSendKey(long handle, int hidCode, boolean down);
+
+    private static native String nativeWorkSessionSendPointer(
+            long handle, long windowId, long incarnation, int viewWidth, int viewHeight,
+            float x, float y, int actionCode, int button);
+
+    private static native String nativeWorkSessionReleaseInput(long handle);
+
+    private static native String nativeWorkSessionPoll(long handle);
+
+    private static native String nativeWorkSessionControlChannel(long handle, String opJson);
+
+    private static native String nativeWorkSessionPeekVideoFrame(long handle);
+
+    private static native String nativeWorkSessionDrainVideoFrame(long handle, byte[] out);
+
+    private static native String nativeWorkSessionDrainAudioBlock(long handle, short[] out);
+
+    private static native String nativeWorkSessionPollClipboard(long handle);
+
+    private static native String nativeWorkSessionCopyClipboardText(long handle, String text);
+
+    private static native String nativeWorkSessionPollWebAuthn(long handle);
+
+    private static native String nativeWorkSessionRespondWebAuthn(
+            long handle, byte[] ceremonyId, byte[] cborResponse);
+
+    private static native String nativeWorkSessionCancelWebAuthn(long handle, byte[] ceremonyId);
+
     // --- Policy / core JSON models ---
 
     public static String streamMenuCall(String request) {
@@ -465,6 +613,28 @@ public final class NightjarJni {
         ensureLoaded();
         return nativeInternetPlayCall(request);
     }
+
+    /** Selects the Work page for this PC. Falls back to Games if the policy is unavailable. */
+    public static boolean openWorkHome(boolean workAvailable, boolean lastWork) {
+        if (!isAvailable()) return false;
+        try {
+            return nativeOpenWorkHome(workAvailable, lastWork);
+        } catch (UnsatisfiedLinkError ignored) {
+            // An older native library may load without the home policy.
+            return false;
+        }
+    }
+
+    private static native boolean nativeOpenWorkHome(boolean workAvailable, boolean lastWork);
+
+    /** Returns only the current workspace panel, or null when the controller has gone away. */
+    public static String workspacePanel(long handle, String input) {
+        if (handle <= 0) return null;
+        ensureLoaded();
+        return nativeWorkspacePanel(handle, input);
+    }
+
+    private static native String nativeWorkspacePanel(long handle, String input);
 
     public static String openPlayCall(String request) {
         ensureLoaded();

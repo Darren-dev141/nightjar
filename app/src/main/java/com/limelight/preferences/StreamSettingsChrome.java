@@ -28,8 +28,8 @@ import com.limelight.binding.video.MediaCodecDecoderRenderer;
 import com.limelight.ui.AppTheme;
 import com.limelight.ui.GlassForm;
 import com.limelight.ui.GlassHost;
+import com.limelight.ui.GlassSurface;
 import com.limelight.ui.NavigationDialogBuilder;
-import com.limelight.ui.StageView;
 import com.limelight.ui.ShellBar;
 import com.limelight.ui.VideoScaling;
 import com.limelight.utils.ProblemReport;
@@ -72,10 +72,17 @@ final class StreamSettingsChrome {
         LayoutInflater.from(full).inflate(R.layout.view_settings_chrome, host, true);
         ShellBar.install(activity, ShellBar.Destination.SETTINGS);
         View search = activity.findViewById(R.id.settings_search_button);
+        if (search instanceof GlassSurface) ((GlassSurface) search).setPlain(true);
+        search.setBackgroundResource(R.drawable.settings_search_button);
+        View tabs = activity.findViewById(R.id.settings_tabs);
+        if (tabs instanceof GlassSurface) ((GlassSurface) tabs).setPlain(true);
         search.setOnClickListener(v -> activity.openSearch());
         GlassForm form = GlassForm.of(activity);
         if (form == GlassForm.PHONE) {
             android.content.res.Resources res = full.getResources();
+            View label = activity.findViewById(R.id.settings_search_label);
+            if (label != null) label.setVisibility(View.GONE);
+            search.setPadding(0, 0, 0, 0);
             ((ViewGroup) search.getParent()).removeView(search);
             int size = res.getDimensionPixelSize(R.dimen.nj_size_tab_bar_height);
             android.widget.LinearLayout.LayoutParams params = new android.widget.LinearLayout.LayoutParams(size, size);
@@ -83,10 +90,6 @@ final class StreamSettingsChrome {
             ((ViewGroup) activity.findViewById(R.id.settings_bottom_row)).addView(search, params);
             activity.findViewById(R.id.settings_chrome).setVisibility(View.GONE);
         }
-        StageView sky = activity.findViewById(R.id.settings_sky);
-        host.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (r - l != or - ol || b - t != ob - ot) host.setAmbient(sky.bake(r - l, b - t), false, 0);
-        });
         chrome = new com.limelight.console.PageChrome(activity, host, R.id.settings_tabs, R.id.settings_top_row,
                 R.id.settings_bottom_row, R.id.settings_foot_fade, this::layOutUnderChrome);
         if (form != GlassForm.PHONE) ShellBar.linkTopRow(activity, R.id.settings_search_button);
@@ -148,11 +151,12 @@ final class StreamSettingsChrome {
     }
 
     void updateHeader() {
-        boolean overview = activity.section == null || activity.twoPane;
+        boolean essentials = SettingsEssentials.showing(activity);
+        boolean overview = essentials || activity.section == null || activity.twoPane;
         CharSequence title = activity.getString(!activity.searchQuery.isEmpty() ? R.string.settings_search_results :
-                overview ? R.string.settings : StreamSettings.sectionTitle(activity.section));
+                essentials ? R.string.settings_blanket_defaults : overview ? R.string.settings : StreamSettings.sectionTitle(activity.section));
         if (activity.searchQuery.isEmpty()) {
-            activity.contextLabel.setText(overview ? R.string.settings_global_context : R.string.settings_changes_saved);
+            activity.contextLabel.setText(R.string.settings_defaults_scope);
         } else {
             android.app.Fragment fragment = activity.getFragmentManager().findFragmentById(R.id.stream_settings);
             if (fragment instanceof StreamSettings.SettingsFragment) {
@@ -167,15 +171,19 @@ final class StreamSettingsChrome {
         activity.setTitle(title);
         activity.toolbar.setNavigationContentDescription(activity.returnSearchQuery != null ? R.string.settings_back_to_search :
                 overview ? R.string.settings_navigate_up : R.string.settings_back_to_overview);
-        // The words under the title count search results; everything else speaks for itself.
-        activity.contextLabel.setVisibility(activity.searchQuery.isEmpty() ? View.GONE : View.VISIBLE);
+        // Preserve room for the first focused row beneath Controller Studio on TVs.
+        activity.contextLabel.setVisibility(essentials || activity.section == null || !activity.searchQuery.isEmpty()
+                ? View.VISIBLE : View.GONE);
         TextView large = activity.findViewById(R.id.settings_title);
         if (activity.twoPane) {
             // The pane's title names its section. The search results already have theirs beside the bar's back arrow, so the
             // pane opens on their count instead of saying "Search results" a second time.
             boolean searching = !activity.searchQuery.isEmpty();
             large.setVisibility(searching ? View.GONE : View.VISIBLE);
-            if (!searching && activity.section != null) large.setText(StreamSettings.sectionTitle(activity.section));
+            if (!searching && activity.section != null) large.setText(essentials ? R.string.settings_blanket_defaults : StreamSettings.sectionTitle(activity.section));
+        } else if (overview && activity.searchQuery.isEmpty() && activity.searchView.getVisibility() != View.VISIBLE) {
+            // The overview is the one place these defaults live: name it so per-PC/game screens can point here.
+            large.setText(essentials ? R.string.settings_blanket_defaults : R.string.settings_main_title);
         }
         updateNavigation();
         updateChips();
@@ -185,7 +193,7 @@ final class StreamSettingsChrome {
     void updateChips() {
         ViewGroup chips = activity.findViewById(R.id.settings_chips);
         if (chips == null) return;
-        boolean shown = activity.section != null && activity.searchQuery.isEmpty();
+        boolean shown = activity.section != null && !SettingsEssentials.showing(activity) && activity.searchQuery.isEmpty();
         activity.findViewById(R.id.settings_chips_scroll).setVisibility(shown ? View.VISIBLE : View.GONE);
         if (!shown) return;
         List<String> sections = visibleSections();
@@ -227,12 +235,12 @@ final class StreamSettingsChrome {
      */
     void updateNavigation() {
         boolean topLevel = activity.fromShell && activity.searchQuery.isEmpty() && activity.returnSearchQuery == null
-                && activity.searchView.getVisibility() != View.VISIBLE && (activity.section == null || activity.twoPane);
+                && activity.searchView.getVisibility() != View.VISIBLE && (SettingsEssentials.showing(activity) || activity.twoPane);
         // A top-level page needs no bar at all: its tab names it, and a phone's large title stands in its place.
         activity.toolbar.setVisibility(topLevel ? View.GONE : View.VISIBLE);
         if (!activity.twoPane) {
             activity.findViewById(R.id.settings_title).setVisibility(
-                    activity.section == null && activity.searchQuery.isEmpty() ? View.VISIBLE : View.GONE);
+                    (activity.section == null || SettingsEssentials.showing(activity)) && activity.searchQuery.isEmpty() ? View.VISIBLE : View.GONE);
         }
         if (topLevel == (activity.toolbar.getNavigationIcon() == null)) return;
         activity.toolbar.setNavigationIcon(topLevel ? null
@@ -394,6 +402,13 @@ final class StreamSettingsChrome {
         SimpleProfile.forgetCapabilities();
     }
 
+    /** A flat neutral page behind Settings' sub-screens: no sky glow or glass layer. */
+    static void installPlainBackground(Activity activity) {
+        View content = activity.findViewById(android.R.id.content);
+        content.setBackgroundColor(com.google.android.material.color.MaterialColors.getColor(
+                activity, com.google.android.material.R.attr.colorSurface, 0xFF000000));
+    }
+
     /** Whether this is TV Settings with its rail, whose group headings are settings_category_tv. */
     static boolean hasRail(Activity activity) {
         return activity != null && activity.findViewById(R.id.settings_rail) != null;
@@ -413,7 +428,7 @@ final class StreamSettingsChrome {
         if (preference instanceof ListPreference || preference instanceof SeekBarPreference) return true;
         String key = preference.getKey();
         return TouchMode.PREF.equals(key) || VideoScaling.PREF.equals(key)
-                || OverlayChoice.ENABLED_KEY.equals(key) || AppTheme.THEME.equals(key) || "gpu_driver".equals(key)
+                || StreamSettings.CONTROLLERS_KEY.equals(key) || OverlayChoice.ENABLED_KEY.equals(key) || AppTheme.THEME.equals(key) || "gpu_driver".equals(key)
                 || StreamSettings.COLOR_LUT_KEY.equals(key)
                 || SwitchPairChoice.forKey(key) != null;
     }
@@ -427,8 +442,9 @@ final class StreamSettingsChrome {
                 preference.setLayoutResource(TextUtils.isEmpty(preference.getTitle()) ?
                         R.layout.settings_category_spacer : categoryLayout);
             } else {
-                // A setting with a preview card says its value in the card, under the picture of it.
-                preference.setLayoutResource(SettingsPreviews.has(preference.getKey()) ? R.layout.settings_preference_preview
+                // A switch that has no picker (HDR) keeps its contextual preview card in the row; choices with a
+                // preview picker stay compact value rows so the picture is not duplicated in the list.
+                preference.setLayoutResource(SettingsPreviews.showsInRow(preference) ? R.layout.settings_preference_preview
                         : showsValueAtEnd(preference) ? R.layout.settings_preference_value : R.layout.settings_preference);
             }
             if (preference instanceof PreferenceGroup) {

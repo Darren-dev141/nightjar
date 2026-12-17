@@ -33,8 +33,6 @@
     <string name="pin_remove_title">Usunąć PIN?</string>
     <string name="pin_remove_message">Nightjar przestanie prosić o PIN.</string>
     <string name="pin_footer">Jeśli zapomnisz PIN-u, możesz go zresetować tylko przez wyczyszczenie danych aplikacji Nightjar w ustawieniach Androida. To usuwa też sparowane komputery, więc trzeba będzie sparować je ponownie.</string>
-    <string name="pin_saved">Zapisano PIN</string>
-    <string name="pin_removed">Usunięto PIN</string>
     <string name="pin_title_app">Nightjar jest zablokowany</string>
     <string name="pin_title_enter">Podaj PIN</string>
     <string name="pin_title_choose">Wybierz PIN</string>

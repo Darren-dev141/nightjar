@@ -3,6 +3,7 @@ package com.limelight.nativeapi;
 import com.limelight.nvstream.jni.Json;
 import com.limelight.nvstream.jni.NightjarConsoleJni;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
@@ -19,13 +20,17 @@ public final class NativeApiClient {
     }
 
     public NativeCapabilities capabilities() throws NativeApiException {
+        KnownCapabilities.Read request = KnownCapabilities.begin(host.hostUuid);
+        String listing = null;
         try {
             Json.Obj json = call("capabilities", "");
             NativeCapabilities capabilities = NativeCapabilities.parse(json);
-            KnownCapabilities.record(host.hostUuid, json.toString());
+            listing = json.toString();
             return capabilities;
         } catch (Json.SyntaxException e) {
             throw malformed("capabilities", e);
+        } finally {
+            KnownCapabilities.finish(host.hostUuid, request, listing);
         }
     }
 
@@ -226,6 +231,203 @@ public final class NativeApiClient {
     }
 
     /**
+     * Paired Work controller workspace sync (POST /workstation/workspaces). Gate on
+     * {@code HostCapabilities.Feature.WORKSTATION_WORKSPACES}; only the host's current native
+     * {@code workstation.workspaces.v1} listing with live View streams offers it. Bodies over
+     * 16 KiB fail locally before contacting the host, and the attachment is neither logged nor
+     * cached. Blocks on HTTPS.
+     */
+    public NativeWorkstationWorkspaces.Response workstationWorkspaces(
+            NativeWorkstationWorkspaces.Request request) throws NativeApiException {
+        if (request == null) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "workstation workspaces: missing request");
+        }
+        String body;
+        try {
+            body = request.toJson().toString();
+        } catch (Json.SyntaxException e) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "workstation workspaces: " + e.getMessage());
+        }
+        if (body.getBytes(StandardCharsets.UTF_8).length > NativeWorkstationWorkspaces.MAX_REQUEST_BYTES) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "workstation workspaces request exceeds " + NativeWorkstationWorkspaces.MAX_REQUEST_BYTES + " bytes");
+        }
+        try {
+            String reply = transport.request(host, "workstation.workspaces", body);
+            return NativeWorkstationWorkspaces.Response.parse(decode(reply, true));
+        } catch (Json.SyntaxException e) {
+            throw new NativeApiException(NativeApiException.Kind.MALFORMED, "Invalid workspace reply");
+        }
+    }
+
+    /**
+     * Paired Work status (GET /workstation/status). Gate on
+     * {@code HostCapabilities.Feature.WORKSTATION_CONTROL}; only a host whose current native
+     * capabilities list {@code workstation.control.v1} with live View streams and a live Work
+     * grant answers. The typed wrapper keeps the phase, members and caller grants; use
+     * {@link #workstationStatusJson()} when the scoped counts or telemetry are also needed.
+     */
+    public NativeWorkstation.Status workstationStatus() throws NativeApiException {
+        Json.Obj reply = workstationStatusJson();
+        try {
+            return new NativeWorkstation.Status(reply);
+        } catch (Json.SyntaxException e) {
+            throw new NativeApiException(NativeApiException.Kind.MALFORMED, "Invalid workstation status reply");
+        }
+    }
+
+    /**
+     * The full GET /workstation/status object with unsigned 64-bit identifiers preserved.
+     * Includes readiness, members, caller grants, scoped counts and optional telemetry.
+     */
+    public Json.Obj workstationStatusJson() throws NativeApiException {
+        String reply = transport.request(host, "workstation.status", "");
+        return decodeWorkstation(reply);
+    }
+
+    /**
+     * One typed Work session lifetime action (POST /workstation/session): start, resume, watch,
+     * handoff, disconnect, restart or end. Answers an attachment ticket or a structured refusal.
+     * The opaque attachment token travels only in the bounded body and is never logged.
+     */
+    public NativeWorkstation.SessionReply workstationSession(
+            NativeWorkstation.SessionRequest request) throws NativeApiException {
+        if (request == null) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "workstation session: missing request");
+        }
+        Json.Obj body;
+        try {
+            body = request.toJson();
+        } catch (Json.SyntaxException e) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "workstation session: invalid request");
+        }
+        Json.Obj reply = workstationPost("session", body);
+        try {
+            return NativeWorkstation.SessionReply.parse(reply);
+        } catch (Json.SyntaxException e) {
+            throw new NativeApiException(NativeApiException.Kind.MALFORMED, "Invalid workstation session reply");
+        }
+    }
+
+    /** Lists or manages viewer visits (POST /workstation/viewers). */
+    public Json.Obj workstationViewers(NativeWorkstation.OperationRequest request) throws NativeApiException {
+        return workstationOperation("viewers", request);
+    }
+
+    /** Reads or updates the workstation display arrangement (POST /workstation/displays). */
+    public Json.Obj workstationDisplays(NativeWorkstation.OperationRequest request) throws NativeApiException {
+        return workstationOperation("displays", request);
+    }
+
+    /** Lists, launches, transfers or closes one workstation application (POST /workstation/apps). */
+    public Json.Obj workstationApps(NativeWorkstation.OperationRequest request) throws NativeApiException {
+        return workstationOperation("apps", request);
+    }
+
+    /** Lists processes or peripherals, attaches devices or opens the terminal (POST /workstation/manage). */
+    public Json.Obj workstationManage(NativeWorkstation.OperationRequest request) throws NativeApiException {
+        return workstationOperation("manage", request);
+    }
+
+    /** Issues or revokes an explicit expiring browser attach grant (POST /workstation/browser). */
+    public Json.Obj workstationBrowser(NativeWorkstation.OperationRequest request) throws NativeApiException {
+        return workstationOperation("browser", request);
+    }
+
+    /**
+     * Sends one already-built Work route body (16 KiB bound, unsigned-long reply decoding).
+     * Used by {@link com.limelight.workstation.WorkHostState} for the additive operations whose
+     * request builders are not part of {@link NativeWorkstation}. The body must carry the opaque
+     * attachment only in JSON, never in the op name or a log line.
+     */
+    public Json.Obj workstationRoute(String route, Json.Obj body) throws NativeApiException {
+        if (route == null || route.isEmpty()) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "workstation route: missing route");
+        }
+        if (body == null) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "workstation " + route + ": missing request");
+        }
+        if ("status".equals(route)) {
+            return workstationStatusJson();
+        }
+        if ("session".equals(route)) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "workstation session requires a typed SessionRequest");
+        }
+        if (!"viewers".equals(route) && !"displays".equals(route) && !"apps".equals(route)
+                && !"manage".equals(route) && !"browser".equals(route)) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "workstation route: unknown route");
+        }
+        return workstationPost(route, body);
+    }
+
+    private Json.Obj workstationOperation(String route, NativeWorkstation.OperationRequest request)
+            throws NativeApiException {
+        if (request == null) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "workstation " + route + ": missing request");
+        }
+        Json.Obj body;
+        try {
+            body = request.toJson();
+        } catch (Json.SyntaxException e) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "workstation " + route + ": invalid request");
+        }
+        return workstationPost(route, body);
+    }
+
+    private Json.Obj workstationPost(String route, Json.Obj body) throws NativeApiException {
+        String payload;
+        try {
+            payload = body.toString();
+        } catch (Json.SyntaxException e) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "workstation " + route + ": invalid request");
+        }
+        if (payload.getBytes(StandardCharsets.UTF_8).length > NativeWorkstation.MAX_REQUEST_BYTES) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "workstation " + route + " request exceeds "
+                            + NativeWorkstation.MAX_REQUEST_BYTES + " bytes");
+        }
+        String reply = transport.request(host, "workstation." + route, payload);
+        return decodeWorkstation(reply);
+    }
+
+    private static Json.Obj decodeWorkstation(String envelope) throws NativeApiException {
+        try {
+            Json.Obj json = Json.parseObjectWithUnsignedLongs(envelope);
+            Json.Obj ok = json.optObject("ok");
+            if (ok != null) {
+                return ok;
+            }
+            Json.Obj error = json.optObject("error");
+            if (error == null) {
+                throw new NativeApiException(NativeApiException.Kind.MALFORMED,
+                        "Unrecognized native API reply");
+            }
+            throw new NativeApiException(NativeApiException.Kind.of(error.optString("kind")),
+                    error.optString("message", "Native API error"), error.optInt("http_status", 0),
+                    error.isNull("code") ? null : error.optString("code", null),
+                    error.isNull("setting") ? null : error.optString("setting", null),
+                    error.optLong("retry_after_ms"),
+                    error.isNull("title") ? null : error.optString("title", null),
+                    error.isNull("next_step") ? null : error.optString("next_step", null),
+                    error.isNull("technical_detail") ? null : error.optString("technical_detail", null));
+        } catch (Json.SyntaxException e) {
+            throw new NativeApiException(NativeApiException.Kind.MALFORMED,
+                    "Invalid workstation reply");
+        }
+    }
+
+    /**
      * Show PC screen (POST /session/curtain/dismiss): the host lifts the launch curtain of this device's launch and
      * stops following its start. Needs Launch and the session; the curtain here lifted already.
      */
@@ -310,42 +512,6 @@ public final class NativeApiClient {
     /** Puts every setting this device changed back to its original value. */
     public NativeRadeon restoreRadeon() throws NativeApiException {
         return parseRadeon(call("radeon_restore", ""));
-    }
-
-    /**
-     * Sleep PC's offer (GET /power-actions/v1): a single-use token while the host is idle and lets this device
-     * put it to sleep, otherwise none. Gate it on {@code Feature.SLEEP}.
-     */
-    public PowerReply powerCapabilities() throws NativeApiException {
-        return parsePower(call("power.capabilities", ""));
-    }
-
-    /**
-     * Spends a token from {@link #powerCapabilities} (POST /power-actions/v1/sleep). The host's refusals are
-     * {@link NativeApiException.Kind#POWER_REFUSED} with its status_message as sent.
-     */
-    public PowerReply sleep(String token) throws NativeApiException {
-        return parsePower(call("power.sleep", token));
-    }
-
-    /**
-     * Restart and Shut down (GET /power): whether each can run now, the host's reason when not, and a single-use
-     * token for the next 30 s. Only for a host whose capabilities list power.restart or power.shutdown.
-     */
-    public NativePcPower.Offer pcPower() throws NativeApiException {
-        try {
-            return NativePcPower.parseOffer(call("pc_power", ""));
-        } catch (Json.SyntaxException e) {
-            throw malformed("power", e);
-        }
-    }
-
-    /**
-     * Restarts or shuts down the PC with a token from {@link #pcPower}; returning means the PC took it (202). A
-     * refusal is {@link NativeApiException.Kind#API} with the host's words as its message.
-     */
-    public void powerPc(NativePcPower.Action action, String token) throws NativeApiException {
-        call(action.op, token);
     }
 
     /** The host's version, its pending update and the updater's phase (GET /update). Only with feature update. */
@@ -570,22 +736,18 @@ public final class NativeApiClient {
         }
     }
 
-    private static PowerReply parsePower(Json.Obj json) throws NativeApiException {
-        try {
-            return new PowerReply(json);
-        } catch (Json.SyntaxException e) {
-            throw malformed("power action", e);
-        }
-    }
-
     private static NativeApiException malformed(String what, Json.SyntaxException e) {
         return new NativeApiException(NativeApiException.Kind.MALFORMED, "The host's " + what + " reply: " + e.getMessage());
     }
 
     /** Unwraps {"ok": ...} or throws the {"error": ...} as an exception. */
     static Json.Obj decode(String envelope) throws NativeApiException {
+        return decode(envelope, false);
+    }
+
+    private static Json.Obj decode(String envelope, boolean workspace) throws NativeApiException {
         try {
-            Json.Obj json = Json.parseObject(envelope);
+            Json.Obj json = workspace ? Json.parseObjectWithUnsignedLongs(envelope) : Json.parseObject(envelope);
             Json.Obj ok = json.optObject("ok");
             if (ok != null) {
                 return ok;
@@ -603,6 +765,7 @@ public final class NativeApiClient {
                     error.isNull("next_step") ? null : error.optString("next_step", null),
                     error.isNull("technical_detail") ? null : error.optString("technical_detail", null));
         } catch (Json.SyntaxException e) {
+            if (workspace) throw new NativeApiException(NativeApiException.Kind.MALFORMED, "Invalid workspace reply");
             throw malformed("envelope", e);
         }
     }

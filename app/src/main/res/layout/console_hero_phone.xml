@@ -1,14 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Portrait Home shows a banner when available and a strip of quick-play cards. -->
+<!-- Each recent game carries its own art and actions. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
     android:clipChildren="false" android:clipToPadding="false"
-    android:paddingBottom="@dimen/space_s">
-
-    <!-- Transparent showcase window letting unobstructed sharp hero art fill the upper ~42% of the viewport. -->
-    <View android:id="@+id/hero_art_spacer"
-        android:layout_width="match_parent" android:layout_height="220dp"
-        android:importantForAccessibility="no" />
+    android:paddingBottom="@dimen/home_continue_shelf_gap">
 
     <include layout="@layout/console_shelf_head" />
 

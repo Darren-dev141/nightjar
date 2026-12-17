@@ -605,12 +605,6 @@ final class PadCustomInspector {
         }
     }
 
-    static void drawTouchZones(Context context, Canvas canvas, PadLayout draft, float w, float h,
-                               float density, String selectedZoneId) {
-        if (draft == null || w <= 0f || h <= 0f || draft.touchZones().isEmpty()) return;
-        new TouchZoneDrawer(context, density).draw(context, canvas, draft, w, h, selectedZoneId);
-    }
-
     static void drawCustomButtons(PadSkin70 skin, Canvas canvas, PadLayout draft,
                                   float w, float h, float density, float baseOpacity) {
         drawCustomButtons(skin, canvas, draft, w, h, density, baseOpacity, new float[4]);

@@ -33,8 +33,6 @@
     <string name="pin_remove_title">Удалить PIN-код?</string>
     <string name="pin_remove_message">Nightjar перестанет запрашивать PIN-код.</string>
     <string name="pin_footer">Если вы забудете PIN-код, сбросить его можно только очисткой данных Nightjar в настройках Android. При этом также удаляются сопряжённые ПК, и их придётся сопрягать заново.</string>
-    <string name="pin_saved">PIN-код сохранён</string>
-    <string name="pin_removed">PIN-код удалён</string>
     <string name="pin_title_app">Nightjar заблокирован</string>
     <string name="pin_title_enter">Введите PIN-код</string>
     <string name="pin_title_choose">Выберите PIN-код</string>

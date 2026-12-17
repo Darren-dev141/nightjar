@@ -75,6 +75,9 @@
     "acked_ltr": "unsupported",
     "hdr_calibration": "unsupported",
     "gamepad_override": "unsupported",
+    "workstation_workspaces": "unsupported:update_host",
+    "workstation_control": "unsupported:update_host",
+    "pairing_guide": "unsupported",
     "wifi_keep_awake": "unsupported"
   }
 }

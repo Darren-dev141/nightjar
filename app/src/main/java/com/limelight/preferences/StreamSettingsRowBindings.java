@@ -397,7 +397,7 @@ final class StreamSettingsRowBindings {
             StreamSettingsSearchAndSummaries.updateCodecSummary(fragment, codec, codec.getValue(), (Boolean) value);
             return true;
         });
-        // The simple layer: a read-only line for the screen it streams at, and the one-tap way back.
+        // The screen row opens Video. Replacing custom video settings needs a separate confirmation.
         Preference simpleScreen = fragment.findPreference("simple_screen");
         if (simpleScreen != null) {
             simpleScreen.setOnPreferenceClickListener(preference -> {
@@ -406,15 +406,7 @@ final class StreamSettingsRowBindings {
             });
         }
         Preference recommended = fragment.findPreference("simple_back_to_recommended");
-        if (recommended != null) {
-            recommended.setOnPreferenceClickListener(preference -> {
-                if (!SimpleProfile.applyRecommended(fragment.getActivity())) {
-                    Toast.makeText(fragment.getActivity(), R.string.simple_profile_failed, Toast.LENGTH_LONG).show();
-                }
-                fragment.updateSimpleScreenSummary();
-                return true;
-            });
-        }
+        if (recommended != null) recommended.setOnPreferenceClickListener(fragment::confirmRecommendedReset);
         Preference simpleHdr = fragment.findPreference("simple_hdr");
         if (simpleHdr != null && !SimpleProfile.hdrOffered(activity)) fragment.removeSetting("simple_hdr");
         fragment.findPreference(StreamSettings.SHARP_COLOR_KEY).setOnPreferenceClickListener(preference -> {

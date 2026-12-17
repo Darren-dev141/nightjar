@@ -116,12 +116,23 @@ public class NvConnectionRecoveryTest {
                 serverInfo("SUNSHINE_SERVER_BUSY", 99, "game-b", true, -1),
                 serverInfo("SUNSHINE_SERVER_BUSY", 73, "game-b", true, -1)}) {
             FakeHost.initial = initial;
-            Result result = start(true);
+            NvConnection connection = connection(true);
+            Result result = start(connection);
             assertEquals(List.of(0), result.failures);
+            assertEquals(com.limelight.R.string.stream_recovery_session_changed, connection.getStartupFailureMessage());
             assertTrue(result.terminations.isEmpty());
             assertTrue(FakeHost.requests.isEmpty());
             assertEquals(0, FakeHost.probes);
         }
+    }
+
+    @Test public void anUnpairedHostNamesTheBlockerWithoutStartingOrReplacingAnApp() throws Exception {
+        FakeHost.initial = serverInfo("SUNSHINE_SERVER_BUSY", 73, "game-a", false, -1);
+        NvConnection connection = connection(true);
+        Result result = start(connection);
+        assertEquals(List.of(0), result.failures);
+        assertEquals(com.limelight.R.string.startup_not_paired, connection.getStartupFailureMessage());
+        assertTrue(FakeHost.requests.isEmpty());
     }
 
     /** A PC that offers Continue here, whose native API answers with {@code transport}. */

@@ -106,7 +106,7 @@ final class GameTerminationFlow {
                 }
                 if (recoveryExhausted) dialogText = game.streamRecovery.gaveUpText(dialogText);
                 conn.stopConnection();
-                game.streamRecovery.showReconnectDialog(R.string.conn_error_title, dialogText);
+                game.streamRecovery.showStartupFailure(dialogText, decoderFailed, recoveryExhausted);
             }
         });
     }
@@ -229,8 +229,11 @@ final class GameTerminationFlow {
         switch (terminationKeyFor(errorCode)) {
             case "host_gone":
             case "disconnected":
-                // Desktop says the same for both: the connection to the PC was lost.
-                return game.getResources().getString(R.string.lost_connection);
+                String lost = game.getString(R.string.lost_connection);
+                if (game.prefConfig != null && NetworkGrace.mayHaveGivenUp(game.prefConfig.networkGraceSeconds, errorCode)) {
+                    lost += "\n\n" + game.getString(R.string.network_grace_gave_up, game.prefConfig.networkGraceSeconds);
+                }
+                return lost;
             case "no_video_traffic": return game.getResources().getString(R.string.no_video_received_error);
             case "no_video_frame":
                 MediaCodecDecoderRenderer frames = game.decoderRenderer;
@@ -252,13 +255,8 @@ final class GameTerminationFlow {
                                 ? R.string.decoder_failed_vulkan : R.string.decoder_failed,
                         reason != null ? reason : game.getResources().getString(R.string.vulkan_failure_unknown));
             default:
-                String msg = game.getResources().getString(R.string.conn_terminated_msg) + "\n\n"
+                return game.getResources().getString(R.string.conn_terminated_msg) + "\n\n"
                         + game.getResources().getString(R.string.error_code_prefix) + " " + Game.errorCodeText(errorCode);
-                if (game.prefConfig != null && NetworkGrace.mayHaveGivenUp(game.prefConfig.networkGraceSeconds, errorCode)) {
-                    msg = game.getResources().getString(R.string.network_grace_gave_up,
-                            game.prefConfig.networkGraceSeconds) + "\n\n" + msg;
-                }
-                return msg;
         }
     }
 
@@ -306,7 +304,7 @@ final class GameTerminationFlow {
                     // retry alert does not swallow it.
                     game.messages.alertForce(errorCode == MoonBridge.CLIENT_ERROR_HOST_GONE
                                     ? game.getString(R.string.lost_connection)
-                                    : game.getString(R.string.conn_terminated_title) + "\n"
+                                    : game.getString(errorCode == -1 ? R.string.lost_connection : R.string.conn_terminated_title) + "\n"
                                             + game.getString(R.string.error_code_prefix) + " "
                                             + Game.errorCodeText(errorCode),
                             Toast.LENGTH_LONG);

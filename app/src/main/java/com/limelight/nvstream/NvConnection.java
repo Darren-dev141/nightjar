@@ -88,6 +88,8 @@ public class NvConnection {
     final boolean isMonkey;
     final Context appContext;
     volatile ComputerDetails hostDetails = new ComputerDetails();
+    // Keep the reason alongside its localized text. Several preflight refusals share code zero.
+    private volatile int startupFailureMessage;
     private volatile PermissionCache permissionCache;
     NvHTTP http;
     NvHTTP foundationAbrHttp;
@@ -305,6 +307,17 @@ public class NvConnection {
     }
 
     public ComputerDetails getHostDetails() { return hostDetails; }
+    public int getStartupFailureMessage() { return startupFailureMessage; }
+
+    void reportStartupFailure(@androidx.annotation.StringRes int messageId) {
+        reportStartupFailure(messageId, appContext.getString(messageId));
+    }
+
+    void reportStartupFailure(@androidx.annotation.StringRes int messageId, String message) {
+        startupFailureMessage = messageId;
+        context.connListener.displayMessage(message);
+    }
+
     /** Whether this stream's route toward the PC was detected as Wi-Fi (not Ethernet or cellular-only). */
     public boolean isWifiRoute() { return context.linkHints != null && context.linkHints.wifi; }
     public int getStartBitrateKbps() { return context.startBitrateKbps; }
@@ -552,7 +565,7 @@ public class NvConnection {
     }
 
     static String launchFailureMessage(Context context, HostHttpResponseException e) {
-        return NvConnectionLaunch.launchFailureMessage(context, e);
+        return NvConnectionLaunch.launchFailure(context, e).text;
     }
 
     // --- Microphone & Controller Audio ---
@@ -609,14 +622,6 @@ public class NvConnection {
         if (active != null) {
             active.setInputSelection(mode, allowBluetooth);
         }
-    }
-
-    public MicRoute.InputMode getMicrophoneInputMode() {
-        return micInputMode;
-    }
-
-    public boolean isMicrophoneBluetoothAllowed() {
-        return micAllowBluetooth;
     }
 
     /** Returns a snapshot MicRoute configured with this stream's current selection. */

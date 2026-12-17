@@ -31,6 +31,127 @@ impl Fake {
 }
 
 impl Host for Fake {
+    fn workstation_workspaces(
+        &self,
+        request: &workspaces::Request,
+    ) -> Result<workspaces::Response, Error> {
+        self.note("workstation.workspaces");
+        Ok(workspaces::Response {
+            generation: request.generation,
+            request_id: request.request_id,
+            revision: 7,
+            entries: Vec::new(),
+        })
+    }
+    fn workstation_status(&self) -> Result<workstation::Status, Error> {
+        self.note("workstation.status");
+        Ok(workstation::Status {
+            revision: u64::MAX - 5,
+            generation: u64::MAX - 3,
+            phase: workstation::WorkPhase::Active,
+            ready: true,
+            controller: None,
+            viewers: Vec::new(),
+            caller: workstation::CallerStatus {
+                role: workstation::WorkRole::Control,
+                wan: false,
+                control: true,
+                terminal: false,
+                clipboard_read: true,
+                clipboard_write: true,
+                files_read: false,
+                files_write: false,
+                notifications: true,
+                approval_required: false,
+                peripherals: Vec::new(),
+            },
+            displays: 1,
+            apps: 2,
+            peripherals_attached: 0,
+            telemetry: None,
+            capabilities: Default::default(),
+        })
+    }
+    fn workstation_session(
+        &self,
+        request: &workstation::SessionRequest,
+    ) -> Result<workstation::SessionReply, Error> {
+        self.note("workstation.session");
+        Ok(workstation::SessionReply::Ticket {
+            request_id: request.request_id,
+            ticket: workstation::AttachmentTicket {
+                attachment_token: "issued_ticket_tok".into(),
+                generation: request.generation.max(1),
+                role: workstation::WorkRole::Control,
+                scope: "1".into(),
+                work_alpn: workstation::WORK_ALPN.into(),
+                work_port: 47991,
+            },
+        })
+    }
+    fn workstation_viewers(
+        &self,
+        request: &workstation::ViewersRequest,
+    ) -> Result<workstation::Viewers, Error> {
+        self.note("workstation.viewers");
+        Ok(workstation::Viewers {
+            revision: 11,
+            generation: request.generation,
+            request_id: request.request_id,
+            viewers: Vec::new(),
+        })
+    }
+    fn workstation_displays(
+        &self,
+        request: &workstation::DisplaysRequest,
+    ) -> Result<workstation::Displays, Error> {
+        self.note("workstation.displays");
+        Ok(workstation::Displays {
+            revision: 12,
+            generation: request.generation,
+            request_id: request.request_id,
+            displays: Vec::new(),
+        })
+    }
+    fn workstation_apps(
+        &self,
+        request: &workstation::AppsRequest,
+    ) -> Result<workstation::Apps, Error> {
+        self.note("workstation.apps");
+        Ok(workstation::Apps {
+            revision: 13,
+            generation: request.generation,
+            request_id: request.request_id,
+            apps: Vec::new(),
+        })
+    }
+    fn workstation_manage(
+        &self,
+        request: &workstation::ManageRequest,
+    ) -> Result<workstation::Manage, Error> {
+        self.note("workstation.manage");
+        Ok(workstation::Manage {
+            revision: 14,
+            generation: request.generation,
+            request_id: request.request_id,
+            processes: Vec::new(),
+            peripherals: Vec::new(),
+            terminal: None,
+        })
+    }
+    fn workstation_browser(
+        &self,
+        request: &workstation::BrowserRequest,
+    ) -> Result<workstation::Browser, Error> {
+        self.note("workstation.browser");
+        Ok(workstation::Browser {
+            revision: 15,
+            generation: request.generation,
+            request_id: request.request_id,
+            grants: Vec::new(),
+            issued: None,
+        })
+    }
     fn capabilities_with_files(&self) -> Result<NativeCapabilities, Error> {
         self.note("capabilities");
         Ok(serde_json::from_str(self.capabilities.unwrap_or(
@@ -859,4 +980,144 @@ fn server_cert_cache_stays_bounded_under_many_distinct_certificates() {
         assert_eq!(&*decoded, &der);
     }
     assert!(SERVER_CERT_CACHE.lock().unwrap().len() <= MAX_CACHED_SERVER_CERTS);
+}
+
+#[test]
+fn workstation_sync_requires_current_offer_and_redacts_parse_errors() {
+    let offered = Fake {
+        capabilities: Some(
+            r#"{"api_version":1,"host":{"name":"PC","version":"8","unique_id":"U"},"features":["workstation.workspaces.v1"],"permissions":{"view":true,"launch":false,"list":false,"host_control":false}}"#,
+        ),
+        ..Default::default()
+    };
+    let op = "workstation.workspaces";
+    let body =
+        r#"{"attachment":"private","generation":2,"request_id":3,"operation":{"op":"list"}}"#;
+    for invalid in [
+        body.replace("list", "private"),
+        "x".repeat(workspaces::MAX_REQUEST_BYTES + 1),
+    ] {
+        let reply = execute(&offered, op, &invalid);
+        assert!(parse(&reply).get("error").is_some());
+        assert!(!reply.contains("private"));
+    }
+    assert!(offered.calls.lock().unwrap().is_empty());
+    let refused = Fake::default();
+    let denial = parse(&execute(&refused, op, body));
+    assert_eq!(denial["error"]["code"], "permission_required");
+    assert_eq!(denial["error"]["http_status"], 403);
+    assert_eq!(*refused.calls.lock().unwrap(), ["capabilities"]);
+    let reply = execute(&offered, op, body);
+    assert!(!reply.contains("private"));
+    assert_eq!(
+        parse(&reply)["ok"],
+        json!({"generation":2,"request_id":3,"revision":7,"entries":[]})
+    );
+    assert_eq!(*offered.calls.lock().unwrap(), ["capabilities", op]);
+}
+
+#[test]
+fn workstation_control_ops_require_offer_redact_tokens_and_preserve_u64() {
+    let offered = Fake {
+        capabilities: Some(
+            r#"{"api_version":1,"host":{"name":"PC","version":"8","unique_id":"U"},"features":["workstation.control.v1"],"permissions":{"view":true,"launch":false,"list":false,"host_control":false}}"#,
+        ),
+        ..Default::default()
+    };
+    let big_gen: u64 = u64::MAX - 3;
+    let big_req: u64 = u64::MAX - 1;
+    let secret = "private_work_attach_tok_99";
+
+    // `workstation.status` rejects non-empty arguments before contacting the host without echoing them.
+    let bad_status = execute(&offered, "workstation.status", secret);
+    assert_eq!(parse(&bad_status)["error"]["kind"], "invalid_argument");
+    assert!(!bad_status.contains(secret));
+    assert!(offered.calls.lock().unwrap().is_empty());
+
+    // `workstation.status` is refused (403) when `workstation.control.v1` is absent.
+    let unoffered = Fake::default();
+    let status_denied = parse(&execute(&unoffered, "workstation.status", ""));
+    assert_eq!(status_denied["error"]["code"], "permission_required");
+    assert_eq!(status_denied["error"]["http_status"], 403);
+    assert_eq!(*unoffered.calls.lock().unwrap(), ["capabilities"]);
+
+    // `workstation.status` succeeds when offered and preserves unsigned 64-bit integers (> i64::MAX).
+    let status_ok = parse(&execute(&offered, "workstation.status", ""));
+    assert_eq!(status_ok["ok"]["revision"].as_u64(), Some(u64::MAX - 5));
+    assert_eq!(status_ok["ok"]["generation"].as_u64(), Some(big_gen));
+    assert_eq!(status_ok["ok"]["phase"], "active");
+
+    let cases: [(&str, String); 6] = [
+        (
+            "workstation.session",
+            format!(
+                r#"{{"attachment":"{secret}","generation":{big_gen},"request_id":{big_req},"expected_generation":0,"expected_revision":0,"action":{{"action":"disconnect"}}}}"#
+            ),
+        ),
+        (
+            "workstation.viewers",
+            format!(
+                r#"{{"attachment":"{secret}","generation":{big_gen},"request_id":{big_req},"operation":{{"op":"list"}}}}"#
+            ),
+        ),
+        (
+            "workstation.displays",
+            format!(
+                r#"{{"attachment":"{secret}","generation":{big_gen},"request_id":{big_req},"operation":{{"op":"get"}}}}"#
+            ),
+        ),
+        (
+            "workstation.apps",
+            format!(
+                r#"{{"attachment":"{secret}","generation":{big_gen},"request_id":{big_req},"operation":{{"op":"list"}}}}"#
+            ),
+        ),
+        (
+            "workstation.manage",
+            format!(
+                r#"{{"attachment":"{secret}","generation":{big_gen},"request_id":{big_req},"operation":{{"op":"list_processes"}}}}"#
+            ),
+        ),
+        (
+            "workstation.browser",
+            format!(
+                r#"{{"attachment":"{secret}","generation":{big_gen},"request_id":{big_req},"operation":{{"op":"issue","seconds":300}}}}"#
+            ),
+        ),
+    ];
+
+    for (op, body) in &cases {
+        // Malformed / unknown-field / over-16KiB requests fail locally without leaking the attachment token.
+        let before = offered.calls.lock().unwrap().len();
+        let bad_unknown = body.replacen('{', r#"{"unexpected":1,"#, 1);
+        let oversized = format!("{secret}{}", "a".repeat(workstation::MAX_REQUEST_BYTES));
+        for bad in [&bad_unknown, &oversized] {
+            let reply = execute(&offered, op, bad);
+            assert_eq!(parse(&reply)["error"]["kind"], "invalid_argument");
+            assert!(!reply.contains(secret), "{op} leaked attachment token");
+        }
+        assert_eq!(
+            offered.calls.lock().unwrap().len(),
+            before,
+            "{op} must validate locally before touching the host"
+        );
+
+        // Unoffered host returns 403 without calling the workstation route.
+        let refused_host = Fake::default();
+        let denial = parse(&execute(&refused_host, op, body));
+        assert_eq!(denial["error"]["code"], "permission_required");
+        assert_eq!(denial["error"]["http_status"], 403);
+        assert_eq!(*refused_host.calls.lock().unwrap(), ["capabilities"]);
+
+        // Offered host succeeds, preserves u64 values > i64::MAX, and keeps token strictly in body.
+        let reply = execute(&offered, op, body);
+        assert!(!reply.contains(secret));
+        let ok = &parse(&reply)["ok"];
+        assert_eq!(ok["request_id"].as_u64(), Some(big_req), "{op} request_id");
+        if *op == "workstation.session" {
+            assert_eq!(ok["ticket"]["generation"].as_u64(), Some(big_gen));
+        } else {
+            assert_eq!(ok["generation"].as_u64(), Some(big_gen), "{op} generation");
+        }
+    }
 }

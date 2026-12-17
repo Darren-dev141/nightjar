@@ -263,7 +263,7 @@ public class AppViewGridUiTest {
     }
 
     @Test
-    public void onAPhoneTheRunningGameHasACapsuleAndTheOneSearchSitsBesideTheTabs() {
+    public void onAPhoneResumeStaysReachableAndSearchSitsBesideThePc() {
         ActivityController<Library> controller = runningLibrary();
         try {
             Library screen = controller.get();
@@ -274,7 +274,7 @@ public class AppViewGridUiTest {
             assertEquals(View.VISIBLE, screen.findViewById(R.id.library_resume).getVisibility());
             assertEquals("Racing Game", ((TextView) screen.findViewById(R.id.library_resume_name)).getText().toString());
             assertEquals(screen.getString(R.string.applist_menu_resume), ((TextView) screen.findViewById(R.id.library_resume_button)).getText().toString());
-            assertSame(screen.findViewById(R.id.library_bottom_row), screen.findViewById(R.id.library_search_button).getParent());
+            assertSame(screen.findViewById(R.id.library_top_row), screen.findViewById(R.id.library_search_button).getParent());
             assertEquals(View.VISIBLE, screen.findViewById(R.id.library_back).getVisibility());
             assertEquals("no hero on a phone", View.GONE, screen.findViewById(R.id.library_focus_title).getVisibility());
         } finally {

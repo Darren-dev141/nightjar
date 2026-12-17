@@ -286,10 +286,6 @@ public final class HostStreamProfile {
         return RTX_ENHANCE_HOST;
     }
 
-    public boolean setsResolution() {
-        return nativeResolution != null;
-    }
-
     /** Puts this PC's own values over the global settings in {@code config}. */
     void applyTo(PreferenceConfiguration config) {
         if (nativeResolution != null) {

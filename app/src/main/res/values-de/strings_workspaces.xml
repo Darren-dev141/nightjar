@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ws_title">Arbeitsbereiche</string>
+    <string name="ws_save_workspace">Arbeitsbereich speichern</string>
+    <string name="ws_name">Name des Arbeitsbereichs</string>
+    <string name="ws_development">Entwicklung</string>
+    <string name="ws_office">Büro</string>
+    <string name="ws_creative">Kreativ</string>
+    <string name="ws_general">Allgemein</string>
+    <string name="ws_refresh">Aktualisieren</string>
+    <string name="ws_retry">Erneut versuchen</string>
+    <string name="ws_save">Speichern</string>
+    <string name="ws_cancel">Abbrechen</string>
+    <string name="ws_rename">Umbenennen</string>
+    <string name="ws_delete">Löschen</string>
+    <string name="ws_restore">Wiederherstellen</string>
+    <string name="ws_update">Anordnung aktualisieren</string>
+    <string name="ws_empty">Keine gespeicherten Arbeitsbereiche</string>
+    <string name="ws_loading">Arbeitsbereiche werden geladen…</string>
+    <string name="ws_saving">Änderungen werden gespeichert…</string>
+    <string name="ws_interrupted">Verbindung unterbrochen</string>
+    <string name="ws_conflict">Die Arbeitsbereiche wurden geändert. Zum Fortfahren aktualisieren.</string>
+    <string name="ws_failed">Arbeitsbereiche konnten nicht synchronisiert werden</string>
+    <string name="ws_confirm_update">Gespeicherte Anordnung für dieses Gerät ersetzen?</string>
+    <string name="ws_confirm_restore">Anordnung wiederherstellen und fehlende Apps erneut öffnen?</string>
+    <string name="ws_confirm_delete">Diesen Arbeitsbereich auf allen Geräten löschen?</string>
+    <string name="ws_apps">Anwendungen</string>
+    <string name="ws_displays">Bildschirme</string>
+    <string name="ws_invalid_name">Verwende einen Namen mit höchstens 128 UTF-8-Bytes ohne Steuerzeichen.</string>
+    <string name="ws_autosave">Layout automatisch speichern</string>
+    <string name="ws_autosave_stop">Automatisches Speichern beenden</string>
+    <string name="ws_confirm_autosave">Künftige Layoutänderungen auf diesem Gerät bis zur Trennung in diesem Arbeitsbereich speichern?</string>
+    <string name="ws_no_active_session">Keine aktive Arbeitssitzung</string>
+    <string name="ws_session_connected">Arbeitssitzung verbunden</string>
+    <string name="ws_check_device">Öffne auf %1$s „Workstations → Device access“ und prüfe den Zugriff für dieses Gerät.</string>
+    <string name="ws_cannot_start">Mit dieser Version von Nightjar kannst du keine Arbeitssitzung starten.</string>
+</resources>

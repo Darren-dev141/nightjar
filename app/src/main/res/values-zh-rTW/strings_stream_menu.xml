@@ -92,4 +92,6 @@
     <string name="stream_diagnostics">串流與裝置診斷</string>
     <string name="diagnostics_copy">複製診斷資訊</string>
     <string name="diagnostics_copied">已複製診斷資訊</string>
+    <string name="stream_leave_and_quit">中斷並結束</string>
+    <string name="stream_leave_and_quit_confirm">這款遊戲已設為中斷連線時結束。未儲存的進度將會遺失。</string>
 </resources>

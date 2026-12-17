@@ -88,4 +88,5 @@
     <string name="host_hibernate_unconfirmed_title">%1$s peut encore passer en veille prolongée</string>
     <string name="title_home_artwork">Illustration d’accueil</string>
     <string name="summary_home_artwork">Affiche l’illustration du jeu mis en avant derrière Accueil. Désactivez-la pour un fond uni ; les jaquettes et pages de jeu restent inchangées.</string>
+    <string name="host_menu_manage">Gérer le PC</string>
 </resources>

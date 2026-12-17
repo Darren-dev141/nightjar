@@ -18,6 +18,33 @@ use rubylight_protocol::control::{LinkNotice, LinkReason, LinkState};
 use crate::decode::{self, Received};
 use crate::harness::*;
 
+/// Match the independent receiver's contrast check even for a thin strip
+/// inside a letterboxed picture. Stop as soon as the depth-scaled floor is met.
+fn picture_has_contrast(
+    width: i32,
+    height: i32,
+    depth: i32,
+    luma: impl Fn(i32, i32) -> u32,
+) -> bool {
+    if width <= 0 || height < 2 || !(1..=16).contains(&depth) {
+        return false;
+    }
+    let threshold = 16u32 << (depth - 8).max(0);
+    let (mut low, mut high) = (u32::MAX, 0);
+    let rows = height.min(32);
+    for y in 1..rows {
+        for x in 1..12 {
+            let value = luma(width * x / 12, height * y / rows);
+            low = low.min(value);
+            high = high.max(value);
+            if high - low > threshold {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub(crate) struct Decoder {
     pub(crate) state: Arc<State>,
     pub(crate) decoder: Option<decode::VideoDecoder>,
@@ -88,16 +115,8 @@ impl Decoder {
         if d.width() != o.requested_width || d.height() != o.requested_height {
             c.fail();
         }
-        let (mut low, mut high) = (65535u32, 0u32);
-        for y in 1..8 {
-            for x in 1..12 {
-                let value = d.luma(d.width() * x / 12, d.height() * y / 8);
-                low = low.min(value);
-                high = high.max(value);
-            }
-        }
         let depth = d.depth();
-        if depth > 0 && high > low + (16u32 << (depth - 8).max(0)) {
+        if picture_has_contrast(d.width(), d.height(), depth, |x, y| d.luma(x, y)) {
             c.detailed_frames.fetch_add(1, Ordering::SeqCst);
         }
         if o.requested_hdr && (depth < 10 || d.primaries() != 9 || d.transfer() != 16) {
@@ -515,4 +534,23 @@ pub(crate) fn link_notice_line(notice: &LinkNotice) -> String {
         "LINK_NOTICE {{\"state\":\"{state}\",\"reason\":\"{reason}\",\"ceiling_kbps\":{},\"current_kbps\":{}}}",
         notice.ceiling_kbps, notice.current_kbps
     )
+}
+
+#[test]
+fn picture_contrast_includes_letterboxed_motion_without_lowering_the_floor() {
+    // At 5120x1440 a 128-row strip scales to the last 48 rows of a 1920x540 picture.
+    for (depth, floor) in [(8, 16), (10, 64)] {
+        for delta in [0, floor, floor + 1] {
+            let contrast = picture_has_contrast(1920, 1080, depth, |x, y| {
+                assert!((0..1920).contains(&x) && (0..1080).contains(&y));
+                if (762..810).contains(&y) { delta } else { 0 }
+            });
+            assert_eq!(contrast, delta > floor);
+        }
+    }
+    assert!(picture_has_contrast(240, 8, 10, |x, y| {
+        assert!((0..240).contains(&x) && (0..8).contains(&y));
+        if x == 220 && y == 7 { 65 } else { 0 }
+    }));
+    assert!(!picture_has_contrast(1920, 1080, 0, |_, _| unreachable!()));
 }

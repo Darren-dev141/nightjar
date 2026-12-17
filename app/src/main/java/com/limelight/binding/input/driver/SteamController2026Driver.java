@@ -1000,19 +1000,6 @@ public class SteamController2026Driver extends AbstractSteamController2026Driver
         }
     }
 
-    /** Re-queries hardware attributes synchronously (USB worker / tests only). */
-    byte[] refreshAttributesBlocking(byte controllerNumber) {
-        if (stopped) {
-            return null;
-        }
-        byte[] fresh = queryAttributes(controllerNumber);
-        if (hasValidAttributes(fresh)) {
-            cachedAttributes = fresh;
-            return fresh.clone();
-        }
-        return readSteamAttributesPacket(controllerNumber);
-    }
-
     private byte[] queryAttributes(byte controllerNumber) {
         byte[] attrReply = queryFeatureReply(buildFeatureRequest(CMD_GET_ATTRIBUTES_VALUES), CMD_GET_ATTRIBUTES_VALUES);
         byte[] devInfoReply = queryFeatureReply(buildFeatureRequest(CMD_GET_DEVICE_INFO, (byte) 0), CMD_GET_DEVICE_INFO);

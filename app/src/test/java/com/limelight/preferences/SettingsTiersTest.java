@@ -133,7 +133,6 @@ public class SettingsTiersTest {
             android.content.SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context());
             prefs.edit().putBoolean("checkbox_dual_screen", false).commit();
             StreamSettings.SettingsFragment fragment = openFolded(screen, "streaming");
-            String off = String.valueOf(fragment.findPreference("more_streaming").getTitle());
             click(fragment.findPreference("more_streaming"));
             settle(screen);
             assertFalse(visible(fragment).contains("list_resolution_screen2"));
@@ -144,7 +143,7 @@ public class SettingsTiersTest {
                     shown.indexOf("list_resolution_screen2"));
             click(fragment.findPreference("more_streaming"));
             settle(screen);
-            assertNotEquals("the count follows", off, String.valueOf(fragment.findPreference("more_streaming").getTitle()));
+            assertFalse(visible(fragment).contains("list_resolution_screen2"));
         }
     }
 
@@ -170,7 +169,8 @@ public class SettingsTiersTest {
                 }
                 assertEquals(section + " ends on its More row", moreKey, folded.get(folded.size() - 1));
                 assertTrue("a D-pad reaches the More row", more.isSelectable() && more.isEnabled());
-                String closedTitle = String.valueOf(more.getTitle());
+                assertEquals("the fold has one plain label, never the section name again",
+                        screen.getString(R.string.settings_more), String.valueOf(more.getTitle()));
                 for (String key : folded) {
                     assertFalse(key + " folds in " + section, StreamSettings.foldsInSection(context(), section, key));
                 }
@@ -186,9 +186,8 @@ public class SettingsTiersTest {
                 for (String key : unfolded) {
                     assertTrue(key + " was folded in " + section, StreamSettings.foldsInSection(context(), section, key));
                 }
-                String title = screen.getString(StreamSettings.sectionTitle(section));
-                assertEquals(screen.getString(R.string.settings_more_count, title, unfolded.size()), closedTitle);
-                assertEquals(screen.getString(R.string.settings_fewer, title), String.valueOf(more.getTitle()));
+                assertEquals("the label stays plain when the rows unfold",
+                        screen.getString(R.string.settings_more), String.valueOf(more.getTitle()));
                 // In place: the rows keep the order of preferences.xml.
                 List<String> order = new ArrayList<>(sections.get(section));
                 order.retainAll(open);
@@ -216,7 +215,7 @@ public class SettingsTiersTest {
             screen.showSection("audio");
             settle(screen);
             StreamSettings.SettingsFragment audio = (StreamSettings.SettingsFragment) shown(screen);
-            assertEquals(screen.getString(R.string.settings_fewer, screen.getString(R.string.settings_section_audio)),
+            assertEquals(screen.getString(R.string.settings_more),
                     String.valueOf(audio.findPreference("more_audio").getTitle()));
             assertTrue("its folded rows show", visible(audio).contains(audio.firstUnfolded("audio")));
 
@@ -256,19 +255,16 @@ public class SettingsTiersTest {
     }
 
     @Test
-    public void theMoreRowCountsTheRowsItHolds() {
+    public void theMoreRowUnfoldsItsRowsUnderTheSamePlainLabel() {
         try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
             StreamSettings screen = controller.get();
             StreamSettings.SettingsFragment fragment = openFolded(screen, "audio");
             Preference more = fragment.findPreference("more_audio");
-            String closed = String.valueOf(more.getTitle());
             int before = visible(fragment).size();
             click(more);
             settle(screen);
-            int shownRows = visible(fragment).size() - before;
-            assertEquals(screen.getString(R.string.settings_more_count, screen.getString(R.string.settings_section_audio),
-                    shownRows), closed);
-            assertEquals("More Audio settings (" + shownRows + ")", closed);
+            assertTrue("unfolding adds the section's folded rows", visible(fragment).size() > before);
+            assertEquals(screen.getString(R.string.settings_more), String.valueOf(more.getTitle()));
         }
     }
 
@@ -288,7 +284,7 @@ public class SettingsTiersTest {
             settle(screen);
             StreamSettings.SettingsFragment section = (StreamSettings.SettingsFragment) shown(screen);
             assertTrue("the result's row shows", visible(section).contains(key));
-            assertEquals(screen.getString(R.string.settings_fewer, screen.getString(R.string.settings_section_streaming)),
+            assertEquals(screen.getString(R.string.settings_more),
                     String.valueOf(section.findPreference("more_streaming").getTitle()));
         }
     }

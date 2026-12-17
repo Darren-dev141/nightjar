@@ -100,6 +100,7 @@ public final class NightjarHostsJni {
             long handle, String uuid, byte[] certDer);
     public static native void hostManagerRenameComputer(long handle, String uuid, String alias);
     public static native void hostManagerResetNetworkState(long handle, boolean available, long atMs);
+    public static native void hostManagerPollNow(long handle, String uuid);
     public static native void hostManagerInvalidateState(long handle, String uuid);
     public static native void hostManagerSetVpnActive(long handle, boolean active);
     public static native void hostManagerSetRemoteEndpoint(

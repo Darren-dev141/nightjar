@@ -92,4 +92,6 @@
     <string name="stream_diagnostics">Diagnóstico de transmisión y dispositivo</string>
     <string name="diagnostics_copy">Copiar diagnóstico</string>
     <string name="diagnostics_copied">Diagnóstico copiado</string>
+    <string name="stream_leave_and_quit">Salir y cerrar</string>
+    <string name="stream_leave_and_quit_confirm">El juego se cerrará al desconectar. Se perderá el progreso sin guardar.</string>
 </resources>

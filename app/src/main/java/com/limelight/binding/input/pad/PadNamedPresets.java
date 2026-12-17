@@ -127,30 +127,6 @@ public final class PadNamedPresets {
         return new Entry(cleanId, cleanName, now, hasLand, hasPort);
     }
 
-    /** Saves both landscape and portrait layouts for {@code id}. */
-    public static Entry saveBoth(SharedPreferences store, String id, String name,
-                                 PadLayout landscapeLayout, PadLayout portraitLayout) {
-        if (store == null || (landscapeLayout == null && portraitLayout == null)) return null;
-        String cleanName = sanitizeName(name);
-        String cleanId = sanitizeId(id);
-        if (cleanId.isEmpty()) {
-            if (cleanName.isEmpty()) return null;
-            cleanId = uniqueId(store, cleanName);
-        } else if (cleanName.isEmpty()) {
-            Entry existing = meta(store, cleanId);
-            cleanName = existing != null ? existing.name : cleanId;
-        }
-        long now = System.currentTimeMillis();
-        SharedPreferences.Editor edit = store.edit();
-        edit.putString(metaKey(cleanId), formatMeta(now, cleanName));
-        if (landscapeLayout != null) edit.putString(layoutKey(cleanId, true), landscapeLayout.serialize());
-        if (portraitLayout != null) edit.putString(layoutKey(cleanId, false), portraitLayout.serialize());
-        edit.apply();
-        return new Entry(cleanId, cleanName, now,
-                landscapeLayout != null || store.contains(layoutKey(cleanId, true)),
-                portraitLayout != null || store.contains(layoutKey(cleanId, false)));
-    }
-
     /** Returns all saved presets sorted case-insensitively by name. */
     public static List<Entry> list(SharedPreferences store) {
         if (store == null) return Collections.emptyList();
@@ -275,12 +251,6 @@ public final class PadNamedPresets {
         if (!exists(store, cleanId)) return false;
         store.edit().putString(padGamePresetKey(gameKey, model), cleanId).apply();
         return true;
-    }
-
-    /** Clears any named preset binding for {@code (gameKey, controllerModel)}. */
-    public static void unbindGameController(SharedPreferences store, String gameKey, String model) {
-        if (store == null || gameKey == null || gameKey.isEmpty() || model == null || model.isEmpty()) return;
-        store.edit().remove(padGamePresetKey(gameKey, model)).apply();
     }
 
     /** Returns the bound preset id for {@code (gameKey, controllerModel)} if it still exists, or null. */

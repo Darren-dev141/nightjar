@@ -115,6 +115,65 @@ public class SettingsStructureTest {
         DisplayFrameRatePolicy.vrrOfferedOverride = null;
     }
 
+    @Test
+    public void essentialsEditTheExistingDefaultsAndCustomizationIsSeparate() {
+        try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
+            StreamSettings screen = controller.get();
+            settle(screen);
+            assertEquals("essentials", screen.section);
+            assertEquals(screen.getString(R.string.settings_defaults_scope), screen.contextLabel.getText());
+            StreamSettings.SettingsFragment landing = (StreamSettings.SettingsFragment) shown(screen);
+            PreferenceScreen page = landing.getPreferenceScreen();
+            assertNotNull(page.findPreference("list_resolution"));
+            assertNotNull(page.findPreference("list_fps"));
+            assertNotNull(page.findPreference("automatic_bitrate"));
+            assertNotNull(page.findPreference("controllers"));
+            assertNotNull(page.findPreference("list_audio_config"));
+            assertNull(page.findPreference("video_format"));
+            assertNull(page.findPreference("stream_profiles"));
+            FoldPreference customize = (FoldPreference) page.findPreference("customize");
+            for (int i = 0; i < 2; i++) {
+                customize.getOnPreferenceClickListener().onPreferenceClick(customize);
+                assertNotNull(page.findPreference("custom_pc"));
+                assertNotNull(page.findPreference("custom_game"));
+                assertNotNull(page.findPreference("stream_profiles"));
+                customize.getOnPreferenceClickListener().onPreferenceClick(customize);
+                assertNull(page.findPreference("stream_profiles"));
+            }
+            Preference automatic = page.findPreference("automatic_bitrate");
+            assertNull(page.findPreference("seekbar_bitrate_kbps"));
+            assertTrue(automatic.getOnPreferenceChangeListener().onPreferenceChange(automatic, false));
+            settle(screen);
+            assertNotNull(landing.getPreferenceScreen().findPreference("seekbar_bitrate_kbps"));
+            assertTrue(automatic.getOnPreferenceChangeListener().onPreferenceChange(automatic, true));
+            settle(screen);
+            assertNull(landing.getPreferenceScreen().findPreference("seekbar_bitrate_kbps"));
+            ListPreference audio = (ListPreference) page.findPreference("list_audio_config");
+            String value = audio.getEntryValues()[1].toString();
+            audio.setValue(value);
+            settle(screen);
+            assertEquals(value, prefs().getString("list_audio_config", null));
+            assertEquals(value, ((ListPreference) open(screen, "audio").findPreference("list_audio_config")).getValue());
+        }
+    }
+
+    @Test
+    public void searchingEssentialsFindsTheOriginalRowOnceAndClearingReturnsToDefaults() {
+        try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
+            StreamSettings screen = controller.get();
+            settle(screen);
+            PreferenceScreen results = search(screen, "resolution").getPreferenceScreen();
+            int matches = 0;
+            for (int i = 0; i < results.getPreferenceCount(); i++) {
+                Preference item = results.getPreference(i);
+                if (item instanceof PreferenceGroup && ((PreferenceGroup) item).findPreference("search_result_list_resolution") != null) matches++;
+            }
+            assertEquals(1, matches);
+            assertNotNull(search(screen, "").getPreferenceScreen().findPreference("customize"));
+            assertEquals("essentials", screen.section);
+        }
+    }
+
     /** Video bitrate and Touch mode wrote their value under the title, the only rows that did. */
     @Test
     public void aRowHoldingOneValueSaysItAtItsEnd() {
@@ -136,6 +195,7 @@ public class SettingsStructureTest {
     public void overviewListsTheSectionsInOrder() {
         try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
             StreamSettings screen = controller.get();
+            screen.showSection(null);
             settle(screen);
             PreferenceScreen root = ((StreamSettings.RootFragment) shown(screen)).getPreferenceScreen();
             // Debug only on request (Show debug settings) or while one of its settings is changed.
@@ -156,6 +216,7 @@ public class SettingsStructureTest {
     public void profilesSitUnderThePresetsAndOpenTheirScreen() {
         try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
             StreamSettings screen = controller.get();
+            screen.showSection(null);
             settle(screen);
             PreferenceScreen root = ((StreamSettings.RootFragment) shown(screen)).getPreferenceScreen();
             Preference profiles = root.findPreference("stream_profiles");

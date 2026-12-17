@@ -135,12 +135,6 @@ public final class ProblemReport {
         }
     }
 
-    static void clearControllerMotionForTests() {
-        synchronized (CONTROLLER_MOTION) {
-            CONTROLLER_MOTION.clear();
-        }
-    }
-
     /** Controller/device gyroscope sensor availability and fallback routes seen in this app process, or empty when none. */
     static String controllerMotionSection() {
         java.util.List<String> lines;

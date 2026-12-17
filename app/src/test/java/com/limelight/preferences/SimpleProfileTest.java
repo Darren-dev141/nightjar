@@ -195,6 +195,10 @@ public class SimpleProfileTest {
 
     /** An HDR10 screen and 10-bit HEVC decoder, as an HDR TV or phone reports. */
     private void hdrDisplay() {
+        hdrDisplay(context);
+    }
+
+    static void hdrDisplay(android.content.Context context) {
         android.view.Display display = PreferenceConfiguration.defaultDisplay(context);
         assertNotNull(display);
         org.robolectric.Shadows.shadowOf(display).setDisplayHdrCapabilities(display.getDisplayId(),

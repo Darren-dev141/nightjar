@@ -144,6 +144,7 @@ public class SettingsHideTest {
         StreamSettings.rememberRail(context(), true);
         try (ActivityController<StreamSettings> controller = start()) {
             StreamSettings screen = controller.get();
+            screen.showSection(null);
             settle(screen);
             assertTrue("More settings is open", listed(screen, "advanced"));
             assertFalse("not by default", listed(screen, "debug"));
@@ -513,17 +514,20 @@ public class SettingsHideTest {
     }
 
     @Test
-    public void theMoreCountLeavesOutRowsThatDoNothing() {
+    public void aDeviceRowHiddenBecauseItDoesNothingComesBackInItsPlace() {
         try (ActivityController<StreamSettings> controller = start()) {
             StreamSettings screen = controller.get();
             StreamSettings.SettingsFragment fragment = open(screen, "input");
-            screen.moreOpen.remove("input");
-            fragment.devicesChanged();
-            String without = String.valueOf(fragment.findPreference("more_input").getTitle());
+            assertFalse("no touchpad: its own row is left out",
+                    visible(fragment).contains("checkbox_native_touchpad"));
+            assertEquals(screen.getString(R.string.settings_more),
+                    String.valueOf(fragment.findPreference("more_input").getTitle()));
             devices.touchpad = true;
             fragment.devicesChanged();
-            String with = String.valueOf(fragment.findPreference("more_input").getTitle());
-            assertNotEquals("a touchpad adds its rows to the count", without, with);
+            assertTrue("a touchpad adds its rows", visible(fragment).contains("checkbox_native_touchpad"));
+            assertEquals("the fold keeps its plain label",
+                    screen.getString(R.string.settings_more),
+                    String.valueOf(fragment.findPreference("more_input").getTitle()));
         }
     }
 

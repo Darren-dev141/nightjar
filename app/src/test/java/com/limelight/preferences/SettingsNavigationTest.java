@@ -30,6 +30,7 @@ public class SettingsNavigationTest {
         ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup().visible();
         try {
             StreamSettings screen = controller.get();
+            screen.showSection(null);
             settle(screen);
             android.view.View root = screen.findViewById(android.R.id.content);
             root.measure(android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY),
@@ -72,6 +73,7 @@ public class SettingsNavigationTest {
         ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup().visible();
         try {
             StreamSettings screen = controller.get();
+            screen.showSection(null);
             settle(screen);
             android.view.View root = screen.findViewById(android.R.id.content);
             root.measure(android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY),
@@ -131,15 +133,16 @@ public class SettingsNavigationTest {
     }
 
     @Test
-    public void anUnknownSectionWithAnUnknownSettingOpensTheList() {
+    public void anUnknownSectionWithAnUnknownSettingOpensEssentials() {
         android.content.Intent intent = new android.content.Intent(
                 (android.content.Context) org.robolectric.RuntimeEnvironment.getApplication(), StreamSettings.class)
                 .putExtra(StreamSettings.EXTRA_SECTION, "nope").putExtra(StreamSettings.EXTRA_FOCUS_KEY, "no_such_setting");
         ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class, intent).setup().visible();
         try {
             settle(controller.get());
-            assertTrue(controller.get().getFragmentManager().findFragmentById(R.id.stream_settings)
-                    instanceof StreamSettings.RootFragment);
+            assertEquals("essentials", controller.get().section);
+            assertNotNull(((StreamSettings.SettingsFragment) SettingsStructureTest.shown(controller.get()))
+                    .getPreferenceScreen().findPreference("list_resolution"));
         } finally { controller.pause().stop().destroy(); }
     }
 

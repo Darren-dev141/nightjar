@@ -77,7 +77,6 @@ import com.limelight.ui.MenuButton;
 import com.limelight.ui.MicButton;
 import com.limelight.ui.OverlayPlacement;
 import com.limelight.ui.StreamGlass;
-import com.limelight.utils.Dialog;
 import com.limelight.utils.HdrBrightness;
 import com.limelight.utils.HdrCalibrationStore;
 import com.limelight.utils.LaunchSource;
@@ -132,7 +131,10 @@ final class GameStreamUiSetup {
         game.getWindow().getDecorView().setOnSystemUiVisibilityChangeListener(game);
         game.setVolumeControlStream(AudioManager.STREAM_MUSIC);
         game.setContentView(R.layout.activity_game);
-        game.spinner = conn.showConnecting(game.getString(R.string.conn_establishing_msg));
+        game.streamRecovery.readRecoveryBudget(SystemClock.elapsedRealtime());
+        boolean recovering = game.streamRecovery.isRecoveryAttempt();
+        game.spinner = conn.showConnecting(game.getString(recovering ? R.string.conn_stage_finding : R.string.conn_establishing_title),
+                recovering ? game.streamRecovery.attemptText(game.streamRecovery.isTripResume()) : null);
 
         StreamLayers.Network startNetwork = null;
         String seenNetwork = game.getIntent().getStringExtra(Game.EXTRA_STREAM_NETWORK);
@@ -162,7 +164,6 @@ final class GameStreamUiSetup {
         if (game.prefConfig.layers.screen != null) game.prefConfig.layers.screen.putInto(game.getIntent());
         HdrPolicy.setDebugHlgOnly(BuildConfig.DEBUG, game.prefConfig.debugHdrHlgOnly);
         game.overlays.showStreamLayers(game.prefConfig, startNetwork == null);
-        game.streamRecovery.readRecoveryBudget(SystemClock.elapsedRealtime());
         game.streamRecovery.restoreSessionBitrate();
         game.requestedFrameRate = game.prefConfig.fps;
         Display streamDisplay = game.videoOutput.getVideoDisplay();
@@ -611,8 +612,8 @@ final class GameStreamUiSetup {
         if (mediaStream && !game.decoderRenderer.isAvcSupported()) {
             if (game.spinner != null) { game.spinner.dismiss(); game.spinner = null; }
             conn.streamFailed = true;
-            Dialog.displayDialog(game, game.getResources().getString(R.string.conn_error_title),
-                    game.getString(R.string.stream_h264_decoder_missing), true);
+            game.displayedFailureDialog = true;
+            game.streamRecovery.showUnavailableStart(R.string.stream_h264_decoder_missing);
             return true;
         }
         game.renderView.getHolder().addCallback(game);

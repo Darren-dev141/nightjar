@@ -29,8 +29,6 @@
     <string name="pin_remove_title">PIN kaldırılsın mı?</string>
     <string name="pin_remove_message">Nightjar artık PIN istemeyecek.</string>
     <string name="pin_footer">PIN\'i unutursanız sıfırlamanın tek yolu Android ayarlarından Nightjar uygulama verilerini silmektir. Bu işlem eşleştirilmiş bilgisayarlarınızı da kaldırır, bu yüzden onları yeniden eşleştirmeniz gerekir.</string>
-    <string name="pin_saved">PIN kaydedildi</string>
-    <string name="pin_removed">PIN kaldırıldı</string>
     <string name="pin_title_app">Nightjar kilitli</string>
     <string name="pin_title_enter">PIN\'inizi girin</string>
     <string name="pin_title_choose">Bir PIN seçin</string>

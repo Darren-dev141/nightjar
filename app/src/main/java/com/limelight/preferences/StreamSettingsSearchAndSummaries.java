@@ -46,7 +46,8 @@ final class StreamSettingsSearchAndSummaries {
         }
         String section = StreamSettings.normalizeSection(
                 fragment.getArguments() == null ? null : fragment.getArguments().getString(StreamSettingsFragment.ARG_SECTION));
-        String[] categories = section == null ? null : StreamSettings.SECTIONS.get(section);
+        boolean essentials = SettingsEssentials.showing(activity);
+        String[] categories = essentials ? SettingsEssentials.GROUPS : StreamSettings.SECTIONS.get(section);
         int resultCount = 0;
         if (!query.isEmpty() && SettingsSearch.matches(query, fragment.getString(R.string.stream_presets),
                 fragment.getString(R.string.stream_presets_help),
@@ -62,7 +63,7 @@ final class StreamSettingsSearchAndSummaries {
         }
         // Profiles live on the overview too, outside every section's rows: their result opens them.
         if (!query.isEmpty() && SettingsSearch.matches(query, fragment.getString(R.string.profiles_title),
-                profilesSummary(activity), null)) {
+                profilesSummary(activity), fragment.getString(R.string.settings_overrides))) {
             Preference profiles = new Preference(activity);
             profiles.setKey("search_result_" + StreamSettings.PROFILES_KEY);
             profiles.setTitle(R.string.profiles_title);
@@ -121,6 +122,7 @@ final class StreamSettingsSearchAndSummaries {
             }
             if (results.getPreferenceCount() == 0) screen.removePreference(results);
         }
+        if (essentials) SettingsEssentials.navigation(fragment, screen);
         if (screen.getPreferenceCount() == 0) {
             Preference empty = new Preference(activity);
             empty.setTitle(R.string.settings_search_empty);

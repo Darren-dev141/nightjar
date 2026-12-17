@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ws_title">Aree di lavoro</string>
+    <string name="ws_save_workspace">Salva area di lavoro</string>
+    <string name="ws_name">Nome dell’area di lavoro</string>
+    <string name="ws_development">Sviluppo</string>
+    <string name="ws_office">Ufficio</string>
+    <string name="ws_creative">Creatività</string>
+    <string name="ws_general">Generale</string>
+    <string name="ws_refresh">Aggiorna</string>
+    <string name="ws_retry">Riprova</string>
+    <string name="ws_save">Salva</string>
+    <string name="ws_cancel">Annulla</string>
+    <string name="ws_rename">Rinomina</string>
+    <string name="ws_delete">Elimina</string>
+    <string name="ws_restore">Ripristina</string>
+    <string name="ws_update">Aggiorna disposizione</string>
+    <string name="ws_empty">Nessuna area di lavoro salvata</string>
+    <string name="ws_loading">Caricamento delle aree di lavoro…</string>
+    <string name="ws_saving">Salvataggio delle modifiche…</string>
+    <string name="ws_interrupted">Connessione interrotta</string>
+    <string name="ws_conflict">Le aree di lavoro sono cambiate. Aggiorna per continuare.</string>
+    <string name="ws_failed">Impossibile sincronizzare le aree di lavoro</string>
+    <string name="ws_confirm_update">Sostituire la disposizione salvata per questo dispositivo?</string>
+    <string name="ws_confirm_restore">Ripristinare la disposizione e riaprire le app mancanti?</string>
+    <string name="ws_confirm_delete">Eliminare questa area di lavoro su tutti i dispositivi?</string>
+    <string name="ws_apps">Applicazioni</string>
+    <string name="ws_displays">Schermi</string>
+    <string name="ws_invalid_name">Usa un nome di massimo 128 byte in UTF-8 senza caratteri di controllo.</string>
+    <string name="ws_autosave">Salva disposizione automaticamente</string>
+    <string name="ws_autosave_stop">Interrompi salvataggio automatico</string>
+    <string name="ws_confirm_autosave">Salvare le prossime modifiche alla disposizione in questa area di lavoro per questo dispositivo fino alla disconnessione?</string>
+    <string name="ws_no_active_session">Nessuna sessione di lavoro attiva</string>
+    <string name="ws_session_connected">Sessione di lavoro connessa</string>
+    <string name="ws_check_device">Su %1$s, apri «Workstations → Device access» e verifica le autorizzazioni di questo dispositivo.</string>
+    <string name="ws_cannot_start">Questa versione di Nightjar non può avviare una sessione di lavoro.</string>
+</resources>

@@ -29,8 +29,6 @@
     <string name="pin_remove_title">¿Quitar el PIN?</string>
     <string name="pin_remove_message">Nightjar dejará de pedir un PIN.</string>
     <string name="pin_footer">Si olvidas el PIN, la única forma de restablecerlo es borrar los datos de Nightjar en los ajustes de Android. Eso también elimina tus PCs vinculados, así que tendrás que vincularlos de nuevo.</string>
-    <string name="pin_saved">PIN guardado</string>
-    <string name="pin_removed">PIN quitado</string>
     <string name="pin_title_app">Nightjar está bloqueado</string>
     <string name="pin_title_enter">Introduce tu PIN</string>
     <string name="pin_title_choose">Elige un PIN</string>

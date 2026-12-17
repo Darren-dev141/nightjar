@@ -170,12 +170,16 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
         boolean cover = type == COVER_GAME || type == HERO_COVER || type == ROW_GAME;
         int layout = type == COVER_GAME ? R.layout.console_card_cover : type == HERO_COVER ? R.layout.console_card_hero
                 : type == ROW_GAME ? R.layout.console_card_row : type == ALL_TILE ? R.layout.console_card_all : R.layout.console_card_host;
+        if (type == HERO_COVER && com.limelight.ui.GlassForm.of(env.context) == com.limelight.ui.GlassForm.PHONE
+                && com.limelight.ui.AppTheme.isHomeArtworkEnabled(env.context)) {
+            layout = R.layout.console_card_continue;
+        }
         View view = inflater.inflate(layout, parent, false);
         if (type == ROW_GAME) return new CardHolder(env, view, true, false);
         if (type == HERO_COVER) {
-            float density = view.getResources().getDisplayMetrics().density;
-            ((com.limelight.ui.CoverCard) view).setShadow(18 * density, 8 * density);
-            ((com.limelight.ui.CoverCard) view).setFocusScale(1.02f);
+            com.limelight.ui.CoverCard card = (com.limelight.ui.CoverCard) view;
+            if (layout == R.layout.console_card_continue) card.setEdgeToEdge();
+            else card.setFocusScale(1.02f);
         }
         int width = type != HOST && env.cardWidthPx > 0 ? env.cardWidthPx
                 : view.getResources().getDimensionPixelSize(type == HOST ? R.dimen.shelf_host_width : R.dimen.shelf_card_width);
@@ -184,7 +188,7 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
         RecyclerView.LayoutParams params = view.getLayoutParams() instanceof ViewGroup.MarginLayoutParams
                 ? new RecyclerView.LayoutParams((ViewGroup.MarginLayoutParams) view.getLayoutParams())
                 : new RecyclerView.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.width = innerWidth(width, params);
+        params.width = layout == R.layout.console_card_continue ? ViewGroup.LayoutParams.MATCH_PARENT : innerWidth(width, params);
         params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
         view.setLayoutParams(params);
         CardHolder holder = new CardHolder(env, view, cover, type == ALL_TILE);
@@ -408,9 +412,9 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
                 if (itemView instanceof com.limelight.ui.CoverCard) title.setVisibility(env.captions ? View.VISIBLE : View.GONE);
             }
             boolean away = OfflineLook.allAway(card.hostUuids, env.hosts);
-            // OfflineLook appends the sleep state. Keep the PC name and omit stale session details.
+            // OfflineLook appends the connection state. Keep the PC name and omit stale session details.
             if (subtitle != null) subtitle.setText(env.line != null && !away ? env.line.apply(card) : where);
-            // A PC that is away runs nothing now, whatever its last answer said.
+            // The cached running flag cannot be verified while offline.
             CharSequence state = away ? null : stateOf(context, card);
             badge.setText(state);
             badge.setVisibility(state == null ? View.GONE : View.VISIBLE);
@@ -426,9 +430,10 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
                 storeBadge.setImageResource(glyph);
                 storeBadge.setBackground(Stores.badgeBackground(context, storeKey));
                 storeBadge.setImageTintList(ColorStateList.valueOf(android.graphics.Color.WHITE));
-                storeBadge.setVisibility(View.VISIBLE);
+                // Store-specific shelves already name the source of every game.
+                storeBadge.setVisibility(shelf != null && shelf.startsWith("shelf:store:") ? View.GONE : View.VISIBLE);
             }
-            if (heroPlay != null) bindHeroCard(context, card);
+            if (heroPlay != null) bindHeroCard(context, card, away);
             if (store != null) bindStore(context, card);
             itemView.setContentDescription(describe(context, card, where, state));
             OfflineLook.bind(itemView, subtitle, badge, away);
@@ -468,18 +473,17 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
             if (heroPlay != null && card != null) frame.setActivated(card.key.equals(env.activeHeroKey));
         }
 
-        private void bindHeroCard(Context context, HomeModel.GameCard card) {
+        private void bindHeroCard(Context context, HomeModel.GameCard card, boolean away) {
             bindHeroActive(card);
             heroTitle.setText(card.title);
-            boolean open = HomeHero.opensPage(card, env.hosts.apply(card.hostUuid));
-            heroAction = context.getString(open ? R.string.console_hint_open : HomeHero.playLabel(card));
-            heroPlay.setIconResource(open ? R.drawable.ic_glass_right : R.drawable.ic_glass_play);
-            heroPlay.setContentDescription(heroAction + ", " + card.title);
+            ResumeImageView wide = itemView.findViewById(R.id.continue_wide_art);
+            if (wide != null) {
+                wide.bindWide(env.covers, env.hosts.apply(card.hostUuid), card, (ResumePlaceholder) imageText, null);
+                itemView.findViewById(R.id.continue_bookmark).setVisibility(badge.isActivated() ? View.VISIBLE : View.GONE);
+            }
+            HomeHero.bindAction(heroPlay, env.listener, card, env.hosts.apply(card.hostUuid), away);
+            heroAction = heroPlay.getText().toString();
             fitActionLabel();
-            heroPlay.setOnClickListener(v -> {
-                if (!open) com.limelight.ui.Haptics.feedback(v, com.limelight.ui.Haptics.Event.LAUNCH_START);
-                env.listener.onHeroPlay(card);
-            });
             heroMore.setContentDescription(context.getString(R.string.library_more_for, card.title));
             heroMore.setOnClickListener(v -> env.listener.onGameMenu(card));
         }
@@ -588,7 +592,6 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
             subtitle.setText(line);
             badge.setVisibility(View.GONE);
             itemView.setContentDescription(card.name + ", " + line);
-            itemView.setAlpha(card.online ? 1f : OfflineLook.DIMMED);
             itemView.setOnClickListener(v -> env.listener.onHost(card));
             itemView.setOnLongClickListener(v -> {
                 env.listener.onHostOptions(card);
@@ -699,7 +702,8 @@ final class ShelfAdapter extends RecyclerView.Adapter<ShelfAdapter.CardHolder> {
                 case GAMES:
                     return context.getString(R.string.console_host_games, card.gameCount);
                 case SAVED_GAMES:
-                    return context.getString(R.string.console_host_saved_games, card.gameCount);
+                    return context.getString(card.online ? R.string.console_host_cached_games
+                            : R.string.console_host_saved_games, card.gameCount);
                 case NO_LIBRARY:
                     return context.getString(R.string.console_host_no_library);
                 default:

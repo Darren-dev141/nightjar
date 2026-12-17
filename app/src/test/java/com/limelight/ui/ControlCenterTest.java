@@ -165,7 +165,7 @@ public class ControlCenterTest {
                 List<StreamMenu.Entry> offered = StreamMenuCatalog.pageEntries(activity, StreamMenu.Page.MAIN, state);
                 if (state.canSendInput) {
                     offered.add(StreamMenuCatalog.action(StreamMenu.Section.QUICK, SHORTCUTS, R.string.stream_menu_shortcuts,
-                            R.drawable.ic_keyboard));
+                            R.drawable.ic_shortcut));
                 }
                 assertTrue(role + " offers enough to sort", offered.size() > 5);
                 ControlCenterModel.Dock dock = menu.dock();

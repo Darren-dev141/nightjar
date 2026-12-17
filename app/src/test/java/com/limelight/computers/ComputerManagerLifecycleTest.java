@@ -100,6 +100,7 @@ public class ComputerManagerLifecycleTest {
         final int port;
         final Thread thread;
         volatile String body;
+        volatile int requests;
 
         FakeServerInfoServer(String xml) throws IOException {
             this.body = xml;
@@ -108,6 +109,7 @@ public class ComputerManagerLifecycleTest {
             this.thread = new Thread(() -> {
                 while (!listener.isClosed()) {
                     try (Socket sock = listener.accept()) {
+                        requests++;
                         InputStream in = sock.getInputStream();
                         byte[] buf = new byte[2048];
                         in.read(buf);
@@ -442,6 +444,41 @@ public class ComputerManagerLifecycleTest {
     }
 
     @Test
+    public void manualPollContactsOnlyTheChosenSavedPcAndBypassesCooldown() throws Exception {
+        String reply = "<root status_code=\"200\"><hostname>Studio</hostname><uniqueid>chosen-pc</uniqueid>"
+                + "<state>MJ_SERVER_FREE</state><PairStatus>0</PairStatus></root>";
+        try (FakeServerInfoServer chosen = new FakeServerInfoServer(reply);
+             FakeServerInfoServer other = new FakeServerInfoServer(reply.replace("chosen-pc", "other-pc"))) {
+            for (FakeServerInfoServer server : new FakeServerInfoServer[]{chosen, other}) {
+                ComputerDetails stored = new ComputerDetails();
+                stored.uuid = server == chosen ? "chosen-pc" : "other-pc";
+                stored.name = "Saved";
+                stored.localAddress = new ComputerDetails.AddressTuple("127.0.0.1", server.port);
+                seedHost(stored);
+            }
+            ServiceController<Manager> controller = Robolectric.buildService(Manager.class).create();
+            Manager service = controller.get();
+            ComputerManagerService.ComputerManagerBinder binder =
+                    (ComputerManagerService.ComputerManagerBinder) service.onBind(null);
+            try {
+                assertTrue(binder.waitForHostManagerReady());
+                service.resetStateForNetworkChange(false, NightjarHostsJni.hostManagerNowMs(binder.hostManagerHandle()) + 1);
+                assertEquals(ComputerDetails.State.OFFLINE, binder.getComputer("chosen-pc").state);
+                assertEquals(ComputerDetails.State.ONLINE, binder.pollComputerNow("chosen-pc").state);
+                assertEquals("Studio", binder.getComputer("chosen-pc").name);
+                chosen.body = reply.replace("Studio", "Updated");
+                assertEquals("Updated", binder.pollComputerNow("chosen-pc").name);
+                assertEquals(ComputerDetails.State.OFFLINE, binder.getComputer("other-pc").state);
+                assertEquals("Saved", binder.getComputer("other-pc").name);
+                assertNull(binder.pollComputerNow("forgotten-pc"));
+                assertEquals(0, other.requests);
+            } finally {
+                controller.destroy();
+            }
+        }
+    }
+
+    @Test
     public void invalidateStateForComputerResetsToUnknown() throws Exception {
         try (FakeServerInfoServer srv = new FakeServerInfoServer(
                 "<root status_code=\"200\"><hostname>Busy</hostname><uniqueid>busy-host</uniqueid>"
@@ -741,7 +778,7 @@ public class ComputerManagerLifecycleTest {
                 @Override public void waitForPollingStopped() { }
                 @Override public String getUniqueId() { return "uid"; }
             };
-            HostFlowRoutes.runPairWorker(screen, actions, binder, target, null, "1234", null, null, 0);
+            HostFlowRoutes.runPairWorker(screen, actions, binder, target, null, "1234", false, null, 0);
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
             assertEquals("failed clientCreate must resume polling via showPairingResult", 1, resumed.get());
             assertTrue("failed clientCreate must show pairing error dialog", actions.isShowingError());

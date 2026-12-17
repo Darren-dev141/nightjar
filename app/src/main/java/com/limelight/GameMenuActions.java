@@ -242,6 +242,7 @@ final class GameMenuActions {
     // What the stream menu offers right now. Host features and permissions decide the rest.
     private com.limelight.ui.StreamMenu.Options streamMenuOptions() {
         com.limelight.ui.StreamMenu.Options options = new com.limelight.ui.StreamMenu.Options(game.app.getRole(), game.conn.getHostDetails());
+        options.disconnectQuits = quitsOnLeave();
         options.appName = game.app.getAppName();
         options.cover = game.streamConnection.connectingCover();
         options.bitrateKbps = game.currentBitrate == 0 ? game.prefConfig.bitrate : game.currentBitrate;
@@ -417,7 +418,7 @@ final class GameMenuActions {
             case MIC_INPUT_DEVICE: action = hostActions::showMicInput; break;
             case WAVEFORM_HAPTICS: action = hostActions::showWaveformHaptics; break;
             case RECONNECT: action = game.streamRecovery::reconnectStream; break;
-            case DISCONNECT: action = this::leaveStream; break;
+            case DISCONNECT: action = this::disconnectFromMenu; break;
             case CONFIRM_DISCONNECT: action = this::confirmDisconnect; break;
             case QUIT_GAME: action = this::confirmQuitApp; break;
             case END_HOST_SESSION: action = this::confirmEndHostSession; break;
@@ -605,10 +606,21 @@ final class GameMenuActions {
 
     // A controller button in the stream menu that runs Disconnect asks first, as the ways out that end the game do:
     // a stray press must not end the stream.
+    private void disconnectFromMenu() {
+        // Re-evaluate the live policy after the animation, even if the rendered
+        // row belonged to a menu opened before a connection change.
+        if (quitsOnLeave()) confirmDisconnect();
+        else leaveStream();
+    }
+
     private void confirmDisconnect() {
-        showStreamDialog(new NavigationDialogBuilder(game).setTitle(R.string.stream_disconnect)
+        if (quitsOnLeave()) {
+            confirmHostExit(R.string.stream_leave_and_quit, R.string.stream_leave_and_quit_confirm, this::leaveStream);
+            return;
+        }
+        showStreamDialog(new NavigationDialogBuilder(game).startOnCancel().setTitle(R.string.stream_disconnect)
                 .setMessage(R.string.stream_disconnect_confirm).setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.stream_disconnect, (prompt, which) -> game.streamMenuAction = this::leaveStream).create());
+                .setPositiveButton(R.string.stream_disconnect, (prompt, which) -> game.streamMenuAction = this::disconnectFromMenu).create());
     }
 
     private void confirmHostExit(int title, int message, Runnable exit) {
@@ -662,6 +674,13 @@ final class GameMenuActions {
         }, threadName).start();
     }
 
+    private boolean quitsOnLeave() {
+        boolean chosen = AppQuitOnLeave.isEnabled(game, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID),
+                game.app.getAppUuid(), game.app.getAppId());
+        return com.limelight.nvstream.jni.NightjarPolicyJni.exitQuitsOnLeave(chosen, game.app.getRole().ordinal(),
+                game.connected, DualScreen.isSecond(game.getIntent()));
+    }
+
     /**
      * Leaves the stream as the player asked. A game set to quit on leave is quit first, while the
      * stream still holds the host connection; a failure is reported because the game stays running.
@@ -670,11 +689,8 @@ final class GameMenuActions {
         if (com.limelight.console.OpenPlay.isAutoStart(game.getIntent())) {
             com.limelight.console.OpenPlay.streamEnded(game, 0, true);
         }
-        boolean chosen = AppQuitOnLeave.isEnabled(game, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID),
-                game.app.getAppUuid(), game.app.getAppId());
         // A plain disconnect never waits for a host request; its callbacks check the activity.
-        if (!com.limelight.nvstream.jni.NightjarPolicyJni.exitQuitsOnLeave(chosen, game.app.getRole().ordinal(),
-                game.connected, DualScreen.isSecond(game.getIntent()))) {
+        if (!quitsOnLeave()) {
             if (game.conn != null && game.conn.getHostDetails() != null) {
                 com.limelight.console.HostFeed.noteStreamEnded(game.conn.getHostDetails().uuid);
             }

@@ -36,6 +36,7 @@ final class AppViewReconciler {
         view.loadAppsBlocking();
         Context app = view.getApplicationContext();
         String uuid = view.uuidString;
+        com.limelight.grid.AppGridAdapter adapter = view.appGridAdapter;
         Thread reader = new Thread(() -> {
             String raw = null;
             List<NvApp> parsed = null;
@@ -54,11 +55,11 @@ final class AppViewReconciler {
             List<NvApp> apps = parsed;
             if (apps == null) return;
             view.runOnUiThread(() -> {
-                if (view.isFinishing() || view.isDestroyed() || view.appGridAdapter == null) return;
+                if (view.isFinishing() || view.isDestroyed() || view.appGridAdapter != adapter || adapter == null) return;
                 // A poll may have brought the host's own list while the cache was read: it is newer.
                 if (view.lastRawApplist != null) return;
                 view.lastRawApplist = rawList;
-                view.updateUiWithAppList(apps);
+                updateUiWithAppList(view, apps, true);
                 LimeLog.info("Loaded applist from cache");
             });
         }, "applist-cache");
@@ -124,11 +125,15 @@ final class AppViewReconciler {
                 view.appGridAdapter.notifyDataSetChanged();
                 view.updateLibraryState();
             }
-            view.viewChrome.showPcState(details.state != ComputerDetails.State.OFFLINE);
+            view.viewChrome.showPcState(details.state == ComputerDetails.State.ONLINE);
         });
     }
 
     static void updateUiWithAppList(AppView view, final List<NvApp> appList) {
+        updateUiWithAppList(view, appList, false);
+    }
+
+    private static void updateUiWithAppList(AppView view, List<NvApp> appList, boolean cached) {
         view.runOnUiThread(() -> {
             if (view.isFinishing() || view.isDestroyed()) {
                 return;
@@ -136,8 +141,6 @@ final class AppViewReconciler {
             view.lastAppListEmpty = appList.isEmpty();
             // The first saved list of a PC without the native API makes Home available.
             ShellBar.refresh(view);
-            view.showAppListStatus(!view.computer.hasPermission(ComputerDetails.PERMISSION_LIST) ?
-                    R.string.applist_permission_required : appList.isEmpty() ? R.string.library_no_apps : 0);
             boolean updated = false;
             List<AppView.AppObject> removedApps = view.appGridAdapter.getAllApps();
             Map<NvApp, AppView.AppObject> matches = matchApps(appList, removedApps);
@@ -208,7 +211,14 @@ final class AppViewReconciler {
                 view.hiddenAppIds.addAll(remappedHiddenIds);
                 view.updateHiddenApps(true);
             }
-            view.updateLibraryState();
+            // A disk read can finish after the network already reported a failure or disconnection.
+            if (cached && view.libraryStatus == R.string.applist_load_failed) {
+                view.updateLibraryState();
+            } else {
+                view.showAppListStatus(view.computer.state == ComputerDetails.State.OFFLINE ? R.string.library_offline
+                        : !view.computer.hasPermission(ComputerDetails.PERMISSION_LIST) ? R.string.applist_permission_required
+                        : appList.isEmpty() ? R.string.library_no_apps : 0);
+            }
         });
     }
 

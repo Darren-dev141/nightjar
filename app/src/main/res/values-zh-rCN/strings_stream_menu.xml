@@ -92,4 +92,6 @@
     <string name="stream_diagnostics">串流与设备诊断</string>
     <string name="diagnostics_copy">复制诊断信息</string>
     <string name="diagnostics_copied">已复制诊断信息</string>
+    <string name="stream_leave_and_quit">断开并退出</string>
+    <string name="stream_leave_and_quit_confirm">此游戏已设为断开连接时退出。未保存的进度将丢失。</string>
 </resources>

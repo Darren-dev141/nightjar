@@ -93,11 +93,14 @@ public class ConsoleLowFixesTest {
     }
 
     @Test
-    @Config(qualifiers = "w412dp-h915dp-port-night-xhdpi")
+    @Config(qualifiers = "w960dp-h540dp-land-television-night-xhdpi")
     public void aau51_homeHeroStageDeduplicatesNullShowWhileWaitingForArt() {
         try (ActivityController<HomeHeroStageTest.Home> controller =
                      Robolectric.buildActivity(HomeHeroStageTest.Home.class).setup()) {
             HomeHeroStageTest.Home home = controller.get();
+            // Let the TV's initial, empty model settle before measuring clears for the two cards.
+            // Home settles its first poll after SETTLE_MS (1.5s).
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS);
             HomeAmbience ambience = ReflectionHelpers.getField(home, "ambience");
             HomeHeroStage hero = ReflectionHelpers.getField(ambience, "stage");
             assertNotNull(hero);
@@ -113,18 +116,21 @@ public class ConsoleLowFixesTest {
 
             HomeModel.GameCard card = new HomeModel.GameCard(
                     "k", "Halo", "pc", "PC", 10, null, null, 0, true);
-            hero.hero(card);
+            hero.tvFocus(card);
+            ReflectionHelpers.callInstanceMethod(hero, "applyWanted");
             int afterFirst = showNullCalls.get();
             assertEquals(1, afterFirst);
 
             // Second call for the same card while art is not loaded must not re-clear stage.
-            hero.hero(card);
+            hero.tvFocus(card);
+            ReflectionHelpers.callInstanceMethod(hero, "applyWanted");
             assertEquals("repeated waiting calls for the same card must only clear stage once",
                     1, showNullCalls.get());
 
             HomeModel.GameCard card2 = new HomeModel.GameCard(
                     "k2", "Portal", "pc", "PC", 11, null, null, 0, true);
-            hero.hero(card2);
+            hero.tvFocus(card2);
+            ReflectionHelpers.callInstanceMethod(hero, "applyWanted");
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
             assertEquals("switching to another uncached card clears stage for the new key",
                     2, showNullCalls.get());

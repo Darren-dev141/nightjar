@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ws_title">Workspaces</string>
+    <string name="ws_save_workspace">Save workspace</string>
+    <string name="ws_name">Workspace name</string>
+    <string name="ws_development">Development</string>
+    <string name="ws_office">Office</string>
+    <string name="ws_creative">Creative</string>
+    <string name="ws_general">General</string>
+    <string name="ws_refresh">Refresh</string>
+    <string name="ws_retry">Retry</string>
+    <string name="ws_save">Save</string>
+    <string name="ws_cancel">Cancel</string>
+    <string name="ws_rename">Rename</string>
+    <string name="ws_delete">Delete</string>
+    <string name="ws_restore">Restore</string>
+    <string name="ws_update">Update layout</string>
+    <string name="ws_empty">No saved workspaces</string>
+    <string name="ws_loading">Loading workspaces…</string>
+    <string name="ws_saving">Saving changes…</string>
+    <string name="ws_interrupted">Connection interrupted</string>
+    <string name="ws_conflict">Workspaces changed. Refresh to continue.</string>
+    <string name="ws_failed">Could not sync workspaces</string>
+    <string name="ws_confirm_update">Replace the saved layout for this device?</string>
+    <string name="ws_confirm_restore">Restore the layout and reopen missing apps?</string>
+    <string name="ws_confirm_delete">Delete this workspace on all devices?</string>
+    <string name="ws_apps">Apps</string>
+    <string name="ws_displays">Displays</string>
+    <string name="ws_invalid_name">Use a name of up to 128 UTF-8 bytes without control characters.</string>
+    <string name="ws_autosave">Autosave layout</string>
+    <string name="ws_autosave_stop">Stop autosaving</string>
+    <string name="ws_confirm_autosave">Save future layout changes to this workspace on this device until disconnect?</string>
+    <string name="ws_no_active_session">No active Work session</string>
+    <string name="ws_session_connected">Work session connected</string>
+    <string name="ws_check_device">On %1$s, open Workstations → Device access and check access for this device.</string>
+    <string name="ws_cannot_start">This version of Nightjar can’t start a Work session.</string>
+</resources>

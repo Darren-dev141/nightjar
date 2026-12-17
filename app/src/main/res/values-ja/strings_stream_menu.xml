@@ -92,4 +92,6 @@
     <string name="stream_diagnostics">ストリームとデバイスの診断</string>
     <string name="diagnostics_copy">診断をコピー</string>
     <string name="diagnostics_copied">診断をコピーしました</string>
+    <string name="stream_leave_and_quit">切断して終了</string>
+    <string name="stream_leave_and_quit_confirm">このゲームは切断時に終了する設定です。保存していない進行状況は失われます。</string>
 </resources>

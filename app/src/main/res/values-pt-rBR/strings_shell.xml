@@ -88,4 +88,5 @@
     <string name="host_hibernate_unconfirmed_title">%1$s ainda pode hibernar</string>
     <string name="title_home_artwork">Arte da tela inicial</string>
     <string name="summary_home_artwork">Mostra a arte do jogo em destaque atrás do Início. Desative para um fundo liso; as capas dos blocos e as páginas de jogos não mudam.</string>
+    <string name="host_menu_manage">Gerenciar PC</string>
 </resources>

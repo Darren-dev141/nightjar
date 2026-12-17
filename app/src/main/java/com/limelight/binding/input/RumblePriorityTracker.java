@@ -324,18 +324,4 @@ public final class RumblePriorityTracker {
             }
         }
     }
-
-    /** Clears all host and secondary state across all slots. */
-    public void clearAll() {
-        for (int i = 0; i < FAST_SLOTS; i++) {
-            fastSlots[i] = null;
-        }
-        if (extraSlots != null) {
-            extraSlots.clear();
-        }
-        audioLow = 0;
-        audioHigh = 0;
-        deviceHostActive = false;
-        lastDeviceHostActiveMs = Long.MIN_VALUE;
-    }
 }

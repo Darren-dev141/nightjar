@@ -47,24 +47,22 @@
     <string name="pair_pc_offline">Wake the PC and start its streaming app.\nUse the same network, then retry.</string>
     <string name="pair_pc_ingame">Stop the PC’s stream, then pair again.</string>
     <string name="pair_pairing_title">Pair with PC</string>
-    <string name="pair_pairing_help">Enter this PIN in the PC’s web UI, usually on its PIN or pairing page.</string>
-    <string name="pair_incorrect_pin">PIN rejected. Try pairing again and enter the new PIN shown on this device in the PC’s web UI.</string>
+    <string name="pair_pairing_help">On the PC, open the streaming app’s web interface and look for the pairing request.</string>
+    <string name="pair_incorrect_pin">PIN rejected. Start pairing again and enter the new PIN on the PC.</string>
     <string name="pair_fail">The PC ended the pairing, for example because the PIN was not entered in time. Start pairing again and enter the new PIN on the PC.</string>
     <string name="pair_unverified">The PC failed its identity check, so nothing was paired. Another device on this network may be posing as your PC: pair only on a network you trust.</string>
-    <string name="pair_already_in_progress">Finish or cancel the pending request on the PC.</string>
+    <string name="pair_already_in_progress">Another pairing request is pending. Finish it on the PC or wait for it to expire, then try again.</string>
 
     <!-- WOL messages -->
     <string name="wol_pc_online">Computer is online</string>
     <string name="wol_no_mac">Connect while the PC is awake first.\nSee Wake-on-LAN setup in the PC menu.</string>
     <string name="wol_waking_pc">Waking PC…</string>
-    <string name="wol_waking_msg">Wait a few seconds.\nIf the PC stays asleep, check Wake-on-LAN.</string>
     <string name="wol_fail">Failed to send Wake-On-LAN packets</string>
     <string name="wol_disabled">Wake-on-LAN is turned off in Settings</string>
     <string name="title_wake_on_lan">Wake-on-LAN</string>
     <string name="summary_wake_on_lan">Allows Nightjar to send Wake-on-LAN packets to wake sleeping PCs. Turn off to prevent all Wake-on-LAN packets.</string>
 
     <!-- Unpair messages -->
-    <string name="unpairing">Unpairing…</string>
     <string name="unpair_success">Unpaired successfully</string>
     <string name="unpair_fail">Failed to unpair</string>
     <string name="unpair_error">Device was not paired</string>
@@ -100,8 +98,8 @@
     <string name="conn_stage_video">Starting video</string>
     <string name="conn_stage_audio">Starting audio</string>
     <string name="conn_stage_input">Connecting input</string>
-    <string name="conn_error_title">Connection Error</string>
-    <string name="conn_terminated_title">Connection Terminated</string>
+    <string name="conn_error_title">Couldn’t connect</string>
+    <string name="conn_terminated_title">Stream ended</string>
     <string name="conn_terminated_msg">The connection was terminated.</string>
     <string name="error_code_prefix">Error code:</string>
 
@@ -109,7 +107,6 @@
     <string name="ip_hint">IP address or PC name</string>
     <string name="searching_pc">Searching for PCs…</string>
     <string name="yes">Yes</string>
-    <string name="no">No</string>
     <string name="lost_connection">Lost connection to PC</string>
     <string name="title_details">Details</string>
     <string name="help">Help</string>
@@ -135,8 +132,8 @@
     <string name="applist_menu_resume">Resume</string>
     <string name="applist_menu_quit">Quit game</string>
     <string name="library_quit_on_leave">Quit the game when I leave the stream</string>
-    <string name="library_quit_on_leave_on">On: Disconnect also quits it on the PC</string>
-    <string name="library_quit_on_leave_off">Off: Disconnect leaves it running on the PC</string>
+    <string name="library_quit_on_leave_on">On · Unsaved progress may be lost when you leave.</string>
+    <string name="library_quit_on_leave_off">Off · You can resume if the PC keeps the session open.</string>
     <string name="applist_menu_cancel">Cancel</string>
     <string name="applist_menu_details">View details</string>
     <string name="applist_menu_scut">Create shortcut</string>
@@ -225,7 +222,6 @@
     <string name="title_checkbox_gamepad_motion_fallback">Use device motion sensors</string>
     <string name="summary_checkbox_gamepad_motion_fallback">Use this device\'s gyro and accelerometer for Player 1 when the controller lacks motion sensors. PC may treat it as a PlayStation controller.</string>
 
-    <string name="category_input_settings">Touch &amp; mouse</string>
     <string name="title_trackpad_speed">Trackpad speed</string>
     <string name="title_mouse_speed">Mouse speed</string>
     <string name="title_trackpad_sensitivity_x">Trackpad sensitivity X</string>
@@ -363,7 +359,6 @@
         <item>On</item>
         <item>On, matched to the game</item>
     </string-array>
-    <string name="tag_unused_adaptive_screen">Not used: this screen sets its own refresh</string>
     <string name="tag_unused_refresh">Not used at this screen’s %1$d Hz: that isn’t 2 to 4 times the frame rate</string>
     <string name="tag_unused_refresh_switched">Not used at the %1$d Hz streams switch this screen to: that isn’t 2 to 4 times the frame rate</string>
     <string name="tag_unused_with">Not used with %1$s</string>
@@ -406,7 +401,6 @@
     <string name="latency_unavailable">no data yet</string>
     <string name="title_export_latency_csv">Export latency CSV</string>
     <string name="latency_csv_empty">Finish a stream before exporting its timings.</string>
-    <string name="latency_csv_no_picker">Install a file picker to save the CSV.</string>
     <string name="latency_csv_saved">Latency CSV saved.</string>
     <string name="latency_csv_failed">Could not save the latency CSV.</string>
     <string name="latency_csv_lost">CSV rows lost to backlog: %1$d</string>
@@ -446,7 +440,6 @@
     <string name="stream_android_arr">Android ARR: automatic policy. Works with any compatible PC; Android chooses the actual refresh rate.</string>
     <string name="stream_android_max_refresh">Android ARR: unavailable on this Android version or display. Requesting the highest refresh rate; frames still wait for the next refresh.</string>
     <string name="stream_host_action_failed">PC action failed: %1$s</string>
-    <string name="stream_quit_on_leave_progress">Quitting %1$s on the PC…</string>
     <string name="stream_quit_on_leave_failed">Couldn’t quit %1$s on the PC, so it is still running. %2$s</string>
     <string name="host_launch_permission_denied">Allow this device to launch apps in the PC’s web UI.</string>
     <string name="videoformat_pyrowave">PyroWave (needs PC support)</string>
@@ -529,7 +522,7 @@
     <string name="keyboard_shortcuts_reorder">Drag, or select and press up or down, to change the order</string>
     <string name="keyboard_shortcuts_move_up">Move up</string>
     <string name="keyboard_shortcuts_move_down">Move down</string>
-    <string name="stream_disconnect_confirm">Disconnect from the stream?\nThe session waits on the PC, ready to resume.</string>
+    <string name="stream_disconnect_confirm">Nightjar won’t quit the game. You can resume if the PC keeps the session open.</string>
     <string name="keyboard_shortcuts_edit">Edit shortcut</string>
     <string name="keyboard_shortcuts_save">Save</string>
     <string name="keyboard_shortcuts_delete">Delete</string>
@@ -724,14 +717,10 @@
     <string name="backup_folder_not_set">No folder selected. Pick any local or cloud-drive folder via Android storage.</string>
     <string name="backup_folder_revoked">Folder access was revoked. Choose the backup folder again.</string>
     <string name="backup_folder_ready">Backup folder connected and ready.</string>
-    <string name="backup_folder_saved">Backup folder saved</string>
     <string name="backup_folder_last_synced">Last backed up: %1$s</string>
     <string name="backup_export_dialog_title">Protect backup with password</string>
     <string name="backup_export_success">Encrypted backup saved</string>
-    <string name="backup_folder_sync_success">Backed up to folder</string>
-    <string name="backup_export_failed">Backup failed: %1$s</string>
     <string name="backup_wrong_password">Wrong password or corrupted backup file.</string>
-    <string name="backup_restore_failed">Restore failed: %1$s</string>
     <string name="backup_export_failed_generic">The backup could not be saved. Check the destination and free space, then try again.</string>
     <string name="backup_sync_failed_generic">The backup could not be saved to the folder. Check the folder is still available, then try again.</string>
     <string name="backup_restore_failed_generic">The backup could not be restored. Check the backup file and password, then try again.</string>
@@ -767,7 +756,7 @@
     <string name="widget_wake_sent">Wake packet sent to %1$s</string>
     <string name="widget_config_title">Configure PC widget</string>
     <string name="widget_config_empty">Pair a PC in Nightjar first before adding this widget.</string>
-    <string name="pc_list_not_seen_hint">Not seen on this network? Check both devices are on the same network, or add the PC by address.</string>
+    <string name="pc_list_not_seen_hint">Can’t see your PC? Check both devices are on the same network or choose Add PC.</string>
     <string name="widget_config_prompt">Choose a paired PC to pin on your home screen:</string>
     <string name="widget_quick_app_none">Resume running game or open library</string>
     <string name="widget_config_pick_app_title">Choose Quick Launch action</string>

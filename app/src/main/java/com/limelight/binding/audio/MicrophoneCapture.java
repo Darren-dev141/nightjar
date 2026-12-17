@@ -103,11 +103,6 @@ public class MicrophoneCapture {
         }
     }
 
-    /** Returns the active input route resolution, or null if no {@link MicRoute} was attached. */
-    public MicRoute.Resolution getRouteResolution() {
-        return route != null ? route.resolveCurrentInput() : null;
-    }
-
     public void start() {
         boolean startedNow = false;
         synchronized (this) {

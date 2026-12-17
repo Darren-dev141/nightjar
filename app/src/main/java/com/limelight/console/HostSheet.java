@@ -21,9 +21,6 @@ import android.widget.TextView;
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.content.res.ResourcesCompat;
-import androidx.dynamicanimation.animation.DynamicAnimation;
-import androidx.dynamicanimation.animation.SpringAnimation;
-import androidx.dynamicanimation.animation.SpringForce;
 
 import com.limelight.R;
 import com.limelight.grid.PcGridAdapter;
@@ -93,7 +90,6 @@ public final class HostSheet extends FrameLayout {
     private GlassForm form;
     private Runnable onClosed;
     private OnBackPressedCallback back;
-    private SpringAnimation slide;
     private Runnable pendingSlideIn;
     private boolean open;
     private final Rect hitBox = new Rect();
@@ -148,6 +144,8 @@ public final class HostSheet extends FrameLayout {
         LayoutInflater inflater = LayoutInflater.from(getContext());
         for (Row row : list) {
             View view = inflater.inflate(R.layout.home_host_sheet_row, rows, false);
+            view.setMinimumHeight(Math.max(view.getMinimumHeight(),
+                    getResources().getDimensionPixelSize(R.dimen.home_destination_height)));
             ((ImageView) view.findViewById(R.id.host_row_dot)).setImageResource(row.dot);
             ((TextView) view.findViewById(R.id.host_row_name)).setText(row.card.name);
             ((TextView) view.findViewById(R.id.host_row_status)).setText(row.status);
@@ -217,8 +215,7 @@ public final class HostSheet extends FrameLayout {
         float dim = 1f - brightness;
         scrim.animate().cancel();
         panel.animate().cancel();
-        if (slide != null) slide.cancel();
-        if (Motion.reduced(getContext())) {
+        if (!Motion.canAnimate(getContext())) {
             scrim.setAlpha(dim);
             panel.setTranslationY(0f);
             panel.setAlpha(1f);
@@ -240,6 +237,7 @@ public final class HostSheet extends FrameLayout {
             pendingSlideIn = () -> {
                 pendingSlideIn = null;
                 if (!open) return;
+                panel.setTranslationY(Math.min(panel.getTranslationY(), panel.getHeight()));
                 slideTo(0f, null);
             };
             panel.post(pendingSlideIn);
@@ -254,24 +252,17 @@ public final class HostSheet extends FrameLayout {
         panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(SCRIM_MS).start();
     }
 
-    /** Springs the panel to this offset from wherever it is, on the sheet's token; the next input can retarget it. */
+    /** Releasing a drag, dismissing and reopening all retarget the current offset. */
     private void slideTo(float y, Runnable then) {
-        if (slide == null) {
-            slide = new SpringAnimation(panel, DynamicAnimation.TRANSLATION_Y).setSpring(new SpringForce()
-                    .setStiffness(ResourcesCompat.getFloat(getResources(), R.dimen.nj_motion_sheet_stiffness))
-                    .setDampingRatio(ResourcesCompat.getFloat(getResources(), R.dimen.nj_motion_sheet_ratio)));
+        panel.animate().cancel();
+        if (!Motion.canAnimate(getContext())) {
+            panel.setTranslationY(y);
+            if (then != null) then.run();
+            return;
         }
-        slide.cancel();
-        slide.getSpring().setFinalPosition(y);
-        if (then != null) {
-            slide.addEndListener(new DynamicAnimation.OnAnimationEndListener() {
-                @Override public void onAnimationEnd(DynamicAnimation animation, boolean canceled, float value, float speed) {
-                    animation.removeEndListener(this);
-                    if (!canceled) then.run();
-                }
-            });
-        }
-        slide.start();
+        panel.animate().translationY(y).setDuration(200)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .withEndAction(then).start();
     }
 
     void close() {
@@ -292,8 +283,7 @@ public final class HostSheet extends FrameLayout {
         if (onClosed != null) onClosed.run();
         scrim.animate().cancel();
         panel.animate().cancel();
-        if (slide != null) slide.cancel();
-        if (Motion.reduced(getContext())) {
+        if (!Motion.canAnimate(getContext())) {
             gone();
             return;
         }
@@ -356,7 +346,7 @@ public final class HostSheet extends FrameLayout {
                     resetDrag();
                     dragging = true;
                     velocity = VelocityTracker.obtain();
-                    if (slide != null) slide.cancel();
+                    panel.animate().cancel();
                     return true;
                 }
                 return false;

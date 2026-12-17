@@ -393,11 +393,6 @@ final class GameAdaptation {
         }, "Stream bitrate").start();
     }
 
-    // A settled bitrate slider sends through its dialog's OK, with the same checks as a typed value.
-    static void applyFromSlider(AlertDialog dialog) {
-        if (dialog != null && dialog.isShowing()) dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-    }
-
     // Automatic bitrate on a PC without Rubylight's runtime bitrate: a Foundation Sunshine PC runs
     // its own controller (as Moonlight V+ asks it to); other PCs answer 404 and nothing changes.
     boolean foundationAbrAtStart() {

@@ -31,16 +31,14 @@
     <string name="pair_pc_offline">Bilgisayarı uyandırın ve üzerindeki yayın uygulamasını başlatın.\nAynı ağı kullanıp tekrar deneyin.</string>
     <string name="pair_pc_ingame">Bilgisayardaki yayını durdurun, ardından yeniden eşleştirin.</string>
     <string name="pair_pairing_title">Bilgisayarla eşleştir</string>
-    <string name="pair_pairing_help">Bu PIN’i bilgisayarın web arayüzüne, genellikle PIN ya da eşleştirme sayfasına girin.</string>
-    <string name="pair_incorrect_pin">PIN reddedildi. Yeniden eşleştirmeyi deneyin ve bu cihazda gösterilen yeni PIN’i bilgisayarın web arayüzüne girin.</string>
+    <string name="pair_pairing_help">Bilgisayarda yayın uygulamasının web arayüzünü açıp eşleştirme isteğini bulun.</string>
+    <string name="pair_incorrect_pin">PIN reddedildi. Eşleştirmeyi yeniden başlatıp yeni PIN’i bilgisayarda girin.</string>
     <string name="pair_fail">Bilgisayar eşleştirmeyi sonlandırdı; örneğin PIN zamanında girilmedi. Eşleştirmeyi yeniden başlatın ve yeni PIN’i bilgisayara girin.</string>
-    <string name="pair_already_in_progress">Bilgisayardaki bekleyen isteği tamamlayın veya iptal edin.</string>
+    <string name="pair_already_in_progress">Başka bir eşleştirme isteği bekliyor. Bilgisayarda işlemi tamamlayın veya isteğin süresinin dolmasını bekleyip tekrar deneyin.</string>
     <string name="wol_pc_online">Bilgisayar çevrimiçi</string>
     <string name="wol_no_mac">Önce bilgisayar uyanıkken bağlanın.\nBilgisayar menüsündeki Wake-on-LAN kurulumuna bakın.</string>
     <string name="wol_waking_pc">Bilgisayar uyandırılıyor…</string>
-    <string name="wol_waking_msg">Birkaç saniye bekleyin.\nBilgisayar uyumaya devam ederse Wake-on-LAN’i kontrol edin.</string>
     <string name="wol_fail">Wake-on-LAN paketleri gönderilemedi</string>
-    <string name="unpairing">Eşleştirme kaldırılıyor…</string>
     <string name="unpair_success">Eşleştirme başarıyla kaldırıldı</string>
     <string name="unpair_fail">Eşleştirme kaldırılamadı</string>
     <string name="unpair_error">Cihaz eşleştirilmemişti</string>
@@ -66,14 +64,13 @@
     <string name="conn_establishing_msg">Bağlantı başlatılıyor</string>
     <string name="conn_metered">Bu ağ veri kullanımı için ücret alabilir ve yayın çok veri kullanır.</string>
     <string name="conn_starting">Başlatılıyor</string>
-    <string name="conn_error_title">Bağlantı Hatası</string>
-    <string name="conn_terminated_title">Bağlantı Sonlandırıldı</string>
+    <string name="conn_error_title">Bağlanılamadı</string>
+    <string name="conn_terminated_title">Yayın sona erdi</string>
     <string name="conn_terminated_msg">Bağlantı sonlandırıldı.</string>
     <string name="error_code_prefix">Hata kodu:</string>
     <string name="ip_hint">IP adresi veya bilgisayar adı</string>
     <string name="searching_pc">Bilgisayarlar aranıyor…</string>
     <string name="yes">Evet</string>
-    <string name="no">Hayır</string>
     <string name="lost_connection">Bilgisayarla bağlantı kesildi</string>
     <string name="title_details">Ayrıntılar</string>
     <string name="help">Yardım</string>
@@ -97,8 +94,8 @@
     <string name="applist_menu_resume">Sürdür</string>
     <string name="applist_menu_quit">Oyundan çık</string>
     <string name="library_quit_on_leave">Yayından ayrılınca oyundan çık</string>
-    <string name="library_quit_on_leave_on">Açık: Bağlantıyı kesmek bilgisayardaki oyundan da çıkar</string>
-    <string name="library_quit_on_leave_off">Kapalı: Bağlantıyı kesmek oyunu bilgisayarda çalışır bırakır</string>
+    <string name="library_quit_on_leave_on">Açık · Çıkarken kaydedilmemiş ilerlemeniz kaybolabilir.</string>
+    <string name="library_quit_on_leave_off">Kapalı · Bilgisayar oturumu açık tutarsa devam edebilirsiniz.</string>
     <string name="applist_menu_cancel">İptal</string>
     <string name="applist_menu_details">Ayrıntıları göster</string>
     <string name="applist_menu_scut">Kısayol oluştur</string>
@@ -161,7 +158,6 @@
     <string name="summary_checkbox_gamepad_motion_sensors">Hareketle nişan alma için kumanda jiroskop ve ivmeölçer verilerini gönderir. Oyunlar yanlış PlayStation düğme simgelerine geçiyorsa kapatın.</string>
     <string name="title_checkbox_gamepad_motion_fallback">Cihazın hareket sensörlerini kullan</string>
     <string name="summary_checkbox_gamepad_motion_fallback">Kumandada hareket sensörü yoksa 1. Oyuncu için bu cihazın jiroskop ve ivmeölçerini kullanır. Bilgisayar bunu PlayStation kumandası olarak görebilir.</string>
-    <string name="category_input_settings">Dokunma ve fare</string>
     <string name="title_trackpad_speed">Trackpad hızı</string>
     <string name="title_mouse_speed">Fare hızı</string>
     <string name="title_trackpad_sensitivity_x">Trackpad Hassasiyeti X</string>
@@ -281,7 +277,6 @@
     <string name="latency_unavailable">henüz veri yok</string>
     <string name="title_export_latency_csv">Gecikme CSV’sini dışa aktar</string>
     <string name="latency_csv_empty">Zamanlamalarını dışa aktarmadan önce bir yayını bitirin.</string>
-    <string name="latency_csv_no_picker">CSV’yi kaydetmek için bir dosya seçici yükleyin.</string>
     <string name="latency_csv_saved">Gecikme CSV’si kaydedildi.</string>
     <string name="latency_csv_failed">Gecikme CSV’si kaydedilemedi.</string>
     <string name="latency_csv_lost">Birikme nedeniyle kaybolan CSV satırları: %1$d</string>
@@ -321,7 +316,6 @@
     <string name="stream_android_arr">Android ARR: otomatik politika. Tüm uyumlu bilgisayarlarla çalışır; gerçek yenileme hızını Android seçer.</string>
     <string name="stream_android_max_refresh">Android ARR: bu Android sürümünde veya ekranda kullanılamaz. En yüksek yenileme hızı isteniyor; kareler yine bir sonraki yenilemeyi bekler.</string>
     <string name="stream_host_action_failed">Bilgisayar işlemi başarısız oldu: %1$s</string>
-    <string name="stream_quit_on_leave_progress">Bilgisayarda %1$s oyunundan çıkılıyor…</string>
     <string name="stream_quit_on_leave_failed">Bilgisayarda %1$s oyunundan çıkılamadı, bu yüzden hâlâ çalışıyor. %2$s</string>
     <string name="host_launch_permission_denied">Bilgisayarın web arayüzünde bu cihazın uygulama başlatmasına izin verin.</string>
     <string name="videoformat_pyrowave">PyroWave (bilgisayar desteği gerekir)</string>
@@ -427,7 +421,7 @@
     <string name="keyboard_shortcuts_reorder">Sırayı değiştirmek için sürükleyin ya da seçip yukarı veya aşağı basın</string>
     <string name="keyboard_shortcuts_move_up">Yukarı taşı</string>
     <string name="keyboard_shortcuts_move_down">Aşağı taşı</string>
-    <string name="stream_disconnect_confirm">Yayının bağlantısı kesilsin mi?\nOturum PC üzerinde bekler; kaldığınız yerden sürdürebilirsiniz.</string>
+    <string name="stream_disconnect_confirm">Nightjar oyunu kapatmaz. Bilgisayar oturumu açık tutarsa devam edebilirsin.</string>
     <string name="title_stream_menu_button_y">Kontrol Merkezinde Y</string>
     <string name="title_stream_menu_button_x">Kontrol Merkezinde X</string>
     <string name="title_stream_menu_button_lb">Kontrol Merkezinde LB</string>
@@ -442,7 +436,6 @@
         <item>Açık</item>
         <item>Açık, oyuna göre</item>
     </string-array>
-    <string name="tag_unused_adaptive_screen">Kullanılmıyor: bu ekran yenilemesini kendi ayarlar</string>
     <string name="tag_unused_refresh">Kullanılmıyor: bu ekranın %1$d Hz’i kare hızının 2 ila 4 katı değil</string>
     <string name="tag_unused_refresh_switched">Kullanılmıyor: yayınların bu ekranı geçirdiği %1$d Hz kare hızının 2 ila 4 katı değil</string>
     <string name="tag_unused_with">%1$s ile kullanılmıyor</string>
@@ -503,8 +496,8 @@
     <string name="simple_hdr_auto">Otomatik (önerilen)</string>
     <string name="title_simple_console">Konsol modu</string>
     <string name="summary_simple_console">Oyun kumandaları ve uzaktan kumandalar için tasarlanmış tam ekran oyun başlatıcıda açılır. Bunun yerine bilgisayar listesiyle başlamak için kapatın.</string>
-    <string name="simple_back_to_recommended">Önerilene dön</string>
-    <string name="summary_simple_back_to_recommended">Yukarıdaki üç seçimi (ve bunların denetlediği ayarları) önerilen varsayılanlara sıfırlar.</string>
+    <string name="simple_back_to_recommended">Yayın ayarlarını sıfırla</string>
+    <string name="summary_simple_back_to_recommended">Önerilen video ayarlarını geri yükler. Konsol modu değişmez.</string>
     <string name="simple_profile_failed">Önerilen ayarlar bu cihazda okunamadı</string>
     <string name="settings_section_simple">Önerilen</string>
     <string name="settings_section_simple_summary">Akıcılık, kalite ve HDR için hızlı ön ayarlar.</string>
@@ -659,14 +652,10 @@
     <string name="backup_folder_not_set">Klasör seçilmedi. Yerel veya bulut sürücü klasörü seçin.</string>
     <string name="backup_folder_revoked">Klasör erişimi iptal edildi. Yedek klasörünü yeniden seçin.</string>
     <string name="backup_folder_ready">Yedek klasörü bağlandı ve hazır.</string>
-    <string name="backup_folder_saved">Yedek klasörü kaydedildi</string>
     <string name="backup_folder_last_synced">Son yedekleme: %1$s</string>
     <string name="backup_export_dialog_title">Yedeği parola ile koru</string>
     <string name="backup_export_success">Şifreli yedek kaydedildi</string>
-    <string name="backup_folder_sync_success">Klasöre yedeklendi</string>
-    <string name="backup_export_failed">Yedekleme başarısız: %1$s</string>
     <string name="backup_wrong_password">Yanlış parola veya bozuk yedek dosyası.</string>
-    <string name="backup_restore_failed">Geri yükleme başarısız: %1$s</string>
     <string name="backup_preview_title">Yedek değişikliklerini incele</string>
     <string name="backup_preview_section_line">%1$s: %2$d öğe (+%3$d eklendi, ~%4$d değişti, -%5$d kaldırıldı)</string>
     <string name="backup_section_preferences">Ayarlar</string>
@@ -694,7 +683,7 @@
     <string name="widget_wake_sent">%1$s için uyandırma paketi gönderildi</string>
     <string name="widget_config_title">PC widget\'ını yapılandır</string>
     <string name="widget_config_empty">Bu widget\'ı eklemeden önce Nightjar\'da bir PC eşleştirin.</string>
-    <string name="pc_list_not_seen_hint">Bu ağda görünmüyor mu? İki cihazın da aynı ağda olduğunu kontrol edin veya bilgisayarı adresiyle ekleyin.</string>
+    <string name="pc_list_not_seen_hint">Bilgisayar görünmüyor mu? İki cihazın aynı ağda olduğunu kontrol edin veya Bilgisayar ekle’yi seçin.</string>
     <string name="widget_config_prompt">Ana ekrana sabitlemek için eşleştirilmiş bir PC seçin:</string>
     <string name="widget_quick_app_none">Çalışan oyunu sürdür veya kütüphaneyi aç</string>
     <string name="widget_config_pick_app_title">Hızlı Başlat eylemini seçin</string>

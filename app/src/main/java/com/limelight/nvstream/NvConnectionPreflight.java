@@ -371,7 +371,7 @@ final class NvConnectionPreflight {
         String serverInfo = h.getServerInfo(true);
         context.serverAppVersion = h.getServerVersion(serverInfo);
         if (context.serverAppVersion == null) {
-            context.connListener.displayMessage(appContext.getString(R.string.startup_invalid_host));
+            conn.reportStartupFailure(R.string.startup_invalid_host);
             return false;
         }
         ComputerDetails details = h.getComputerDetails(serverInfo);
@@ -406,7 +406,7 @@ final class NvConnectionPreflight {
             context.connListener.displayTransientMessage(appContext.getString(R.string.startup_virtual_display_unavailable));
         }
         if (h.getPairState(serverInfo) != PairingManager.PairState.PAIRED) {
-            context.connListener.displayMessage(appContext.getString(R.string.startup_not_paired));
+            conn.reportStartupFailure(R.string.startup_not_paired);
             return false;
         }
         NvApp app = context.streamConfig.getApp();
@@ -425,7 +425,7 @@ final class NvConnectionPreflight {
                     && NvConnectionActions.hasEndedSession(conn, h)) {
                 throw new NvConnection.SessionEndedException();
             }
-            context.connListener.displayMessage(appContext.getString(R.string.stream_recovery_session_changed));
+            conn.reportStartupFailure(R.string.stream_recovery_session_changed);
             return false;
         }
         if (!join && !app.getAppUuid().isEmpty()) {
@@ -444,7 +444,7 @@ final class NvConnectionPreflight {
         if (!app.isInitialized()) {
             currentApp = h.getAppByName(app.getAppName());
             if (currentApp == null) {
-                context.connListener.displayMessage(appContext.getString(R.string.startup_app_missing));
+                conn.reportStartupFailure(R.string.startup_app_missing);
                 return false;
             }
             app.setAppId(currentApp.getAppId());
@@ -456,7 +456,7 @@ final class NvConnectionPreflight {
                 currentApp = app.getAppUuid().isEmpty() ? h.getAppById(app.getAppId()) : h.getAppByUuid(app.getAppUuid());
             }
             if (currentApp == null) {
-                context.connListener.displayMessage(appContext.getString(R.string.startup_resume_missing));
+                conn.reportStartupFailure(R.string.startup_resume_missing);
                 return false;
             }
             app.setMonitorResume(currentApp.getRole() == NvApp.Role.REMOTE_MONITOR);
@@ -475,11 +475,11 @@ final class NvConnectionPreflight {
         } else {
             if ((context.streamConfig.getWidth() > 4096 || context.streamConfig.getHeight() > 4096)
                     && (h.getServerCodecModeSupport(serverInfo) & 0x200) == 0 && context.isNvidiaServerSoftware) {
-                context.connListener.displayMessage(appContext.getString(R.string.startup_host_resolution_unsupported));
+                conn.reportStartupFailure(R.string.startup_host_resolution_unsupported);
                 return false;
             } else if ((context.streamConfig.getWidth() > 4096 || context.streamConfig.getHeight() > 4096)
                     && (context.streamConfig.getSupportedVideoFormats() & ~MoonBridge.VIDEO_FORMAT_MASK_H264) == 0) {
-                context.connListener.displayMessage(appContext.getString(R.string.startup_device_resolution_unsupported));
+                conn.reportStartupFailure(R.string.startup_device_resolution_unsupported);
                 return false;
             } else {
                 context.negotiatedWidth = context.streamConfig.getWidth();
@@ -567,7 +567,7 @@ final class NvConnectionPreflight {
         context.jumboFallback = pktRes != null && pktRes.length >= 2 && pktRes[1] != 0;
 
         if (!details.hasPermission(ComputerDetails.PERMISSION_VIEW | ComputerDetails.PERMISSION_LAUNCH)) {
-            context.connListener.displayMessage(appContext.getString(R.string.startup_permission_denied));
+            conn.reportStartupFailure(R.string.startup_permission_denied);
             return false;
         }
         return conn.launchOrResume(h, context, details, app, serverInfo);
@@ -587,7 +587,7 @@ final class NvConnectionPreflight {
             context.connListener.stageStarting(appName);
             if (!NvConnection.acquireConnection()) {
                 if (!conn.stopRequested) {
-                    context.connListener.displayMessage(appContext.getString(R.string.stream_stop_timeout));
+                    conn.reportStartupFailure(R.string.stream_stop_timeout);
                     context.connListener.stageFailed(appName, 0, 0);
                 }
                 return;
@@ -712,13 +712,14 @@ final class NvConnectionPreflight {
         } catch (HostHttpResponseException e) {
             if (!conn.stopRequested) {
                 e.printStackTrace();
-                context.connListener.displayMessage(NvConnectionLaunch.launchFailureMessage(appContext, e));
+                NvConnectionLaunch.LaunchFailure failure = NvConnectionLaunch.launchFailure(appContext, e);
+                conn.reportStartupFailure(failure.messageId, failure.text);
                 context.connListener.stageFailed(appName, 0, e.getErrorCode());
             }
         } catch (XmlPullParserException | IOException | RuntimeException e) {
             if (!conn.stopRequested) {
                 e.printStackTrace();
-                context.connListener.displayMessage(appContext.getString(R.string.startup_connection_failed));
+                conn.reportStartupFailure(R.string.startup_connection_failed);
                 int retryPorts = e instanceof IOException && !(e instanceof SSLException)
                         ? MoonBridge.ML_PORT_FLAG_TCP_47984 | MoonBridge.ML_PORT_FLAG_TCP_47989 : 0;
                 context.connListener.stageFailed(appName, retryPorts, 0);

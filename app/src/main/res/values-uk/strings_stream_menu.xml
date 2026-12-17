@@ -92,4 +92,6 @@
     <string name="stream_diagnostics">Діагностика потоку та пристрою</string>
     <string name="diagnostics_copy">Копіювати діагностику</string>
     <string name="diagnostics_copied">Діагностику скопійовано</string>
+    <string name="stream_leave_and_quit">Вийти з гри</string>
+    <string name="stream_leave_and_quit_confirm">Гру буде закрито після від’єднання. Незбережений прогрес буде втрачено.</string>
 </resources>

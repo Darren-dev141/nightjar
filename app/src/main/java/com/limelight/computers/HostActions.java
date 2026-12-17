@@ -2,6 +2,7 @@ package com.limelight.computers;
 
 import android.app.Activity;
 import android.content.Context;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -32,6 +33,7 @@ import com.limelight.nvstream.wol.WakeRelayKeys;
 import com.limelight.nvstream.wol.WakeTargets;
 import com.limelight.preferences.LinkGate;
 import com.limelight.ui.NavigationDialogBuilder;
+import com.limelight.ui.PairingCinemaSheet;
 import com.limelight.utils.UiHelper;
 
 import java.io.IOException;
@@ -89,6 +91,8 @@ public final class HostActions {
     Activity activity() { return activity; }
     boolean gone() { return activity.isFinishing() || activity.isDestroyed(); }
     public boolean isPairing() { return pairingThread != null; }
+    /** Keep an open one-time PIN form through a rotation, before the network request starts. */
+    public boolean hasPairingPanel() { return isPairing() || (pairingDialog != null && pairingDialog.isShowing()); }
 
     public boolean deliverPendingResult() {
         Runnable result = pendingPairingResult;
@@ -156,8 +160,9 @@ public final class HostActions {
     public void pairWithLink(ComputerDetails computer, PairingLink link) { pair(computer, link.otp, link.passphrase, link); }
 
     public void pairWithOneTimePin(final ComputerDetails computer) {
-        trackDialog(HostFlowRoutes.showPairOneTimePinDialog(activity, computer,
-                (pinValue, passphraseValue) -> pair(computer, pinValue, passphraseValue, null)));
+        if (gone() || hasPairingPanel()) return;
+        pairingDialog = HostFlowRoutes.showPairOneTimePinDialog(activity, computer,
+                (pinValue, passphraseValue) -> pair(computer, pinValue, passphraseValue, null));
     }
 
     public synchronized void cancelPairing() {
@@ -175,25 +180,31 @@ public final class HostActions {
 
     private void pair(final ComputerDetails computer, final String oneTimePin, final String passphrase,
                       final PairingLink link) {
+        if (gone() || hasPairingPanel()) return;
         if (computer.state == ComputerDetails.State.OFFLINE || computer.activeAddress == null) {
             showPairingFailure(activity.getString(R.string.pair_pc_offline), null);
             return;
         }
         final ComputerManagerService.ComputerManagerBinder binder = requireBinder(R.string.pair_pairing_title);
         if (binder == null) return;
-        cancelPairing();
         LinkGate.hold(this);
-        final int generation = pairingGeneration;
+        final int generation = ++pairingGeneration;
         final String pin = oneTimePin == null ? NightjarHostsJni.randomPairingPin() : oneTimePin;
-        pairingDialog = com.limelight.ui.PairingCinemaSheet.show(activity, computer.name, oneTimePin, pin, () -> {
-            cancelPairing();
-            callbacks.resumePolling();
-        });
+        pairingDialog = PairingCinemaSheet.show(activity, computer.displayName(), oneTimePin == null ? pin : null,
+                HostFlowRoutes.pairingGuide(computer), HostFlowRoutes.pairingModel(Build.MODEL), () -> {
+                    if (!currentPairing(generation)) return;
+                    cancelPairing();
+                    callbacks.resumePolling();
+                });
         callbacks.pausePolling();
         LimeLog.info("Pairing started");
         pairingThread = new Thread(() -> HostFlowRoutes.runPairWorker(
-                activity, this, binder, computer, link, pin, oneTimePin, passphrase, generation), "Pairing");
+                activity, this, binder, computer, link, pin, oneTimePin != null, passphrase, generation), "Pairing");
         pairingThread.start();
+    }
+
+    boolean currentPairing(int generation) {
+        return generation == pairingGeneration;
     }
 
     synchronized boolean acceptPairingRequest(int generation, Object request) {
@@ -219,29 +230,35 @@ public final class HostActions {
         return HostFlowRoutes.alreadyPaired(state, link, pinned);
     }
 
-    @VisibleForTesting
     void showPairingResult(int generation, boolean paired, String failure,
-                           ComputerDetails computer, String oneTimePin) {
-        showPairingResult(generation, paired, failure, computer, oneTimePin, false);
-    }
-
-    void showPairingResult(int generation, boolean paired, String failure,
-                           ComputerDetails computer, String oneTimePin, boolean fromLink) {
-        if (generation != pairingGeneration || gone()) return;
+                           ComputerDetails computer, boolean oneTimePin, boolean fromLink) {
+        // Back dismisses the window before Android dispatches its cancel listener. A queued answer
+        // must never navigate from that closed window, nor replace an answer saved during a pause.
+        if (!currentPairing(generation) || gone() || pendingPairingResult != null
+                || (pairingDialog != null && !pairingDialog.isShowing())) return;
         if (!callbacks.isForeground()) {
             pendingPairingResult = () -> showPairingResult(generation, paired, failure, computer, oneTimePin, fromLink);
             return;
         }
+        // Retire this attempt before opening another screen or allowing a retry.
+        pairingGeneration++;
         pairingRequest = null;
         pairingThread = null;
-        if (pairingDialog != null) { pairingDialog.dismiss(); pairingDialog = null; }
+        if (pairingDialog != null) pairingDialog.dismiss();
+        pairingDialog = null;
         LimeLog.info(paired ? "Pairing succeeded" : "Pairing failed");
         if (paired) {
+            String name = computer.displayName();
+            String confirmation = name != null && !name.isEmpty() ? activity.getString(R.string.pair_success_named, name)
+                    : activity.getString(fromLink ? R.string.addpc_qr_paired : R.string.host_details_paired);
+            Toast.makeText(activity, confirmation, Toast.LENGTH_SHORT).show();
             callbacks.onPaired(computer);
         } else {
             callbacks.resumePolling();
+            int failedAttempt = pairingGeneration;
             showPairingFailure(failure, fromLink ? null : () -> {
-                if (oneTimePin == null) pair(computer); else pairWithOneTimePin(computer);
+                if (!currentPairing(failedAttempt) || !callbacks.isForeground()) return;
+                if (oneTimePin) pairWithOneTimePin(computer); else pair(computer);
             });
         }
         LinkGate.release(this, activity);
@@ -761,7 +778,7 @@ public final class HostActions {
     /** A pairing that failed says so where its PIN stood, on the pairing panel. */
     private void showPairingFailure(CharSequence message, Runnable retry) {
         if (gone()) return;
-        keepError(com.limelight.ui.PairingCinemaSheet.showFailure(
+        keepError(PairingCinemaSheet.showFailure(
                 activity, activity.getString(R.string.pair_pairing_title), message, retry), true);
     }
 

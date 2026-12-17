@@ -257,14 +257,28 @@ public class GameStreamMenuTest {
         com.limelight.binding.input.KeyboardShortcuts.save(game, java.util.Collections.singletonList(new com.limelight.binding.input.KeyboardShortcuts.Shortcut(
                 "a", "Switch", com.limelight.binding.input.KeyboardShortcuts.parseChord("ALT+TAB"))));
         StreamMenu menu = open(game);
-        // Status cells of the model are rows, so a cell's index is not its tile's: the tile goes by its name.
+        // The library puts saved chords first. Opening it alone must never send one.
+        menu.reveal(StreamMenu.Item.SHORTCUTS).performClick();
+        assertEquals(StreamMenu.Page.SHORTCUTS, menu.page());
+        assertTrue(keys.isEmpty());
+        java.util.ArrayDeque<View> pending = new java.util.ArrayDeque<>();
+        pending.add(menu.sheet().getWindow().getDecorView());
         View tile = null;
-        for (int i = 0; i < menu.grid().getChildCount(); i++) {
-            View child = menu.grid().getChildAt(i);
-            if (((android.widget.TextView) child).getText().toString().contains("Switch")) tile = child;
+        while (!pending.isEmpty()) {
+            View child = pending.remove();
+            // The edit row bears the same saved name but opens the editor.
+            if (child instanceof com.limelight.ui.TileGrid.Tile button
+                    && button.getText().toString().startsWith("Switch")) {
+                tile = child;
+                break;
+            }
+            if (child instanceof android.view.ViewGroup) {
+                android.view.ViewGroup group = (android.view.ViewGroup) child;
+                for (int i = 0; i < group.getChildCount(); i++) pending.add(group.getChildAt(i));
+            }
         }
-        assertNotNull("the saved shortcut is a tile", tile);
-        tile.performClick();
+        assertNotNull("the saved shortcut is a tile in Shortcuts", tile);
+        assertTrue(tile.performClick());
         assertFalse(menu.sheet().isShowing());
         assertTrue("nothing goes out while the menu is up", keys.isEmpty());
         runMenuAction(game);

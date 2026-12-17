@@ -92,4 +92,6 @@
     <string name="stream_diagnostics">Chẩn đoán luồng &amp; thiết bị</string>
     <string name="diagnostics_copy">Sao chép chẩn đoán</string>
     <string name="diagnostics_copied">Đã sao chép chẩn đoán</string>
+    <string name="stream_leave_and_quit">Rời và đóng trò chơi</string>
+    <string name="stream_leave_and_quit_confirm">Trò chơi này được đặt để đóng khi ngắt kết nối. Tiến trình chưa lưu sẽ bị mất.</string>
 </resources>

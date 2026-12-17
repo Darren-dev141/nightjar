@@ -3,8 +3,11 @@ package com.limelight.console;
 import androidx.annotation.StringRes;
 
 import com.limelight.R;
+import com.limelight.computers.GameAction;
 import com.limelight.nativeapi.ConsoleSnapshot;
 import com.limelight.nativeapi.NativeSession;
+import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.http.NvApp;
 
 /**
  * What a game's detail screen offers, from the host's last library and session: play or resume, and how
@@ -67,6 +70,16 @@ public final class GameDetailModel {
     /** Resume when the game runs or is suspended on this host, Play otherwise. */
     public boolean resumes() {
         return state != State.IDLE;
+    }
+
+    NvApp app() {
+        return CoverLoaders.appOf(title, appId, source);
+    }
+
+    /** A suspended native session can be absent from serverinfo. A different reported game always wins. */
+    boolean stillRunning(NvApp expected, ComputerDetails pc) {
+        return resumes() && GameAction.sameApp(expected, app())
+                && (!pc.hasRunningGame() || expected.matchesRunningApp(pc.runningGameId, pc.runningGameUuid));
     }
 
     /** Why a host that answers cannot start the game: its library says it is not installed, or not startable. */

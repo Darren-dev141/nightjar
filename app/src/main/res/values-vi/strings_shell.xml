@@ -88,4 +88,5 @@
     <string name="host_hibernate_unconfirmed_title">%1$s vẫn có thể đang vào chế độ ngủ đông</string>
     <string name="title_home_artwork">Ảnh nền Trang chủ</string>
     <string name="summary_home_artwork">Hiển thị ảnh nền của trò chơi nổi bật phía sau Trang chủ. Tắt để dùng nền trơn; ảnh bìa ô và trang trò chơi không thay đổi.</string>
+    <string name="host_menu_manage">Quản lý PC</string>
 </resources>

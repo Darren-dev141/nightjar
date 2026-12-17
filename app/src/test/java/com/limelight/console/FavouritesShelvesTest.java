@@ -298,6 +298,11 @@ public class FavouritesShelvesTest {
 
         // A single press tweens: the card has not reached its scale when focus arrives.
         float lift = androidx.core.content.res.ResourcesCompat.getFloat(context.getResources(), R.dimen.nj_focus_scale_cover_tv);
+        // The current design uses just the ring. Exercise the animation path with a positive scale as well.
+        assertEquals(1f, lift, 0f);
+        lift = 1.05f;
+        org.robolectric.util.ReflectionHelpers.setField(first.itemView, "focusScale", lift);
+        org.robolectric.util.ReflectionHelpers.setField(second.itemView, "focusScale", lift);
         assertTrue(first.itemView.requestFocus());
         assertTrue("a press animates", first.itemView.getScaleX() < lift);
         com.limelight.ui.Springs.finish(first.itemView);

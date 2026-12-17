@@ -108,6 +108,10 @@ public final class HostCapabilities {
         ACKED_LTR(0),
         HDR_CALIBRATION(0),
         GAMEPAD_OVERRIDE(0),
+        WORKSTATION_WORKSPACES(0),
+        WORKSTATION_CONTROL(0),
+        /** Pre-pairing guidance copy from this host's console: informational only, never authority. */
+        PAIRING_GUIDE(0),
         WIFI_KEEP_AWAKE(0);
 
         @StringRes public final int label;

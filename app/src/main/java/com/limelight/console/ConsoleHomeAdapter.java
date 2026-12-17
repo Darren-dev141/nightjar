@@ -50,6 +50,11 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
         default void onHeroPlay(HomeModel.GameCard card) {
         }
 
+        default boolean checking(String uuid) { return false; }
+
+        /** The PC shown on a saved game's Check again button. */
+        default void onCheckAgain(ComputerDetails pc) { }
+
         /** The hero's Quit game. */
         default void onHeroQuit(HomeModel.GameCard card) {
         }
@@ -153,10 +158,10 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
         heroEnv.line = panelEnv.line = card -> HomeHeroViews.cardLineOf(context, card, System.currentTimeMillis());
         float density = context.getResources().getDisplayMetrics().density;
         int width = context.getResources().getConfiguration().screenWidthDp;
-        // A phone shows the next cover to invite a swipe. On a handheld fit whole cards between the gutters.
-        int phoneSlot = Math.min(width - 24, Math.max(280, width - 72));
+        // Each phone page fills the shelf, so two primary actions never compete on screen.
+        int phoneSlot = com.limelight.ui.AppTheme.isHomeArtworkEnabled(context) ? 0 : Math.max(1, width - 32);
         int strip = width - 48;
-        heroEnv.cardWidthPx = Math.round(Math.min(344, phoneSlot) * density);
+        heroEnv.cardWidthPx = Math.round(phoneSlot * density);
         panelEnv.cardWidthPx = Math.round(Math.min(360f, (float) strip / Math.max(1, strip / 270)) * density);
         env.focus = (shelf, item, card) -> {
             remembered.put(shelf, item.key);
@@ -209,6 +214,10 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
 
     /** A press on a card of the hero: a neighbour comes to the middle, a line of the panel comes to the hero. */
     private final class HeroCards implements Listener {
+        @Override public boolean checking(String uuid) { return listener.checking(uuid); }
+
+        @Override public void onCheckAgain(ComputerDetails pc) { listener.onCheckAgain(pc); }
+
         @Override public void onHeroPlay(HomeModel.GameCard card) {
             listener.onHeroPlay(card);
         }
@@ -278,8 +287,16 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
         cardScale = scale;
         boolean handheld = com.limelight.ui.GlassForm.of(env.context) == com.limelight.ui.GlassForm.HANDHELD;
         int usual = env.context.getResources().getDimensionPixelSize(handheld ? R.dimen.shelf_card_width_handheld : R.dimen.shelf_card_width);
-        // The usual size keeps the shelves' own width, as before the size could be chosen.
-        env.cardWidthPx = scale == 1f && !handheld ? 0 : Math.round(usual * scale);
+        if (television) {
+            env.cardWidthPx = scale == 1f ? 0 : Math.round(usual * scale);
+        } else {
+            // Use whole columns within the current window. Leave the user's card-size setting in control.
+            android.content.res.Resources res = env.context.getResources();
+            int dp = res.getConfiguration().screenWidthDp;
+            int content = Math.round((dp - (handheld ? 32 : 16)) * res.getDisplayMetrics().density);
+            int columns = handheld ? Math.max(4, Math.min(7, Math.round((float) content / usual))) : dp >= 480 ? 4 : 3;
+            env.cardWidthPx = Math.max(1, Math.round(content * scale / columns));
+        }
         setCoverHeight(ShelfAdapter.coverHeight(env.context, television, env.cardWidthPx > 0 ? env.cardWidthPx : usual));
     }
 
@@ -330,7 +347,9 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
             if (form == com.limelight.ui.GlassForm.PHONE) shelf.filter = row.filter;
             shelves.add(shelf);
         }
-        if (!model.hosts.isEmpty()) {
+        // The phone's permanent footer already exposes the sole PC and all its actions.
+        boolean sameAsFooter = form == com.limelight.ui.GlassForm.PHONE && hero != null && model.hosts.size() == 1;
+        if (!model.hosts.isEmpty() && !sameAsFooter) {
             List<ShelfAdapter.Item> items = new ArrayList<>();
             for (HomeModel.HostCard card : model.hosts) {
                 items.add(new ShelfAdapter.Item("host:" + card.uuid, null, card));
@@ -544,6 +563,11 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
             RecyclerView.ViewHolder card = at < 0 ? null : shelf.cards.findViewHolderForAdapterPosition(at);
             if (card != null) return card.itemView;
         }
+        // Play is in the right column. Enter the recents at the beginning, then return to the last selection.
+        if (shelf.hero != null && shelf.cards.findContainingItemView(from) == null) {
+            View first = shelf.layout.findViewByPosition(0);
+            if (first != null) return first;
+        }
         return nearestTo(shelf.cards, from);
     }
 
@@ -689,6 +713,23 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
             layout.setRecycleChildrenOnDetach(true);
             layout.setItemPrefetchEnabled(true);
             cards.setLayoutManager(layout);
+            if (type == HERO_PHONE && com.limelight.ui.AppTheme.isHomeArtworkEnabled(view.getContext())) {
+                cards.setPadding(0, 0, 0, 0);
+                head.setVisibility(View.GONE);
+                androidx.recyclerview.widget.PagerSnapHelper pages = new androidx.recyclerview.widget.PagerSnapHelper();
+                pages.attachToRecyclerView(cards);
+                cards.addOnScrollListener(new RecyclerView.OnScrollListener() {
+                    @Override public void onScrollStateChanged(@NonNull RecyclerView view, int state) {
+                        if (state != RecyclerView.SCROLL_STATE_IDLE || heroHolder != ShelfHolder.this) return;
+                        View page = pages.findSnapView(layout);
+                        int at = page == null ? RecyclerView.NO_POSITION : cards.getChildAdapterPosition(page);
+                        if (at >= 0 && ConsoleHomeAdapter.this.hero != null && at < ConsoleHomeAdapter.this.hero.games.size()) {
+                            HomeModel.GameCard game = ConsoleHomeAdapter.this.hero.games.get(at);
+                            if (!game.key.equals(heroKey)) showHero(game);
+                        }
+                    }
+                });
+            }
             // As Home's list: a finger leaves the keys' focus nowhere, never on a strip whose shelf would scroll under the tap.
             cards.setFocusableInTouchMode(false);
             hero = type == HERO_PHONE ? HomeHeroViews.phone(view, cards, layout, adapter, heroEnv, listener, ConsoleHomeAdapter.this::onCarouselMiddle)

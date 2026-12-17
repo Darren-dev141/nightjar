@@ -159,14 +159,6 @@ final class PadCustomButtonView extends View {
         }
     }
 
-    boolean isLatched() {
-        return latched;
-    }
-
-    boolean isPressedState() {
-        return pressed;
-    }
-
     @Override
     public boolean hasOverlappingRendering() {
         return false;

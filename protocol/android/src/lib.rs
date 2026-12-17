@@ -67,6 +67,8 @@ pub mod uri;
 mod usb;
 pub mod wake_relay;
 pub mod wol;
+pub mod work_session;
+pub mod workspaces;
 
 use std::time::Duration;
 

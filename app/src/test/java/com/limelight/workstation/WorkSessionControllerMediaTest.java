@@ -1,0 +1,507 @@
+/** Offline integration tests for Work session controller media drain and teardown wiring. */
+package com.limelight.workstation;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import android.app.Application;
+import android.graphics.SurfaceTexture;
+import android.view.Surface;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import com.limelight.nativeapi.HostEndpoint;
+import com.limelight.nativeapi.NativeApiClient;
+import com.limelight.nativeapi.NativeApiException;
+import com.limelight.nativeapi.NativeApiFixtures;
+import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.jni.Json;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** Verifies polling drains video/audio/clipboard and every loss path clears live media. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 29, application = Application.class)
+public class WorkSessionControllerMediaTest {
+    private static final String STATUS_ACTIVE = "{"
+            + "\"revision\":7,\"generation\":2,\"phase\":\"active\",\"ready\":true,"
+            + "\"controller\":{\"role\":\"control\",\"device\":\"Laptop\",\"since_unix_ms\":1792303200000},"
+            + "\"caller\":{\"role\":\"control\",\"wan\":false,\"control\":true,\"terminal\":true,"
+            + "\"clipboard_read\":true,\"clipboard_write\":true,\"files_read\":true,\"files_write\":false,"
+            + "\"notifications\":true,\"approval_required\":false,"
+            + "\"peripherals\":[\"playback\"]},\"displays\":2,\"apps\":3}";
+
+    private static final String STATUS_REVOKED = "{"
+            + "\"revision\":8,\"generation\":2,\"phase\":\"active\",\"ready\":true,"
+            + "\"controller\":{\"role\":\"control\",\"device\":\"Laptop\",\"since_unix_ms\":1792303200000},"
+            + "\"caller\":{\"role\":\"control\",\"wan\":false,\"control\":true,\"terminal\":true,"
+            + "\"clipboard_read\":false,\"clipboard_write\":false,\"files_read\":false,\"files_write\":false,"
+            + "\"notifications\":false,\"approval_required\":false,\"peripherals\":[]},"
+            + "\"displays\":2,\"apps\":3}";
+
+    private static final String TICKET_JSON = "{"
+            + "\"result\":\"ticket\",\"request_id\":1,\"ticket\":{"
+            + "\"attachment_token\":\"opaque-attachment\",\"generation\":2,\"role\":\"control\","
+            + "\"scope\":\"e3f9c2a1b6d548e0\",\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}";
+
+    private static final String HANDOFF_RELEASED_JSON = "{"
+            + "\"result\":\"ticket\",\"request_id\":2,\"ticket\":{"
+            + "\"attachment_token\":\"retired-ticket\",\"generation\":2,\"role\":\"released\","
+            + "\"scope\":\"e3f9c2a1b6d548e0\",\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}";
+
+    private static final class FakeSink implements WorkVideoDecoder.CodecSink {
+        String mime;
+        int width;
+        int height;
+        int releaseCalls;
+        final List<String> queued = new ArrayList<>();
+        boolean queueResult = true;
+
+        @Override
+        public void configure(@NonNull String mime, int width, int height,
+                              @NonNull Surface surface, @NonNull byte[] accessUnit,
+                              int offset, int length) throws IOException {
+            this.mime = mime;
+            this.width = width;
+            this.height = height;
+        }
+
+        @Override
+        public boolean queueAccessUnit(@NonNull byte[] data, int offset, int length,
+                                       long presentationTimeUs, boolean keyFrame) {
+            if (!queueResult) return false;
+            queued.add(new String(Arrays.copyOfRange(data, offset, offset + length),
+                    StandardCharsets.UTF_8));
+            return true;
+        }
+
+        @Override
+        public void release() {
+            releaseCalls++;
+        }
+    }
+
+    private static final class FakeVideoFactory implements WorkVideoDecoder.CodecFactory {
+        final List<FakeSink> sinks = new ArrayList<>();
+
+        @NonNull
+        @Override
+        public WorkVideoDecoder.CodecSink create() {
+            FakeSink sink = new FakeSink();
+            sinks.add(sink);
+            return sink;
+        }
+    }
+
+    private static final class FakeAudioSink implements WorkAudioPlayer.AudioSink {
+        final List<String> events = new ArrayList<>();
+        final List<short[]> writes = new ArrayList<>();
+
+        @Override
+        public void start() {
+            events.add("start");
+        }
+
+        @Override
+        public void write(@NonNull short[] samples, int offset, int count) {
+            events.add("write:" + count);
+            writes.add(Arrays.copyOfRange(samples, offset, offset + count));
+        }
+
+        @Override
+        public void pauseAndFlush() {
+            events.add("pause+flush");
+        }
+
+        @Override
+        public void release() {
+            events.add("release");
+        }
+    }
+
+    private static final class FakeAudioFactory implements WorkAudioPlayer.SinkFactory {
+        final List<FakeAudioSink> sinks = new ArrayList<>();
+
+        @NonNull
+        @Override
+        public WorkAudioPlayer.AudioSink create() {
+            FakeAudioSink sink = new FakeAudioSink();
+            sinks.add(sink);
+            return sink;
+        }
+    }
+
+    private static final class FakeClipboard implements WorkClipboardBridge.LocalClipboard {
+        String text;
+        @Nullable Runnable listener;
+        int setListenerCalls;
+        int clearListenerCalls;
+        int writeCalls;
+
+        @Override
+        @Nullable
+        public String readText() {
+            return text;
+        }
+
+        @Override
+        public boolean writeText(@NonNull String next) {
+            writeCalls++;
+            text = next;
+            return true;
+        }
+
+        @Override
+        public void setListener(@Nullable Runnable next) {
+            setListenerCalls++;
+            listener = next;
+        }
+
+        @Override
+        public void clearListener() {
+            clearListenerCalls++;
+            listener = null;
+        }
+
+        void changeLocal(String next) {
+            text = next;
+            if (listener != null) listener.run();
+        }
+    }
+
+    private static final class MediaBridge extends WorkTestBridge {
+        final Deque<WorkVideoDecoder.Frame> frames = new ArrayDeque<>();
+        final Deque<short[]> audio = new ArrayDeque<>();
+        final List<String> controlOps = new ArrayList<>();
+        WorkSessionBridge.ClipboardText clipboard;
+        String copiedText;
+        String pollEvent;
+        String pollService;
+
+        @Override
+        @Nullable
+        public WorkVideoDecoder.Frame pollVideoFrame() {
+            return frames.pollFirst();
+        }
+
+        @Override
+        @Nullable
+        public short[] pollAudioBlock() {
+            return audio.pollFirst();
+        }
+
+        @Override
+        @Nullable
+        public WorkSessionBridge.ClipboardText pollClipboard() {
+            WorkSessionBridge.ClipboardText item = clipboard;
+            clipboard = null;
+            return item;
+        }
+
+        @Override
+        public boolean copyClipboardText(@NonNull String text) {
+            copiedText = text;
+            return true;
+        }
+
+        @Override
+        public boolean controlChannel(@NonNull String opJson) {
+            controlOps.add(opJson);
+            return true;
+        }
+
+        @Override
+        public String lastPollEvent() {
+            return pollEvent;
+        }
+
+        @Override
+        public String lastPollService() {
+            return pollService;
+        }
+    }
+
+    private static final class RecordingHost implements WorkSessionController.Host {
+        @Override
+        public void bindWorkState(@Nullable WorkHostState state) {
+        }
+
+        @Override
+        public void onWorkError(@NonNull String action, @NonNull NativeApiException error) {
+        }
+    }
+
+    private final NativeApiFixtures.FakeTransport transport = new NativeApiFixtures.FakeTransport();
+    private final MediaBridge bridge = new MediaBridge();
+    private final FakeVideoFactory videoFactory = new FakeVideoFactory();
+    private final FakeAudioFactory audioFactory = new FakeAudioFactory();
+    private final FakeClipboard clipboard = new FakeClipboard();
+    private final byte[] certDer = new byte[]{1, 2, 3, 4};
+
+    private static final class Fixture {
+        WorkSessionController controller;
+        WorkVideoDecoder decoder;
+        WorkAudioPlayer audioPlayer;
+        WorkClipboardBridge clipboardBridge;
+    }
+
+    private Fixture createController() {
+        ComputerDetails host = NativeApiFixtures.nativeHost("pc", "PC", true);
+        HostEndpoint endpoint = HostEndpoint.of(host, "unique", NativeApiFixtures.crypto());
+        NativeApiClient client = new NativeApiClient(transport, endpoint);
+        Fixture fixture = new Fixture();
+        AtomicReference<WorkSessionController> ref = new AtomicReference<>();
+        fixture.decoder = new WorkVideoDecoder(videoFactory, () -> {
+            WorkSessionController current = ref.get();
+            if (current != null) current.requestKeyframe();
+        });
+        fixture.audioPlayer = new WorkAudioPlayer(audioFactory);
+        fixture.clipboardBridge = new WorkClipboardBridge(clipboard, null);
+        fixture.controller = new WorkSessionController(client, bridge, certDer,
+                new RecordingHost(), Runnable::run, Runnable::run,
+                fixture.decoder, fixture.audioPlayer, fixture.clipboardBridge);
+        ref.set(fixture.controller);
+        return fixture;
+    }
+
+    private void attach(Fixture fixture) {
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(STATUS_ACTIVE));
+        fixture.controller.refresh(true);
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        fixture.controller.start();
+        assertTrue(fixture.controller.isConnected());
+        assertNotNull(fixture.controller.attachedTicketToken());
+    }
+
+    private static Surface surface() {
+        return new Surface(new SurfaceTexture(0));
+    }
+
+    private static WorkVideoDecoder.Frame frame(boolean idr, int number, String payload) {
+        byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
+        return new WorkVideoDecoder.Frame(7, 1, "h264", 1280, 720, 16_000L * number, idr,
+                50L + number, number, bytes, 0, bytes.length);
+    }
+
+    private static int countContaining(List<String> ops, String needle) {
+        int count = 0;
+        for (String op : ops) if (op.contains(needle)) count++;
+        return count;
+    }
+
+    @Test
+    public void pollDrainsVideoAudioAndClipboardAndStartsChannelsOnce() {
+        Fixture fixture = createController();
+        attach(fixture);
+        assertTrue(countContaining(bridge.controlOps, "begin_audio") >= 1);
+        assertTrue(countContaining(bridge.controlOps, "begin_clipboard") >= 1);
+
+        fixture.decoder.setSurface(7, surface());
+        WorkVideoDecoder.Frame idr = frame(true, 1, "idr-frame");
+        bridge.frames.add(idr);
+        bridge.audio.add(new short[]{10, 20, 30, 40});
+        bridge.clipboard = new WorkSessionBridge.ClipboardText(3, "host clip");
+        int beginAudioBefore = countContaining(bridge.controlOps, "begin_audio");
+        int beginClipboardBefore = countContaining(bridge.controlOps, "begin_clipboard");
+
+        fixture.controller.pollLive();
+        assertEquals(1, videoFactory.sinks.size());
+        FakeSink sink = videoFactory.sinks.get(0);
+        assertEquals(WorkVideoDecoder.MIME_H264, sink.mime);
+        assertEquals(Collections.singletonList("idr-frame"), sink.queued);
+        assertFalse(fixture.decoder.isBlanked());
+        assertTrue("Frame bytes wiped after decode",
+                Arrays.equals(new byte["idr-frame".length()], idr.copyBytes()));
+
+        assertEquals(1, audioFactory.sinks.size());
+        FakeAudioSink audio = audioFactory.sinks.get(0);
+        assertEquals(Arrays.asList("start", "write:4"), audio.events);
+        assertEquals(10, audio.writes.get(0)[0]);
+        assertEquals(40, audio.writes.get(0)[3]);
+
+        assertEquals("host clip", clipboard.text);
+        assertEquals(1, clipboard.writeCalls);
+        assertTrue(fixture.clipboardBridge.isReadGranted());
+        assertTrue(fixture.clipboardBridge.isWriteGranted());
+        assertTrue(fixture.clipboardBridge.isListening());
+
+        // Local clipboard changes flow back to the host only through the write grant.
+        clipboard.changeLocal("device clip");
+        assertEquals("device clip", bridge.copiedText);
+
+        fixture.controller.pollLive();
+        assertEquals("Channel begin commands are idempotent",
+                beginAudioBefore, countContaining(bridge.controlOps, "begin_audio"));
+        assertEquals(beginClipboardBefore,
+                countContaining(bridge.controlOps, "begin_clipboard"));
+    }
+
+    @Test
+    public void revokingGrantsStopsAudioAndClipboardImmediately() {
+        Fixture fixture = createController();
+        attach(fixture);
+        fixture.controller.pollLive();
+        bridge.audio.add(new short[]{1, 2, 3, 4});
+        fixture.controller.pollLive();
+        assertEquals(1, audioFactory.sinks.size());
+        FakeAudioSink sink = audioFactory.sinks.get(0);
+        assertTrue(fixture.audioPlayer.isPlaying());
+        assertTrue(fixture.clipboardBridge.isListening());
+
+        fixture.controller.applyStatusJson(Json.parseObject(STATUS_REVOKED));
+        assertFalse(fixture.audioPlayer.isPlaying());
+        assertFalse(fixture.audioPlayer.isEnabled());
+        assertTrue(sink.events.contains("pause+flush"));
+        assertTrue(sink.events.contains("release"));
+        assertFalse(fixture.clipboardBridge.isListening());
+        assertTrue(clipboard.listener == null);
+        assertTrue(countContaining(bridge.controlOps, "stop_audio") >= 1);
+        assertTrue(countContaining(bridge.controlOps, "stop_clipboard") >= 1);
+
+        bridge.audio.add(new short[]{5, 6, 7, 8});
+        bridge.clipboard = new WorkSessionBridge.ClipboardText(9, "must not paste");
+        clipboard.text = null;
+        int writesBefore = clipboard.writeCalls;
+        fixture.controller.pollLive();
+        assertEquals("Revoked audio blocks never restart playback",
+                Arrays.asList("start", "write:4", "pause+flush", "release"), sink.events);
+        assertNull(clipboard.text);
+        assertEquals(writesBefore, clipboard.writeCalls);
+        clipboard.changeLocal("revoked local");
+        assertNull("Local copies are refused after write grant revocation", bridge.copiedText);
+    }
+
+    @Test
+    public void channelStopEventAlsoImmediatelyStopsPlaybackAndClipboard() {
+        Fixture fixture = createController();
+        attach(fixture);
+        fixture.controller.pollLive();
+        assertTrue(fixture.audioPlayer.isEnabled());
+        assertTrue(fixture.clipboardBridge.isListening());
+        bridge.pollEvent = "stopped";
+        bridge.pollService = "playback";
+        fixture.controller.pollLive();
+        assertFalse(fixture.audioPlayer.isEnabled());
+        fixture.controller.pollLive();
+        assertFalse("A host-stopped channel stays stopped while the grant is unchanged",
+                fixture.audioPlayer.isEnabled());
+        fixture.controller.takeInput();
+        assertTrue(fixture.audioPlayer.isEnabled());
+        bridge.pollEvent = "refused";
+        bridge.pollService = "clipboard";
+        fixture.controller.pollLive();
+        assertFalse(fixture.clipboardBridge.isListening());
+        fixture.controller.takeInput();
+        assertTrue(fixture.clipboardBridge.isListening());
+    }
+
+    @Test
+    public void decodeErrorAndSurfaceChangeRequestKeyframeThroughController() {
+        Fixture fixture = createController();
+        attach(fixture);
+        fixture.decoder.setSurface(7, surface());
+        assertTrue(bridge.controlOps.contains("{\"op\":\"request_keyframe\"}"));
+        bridge.frames.add(frame(false, 1, "orphan-delta"));
+        fixture.controller.pollLive();
+        assertTrue(videoFactory.sinks.isEmpty());
+        assertTrue("Outstanding surface IDR request is not spammed per dropped delta",
+                countContaining(bridge.controlOps, "request_keyframe") >= 1);
+
+        bridge.frames.add(frame(true, 2, "recovered"));
+        fixture.controller.pollLive();
+        assertEquals(1, videoFactory.sinks.size());
+        assertEquals(Collections.singletonList("recovered"), videoFactory.sinks.get(0).queued);
+        bridge.controlOps.clear();
+        videoFactory.sinks.get(0).queueResult = false;
+        bridge.frames.add(frame(false, 3, "decode-fails"));
+        fixture.controller.pollLive();
+        assertTrue(videoFactory.sinks.get(0).releaseCalls >= 1);
+        assertTrue(fixture.decoder.isBlanked());
+        assertTrue(bridge.controlOps.contains("{\"op\":\"request_keyframe\"}"));
+    }
+
+    @Test
+    public void pauseAndHandoffClearAndBlankAllMedia() {
+        Fixture fixture = createController();
+        attach(fixture);
+        fixture.decoder.setSurface(7, surface());
+        bridge.frames.add(frame(true, 1, "idr"));
+        bridge.audio.add(new short[]{1, 2, 3, 4});
+        fixture.controller.pollLive();
+        assertTrue(fixture.decoder.hasCodec());
+        assertFalse(fixture.decoder.isBlanked());
+        FakeSink videoSink = videoFactory.sinks.get(0);
+        FakeAudioSink audioSink = audioFactory.sinks.get(0);
+
+        // Activity pause blanks video and releases codec/audio/clipboard immediately.
+        fixture.controller.onPause();
+        assertTrue(fixture.decoder.isBlanked());
+        assertFalse(fixture.decoder.hasCodec());
+        assertTrue(videoSink.releaseCalls >= 1);
+        assertFalse(fixture.audioPlayer.isPlaying());
+        assertTrue(audioSink.events.contains("release"));
+        assertFalse(fixture.clipboardBridge.isListening());
+
+        // Re-attach media state, then hand off control.
+        bridge.controlOps.clear();
+        fixture.decoder.setSurface(7, surface());
+        bridge.frames.add(frame(true, 2, "idr-2"));
+        bridge.audio.add(new short[]{5, 6, 7, 8});
+        fixture.controller.pollLive();
+        assertTrue(fixture.decoder.hasCodec());
+        FakeSink secondVideo = videoFactory.sinks.get(videoFactory.sinks.size() - 1);
+        FakeAudioSink secondAudio = audioFactory.sinks.get(audioFactory.sinks.size() - 1);
+
+        transport.reply("pc", "workstation.session",
+                NativeApiFixtures.ok(HANDOFF_RELEASED_JSON));
+        fixture.controller.handoff();
+        assertTrue(fixture.decoder.isBlanked());
+        assertTrue(secondVideo.releaseCalls >= 1);
+        assertTrue(secondAudio.events.contains("pause+flush"));
+        assertTrue(secondAudio.events.contains("release"));
+        assertFalse(fixture.clipboardBridge.isListening());
+        assertEquals(1, bridge.detachCount);
+    }
+
+    @Test
+    public void connectionLossObservedByPollClearsAndBlanksAllMedia() {
+        Fixture fixture = createController();
+        attach(fixture);
+        fixture.decoder.setSurface(7, surface());
+        bridge.frames.add(frame(true, 1, "idr"));
+        bridge.audio.add(new short[]{1, 2, 3, 4});
+        fixture.controller.pollLive();
+        assertTrue(fixture.decoder.hasCodec());
+        FakeSink videoSink = videoFactory.sinks.get(0);
+        FakeAudioSink audioSink = audioFactory.sinks.get(0);
+        assertTrue(fixture.clipboardBridge.isListening());
+
+        bridge.connected = false;
+        fixture.controller.pollLive();
+        assertTrue(fixture.decoder.isBlanked());
+        assertTrue(videoSink.releaseCalls >= 1);
+        assertTrue(audioSink.events.contains("pause+flush"));
+        assertTrue(audioSink.events.contains("release"));
+        assertFalse(fixture.audioPlayer.isPlaying());
+        assertFalse(fixture.clipboardBridge.isListening());
+        assertEquals(1, bridge.detachCount);
+        assertNull(fixture.controller.attachedTicketToken());
+    }
+}

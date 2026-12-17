@@ -180,15 +180,23 @@ final class GameConnection {
         game.stagedExit.onDisplayChanged(SystemClock.uptimeMillis());
     }
 
-    ConnectingScreen showConnecting(String detail) {
+    ConnectingScreen showConnecting(String word) {
+        return showConnecting(word, null);
+    }
+
+    ConnectingScreen showConnecting(String word, String detail) {
         if (game.spinner != null) {
             game.spinner.dismiss();
             game.spinner = null;
         }
         Intent intent = game.getIntent();
         ConnectingScreen screen = ConnectingScreen.show(game, intent.getStringExtra(Game.EXTRA_APP_NAME),
-                intent.getStringExtra(Game.EXTRA_PC_NAME), game.getString(R.string.conn_establishing_title),
-                detail, game::finish);
+                intent.getStringExtra(Game.EXTRA_PC_NAME), word,
+                detail, () -> {
+                    // Stop the route wait and any queued hand-off before the activity goes away.
+                    game.streamRecovery.cancelAutomaticRecovery();
+                    game.finish();
+                });
         if (screen == null) return null;
         GameStreamUiSetup.readCoverInto(game, this, screen);
         return screen;
@@ -201,7 +209,11 @@ final class GameConnection {
 
     void stageStarting(final String stage) {
         game.runOnUiThread(() -> {
-            if (game.spinner != null) game.spinner.setStage(game.getResources().getString(stageText(stage)));
+            if (game.spinner == null || !game.connecting) return;
+            String text = game.getString(stageText(stage));
+            // A replacement activity keeps the retry number through every stage of this attempt.
+            if (game.streamRecovery.isRecoveryAttempt()) game.spinner.setWord(text);
+            else game.spinner.setStage(text);
         });
     }
 
@@ -504,6 +516,7 @@ final class GameConnection {
             game.connected = true;
             // Stays over the stream while the game starts on the PC, when the launch has a curtain.
             if (game.spinner != null) {
+                game.spinner.setDetail(null);
                 game.spinner.setOnMenuListener(game::showStreamMenuFromController);
                 launchCurtain.hold(game.spinner);
             }

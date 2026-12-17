@@ -18,6 +18,9 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ListView;
+import android.widget.Toast;
+
+import androidx.appcompat.app.AlertDialog;
 
 import com.limelight.LimeLog;
 import com.limelight.R;
@@ -69,6 +72,7 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
     private com.limelight.binding.audio.MicProcessing.Availability micEffects;
     private com.limelight.ui.ControllerStudioCardView studioCard;
     private boolean studioCardAdded;
+    private AlertDialog recommendedReset;
     CharSequence[] baseResolutionEntries;
     CharSequence[] baseResolutionEntryValues;
     CharSequence[] baseFpsEntries;
@@ -130,6 +134,7 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
         }
         StreamSettings activity = (StreamSettings) getActivity();
         if (activity == null) return;
+        if (!"simple".equals(newSection) || !activity.searchQuery.isEmpty()) dismissRecommendedReset();
         SharedPreferences prefs = getPreferenceManager().getSharedPreferences();
         if (refreshOptions) {
             StreamSettingsDisplayOptions.refreshDynamicOptions(this);
@@ -334,16 +339,22 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
             } else {
                 hidden.remove(key);
                 if (more != null) {
-                    String title = getString(StreamSettings.sectionTitle(section));
-                    more.setTitle(activity.moreOpen.contains(section) ? getString(R.string.settings_fewer, title) :
-                            getString(R.string.settings_more_count, title, count));
+                    // The page title already names the section: the fold says "More settings", not the section
+                    // name again. A FoldPreference tells a screen reader whether it is expanded or collapsed.
+                    more.setTitle(R.string.settings_more);
+                    if (more instanceof FoldPreference) ((FoldPreference) more).setExpanded(activity.moreOpen.contains(section));
                 }
             }
         }
-        for (List<Preference> rows : searchCategories.values()) {
-            for (Preference pref : rows) {
+        boolean essentials = SettingsEssentials.showing(activity);
+        for (Map.Entry<PreferenceCategory, List<Preference>> entry : searchCategories.entrySet()) {
+            boolean compact = essentials && SettingsEssentials.includesGroup(entry.getKey().getKey());
+            for (Preference pref : entry.getValue()) {
                 String key = pref.getKey();
-                place(key, !hidden.contains(key) && !idle.contains(key) && !folded.contains(key));
+                if (SettingsPreviews.HDR.equals(key)) {
+                    pref.setLayoutResource(essentials ? R.layout.settings_preference : R.layout.settings_preference_preview);
+                }
+                place(key, (!compact || SettingsEssentials.KEYS.contains(key)) && !hidden.contains(key) && !idle.contains(key) && !folded.contains(key));
             }
         }
         if (attachGroups) {
@@ -356,7 +367,7 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
         String section = StreamSettings.normalizeSection(getArguments() == null ? null : getArguments().getString(ARG_SECTION));
         PreferenceScreen screen = getPreferenceScreen();
         if (section == null || screen == null || !((StreamSettings) getActivity()).searchQuery.isEmpty()) return;
-        for (String key : StreamSettings.SECTIONS.get(section)) {
+        for (String key : SettingsEssentials.SECTION.equals(section) ? SettingsEssentials.GROUPS : StreamSettings.SECTIONS.get(section)) {
             Preference group = allPreferences.get(key);
             if (!(group instanceof PreferenceGroup)) continue;
             if (((PreferenceGroup) group).getPreferenceCount() > 0) screen.addPreference(group);
@@ -415,6 +426,49 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
         if (!granted && isAdded()) {
             showMicPermissionDenied();
         }
+    }
+
+    /** A reset belongs to the visible Recommended section, even when two sections share one fragment. */
+    boolean confirmRecommendedReset(Preference row) {
+        android.app.Activity activity = getActivity();
+        if (!isResumed() || activity == null || activity.isFinishing() || activity.isDestroyed()
+                || getPreferenceScreen().findPreference(row.getKey()) != row
+                || (recommendedReset != null && recommendedReset.isShowing())) return true;
+
+        AlertDialog confirm = new NavigationDialogBuilder(activity).startOnCancel()
+                .setTitle(R.string.simple_reset_title)
+                .setMessage(R.string.simple_reset_message)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.dialog_reset_settings_confirm, (dialog, which) -> {
+                    // A queued key press must not apply after dismissal, navigation or a second press.
+                    if (recommendedReset != dialog || !recommendedReset.isShowing() || !isResumed()
+                            || activity.isFinishing() || activity.isDestroyed()) return;
+                    recommendedReset = null;
+                    if (!SimpleProfile.applyRecommended(activity)) {
+                        Toast.makeText(activity, R.string.simple_profile_failed, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    updateSimpleScreenSummary();
+                }).create();
+        recommendedReset = confirm;
+        UiHelper.showDialog(activity, confirm, closed -> {
+            if (recommendedReset == closed) recommendedReset = null;
+        });
+        if (!confirm.isShowing()) {
+            recommendedReset = null;
+            return true;
+        }
+        UiHelper.markDestructive(confirm);
+        // Android 7.1 has no focusedByDefault. A remote still starts on the safe choice.
+        View cancel = confirm.getButton(AlertDialog.BUTTON_NEGATIVE);
+        if (!cancel.isInTouchMode()) cancel.requestFocus();
+        return true;
+    }
+
+    private void dismissRecommendedReset() {
+        if (recommendedReset == null) return;
+        recommendedReset.dismiss();
+        recommendedReset = null;
     }
 
     /** The Screen row: the size and rate the simple layer streams at, read when the page opens. */
@@ -530,6 +584,7 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
 
     @Override
     public void onPause() {
+        dismissRecommendedReset();
         if (studioCard != null) studioCard.clearInput();
         getPreferenceManager().getSharedPreferences().unregisterOnSharedPreferenceChangeListener(summaryUpdater);
         android.hardware.input.InputManager input = (android.hardware.input.InputManager)
@@ -605,6 +660,7 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
 
     @Override
     public void onDestroyView() {
+        dismissRecommendedReset();
         studioCard = null;
         studioCardAdded = false;
         super.onDestroyView();

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ws_title">ワークスペース</string>
+    <string name="ws_save_workspace">ワークスペースを保存</string>
+    <string name="ws_name">ワークスペース名</string>
+    <string name="ws_development">開発</string>
+    <string name="ws_office">オフィス</string>
+    <string name="ws_creative">クリエイティブ</string>
+    <string name="ws_general">一般</string>
+    <string name="ws_refresh">更新</string>
+    <string name="ws_retry">再試行</string>
+    <string name="ws_save">保存</string>
+    <string name="ws_cancel">キャンセル</string>
+    <string name="ws_rename">名前を変更</string>
+    <string name="ws_delete">削除</string>
+    <string name="ws_restore">復元</string>
+    <string name="ws_update">レイアウトを更新</string>
+    <string name="ws_empty">保存済みのワークスペースはありません</string>
+    <string name="ws_loading">ワークスペースを読み込み中…</string>
+    <string name="ws_saving">変更を保存中…</string>
+    <string name="ws_interrupted">接続が切れました</string>
+    <string name="ws_conflict">ワークスペースが変更されました。更新して続行してください。</string>
+    <string name="ws_failed">ワークスペースを同期できませんでした</string>
+    <string name="ws_confirm_update">このデバイスに保存したレイアウトを置き換えますか？</string>
+    <string name="ws_confirm_restore">レイアウトを復元し、開いていないアプリを再度開きますか？</string>
+    <string name="ws_confirm_delete">すべてのデバイスからこのワークスペースを削除しますか？</string>
+    <string name="ws_apps">アプリ</string>
+    <string name="ws_displays">ディスプレイ</string>
+    <string name="ws_invalid_name">制御文字を含まない UTF-8 で 128 バイト以内の名前を入力してください。</string>
+    <string name="ws_autosave">レイアウトを自動保存</string>
+    <string name="ws_autosave_stop">自動保存を停止</string>
+    <string name="ws_confirm_autosave">切断するまで、このデバイスでのレイアウト変更をこのワークスペースに保存しますか？</string>
+    <string name="ws_no_active_session">アクティブな作業セッションはありません</string>
+    <string name="ws_session_connected">作業セッションに接続しました</string>
+    <string name="ws_check_device">%1$s で「Workstations → Device access」を開き、このデバイスのアクセス権を確認してください。</string>
+    <string name="ws_cannot_start">このバージョンの Nightjar では作業セッションを開始できません。</string>
+</resources>

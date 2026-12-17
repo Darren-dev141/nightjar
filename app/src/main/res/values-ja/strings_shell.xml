@@ -88,4 +88,5 @@
     <string name="host_hibernate_unconfirmed_title">%1$s は休止状態になる可能性があります</string>
     <string name="title_home_artwork">ホームのアートワーク</string>
     <string name="summary_home_artwork">ホームの背面に注目ゲームのアートワークを表示します。オフにすると無地の背景になりますが、タイルのカバーやゲームページはそのままです。</string>
+    <string name="host_menu_manage">PC を管理</string>
 </resources>

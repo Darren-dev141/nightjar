@@ -827,6 +827,31 @@ public class HostCapabilitiesTest {
     }
 
     @Test
+    public void pairingGuideComesFromTheExactServerInfoFieldEvenUnpaired() {
+        // Informational guidance copy needs neither pairing nor a permission.
+        HostCapabilities unpaired = caps("<PairStatus>0</PairStatus><Permission>0</Permission>"
+                + "<RustHostVersion>3.1.0</RustHostVersion><PairingGuide>1</PairingGuide>");
+        assertTrue(unpaired.has(PAIRING_GUIDE));
+        assertTrue(HostCapabilities.fromJson(unpaired.toJson()).has(PAIRING_GUIDE));
+        assertEquals(unpaired, HostCapabilities.fromJson(unpaired.toJson()));
+        // The explicit known version alone suffices, without a recognized family beside it.
+        assertTrue(caps("<PairingGuide>1</PairingGuide>").has(PAIRING_GUIDE));
+        // Absent, zero or malformed values stay generic instead of claiming guidance.
+        for (String field : new String[] {"", "<PairingGuide>0</PairingGuide>", "<PairingGuide>-1</PairingGuide>",
+                "<PairingGuide>bad</PairingGuide>", "<PairingGuide></PairingGuide>",
+                "<PairingGuide>65536</PairingGuide>"}) {
+            assertNever(caps("<RustHostVersion>3.1.0</RustHostVersion><PairStatus>1</PairStatus>" + field),
+                    PAIRING_GUIDE);
+        }
+        // A newer version is never inferred as supported by this client.
+        assertNever(caps("<RustHostVersion>3.1.0</RustHostVersion><PairingGuide>2</PairingGuide>"), PAIRING_GUIDE);
+        assertNever(caps("<RustHostVersion>3.1.0</RustHostVersion><PairingGuide>0</PairingGuide>"
+                + "<PairingGuide>1</PairingGuide>"), PAIRING_GUIDE);
+        assertUnknown(caps("<appversion>7.1.431.0</appversion>"), PAIRING_GUIDE);
+        assertFalse(HostCapabilities.UNKNOWN.has(PAIRING_GUIDE));
+    }
+
+    @Test
     public void wifiKeepAwakeVersionRoundTripsAndIsCapabilityGated() {
         HostCapabilities offered = caps("<RustHostVersion>7.9.5</RustHostVersion><WifiKeepAwakeVersion>1</WifiKeepAwakeVersion>");
         assertTrue(offered.has(WIFI_KEEP_AWAKE));

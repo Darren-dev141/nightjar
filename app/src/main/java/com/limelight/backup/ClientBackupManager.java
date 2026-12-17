@@ -274,11 +274,6 @@ public final class ClientBackupManager {
             this.pairingIdentityChanges = pairingIdentityChanges;
         }
 
-        public int totalIncomingItems() {
-            return preferences.incomingCount + profiles.incomingCount + touchLayouts.incomingCount
-                    + (includesPairingIdentity ? 1 : 0);
-        }
-
         public int totalChanges() {
             return preferences.totalChanges() + profiles.totalChanges() + touchLayouts.totalChanges()
                     + (pairingIdentityChanges ? 1 : 0);

@@ -27,8 +27,6 @@
     <string name="pin_remove_title">Xóa mã PIN?</string>
     <string name="pin_remove_message">Nightjar sẽ không hỏi mã PIN nữa.</string>
     <string name="pin_footer">Nếu quên mã PIN, cách duy nhất để đặt lại là xóa dữ liệu ứng dụng Nightjar trong phần cài đặt Android. Thao tác này cũng xóa các PC đã ghép nối nên bạn phải ghép nối lại.</string>
-    <string name="pin_saved">Đã lưu mã PIN</string>
-    <string name="pin_removed">Đã xóa mã PIN</string>
     <string name="pin_title_app">Nightjar đã bị khóa</string>
     <string name="pin_title_enter">Nhập mã PIN</string>
     <string name="pin_title_choose">Chọn mã PIN</string>
