@@ -61,6 +61,7 @@ The Windows installer and Linux AppImage check once per launch and preserve sett
 | To do this | Start here |
 | --- | --- |
 | Find a game or wake its PC | [Home and the library](#one-library-for-every-pc) |
+| Stream isolated Windows apps alongside a local user | [Games and Work](#games-and-work) |
 | Use a remote, handheld or touchscreen | [Navigation](#at-home-on-every-screen) · [Controllers and touch](#every-controller-touch-and-pen) |
 | Set a different resolution for one PC or game | [Settings and profiles](#simple-first-every-setting-when-you-want-it) |
 | Change bitrate, switch monitors or save a clip | [Control Center](#tune-it-while-you-play) |
@@ -69,7 +70,9 @@ The Windows installer and Linux AppImage check once per launch and preserve sett
 
 ### Games and Work
 
-On a PC that offers both, **Games** and **Work** sit side by side. Nightjar remembers your last choice for each PC. **Work streaming is unavailable in this build.** You can use **Games** as usual. On Windows, **Desktop** opens the session already in use on the PC. Work requires its own [permissions](docs/console.md#games-and-work) and a host that verifies session isolation.
+On a Rubylight 8.0 or later PC provisioned for Workstation Mode (Windows Pro or Enterprise), **Games** and **Work** sit side by side and Nightjar remembers your last choice for each PC. **Work** streams isolated Windows desktop applications over dedicated mutual TLS 1.3 (`rubylight-work/1`) with multi-window surfaces, pinned keyboard and pointer input (on desktop, `Ctrl+Alt+Shift+R` always releases input locally), gated bidirectional clipboard, optional isolated audio, detach/resume across generations and instant disconnect/teardown — while someone else uses or plays at the PC.
+
+Every device starts without Work access; grant it separately in the host's **Workstations** page ([host setup guide](https://github.com/RamazanKara/Rubylight/blob/main/docs/workstation-mode.md) · [permissions](docs/console.md#games-and-work)). Session-isolated security key (WebAuthn) forwarding stays off on the host until physical-key isolation is verified. On Windows, the ordinary **Desktop** entry still opens the session already in use on the PC.
 
 ## A closer look
 
@@ -83,11 +86,11 @@ On a PC that offers both, **Games** and **Work** sit side by side. Nightjar reme
 
 ### At home on every screen
 
-Use touch, a remote, a controller or a keyboard to browse. On Android, **Interface layout** can switch between TV and handheld layouts. On desktop, **Ctrl+0** resets interface scaling. The [desktop guide](protocol/desktop/README.md#using-nightjar) covers windows, keyboard shortcuts and display choices. Thanks to [@chakib-belgaid](https://github.com/chakib-belgaid) for macOS support.
+Use touch, a remote, a controller or a keyboard to browse across unified opaque studio surfaces with reduced-motion-aware transitions. On Android, **Interface layout** can switch between TV and handheld layouts. On iPhone Duo, Nightjar supports full-screen and half-open layouts (built with the iOS 27.1 SDK while preserving iOS 16+ support). On desktop, **Ctrl+0** resets interface scaling. The [desktop guide](protocol/desktop/README.md#using-nightjar) covers windows, keyboard shortcuts and display choices. Thanks to [@chakib-belgaid](https://github.com/chakib-belgaid) for macOS support.
 
 ### Simple first, every setting when you want it
 
-Start with **Settings → Recommended**. Use **More settings** for individual options, or search for a setting by name. A PC, game or network profile can override the default. Check [which value a stream uses](docs/settings.md#which-value-a-stream-uses) before adjusting a global setting.
+**Settings** opens directly on **Blanket defaults** — everyday settings that apply across every PC and game unless overridden. Per-PC, per-game, ROM and network overrides plus advanced tuning stay neatly separated behind disclosures and instant search. Check [which value a stream uses](docs/settings.md#which-value-a-stream-uses) before adjusting a global setting.
 
 ### Smooth, and it stays in the game
 
@@ -126,6 +129,7 @@ Nightjar supports discovery, PIN pairing, Wake-on-LAN, app lists, video, audio, 
 | Rubylight native API and stream extensions | [Rubylight](https://ramazankara.github.io/Rubylight/) 3.0 and later | Home with games from every store, the Session and graphics page with Radeon settings, QR pairing, clipboard sync, files, shared folders and USB forwarding, co-op sessions, HDR10+, HLG and Dolby Vision, 7.1.4 and audio passthrough, bitrate and frame-rate changes during a stream, host hardware readings |
 | Rubylight 6.5 extensions | Rubylight 6.5 and later | Frame Warp 2, Quick Suspend, Instant Replay (Stream DVR), the launch curtain, the PC's side of the Stream Doctor, waking the PC from away through a wake relay, the PC's video encoder load |
 | Rubylight 7.0 / 7.0.1 extensions | Rubylight 7.0 and later | Couch Party Audio (`0x554C`), Host Hub Sync (per-game profiles, ETag covers, override summaries), local cursor position sync (`0x5542`), Frame Warp 2 3D rotational projection and crosshair lock, per-game PC speaker routing (`play_audio_on_pc`), live monitor switching (`Ctrl+Alt+Shift+F1`–`F12`), one-tap host updates |
+| Rubylight 8.0 extensions | Rubylight 8.0 and later | Workstation Mode (isolated Windows apps over `rubylight-work/1` mutual TLS 1.3 on Windows Pro/Enterprise, per-device Work permissions, detach/resume, instant disconnect, and `/work/` browser access) |
 
 The **Error correction** setting and host-side automatic bitrate also work with Sunshine-based PCs that support them, PyroWave works with any host that offers it, and Dolby passthrough on Android also comes from other PCs that offer it. When a PC's host lacks a feature, Nightjar hides it or names the host setting or permission it requires. [Host feature support](docs/PARITY-MATRIX.md) lists every capability and the hosts known to provide it.
 
@@ -133,9 +137,9 @@ The **Error correction** setting and host-side automatic bitrate also work with 
 
 | Platform | Requirement |
 | --- | --- |
-| Android, Android TV, Fire TV | Android 7.1 or newer. PyroWave needs 64-bit Android 10 or newer with Vulkan 1.1. Audio passthrough needs Android 10 or newer. 7.1.4 needs Android 12L or newer and a 12-channel output. |
-| macOS | macOS 13 or later, on Apple Silicon or Intel. |
-| iOS, iPadOS | iOS or iPadOS 16 or later, on iPhone or iPad (arm64). |
+| Android, Android TV, Fire TV | Android 7.1 or newer. PyroWave needs 64-bit Android 10 or newer with Vulkan 1.1. Vulkan requests uncompressed front buffers where the driver supports `VK_EXT_image_compression_control_swapchain`. Audio passthrough needs Android 10 or newer. 7.1.4 needs Android 12L or newer and a 12-channel output. |
+| macOS | macOS 13 or later, on Apple Silicon or Intel. PyroWave defaults to CPU decoding; an optional native Metal GPU decoder is available via `--pyrowave-metal` builds on Apple Silicon ([PyroWave decode](docs/pyrowave-decode.md)). |
+| iOS, iPadOS | iOS or iPadOS 16 or later, on iPhone or iPad (arm64). Built with the iOS 27.1 SDK for iPhone Duo full-screen and half-open layouts while keeping iOS 16+ support. |
 | Windows | Windows 10 or 11, x86-64 or ARM64 (a native build for each). HDR needs an HDR display with HDR turned on in Windows. PyroWave GPU decoding needs Vulkan 1.3. |
 | Linux | x86-64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later). Choose aarch64 packages for ARM handhelds and boards. Hardware decoding through VA-API (including the native VA-API decoder for 8-bit H.264/HEVC), Vulkan video, V4L2 M2M or NVDEC. |
 | Apple TV | Apple TV 4K with tvOS 17 or later. |
