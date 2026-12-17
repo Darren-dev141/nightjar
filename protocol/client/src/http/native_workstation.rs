@@ -9,12 +9,13 @@
 
 use super::native::{ACTION_READ_TIMEOUT, MAX_JSON_BYTES};
 use super::native_api::workstation::{
-    Apps, AppsRequest, Browser, BrowserRequest, Displays, DisplaysRequest, Manage, ManageRequest,
-    MAX_REQUEST_BYTES, SessionReply, SessionRequest, Status, Viewers, ViewersRequest,
+    Apps, AppsRequest, Browser, BrowserRequest, Displays, DisplaysRequest, FilesReply,
+    FilesRequest, MAX_REQUEST_BYTES, Manage, ManageRequest, SessionReply, SessionRequest, Status,
+    Viewers, ViewersRequest,
 };
 use super::{Error, HostClient};
-use serde::de::DeserializeOwned;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 impl HostClient {
     /// `GET /workstation/status`: the workstation's phase, members and this
@@ -65,6 +66,21 @@ impl HostClient {
         self.workstation_post(super::native_api::workstation::BROWSER_PATH, request)
     }
 
+    /// `POST /workstation/files`: lists approved shared folders, browses
+    /// bounded directory pages by opaque IDs, stats an entry, or prepares an
+    /// approved upload destination. Never sends or receives OS paths.
+    pub fn workstation_files(&self, request: &FilesRequest) -> Result<FilesReply, Error> {
+        request
+            .validate()
+            .map_err(|msg| Error::InvalidArgument(format!("workstation files request: {msg}")))?;
+        let reply: FilesReply =
+            self.workstation_post(super::native_api::workstation::FILES_PATH, request)?;
+        reply
+            .validate()
+            .map_err(|msg| Error::Malformed(format!("workstation files reply: {msg}")))?;
+        Ok(reply)
+    }
+
     fn workstation_post<Q, R>(&self, path: &str, request: &Q) -> Result<R, Error>
     where
         Q: Serialize,
@@ -105,14 +121,41 @@ mod tests {
             expected_revision: 0,
             action: SessionAction::Disconnect {},
         };
-        let error = client
-            .workstation_session(&request)
-            .unwrap_err();
+        let error = client.workstation_session(&request).unwrap_err();
         assert!(
             matches!(&error, Error::InvalidArgument(message) if message.contains("16384")),
             "{error:?}"
         );
         assert!(!error.to_string().contains(secret));
         assert!(!format!("{request:?}").contains(secret));
+
+        let files_req = crate::http::native_api::workstation::FilesRequest {
+            attachment: format!("{secret}{}", "b".repeat(MAX_REQUEST_BYTES)),
+            generation: 1,
+            request_id: 2,
+            operation: crate::http::native_api::workstation::FilesOperation::ListShares {},
+        };
+        let files_err = client.workstation_files(&files_req).unwrap_err();
+        assert!(
+            matches!(&files_err, Error::InvalidArgument(_)),
+            "{files_err:?}"
+        );
+        assert!(!files_err.to_string().contains(secret));
+        assert!(!format!("{files_req:?}").contains(secret));
+
+        let bad_upload = crate::http::native_api::workstation::FilesRequest {
+            attachment: "live-attachment".into(),
+            generation: 1,
+            request_id: 3,
+            operation: crate::http::native_api::workstation::FilesOperation::PrepareUpload {
+                share: 10,
+                parent_entry: None,
+                name: "../escape.txt".into(),
+                size: 16,
+                sha256: "a".repeat(64),
+            },
+        };
+        let bad_err = client.workstation_files(&bad_upload).unwrap_err();
+        assert!(matches!(&bad_err, Error::InvalidArgument(_)), "{bad_err:?}");
     }
 }

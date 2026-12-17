@@ -16,6 +16,25 @@ const TAG: usize = 16;
 const RECORD: usize = HEADER + PLAINTEXT + TAG;
 const COORD_LIMIT: u32 = 16384;
 
+/// Maximum canonical stylus tip pressure carried by [`Event::Pen`].
+pub const PEN_MAX_PRESSURE: u16 = 1024;
+/// Maximum absolute stylus tilt angle in degrees (`-90..=90`) carried by [`Event::Pen`].
+pub const PEN_MAX_TILT: i8 = 90;
+/// Stylus barrel button bit in [`Event::Pen::buttons`].
+pub const PEN_BUTTON_BARREL: u8 = 0x01;
+/// Stylus eraser button bit in [`Event::Pen::buttons`].
+pub const PEN_BUTTON_ERASER: u8 = 0x02;
+/// Stylus tip/contact bit in [`Event::Pen::buttons`].
+pub const PEN_BUTTON_TIP: u8 = 0x04;
+/// Valid bitmask for [`Event::Pen::buttons`].
+pub const PEN_BUTTON_MASK: u8 = PEN_BUTTON_BARREL | PEN_BUTTON_ERASER | PEN_BUTTON_TIP;
+/// Stylus in-range proximity bit in [`Event::Pen::flags`].
+pub const PEN_FLAG_IN_RANGE: u8 = 0x01;
+/// Stylus inverted (eraser end) bit in [`Event::Pen::flags`].
+pub const PEN_FLAG_INVERTED: u8 = 0x02;
+/// Valid bitmask for [`Event::Pen::flags`].
+pub const PEN_FLAG_MASK: u8 = PEN_FLAG_IN_RANGE | PEN_FLAG_INVERTED;
+
 /// A single input event carried by a sealed record. The type deliberately
 /// exposes no formatting so no coordinates or input details leak in logs.
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -35,6 +54,21 @@ pub enum Event {
         down: bool,
     },
     Release,
+    Wheel {
+        x: u32,
+        y: u32,
+        dx: i16,
+        dy: i16,
+    },
+    Pen {
+        x: u32,
+        y: u32,
+        pressure: u16,
+        tilt_x: i8,
+        tilt_y: i8,
+        buttons: u8,
+        flags: u8,
+    },
 }
 
 fn is_hid_usage(code: u16) -> bool {
@@ -65,6 +99,34 @@ impl Event {
             }
             Self::Button { .. } => Err(Error::Invalid),
             Self::Release => Ok(()),
+            Self::Wheel { x, y, dx, dy } => {
+                if valid_coordinates(x, y) && (dx != 0 || dy != 0) {
+                    Ok(())
+                } else {
+                    Err(Error::Invalid)
+                }
+            }
+            Self::Pen {
+                x,
+                y,
+                pressure,
+                tilt_x,
+                tilt_y,
+                buttons,
+                flags,
+            } => {
+                if valid_coordinates(x, y)
+                    && pressure <= PEN_MAX_PRESSURE
+                    && (-PEN_MAX_TILT..=PEN_MAX_TILT).contains(&tilt_x)
+                    && (-PEN_MAX_TILT..=PEN_MAX_TILT).contains(&tilt_y)
+                    && (buttons & !PEN_BUTTON_MASK) == 0
+                    && (flags & !PEN_FLAG_MASK) == 0
+                {
+                    Ok(())
+                } else {
+                    Err(Error::Invalid)
+                }
+            }
         }
     }
 
@@ -92,6 +154,31 @@ impl Event {
             Self::Release => {
                 bytes[0] = 6;
             }
+            Self::Wheel { x, y, dx, dy } => {
+                bytes[0] = 7;
+                bytes[2..4].copy_from_slice(&dx.to_le_bytes());
+                bytes[4..8].copy_from_slice(&x.to_le_bytes());
+                bytes[8..12].copy_from_slice(&y.to_le_bytes());
+                bytes[12..14].copy_from_slice(&dy.to_le_bytes());
+            }
+            Self::Pen {
+                x,
+                y,
+                pressure,
+                tilt_x,
+                tilt_y,
+                buttons,
+                flags,
+            } => {
+                bytes[0] = 8;
+                bytes[2..4].copy_from_slice(&pressure.to_le_bytes());
+                bytes[4..8].copy_from_slice(&x.to_le_bytes());
+                bytes[8..12].copy_from_slice(&y.to_le_bytes());
+                bytes[12] = tilt_x as u8;
+                bytes[13] = tilt_y as u8;
+                bytes[14] = buttons;
+                bytes[15] = flags;
+            }
         }
         Ok(bytes)
     }
@@ -105,7 +192,7 @@ impl Event {
         let mut buffer = Zeroizing::new([0u8; PLAINTEXT]);
         buffer.copy_from_slice(bytes);
         let raw: &[u8] = &buffer[..];
-        if raw[1] != 0 || raw[12..16] != [0u8, 0, 0, 0] {
+        if raw[1] != 0 {
             return Err(Error::Invalid);
         }
         let code = u16::from_le_bytes(raw[2..4].try_into().unwrap());
@@ -113,7 +200,7 @@ impl Event {
         let y = u32::from_le_bytes(raw[8..12].try_into().unwrap());
         match raw[0] {
             1 | 2 => {
-                if x != 0 || y != 0 {
+                if raw[12..16] != [0u8; 4] || x != 0 || y != 0 {
                     return Err(Error::Invalid);
                 }
                 let event = Self::Key {
@@ -124,7 +211,7 @@ impl Event {
                 Ok(event)
             }
             3 => {
-                if code != 0 {
+                if raw[12..16] != [0u8; 4] || code != 0 {
                     return Err(Error::Invalid);
                 }
                 let event = Self::Move { x, y };
@@ -132,6 +219,9 @@ impl Event {
                 Ok(event)
             }
             4 | 5 => {
+                if raw[12..16] != [0u8; 4] {
+                    return Err(Error::Invalid);
+                }
                 let event = Self::Button {
                     x,
                     y,
@@ -142,10 +232,33 @@ impl Event {
                 Ok(event)
             }
             6 => {
-                if code != 0 || x != 0 || y != 0 {
+                if raw[12..16] != [0u8; 4] || code != 0 || x != 0 || y != 0 {
                     return Err(Error::Invalid);
                 }
                 Ok(Self::Release)
+            }
+            7 => {
+                if raw[14..16] != [0u8, 0] {
+                    return Err(Error::Invalid);
+                }
+                let dx = i16::from_le_bytes(raw[2..4].try_into().unwrap());
+                let dy = i16::from_le_bytes(raw[12..14].try_into().unwrap());
+                let event = Self::Wheel { x, y, dx, dy };
+                event.validate()?;
+                Ok(event)
+            }
+            8 => {
+                let event = Self::Pen {
+                    x,
+                    y,
+                    pressure: code,
+                    tilt_x: raw[12] as i8,
+                    tilt_y: raw[13] as i8,
+                    buttons: raw[14],
+                    flags: raw[15],
+                };
+                event.validate()?;
+                Ok(event)
             }
             _ => Err(Error::Invalid),
         }
@@ -579,7 +692,7 @@ mod tests {
         assert_eq!(error(Event::decode(&[])), Error::Invalid);
         assert_eq!(error(Event::decode(&[0; 15])), Error::Invalid);
         assert_eq!(error(Event::decode(&[0; 17])), Error::Invalid);
-        for kind in [0u8, 7, 8, 255] {
+        for kind in [0u8, 9, 255] {
             let mut bytes = encoded;
             bytes[0] = kind;
             assert_eq!(error(Event::decode(&bytes)), Error::Invalid);
@@ -1201,5 +1314,255 @@ mod tests {
                 *derive_key(&secret, ID, attachment, GENERATION, other)
             );
         }
+    }
+
+    #[test]
+    fn wheel_and_pen_canonical_encoding_bounds_and_channel_round_trip() {
+        for (x, y, dx, dy) in [
+            (0, 0, 0, 120),
+            (16383, 16383, -120, 0),
+            (640, 360, i16::MIN, i16::MAX),
+            (12, 34, 1, -1),
+        ] {
+            let event = Event::Wheel { x, y, dx, dy };
+            event.validate().unwrap();
+            let encoded = event.encode().unwrap();
+            assert_eq!(encoded[0], 7);
+            assert_eq!(encoded[1], 0);
+            assert_eq!(&encoded[2..4], &dx.to_le_bytes());
+            assert_eq!(&encoded[4..8], &x.to_le_bytes());
+            assert_eq!(&encoded[8..12], &y.to_le_bytes());
+            assert_eq!(&encoded[12..14], &dy.to_le_bytes());
+            assert_eq!(&encoded[14..16], &[0, 0]);
+            assert!(Event::decode(&encoded).unwrap() == event);
+
+            // Reject nonzero reserved bytes for kind 7.
+            for idx in [1usize, 14, 15] {
+                let mut bad = encoded;
+                bad[idx] = 1;
+                assert_eq!(error(Event::decode(&bad)), Error::Invalid);
+            }
+        }
+        // Zero delta or out-of-range coordinates rejected.
+        for bad in [
+            Event::Wheel {
+                x: 10,
+                y: 20,
+                dx: 0,
+                dy: 0,
+            },
+            Event::Wheel {
+                x: COORD_LIMIT,
+                y: 0,
+                dx: 0,
+                dy: 120,
+            },
+            Event::Wheel {
+                x: 0,
+                y: COORD_LIMIT,
+                dx: 120,
+                dy: 0,
+            },
+        ] {
+            assert_eq!(error(bad.validate()), Error::Invalid);
+            assert_eq!(error(bad.encode()), Error::Invalid);
+        }
+        let mut zero_wheel = [0u8; PLAINTEXT];
+        zero_wheel[0] = 7;
+        assert_eq!(error(Event::decode(&zero_wheel)), Error::Invalid);
+
+        for event in [
+            Event::Pen {
+                x: 0,
+                y: 0,
+                pressure: 0,
+                tilt_x: 0,
+                tilt_y: 0,
+                buttons: 0,
+                flags: 0,
+            },
+            Event::Pen {
+                x: 16383,
+                y: 16383,
+                pressure: PEN_MAX_PRESSURE,
+                tilt_x: -PEN_MAX_TILT,
+                tilt_y: PEN_MAX_TILT,
+                buttons: PEN_BUTTON_MASK,
+                flags: PEN_FLAG_MASK,
+            },
+            Event::Pen {
+                x: 512,
+                y: 768,
+                pressure: 512,
+                tilt_x: -23,
+                tilt_y: 41,
+                buttons: PEN_BUTTON_TIP | PEN_BUTTON_BARREL,
+                flags: PEN_FLAG_IN_RANGE,
+            },
+            Event::Pen {
+                x: 100,
+                y: 200,
+                pressure: 256,
+                tilt_x: 15,
+                tilt_y: -15,
+                buttons: PEN_BUTTON_ERASER | PEN_BUTTON_TIP,
+                flags: PEN_FLAG_IN_RANGE | PEN_FLAG_INVERTED,
+            },
+        ] {
+            event.validate().unwrap();
+            let encoded = event.encode().unwrap();
+            let Event::Pen {
+                x,
+                y,
+                pressure,
+                tilt_x,
+                tilt_y,
+                buttons,
+                flags,
+            } = event
+            else {
+                unreachable!()
+            };
+            assert_eq!(encoded[0], 8);
+            assert_eq!(encoded[1], 0);
+            assert_eq!(&encoded[2..4], &pressure.to_le_bytes());
+            assert_eq!(&encoded[4..8], &x.to_le_bytes());
+            assert_eq!(&encoded[8..12], &y.to_le_bytes());
+            assert_eq!(encoded[12], tilt_x as u8);
+            assert_eq!(encoded[13], tilt_y as u8);
+            assert_eq!(encoded[14], buttons);
+            assert_eq!(encoded[15], flags);
+            assert!(Event::decode(&encoded).unwrap() == event);
+
+            let mut bad = encoded;
+            bad[1] = 1;
+            assert_eq!(error(Event::decode(&bad)), Error::Invalid);
+        }
+        // Invalid pen bounds / bitmasks rejected.
+        for bad in [
+            Event::Pen {
+                x: COORD_LIMIT,
+                y: 0,
+                pressure: 0,
+                tilt_x: 0,
+                tilt_y: 0,
+                buttons: 0,
+                flags: 0,
+            },
+            Event::Pen {
+                x: 0,
+                y: COORD_LIMIT,
+                pressure: 0,
+                tilt_x: 0,
+                tilt_y: 0,
+                buttons: 0,
+                flags: 0,
+            },
+            Event::Pen {
+                x: 10,
+                y: 10,
+                pressure: PEN_MAX_PRESSURE + 1,
+                tilt_x: 0,
+                tilt_y: 0,
+                buttons: 0,
+                flags: 0,
+            },
+            Event::Pen {
+                x: 10,
+                y: 10,
+                pressure: 0,
+                tilt_x: 91,
+                tilt_y: 0,
+                buttons: 0,
+                flags: 0,
+            },
+            Event::Pen {
+                x: 10,
+                y: 10,
+                pressure: 0,
+                tilt_x: -91,
+                tilt_y: 0,
+                buttons: 0,
+                flags: 0,
+            },
+            Event::Pen {
+                x: 10,
+                y: 10,
+                pressure: 0,
+                tilt_x: 0,
+                tilt_y: 91,
+                buttons: 0,
+                flags: 0,
+            },
+            Event::Pen {
+                x: 10,
+                y: 10,
+                pressure: 0,
+                tilt_x: 0,
+                tilt_y: -91,
+                buttons: 0,
+                flags: 0,
+            },
+            Event::Pen {
+                x: 10,
+                y: 10,
+                pressure: 0,
+                tilt_x: 0,
+                tilt_y: 0,
+                buttons: 0x08,
+                flags: 0,
+            },
+            Event::Pen {
+                x: 10,
+                y: 10,
+                pressure: 0,
+                tilt_x: 0,
+                tilt_y: 0,
+                buttons: 0,
+                flags: 0x04,
+            },
+        ] {
+            assert_eq!(error(bad.validate()), Error::Invalid);
+            assert_eq!(error(bad.encode()), Error::Invalid);
+        }
+        // Raw wire decode rejects unknown pen button/flag bits and bad tilts.
+        let mut raw_pen = [0u8; PLAINTEXT];
+        raw_pen[0] = 8;
+        raw_pen[14] = 0x08;
+        assert_eq!(error(Event::decode(&raw_pen)), Error::Invalid);
+        raw_pen[14] = 0;
+        raw_pen[15] = 0x04;
+        assert_eq!(error(Event::decode(&raw_pen)), Error::Invalid);
+        raw_pen[15] = 0;
+        raw_pen[12] = 91u8;
+        assert_eq!(error(Event::decode(&raw_pen)), Error::Invalid);
+
+        // Full AEAD channel seal/open round-trip for Wheel and Pen.
+        let (mut host, mut client) = peers();
+        let wheel = Event::Wheel {
+            x: 320,
+            y: 240,
+            dx: -60,
+            dy: 120,
+        };
+        let pen = Event::Pen {
+            x: 400,
+            y: 300,
+            pressure: 768,
+            tilt_x: -12,
+            tilt_y: 34,
+            buttons: PEN_BUTTON_TIP,
+            flags: PEN_FLAG_IN_RANGE,
+        };
+        let r1 = client.seal(FIRST, wheel).unwrap();
+        let r2 = client.seal(FIRST + 1, pen).unwrap();
+        let r3 = client.seal(FIRST + 2, Event::Release).unwrap();
+        assert_eq!(r1.len(), RECORD);
+        assert_eq!(r2.len(), RECORD);
+        let (p1, e1) = host.open(&r1).unwrap();
+        let (p2, e2) = host.open(&r2).unwrap();
+        let (p3, e3) = host.open(&r3).unwrap();
+        assert_eq!((p1, p2, p3), (FIRST, FIRST + 1, FIRST + 2));
+        assert!(e1 == wheel && e2 == pen && e3 == Event::Release);
     }
 }

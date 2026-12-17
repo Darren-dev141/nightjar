@@ -25,6 +25,7 @@ pub const DISPLAYS_PATH: &str = "/workstation/displays";
 pub const APPS_PATH: &str = "/workstation/apps";
 pub const MANAGE_PATH: &str = "/workstation/manage";
 pub const BROWSER_PATH: &str = "/workstation/browser";
+pub const FILES_PATH: &str = "/workstation/files";
 
 /// The ALPN every attachment ticket names. It never changes per host or call.
 pub const WORK_ALPN: &str = "rubylight-work/1";
@@ -33,6 +34,12 @@ pub const WORK_ALPN: &str = "rubylight-work/1";
 pub const MAX_REQUEST_BYTES: usize = 16 * 1024;
 /// Attachment tokens are opaque and short; longer values are refused.
 pub const MAX_ATTACHMENT_BYTES: usize = 512;
+/// Maximum UTF-8 byte length of an opaque directory paging cursor.
+pub const MAX_FILE_CURSOR_BYTES: usize = 256;
+/// Maximum UTF-8 byte length of a single file or directory entry name.
+pub const MAX_FILE_NAME_BYTES: usize = 255;
+/// Hard 16 GiB file transfer limit matching `RWFT`.
+pub const MAX_FILE_SIZE_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 /// A browser attach grant lives at least one minute.
 pub const MIN_BROWSER_SECONDS: u32 = 60;
 /// A browser attach grant lives at most one week.
@@ -226,6 +233,10 @@ impl CallerStatus {
     }
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// Optional additive workstation capabilities reported in `GET /workstation/status`.
 /// Every flag defaults to `false` for older hosts and remains `false` until live
 /// host verification passes.
@@ -233,13 +244,41 @@ impl CallerStatus {
 pub struct WorkstationCapabilities {
     /// Host child-session `[MS-RDPEWA]` (`"WebAuthN_Channel"`) bridge passed live
     /// connected-key isolation verification. Always `false` until verified.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub security_key: bool,
+    /// Host input pipeline accepts `RWIP` v1 kind `7` (`Wheel`) records.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub wheel_input: bool,
+    /// Host input pipeline accepts `RWIP` v1 kind `8` (`Pen`) records.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pen_input: bool,
+    /// Host clipboard channel supports `RWCB` RGBA image items in addition to text.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub clipboard_image: bool,
+    /// Host file transfer service supports outbound downloads (`Direction::Download`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub files_download: bool,
+    /// Host supports running and streaming multiple approved app windows concurrently.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub multi_app: bool,
+    /// Host isolated audio worker supports client-to-host microphone forwarding (`RWAU` kind 2).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub microphone: bool,
+    /// Host supports full-desktop presentation mode in addition to individual app windows.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub desktop_presentation: bool,
 }
 
 impl WorkstationCapabilities {
     pub const fn is_empty(&self) -> bool {
         !self.security_key
+            && !self.wheel_input
+            && !self.pen_input
+            && !self.clipboard_image
+            && !self.files_download
+            && !self.multi_app
+            && !self.microphone
+            && !self.desktop_presentation
     }
 }
 
@@ -906,6 +945,377 @@ pub struct Browser {
     pub issued: Option<BrowserGrant>,
 }
 
+// ---------------------------------------------------------------------------
+// Files (POST) — Authenticated shared-folder enumeration & bounded browsing
+// ---------------------------------------------------------------------------
+
+fn is_safe_entry_name(name: &str) -> bool {
+    if name.is_empty()
+        || name.len() > MAX_FILE_NAME_BYTES
+        || matches!(name, "." | "..")
+        || name.ends_with(['.', ' '])
+        || name.chars().any(|ch| {
+            matches!(ch, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*') || ch.is_control()
+        })
+    {
+        return false;
+    }
+    let stem = name.split('.').next().unwrap_or(name).trim_end_matches(' ');
+    let upper = stem.to_ascii_uppercase();
+    !(matches!(
+        upper.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CLOCK$" | "CONIN$" | "CONOUT$"
+    ) || upper
+        .strip_prefix("COM")
+        .or_else(|| upper.strip_prefix("LPT"))
+        .is_some_and(|suffix| {
+            matches!(
+                suffix,
+                "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        }))
+}
+
+fn is_valid_sha256_hex(hex: &str) -> bool {
+    hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// `POST /workstation/files`: authenticated shared-folder enumeration, bounded
+/// directory browsing, metadata lookup, and upload destination preparation.
+/// Operates exclusively on opaque share/entry identifiers; zero OS paths ever
+/// cross this route.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesRequest {
+    pub attachment: String,
+    pub generation: u64,
+    pub request_id: u64,
+    pub operation: FilesOperation,
+}
+
+impl std::fmt::Debug for FilesRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FilesRequest")
+            .field("generation", &self.generation)
+            .field("request_id", &self.request_id)
+            .field("operation", &self.operation)
+            .finish_non_exhaustive()
+    }
+}
+
+impl FilesRequest {
+    /// Bounds and shape rules checked before any decision.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        validate_required_attachment(&self.attachment, self.generation, self.request_id)?;
+        match &self.operation {
+            FilesOperation::ListShares {} => Ok(()),
+            FilesOperation::ListDirectory {
+                share,
+                parent_entry,
+                cursor,
+            } => {
+                if *share == 0 {
+                    return Err("the share id must be nonzero");
+                }
+                if *parent_entry == Some(0) {
+                    return Err("the parent entry id must be nonzero");
+                }
+                if let Some(cursor) = cursor
+                    && (cursor.is_empty()
+                        || cursor.len() > MAX_FILE_CURSOR_BYTES
+                        || cursor.chars().any(char::is_control))
+                {
+                    return Err(
+                        "the directory cursor is empty, too long or carries control characters",
+                    );
+                }
+                Ok(())
+            }
+            FilesOperation::Stat { share, entry } => {
+                if *share == 0 || *entry == 0 {
+                    return Err("the share and entry ids must be nonzero");
+                }
+                Ok(())
+            }
+            FilesOperation::PrepareUpload {
+                share,
+                parent_entry,
+                name,
+                size,
+                sha256,
+            } => {
+                if *share == 0 {
+                    return Err("the share id must be nonzero");
+                }
+                if *parent_entry == Some(0) {
+                    return Err("the parent entry id must be nonzero");
+                }
+                if !is_safe_entry_name(name) {
+                    return Err("the upload filename is invalid");
+                }
+                if *size > MAX_FILE_SIZE_BYTES {
+                    return Err("the upload size exceeds the 16 GiB limit");
+                }
+                if !is_valid_sha256_hex(sha256) {
+                    return Err("the upload sha256 must be 64 hexadecimal characters");
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Strictly typed shared-folder file operations using opaque host identifiers.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FilesOperation {
+    /// List administrator-approved shared folders exposed to this session.
+    ListShares {},
+    /// List one bounded page of entries inside `share` (share root when `parent_entry` is `None`).
+    ListDirectory {
+        share: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent_entry: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+    },
+    /// Inspect opaque metadata for one entry inside `share`.
+    Stat { share: u64, entry: u64 },
+    /// Reserve an opaque upload destination inside a writable `share` for use
+    /// with `RWBN` kind `11` (`DirectFile`) and `RWFT`.
+    PrepareUpload {
+        share: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent_entry: Option<u64>,
+        name: String,
+        size: u64,
+        sha256: String,
+    },
+}
+
+impl std::fmt::Debug for FilesOperation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ListShares {} => f.debug_struct("ListShares").finish(),
+            Self::ListDirectory {
+                share,
+                parent_entry,
+                cursor,
+            } => f
+                .debug_struct("ListDirectory")
+                .field("share", share)
+                .field("parent_entry", parent_entry)
+                .field("has_cursor", &cursor.is_some())
+                .finish_non_exhaustive(),
+            Self::Stat { share, entry } => f
+                .debug_struct("Stat")
+                .field("share", share)
+                .field("entry", entry)
+                .finish(),
+            Self::PrepareUpload {
+                share,
+                parent_entry,
+                size,
+                ..
+            } => f
+                .debug_struct("PrepareUpload")
+                .field("share", share)
+                .field("parent_entry", parent_entry)
+                .field("size", size)
+                .finish_non_exhaustive(),
+        }
+    }
+}
+
+/// One administrator-approved shared folder; exposes only its opaque `share_id`,
+/// display label, and read-only policy — never a host OS path.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShareSummary {
+    pub share_id: u64,
+    pub name: String,
+    #[serde(default)]
+    pub read_only: bool,
+}
+
+impl ShareSummary {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.share_id == 0 {
+            return Err("the share id must be nonzero");
+        }
+        if self.name.is_empty()
+            || self.name.len() > MAX_FILE_NAME_BYTES
+            || self
+                .name
+                .chars()
+                .any(|ch| matches!(ch, '/' | '\\') || ch.is_control())
+        {
+            return Err("the share name is invalid");
+        }
+        Ok(())
+    }
+}
+
+impl std::fmt::Debug for ShareSummary {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ShareSummary")
+            .field("read_only", &self.read_only)
+            .finish_non_exhaustive()
+    }
+}
+
+/// One file or directory entry inside an approved shared folder; carries only
+/// opaque identifiers, display basename, and integrity metadata — never an OS path.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileEntrySummary {
+    pub entry_id: u64,
+    pub name: String,
+    #[serde(default)]
+    pub is_dir: bool,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub version: u64,
+    #[serde(default)]
+    pub modified_unix_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+}
+
+impl FileEntrySummary {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.entry_id == 0 {
+            return Err("the file entry id must be nonzero");
+        }
+        if !is_safe_entry_name(&self.name) {
+            return Err("the file entry name is invalid");
+        }
+        if self.size > MAX_FILE_SIZE_BYTES {
+            return Err("the file entry size exceeds the 16 GiB limit");
+        }
+        if let Some(sha) = &self.sha256
+            && !is_valid_sha256_hex(sha)
+        {
+            return Err("the file entry sha256 must be 64 hexadecimal characters");
+        }
+        Ok(())
+    }
+}
+
+impl std::fmt::Debug for FileEntrySummary {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FileEntrySummary")
+            .field("is_dir", &self.is_dir)
+            .field("size", &self.size)
+            .field("modified_unix_ms", &self.modified_unix_ms)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Host-issued upload reservation returned by `FilesOperation::PrepareUpload`
+/// for binding a direct upload over `RWBN` kind `11` (`DirectFile`). Carries
+/// the canonical selection IDs (`share_id`, `source_id`, `destination_id`,
+/// `version`, `policy_revision`) committed in the `RWBN` kind `11` HMAC tag.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreparedUpload {
+    pub share_id: u64,
+    pub source_id: u64,
+    pub destination_id: u64,
+    pub version: u64,
+    pub policy_revision: u64,
+}
+
+impl PreparedUpload {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.share_id == 0
+            || self.source_id == 0
+            || self.destination_id == 0
+            || self.version == 0
+            || self.policy_revision == 0
+        {
+            return Err("the prepared upload reservation carries a zero identifier");
+        }
+        Ok(())
+    }
+}
+
+impl std::fmt::Debug for PreparedUpload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PreparedUpload")
+            .field("policy_revision", &self.policy_revision)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Response to `POST /workstation/files`. Carries the host's live shared-folder
+/// `policy_revision` alongside the requested share/directory/entry projection.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FilesReply {
+    pub revision: u64,
+    pub generation: u64,
+    pub request_id: u64,
+    #[serde(default)]
+    pub policy_revision: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shares: Vec<ShareSummary>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<FileEntrySummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<FileEntrySummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload: Option<PreparedUpload>,
+}
+
+impl FilesReply {
+    /// Validate every projected share, entry, cursor, and upload reservation
+    /// before exposing it to Nightjar UI or file transfer code.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.policy_revision == 0 {
+            return Err("the files reply policy_revision must be nonzero");
+        }
+        for share in &self.shares {
+            share.validate()?;
+        }
+        for entry in &self.entries {
+            entry.validate()?;
+        }
+        if let Some(entry) = &self.entry {
+            entry.validate()?;
+        }
+        if let Some(cursor) = &self.next_cursor
+            && (cursor.is_empty()
+                || cursor.len() > MAX_FILE_CURSOR_BYTES
+                || cursor.chars().any(char::is_control))
+        {
+            return Err("the reply cursor is empty, too long or carries control characters");
+        }
+        if let Some(upload) = &self.upload {
+            upload.validate()?;
+            if upload.policy_revision != self.policy_revision {
+                return Err("the prepared upload policy_revision does not match the reply");
+            }
+        }
+        Ok(())
+    }
+}
+
+impl std::fmt::Debug for FilesReply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FilesReply")
+            .field("revision", &self.revision)
+            .field("generation", &self.generation)
+            .field("request_id", &self.request_id)
+            .field("policy_revision", &self.policy_revision)
+            .field("shares", &self.shares)
+            .field("entries", &self.entries)
+            .field("has_next_cursor", &self.next_cursor.is_some())
+            .field("entry", &self.entry)
+            .field("upload", &self.upload)
+            .finish()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -939,6 +1349,7 @@ mod tests {
                 APPS_PATH,
                 MANAGE_PATH,
                 BROWSER_PATH,
+                FILES_PATH,
                 WORK_ALPN,
                 MAX_REQUEST_BYTES,
             ),
@@ -950,6 +1361,7 @@ mod tests {
                 "/workstation/apps",
                 "/workstation/manage",
                 "/workstation/browser",
+                "/workstation/files",
                 "rubylight-work/1",
                 16 * 1024,
             )
@@ -1010,7 +1422,12 @@ mod tests {
         let legacy: Status = serde_json::from_value(value.clone()).unwrap();
         assert!(!legacy.capabilities.security_key);
         assert!(!legacy.caller.has_security_key());
-        assert!(serde_json::to_value(&legacy).unwrap().get("capabilities").is_none());
+        assert!(
+            serde_json::to_value(&legacy)
+                .unwrap()
+                .get("capabilities")
+                .is_none()
+        );
 
         // Additive payload with `security_key` peripheral and capability round-trips.
         value["caller"]["peripherals"]
@@ -1022,6 +1439,29 @@ mod tests {
         assert!(upgraded.capabilities.security_key);
         assert!(upgraded.caller.has_security_key());
         assert_eq!(serde_json::to_value(&upgraded).unwrap(), value);
+
+        // New additive capability flags omit when false and round-trip when true,
+        // keeping `security_key: false` omitted when unverified.
+        value["capabilities"] = json!({
+            "wheel_input": true,
+            "pen_input": true,
+            "clipboard_image": true,
+            "files_download": true,
+            "multi_app": true,
+            "microphone": true,
+            "desktop_presentation": true
+        });
+        let full: Status = serde_json::from_value(value.clone()).unwrap();
+        assert!(!full.capabilities.security_key);
+        assert!(full.capabilities.wheel_input);
+        assert!(full.capabilities.pen_input);
+        assert!(full.capabilities.clipboard_image);
+        assert!(full.capabilities.files_download);
+        assert!(full.capabilities.multi_app);
+        assert!(full.capabilities.microphone);
+        assert!(full.capabilities.desktop_presentation);
+        assert!(!full.capabilities.is_empty());
+        assert_eq!(serde_json::to_value(&full).unwrap(), value);
     }
 
     #[test]
@@ -1373,5 +1813,188 @@ mod tests {
             .validate()
             .is_err()
         );
+    }
+
+    #[test]
+    fn files_route_is_strict_on_requests_additive_on_replies_and_redacts_secrets() {
+        let valid_sha = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+        let secret_att = "opaque-files-attachment-secret";
+
+        for op in [
+            FilesOperation::ListShares {},
+            FilesOperation::ListDirectory {
+                share: 10,
+                parent_entry: None,
+                cursor: None,
+            },
+            FilesOperation::ListDirectory {
+                share: 10,
+                parent_entry: Some(20),
+                cursor: Some("page-2".into()),
+            },
+            FilesOperation::Stat {
+                share: 10,
+                entry: 30,
+            },
+            FilesOperation::PrepareUpload {
+                share: 10,
+                parent_entry: Some(20),
+                name: "report.pdf".into(),
+                size: 4096,
+                sha256: valid_sha.into(),
+            },
+        ] {
+            let req = FilesRequest {
+                attachment: secret_att.into(),
+                generation: 2,
+                request_id: 5,
+                operation: op,
+            };
+            assert_eq!(req.validate(), Ok(()));
+            let debug = format!("{req:?}");
+            assert!(!debug.contains(secret_att));
+            assert!(!debug.contains(valid_sha));
+            assert!(!debug.contains("report.pdf"));
+            let json = serde_json::to_value(&req).unwrap();
+            let round: FilesRequest = serde_json::from_value(json).unwrap();
+            assert_eq!(round, req);
+        }
+
+        // Unknown fields (such as raw OS paths) are rejected loudly.
+        for bad_json in [
+            json!({"attachment": "a", "generation": 1, "request_id": 1,
+                "operation": {"op": "list_shares", "path": "C:\\Users"}}),
+            json!({"attachment": "a", "generation": 1, "request_id": 1,
+                "operation": {"op": "list_directory", "share": 1, "path": "/etc"}}),
+            json!({"attachment": "a", "generation": 1, "request_id": 1,
+                "operation": {"op": "prepare_upload", "share": 1, "name": "a.txt",
+                    "size": 1, "sha256": valid_sha, "os_path": "C:\\x"}}),
+        ] {
+            assert!(serde_json::from_value::<FilesRequest>(bad_json).is_err());
+        }
+
+        // Invalid identifiers, traversal names, reserved Windows names, oversized files, and bad digests fail validation.
+        for bad_op in [
+            FilesOperation::ListDirectory {
+                share: 0,
+                parent_entry: None,
+                cursor: None,
+            },
+            FilesOperation::ListDirectory {
+                share: 1,
+                parent_entry: Some(0),
+                cursor: None,
+            },
+            FilesOperation::ListDirectory {
+                share: 1,
+                parent_entry: None,
+                cursor: Some(String::new()),
+            },
+            FilesOperation::ListDirectory {
+                share: 1,
+                parent_entry: None,
+                cursor: Some("bad\ncursor".into()),
+            },
+            FilesOperation::Stat { share: 0, entry: 1 },
+            FilesOperation::Stat { share: 1, entry: 0 },
+            FilesOperation::PrepareUpload {
+                share: 1,
+                parent_entry: None,
+                name: "../escape.txt".into(),
+                size: 10,
+                sha256: valid_sha.into(),
+            },
+            FilesOperation::PrepareUpload {
+                share: 1,
+                parent_entry: None,
+                name: "NUL .txt".into(),
+                size: 10,
+                sha256: valid_sha.into(),
+            },
+            FilesOperation::PrepareUpload {
+                share: 1,
+                parent_entry: None,
+                name: "COM¹.bin".into(),
+                size: 10,
+                sha256: valid_sha.into(),
+            },
+            FilesOperation::PrepareUpload {
+                share: 1,
+                parent_entry: None,
+                name: "ok.bin".into(),
+                size: MAX_FILE_SIZE_BYTES + 1,
+                sha256: valid_sha.into(),
+            },
+            FilesOperation::PrepareUpload {
+                share: 1,
+                parent_entry: None,
+                name: "ok.bin".into(),
+                size: 10,
+                sha256: "not-a-sha256".into(),
+            },
+        ] {
+            let req = FilesRequest {
+                attachment: "live".into(),
+                generation: 1,
+                request_id: 1,
+                operation: bad_op,
+            };
+            assert!(req.validate().is_err());
+        }
+
+        // Replies ignore unknown future fields and redact names/digests in Debug.
+        let reply: FilesReply = serde_json::from_value(json!({
+            "revision": 4,
+            "generation": 2,
+            "request_id": 5,
+            "policy_revision": 9,
+            "shares": [{"share_id": 10, "name": "Projects", "read_only": false, "extra": true}],
+            "entries": [{
+                "entry_id": 42,
+                "name": "secret-plan.docx",
+                "is_dir": false,
+                "size": 1234,
+                "version": 7,
+                "modified_unix_ms": 1792476000000u64,
+                "sha256": valid_sha,
+                "future": "ignored"
+            }],
+            "next_cursor": "opaque-cursor-secret-c2",
+            "upload": {"share_id": 10, "source_id": 77, "destination_id": 88, "version": 1, "policy_revision": 9},
+            "future_top": true
+        }))
+        .unwrap();
+        assert!(reply.validate().is_ok());
+        assert_eq!(reply.policy_revision, 9);
+        assert_eq!(reply.shares.len(), 1);
+        assert_eq!(reply.shares[0].share_id, 10);
+        assert_eq!(reply.entries[0].entry_id, 42);
+        let up = reply.upload.unwrap();
+        assert_eq!((up.source_id, up.destination_id), (77, 88));
+        let reply_debug = format!("{reply:?}");
+        assert!(!reply_debug.contains("secret-plan.docx"));
+        assert!(!reply_debug.contains(valid_sha));
+        assert!(!reply_debug.contains("opaque-cursor-secret-c2"));
+
+        // Reply validation rejects path-shaped entry names, bad share names, and zero upload IDs.
+        let mut bad_entry = reply.clone();
+        bad_entry.entries[0].name = "../escape.txt".into();
+        assert!(bad_entry.validate().is_err());
+
+        let mut bad_share = reply.clone();
+        bad_share.shares[0].name = "C:\\Users\\secret".into();
+        assert!(bad_share.validate().is_err());
+
+        let mut bad_upload = reply.clone();
+        bad_upload.upload.as_mut().unwrap().source_id = 0;
+        assert!(bad_upload.validate().is_err());
+
+        let mut zero_rev = reply.clone();
+        zero_rev.policy_revision = 0;
+        assert!(zero_rev.validate().is_err());
+
+        let mut mismatch_rev = reply.clone();
+        mismatch_rev.upload.as_mut().unwrap().policy_revision = reply.policy_revision + 1;
+        assert!(mismatch_rev.validate().is_err());
     }
 }

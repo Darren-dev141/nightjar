@@ -12,6 +12,10 @@ const HEADER: usize = 40;
 const MAGIC: &[u8; 4] = b"RWST";
 const VERSION: u8 = 1;
 
+/// Single-slot paired Work channels tracked in `Transport::routes` and stopped
+/// via `RWST` (`RWBN` kinds `1..=4`, `9`, and `10`). Multi-instance video and
+/// `RWFT` file bindings (`RWBN` kinds `5..=8` and `11` [`super::DIRECT_FILE_KIND`])
+/// route via `Delivery::Other` instead so concurrent transfers do not collide.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Service {

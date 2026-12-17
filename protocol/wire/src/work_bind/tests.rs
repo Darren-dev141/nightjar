@@ -727,3 +727,115 @@ fn webauthn_binding_round_trips_and_derives_working_rwwa_channels() {
             == route
     );
 }
+
+#[test]
+fn direct_file_kind_11_binds_policy_revision_and_never_accepts_clipboard_kind_7() {
+    let (mut client, mut server) = pair();
+    for direction in [files::Direction::Download, files::Direction::Upload] {
+        let selection = file_request(direction, 0);
+        let policy_revision = 7u64;
+        let (pending, req) = client
+            .begin_direct_file(selection, policy_revision)
+            .unwrap();
+        assert_eq!(req[5], DIRECT_FILE_KIND);
+        assert_eq!(req[6], direction as u8);
+        assert_eq!(number(&req, 40), 0);
+        // Raw digest never appears on the wire.
+        assert!(!req.windows(32).any(|s| s == selection.file.sha256));
+
+        let verified = server.receive(TOKEN, GENERATION, &req).unwrap();
+        assert!(matches!(
+            verified.request(),
+            Request::DirectFile(claim) if claim.direction() == direction && claim.offset() == 0
+        ));
+        assert!(matches!(
+            client.begin(verified.request()),
+            Err(Error::Denied)
+        ));
+        let (actual, mut host_ch, reply) = verified
+            .direct_file([0xc5; 16], selection.file, policy_revision)
+            .unwrap();
+        assert!(actual == selection);
+        assert_eq!(reply[5], DIRECT_FILE_KIND);
+        assert_eq!(reply[7], 1);
+        assert!(!reply.windows(32).any(|s| s == selection.file.sha256));
+
+        let Invitation::File(invite) = client.finish(pending, &reply).unwrap() else {
+            panic!("expected File invitation");
+        };
+        let mut client_ch = invite.accept(TOKEN, GENERATION, selection).unwrap();
+        let (a, b) = if direction == files::Direction::Download {
+            (&mut host_ch, &mut client_ch)
+        } else {
+            (&mut client_ch, &mut host_ch)
+        };
+        let data = files::Record::data(0, b"direct-share").unwrap();
+        let sealed = a.seal(&data).unwrap();
+        assert!(
+            matches!(b.open(&sealed), Ok(files::Record::Data { offset: 0, bytes }) if bytes.as_slice() == b"direct-share")
+        );
+    }
+
+    // Cross-kind isolation: kind 7 (clipboard offer) cannot pass direct_file,
+    // and kind 11 (direct file) cannot pass clipboard file().
+    let selection = file_request(files::Direction::Download, 0);
+    let (_, clip_req) = client.begin_file(selection, false).unwrap();
+    assert_eq!(clip_req[5], 7);
+    let verified_clip = server.receive(TOKEN, GENERATION, &clip_req).unwrap();
+    assert!(matches!(
+        verified_clip.direct_file([1; 16], selection.file, 1),
+        Err(Error::Invalid)
+    ));
+
+    let (_, direct_req) = client.begin_direct_file(selection, 3).unwrap();
+    assert_eq!(direct_req[5], DIRECT_FILE_KIND);
+    let verified_direct = server.receive(TOKEN, GENERATION, &direct_req).unwrap();
+    assert!(matches!(
+        verified_direct.file([2; 16], selection.file, false),
+        Err(Error::Invalid)
+    ));
+
+    // Mismatched policy_revision, share, or digest fails selection commitment and consumes sequence.
+    let (_, rev_req) = client.begin_direct_file(selection, 3).unwrap();
+    let verified_rev = server.receive(TOKEN, GENERATION, &rev_req).unwrap();
+    assert!(matches!(
+        verified_rev.direct_file([3; 16], selection.file, 4),
+        Err(Error::Stale)
+    ));
+    assert!(matches!(
+        server.receive(TOKEN, GENERATION, &rev_req),
+        Err(Error::Stale)
+    ));
+
+    // Zero policy_revision and nonzero offset are rejected before allocating a sequence.
+    let seq_before = client.context.sequence;
+    assert!(matches!(
+        client.begin_direct_file(selection, 0),
+        Err(Error::Invalid)
+    ));
+    assert!(matches!(
+        client.begin_direct_file(
+            files::Request {
+                offset: 64,
+                ..selection
+            },
+            3
+        ),
+        Err(Error::Invalid)
+    ));
+    assert_eq!(client.context.sequence, seq_before);
+
+    // Nonzero offset in kind 11 is rejected at decode even with a valid outer MAC.
+    let (_, mut bad_offset) = client.begin_direct_file(selection, 3).unwrap();
+    bad_offset[40..48].copy_from_slice(&1u64.to_le_bytes());
+    let tag = client
+        .context
+        .mac(1, &bad_offset[..BODY], &[])
+        .finalize()
+        .into_bytes();
+    bad_offset[BODY..].copy_from_slice(&tag);
+    assert!(matches!(
+        server.receive(TOKEN, GENERATION, &bad_offset),
+        Err(Error::Invalid)
+    ));
+}

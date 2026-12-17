@@ -9,7 +9,7 @@ mod stop;
 mod tracks;
 pub mod transport;
 
-pub use file::FileClaim;
+pub use file::{DirectFileClaim, FileClaim};
 pub use stop::{Route, Service};
 
 use crate::{
@@ -54,6 +54,11 @@ const ANSWER: usize = BODY + 16;
 const REFUSED: u8 = 2;
 const INTERLEAVED_CLIPBOARD: u8 = 9;
 const WEBAUTHN_KIND: u8 = 10;
+/// `RWBN` v1 wire kind for starting a direct shared-folder `RWFT` transfer
+/// without a clipboard offer (distinct from clipboard-offer start kind `7`
+/// and resume kind `8`). Like kinds `5..=8`, direct-file bindings route via
+/// `Delivery::Other` so up to 32 concurrent transfers can share one connection.
+pub const DIRECT_FILE_KIND: u8 = 11;
 pub const REQUEST_LEN: usize = BODY + 32;
 pub const RESPONSE_LEN: usize = ANSWER + 32;
 pub type Response = [u8; RESPONSE_LEN];
@@ -77,6 +82,7 @@ pub enum Request {
     InterleavedClipboard(clipboard::Request),
     Input(input::Request),
     File(FileClaim),
+    DirectFile(DirectFileClaim),
     Video {
         request: video::Request,
         workspace: bool,
@@ -131,6 +137,7 @@ impl Request {
         let (kind, challenge) = match self {
             Self::Audio(r) => (r.direction as u8, r.challenge),
             Self::File(claim) => claim.write(&mut bytes),
+            Self::DirectFile(claim) => claim.write(&mut bytes),
             Self::Clipboard(r) | Self::InterleavedClipboard(r) => {
                 bytes[6] = mask(r.directions)?;
                 (
@@ -214,6 +221,7 @@ impl Request {
             },
             7 | 8 => Self::File(FileClaim::read(raw)?),
             WEBAUTHN_KIND => Self::WebAuthn(webauthn::Request { challenge }),
+            DIRECT_FILE_KIND => Self::DirectFile(DirectFileClaim::read(raw)?),
             _ => return Err(Error::Invalid),
         };
         if request.body(generation, sequence)? != raw[..BODY] {
@@ -399,7 +407,7 @@ impl Client {
     }
 
     pub fn begin(&mut self, kind: Request) -> Result<(Pending, [u8; REQUEST_LEN])> {
-        if matches!(kind, Request::File(_)) {
+        if matches!(kind, Request::File(_) | Request::DirectFile(_)) {
             return Err(Error::Denied);
         }
         self.begin_selected(kind, None)
@@ -476,7 +484,7 @@ impl Client {
         // Recreate only the matching receiver locally. Never deserialize a
         // channel's traffic counters, keys or host authority from the peer.
         match pending.kind {
-            Request::File(_) => {
+            Request::File(_) | Request::DirectFile(_) => {
                 let request = pending.selected.ok_or(Error::Invalid)?;
                 files::Channel::pair(&mut key, id, token, generation, request)
                     .map(|(_, i)| Invitation::File(i))

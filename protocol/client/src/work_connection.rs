@@ -4,7 +4,7 @@
 
 use crate::http::{self, ClientIdentity};
 use crate::{
-    work_audio as audio, work_clipboard as clipboard, work_input as input,
+    work_audio as audio, work_clipboard as clipboard, work_files as files, work_input as input,
     work_webauthn as webauthn,
 };
 use clipboard::{Format, Item, Revision};
@@ -12,13 +12,14 @@ use nightjar_policy::workstation::{
     FrameStamp, InputId, Role,
     windows::{SurfaceKey, WindowController},
 };
-use rubylight_wire::work_bind::{
-    Client,
-    transport::{ClipboardSend, Delivery},
-};
+use rubylight_native_api::workstation::WorkstationCapabilities;
 pub use rubylight_wire::work_bind::{
     ALPN, Error, Route, Service,
     transport::{ClientTransport, Event, MAX_RECORD_TIME, ServerTransport},
+};
+use rubylight_wire::work_bind::{
+    Client,
+    transport::{ClipboardSend, Delivery},
 };
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
@@ -295,9 +296,7 @@ fn build_client_tls_config(
 fn map_host_connect_error(error: http::Error) -> ConnectError {
     match error {
         http::Error::Io(err) => ConnectError::Io(err),
-        http::Error::InvalidArgument(_) => {
-            ConnectError::InvalidConfig("invalid Work host address")
-        }
+        http::Error::InvalidArgument(_) => ConnectError::InvalidConfig("invalid Work host address"),
         other => ConnectError::Io(std::io::Error::other(other.to_string())),
     }
 }
@@ -461,9 +460,31 @@ impl Active {
     }
 }
 
+/// Outstanding direct shared-folder (`RWBN` kind `11`) or resumed (`RWBN` kind
+/// `8`) file transfer negotiation bound to a typed [`files::Negotiation`].
+/// Consumed once by [`Channels::finish_direct_file`] /
+/// [`Channels::finish_resume_file`] when the matching `Event::Other` reply
+/// arrives, yielding a paired [`files::Transfer`] (`tls_paired == true`).
+pub struct PendingDirectFile {
+    negotiation: files::Negotiation,
+    request: files::Request,
+    policy_revision: u64,
+}
+
+impl PendingDirectFile {
+    pub fn request(&self) -> files::Request {
+        self.request
+    }
+
+    pub fn policy_revision(&self) -> u64 {
+        self.policy_revision
+    }
+}
+
 pub struct Channels {
     socket: ClientTransport,
     stamp: FrameStamp,
+    capabilities: WorkstationCapabilities,
     pending: Option<Pending>,
     copy: Option<ClipboardSend>,
     active: BTreeMap<Service, (Route, Active)>,
@@ -490,6 +511,7 @@ impl Channels {
         Ok(Self {
             socket,
             stamp,
+            capabilities: WorkstationCapabilities::default(),
             pending: None,
             copy: None,
             active: BTreeMap::new(),
@@ -518,10 +540,23 @@ impl Channels {
         Ok(Self {
             socket,
             stamp,
+            capabilities: WorkstationCapabilities::default(),
             pending: None,
             copy: None,
             active: BTreeMap::new(),
         })
+    }
+
+    /// Update the host-advertised [`WorkstationCapabilities`] used to gate
+    /// additive Work channel operations (`send_wheel`, `send_pen`, direct
+    /// downloads). Defaults to all-`false` until populated from host discovery.
+    pub fn set_capabilities(&mut self, capabilities: WorkstationCapabilities) {
+        self.capabilities = capabilities;
+    }
+
+    /// Currently configured host [`WorkstationCapabilities`].
+    pub fn capabilities(&self) -> WorkstationCapabilities {
+        self.capabilities
     }
 
     /// Borrow this connection for the existing file or video adapter.
@@ -530,6 +565,17 @@ impl Channels {
     }
 
     pub fn close(&mut self, windows: &mut WindowController) {
+        if !self.socket.clipboard_write_pending()
+            && let Some((_, Active::Input(input))) = self.active.get_mut(&Service::Input)
+            && input.pen_held()
+        {
+            if let Ok(Some(lift)) = input.release_pen(windows) {
+                let _ = self.socket.send(&lift);
+            }
+            if let Ok(rel) = input.release(windows) {
+                let _ = self.socket.send(&rel);
+            }
+        }
         let id = self.socket.connection_id();
         self.socket.close();
         windows.controller_lost(&id);
@@ -656,7 +702,10 @@ impl Channels {
 
     /// Negotiate a controller-only `Service::WebAuthn` (`RWWA` v1) channel on
     /// this paired `rubylight-work/1` connection. Viewers are always refused.
-    pub fn begin_webauthn(&mut self, windows: &mut WindowController) -> Result<(), webauthn::Error> {
+    pub fn begin_webauthn(
+        &mut self,
+        windows: &mut WindowController,
+    ) -> Result<(), webauthn::Error> {
         self.available(windows, Service::WebAuthn)?;
         let (p, bytes) = webauthn::Pending::for_windows(windows, self.stamp)?
             .negotiate(windows.session(), self.socket.binding()?)?;
@@ -685,6 +734,14 @@ impl Channels {
 
     pub fn stop(&mut self, windows: &mut WindowController, route: &Route) -> Result<(), Error> {
         self.check(windows)?;
+        if route.service() == Service::Input
+            && !self.socket.clipboard_write_pending()
+            && let Ok(Active::Input(input)) = self.active(route)
+            && input.pen_held()
+            && let Ok(Some(lift)) = input.release_pen(windows)
+        {
+            self.send(windows, &lift)?;
+        }
         self.retire(windows, route)?;
         let result = self.socket.stop(route);
         self.checked_io(windows, result)
@@ -694,6 +751,15 @@ impl Channels {
     /// in-flight negotiation is drained by receive before another can start.
     pub fn sync(&mut self, windows: &mut WindowController) -> Result<(), Error> {
         self.check(windows)?;
+        if !self.capabilities.pen_input
+            && !self.socket.clipboard_write_pending()
+            && let Some((_, Active::Input(input))) = self.active.get_mut(&Service::Input)
+            && input.pen_held()
+            && input.current(windows)
+            && let Ok(Some(lift)) = input.release_pen(windows)
+        {
+            self.send(windows, &lift)?;
+        }
         let retired: Vec<_> = self
             .active
             .values()
@@ -884,6 +950,195 @@ impl Channels {
         };
         let record = input.dispatch(windows, id)?;
         Ok(self.send(windows, &record)?)
+    }
+
+    /// Send a native scroll wheel event (`RWIP` v1 kind `7`) over the active
+    /// input channel. Refuses cleanly with [`input::Error::Denied`] without
+    /// retiring the channel when the host has not advertised `wheel_input`.
+    pub fn send_wheel(
+        &mut self,
+        windows: &mut WindowController,
+        route: &Route,
+        x: u32,
+        y: u32,
+        dx: i16,
+        dy: i16,
+    ) -> Result<(), input::Error> {
+        self.check(windows)?;
+        let Active::Input(_) = self.active(route)? else {
+            return Err(input::Error::Invalid);
+        };
+        if !self.capabilities.wheel_input {
+            return Err(input::Error::Denied);
+        }
+        let Active::Input(input) = self.active(route)? else {
+            return Err(input::Error::Invalid);
+        };
+        let record = input.send_wheel(windows, x, y, dx, dy)?;
+        Ok(self.send(windows, &record)?)
+    }
+
+    /// Send a native stylus/pen event (`RWIP` v1 kind `8`) over the active
+    /// input channel. Refuses cleanly with [`input::Error::Denied`] without
+    /// retiring the channel when the host has not advertised `pen_input`.
+    pub fn send_pen(
+        &mut self,
+        windows: &mut WindowController,
+        route: &Route,
+        sample: input::PenSample,
+    ) -> Result<(), input::Error> {
+        self.check(windows)?;
+        let Active::Input(_) = self.active(route)? else {
+            return Err(input::Error::Invalid);
+        };
+        if !self.capabilities.pen_input {
+            return Err(input::Error::Denied);
+        }
+        let Active::Input(input) = self.active(route)? else {
+            return Err(input::Error::Invalid);
+        };
+        let record = input.send_pen(windows, sample)?;
+        Ok(self.send(windows, &record)?)
+    }
+
+    /// Emit a clean zero-pressure pen-lift on the active input route if pen
+    /// contact is currently held locally. Returns `Ok(true)` if a pen-lift
+    /// record was sent, `Ok(false)` if no pen state was held.
+    pub fn release_pen(
+        &mut self,
+        windows: &mut WindowController,
+        route: &Route,
+    ) -> Result<bool, input::Error> {
+        self.check(windows)?;
+        let Active::Input(input) = self.active(route)? else {
+            return Err(input::Error::Invalid);
+        };
+        let Some(record) = input.release_pen(windows)? else {
+            return Ok(false);
+        };
+        self.send(windows, &record)?;
+        Ok(true)
+    }
+
+    /// True if `route` is the currently active `Service::Input` route and
+    /// locally tracks a held stylus/pen contact.
+    pub fn pen_held(&self, route: &Route) -> bool {
+        self.active
+            .get(&Service::Input)
+            .filter(|(r, _)| r == route)
+            .is_some_and(|(_, active)| matches!(active, Active::Input(input) if input.pen_held()))
+    }
+
+    fn check_controller(&mut self, windows: &mut WindowController) -> Result<(), Error> {
+        self.check(windows)?;
+        let tls = self.socket.binding()?;
+        windows
+            .session()
+            .pin_controller(self.stamp, tls.connection_id(), |owner| {
+                tls.pin_owner(owner).is_ok()
+            })
+            .map_err(|_| Error::Denied)
+    }
+
+    /// Start a direct shared-folder `RWFT` file transfer without a prior
+    /// clipboard offer using `RWBN` kind `11` (`DIRECT_FILE_KIND`), committing
+    /// `(share_id, source_id, version, destination_id, size, sha256, direction,
+    /// policy_revision, offset == 0, challenge)` through the typed
+    /// [`files::Pending`] / [`files::Negotiation`] state machine so accepted
+    /// transfers record `tls_paired = true` and support `RWBN` kind `8` resume.
+    ///
+    /// Controller-only; refuses downloads when the host has not advertised
+    /// `files_download`. Consume the host's `Event::Other(reply)` via
+    /// [`Self::finish_direct_file`].
+    pub fn begin_direct_file(
+        &mut self,
+        windows: &mut WindowController,
+        pending: files::Pending,
+        policy_revision: u64,
+    ) -> Result<PendingDirectFile, files::Error> {
+        self.check_controller(windows)?;
+        if self.socket.clipboard_write_pending()
+            || self.pending.is_some()
+            || self.socket.awaiting_reply()
+        {
+            return Err(files::Error::Conflict);
+        }
+        let request = pending.request();
+        if request.file.direction == files::Direction::Download && !self.capabilities.files_download
+        {
+            return Err(files::Error::Denied);
+        }
+        let (negotiation, bytes) =
+            pending.negotiate_direct(windows.session(), self.socket.binding()?, policy_revision)?;
+        self.send(windows, &bytes)?;
+        Ok(PendingDirectFile {
+            negotiation,
+            request,
+            policy_revision,
+        })
+    }
+
+    /// Complete a [`PendingDirectFile`] negotiation with the authenticated
+    /// `Event::Other(reply)` bytes received from the host, returning a live
+    /// paired [`files::Transfer`] (`tls_paired = true`) ready for `RWFT`
+    /// traffic and subsequent `RWBN` kind `8` resume.
+    pub fn finish_direct_file(
+        &mut self,
+        windows: &mut WindowController,
+        pending: PendingDirectFile,
+        reply: &[u8],
+    ) -> Result<files::Transfer, files::Error> {
+        self.check_controller(windows)?;
+        pending
+            .negotiation
+            .accept(windows.session(), self.socket.binding()?, reply)
+    }
+
+    /// Resume a previously paired [`files::Transfer`] (started via clipboard
+    /// kind `7` or direct kind `11`) over `RWBN` kind `8` on a fresh controller
+    /// attachment. Consume the host's `Event::Other(reply)` via
+    /// [`Self::finish_resume_file`].
+    pub fn begin_resume_file(
+        &mut self,
+        windows: &mut WindowController,
+        pending: files::Pending,
+    ) -> Result<PendingDirectFile, files::Error> {
+        self.check_controller(windows)?;
+        if self.socket.clipboard_write_pending()
+            || self.pending.is_some()
+            || self.socket.awaiting_reply()
+        {
+            return Err(files::Error::Conflict);
+        }
+        if !pending.is_resume() {
+            return Err(files::Error::Invalid);
+        }
+        let request = pending.request();
+        if request.file.direction == files::Direction::Download && !self.capabilities.files_download
+        {
+            return Err(files::Error::Denied);
+        }
+        let (negotiation, bytes) = pending.negotiate(windows.session(), self.socket.binding()?)?;
+        self.send(windows, &bytes)?;
+        Ok(PendingDirectFile {
+            negotiation,
+            request,
+            policy_revision: 0,
+        })
+    }
+
+    /// Complete a resumed file transfer (`RWBN` kind `8`) negotiation with the
+    /// authenticated `Event::Other(reply)` bytes received from the host.
+    pub fn finish_resume_file(
+        &mut self,
+        windows: &mut WindowController,
+        pending: PendingDirectFile,
+        reply: &[u8],
+    ) -> Result<files::Transfer, files::Error> {
+        self.check_controller(windows)?;
+        pending
+            .negotiation
+            .accept(windows.session(), self.socket.binding()?, reply)
     }
 
     /// Pop the next authenticated incoming host `RWWA` record for this route.
@@ -1097,14 +1352,8 @@ pub mod loopback {
                 }
             }
             let stream = StreamOwned::new(conn, tcp);
-            ServerTransport::new(
-                stream,
-                &self.pinned_client_der,
-                token,
-                generation,
-                timeout,
-            )
-            .map_err(|e| format!("ServerTransport::new failed: {e:?}"))
+            ServerTransport::new(stream, &self.pinned_client_der, token, generation, timeout)
+                .map_err(|e| format!("ServerTransport::new failed: {e:?}"))
         }
     }
 }
@@ -1115,11 +1364,17 @@ mod tests {
     use super::*;
     use nightjar_policy::workstation::{
         AttachmentResponse, AttachmentResult, Phase, PresentationId, Scope, WorkOffer,
-        windows::{Incarnation, Rect, Surface, SurfaceFrame, SurfaceKind, SurfaceSnapshot, WindowId},
+        windows::{
+            Incarnation, Rect, Surface, SurfaceFrame, SurfaceKind, SurfaceSnapshot, WindowId,
+        },
     };
     use rubylight_wire::work_bind::transport::Delivery as ServerDelivery;
 
-    fn attached_controller(generation: u64, role: Role, present: bool) -> (WindowController, FrameStamp) {
+    fn attached_controller(
+        generation: u64,
+        role: Role,
+        present: bool,
+    ) -> (WindowController, FrameStamp) {
         let mut windows = WindowController::new();
         windows.negotiate(WorkOffer::Compatible);
         let scope = Scope {
@@ -1201,16 +1456,21 @@ mod tests {
 
             // Receive one input binding request from the client and accept it.
             let delivery = transport.delivery(true).unwrap().expect("bind delivery");
-            assert!(matches!(delivery, ServerDelivery::Binding(Service::Input, _)));
+            assert!(matches!(
+                delivery,
+                ServerDelivery::Binding(Service::Input, _)
+            ));
             let mut host_input = transport
-                .respond(|srv, raw, send| -> Result<rubylight_wire::work_input::Channel, Error> {
-                    let verified = srv.receive(&server_token, generation, raw)?;
-                    let (channel, reply) = verified.input([0xAB; 16])?;
-                    if !send(&reply) {
-                        return Err(Error::Unavailable);
-                    }
-                    Ok(channel)
-                })
+                .respond(
+                    |srv, raw, send| -> Result<rubylight_wire::work_input::Channel, Error> {
+                        let verified = srv.receive(&server_token, generation, raw)?;
+                        let (channel, reply) = verified.input([0xAB; 16])?;
+                        if !send(&reply) {
+                            return Err(Error::Unavailable);
+                        }
+                        Ok(channel)
+                    },
+                )
                 .expect("server responds to input bind");
 
             // Receive one key-down record over the live TLS 1.3 channel.
@@ -1300,7 +1560,9 @@ mod tests {
             7,
             Role::Control,
         );
-        let err = connect(&config, &windows, stamp).err().expect("pin mismatch");
+        let err = connect(&config, &windows, stamp)
+            .err()
+            .expect("pin mismatch");
         assert!(
             matches!(err, ConnectError::CertificateMismatch),
             "expected CertificateMismatch, got {err:?}"
@@ -1339,7 +1601,9 @@ mod tests {
                 9,
                 Role::Control,
             );
-            let err = connect(&config, &windows, stamp).err().expect("alpn mismatch");
+            let err = connect(&config, &windows, stamp)
+                .err()
+                .expect("alpn mismatch");
             assert!(
                 matches!(err, ConnectError::AlpnMismatch),
                 "expected AlpnMismatch, got {err:?}"
@@ -1507,5 +1771,668 @@ mod tests {
         channels.stop(&mut windows, &route).unwrap();
 
         server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn loopback_channels_wheel_and_pen_gate_capabilities_and_emit_pen_lift_on_focus_loss() {
+        let server_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        let token = "work_wheel_pen_loopback_tok_1";
+        let generation = 23u64;
+
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+
+        let server_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(token, generation, Duration::from_secs(5))
+                .expect("server accept");
+            let delivery = transport.delivery(true).unwrap().expect("input bind");
+            assert!(matches!(
+                delivery,
+                ServerDelivery::Binding(Service::Input, _)
+            ));
+            let mut host_input = transport
+                .respond(|srv, raw, send| -> Result<_, Error> {
+                    let verified = srv.receive(token, generation, raw)?;
+                    let (ch, reply) = verified.input([0x55; 16])?;
+                    assert!(send(&reply));
+                    Ok(ch)
+                })
+                .expect("accept input bind");
+
+            let mut received_events = Vec::new();
+            for _ in 0..4 {
+                let ServerDelivery::Data(_, bytes) =
+                    transport.delivery(true).unwrap().expect("input data")
+                else {
+                    panic!("expected input data record");
+                };
+                let (_pic, ev) = host_input.open(&bytes).unwrap();
+                received_events.push(ev);
+            }
+            // Expected sequence: Key(down), Wheel, Pen(tip down), automatic Pen(lift) on focus loss!
+            assert!(
+                received_events[0]
+                    == rubylight_wire::work_input::Event::Key {
+                        code: 0x04,
+                        down: true,
+                    }
+            );
+            assert!(
+                received_events[1]
+                    == rubylight_wire::work_input::Event::Wheel {
+                        x: 200,
+                        y: 150,
+                        dx: -30,
+                        dy: 120,
+                    }
+            );
+            assert!(
+                received_events[2]
+                    == rubylight_wire::work_input::Event::Pen {
+                        x: 300,
+                        y: 250,
+                        pressure: 640,
+                        tilt_x: 10,
+                        tilt_y: -12,
+                        buttons: input::PEN_BUTTON_TIP,
+                        flags: input::PEN_FLAG_IN_RANGE,
+                    }
+            );
+            assert!(
+                received_events[3]
+                    == rubylight_wire::work_input::Event::Pen {
+                        x: 300,
+                        y: 250,
+                        pressure: 0,
+                        tilt_x: 0,
+                        tilt_y: 0,
+                        buttons: 0,
+                        flags: 0,
+                    }
+            );
+
+            // Followed cleanly by RWST stop triggered by Channels::sync after focus change.
+            let stop = transport.delivery(true).unwrap().expect("stop");
+            assert!(matches!(
+                stop,
+                ServerDelivery::Stopped(r) if r.service() == Service::Input
+            ));
+        });
+
+        let (mut windows, stamp) = attached_controller(generation, Role::Control, false);
+        let win_a = SurfaceKey::new(WindowId::new(10), Incarnation::new(1));
+        let win_b = SurfaceKey::new(WindowId::new(11), Incarnation::new(1));
+        windows
+            .apply_snapshot(SurfaceSnapshot {
+                stamp,
+                revision: 1,
+                surfaces: vec![
+                    Surface {
+                        key: win_a,
+                        kind: SurfaceKind::Application,
+                        parent: None,
+                        modal: false,
+                        bounds: Rect {
+                            x: 0,
+                            y: 0,
+                            width: 1280,
+                            height: 720,
+                        },
+                        scale_pct: 100,
+                    },
+                    Surface {
+                        key: win_b,
+                        kind: SurfaceKind::Application,
+                        parent: None,
+                        modal: false,
+                        bounds: Rect {
+                            x: 100,
+                            y: 100,
+                            width: 1280,
+                            height: 720,
+                        },
+                        scale_pct: 100,
+                    },
+                ],
+                focused: Some(win_a),
+            })
+            .unwrap();
+        windows
+            .accept_surface_frame(SurfaceFrame {
+                stamp,
+                snapshot_revision: 1,
+                surface: win_a,
+                revision: 1,
+            })
+            .unwrap();
+
+        let config = WorkTlsConfig::new(
+            "127.0.0.1",
+            port,
+            server_id.certificate_der().to_vec(),
+            client_id,
+            token,
+            generation,
+            Role::Control,
+        );
+        let mut channels = connect(&config, &windows, stamp).expect("connect");
+        channels.begin_input(&mut windows, win_a).unwrap();
+        let Event::Bound(route) = channels
+            .receive(&mut windows, None, |rev, _| Ok(rev), true)
+            .unwrap()
+            .expect("bound")
+        else {
+            panic!("expected Bound(Input)");
+        };
+
+        let sample = input::PenSample {
+            x: 300,
+            y: 250,
+            pressure: 640,
+            tilt_x: 10,
+            tilt_y: -12,
+            buttons: input::PEN_BUTTON_TIP,
+            flags: input::PEN_FLAG_IN_RANGE,
+        };
+
+        // Unsupported host (default capabilities): wheel & pen are refused WITHOUT retiring channel!
+        assert_eq!(
+            channels.send_wheel(&mut windows, &route, 200, 150, -30, 120),
+            Err(input::Error::Denied)
+        );
+        assert_eq!(
+            channels.send_pen(&mut windows, &route, sample),
+            Err(input::Error::Denied)
+        );
+        assert!(!channels.pen_held(&route));
+
+        // Channel is still alive: keyboard dispatch works!
+        let key_id = windows.queue_key(0x04, true).unwrap();
+        channels.dispatch(&mut windows, &route, key_id).unwrap();
+
+        // Enable negotiated host capabilities and send wheel + pen.
+        channels.set_capabilities(WorkstationCapabilities {
+            wheel_input: true,
+            pen_input: true,
+            ..Default::default()
+        });
+        channels
+            .send_wheel(&mut windows, &route, 200, 150, -30, 120)
+            .unwrap();
+        channels.send_pen(&mut windows, &route, sample).unwrap();
+        assert!(channels.pen_held(&route));
+
+        // Focus shifts to win_b -> sync() automatically sends clean pen-lift + RWST stop!
+        windows.focus_surface(win_b).unwrap();
+        channels.sync(&mut windows).unwrap();
+        assert!(!channels.pen_held(&route));
+
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn loopback_channels_close_emits_pen_lift_and_release_when_pen_held() {
+        let server_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        let token = "work_pen_teardown_tok_1";
+        let generation = 25u64;
+
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+
+        let server_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(token, generation, Duration::from_secs(5))
+                .expect("server accept");
+            let _ = transport.delivery(true).unwrap().expect("bind");
+            let mut host_input = transport
+                .respond(|srv, raw, send| -> Result<_, Error> {
+                    let verified = srv.receive(token, generation, raw)?;
+                    let (ch, reply) = verified.input([0x66; 16])?;
+                    assert!(send(&reply));
+                    Ok(ch)
+                })
+                .expect("accept input");
+
+            let mut events = Vec::new();
+            for _ in 0..3 {
+                let ServerDelivery::Data(_, bytes) =
+                    transport.delivery(true).unwrap().expect("input data")
+                else {
+                    panic!("expected input data");
+                };
+                events.push(host_input.open(&bytes).unwrap().1);
+            }
+            assert!(matches!(
+                events[0],
+                rubylight_wire::work_input::Event::Pen { buttons, .. } if buttons == input::PEN_BUTTON_TIP
+            ));
+            assert!(
+                events[1]
+                    == rubylight_wire::work_input::Event::Pen {
+                        x: 150,
+                        y: 160,
+                        pressure: 0,
+                        tilt_x: 0,
+                        tilt_y: 0,
+                        buttons: 0,
+                        flags: 0,
+                    }
+            );
+            assert!(events[2] == rubylight_wire::work_input::Event::Release);
+        });
+
+        let (mut windows, stamp) = attached_controller(generation, Role::Control, true);
+        let config = WorkTlsConfig::new(
+            "127.0.0.1",
+            port,
+            server_id.certificate_der().to_vec(),
+            client_id,
+            token,
+            generation,
+            Role::Control,
+        );
+        let mut channels = connect(&config, &windows, stamp).expect("connect");
+        channels.set_capabilities(WorkstationCapabilities {
+            pen_input: true,
+            ..Default::default()
+        });
+        let focused = windows.focused().unwrap();
+        channels.begin_input(&mut windows, focused).unwrap();
+        let Event::Bound(route) = channels
+            .receive(&mut windows, None, |rev, _| Ok(rev), true)
+            .unwrap()
+            .expect("bound")
+        else {
+            panic!("expected Bound");
+        };
+
+        channels
+            .send_pen(
+                &mut windows,
+                &route,
+                input::PenSample {
+                    x: 150,
+                    y: 160,
+                    pressure: 500,
+                    tilt_x: 0,
+                    tilt_y: 0,
+                    buttons: input::PEN_BUTTON_TIP,
+                    flags: input::PEN_FLAG_IN_RANGE,
+                },
+            )
+            .unwrap();
+        assert!(channels.pen_held(&route));
+
+        // Closing Channels while pen is held flushes clean pen-lift + Release before TCP teardown.
+        channels.close(&mut windows);
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn loopback_channels_direct_file_kind_11_binds_policy_revision_and_supports_kind_8_resume() {
+        use ring::digest::{SHA256, digest};
+        use rubylight_wire::work_files::Record as WireFileRecord;
+        use std::io::{Read, Seek};
+
+        let server_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        let token1 = "work_direct_file_tok_1";
+        let token2 = "work_direct_file_tok_2";
+        let generation1 = 31u64;
+        let generation2 = 32u64;
+        let policy_revision = 7u64;
+        let payload: Vec<u8> = (0..(files::MAX_CHUNK + 20))
+            .map(|i| (i % 251) as u8)
+            .collect();
+        let half = files::MAX_CHUNK;
+        let sha_bytes: [u8; 32] = digest(&SHA256, &payload).as_ref().try_into().unwrap();
+        let file = files::File {
+            direction: files::Direction::Download,
+            share: 3,
+            source: 11,
+            version: 2,
+            destination: 19,
+            size: payload.len() as u64,
+            sha256: sha_bytes,
+        };
+
+        let server1 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port1 = server1.port();
+        let server2 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port2 = server2.port();
+
+        let server_payload = payload.clone();
+        let server_thread = std::thread::spawn(move || {
+            // Connection 1: RWBN kind 11 start, send partial chunk + verify Ack, refuse stale policy_revision.
+            let mut t1 = server1
+                .accept_transport(token1, generation1, Duration::from_secs(5))
+                .expect("server accept 1");
+            let ServerDelivery::Other(raw1) = t1.delivery(true).unwrap().expect("df 1") else {
+                panic!("expected Delivery::Other for RWBN kind 11");
+            };
+            assert_eq!(raw1[5], rubylight_wire::work_bind::DIRECT_FILE_KIND);
+            let mut host_ch1 = t1
+                .respond(|srv, raw, send| -> Result<_, Error> {
+                    let verified = srv.receive(token1, generation1, raw)?;
+                    assert!(matches!(
+                        verified.request(),
+                        rubylight_wire::work_bind::Request::DirectFile(_)
+                    ));
+                    let (_, ch, reply) = verified.direct_file([0x33; 16], file, policy_revision)?;
+                    assert!(send(&reply));
+                    Ok(ch)
+                })
+                .expect("accept direct file kind 11");
+
+            let chunk1 = host_ch1
+                .seal(&WireFileRecord::data(0, &server_payload[..half]).unwrap())
+                .unwrap();
+            t1.send(&chunk1).unwrap();
+            let ServerDelivery::Other(ack1_raw) = t1.delivery(true).unwrap().expect("ack 1") else {
+                panic!("expected Ack 1");
+            };
+            assert!(matches!(
+                host_ch1.open(&ack1_raw).unwrap(),
+                WireFileRecord::Ack { offset } if offset == half as u64
+            ));
+
+            // Second request with wrong policy_revision: host refuses canonically without tearing down connection.
+            let ServerDelivery::Other(raw2) = t1.delivery(true).unwrap().expect("df 2") else {
+                panic!("expected Delivery::Other for second RWBN kind 11");
+            };
+            assert_eq!(raw2[5], rubylight_wire::work_bind::DIRECT_FILE_KIND);
+            let refused = t1.respond(|srv, raw, send| -> Result<(), Error> {
+                let verified = srv.receive(token1, generation1, raw)?;
+                let (_, _, reply) = verified.direct_file([0x44; 16], file, policy_revision + 1)?;
+                assert!(send(&reply));
+                Ok(())
+            });
+            assert_eq!(refused, Err(Error::Stale));
+            drop(t1);
+
+            // Connection 2: RWBN kind 8 resume at offset == half -> send remainder -> Finish -> Commit.
+            let mut t2 = server2
+                .accept_transport(token2, generation2, Duration::from_secs(5))
+                .expect("server accept 2");
+            let ServerDelivery::Other(raw_res) = t2.delivery(true).unwrap().expect("resume") else {
+                panic!("expected Delivery::Other for RWBN kind 8 resume");
+            };
+            assert_eq!(raw_res[5], 8);
+            let mut host_ch2 = t2
+                .respond(|srv, raw, send| -> Result<_, Error> {
+                    let verified = srv.receive(token2, generation2, raw)?;
+                    let (req, ch, reply) = verified.file([0x55; 16], file, true)?;
+                    assert_eq!(req.offset, half as u64);
+                    assert!(send(&reply));
+                    Ok(ch)
+                })
+                .expect("accept kind 8 resume");
+
+            let chunk2 = host_ch2
+                .seal(&WireFileRecord::data(half as u64, &server_payload[half..]).unwrap())
+                .unwrap();
+            t2.send(&chunk2).unwrap();
+            let ServerDelivery::Other(ack2_raw) = t2.delivery(true).unwrap().expect("ack 2") else {
+                panic!("expected Ack 2");
+            };
+            assert!(matches!(
+                host_ch2.open(&ack2_raw).unwrap(),
+                WireFileRecord::Ack { offset } if offset == server_payload.len() as u64
+            ));
+            let ServerDelivery::Other(fin_raw) = t2.delivery(true).unwrap().expect("finish") else {
+                panic!("expected Finish");
+            };
+            assert!(matches!(
+                host_ch2.open(&fin_raw).unwrap(),
+                WireFileRecord::Finish { sha256 } if sha256 == sha_bytes
+            ));
+            let commit = host_ch2
+                .seal(&WireFileRecord::Commit { sha256: sha_bytes })
+                .unwrap();
+            t2.send(&commit).unwrap();
+        });
+
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "nightjar-direct-file-resume-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let stage_handle = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(tmp_dir.join("dl.part"))
+            .unwrap();
+
+        let (mut windows, stamp1) = attached_controller(generation1, Role::Control, true);
+        let config1 = WorkTlsConfig::new(
+            "127.0.0.1",
+            port1,
+            server_id.certificate_der().to_vec(),
+            client_id.clone(),
+            token1,
+            generation1,
+            Role::Control,
+        );
+        let mut ch1 = connect(&config1, &windows, stamp1).expect("connect 1");
+
+        // Download refused before host advertises files_download.
+        let denied_handle = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(tmp_dir.join("denied.part"))
+            .unwrap();
+        let denied_pending =
+            files::Pending::new(windows.session(), stamp1, file, denied_handle).unwrap();
+        assert_eq!(
+            ch1.begin_direct_file(&mut windows, denied_pending, policy_revision)
+                .err(),
+            Some(files::Error::Denied)
+        );
+
+        ch1.set_capabilities(WorkstationCapabilities {
+            files_download: true,
+            ..Default::default()
+        });
+        let pending1 = files::Pending::new(windows.session(), stamp1, file, stage_handle).unwrap();
+        let df1 = ch1
+            .begin_direct_file(&mut windows, pending1, policy_revision)
+            .unwrap();
+        let Event::Other(reply1) = ch1
+            .receive(&mut windows, None, |rev, _| Ok(rev), true)
+            .unwrap()
+            .expect("df reply 1")
+        else {
+            panic!("expected Event::Other for RWBN kind 11 reply");
+        };
+        let mut transfer = ch1.finish_direct_file(&mut windows, df1, &reply1).unwrap();
+
+        // Receive first partial chunk over RWFT and send Ack.
+        let Event::Other(chunk1_raw) = ch1
+            .receive(&mut windows, None, |rev, _| Ok(rev), true)
+            .unwrap()
+            .expect("chunk 1")
+        else {
+            panic!("expected chunk 1");
+        };
+        let ack1 = transfer.download(windows.session(), &chunk1_raw).unwrap();
+        assert_eq!(transfer.offset(), half as u64);
+        ch1.socket.send(&ack1).unwrap();
+
+        // Second request refused by host for stale policy_revision -> Err(files::Error::Denied), connection intact.
+        let stale_handle = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(tmp_dir.join("stale.part"))
+            .unwrap();
+        let pending2 = files::Pending::new(windows.session(), stamp1, file, stale_handle).unwrap();
+        let df2 = ch1
+            .begin_direct_file(&mut windows, pending2, policy_revision)
+            .unwrap();
+        let Event::Other(reply2) = ch1
+            .receive(&mut windows, None, |rev, _| Ok(rev), true)
+            .unwrap()
+            .expect("df reply 2")
+        else {
+            panic!("expected Event::Other for refusal");
+        };
+        assert_eq!(
+            ch1.finish_direct_file(&mut windows, df2, &reply2).err(),
+            Some(files::Error::Denied)
+        );
+
+        // Disconnect and reattach on generation2 -> resume paired Transfer via RWBN kind 8!
+        ch1.close(&mut windows);
+        let _ = windows.disconnect();
+        let scope = Scope {
+            presentation: PresentationId::new(1),
+            role: Role::Control,
+        };
+        let attach_req = windows.begin_attach(scope).unwrap().request;
+        windows
+            .receive_attachment(AttachmentResponse {
+                request: attach_req.request,
+                selection_revision: attach_req.selection_revision,
+                result: AttachmentResult::Affirmative {
+                    generation: generation2,
+                    isolation_verified: true,
+                    scope,
+                },
+            })
+            .unwrap();
+        let stamp2 = FrameStamp {
+            generation: generation2,
+            selection_revision: attach_req.selection_revision,
+            presentation: scope.presentation,
+        };
+        let key = SurfaceKey::new(WindowId::new(10), Incarnation::new(1));
+        windows
+            .apply_snapshot(SurfaceSnapshot {
+                stamp: stamp2,
+                revision: 2,
+                surfaces: vec![Surface {
+                    key,
+                    kind: SurfaceKind::Application,
+                    parent: None,
+                    modal: false,
+                    bounds: Rect {
+                        x: 0,
+                        y: 0,
+                        width: 1280,
+                        height: 720,
+                    },
+                    scale_pct: 100,
+                }],
+                focused: Some(key),
+            })
+            .unwrap();
+        windows
+            .accept_surface_frame(SurfaceFrame {
+                stamp: stamp2,
+                snapshot_revision: 2,
+                surface: key,
+                revision: 2,
+            })
+            .unwrap();
+
+        let config2 = WorkTlsConfig::new(
+            "127.0.0.1",
+            port2,
+            server_id.certificate_der().to_vec(),
+            client_id,
+            token2,
+            generation2,
+            Role::Control,
+        );
+        let mut ch2 = connect(&config2, &windows, stamp2).expect("connect 2");
+        ch2.set_capabilities(WorkstationCapabilities {
+            files_download: true,
+            ..Default::default()
+        });
+        // Fresh non-resume Pending must be rejected by begin_resume_file without transmitting kind 7.
+        let fresh_handle = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(tmp_dir.join("fresh-not-resume.part"))
+            .unwrap();
+        let fresh_pending =
+            files::Pending::new(windows.session(), stamp2, file, fresh_handle).unwrap();
+        assert_eq!(
+            ch2.begin_resume_file(&mut windows, fresh_pending).err(),
+            Some(files::Error::Invalid)
+        );
+
+        let resume_pending = transfer.resume(windows.session(), stamp2).unwrap();
+        assert_eq!(resume_pending.request().offset, half as u64);
+        let pending_res = ch2.begin_resume_file(&mut windows, resume_pending).unwrap();
+        let Event::Other(resume_reply) = ch2
+            .receive(&mut windows, None, |rev, _| Ok(rev), true)
+            .unwrap()
+            .expect("resume reply")
+        else {
+            panic!("expected Event::Other for RWBN kind 8 reply");
+        };
+        let mut resumed = ch2
+            .finish_resume_file(&mut windows, pending_res, &resume_reply)
+            .unwrap();
+
+        let Event::Other(chunk2_raw) = ch2
+            .receive(&mut windows, None, |rev, _| Ok(rev), true)
+            .unwrap()
+            .expect("chunk 2")
+        else {
+            panic!("expected chunk 2");
+        };
+        let ack2 = resumed.download(windows.session(), &chunk2_raw).unwrap();
+        assert_eq!(resumed.offset(), payload.len() as u64);
+        ch2.socket.send(&ack2).unwrap();
+
+        let fin = resumed.finish(windows.session()).unwrap();
+        ch2.socket.send(&fin).unwrap();
+        let Event::Other(commit_raw) = ch2
+            .receive(&mut windows, None, |rev, _| Ok(rev), true)
+            .unwrap()
+            .expect("commit")
+        else {
+            panic!("expected Commit");
+        };
+        let mut final_handle = resumed
+            .commit(windows.session(), &commit_raw)
+            .unwrap()
+            .unwrap();
+        final_handle.rewind().unwrap();
+        let mut contents = Vec::new();
+        final_handle.read_to_end(&mut contents).unwrap();
+        assert_eq!(contents, payload);
+
+        server_thread.join().unwrap();
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }

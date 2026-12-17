@@ -16,7 +16,25 @@ use nightjar_policy::workstation::{
 };
 use rand_core::{OsRng, RngCore};
 use rubylight_wire::work_input::Channel;
-pub use rubylight_wire::work_input::{Error, Event, Invitation, Request};
+pub use rubylight_wire::work_input::{
+    Error, Event, Invitation, PEN_BUTTON_BARREL, PEN_BUTTON_ERASER, PEN_BUTTON_MASK,
+    PEN_BUTTON_TIP, PEN_FLAG_IN_RANGE, PEN_FLAG_INVERTED, PEN_FLAG_MASK, PEN_MAX_PRESSURE,
+    PEN_MAX_TILT, Request,
+};
+
+/// One stylus/pen sample addressed to the bound focused window surface.
+/// Deliberately omits [`std::fmt::Debug`] so coordinates and stylus state never
+/// leak into logs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PenSample {
+    pub x: u32,
+    pub y: u32,
+    pub pressure: u16,
+    pub tilt_x: i8,
+    pub tilt_y: i8,
+    pub buttons: u8,
+    pub flags: u8,
+}
 
 const fn policy_error(error: InputBindingError) -> Error {
     match error {
@@ -159,6 +177,7 @@ impl Pending {
             binding: self.binding,
             channel: Some(channel),
             last_picture: self.request.first_picture,
+            pen_held: None,
         })
     }
 }
@@ -206,9 +225,17 @@ pub struct Input {
     binding: InputBinding,
     channel: Option<Channel>,
     last_picture: u64,
+    pen_held: Option<PenSample>,
 }
 
 impl Input {
+    /// True while a stylus/pen contact (`buttons != 0`) is locally held on this
+    /// input route and requires a clean pen-lift on focus loss, withdrawal, or
+    /// teardown.
+    pub fn pen_held(&self) -> bool {
+        self.pen_held.is_some()
+    }
+
     /// Verify that this exact input binding, its live channel, focused
     /// presented surface, and non-regressing picture revision are still
     /// current on `controller`.
@@ -230,6 +257,7 @@ impl Input {
     pub(crate) fn retire(mut self, controller: &mut WindowController) {
         let _ = self.binding.release(controller);
         self.channel.take();
+        self.pen_held = None;
     }
 
     /// Consume one queued event through [`WindowController::dispatch`] and seal
@@ -261,6 +289,123 @@ impl Input {
             }
             Err(error) => {
                 self.channel = None;
+                self.pen_held = None;
+                self.binding.release(controller);
+                Err(error)
+            }
+        }
+    }
+
+    fn send_pointer_event(
+        &mut self,
+        controller: &mut WindowController,
+        x: u32,
+        y: u32,
+        event: Event,
+    ) -> Result<Vec<u8>, Error> {
+        if self.channel.is_none() {
+            return Err(Error::Stale);
+        }
+        let bound = self.binding.check(controller).map_err(policy_error)?;
+        if controller.session().presented_frame() != Some(bound.stamp)
+            || bound.picture < self.last_picture
+        {
+            return Err(Error::Stale);
+        }
+        if x >= bound.bounds.width || y >= bound.bounds.height {
+            return Err(Error::Invalid);
+        }
+        event.validate()?;
+        let channel = self.channel.as_mut().ok_or(Error::Stale)?;
+        match channel.seal(bound.picture, event) {
+            Ok(record) => {
+                self.last_picture = bound.picture;
+                Ok(record)
+            }
+            Err(error) => {
+                self.channel = None;
+                self.pen_held = None;
+                self.binding.release(controller);
+                Err(error)
+            }
+        }
+    }
+
+    /// Seal one native scroll wheel event (`RWIP` v1 kind `7`) for the bound
+    /// focused, presented surface at physical client pixel coordinates `(x, y)`.
+    pub fn send_wheel(
+        &mut self,
+        controller: &mut WindowController,
+        x: u32,
+        y: u32,
+        dx: i16,
+        dy: i16,
+    ) -> Result<Vec<u8>, Error> {
+        self.send_pointer_event(controller, x, y, Event::Wheel { x, y, dx, dy })
+    }
+
+    /// Seal one native stylus/pen event (`RWIP` v1 kind `8`) for the bound
+    /// focused, presented surface, updating local held-pen tracking.
+    pub fn send_pen(
+        &mut self,
+        controller: &mut WindowController,
+        sample: PenSample,
+    ) -> Result<Vec<u8>, Error> {
+        let record = self.send_pointer_event(
+            controller,
+            sample.x,
+            sample.y,
+            Event::Pen {
+                x: sample.x,
+                y: sample.y,
+                pressure: sample.pressure,
+                tilt_x: sample.tilt_x,
+                tilt_y: sample.tilt_y,
+                buttons: sample.buttons,
+                flags: sample.flags,
+            },
+        )?;
+        self.pen_held = (sample.buttons != 0).then_some(sample);
+        Ok(record)
+    }
+
+    /// If stylus/pen buttons are locally held, seal a clean zero-pressure
+    /// pen-lift (`buttons == 0`, out-of-range) record and clear local held-pen
+    /// state. Works both while focused and after focus loss (using the latest
+    /// non-regressing picture revision) so teardown never leaves a stuck pen.
+    pub fn release_pen(
+        &mut self,
+        controller: &mut WindowController,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let Some(last) = self.pen_held.take() else {
+            return Ok(None);
+        };
+        let picture = match self.binding.check(controller) {
+            Ok(bound)
+                if controller.session().presented_frame() == Some(bound.stamp)
+                    && bound.picture >= self.last_picture =>
+            {
+                bound.picture
+            }
+            _ => self.last_picture,
+        };
+        let lift = Event::Pen {
+            x: last.x,
+            y: last.y,
+            pressure: 0,
+            tilt_x: 0,
+            tilt_y: 0,
+            buttons: 0,
+            flags: last.flags & !PEN_FLAG_IN_RANGE,
+        };
+        let channel = self.channel.as_mut().ok_or(Error::Stale)?;
+        match channel.seal(picture, lift) {
+            Ok(record) => {
+                self.last_picture = picture;
+                Ok(Some(record))
+            }
+            Err(error) => {
+                self.channel = None;
                 self.binding.release(controller);
                 Err(error)
             }
@@ -272,6 +417,7 @@ impl Input {
     /// terminal [`Event::Release`] for the last sent picture without disturbing
     /// any local replacement binding.
     pub fn release(&mut self, controller: &mut WindowController) -> Result<Vec<u8>, Error> {
+        self.pen_held = None;
         let picture = match self.binding.release(controller) {
             Some(current) => current.max(self.last_picture),
             None => self.last_picture,
@@ -967,5 +1113,192 @@ mod tests {
         assert!(!pending2.current(&controller));
         controller.focus_surface(monitor.key).unwrap();
         assert!(!pending2.current(&controller));
+    }
+
+    #[test]
+    fn send_wheel_and_pen_enforce_focus_bounds_and_wire_validity() {
+        let (mut controller, request, monitor, app) = ready(9);
+        let (mut host, mut input) = pair(&mut controller, app.key, 9, 61);
+
+        // Invalid wheel/pen payloads fail cleanly without retiring the channel.
+        assert_eq!(
+            expect_err(input.send_wheel(&mut controller, 100, 100, 0, 0)),
+            Error::Invalid
+        );
+        assert_eq!(
+            expect_err(input.send_wheel(&mut controller, 1920, 100, 0, 120)),
+            Error::Invalid
+        );
+        assert_eq!(
+            expect_err(input.send_pen(
+                &mut controller,
+                PenSample {
+                    x: 100,
+                    y: 100,
+                    pressure: PEN_MAX_PRESSURE + 1,
+                    tilt_x: 0,
+                    tilt_y: 0,
+                    buttons: PEN_BUTTON_TIP,
+                    flags: PEN_FLAG_IN_RANGE,
+                }
+            )),
+            Error::Invalid
+        );
+        assert_eq!(
+            expect_err(input.send_pen(
+                &mut controller,
+                PenSample {
+                    x: 100,
+                    y: 1080,
+                    pressure: 512,
+                    tilt_x: 0,
+                    tilt_y: 0,
+                    buttons: PEN_BUTTON_TIP,
+                    flags: PEN_FLAG_IN_RANGE,
+                }
+            )),
+            Error::Invalid
+        );
+        assert!(input.current(&controller));
+
+        // Valid wheel event carries current picture revision.
+        let rec_w = input
+            .send_wheel(&mut controller, 320, 240, -60, 120)
+            .unwrap();
+        let (pic, ev) = host.open(&rec_w).unwrap();
+        assert_eq!(pic, 2);
+        assert!(
+            ev == Event::Wheel {
+                x: 320,
+                y: 240,
+                dx: -60,
+                dy: 120,
+            }
+        );
+
+        // Advance frame and send valid pen event.
+        controller
+            .accept_surface_frame(frame(request, 9, 1, app.key, 6))
+            .unwrap();
+        let sample = PenSample {
+            x: 500,
+            y: 400,
+            pressure: 800,
+            tilt_x: -15,
+            tilt_y: 25,
+            buttons: PEN_BUTTON_TIP | PEN_BUTTON_BARREL,
+            flags: PEN_FLAG_IN_RANGE,
+        };
+        let rec_p = input.send_pen(&mut controller, sample).unwrap();
+        let (pic, ev) = host.open(&rec_p).unwrap();
+        assert_eq!(pic, 6);
+        assert!(
+            ev == Event::Pen {
+                x: 500,
+                y: 400,
+                pressure: 800,
+                tilt_x: -15,
+                tilt_y: 25,
+                buttons: PEN_BUTTON_TIP | PEN_BUTTON_BARREL,
+                flags: PEN_FLAG_IN_RANGE,
+            }
+        );
+
+        // Focus loss rejects wheel and pen; terminal release still closes cleanly.
+        controller.focus_surface(monitor.key).unwrap();
+        assert_eq!(
+            expect_err(input.send_wheel(&mut controller, 100, 100, 0, 120)),
+            Error::Stale
+        );
+        assert_eq!(
+            expect_err(input.send_pen(&mut controller, sample)),
+            Error::Stale
+        );
+        let rel = input.release(&mut controller).unwrap();
+        let (pic, ev) = host.open(&rel).unwrap();
+        assert_eq!(pic, 6);
+        assert!(ev == Event::Release);
+    }
+
+    #[test]
+    fn pen_held_state_tracks_contact_and_emits_clean_lift_on_focus_loss() {
+        let (mut controller, request, monitor, app) = ready(11);
+        let (mut host, mut input) = pair(&mut controller, app.key, 11, 71);
+        assert!(!input.pen_held());
+        assert!(input.release_pen(&mut controller).unwrap().is_none());
+
+        let down = PenSample {
+            x: 420,
+            y: 310,
+            pressure: 700,
+            tilt_x: 12,
+            tilt_y: -8,
+            buttons: PEN_BUTTON_TIP,
+            flags: PEN_FLAG_IN_RANGE,
+        };
+        let rec = input.send_pen(&mut controller, down).unwrap();
+        assert!(input.pen_held());
+        assert!(host.open(&rec).is_ok());
+
+        // Invalid sample fails without clearing the live held pen state.
+        assert_eq!(
+            expect_err(input.send_pen(
+                &mut controller,
+                PenSample {
+                    pressure: PEN_MAX_PRESSURE + 1,
+                    ..down
+                }
+            )),
+            Error::Invalid
+        );
+        assert!(input.pen_held());
+
+        // Advance frame and release pen cleanly while focused.
+        controller
+            .accept_surface_frame(frame(request, 11, 1, app.key, 5))
+            .unwrap();
+        let lift = input
+            .release_pen(&mut controller)
+            .unwrap()
+            .expect("pen lift record");
+        assert!(!input.pen_held());
+        assert!(input.release_pen(&mut controller).unwrap().is_none());
+        let (pic, ev) = host.open(&lift).unwrap();
+        assert_eq!(pic, 5);
+        assert!(
+            ev == Event::Pen {
+                x: 420,
+                y: 310,
+                pressure: 0,
+                tilt_x: 0,
+                tilt_y: 0,
+                buttons: 0,
+                flags: 0,
+            }
+        );
+
+        // Hold pen again, lose focus, and verify release_pen still seals cleanly at last_picture.
+        let rec2 = input.send_pen(&mut controller, down).unwrap();
+        assert!(host.open(&rec2).is_ok());
+        assert!(input.pen_held());
+        controller.focus_surface(monitor.key).unwrap();
+        let lift2 = input
+            .release_pen(&mut controller)
+            .unwrap()
+            .expect("focus-loss pen lift");
+        assert!(!input.pen_held());
+        let (pic2, ev2) = host.open(&lift2).unwrap();
+        assert_eq!(pic2, 5);
+        assert!(
+            ev2 == Event::Pen {
+                x: 420,
+                y: 310,
+                pressure: 0,
+                tilt_x: 0,
+                tilt_y: 0,
+                buttons: 0,
+                flags: 0,
+            }
+        );
     }
 }

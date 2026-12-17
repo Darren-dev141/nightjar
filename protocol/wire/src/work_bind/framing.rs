@@ -111,7 +111,7 @@ fn validate_prefix(
             Ok(PREFIX)
         }
         b"RWBN" => {
-            if !(1..=super::WEBAUTHN_KIND).contains(&prefix[5]) {
+            if !(1..=super::DIRECT_FILE_KIND).contains(&prefix[5]) {
                 return Err(FrameError::Invalid);
             }
             let valid = match (prefix[7], sender, prefix[5]) {
@@ -652,7 +652,7 @@ mod tests {
                 assert_invalid_record(&bad, sender, GENERATION);
             }
         }
-        for kind in [0u8, 11, 255] {
+        for kind in [0u8, 12, 255] {
             assert_invalid_record(&rwbn_request(kind, GENERATION), Peer::Nightjar, GENERATION);
             assert_invalid_record(&rwbn_reply(kind, GENERATION), Peer::Host, GENERATION);
         }
@@ -1103,7 +1103,10 @@ mod tests {
         for (sender, rec) in [(Peer::Nightjar, req), (Peer::Host, rep)] {
             let mut out = Vec::new();
             write(&mut out, sender, GENERATION, &rec).unwrap();
-            assert_eq!(read(&mut Cursor::new(out), sender, GENERATION).unwrap(), rec);
+            assert_eq!(
+                read(&mut Cursor::new(out), sender, GENERATION).unwrap(),
+                rec
+            );
         }
 
         let host_req = header(
@@ -1133,7 +1136,10 @@ mod tests {
         ] {
             let mut out = Vec::new();
             write(&mut out, sender, GENERATION, &rec).unwrap();
-            assert_eq!(read(&mut Cursor::new(out), sender, GENERATION).unwrap(), rec);
+            assert_eq!(
+                read(&mut Cursor::new(out), sender, GENERATION).unwrap(),
+                rec
+            );
         }
 
         // Wrong peer or disallowed kind for peer.
@@ -1158,5 +1164,35 @@ mod tests {
         let mut bad_reserved = host_req;
         bad_reserved[7] = 1;
         assert_invalid_record(&bad_reserved, Peer::Host, GENERATION);
+    }
+
+    #[test]
+    fn rwbn_kind_11_direct_file_framing_enforces_direction_and_fixed_lengths() {
+        let req = rwbn_request(super::super::DIRECT_FILE_KIND, GENERATION);
+        let rep = rwbn_reply(super::super::DIRECT_FILE_KIND, GENERATION);
+        let refusal = header(
+            b"RWBN",
+            super::super::DIRECT_FILE_KIND,
+            0,
+            REFUSED,
+            GENERATION,
+            RESPONSE_LEN,
+        );
+        for (sender, rec) in [
+            (Peer::Nightjar, req.clone()),
+            (Peer::Host, rep.clone()),
+            (Peer::Host, refusal),
+        ] {
+            let mut out = Vec::new();
+            write(&mut out, sender, GENERATION, &rec).unwrap();
+            assert_eq!(
+                read(&mut Cursor::new(out), sender, GENERATION).unwrap(),
+                rec
+            );
+        }
+        assert_invalid_record(&req, Peer::Host, GENERATION);
+        assert_invalid_record(&rep, Peer::Nightjar, GENERATION);
+        assert_invalid_record(&resized(&req, REQUEST_LEN - 1), Peer::Nightjar, GENERATION);
+        assert_invalid_record(&resized(&rep, RESPONSE_LEN + 1), Peer::Host, GENERATION);
     }
 }

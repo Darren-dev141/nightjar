@@ -141,6 +141,10 @@ impl Pending {
         self.request
     }
 
+    pub fn is_resume(&self) -> bool {
+        self.resume
+    }
+
     fn check_tls(
         &self,
         session: &WorkSession,
@@ -170,6 +174,30 @@ impl Pending {
         }
         self.check_tls(session, tls)?;
         let (wire, bytes) = tls.begin_file(self.request, self.resume)?;
+        Ok((
+            Negotiation {
+                pending: self,
+                wire,
+            },
+            bytes,
+        ))
+    }
+
+    /// Bind this local consent to the exact authenticated Work generation for a
+    /// direct shared-folder transfer over `RWBN` kind `11` (`DIRECT_FILE_KIND`)
+    /// without a prior clipboard offer. Sets `tls_paired = true` upon acceptance
+    /// so a subsequent disconnect can resume over `RWBN` kind `8` via [`Self::negotiate`].
+    pub fn negotiate_direct(
+        self,
+        session: &WorkSession,
+        tls: &mut rubylight_wire::work_bind::Client,
+        policy_revision: u64,
+    ) -> Result<(Negotiation, [u8; rubylight_wire::work_bind::REQUEST_LEN]), Error> {
+        if self.resume {
+            return Err(Error::Invalid);
+        }
+        self.check_tls(session, tls)?;
+        let (wire, bytes) = tls.begin_direct_file(self.request, policy_revision)?;
         Ok((
             Negotiation {
                 pending: self,
