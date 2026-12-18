@@ -24,6 +24,10 @@ public final class NativeWorkstation {
     public static final String WORK_ALPN = "rubylight-work/1";
     /** Additive peripheral class for controller-only security keys (WebAuthn). */
     public static final String PERIPHERAL_SECURITY_KEY = "security_key";
+    /** Authoritative presentation target for approved application windows. */
+    public static final String PRESENTATION_APPS = "apps";
+    /** Authoritative presentation target for the full isolated desktop. */
+    public static final String PRESENTATION_DESKTOP = "desktop";
 
     private NativeWorkstation() {
     }
@@ -33,6 +37,15 @@ public final class NativeWorkstation {
     private static Number unsigned(long bits) {
         if (bits >= 0) return bits;
         return BigInteger.valueOf(bits & Long.MAX_VALUE).setBit(Long.SIZE - 1);
+    }
+
+    private static long optUnsignedLong(Json.Obj json, String key, long fallback) {
+        if (json == null || !json.has(key) || json.isNull(key)) return fallback;
+        try {
+            return json.getUnsignedLong(key);
+        } catch (Json.SyntaxException ignored) {
+            return json.optLong(key, fallback);
+        }
     }
 
     private static Json.Obj envelope(String attachment, long generation, long requestId,
@@ -68,8 +81,14 @@ public final class NativeWorkstation {
 
         /** Brings the workstation up (or takes control of a detached one). No attachment yet. */
         public static SessionRequest start(long generation, long requestId) {
-            return new SessionRequest(null, generation, requestId, 0, 0,
-                    Json.obj().put("action", "start"));
+            return start(generation, requestId, 0, 0);
+        }
+
+        /** Brings the workstation up with the caller's observed status baseline. */
+        public static SessionRequest start(long generation, long requestId,
+                                           long expectedGeneration, long expectedRevision) {
+            return new SessionRequest(null, generation, requestId,
+                    expectedGeneration, expectedRevision, Json.obj().put("action", "start"));
         }
 
         /** Reattaches to a detached workstation as its controller. No attachment yet. */
@@ -116,6 +135,46 @@ public final class NativeWorkstation {
             return new SessionRequest(attachment, generation, requestId, expectedGeneration,
                     expectedRevision, Json.obj().put("action", "end")
                             .put("confirm_end", confirmEnd));
+        }
+
+        /**
+         * Atomically switches workstation presentation between approved apps ({@code "apps"}) and
+         * the full isolated desktop ({@code "desktop"}) with host-enforced viewer consent.
+         */
+        public static SessionRequest switchPresentation(
+                String attachment, long generation, long requestId,
+                long expectedGeneration, long expectedRevision,
+                String target, boolean disconnectViewers, List<Long> reauthorizeViewers) {
+            if (!PRESENTATION_APPS.equals(target) && !PRESENTATION_DESKTOP.equals(target)) {
+                throw new IllegalArgumentException("target must be apps or desktop");
+            }
+            boolean hasReauth = reauthorizeViewers != null && !reauthorizeViewers.isEmpty();
+            if (PRESENTATION_APPS.equals(target) && (disconnectViewers || hasReauth)) {
+                throw new IllegalArgumentException(
+                        "switching back to apps does not accept viewer sharing decisions");
+            }
+            if (disconnectViewers && hasReauth) {
+                throw new IllegalArgumentException(
+                        "cannot disconnect and reauthorize viewers at the same time");
+            }
+            Json.Obj action = Json.obj()
+                    .put("action", "switch_presentation")
+                    .put("target", target);
+            if (disconnectViewers) {
+                action.put("disconnect_viewers", true);
+            }
+            if (hasReauth) {
+                Json.Arr arr = Json.arr();
+                for (Long viewerId : reauthorizeViewers) {
+                    if (viewerId == null || viewerId == 0L) {
+                        throw new IllegalArgumentException("viewer id must be nonzero");
+                    }
+                    arr.add(unsigned(viewerId));
+                }
+                action.put("reauthorize_viewers", arr);
+            }
+            return new SessionRequest(attachment, generation, requestId,
+                    expectedGeneration, expectedRevision, action);
         }
 
         Json.Obj toJson() {
@@ -306,14 +365,229 @@ public final class NativeWorkstation {
     public static final class Capabilities {
         /** True only when the host passed live child-session security-key isolation checks. */
         public final boolean securityKey;
+        /** Host input pipeline accepts RWIP v1 kind 7 wheel records. */
+        public final boolean wheelInput;
+        /** Host input pipeline accepts RWIP v1 kind 8 pen records (subject to Tablet grant). */
+        public final boolean penInput;
+        /** Host clipboard channel supports RGBA image items in addition to text. */
+        public final boolean clipboardImage;
+        /** Host file service supports outbound shared-folder downloads. */
+        public final boolean filesDownload;
+        /** Host can run and stream multiple approved app windows concurrently. */
+        public final boolean multiApp;
+        /** Host isolated audio worker supports client-to-host microphone forwarding. */
+        public final boolean microphone;
+        /** Host supports full-desktop presentation mode in addition to app windows. */
+        public final boolean desktopPresentation;
 
-        Capabilities(boolean securityKey) {
-            this.securityKey = securityKey;
+        public Capabilities(Json.Obj raw) {
+            this.securityKey = raw != null && raw.optBoolean("security_key", false);
+            this.wheelInput = raw != null && raw.optBoolean("wheel_input", false);
+            this.penInput = raw != null && raw.optBoolean("pen_input", false);
+            this.clipboardImage = raw != null && raw.optBoolean("clipboard_image", false);
+            this.filesDownload = raw != null && raw.optBoolean("files_download", false);
+            this.multiApp = raw != null && raw.optBoolean("multi_app", false);
+            this.microphone = raw != null && raw.optBoolean("microphone", false);
+            this.desktopPresentation = raw != null && raw.optBoolean("desktop_presentation", false);
         }
 
-        static Capabilities fromJson(Json.Obj json) {
+        public static Capabilities fromJson(Json.Obj json) {
             Json.Obj raw = json == null ? null : json.optObject("capabilities");
-            return new Capabilities(raw != null && raw.optBoolean("security_key", false));
+            return new Capabilities(raw);
+        }
+
+        public boolean isEmpty() {
+            return !securityKey && !wheelInput && !penInput && !clipboardImage && !filesDownload
+                    && !multiApp && !microphone && !desktopPresentation;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Shared-folder browsing and upload preparation (POST /workstation/files)
+    // ------------------------------------------------------------------
+
+    /** One administrator-approved shared folder; opaque ids and display label only. */
+    public static final class ShareSummary {
+        public final long shareId;
+        public final String name;
+        public final boolean readOnly;
+
+        ShareSummary(Json.Obj json) {
+            this.shareId = json.getUnsignedLong("share_id");
+            this.name = json.getString("name");
+            this.readOnly = json.optBoolean("read_only", false);
+        }
+    }
+
+    /** One directory or file entry inside an approved share; no OS path travels. */
+    public static final class FileEntrySummary {
+        public final long entryId;
+        public final String name;
+        public final boolean isDir;
+        public final long size;
+        public final long version;
+        public final long modifiedUnixMs;
+        public final String sha256;
+
+        FileEntrySummary(Json.Obj json) {
+            this.entryId = json.getUnsignedLong("entry_id");
+            this.name = json.getString("name");
+            this.isDir = json.optBoolean("is_dir", false);
+            this.size = json.optLong("size", 0L);
+            this.version = optUnsignedLong(json, "version", 0L);
+            this.modifiedUnixMs = json.optLong("modified_unix_ms", 0L);
+            this.sha256 = json.has("sha256") && !json.isNull("sha256")
+                    ? json.optString("sha256", null) : null;
+        }
+    }
+
+    /** Host upload reservation for RWBN kind 11 direct uploads. */
+    public static final class PreparedUpload {
+        public final long shareId;
+        public final long sourceId;
+        public final long destinationId;
+        public final long version;
+        public final long policyRevision;
+
+        PreparedUpload(Json.Obj json) {
+            this.shareId = json.getUnsignedLong("share_id");
+            this.sourceId = json.getUnsignedLong("source_id");
+            this.destinationId = json.getUnsignedLong("destination_id");
+            this.version = json.getUnsignedLong("version");
+            this.policyRevision = json.getUnsignedLong("policy_revision");
+        }
+    }
+
+    /** Typed response from POST /workstation/files. */
+    public static final class FilesReply {
+        public final long revision;
+        public final long generation;
+        public final long requestId;
+        public final long policyRevision;
+        public final List<ShareSummary> shares;
+        public final List<FileEntrySummary> entries;
+        public final String nextCursor;
+        public final FileEntrySummary entry;
+        public final PreparedUpload upload;
+
+        FilesReply(Json.Obj json) {
+            this.revision = json.getUnsignedLong("revision");
+            this.generation = json.getUnsignedLong("generation");
+            this.requestId = json.getUnsignedLong("request_id");
+            this.policyRevision = optUnsignedLong(json, "policy_revision", 0L);
+            Json.Arr rawShares = json.optArray("shares");
+            List<ShareSummary> parsedShares = new ArrayList<>();
+            for (int i = 0; rawShares != null && i < rawShares.length(); i++) {
+                parsedShares.add(new ShareSummary(rawShares.getObject(i)));
+            }
+            this.shares = Collections.unmodifiableList(parsedShares);
+            Json.Arr rawEntries = json.optArray("entries");
+            List<FileEntrySummary> parsedEntries = new ArrayList<>();
+            for (int i = 0; rawEntries != null && i < rawEntries.length(); i++) {
+                parsedEntries.add(new FileEntrySummary(rawEntries.getObject(i)));
+            }
+            this.entries = Collections.unmodifiableList(parsedEntries);
+            this.nextCursor = json.has("next_cursor") && !json.isNull("next_cursor")
+                    ? json.optString("next_cursor", null) : null;
+            this.entry = json.has("entry") && !json.isNull("entry")
+                    ? new FileEntrySummary(json.getObject("entry")) : null;
+            this.upload = json.has("upload") && !json.isNull("upload")
+                    ? new PreparedUpload(json.getObject("upload")) : null;
+        }
+    }
+
+    /** One strict POST /workstation/files request. */
+    public static final class FilesRequest {
+        private final String attachment;
+        private final long generation;
+        private final long requestId;
+        private final Json.Obj operation;
+
+        private FilesRequest(String attachment, long generation, long requestId,
+                             Json.Obj operation) {
+            this.attachment = attachment;
+            this.generation = generation;
+            this.requestId = requestId;
+            this.operation = operation;
+        }
+
+        public static FilesRequest listShares(String attachment, long generation,
+                                              long requestId) {
+            return new FilesRequest(attachment, generation, requestId,
+                    Json.obj().put("op", "list_shares"));
+        }
+
+        public static FilesRequest listDirectory(String attachment, long generation,
+                                                 long requestId, long share, Long parentEntry,
+                                                 String cursor) {
+            Json.Obj op = Json.obj().put("op", "list_directory").put("share", unsigned(share));
+            if (parentEntry != null) op.put("parent_entry", unsigned(parentEntry));
+            if (cursor != null && !cursor.isEmpty()) op.put("cursor", cursor);
+            return new FilesRequest(attachment, generation, requestId, op);
+        }
+
+        public static FilesRequest stat(String attachment, long generation, long requestId,
+                                        long share, long entry) {
+            return new FilesRequest(attachment, generation, requestId,
+                    Json.obj().put("op", "stat").put("share", unsigned(share))
+                            .put("entry", unsigned(entry)));
+        }
+
+        public static FilesRequest prepareUpload(String attachment, long generation,
+                                                 long requestId, long share, Long parentEntry,
+                                                 String name, long size, String sha256) {
+            Json.Obj op = Json.obj().put("op", "prepare_upload").put("share", unsigned(share))
+                    .put("name", name).put("size", unsigned(size)).put("sha256", sha256);
+            if (parentEntry != null) op.put("parent_entry", unsigned(parentEntry));
+            return new FilesRequest(attachment, generation, requestId, op);
+        }
+
+        public Json.Obj toJson() {
+            return envelope(attachment, generation, requestId, operation);
+        }
+
+        /** Sends this request through the native API and parses the strictly typed reply. */
+        public FilesReply post(NativeApiClient client) throws NativeApiException {
+            if (client == null) {
+                throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                        "workstation files: missing client");
+            }
+            String body;
+            try {
+                body = toJson().toString();
+            } catch (Json.SyntaxException e) {
+                throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                        "workstation files: invalid request");
+            }
+            if (body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length
+                    > MAX_REQUEST_BYTES) {
+                throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                        "workstation files request exceeds " + MAX_REQUEST_BYTES + " bytes");
+            }
+            String envelope = client.requestRaw("workstation.files", body);
+            try {
+                Json.Obj json = Json.parseObjectWithUnsignedLongs(envelope);
+                Json.Obj ok = json.optObject("ok");
+                if (ok != null) return new FilesReply(ok);
+                Json.Obj error = json.optObject("error");
+                if (error == null) {
+                    throw new NativeApiException(NativeApiException.Kind.MALFORMED,
+                            "Invalid workstation files reply");
+                }
+                throw new NativeApiException(NativeApiException.Kind.of(error.optString("kind")),
+                        error.optString("message", "Native API error"),
+                        error.optInt("http_status", 0),
+                        error.isNull("code") ? null : error.optString("code", null),
+                        error.isNull("setting") ? null : error.optString("setting", null),
+                        error.optLong("retry_after_ms"),
+                        error.isNull("title") ? null : error.optString("title", null),
+                        error.isNull("next_step") ? null : error.optString("next_step", null),
+                        error.isNull("technical_detail") ? null
+                                : error.optString("technical_detail", null));
+            } catch (Json.SyntaxException e) {
+                throw new NativeApiException(NativeApiException.Kind.MALFORMED,
+                        "Invalid workstation files reply");
+            }
         }
     }
 

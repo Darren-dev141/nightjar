@@ -3,8 +3,10 @@ package com.limelight.workstation;
 
 import android.app.Activity;
 import android.content.Context;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -14,11 +16,21 @@ import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeWorkstation;
 import com.limelight.nvstream.jni.Json;
 
+import java.io.File;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Owns the explicit Work destination lifecycle: it projects {@link NativeWorkstation.Status}
@@ -41,6 +53,9 @@ public final class WorkSessionController implements WorkHostState.Listener {
         /** The currently bound window/display switcher, when attached. */
         @Nullable default WorkWindowSwitcher windowSwitcher() { return null; }
 
+        /** The primary-display Work video/input surface host, when attached. */
+        @Nullable default WorkSurfaceHost primarySurfaceHost() { return null; }
+
         /** Context used for freeform-window launches; null in headless tests. */
         @Nullable default Context context() { return null; }
 
@@ -54,9 +69,10 @@ public final class WorkSessionController implements WorkHostState.Listener {
         default void onWorkError(@NonNull String action, @NonNull NativeApiException error) { }
     }
 
-    private static final long POLL_INTERVAL_MS = 16;
-    private static final int MAX_VIDEO_FRAMES_PER_POLL = 4;
-    private static final int MAX_AUDIO_BLOCKS_PER_POLL = 8;
+    private static final long POLL_INTERVAL_MS = 4;
+    private static final int MAX_EVENTS_PER_POLL = 32;
+    private static final int MAX_VIDEO_FRAMES_PER_POLL = 8;
+    private static final int MAX_AUDIO_BLOCKS_PER_POLL = 32;
 
     private final WorkHostState state;
     private final WorkSessionBridge bridge;
@@ -69,10 +85,22 @@ public final class WorkSessionController implements WorkHostState.Listener {
     @Nullable private final byte[] hostCertDer;
     @Nullable private final WorkPresentation presentation;
     private final boolean autoPoll;
-    @Nullable private final Handler pollHandler;
+    private final Executor mainExecutor;
+    @Nullable private final ScheduledExecutorService transportExecutor;
+    private final Object pollLock = new Object();
+    @Nullable private ScheduledFuture<?> pollFuture;
+    private final AtomicBoolean pollUiPending = new AtomicBoolean(false);
 
     private boolean projected;
-    @Nullable private String attachedTicket;
+    private volatile boolean paused;
+    private volatile boolean released;
+    private boolean releasedByFocusLoss;
+    private boolean manualInputReleased;
+    private boolean handlingFocusLoss;
+    private boolean focusRegainedWhilePaused;
+    private boolean refreshStatusAfterTransitions;
+    @Nullable private volatile String attachedTicket;
+    @Nullable private String attachingTicket;
     @Nullable private String suppressedTicket;
     private long attachedRevision;
     @Nullable private String attachedPhase;
@@ -80,20 +108,164 @@ public final class WorkSessionController implements WorkHostState.Listener {
     @Nullable private NativeWorkstation.Refused reportedRefusal;
     @Nullable private WorkSessionBridge.PresentationMode presentationMode =
             WorkSessionBridge.PresentationMode.WINDOW;
-    private List<WorkSessionBridge.Surface> surfaces = Collections.emptyList();
-    @Nullable private Runnable pollTask;
+    @Nullable private WorkHostState.AttachmentIdentity pendingPresentationIdentity;
+    @Nullable private WorkHostState.PresentationKind pendingPresentationTarget;
+    private volatile List<WorkSessionBridge.Surface> surfaces = Collections.emptyList();
+    @Nullable private WorkSurfaceHost boundPrimarySurface;
+    private volatile long presentedWindow;
+    private volatile long presentedIncarnation;
+    private volatile long presentedRevision;
+    private boolean videoRequested;
+    private boolean videoBound;
+    private boolean videoHostStopped;
+    private boolean inputRequested;
+    private boolean inputHostStopped;
     private boolean playbackRequested;
     private boolean clipboardRequested;
     private boolean lastClipboardRead;
     private boolean lastClipboardWrite;
+    private boolean lastClipboardFilesRead;
+    private boolean lastClipboardFilesWrite;
     private boolean lastGrantedPlayback;
     private boolean lastGrantedClipboardRead;
     private boolean lastGrantedClipboardWrite;
+    private boolean lastGrantedClipboardFilesRead;
+    private boolean lastGrantedClipboardFilesWrite;
     private boolean playbackHostStopped;
     private boolean clipboardHostStopped;
     private boolean webAuthnRequested;
     private boolean lastGrantedWebAuthn;
     private boolean webAuthnHostStopped;
+    private final Executor worker;
+    @Nullable private final Context appContext;
+    @Nullable private WorkMicrophoneCapture microphoneCapture;
+    private volatile long boundMicGeneration;
+    private boolean microphoneRequested;
+    private boolean microphoneBound;
+    private boolean lastGrantedMicrophone;
+    private boolean microphoneHostStopped;
+    private final AtomicLong nextTransferId = new AtomicLong(1);
+    private final Map<Long, PendingDownload> pendingDownloads = new HashMap<>();
+    private final Map<Long, PendingUpload> pendingUploads = new HashMap<>();
+    @Nullable private PendingClipboardFileOp pendingClipboardFileOp;
+    private boolean flushingClipboardFileOp;
+
+    private static final class PendingClipboardFileOp {
+        final WorkHostState.AttachmentIdentity identity;
+        final boolean isUpload;
+        @Nullable final WorkHostState.FileOffer offer;
+        @Nullable final Uri targetUri;
+        @Nullable final String name;
+        final long size;
+        @Nullable final String sha256;
+        @Nullable final String stagingPath;
+
+        private PendingClipboardFileOp(@NonNull WorkHostState.AttachmentIdentity identity,
+                                       boolean isUpload,
+                                       @Nullable WorkHostState.FileOffer offer,
+                                       @Nullable Uri targetUri,
+                                       @Nullable String name,
+                                       long size,
+                                       @Nullable String sha256,
+                                       @Nullable String stagingPath) {
+            this.identity = identity;
+            this.isUpload = isUpload;
+            this.offer = offer;
+            this.targetUri = targetUri;
+            this.name = name;
+            this.size = size;
+            this.sha256 = sha256;
+            this.stagingPath = stagingPath;
+        }
+
+        static PendingClipboardFileOp download(@NonNull WorkHostState.AttachmentIdentity identity,
+                                               @NonNull WorkHostState.FileOffer offer,
+                                               @NonNull Uri targetUri) {
+            return new PendingClipboardFileOp(identity, false, offer, targetUri, null, 0L, null,
+                    null);
+        }
+
+        static PendingClipboardFileOp upload(@NonNull WorkHostState.AttachmentIdentity identity,
+                                             @NonNull String name, long size,
+                                             @NonNull String sha256,
+                                             @NonNull String stagingPath) {
+            return new PendingClipboardFileOp(identity, true, null, null, name, size, sha256,
+                    stagingPath);
+        }
+    }
+
+    private static final class PendingDownload {
+        final WorkHostState.AttachmentIdentity identity;
+        final long originInstanceId;
+        final long originGeneration;
+        @NonNull final String originRole;
+        final String name;
+        final File staging;
+        final Uri targetUri;
+        final long expectedSize;
+        final boolean resumable;
+        final boolean clipboard;
+
+        PendingDownload(WorkHostState.AttachmentIdentity identity, String name, File staging,
+                        Uri targetUri, long expectedSize, boolean clipboard) {
+            this(identity, identity.instanceId, identity.generation, identity.role, name, staging,
+                    targetUri, expectedSize, false, clipboard);
+        }
+
+        private PendingDownload(WorkHostState.AttachmentIdentity identity, long originInstanceId,
+                                long originGeneration, @NonNull String originRole, String name,
+                                File staging, Uri targetUri, long expectedSize, boolean resumable,
+                                boolean clipboard) {
+            this.identity = identity;
+            this.originInstanceId = originInstanceId;
+            this.originGeneration = originGeneration;
+            this.originRole = originRole;
+            this.name = name;
+            this.staging = staging;
+            this.targetUri = targetUri;
+            this.expectedSize = expectedSize;
+            this.resumable = resumable;
+            this.clipboard = clipboard;
+        }
+
+        PendingDownload markResumable() {
+            return resumable ? this : new PendingDownload(identity, originInstanceId,
+                    originGeneration, originRole, name, staging, targetUri, expectedSize, true,
+                    clipboard);
+        }
+
+        PendingDownload reboundTo(@NonNull WorkHostState.AttachmentIdentity nextIdentity) {
+            return new PendingDownload(nextIdentity, originInstanceId, originGeneration,
+                    originRole, name, staging, targetUri, expectedSize, false, clipboard);
+        }
+    }
+
+    private static final class PendingUpload {
+        final WorkHostState.AttachmentIdentity identity;
+        final File staging;
+        final boolean clipboard;
+
+        PendingUpload(WorkHostState.AttachmentIdentity identity, File staging, boolean clipboard) {
+            this.identity = identity;
+            this.staging = staging;
+            this.clipboard = clipboard;
+        }
+    }
+
+    private final WorkSurfaceHost.Listener primarySurfaceListener =
+            new WorkSurfaceHost.Listener() {
+                @Override
+                public void onSurfaceAvailable(@NonNull android.view.Surface surface) {
+                    videoDecoder.setSurface(0L, surface);
+                }
+
+                @Override
+                public void onSurfaceDestroyed() {
+                    videoDecoder.removeSurface(0L);
+                    WorkSurfaceHost current = boundPrimarySurface;
+                    if (current != null) current.setBlanked(true);
+                }
+            };
 
     /** Uses a daemon worker and delivers UI callbacks on the Android main thread. */
     public WorkSessionController(@NonNull NativeApiClient client,
@@ -162,19 +334,105 @@ public final class WorkSessionController implements WorkHostState.Listener {
         this.bridge = bridge;
         this.host = host;
         this.hostCertDer = hostCertDer;
+        this.worker = worker;
+        this.mainExecutor = main;
         Context context = host.context();
+        this.appContext = context == null ? null
+                : (context.getApplicationContext() == null ? context
+                        : context.getApplicationContext());
         this.state = new WorkHostState(client, worker, main);
+        if (this.appContext != null) {
+            final Context textContext = this.appContext;
+            this.state.setTextProvider((key, args) -> {
+                int id = textContext.getResources().getIdentifier(
+                        key, "string", textContext.getPackageName());
+                if (id != 0) {
+                    try {
+                        return args.length == 0
+                                ? textContext.getString(id)
+                                : textContext.getString(id, args);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+                return null;
+            });
+        }
         this.videoDecoder = videoDecoder != null ? videoDecoder
                 : new WorkVideoDecoder(this::requestKeyframe);
+        this.videoDecoder.setPresentationListener(new WorkVideoDecoder.FramePresentationListener() {
+            @Override
+            public boolean onFrameRendered(long window, long incarnation, long revision,
+                                           int width, int height) {
+                return WorkSessionController.this.onVideoFrameRendered(window, incarnation,
+                        revision, width, height);
+            }
+
+            @Override
+            public void onPresentationBlanked(long window) {
+                WorkSessionController.this.onVideoSurfaceBlanked(window);
+            }
+        });
         this.audioPlayer = audioPlayer != null ? audioPlayer : new WorkAudioPlayer();
         this.clipboardBridge = clipboardBridge != null ? clipboardBridge
-                : new WorkClipboardBridge(context, this::sendLocalClipboardText);
-        this.clipboardBridge.setListener(this::sendLocalClipboardText);
+                : new WorkClipboardBridge(context, null);
+        this.clipboardBridge.setListener(new WorkClipboardBridge.Listener() {
+            @Override public void onLocalClipboardText(@NonNull String text) {
+                sendLocalClipboardText(text);
+            }
+
+            @Override public void onLocalClipboardImage(
+                    @NonNull WorkClipboardBridge.Image image) {
+                sendLocalClipboardImage(image);
+            }
+        });
         this.webAuthnBridge = webAuthnBridge != null ? webAuthnBridge
                 : new WorkWebAuthnBridge(bridge,
                         new WorkWebAuthnBridge.AndroidAuthenticator(context), host.hostName());
         this.state.setWebAuthnBridge(this.webAuthnBridge);
+        this.microphoneCapture = context == null ? null
+                : new WorkMicrophoneCapture(context, this::sendMicrophoneBlock);
+        this.state.setPresentationTransitionHandler(this::beginPresentationTransition);
+        this.state.setFileTransferHandler(new WorkHostState.FileTransferHandler() {
+            @Override public void startDownload(long shareId,
+                                                  @NonNull NativeWorkstation.FileEntrySummary entry,
+                                                  long policyRevision,
+                                                  @Nullable Uri targetUri) {
+                WorkSessionController.this.startDownload(shareId, entry, policyRevision,
+                        targetUri);
+            }
+
+            @Override public void startUpload(
+                    @NonNull NativeWorkstation.PreparedUpload upload, @NonNull String name,
+                    long size, @NonNull String sha256, @NonNull String stagingPath) {
+                WorkSessionController.this.startUpload(upload, name, size, sha256, stagingPath);
+            }
+
+            @Override public boolean startClipboardFileDownload(
+                    @NonNull WorkHostState.FileOffer offer, @Nullable Uri targetUri) {
+                return WorkSessionController.this.startClipboardFileDownload(offer, targetUri);
+            }
+
+            @Override public boolean startClipboardFileUpload(
+                    @NonNull String name, long size, @NonNull String sha256,
+                    @NonNull String stagingPath) {
+                return WorkSessionController.this.startClipboardFileUpload(name, size, sha256,
+                        stagingPath);
+            }
+
+            @Override public void resumeTransfer(long transferId) {
+                WorkSessionController.this.resumeFileTransfer(transferId);
+            }
+
+            @Override public void cancelTransfer(long transferId) {
+                WorkSessionController.this.cancelFileTransfer(transferId);
+            }
+        });
         this.inputRouter = new WorkInputRouter(bridge, () -> {
+            if (!handlingFocusLoss) {
+                manualInputReleased = true;
+                releasedByFocusLoss = false;
+                focusRegainedWhilePaused = false;
+            }
             if (!state.isInputReleased()) state.releaseLocalInput();
             onLocalInputReleased();
         });
@@ -192,13 +450,23 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 @Override
                 public void onSurfaceDestroyed(@NonNull WorkHostState.Display display) {
                     WorkSessionController.this.videoDecoder.removeSurface(display.id);
+                    presentation.setBlanked(display.id, true);
                 }
             });
         }
         Looper looper = autoPoll ? Looper.getMainLooper() : null;
         this.autoPoll = autoPoll && looper != null;
-        this.pollHandler = this.autoPoll ? new Handler(looper) : null;
+        this.refreshStatusAfterTransitions = this.autoPoll;
+        this.transportExecutor = this.autoPoll ? defaultTransportExecutor() : null;
         this.state.addListener(this);
+    }
+
+    private static ScheduledExecutorService defaultTransportExecutor() {
+        return Executors.newSingleThreadScheduledExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "nightjar-work-transport");
+            thread.setDaemon(true);
+            return thread;
+        });
     }
 
     private static Executor defaultWorker() {
@@ -260,7 +528,189 @@ public final class WorkSessionController implements WorkHostState.Listener {
     }
 
     public boolean isPolling() {
-        return pollTask != null;
+        synchronized (pollLock) {
+            return pollFuture != null && !pollFuture.isCancelled();
+        }
+    }
+
+    /** Testable seam around {@link ParcelFileDescriptor#adoptFd(int)} for JVM unit tests. */
+    interface FdAdopter {
+        @Nullable ParcelFileDescriptor adopt(int rawFd);
+    }
+
+    private FdAdopter fdAdopter = ParcelFileDescriptor::adoptFd;
+
+    void setFdAdopterForTest(@NonNull FdAdopter adopter) {
+        this.fdAdopter = adopter;
+    }
+
+    /** Test seam to toggle post-transition authenticated status refreshes deterministically. */
+    void setRefreshStatusAfterTransitionsForTest(boolean enabled) {
+        refreshStatusAfterTransitions = enabled;
+    }
+
+    /** Refreshes authenticated host status first and then resumes with the fresh baseline. */
+    public void reconnectWithFreshStatus() {
+        if (!requireControl("resume")) return;
+        pendingAction = "resume";
+        suppressedTicket = null;
+        state.refreshStatusThen(state::resume);
+    }
+
+    /** Binds or swaps the primary-display {@link WorkSurfaceHost} for video rendering and input. */
+    public void bindPrimarySurfaceHost(@Nullable WorkSurfaceHost surfaceHost) {
+        if (boundPrimarySurface == surfaceHost) return;
+        if (boundPrimarySurface != null) {
+            boundPrimarySurface.setListener(null);
+            boundPrimarySurface.setInputRouter(null);
+            boundPrimarySurface.setBlanked(true);
+            videoDecoder.removeSurface(0L);
+        }
+        boundPrimarySurface = surfaceHost;
+        if (surfaceHost == null) return;
+        surfaceHost.setInputRouter(inputRouter);
+        surfaceHost.setBlanked(true);
+        surfaceHost.setListener(primarySurfaceListener);
+        android.view.Surface live = surfaceHost.currentSurface();
+        if (live != null && live.isValid()) {
+            videoDecoder.setSurface(0L, live);
+        }
+    }
+
+    @NonNull
+    private WorkHostState.PresentationTransitionHandler.Outcome beginPresentationTransition(
+            @NonNull WorkHostState.AttachmentIdentity identity,
+            @NonNull WorkHostState.PresentationKind target) {
+        if (released || paused || !state.matchesAttachment(identity)) {
+            return WorkHostState.PresentationTransitionHandler.Outcome.FAILED;
+        }
+        if (target == WorkHostState.PresentationKind.FULL_DESKTOP) {
+            if (!state.supportsDesktopPresentation() || !state.grants().control) {
+                return WorkHostState.PresentationTransitionHandler.Outcome.FAILED;
+            }
+        }
+        if (!bridge.isConnected() || bridge.isNegotiationInFlight()) {
+            return WorkHostState.PresentationTransitionHandler.Outcome.FAILED;
+        }
+        boolean workspace = target == WorkHostState.PresentationKind.FULL_DESKTOP;
+        videoDecoder.clear();
+        videoRequested = false;
+        videoBound = false;
+        videoHostStopped = false;
+        if (!bridge.beginVideo(workspace)) {
+            return WorkHostState.PresentationTransitionHandler.Outcome.FAILED;
+        }
+        videoRequested = true;
+        pendingPresentationIdentity = identity;
+        pendingPresentationTarget = target;
+        return WorkHostState.PresentationTransitionHandler.Outcome.PENDING;
+    }
+
+    private void resolvePendingPresentationOnVideoBound() {
+        WorkHostState.AttachmentIdentity identity = pendingPresentationIdentity;
+        WorkHostState.PresentationKind target = pendingPresentationTarget;
+        if (identity == null || target == null) return;
+        pendingPresentationIdentity = null;
+        pendingPresentationTarget = null;
+        if (released || !state.matchesAttachment(identity)) return;
+        if (target == WorkHostState.PresentationKind.FULL_DESKTOP) {
+            if (bridge.isVideoWorkspace()) {
+                state.completePresentationTransition(identity, target);
+            } else {
+                state.failPresentationTransition(identity,
+                        str("ws_err_full_desktop_refused",
+                                "Host presentation could not switch to full desktop."));
+            }
+        } else {
+            if (!bridge.isVideoWorkspace()) {
+                state.completePresentationTransition(identity, target);
+            } else {
+                state.failPresentationTransition(identity,
+                        str("ws_err_full_desktop_refused",
+                                "Host presentation could not switch to full desktop."));
+            }
+        }
+    }
+
+    private void failPendingPresentationOnInterruption() {
+        WorkHostState.AttachmentIdentity identity = pendingPresentationIdentity;
+        WorkHostState.PresentationKind target = pendingPresentationTarget;
+        pendingPresentationIdentity = null;
+        pendingPresentationTarget = null;
+        if (identity != null && target != null) {
+            state.failPresentationTransition(identity,
+                    str("ws_err_full_desktop_refused",
+                            "Host presentation could not switch to full desktop."));
+        }
+    }
+
+    private boolean onVideoFrameRendered(long window, long incarnation, long revision,
+                                         int width, int height) {
+        if (!bridge.isConnected() || released || paused) return false;
+        final WorkHostState.AttachmentIdentity identity = state.currentAttachmentIdentity();
+        if (identity == null) return false;
+        if (!bridge.confirmVideoPresented(window, incarnation, revision)) {
+            return false;
+        }
+        presentedWindow = window;
+        presentedIncarnation = incarnation;
+        presentedRevision = revision;
+        runOnMain(() -> {
+            if (released || paused || !bridge.isConnected()
+                    || !state.matchesAttachment(identity)
+                    || presentedWindow != window
+                    || presentedIncarnation != incarnation) {
+                return;
+            }
+            WorkSurfaceHost primary = boundPrimarySurface;
+            if (primary != null && (primary.surfaceId() == 0L || primary.surfaceId() == window
+                    || !hasExternalDisplay(window))) {
+                primary.setSurfaceTarget(window, incarnation, width, height);
+                primary.setBlanked(false);
+            }
+            if (presentation != null) {
+                presentation.setSurfaceIncarnation(window, incarnation);
+                presentation.setBlanked(window, false);
+            }
+            syncLiveMediaGrants();
+        });
+        return true;
+    }
+
+    private void onVideoSurfaceBlanked(long window) {
+        long inc = (window == 0L || window == presentedWindow) ? presentedIncarnation : 0L;
+        if (window == 0L || window == presentedWindow) {
+            presentedWindow = 0L;
+            presentedIncarnation = 0L;
+            presentedRevision = 0L;
+        }
+        inputRequested = false;
+        if (bridge.isConnected()) {
+            bridge.videoSurfaceBlanked(window, inc);
+        }
+        runOnMain(() -> {
+            WorkSurfaceHost primary = boundPrimarySurface;
+            if (primary != null && (window == 0L || primary.surfaceId() == 0L
+                    || primary.surfaceId() == window)) {
+                primary.setBlanked(true);
+                primary.setSurfaceTarget(0L, 0L, 0, 0);
+            }
+            if (window == 0L || inputRouter.surfaceId() == window) {
+                inputRouter.setSurface(0L, 0L, 0, 0);
+            }
+            if (presentation != null) {
+                if (window == 0L) presentation.setBlanked(true);
+                else presentation.setBlanked(window, true);
+            }
+        });
+    }
+
+    private boolean hasExternalDisplay(long displayId) {
+        if (presentation == null || displayId == 0L) return false;
+        for (WorkHostState.Display d : state.displays()) {
+            if (d.id == displayId && !d.primary) return true;
+        }
+        return false;
     }
 
     public boolean isProjected() {
@@ -300,6 +750,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
             projected = true;
             if (presentation != null) presentation.start();
             host.bindWorkState(state);
+            bindPrimarySurfaceHost(host.primarySurfaceHost());
         }
         state.refreshStatus();
     }
@@ -524,26 +975,74 @@ public final class WorkSessionController implements WorkHostState.Listener {
 
     /** Clears held input and releases the remote side when the Activity loses focus. */
     public void onFocusLost() {
-        inputRouter.onFocusLost();
+        focusRegainedWhilePaused = false;
+        if (!manualInputReleased) {
+            releasedByFocusLoss = true;
+        }
+        handlingFocusLoss = true;
+        try {
+            inputRouter.onFocusLost();
+        } finally {
+            handlingFocusLoss = false;
+        }
         webAuthnBridge.onFocusLost();
+    }
+
+    /** Restores focus-loss-released input and flushes any consented clipboard-file SAF transfer. */
+    public void onFocusGained() {
+        if (released) return;
+        if (paused) {
+            focusRegainedWhilePaused = true;
+            return;
+        }
+        focusRegainedWhilePaused = false;
+        if (!manualInputReleased && releasedByFocusLoss) {
+            if (state.isInputReleased()) {
+                takeInput();
+            } else {
+                releasedByFocusLoss = false;
+            }
+        }
+        maybeFlushPendingClipboardFileOp();
     }
 
     /** Immediately releases every held remote key/button and marks local input released. */
     public void releaseLocalInput() {
+        manualInputReleased = true;
+        releasedByFocusLoss = false;
+        focusRegainedWhilePaused = false;
         inputRouter.releaseAll();
     }
 
     /** Re-enables local input after the user explicitly takes control again. */
     public void takeInput() {
+        manualInputReleased = false;
+        releasedByFocusLoss = false;
+        focusRegainedWhilePaused = false;
         if (state.isInputReleased()) state.takeLocalInput();
         else inputRouter.takeInput();
+        videoHostStopped = false;
+        inputRequested = false;
+        inputHostStopped = false;
         playbackRequested = false;
         clipboardRequested = false;
         lastClipboardRead = false;
         lastClipboardWrite = false;
+        lastClipboardFilesRead = false;
+        lastClipboardFilesWrite = false;
         playbackHostStopped = false;
         clipboardHostStopped = false;
-        if (bridge.isConnected()) syncLiveMediaGrants();
+        microphoneRequested = false;
+        microphoneBound = false;
+        lastGrantedMicrophone = false;
+        microphoneHostStopped = false;
+        stopMicrophoneCapture();
+        if (bridge.isConnected() && !paused) syncLiveMediaGrants();
+    }
+
+    /** True while the Activity is paused (for example while an external SAF picker is open). */
+    public boolean isPaused() {
+        return paused;
     }
 
     /** Requests a fresh IDR from the host and decoder on decode errors or surface changes. */
@@ -554,10 +1053,13 @@ public final class WorkSessionController implements WorkHostState.Listener {
 
     /** Blanks video, stops playback and clipboard sync, and stops polling on Activity pause. */
     public void onPause() {
+        paused = true;
         stopPollLoop();
+        failPendingPresentationOnInterruption();
         inputRouter.releaseHeldInput();
         webAuthnBridge.onBackground();
         clearLiveMediaOnLoss();
+        if (boundPrimarySurface != null) boundPrimarySurface.setBlanked(true);
         if (presentation != null) {
             presentation.setBlanked(true);
             presentation.stop();
@@ -566,8 +1068,36 @@ public final class WorkSessionController implements WorkHostState.Listener {
 
     /** Restarts presentation and the media poll loop without starting a new session. */
     public void onResume() {
-        if (projected && presentation != null) presentation.start();
-        if (bridge.isConnected() && attachedTicket != null) startPollLoop();
+        if (released) return;
+        paused = false;
+        if (projected && presentation != null) {
+            presentation.start();
+            presentation.updateVirtualDisplays(state.hasAttachment()
+                    ? state.displays() : Collections.emptyList());
+        }
+        if (projected && host.primarySurfaceHost() != null) {
+            bindPrimarySurfaceHost(host.primarySurfaceHost());
+        }
+        if (pendingClipboardFileOp != null && !state.matchesAttachment(pendingClipboardFileOp.identity)) {
+            clearPendingClipboardFileOp();
+        }
+        boolean shouldAutoRestore = !manualInputReleased && releasedByFocusLoss
+                && (focusRegainedWhilePaused || pendingClipboardFileOp != null);
+        focusRegainedWhilePaused = false;
+        if (shouldAutoRestore) {
+            if (state.isInputReleased()) {
+                takeInput();
+            } else {
+                releasedByFocusLoss = false;
+            }
+        }
+        if (bridge.isConnected() && attachedTicket != null) {
+            syncLiveMediaGrants();
+            maybeFlushPendingClipboardFileOp();
+            startPollLoop();
+        } else if (projected && refreshStatusAfterTransitions) {
+            state.refreshStatus();
+        }
     }
 
     /**
@@ -579,37 +1109,730 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (!bridge.isConnected()) {
             surfaces = Collections.emptyList();
             if (attachedTicket != null) {
-                clearLiveMediaOnLoss();
-                detachSession();
-                inputRouter.releaseHeldInput();
-                surfaceRefreshAfterDetach();
+                handleTransportLoss();
+                return surfaces;
             }
+            drainFileEvents();
             return surfaces;
         }
         List<WorkSessionBridge.Surface> polled = bridge.pollSurfaces();
         if (!bridge.isConnected()) {
             surfaces = Collections.emptyList();
-            clearLiveMediaOnLoss();
             if (attachedTicket != null) {
-                detachSession();
-                inputRouter.releaseHeldInput();
-                surfaceRefreshAfterDetach();
+                handleTransportLoss();
+                return surfaces;
             }
+            drainFileEvents();
             return surfaces;
         }
         surfaces = polled == null ? Collections.<WorkSessionBridge.Surface>emptyList()
                 : Collections.unmodifiableList(polled);
-        handlePollEvents();
-        syncLiveMediaGrants();
-        if (webAuthnRequested) {
-            try {
-                webAuthnBridge.poll();
-            } catch (RuntimeException ignored) {
-                // A failing poll never crashes the Work UI loop.
+        syncExternalSurfaceIncarnations(surfaces);
+        drainPollEvents();
+        if (!bridge.isConnected()) {
+            if (attachedTicket != null) handleTransportLoss();
+            return Collections.emptyList();
+        }
+        if (!paused && !released) {
+            syncLiveMediaGrants();
+            maybeFlushPendingClipboardFileOp();
+            if (webAuthnRequested) {
+                try {
+                    webAuthnBridge.poll();
+                } catch (RuntimeException ignored) {
+                    // A failing poll never crashes the Work UI loop.
+                }
+            }
+            drainLiveMedia();
+        }
+        drainFileEvents();
+        return surfaces;
+    }
+
+    private void syncExternalSurfaceIncarnations(@NonNull List<WorkSessionBridge.Surface> list) {
+        if (presentation == null) return;
+        for (WorkSessionBridge.Surface s : list) {
+            if (s.isDisplay() && s.incarnation != 0) {
+                presentation.setSurfaceIncarnation(s.displayId, s.incarnation);
             }
         }
-        drainLiveMedia();
-        return surfaces;
+    }
+
+    private void handleTransportLoss() {
+        handleTransportLoss(Collections.emptyList());
+    }
+
+    private void handleTransportLoss(@NonNull List<WorkSessionBridge.FileEvent> preDrained) {
+        surfaces = Collections.emptyList();
+        pendingPresentationIdentity = null;
+        pendingPresentationTarget = null;
+        manualInputReleased = false;
+        releasedByFocusLoss = false;
+        focusRegainedWhilePaused = false;
+        clearLiveMediaOnLoss();
+        inputRouter.releaseHeldInput();
+        if (bridge.supportsReconnect()) {
+            stopPollLoop();
+            attachedTicket = null;
+            attachingTicket = null;
+            attachedPhase = null;
+            state.markTransportLost();
+            for (WorkSessionBridge.FileEvent ev : preDrained) {
+                handleFileEvent(ev);
+            }
+            drainFileEvents();
+            surfaceRefreshAfterDetach();
+            if (refreshStatusAfterTransitions) state.refreshStatus();
+            return;
+        }
+        state.revokeAttachment();
+        detachSession();
+        for (WorkSessionBridge.FileEvent ev : preDrained) {
+            handleFileEvent(ev);
+        }
+        surfaceRefreshAfterDetach();
+        if (refreshStatusAfterTransitions) state.refreshStatus();
+    }
+
+    private java.util.ArrayList<WorkSessionBridge.FileEvent> drainFileEventsToList() {
+        java.util.ArrayList<WorkSessionBridge.FileEvent> drained = new java.util.ArrayList<>();
+        for (int i = 0; i < 64; i++) {
+            WorkSessionBridge.FileEvent ev;
+            try {
+                ev = bridge.pollFileEvent();
+            } catch (RuntimeException failure) {
+                break;
+            }
+            if (ev == null) break;
+            drained.add(ev);
+        }
+        return drained;
+    }
+
+    private void drainFileEvents() {
+        for (WorkSessionBridge.FileEvent event : drainFileEventsToList()) {
+            handleFileEvent(event);
+        }
+    }
+
+    private void handleFileEvent(@NonNull WorkSessionBridge.FileEvent event) {
+        if ("done".equals(event.state) && "download".equals(event.direction)) {
+            PendingDownload download = pendingDownloads.remove(event.id);
+            if (download == null) {
+                // Late/post-cancel/post-detach native download "done" with no pending SAF target:
+                // close any committed native fd and never fall through to claim "done" unverified.
+                int orphanFd = bridge.takeCommittedDownloadFd(event.id);
+                if (orphanFd >= 0) {
+                    WorkFileStore.closeQuietly(fdAdopter.adopt(orphanFd));
+                }
+                return;
+            }
+            // Keep the download in a non-terminal "finishing" state until SAF publication and
+            // destination verification succeed; never claim "done" prematurely.
+            state.applyFileEvent(new WorkSessionBridge.FileEvent(
+                    event.id, event.name, event.direction, "finishing",
+                    event.bytesDone, event.totalBytes, null));
+            {
+                int rawFd = bridge.takeCommittedDownloadFd(event.id);
+                ParcelFileDescriptor adopted = rawFd >= 0 ? fdAdopter.adopt(rawFd) : null;
+                if (released || !state.matchesAttachment(download.identity)
+                        || !state.grants().filesRead || state.isTransferCancelled(event.id)) {
+                    WorkFileStore.closeQuietly(adopted);
+                    WorkFileStore.deleteQuietly(download.staging);
+                    state.completeTransferPublication(event.id, false, true,
+                            str("ws_err_download_aborted",
+                                    "Download was cancelled before saving."));
+                    return;
+                }
+                if (bridge.requiresCommittedDownloadFd() && adopted == null) {
+                    WorkFileStore.deleteQuietly(download.staging);
+                    state.completeTransferPublication(event.id, false, false,
+                            str("ws_err_download_fd_unavailable",
+                                    "Verified native download handle was unavailable."));
+                } else if (download.targetUri == null
+                        || !WorkFileStore.isAuthorizedSafUri(download.targetUri)) {
+                    WorkFileStore.closeQuietly(adopted);
+                    WorkFileStore.deleteQuietly(download.staging);
+                    state.completeTransferPublication(event.id, false, false,
+                            str("ws_err_download_destination_unauthorized",
+                                    "No authorized destination was selected for the downloaded file."));
+                } else {
+                    Uri target = download.targetUri;
+                    File staging = download.staging;
+                    long expectedSize = download.expectedSize;
+                    WorkHostState.AttachmentIdentity identity = download.identity;
+                    Context context = appContext;
+                    ParcelFileDescriptor sourcePfd = adopted;
+                    try {
+                        worker.execute(() -> {
+                            if (released || !state.matchesAttachment(identity)
+                                    || !state.grants().filesRead
+                                    || state.isTransferCancelled(event.id)) {
+                                WorkFileStore.closeQuietly(sourcePfd);
+                                WorkFileStore.deleteQuietly(staging);
+                                runOnMain(() -> state.completeTransferPublication(event.id,
+                                        false, true,
+                                        str("ws_err_download_aborted",
+                                                "Download was cancelled before saving.")));
+                                return;
+                            }
+                            boolean saved;
+                            try {
+                                if (context == null) {
+                                    WorkFileStore.closeQuietly(sourcePfd);
+                                    saved = false;
+                                } else if (sourcePfd != null) {
+                                    saved = WorkFileStore.publishDownloadFromFd(
+                                            context, sourcePfd, target, expectedSize);
+                                } else {
+                                    saved = WorkFileStore.publishDownload(
+                                            context, staging, target, expectedSize);
+                                }
+                            } finally {
+                                WorkFileStore.deleteQuietly(staging);
+                            }
+                            runOnMain(() -> {
+                                if (released || !state.matchesAttachment(identity)
+                                        || !state.grants().filesRead
+                                        || state.isTransferCancelled(event.id)) {
+                                    state.completeTransferPublication(event.id, false, true,
+                                            str("ws_err_download_aborted",
+                                                    "Download was cancelled before saving."));
+                                    return;
+                                }
+                                state.completeTransferPublication(event.id, saved, false,
+                                        saved ? null
+                                                : str("ws_err_download_save_failed",
+                                                        "Could not save the downloaded file."));
+                            });
+                        });
+                    } catch (RejectedExecutionException rejected) {
+                        WorkFileStore.closeQuietly(sourcePfd);
+                        WorkFileStore.deleteQuietly(staging);
+                        state.completeTransferPublication(event.id, false, false,
+                                str("ws_err_download_save_failed",
+                                        "Could not save the downloaded file."));
+                    }
+                }
+            }
+            return;
+        }
+        if ("resumable".equals(event.state)) {
+            PendingDownload pausedDownload = pendingDownloads.get(event.id);
+            if (pausedDownload != null) {
+                pendingDownloads.put(event.id, pausedDownload.markResumable());
+            }
+            state.applyFileEvent(event);
+            return;
+        }
+        if ("done".equals(event.state)) {
+            PendingUpload upload = pendingUploads.remove(event.id);
+            if (upload != null) WorkFileStore.deleteQuietly(upload.staging);
+        } else if ("failed".equals(event.state) || "cancelled".equals(event.state)) {
+            PendingDownload download = pendingDownloads.remove(event.id);
+            if (download != null) WorkFileStore.deleteQuietly(download.staging);
+            PendingUpload upload = pendingUploads.remove(event.id);
+            if (upload != null) WorkFileStore.deleteQuietly(upload.staging);
+        }
+        state.applyFileEvent(event);
+    }
+
+    private void runOnMain(@NonNull Runnable action) {
+        if (!autoPoll) {
+            mainExecutor.execute(action);
+            return;
+        }
+        Looper looper = Looper.getMainLooper();
+        if (looper == null || Looper.myLooper() == looper) action.run();
+        else mainExecutor.execute(action);
+    }
+
+    // ------------------------------------------------------------------
+    // Shared-folder & clipboard file transfers (RWBN kind 11 / kind 7 / kind 8)
+    // ------------------------------------------------------------------
+
+    private void startDownload(long shareId, @NonNull NativeWorkstation.FileEntrySummary entry,
+                               long policyRevision, @Nullable Uri targetUri) {
+        WorkHostState.AttachmentIdentity identity = state.currentAttachmentIdentity();
+        if (identity == null || !bridge.isConnected()) {
+            host.onWorkError("download", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE,
+                    str("ws_err_download_needs_session",
+                            "Downloads require an attached workstation.")));
+            return;
+        }
+        if (targetUri == null || !WorkFileStore.isAuthorizedSafUri(targetUri)) {
+            host.onWorkError("download", new NativeApiException(
+                    NativeApiException.Kind.INVALID_ARGUMENT,
+                    str("ws_err_download_choose_destination",
+                            "Choose an authorized destination document before downloading.")));
+            return;
+        }
+        Context context = appContext;
+        File staging = context == null ? null : WorkFileStore.newDownloadStaging(context);
+        if (staging == null) {
+            host.onWorkError("download", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE,
+                    str("ws_err_file_storage_unavailable",
+                            "Local staging storage is unavailable.")));
+            return;
+        }
+        if (entry.sha256 == null || entry.sha256.isEmpty()) {
+            WorkFileStore.deleteQuietly(staging);
+            host.onWorkError("download", new NativeApiException(
+                    NativeApiException.Kind.INVALID_ARGUMENT,
+                    str("ws_err_download_integrity_missing",
+                            "The host did not return file integrity metadata.")));
+            return;
+        }
+        long id = nextTransferId.getAndIncrement();
+        pendingDownloads.put(id, new PendingDownload(identity, entry.name, staging, targetUri,
+                entry.size, false));
+        // Wire contract: direct downloads bind share + entry_id as both source and destination.
+        boolean started = bridge.beginDirectFile(id, "download", shareId, entry.entryId,
+                entry.version, entry.entryId, entry.size, entry.sha256, policyRevision,
+                staging.getAbsolutePath(), entry.name);
+        if (!started) {
+            pendingDownloads.remove(id);
+            WorkFileStore.deleteQuietly(staging);
+            host.onWorkError("download", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE,
+                    str("ws_err_direct_download_failed",
+                            "Could not start the direct file download.")));
+            return;
+        }
+        state.applyFileEvent(new WorkSessionBridge.FileEvent(id, entry.name, "download",
+                "negotiating", 0, entry.size, null));
+    }
+
+    private void startUpload(@NonNull NativeWorkstation.PreparedUpload upload,
+                             @NonNull String name, long size, @NonNull String sha256,
+                             @NonNull String stagingPath) {
+        final WorkHostState.AttachmentIdentity identity = state.currentAttachmentIdentity();
+        final File staging = new File(stagingPath);
+        if (identity == null || !bridge.isConnected()) {
+            WorkFileStore.deleteQuietly(staging);
+            host.onWorkError("upload", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE,
+                    str("ws_err_upload_needs_session",
+                            "Uploads require an attached workstation.")));
+            return;
+        }
+        final long id = nextTransferId.getAndIncrement();
+        pendingUploads.put(id, new PendingUpload(identity, staging, false));
+        state.applyFileEvent(new WorkSessionBridge.FileEvent(id, name, "upload",
+                "negotiating", 0, size, null));
+        try {
+            // Native upload negotiation verifies the staged file's SHA-256 digest before sending,
+            // so always run it on the background worker rather than blocking the UI thread.
+            worker.execute(() -> {
+                if (released || !state.matchesAttachment(identity) || !bridge.isConnected()) {
+                    runOnMain(() -> failPendingUpload(id, identity, name, size, staging,
+                            str("ws_err_upload_needs_session",
+                                    "Uploads require an attached workstation.")));
+                    return;
+                }
+                boolean started;
+                try {
+                    // Wire contract: direct uploads use the PreparedUpload reservation ids verbatim.
+                    started = bridge.beginDirectFile(id, "upload", upload.shareId, upload.sourceId,
+                            upload.version, upload.destinationId, size, sha256,
+                            upload.policyRevision, stagingPath, name);
+                } catch (RuntimeException failure) {
+                    started = false;
+                }
+                if (!started) {
+                    runOnMain(() -> failPendingUpload(id, identity, name, size, staging,
+                            str("ws_err_direct_upload_failed",
+                                    "Could not start the direct file upload.")));
+                    return;
+                }
+                runOnMain(() -> {
+                    if (released || !state.matchesAttachment(identity)
+                            || !pendingUploads.containsKey(id)) {
+                        bridge.cancelFile(id);
+                        PendingUpload removed = pendingUploads.remove(id);
+                        WorkFileStore.deleteQuietly(removed != null ? removed.staging : staging);
+                    }
+                });
+            });
+        } catch (RejectedExecutionException rejected) {
+            failPendingUpload(id, identity, name, size, staging,
+                    str("ws_err_direct_upload_failed",
+                            "Could not start the direct file upload."));
+        }
+    }
+
+    private void failPendingUpload(long id, @NonNull WorkHostState.AttachmentIdentity identity,
+                                   @NonNull String name, long size, @NonNull File staging,
+                                   @NonNull String message) {
+        PendingUpload removed = pendingUploads.remove(id);
+        WorkFileStore.deleteQuietly(removed != null ? removed.staging : staging);
+        if (released || !state.matchesAttachment(identity)) return;
+        state.applyFileEvent(new WorkSessionBridge.FileEvent(id, name, "upload",
+                "failed", 0, size, message));
+        host.onWorkError("upload", new NativeApiException(
+                NativeApiException.Kind.UNAVAILABLE, message));
+    }
+
+    private boolean startClipboardFileDownload(@NonNull WorkHostState.FileOffer offer,
+                                               @Nullable Uri targetUri) {
+        WorkHostState.AttachmentIdentity identity = state.currentAttachmentIdentity();
+        if (identity == null || !bridge.isConnected()) {
+            host.onWorkError("file offer", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE,
+                    str("ws_err_clipboard_download_needs_session",
+                            "Clipboard file downloads require an attached workstation.")));
+            return false;
+        }
+        if (targetUri == null || !WorkFileStore.isAuthorizedSafUri(targetUri)) {
+            host.onWorkError("file offer", new NativeApiException(
+                    NativeApiException.Kind.INVALID_ARGUMENT,
+                    str("ws_err_download_choose_destination",
+                            "Choose an authorized destination document before downloading.")));
+            return false;
+        }
+        if (offer.shareId == 0 || offer.sourceId == 0 || offer.version == 0
+                || offer.sha256 == null || offer.sha256.isEmpty()) {
+            host.onWorkError("file offer", new NativeApiException(
+                    NativeApiException.Kind.INVALID_ARGUMENT,
+                    str("ws_err_clipboard_offer_metadata_missing",
+                            "The clipboard file offer is missing host file metadata.")));
+            return false;
+        }
+        if (!canDispatchClipboardFileNow(false)) {
+            replacePendingClipboardFileOp(
+                    PendingClipboardFileOp.download(identity, offer, targetUri));
+            if (!paused) {
+                if (state.isInputReleased() && !manualInputReleased) {
+                    takeInput();
+                } else {
+                    syncLiveMediaGrants();
+                }
+                maybeFlushPendingClipboardFileOp();
+            }
+            return true;
+        }
+        return dispatchClipboardFileDownloadNow(identity, offer, targetUri);
+    }
+
+    private boolean dispatchClipboardFileDownloadNow(
+            @NonNull WorkHostState.AttachmentIdentity identity,
+            @NonNull WorkHostState.FileOffer offer,
+            @NonNull Uri targetUri) {
+        if (released || paused || !state.matchesAttachment(identity) || !bridge.isConnected()) {
+            return false;
+        }
+        Context context = appContext;
+        File staging = context == null ? null : WorkFileStore.newDownloadStaging(context);
+        if (staging == null) {
+            host.onWorkError("file offer", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE,
+                    str("ws_err_file_storage_unavailable", "Local staging storage is unavailable.")));
+            return false;
+        }
+        long id = nextTransferId.getAndIncrement();
+        pendingDownloads.put(id, new PendingDownload(identity, offer.name, staging, targetUri,
+                offer.sizeBytes, true));
+        // Wire contract (RWBN kind 7): clipboard download sets destination_id = entry.source.
+        boolean started = bridge.beginClipboardFile(id, "download", offer.shareId, offer.sourceId,
+                offer.version, offer.sourceId, offer.sizeBytes, offer.sha256,
+                staging.getAbsolutePath(), offer.name);
+        if (!started) {
+            pendingDownloads.remove(id);
+            WorkFileStore.deleteQuietly(staging);
+            host.onWorkError("file offer", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE,
+                    str("ws_err_clipboard_file_failed",
+                            "Could not start the clipboard file download.")));
+            return false;
+        }
+        state.applyFileEvent(new WorkSessionBridge.FileEvent(id, offer.name, "download",
+                "negotiating", 0, offer.sizeBytes, null));
+        return true;
+    }
+
+    private boolean startClipboardFileUpload(@NonNull String name, long size, @NonNull String sha256,
+                                             @NonNull String stagingPath) {
+        WorkHostState.AttachmentIdentity identity = state.currentAttachmentIdentity();
+        File staging = new File(stagingPath);
+        if (identity == null || !bridge.isConnected() || !state.grants().filesWrite) {
+            WorkFileStore.deleteQuietly(staging);
+            host.onWorkError("clipboard upload", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE,
+                    str("ws_err_files_write_denied",
+                            "Clipboard file uploads require an attached workstation with file write access.")));
+            return false;
+        }
+        if (!canDispatchClipboardFileNow(true)) {
+            replacePendingClipboardFileOp(
+                    PendingClipboardFileOp.upload(identity, name, size, sha256, stagingPath));
+            if (!paused) {
+                if (state.isInputReleased() && !manualInputReleased) {
+                    takeInput();
+                } else {
+                    syncLiveMediaGrants();
+                }
+                maybeFlushPendingClipboardFileOp();
+            }
+            return true;
+        }
+        return dispatchClipboardFileUploadNow(identity, name, size, sha256, stagingPath);
+    }
+
+    private boolean dispatchClipboardFileUploadNow(
+            @NonNull WorkHostState.AttachmentIdentity identity,
+            @NonNull String name, long size, @NonNull String sha256,
+            @NonNull String stagingPath) {
+        final File staging = new File(stagingPath);
+        if (released || paused || !state.matchesAttachment(identity) || !bridge.isConnected()
+                || !state.grants().filesWrite) {
+            WorkFileStore.deleteQuietly(staging);
+            return false;
+        }
+        final long id = nextTransferId.getAndIncrement();
+        final WorkSessionBridge.ClipboardFileEntry announced =
+                new WorkSessionBridge.ClipboardFileEntry(1L, id, 1L, size, sha256, name);
+        pendingUploads.put(id, new PendingUpload(identity, staging, true));
+        state.applyFileEvent(new WorkSessionBridge.FileEvent(id, name, "upload",
+                "negotiating", 0, size, null));
+        try {
+            // Announce and negotiate off the UI thread so SHA-256 verification never stalls UI.
+            worker.execute(() -> {
+                if (released || !state.matchesAttachment(identity) || !bridge.isConnected()) {
+                    runOnMain(() -> failPendingClipboardUpload(id, identity, name, size, staging,
+                            str("ws_err_clipboard_upload_needs_session",
+                                    "Clipboard file uploads require an attached workstation.")));
+                    return;
+                }
+                boolean announcedOk;
+                try {
+                    announcedOk = bridge.copyClipboardFiles(Collections.singletonList(announced));
+                } catch (RuntimeException failure) {
+                    announcedOk = false;
+                }
+                if (!announcedOk) {
+                    runOnMain(() -> failPendingClipboardUpload(id, identity, name, size, staging,
+                            str("ws_err_clipboard_upload_announce_failed",
+                                    "Could not announce the clipboard file to the host.")));
+                    return;
+                }
+                boolean started;
+                try {
+                    // Wire contract (RWBN kind 7): clipboard upload sets destination_id = 1.
+                    started = bridge.beginClipboardFile(id, "upload", 1L, id, 1L, 1L, size, sha256,
+                            stagingPath, name);
+                } catch (RuntimeException failure) {
+                    started = false;
+                }
+                if (!started) {
+                    runOnMain(() -> failPendingClipboardUpload(id, identity, name, size, staging,
+                            str("ws_err_clipboard_upload_start_failed",
+                                    "Could not start the clipboard file upload.")));
+                    return;
+                }
+                runOnMain(() -> {
+                    if (released || !state.matchesAttachment(identity)
+                            || !pendingUploads.containsKey(id)) {
+                        bridge.cancelFile(id);
+                        PendingUpload removed = pendingUploads.remove(id);
+                        WorkFileStore.deleteQuietly(removed != null ? removed.staging : staging);
+                    }
+                });
+            });
+            return true;
+        } catch (RejectedExecutionException rejected) {
+            failPendingClipboardUpload(id, identity, name, size, staging,
+                    str("ws_err_clipboard_upload_start_failed",
+                            "Could not start the clipboard file upload."));
+            return false;
+        }
+    }
+
+    private void failPendingClipboardUpload(long id,
+                                            @NonNull WorkHostState.AttachmentIdentity identity,
+                                            @NonNull String name, long size,
+                                            @NonNull File staging, @NonNull String message) {
+        PendingUpload removed = pendingUploads.remove(id);
+        WorkFileStore.deleteQuietly(removed != null ? removed.staging : staging);
+        if (released || !state.matchesAttachment(identity)) return;
+        state.applyFileEvent(new WorkSessionBridge.FileEvent(id, name, "upload",
+                "failed", 0, size, message));
+        host.onWorkError("clipboard upload", new NativeApiException(
+                NativeApiException.Kind.UNAVAILABLE, message));
+    }
+
+    private boolean canDispatchClipboardFileNow(boolean upload) {
+        if (released || paused || !bridge.isConnected() || state.isInputReleased()) return false;
+        if (bridge.isNegotiationInFlight()) return false;
+        return upload ? bridge.isClipboardFilesWriteLive() : bridge.isClipboardFilesReadLive();
+    }
+
+    private void replacePendingClipboardFileOp(@NonNull PendingClipboardFileOp next) {
+        clearPendingClipboardFileOp();
+        pendingClipboardFileOp = next;
+    }
+
+    private void clearPendingClipboardFileOp() {
+        PendingClipboardFileOp old = pendingClipboardFileOp;
+        pendingClipboardFileOp = null;
+        if (old != null && old.stagingPath != null) {
+            WorkFileStore.deleteQuietly(new File(old.stagingPath));
+        }
+    }
+
+    private boolean hasActiveClipboardFileTransfer(boolean upload) {
+        if (upload) {
+            for (PendingUpload item : pendingUploads.values()) {
+                if (item.clipboard && state.matchesAttachment(item.identity)) return true;
+            }
+            return false;
+        }
+        for (PendingDownload item : pendingDownloads.values()) {
+            if (item.clipboard && state.matchesAttachment(item.identity)) return true;
+        }
+        return false;
+    }
+
+    private void maybeFlushPendingClipboardFileOp() {
+        if (flushingClipboardFileOp) return;
+        PendingClipboardFileOp pending = pendingClipboardFileOp;
+        if (pending == null) return;
+        if (released || !state.matchesAttachment(pending.identity)) {
+            clearPendingClipboardFileOp();
+            return;
+        }
+        if (paused || !bridge.isConnected() || state.isInputReleased()) return;
+        if (!canDispatchClipboardFileNow(pending.isUpload)) return;
+        flushingClipboardFileOp = true;
+        try {
+            // Keep pendingClipboardFileOp populated across state.applyFileEvent() inside dispatch
+            // so synchronous grant refreshes never stop the clipboard-file route before upload
+            // announcement/negotiation runs even when text clipboard is disabled.
+            if (pending.isUpload) {
+                if (pending.name != null && pending.sha256 != null && pending.stagingPath != null) {
+                    dispatchClipboardFileUploadNow(pending.identity, pending.name, pending.size,
+                            pending.sha256, pending.stagingPath);
+                }
+            } else if (pending.offer != null && pending.targetUri != null) {
+                dispatchClipboardFileDownloadNow(pending.identity, pending.offer, pending.targetUri);
+            }
+            if (pendingClipboardFileOp == pending) {
+                pendingClipboardFileOp = null;
+            }
+        } finally {
+            flushingClipboardFileOp = false;
+        }
+    }
+
+    void resumeFileTransfer(long transferId) {
+        final WorkHostState.AttachmentIdentity current = state.currentAttachmentIdentity();
+        if (!bridge.isConnected() || !state.hasAttachment() || current == null) {
+            String msg = str("ws_err_resume_needs_session",
+                    "Resume requires an attached workstation.");
+            state.clearResumeNegotiation(transferId, true, msg);
+            host.onWorkError("file transfer", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE, msg));
+            return;
+        }
+        final PendingDownload pendingDownload = pendingDownloads.get(transferId);
+        boolean transferIsDownload = false;
+        String idString = Long.toUnsignedString(transferId);
+        for (WorkHostState.FileTransfer item : state.transfers()) {
+            if (idString.equals(item.id)) {
+                transferIsDownload = "download".equals(item.direction)
+                        || "incoming".equals(item.direction);
+                break;
+            }
+        }
+        if (transferIsDownload && pendingDownload == null) {
+            String msg = str("ws_err_resume_missing_destination",
+                    "Download cannot resume without its local destination binding.");
+            state.clearResumeNegotiation(transferId, false, msg);
+            host.onWorkError("file transfer", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE, msg));
+            return;
+        }
+        if (pendingDownload != null) {
+            boolean continuous = pendingDownload.resumable
+                    && pendingDownload.originInstanceId == current.instanceId
+                    && pendingDownload.originGeneration == current.generation
+                    && current.generation != 0L
+                    && pendingDownload.originRole.equals(current.role)
+                    && pendingDownload.staging != null
+                    && pendingDownload.staging.isFile()
+                    && WorkFileStore.isAuthorizedSafUri(pendingDownload.targetUri);
+            if (!continuous) {
+                pendingDownloads.remove(transferId);
+                WorkFileStore.deleteQuietly(pendingDownload.staging);
+                String msg = str("ws_err_resume_different_session",
+                        "Download cannot resume across a different workstation session.");
+                state.clearResumeNegotiation(transferId, false, msg);
+                host.onWorkError("file transfer", new NativeApiException(
+                        NativeApiException.Kind.UNAVAILABLE, msg));
+                return;
+            }
+        }
+        try {
+            worker.execute(() -> {
+                if (released || !state.matchesAttachment(current) || !bridge.isConnected()) {
+                    runOnMain(() -> {
+                        if (!released && state.matchesAttachment(current)) {
+                            String msg = str("ws_err_resume_needs_session",
+                                    "Resume requires an attached workstation.");
+                            state.clearResumeNegotiation(transferId, true, msg);
+                            host.onWorkError("file transfer", new NativeApiException(
+                                    NativeApiException.Kind.UNAVAILABLE, msg));
+                        }
+                    });
+                    return;
+                }
+                boolean resumed;
+                try {
+                    resumed = bridge.beginResumeFile(transferId);
+                } catch (RuntimeException failure) {
+                    resumed = false;
+                }
+                final boolean succeeded = resumed;
+                runOnMain(() -> {
+                    if (released || !state.matchesAttachment(current)) {
+                        if (succeeded) bridge.cancelFile(transferId);
+                        return;
+                    }
+                    if (!succeeded) {
+                        drainFileEvents();
+                        String resumeErr = str("ws_err_transfer_resume_failed",
+                                "Could not resume the file transfer.");
+                        state.clearResumeNegotiation(transferId, true, resumeErr);
+                        host.onWorkError("file transfer", new NativeApiException(
+                                NativeApiException.Kind.UNAVAILABLE, resumeErr));
+                        return;
+                    }
+                    PendingDownload liveDownload = pendingDownloads.get(transferId);
+                    if (liveDownload != null) {
+                        pendingDownloads.put(transferId, liveDownload.reboundTo(current));
+                    }
+                });
+            });
+        } catch (RejectedExecutionException rejected) {
+            String resumeErr = str("ws_err_transfer_resume_failed",
+                    "Could not resume the file transfer.");
+            state.clearResumeNegotiation(transferId, true, resumeErr);
+            host.onWorkError("file transfer", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE, resumeErr));
+        }
+    }
+
+    void cancelFileTransfer(long transferId) {
+        bridge.cancelFile(transferId);
+        PendingDownload download = pendingDownloads.remove(transferId);
+        if (download != null) WorkFileStore.deleteQuietly(download.staging);
+        PendingUpload upload = pendingUploads.remove(transferId);
+        if (upload != null) WorkFileStore.deleteQuietly(upload.staging);
+        if (!bridge.isConnected() && attachedTicket != null) {
+            // Cancelling an active host-side transfer retires the single-slot TLS transport.
+            handleTransportLoss();
+        }
     }
 
     /** Alias for {@link #pollSurfaces()} used by the live poll loop and tests. */
@@ -617,10 +1840,134 @@ public final class WorkSessionController implements WorkHostState.Listener {
         pollSurfaces();
     }
 
-    private void handlePollEvents() {
-        String event = bridge.lastPollEvent();
-        String service = bridge.lastPollService();
-        if (event == null) return;
+    /** Test/preview seam for replacing the platform microphone capture. */
+    void setMicrophoneCaptureForTest(@Nullable WorkMicrophoneCapture capture) {
+        microphoneCapture = capture;
+    }
+
+    private boolean microphoneAllowed() {
+        return state.supportsMicrophone()
+                && state.grants().hasPeripheral("microphone")
+                && state.isPeripheralClassEnabled("microphone")
+                && microphoneCapture != null
+                && microphoneCapture.canStart();
+    }
+
+    private void sendMicrophoneBlock(@NonNull short[] pcm) {
+        long activeGen = boundMicGeneration;
+        WorkMicrophoneCapture capture = microphoneCapture;
+        if (activeGen == 0 || capture == null || capture.captureGeneration() != activeGen) return;
+        if (!microphoneBound || !bridge.isConnected() || state.isInputReleased()) return;
+        if (!microphoneAllowed()) return;
+        bridge.sendMicrophonePcm(pcm);
+    }
+
+    private void stopMicrophoneCapture() {
+        boundMicGeneration = 0;
+        WorkMicrophoneCapture capture = microphoneCapture;
+        if (capture != null && capture.isActive()) capture.stop();
+        if (state.isMicrophoneActive()) state.setMicrophoneActive(false);
+    }
+
+    private void syncBridgeCapabilities() {
+        boolean tabletGranted = state.grants().control
+                && state.supportsPenInput()
+                && state.grants().hasPeripheral("tablet")
+                && state.isPeripheralClassEnabled("tablet");
+        bridge.setCapabilities(state.supportsSecurityKeys(), state.supportsWheelInput(),
+                state.supportsPenInput(), state.supportsClipboardImages(),
+                state.supportsFilesDownload(), state.supportsMultiApp(),
+                state.supportsMicrophone(), state.supportsDesktopPresentation(),
+                tabletGranted);
+    }
+
+    private void drainPollEvents() {
+        handleSinglePollEvent(bridge.lastPollEvent(), bridge.lastPollService());
+        if (bridge.lastRequestKeyframe()) {
+            requestKeyframe();
+        }
+        for (int i = 0; i < MAX_EVENTS_PER_POLL; i++) {
+            String nextEvent;
+            try {
+                nextEvent = bridge.pollTransportEvent();
+            } catch (RuntimeException failure) {
+                break;
+            }
+            if (nextEvent == null || "none".equals(nextEvent)) break;
+            handleSinglePollEvent(nextEvent, bridge.lastPollService());
+            if (bridge.lastRequestKeyframe()) {
+                requestKeyframe();
+            }
+            if ("connection_lost".equals(nextEvent) || !bridge.isConnected()) break;
+        }
+    }
+
+    private void handleSinglePollEvent(@Nullable String event, @Nullable String service) {
+        if (event == null || "none".equals(event)) return;
+        if ("video_bound".equals(event)) {
+            videoRequested = true;
+            videoBound = true;
+            videoHostStopped = false;
+            // Installing a new VideoLease retires prior input/playback/clipboard consents on host.
+            inputRequested = false;
+            playbackRequested = false;
+            clipboardRequested = false;
+            lastClipboardRead = false;
+            lastClipboardWrite = false;
+            lastClipboardFilesRead = false;
+            lastClipboardFilesWrite = false;
+            microphoneRequested = false;
+            microphoneBound = false;
+            stopMicrophoneCapture();
+            webAuthnRequested = false;
+            resolvePendingPresentationOnVideoBound();
+            return;
+        }
+        if ("video_retrying".equals(event)) {
+            videoBound = false;
+            if (pendingPresentationTarget == WorkHostState.PresentationKind.FULL_DESKTOP
+                    && pendingPresentationIdentity != null) {
+                WorkHostState.AttachmentIdentity identity = pendingPresentationIdentity;
+                pendingPresentationIdentity = null;
+                pendingPresentationTarget = null;
+                state.failPresentationTransition(identity,
+                        str("ws_err_full_desktop_refused",
+                                "Host presentation could not switch to full desktop."));
+            }
+            return;
+        }
+        if ("bound".equals(event) && "input".equals(service)) {
+            inputRequested = true;
+            inputHostStopped = false;
+        }
+        if (("stopped".equals(event) || "refused".equals(event)) && "video".equals(service)) {
+            videoRequested = false;
+            videoBound = false;
+            videoHostStopped = true;
+            videoDecoder.clear();
+            if (pendingPresentationIdentity != null && pendingPresentationTarget != null) {
+                WorkHostState.AttachmentIdentity identity = pendingPresentationIdentity;
+                pendingPresentationIdentity = null;
+                pendingPresentationTarget = null;
+                state.failPresentationTransition(identity,
+                        str("ws_err_full_desktop_refused",
+                                "Host presentation could not switch to full desktop."));
+            }
+        }
+        if (("stopped".equals(event) || "refused".equals(event)) && "input".equals(service)) {
+            inputRequested = false;
+            inputHostStopped = true;
+            inputRouter.releaseHeldInput();
+        }
+        if ("bound".equals(event) && "microphone".equals(service)) {
+            microphoneBound = true;
+        }
+        if (("stopped".equals(event) || "refused".equals(event)) && "microphone".equals(service)) {
+            microphoneBound = false;
+            microphoneRequested = false;
+            microphoneHostStopped = true;
+            stopMicrophoneCapture();
+        }
         if (("stopped".equals(event) || "refused".equals(event)) && "playback".equals(service)) {
             audioPlayer.clear();
             playbackRequested = false;
@@ -632,6 +1979,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
             clipboardHostStopped = true;
             lastClipboardRead = false;
             lastClipboardWrite = false;
+            lastClipboardFilesRead = false;
+            lastClipboardFilesWrite = false;
         }
         if (("stopped".equals(event) || "refused".equals(event)) && "webauthn".equals(service)) {
             webAuthnBridge.onConnectionLost();
@@ -641,9 +1990,44 @@ public final class WorkSessionController implements WorkHostState.Listener {
     }
 
     private void syncLiveMediaGrants() {
+        if (released || paused) return;
         boolean attached = bridge.isConnected() && state.hasAttachment()
                 && !state.isDetached() && !state.isBlocked() && !state.isEnded();
         boolean inputReleased = state.isInputReleased();
+        if (!attached) {
+            videoRequested = false;
+            videoBound = false;
+            inputRequested = false;
+            if (videoDecoder.hasCodec() || !videoDecoder.isBlanked()) videoDecoder.clear();
+            if (boundPrimarySurface != null) boundPrimarySurface.setBlanked(true);
+            if (presentation != null) presentation.setBlanked(true);
+        }
+
+        // 1. Video negotiation (RWBN kind 5/6) — serialized, sets flag only on success.
+        if (attached && !inputReleased && !videoHostStopped && !videoRequested
+                && !videoBound && !bridge.isVideoLive() && !bridge.isNegotiationInFlight()) {
+            boolean workspace = state.presentationKind()
+                    == WorkHostState.PresentationKind.FULL_DESKTOP
+                    || pendingPresentationTarget
+                    == WorkHostState.PresentationKind.FULL_DESKTOP;
+            if (bridge.beginVideo(workspace)) {
+                videoRequested = true;
+            }
+        }
+
+        // 2. Focused presented surface input negotiation (BeginInput) — only after rendered frame.
+        if (attached && !inputReleased && state.grants().control && !inputHostStopped
+                && !inputRequested && !bridge.isInputLive() && !bridge.isNegotiationInFlight()) {
+            long[] target = resolvePresentedInputTarget();
+            if (target != null) {
+                bridge.focusSurface(target[0], target[1]);
+                if (bridge.beginInput(target[0], target[1])) {
+                    inputRequested = true;
+                }
+            }
+        }
+
+        // 3. Playback audio.
         boolean playback = attached && !inputReleased
                 && state.grants().hasPeripheral("playback");
         if (playback != lastGrantedPlayback) {
@@ -661,21 +2045,46 @@ public final class WorkSessionController implements WorkHostState.Listener {
             playbackRequested = false;
         } else {
             audioPlayer.setPlaybackEnabled(true);
-            if (!playbackRequested) {
-                bridge.controlChannel("{\"op\":\"begin_audio\",\"direction\":\"playback\"}");
-                playbackRequested = true;
+            if (!playbackRequested && !bridge.isNegotiationInFlight()) {
+                if (bridge.controlChannel("{\"op\":\"begin_audio\",\"direction\":\"playback\"}")) {
+                    playbackRequested = true;
+                }
             }
         }
+
+        // 4. Clipboard (text, images, and bidirectional clipboard file offers).
         boolean read = attached && !inputReleased && state.grants().clipboardRead
                 && state.clipboardReadEnabled();
         boolean write = attached && !inputReleased && state.grants().clipboardWrite
                 && state.clipboardWriteEnabled();
-        if (read != lastGrantedClipboardRead || write != lastGrantedClipboardWrite) {
+        PendingClipboardFileOp pendingClip = pendingClipboardFileOp;
+        boolean pendingClipDownload = pendingClip != null && !pendingClip.isUpload
+                && state.matchesAttachment(pendingClip.identity);
+        boolean pendingClipUpload = pendingClip != null && pendingClip.isUpload
+                && state.matchesAttachment(pendingClip.identity);
+        boolean activeClipDownload = hasActiveClipboardFileTransfer(false);
+        boolean activeClipUpload = hasActiveClipboardFileTransfer(true);
+        boolean clipFileReadNeeded = pendingClipDownload || activeClipDownload;
+        boolean clipFileWriteNeeded = pendingClipUpload || activeClipUpload;
+        // RWBN clipboard mask enforces: (read || write), (files_read => read), and
+        // (files_write => write). Request directional wire clipboard access when a clipboard
+        // file transfer needs it, while local text/image clipboard stays gated solely on read/write.
+        boolean wireRead = attached && !inputReleased
+                && (read || (clipFileReadNeeded && state.grants().clipboardRead && state.grants().filesRead));
+        boolean wireWrite = attached && !inputReleased
+                && (write || (clipFileWriteNeeded && state.grants().clipboardWrite && state.grants().filesWrite));
+        boolean filesRead = wireRead && state.grants().filesRead;
+        boolean filesWrite = wireWrite && state.grants().filesWrite;
+        if (wireRead != lastGrantedClipboardRead || wireWrite != lastGrantedClipboardWrite
+                || filesRead != lastGrantedClipboardFilesRead
+                || filesWrite != lastGrantedClipboardFilesWrite) {
             clipboardHostStopped = false;
-            lastGrantedClipboardRead = read;
-            lastGrantedClipboardWrite = write;
+            lastGrantedClipboardRead = wireRead;
+            lastGrantedClipboardWrite = wireWrite;
+            lastGrantedClipboardFilesRead = filesRead;
+            lastGrantedClipboardFilesWrite = filesWrite;
         }
-        if (!read && !write) {
+        if (!wireRead && !wireWrite && !filesRead && !filesWrite) {
             if (clipboardRequested && attached && !inputReleased) {
                 bridge.controlChannel("{\"op\":\"stop_clipboard\"}");
             }
@@ -683,27 +2092,75 @@ public final class WorkSessionController implements WorkHostState.Listener {
             clipboardRequested = false;
             lastClipboardRead = false;
             lastClipboardWrite = false;
+            lastClipboardFilesRead = false;
+            lastClipboardFilesWrite = false;
         } else if (clipboardHostStopped) {
             clipboardBridge.detach();
             clipboardRequested = false;
             lastClipboardRead = false;
             lastClipboardWrite = false;
+            lastClipboardFilesRead = false;
+            lastClipboardFilesWrite = false;
         } else {
-            if (clipboardRequested
-                    && (read != lastClipboardRead || write != lastClipboardWrite)) {
+            if (clipboardRequested && (wireRead != lastClipboardRead || wireWrite != lastClipboardWrite
+                    || filesRead != lastClipboardFilesRead
+                    || filesWrite != lastClipboardFilesWrite)) {
                 bridge.controlChannel("{\"op\":\"stop_clipboard\"}");
                 clipboardRequested = false;
             }
-            if (!clipboardRequested) {
-                String op = "{\"op\":\"begin_clipboard\",\"read\":" + read
-                        + ",\"write\":" + write + "}";
-                bridge.controlChannel(op);
-                clipboardRequested = true;
-                lastClipboardRead = read;
-                lastClipboardWrite = write;
+            if (!clipboardRequested && !bridge.isNegotiationInFlight()) {
+                boolean interleaved = state.supportsClipboardImages() || filesRead || filesWrite;
+                String op = "{\"op\":\"begin_clipboard\",\"read\":" + wireRead
+                        + ",\"write\":" + wireWrite
+                        + ",\"files_read\":" + filesRead
+                        + ",\"files_write\":" + filesWrite
+                        + ",\"interleaved\":" + interleaved + "}";
+                if (bridge.controlChannel(op)) {
+                    clipboardRequested = true;
+                    lastClipboardRead = wireRead;
+                    lastClipboardWrite = wireWrite;
+                    lastClipboardFilesRead = filesRead;
+                    lastClipboardFilesWrite = filesWrite;
+                }
             }
             clipboardBridge.updateGrants(read, write);
         }
+
+        // 5. Microphone capture (generation-owned and capability-gated).
+        boolean microphone = attached && !inputReleased && microphoneAllowed();
+        if (microphone != lastGrantedMicrophone) {
+            microphoneHostStopped = false;
+            lastGrantedMicrophone = microphone;
+        }
+        if (!microphone) {
+            if (microphoneRequested && attached && !inputReleased) {
+                bridge.controlChannel("{\"op\":\"stop_audio\",\"direction\":\"microphone\"}");
+            }
+            microphoneRequested = false;
+            microphoneBound = false;
+            stopMicrophoneCapture();
+        } else if (microphoneHostStopped) {
+            microphoneBound = false;
+            stopMicrophoneCapture();
+        } else {
+            if (!microphoneRequested && !bridge.isNegotiationInFlight()) {
+                boolean started = bridge.controlChannel(
+                        "{\"op\":\"begin_audio\",\"direction\":\"microphone\"}");
+                if (started) microphoneRequested = true;
+            }
+            if (microphoneBound && microphoneCapture != null
+                    && !microphoneCapture.isActive()) {
+                boolean started = microphoneCapture.start();
+                boundMicGeneration = started ? microphoneCapture.captureGeneration() : 0;
+                state.setMicrophoneActive(started);
+                if (!started) {
+                    microphoneHostStopped = true;
+                    microphoneBound = false;
+                }
+            }
+        }
+
+        // 6. Security key (WebAuthn).
         boolean securityKey = attached && !inputReleased && state.grants().control
                 && state.grants().hasPeripheral(NativeWorkstation.PERIPHERAL_SECURITY_KEY)
                 && state.supportsSecurityKeys() && state.securityKeyEnabled();
@@ -721,19 +2178,36 @@ public final class WorkSessionController implements WorkHostState.Listener {
             webAuthnBridge.setEnabled(false);
         } else {
             webAuthnBridge.setEnabled(true);
-            if (!webAuthnRequested) {
+            if (!webAuthnRequested && !bridge.isNegotiationInFlight()) {
                 boolean started = bridge.controlChannel("{\"op\":\"begin_webauthn\"}");
                 if (started) webAuthnRequested = true;
             }
         }
-        if (!attached) {
-            if (videoDecoder.hasCodec() || !videoDecoder.isBlanked()) videoDecoder.clear();
-            if (presentation != null) presentation.setBlanked(true);
+    }
+
+    @Nullable
+    private long[] resolvePresentedInputTarget() {
+        List<WorkSessionBridge.Surface> current = surfaces;
+        for (WorkSessionBridge.Surface s : current) {
+            if (s.focused && s.presented && s.surfaceId != 0 && s.incarnation != 0) {
+                return new long[]{s.surfaceId, s.incarnation};
+            }
         }
+        long win = presentedWindow;
+        long inc = presentedIncarnation;
+        if (win != 0 && inc != 0) {
+            if (current.isEmpty()) return new long[]{win, inc};
+            for (WorkSessionBridge.Surface s : current) {
+                if (s.surfaceId == win && (s.incarnation == 0 || s.incarnation == inc)) {
+                    return new long[]{win, inc};
+                }
+            }
+        }
+        return null;
     }
 
     private void drainLiveMedia() {
-        if (!bridge.isConnected()) return;
+        if (!bridge.isConnected() || released || paused) return;
         for (int i = 0; i < MAX_VIDEO_FRAMES_PER_POLL; i++) {
             WorkVideoDecoder.Frame frame;
             try {
@@ -744,6 +2218,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
             if (frame == null) break;
             videoDecoder.decode(frame);
         }
+        // Always pump pending decoded output even when no new input frame arrived this tick.
+        videoDecoder.drainOutput();
         for (int i = 0; i < MAX_AUDIO_BLOCKS_PER_POLL; i++) {
             short[] block;
             try {
@@ -755,15 +2231,87 @@ public final class WorkSessionController implements WorkHostState.Listener {
             audioPlayer.playBlock(block);
             java.util.Arrays.fill(block, (short) 0);
         }
+        final WorkHostState.AttachmentIdentity clipIdentity = state.currentAttachmentIdentity();
         WorkSessionBridge.ClipboardText incoming;
         try {
             incoming = bridge.pollClipboard();
         } catch (RuntimeException failure) {
             incoming = null;
         }
-        if (incoming != null && state.grants().clipboardRead
+        if (incoming != null && clipIdentity != null && state.grants().clipboardRead
                 && state.clipboardReadEnabled() && !state.isInputReleased()) {
-            clipboardBridge.applyRemote(incoming.revision, incoming.text);
+            final WorkSessionBridge.ClipboardText clip = incoming;
+            runOnMain(() -> {
+                if (released || paused || !state.matchesAttachment(clipIdentity)
+                        || !state.grants().clipboardRead || !state.clipboardReadEnabled()
+                        || state.isInputReleased()) {
+                    return;
+                }
+                clipboardBridge.applyRemote(clip.revision, clip.text);
+            });
+        }
+        WorkSessionBridge.ClipboardImage image;
+        try {
+            image = bridge.pollClipboardImage();
+        } catch (RuntimeException failure) {
+            image = null;
+        }
+        if (image != null) {
+            if (clipIdentity != null && state.grants().clipboardRead
+                    && state.clipboardReadEnabled()
+                    && !state.isInputReleased() && state.supportsClipboardImages()) {
+                final WorkSessionBridge.ClipboardImage delivered = image;
+                runOnMain(() -> {
+                    byte[] rgba = delivered.rgba();
+                    try {
+                        if (released || paused || !state.matchesAttachment(clipIdentity)
+                                || !state.grants().clipboardRead
+                                || !state.clipboardReadEnabled()
+                                || state.isInputReleased()
+                                || !state.supportsClipboardImages()) {
+                            return;
+                        }
+                        clipboardBridge.applyRemoteImage(delivered.revision, delivered.width,
+                                delivered.height, rgba);
+                    } finally {
+                        java.util.Arrays.fill(rgba, (byte) 0);
+                        delivered.wipe();
+                    }
+                });
+            } else {
+                image.wipe();
+            }
+        }
+        WorkSessionBridge.ClipboardFileOffer fileOffer;
+        try {
+            fileOffer = bridge.pollClipboardFileOffer();
+        } catch (RuntimeException failure) {
+            fileOffer = null;
+        }
+        if (fileOffer != null && clipIdentity != null && state.grants().filesRead
+                && !state.isInputReleased()) {
+            final WorkSessionBridge.ClipboardFileOffer deliveredOffer = fileOffer;
+            runOnMain(() -> {
+                if (released || paused || !state.matchesAttachment(clipIdentity)
+                        || !state.grants().filesRead || state.isInputReleased()) {
+                    return;
+                }
+                state.upsertClipboardFileOffer(deliveredOffer);
+            });
+        }
+    }
+
+    private void sendLocalClipboardImage(@NonNull WorkClipboardBridge.Image image) {
+        if (image == null) return;
+        if (!bridge.isConnected() || state.isInputReleased()) return;
+        if (!state.grants().clipboardWrite || !state.clipboardWriteEnabled()) return;
+        if (!state.supportsClipboardImages()) return;
+        byte[] rgba = image.rgba();
+        try {
+            bridge.copyClipboardImage(image.width, image.height, rgba);
+        } finally {
+            java.util.Arrays.fill(rgba, (byte) 0);
+            image.wipe();
         }
     }
 
@@ -775,58 +2323,193 @@ public final class WorkSessionController implements WorkHostState.Listener {
     }
 
     private void onLocalInputReleased() {
+        inputRequested = false;
         playbackRequested = false;
         clipboardRequested = false;
         lastClipboardRead = false;
         lastClipboardWrite = false;
+        lastClipboardFilesRead = false;
+        lastClipboardFilesWrite = false;
         playbackHostStopped = false;
         clipboardHostStopped = false;
         webAuthnBridge.onBackground();
         audioPlayer.clear();
         clipboardBridge.detach();
+        stopMicrophoneCapture();
+        microphoneRequested = false;
+        microphoneBound = false;
+        lastGrantedMicrophone = false;
+        microphoneHostStopped = false;
     }
 
     private void clearLiveMediaOnLoss() {
+        videoRequested = false;
+        videoBound = false;
+        videoHostStopped = false;
+        inputRequested = false;
+        inputHostStopped = false;
+        presentedWindow = 0L;
+        presentedIncarnation = 0L;
+        presentedRevision = 0L;
         playbackRequested = false;
         clipboardRequested = false;
         lastClipboardRead = false;
         lastClipboardWrite = false;
+        lastClipboardFilesRead = false;
+        lastClipboardFilesWrite = false;
         lastGrantedPlayback = false;
         lastGrantedClipboardRead = false;
         lastGrantedClipboardWrite = false;
+        lastGrantedClipboardFilesRead = false;
+        lastGrantedClipboardFilesWrite = false;
         lastGrantedWebAuthn = false;
+        lastGrantedMicrophone = false;
+        microphoneRequested = false;
+        microphoneBound = false;
+        microphoneHostStopped = false;
+        stopMicrophoneCapture();
         playbackHostStopped = false;
         clipboardHostStopped = false;
         webAuthnBridge.onConnectionLost();
         audioPlayer.clear();
         videoDecoder.clear();
         clipboardBridge.detach();
+        if (boundPrimarySurface != null) boundPrimarySurface.setBlanked(true);
         if (presentation != null) presentation.setBlanked(true);
     }
 
     private void startPollLoop() {
-        if (!autoPoll || pollHandler == null || pollTask != null) return;
-        Runnable task = new Runnable() {
-            @Override
-            public void run() {
-                if (pollTask != this) return;
-                if (!bridge.isConnected() || attachedTicket == null) {
-                    pollTask = null;
+        if (!autoPoll || transportExecutor == null || released || paused) return;
+        synchronized (pollLock) {
+            if (pollFuture != null && !pollFuture.isCancelled()) return;
+            if (transportExecutor.isShutdown()) return;
+            try {
+                pollFuture = transportExecutor.scheduleWithFixedDelay(
+                        this::pollTickOffMain, 0, POLL_INTERVAL_MS, TimeUnit.MILLISECONDS);
+            } catch (RejectedExecutionException ignored) {
+                pollFuture = null;
+            }
+        }
+    }
+
+    /** Test seam to exercise the exact off-main background poll tick path deterministically. */
+    void pollTickOffMainForTest() {
+        pollTickOffMain();
+    }
+
+    private void pollTickOffMain() {
+        if (released || paused || attachedTicket == null) {
+            stopPollLoop();
+            return;
+        }
+        if (!bridge.isConnected()) {
+            stopPollLoop();
+            final java.util.ArrayList<WorkSessionBridge.FileEvent> lostFileEvents =
+                    drainFileEventsToList();
+            runOnMain(() -> {
+                if (released) return;
+                if (attachedTicket != null && !bridge.isConnected()) {
+                    handleTransportLoss(lostFileEvents);
+                } else {
+                    for (WorkSessionBridge.FileEvent ev : lostFileEvents) {
+                        handleFileEvent(ev);
+                    }
+                }
+            });
+            return;
+        }
+        List<WorkSessionBridge.Surface> polled;
+        try {
+            polled = bridge.pollSurfaces();
+        } catch (RuntimeException failure) {
+            return;
+        }
+        if (!bridge.isConnected()) {
+            stopPollLoop();
+            final java.util.ArrayList<WorkSessionBridge.FileEvent> lostFileEvents =
+                    drainFileEventsToList();
+            runOnMain(() -> {
+                if (released) return;
+                if (attachedTicket != null) {
+                    handleTransportLoss(lostFileEvents);
+                } else {
+                    for (WorkSessionBridge.FileEvent ev : lostFileEvents) {
+                        handleFileEvent(ev);
+                    }
+                }
+            });
+            return;
+        }
+        surfaces = polled == null ? Collections.<WorkSessionBridge.Surface>emptyList()
+                : Collections.unmodifiableList(polled);
+        // Drain high-frequency video & audio off the Android main thread.
+        drainLiveMedia();
+        final java.util.ArrayList<String[]> events = new java.util.ArrayList<>();
+        String first = bridge.lastPollEvent();
+        if (first != null && !"none".equals(first)) {
+            events.add(new String[]{first, bridge.lastPollService()});
+        }
+        boolean needKeyframe = bridge.lastRequestKeyframe();
+        for (int i = 0; i < MAX_EVENTS_PER_POLL; i++) {
+            String nextEvent;
+            try {
+                nextEvent = bridge.pollTransportEvent();
+            } catch (RuntimeException failure) {
+                break;
+            }
+            if (nextEvent == null || "none".equals(nextEvent)) break;
+            events.add(new String[]{nextEvent, bridge.lastPollService()});
+            if (bridge.lastRequestKeyframe()) needKeyframe = true;
+            if ("connection_lost".equals(nextEvent) || !bridge.isConnected()) break;
+        }
+        if (needKeyframe && bridge.isConnected()) {
+            bridge.controlChannel("{\"op\":\"request_keyframe\"}");
+        }
+        final java.util.ArrayList<WorkSessionBridge.FileEvent> fileEvents = drainFileEventsToList();
+        if (!events.isEmpty() || !fileEvents.isEmpty()
+                || pollUiPending.compareAndSet(false, true)) {
+            runOnMain(() -> {
+                pollUiPending.set(false);
+                if (released) return;
+                boolean lost = !bridge.isConnected();
+                for (String[] pair : events) {
+                    if ("connection_lost".equals(pair[0])) lost = true;
+                    handleSinglePollEvent(pair[0], pair[1]);
+                }
+                if (lost) {
+                    if (attachedTicket != null) {
+                        handleTransportLoss(fileEvents);
+                    } else {
+                        for (WorkSessionBridge.FileEvent ev : fileEvents) {
+                            handleFileEvent(ev);
+                        }
+                    }
                     return;
                 }
-                pollSurfaces();
-                if (pollTask == this) pollHandler.postDelayed(this, POLL_INTERVAL_MS);
-            }
-        };
-        pollTask = task;
-        pollHandler.post(task);
+                for (WorkSessionBridge.FileEvent ev : fileEvents) {
+                    handleFileEvent(ev);
+                }
+                if (paused) return;
+                syncExternalSurfaceIncarnations(surfaces);
+                syncLiveMediaGrants();
+                maybeFlushPendingClipboardFileOp();
+                if (webAuthnRequested) {
+                    try {
+                        webAuthnBridge.poll();
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            });
+        }
     }
 
     private void stopPollLoop() {
-        if (pollHandler != null && pollTask != null) {
-            pollHandler.removeCallbacks(pollTask);
+        synchronized (pollLock) {
+            if (pollFuture != null) {
+                pollFuture.cancel(false);
+                pollFuture = null;
+            }
         }
-        pollTask = null;
     }
 
     /**
@@ -862,24 +2545,88 @@ public final class WorkSessionController implements WorkHostState.Listener {
         }
         syncAttachment();
         syncInputReleased();
-        if (bridge.isConnected()) syncLiveMediaGrants();
-        if (presentation != null && projected) {
-            presentation.start();
-            presentation.updateVirtualDisplays(state.hasAttachment()
-                    ? state.displays() : Collections.emptyList());
+        if (projected && host.primarySurfaceHost() != null) {
+            bindPrimarySurfaceHost(host.primarySurfaceHost());
+        }
+        if (bridge.isConnected() || bridge.supportsReconnect()) syncBridgeCapabilities();
+        WorkSessionBridge.PresentationMode wantedMode =
+                state.presentationKind() == WorkHostState.PresentationKind.FULL_DESKTOP
+                        ? WorkSessionBridge.PresentationMode.FULLSCREEN
+                        : WorkSessionBridge.PresentationMode.WINDOW;
+        if (wantedMode != presentationMode) setPresentationMode(wantedMode);
+        if (pendingClipboardFileOp != null
+                && !state.matchesAttachment(pendingClipboardFileOp.identity)) {
+            clearPendingClipboardFileOp();
+        }
+        if (!paused) {
+            if (bridge.isConnected()) {
+                syncLiveMediaGrants();
+                maybeFlushPendingClipboardFileOp();
+            }
+            if (presentation != null && projected) {
+                presentation.start();
+                presentation.updateVirtualDisplays(state.hasAttachment()
+                        ? state.displays() : Collections.emptyList());
+            }
         }
         WorkToolbar toolbar = host.toolbar();
         if (toolbar != null) toolbar.render();
         WorkWindowSwitcher switcher = host.windowSwitcher();
-        if (switcher != null) switcher.render();
+        if (switcher != null) {
+            switcher.setSelectionListener(switcherListener);
+            switcher.render();
+        }
     }
+
+    private final WorkWindowSwitcher.SelectionListener switcherListener =
+            new WorkWindowSwitcher.SelectionListener() {
+                @Override public void onSelectApp(@NonNull WorkHostState.App app) {
+                    if (app == null) return;
+                    if (!"running".equals(app.state) && !"preparing".equals(app.state)) {
+                        state.launchApp(app.appId);
+                        return;
+                    }
+                    Context context = host.context();
+                    if (context != null && WorkFreeformLauncher.launch(context, app.appId, null)) {
+                        return;
+                    }
+                    state.launchApp(app.appId);
+                }
+
+                @Override public void onSelectDisplay(@NonNull WorkHostState.Display display) {
+                    if (display == null) return;
+                    if (state.presentationKind() == WorkHostState.PresentationKind.FULL_DESKTOP) {
+                        return;
+                    }
+                    if (!state.hasAttachment() || !state.supportsDesktopPresentation()
+                            || !state.grants().control) {
+                        return;
+                    }
+                    if (state.isSharing() && state.audienceCount() > 0) {
+                        Context context = host.context();
+                        WorkHostState.AttachmentIdentity dialogIdentity =
+                                state.currentAttachmentIdentity();
+                        if (context != null && dialogIdentity != null) {
+                            Set<String> audienceSnapshot = state.captureViewerAudienceSnapshot();
+                            WorkLifecycleDialogs.confirmViewerSharing(context,
+                                    audienceSnapshot.size(),
+                                    () -> state.switchToFullDesktopDisconnectingViewers(
+                                            audienceSnapshot, dialogIdentity));
+                        }
+                        return;
+                    }
+                    state.setPresentationKind(WorkHostState.PresentationKind.FULL_DESKTOP);
+                }
+            };
 
     @Override
     public void onWorkError(@NonNull String action, @NonNull NativeApiException error) {
         inputRouter.releaseHeldInput();
         if ("status".equals(action) && isStatusUnavailable(error)) {
-            // The host advertised control but refuses status or is unavailable: keep the
-            // unbound ws_cannot_start placeholder instead of presenting a hollow controller.
+            // The host advertised control but refuses status or is unavailable: revoke any
+            // existing attachment identity immediately and keep the unbound placeholder.
+            suppressCurrentTicket();
+            state.revokeAttachment();
             disableProjection();
             host.onWorkError(action, error);
             return;
@@ -888,6 +2635,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 || error.getKind() == NativeApiException.Kind.CERTIFICATE_MISMATCH
                 || error.getHttpStatus() == 401 || error.getHttpStatus() == 403) {
             suppressCurrentTicket();
+            state.revokeAttachment();
             detachSession();
             surfaceRefreshAfterDetach();
         }
@@ -905,6 +2653,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 || "disconnect".equals(pendingAction) || "end".equals(pendingAction);
         if (attachedTicket != null && revokedByStatus()) {
             suppressCurrentTicket();
+            state.revokeAttachment();
             detachSession();
             inputRouter.releaseHeldInput();
             surfaceRefreshAfterDetach();
@@ -918,39 +2667,138 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 && state.hasAttachment() && ticket != null && ticket.token != null
                 && !ticket.token.isEmpty();
         if (!hold) {
-            if (attachedTicket != null || bridge.isConnected()) {
+            attachingTicket = null;
+            if (!bridge.isConnected() && bridge.supportsReconnect()
+                    && !releasedAck && !handoffOrDisconnect && state.isDetached()) {
+                // Reconnectable transport loss: keep resumable downloads and native handle alive.
+                stopPollLoop();
+                clearLiveMediaOnLoss();
+                inputRouter.releaseHeldInput();
+                attachedTicket = null;
+                attachedPhase = null;
+                surfaceRefreshAfterDetach();
+            } else if (attachedTicket != null || bridge.isConnected()) {
+                if ((releasedAck || suppressed) && state.hasAttachment()) {
+                    state.revokeAttachment();
+                }
                 detachSession();
                 surfaceRefreshAfterDetach();
+                if (refreshStatusAfterTransitions) state.refreshStatus();
             } else if (releasedAck || handoffOrDisconnect) {
+                if (releasedAck && state.hasAttachment()) {
+                    state.revokeAttachment();
+                }
                 // Ensure held local input is released even if the bridge never attached.
                 inputRouter.releaseHeldInput();
             }
             return;
         }
-        if (Objects.equals(attachedTicket, ticket.token)) return;
-        byte[] cert = hostCertDer == null ? new byte[0] : hostCertDer;
-        boolean attached;
-        try {
-            attached = bridge.attach(ticket, cert);
-        } catch (RuntimeException failure) {
-            attached = false;
+        if (Objects.equals(attachedTicket, ticket.token)
+                || Objects.equals(attachingTicket, ticket.token)) {
+            return;
         }
+        final byte[] cert = hostCertDer == null ? new byte[0] : hostCertDer.clone();
+        final WorkHostState.AttachmentIdentity targetIdentity = state.currentAttachmentIdentity();
+        final String token = ticket.token;
+        attachingTicket = token;
+        Runnable doAttach = () -> {
+            boolean attached;
+            try {
+                attached = bridge.attach(ticket, cert);
+            } catch (RuntimeException failure) {
+                attached = false;
+            }
+            final boolean succeeded = attached;
+            runOnMain(() -> completeAttach(token, targetIdentity, succeeded));
+        };
+        if (autoPoll && transportExecutor != null && !transportExecutor.isShutdown()) {
+            try {
+                transportExecutor.execute(doAttach);
+            } catch (RejectedExecutionException rejected) {
+                attachingTicket = null;
+            }
+        } else if (!released) {
+            doAttach.run();
+        } else {
+            attachingTicket = null;
+        }
+    }
+
+    private void executeTransportCleanup(@NonNull Runnable cleanup) {
+        ScheduledExecutorService executor = transportExecutor;
+        if (autoPoll && executor != null && !executor.isShutdown()) {
+            try {
+                executor.execute(cleanup);
+                return;
+            } catch (RejectedExecutionException ignored) {
+                // Fall back to synchronous cleanup when release() shut down the executor.
+            }
+        }
+        cleanup.run();
+    }
+
+    private void completeAttach(@NonNull String token,
+                                @Nullable WorkHostState.AttachmentIdentity identity,
+                                boolean attached) {
+        if (released || !Objects.equals(attachingTicket, token)
+                || (identity != null && !state.matchesAttachment(identity))) {
+            if (attached) {
+                executeTransportCleanup(bridge::detach);
+            }
+            return;
+        }
+        attachingTicket = null;
         if (!attached) {
             attachedTicket = null;
-            suppressedTicket = ticket.token;
+            suppressedTicket = token;
             inputRouter.releaseHeldInput();
             host.onWorkError("attach", new NativeApiException(
                     NativeApiException.Kind.UNAVAILABLE,
-                    "Could not attach the Work session transport."));
+                    str("ws_err_attach_transport_failed",
+                            "Could not attach the Work session transport.")));
             return;
         }
-        attachedTicket = ticket.token;
+        attachedTicket = token;
         suppressedTicket = null;
         attachedRevision = state.revision();
         attachedPhase = state.phase();
+        purgeIncompatiblePendingDownloads(identity);
         bridge.setPresentationMode(presentationMode);
-        pollSurfaces();
-        startPollLoop();
+        syncBridgeCapabilities();
+        if (host.primarySurfaceHost() != null) {
+            bindPrimarySurfaceHost(host.primarySurfaceHost());
+        }
+        if (!paused) {
+            if (!manualInputReleased && !releasedByFocusLoss && state.isInputReleased()) {
+                state.takeLocalInput();
+                inputRouter.takeInput();
+            }
+            if (autoPoll) {
+                syncLiveMediaGrants();
+                startPollLoop();
+            } else {
+                pollSurfaces();
+            }
+        }
+        if (refreshStatusAfterTransitions) {
+            state.refreshStatus();
+        }
+    }
+
+    private void purgeIncompatiblePendingDownloads(
+            @Nullable WorkHostState.AttachmentIdentity current) {
+        if (current == null || pendingDownloads.isEmpty()) return;
+        java.util.Iterator<Map.Entry<Long, PendingDownload>> it =
+                pendingDownloads.entrySet().iterator();
+        while (it.hasNext()) {
+            PendingDownload dl = it.next().getValue();
+            if (dl.originInstanceId != current.instanceId
+                    || dl.originGeneration != current.generation
+                    || !dl.originRole.equals(current.role)) {
+                WorkFileStore.deleteQuietly(dl.staging);
+                it.remove();
+            }
+        }
     }
 
     /**
@@ -963,14 +2811,32 @@ public final class WorkSessionController implements WorkHostState.Listener {
         String phase = state.phase();
         boolean dead = "blocked".equals(phase) || "detached".equals(phase)
                 || "ended".equals(phase);
-        if (!dead) return false;
-        return state.revision() != attachedRevision || !Objects.equals(attachedPhase, phase);
+        if (dead) {
+            return state.revision() != attachedRevision || !Objects.equals(attachedPhase, phase);
+        }
+        String grantRole = state.grants().role;
+        if ("none".equals(grantRole) || "revoked".equals(grantRole)) {
+            return state.revision() != attachedRevision;
+        }
+        NativeWorkstation.AttachmentTicket ticket = state.lastTicket();
+        if (ticket != null && "control".equals(ticket.role) && !state.grants().control) {
+            return state.revision() != attachedRevision;
+        }
+        return false;
     }
 
     private void syncInputReleased() {
         if (state.isInputReleased() && !inputRouter.isInputReleased()) {
+            if (!handlingFocusLoss) {
+                manualInputReleased = true;
+                releasedByFocusLoss = false;
+                focusRegainedWhilePaused = false;
+            }
             inputRouter.releaseAll();
         } else if (!state.isInputReleased() && inputRouter.isInputReleased()) {
+            manualInputReleased = false;
+            releasedByFocusLoss = false;
+            focusRegainedWhilePaused = false;
             inputRouter.takeInput();
         }
     }
@@ -991,11 +2857,19 @@ public final class WorkSessionController implements WorkHostState.Listener {
 
     private void detachSession() {
         stopPollLoop();
+        attachingTicket = null;
+        pendingPresentationIdentity = null;
+        pendingPresentationTarget = null;
+        manualInputReleased = false;
+        releasedByFocusLoss = false;
+        focusRegainedWhilePaused = false;
+        clearPendingClipboardFileOp();
         clearLiveMediaOnLoss();
+        clearAllPendingStagingFiles();
         webAuthnBridge.detach();
         webAuthnRequested = false;
         webAuthnHostStopped = false;
-        if (attachedTicket != null || bridge.isConnected()) {
+        if (attachedTicket != null || bridge.isConnected() || bridge.supportsReconnect()) {
             inputRouter.clearHeldInput();
             bridge.releaseInput();
             bridge.detach();
@@ -1004,8 +2878,26 @@ public final class WorkSessionController implements WorkHostState.Listener {
         attachedPhase = null;
     }
 
+    private void clearAllPendingStagingFiles() {
+        clearPendingClipboardFileOp();
+        for (PendingDownload download : pendingDownloads.values()) {
+            WorkFileStore.deleteQuietly(download.staging);
+        }
+        pendingDownloads.clear();
+        for (PendingUpload upload : pendingUploads.values()) {
+            WorkFileStore.deleteQuietly(upload.staging);
+        }
+        pendingUploads.clear();
+        if (appContext != null) {
+            WorkFileStore.cleanupAllStaging(appContext);
+        }
+    }
+
     private void disableProjection() {
+        suppressCurrentTicket();
+        state.revokeAttachment();
         detachSession();
+        bindPrimarySurfaceHost(null);
         suppressedTicket = null;
         surfaces = Collections.emptyList();
         if (presentation != null) presentation.stop();
@@ -1019,7 +2911,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (projected) return true;
         host.onWorkError(action, new NativeApiException(
                 NativeApiException.Kind.INVALID_ARGUMENT,
-                "Workstation control is not advertised or is unavailable on this host."));
+                str("ws_err_control_unavailable",
+                        "Workstation control is not advertised or is unavailable on this host.")));
         return false;
     }
 
@@ -1034,22 +2927,41 @@ public final class WorkSessionController implements WorkHostState.Listener {
     private static boolean isStatusUnavailable(@NonNull NativeApiException error) {
         if (error.getKind() == NativeApiException.Kind.UNAVAILABLE) return true;
         int status = error.getHttpStatus();
-        if (status == 403) return true;
+        if (status == 401 || status == 403 || status == 404 || status == 503) return true;
         String code = error.getCode();
         if (code == null) return false;
         return code.contains("forbidden") || code.contains("workstation_unavailable")
                 || code.contains("workstation_not_available");
     }
 
+    private String str(@NonNull String key, @NonNull String fallback) {
+        Context context = appContext;
+        if (context != null) {
+            try {
+                int id = context.getResources().getIdentifier(key, "string",
+                        context.getPackageName());
+                if (id != 0) return context.getString(id);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        return fallback;
+    }
+
     /** Detaches the transport, releases input and clears the bound destination. Idempotent. */
     public void release() {
+        released = true;
         state.removeListener(this);
+        state.revokeAttachment();
         inputRouter.releaseHeldInput();
         stopPollLoop();
         clearLiveMediaOnLoss();
+        clearAllPendingStagingFiles();
         webAuthnBridge.detach();
         disableProjection();
         videoDecoder.release();
+        if (transportExecutor != null) {
+            transportExecutor.shutdownNow();
+        }
     }
 
     @Override

@@ -4,6 +4,7 @@ package com.limelight.console;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -35,6 +36,7 @@ import com.limelight.nativeapi.NativeApiException;
 import com.limelight.ui.AppTheme;
 import com.limelight.workstation.WorkHostState;
 import com.limelight.workstation.WorkSubViews;
+import com.limelight.workstation.WorkSurfaceHost;
 import com.limelight.workstation.WorkToolbar;
 import com.limelight.workstation.WorkWindowSwitcher;
 import com.limelight.workstation.WorkspacePanel;
@@ -79,6 +81,7 @@ final class WorkDestinationView {
     private final int panelRadiusPx;
     private final int iconSizePx;
     private final boolean highContrast;
+    private final boolean television;
 
     private enum Session { NONE, CONNECTED, INTERRUPTED }
     @Nullable private Session session;
@@ -87,6 +90,7 @@ final class WorkDestinationView {
     @Nullable private LinearLayout boundRoot;
     @Nullable private WorkToolbar boundToolbar;
     @Nullable private WorkWindowSwitcher boundSwitcher;
+    @Nullable private WorkSurfaceHost boundSurfaceHost;
     @Nullable private WorkSubViews boundSubViews;
     private final WorkHostState.Listener boundListener = new WorkHostState.Listener() {
         @Override public void onWorkStateChanged(@NonNull WorkHostState state) {
@@ -114,6 +118,8 @@ final class WorkDestinationView {
         panelRadiusPx = res.getDimensionPixelSize(R.dimen.nj_radius_panel);
         iconSizePx = Math.round(18 * density);
         highContrast = AppTheme.isHighContrast(context);
+        television = (res.getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)
+                == Configuration.UI_MODE_TYPE_TELEVISION;
 
         // The safe area includes the stationary destination tabs and the bottom navigation.
         area.setClipChildren(true);
@@ -149,7 +155,8 @@ final class WorkDestinationView {
 
         int minTitleWidthPx = Math.round(160 * density);
         HeaderBandLayout headerBand = new HeaderBandLayout(context, spaceM, spaceS, minTitleWidthPx);
-        headerBand.setPadding(0, spaceM, 0, spaceM);
+        int headerPadV = television ? spaceS : spaceM;
+        headerBand.setPadding(0, headerPadV, 0, headerPadV);
         shell.addView(headerBand, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -425,6 +432,7 @@ final class WorkDestinationView {
         boundRoot = null;
         boundToolbar = null;
         boundSwitcher = null;
+        boundSurfaceHost = null;
         boundSubViews = null;
 
         if (state == null) {
@@ -432,8 +440,8 @@ final class WorkDestinationView {
                 status.setVisibility(View.GONE);
                 FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                params.topMargin = spaceM;
-                params.bottomMargin = spaceL;
+                params.topMargin = television ? spaceXs : spaceM;
+                params.bottomMargin = television ? spaceS : spaceL;
                 contentSlot.addView(attachedPanel, params);
             } else {
                 status.setVisibility(View.VISIBLE);
@@ -449,7 +457,7 @@ final class WorkDestinationView {
         root.setClipToPadding(false);
         root.setSaveEnabled(false);
         root.setSaveFromParentEnabled(false);
-        root.setPadding(0, spaceS, 0, spaceL);
+        root.setPadding(0, television ? spaceXs : spaceS, 0, television ? spaceS : spaceL);
 
         WorkToolbar toolbar = new WorkToolbar(context, state, () -> {
             if (boundSwitcher != null) boundSwitcher.toggle();
@@ -463,6 +471,15 @@ final class WorkDestinationView {
         switcherParams.topMargin = spaceS;
         root.addView(switcher, switcherParams);
 
+        WorkSurfaceHost surfaceHost = new WorkSurfaceHost(context);
+        surfaceHost.setBlanked(true);
+        surfaceHost.setVisibility(state.hasAttachment() ? View.VISIBLE : View.GONE);
+        float density = context.getResources().getDisplayMetrics().density;
+        LinearLayout.LayoutParams surfaceParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(220 * density));
+        surfaceParams.topMargin = spaceS;
+        root.addView(surfaceHost, surfaceParams);
+
         WorkSubViews subViews = new WorkSubViews(context, state);
         LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -472,6 +489,7 @@ final class WorkDestinationView {
         boundRoot = root;
         boundToolbar = toolbar;
         boundSwitcher = switcher;
+        boundSurfaceHost = surfaceHost;
         boundSubViews = subViews;
         contentSlot.addView(root, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -493,6 +511,9 @@ final class WorkDestinationView {
         if (hostState == null) return;
         if (boundToolbar != null) boundToolbar.render();
         if (boundSwitcher != null) boundSwitcher.render();
+        if (boundSurfaceHost != null) {
+            boundSurfaceHost.setVisibility(hostState.hasAttachment() ? View.VISIBLE : View.GONE);
+        }
         updateSession();
     }
 
@@ -521,8 +542,8 @@ final class WorkDestinationView {
         }
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.topMargin = spaceM;
-        params.bottomMargin = spaceL;
+        params.topMargin = television ? spaceXs : spaceM;
+        params.bottomMargin = television ? spaceS : spaceL;
         contentSlot.addView(panel, params);
         status.setVisibility(View.GONE);
         viewport.scrollTo(0, 0);
@@ -743,6 +764,7 @@ final class WorkDestinationView {
     @Nullable WorkHostState hostState() { return hostState; }
     @Nullable WorkToolbar workToolbar() { return boundToolbar; }
     @Nullable WorkWindowSwitcher windowSwitcher() { return boundSwitcher; }
+    @Nullable WorkSurfaceHost primarySurfaceHost() { return boundSurfaceHost; }
     @Nullable WorkSubViews workSubViews() { return boundSubViews; }
 
     /** Constrains wide-screen content width while keeping full width on phones. */

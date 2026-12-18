@@ -30,6 +30,7 @@ import com.limelight.R;
 import com.limelight.nativeapi.HostEndpoint;
 import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nativeapi.NativeApiFixtures;
+import com.limelight.nativeapi.NativeWorkstation;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.jni.Json;
 
@@ -329,7 +330,7 @@ public class WorkViewsTest {
                 List<String> displayTexts = texts(views.displaysList());
                 assertTrue(displayTexts.stream().anyMatch(text -> text.contains("Display 1 (Primary)")));
                 assertTrue(displayTexts.stream().anyMatch(text -> text.contains("1920×1080")));
-                assertTrue(displayTexts.stream().anyMatch(text -> text.contains("portrait")));
+                assertTrue(displayTexts.stream().anyMatch(text -> text.contains("Portrait")));
                 assertEquals(2, views.displayDraft().size());
 
                 click(views.displaysList(), "Scale +");
@@ -339,12 +340,18 @@ public class WorkViewsTest {
                 assertEquals(1080, views.displayDraft().get(0).width);
                 assertEquals(1920, views.displayDraft().get(0).height);
 
+                // Windows 8.0 refuses >1 virtual monitor with a clear message.
+                click(views.displaysList(), "Apply displays");
+                assertTrue(state.lastError().contains("one virtual monitor"));
+                assertTrue(transport.calls.isEmpty());
+                views.displayDraft().remove(1);
+                views.selectTab(WorkSubViews.TAB_DISPLAYS);
                 click(views.displaysList(), "Apply displays");
                 assertEquals(Arrays.asList("pc|workstation.displays"), transport.calls);
                 Json.Obj apply = body(0).getObject("operation");
                 assertEquals("apply", apply.getString("op"));
                 assertEquals(5, apply.getUnsignedLong("expected_revision"));
-                assertEquals(2, apply.getArray("displays").length());
+                assertEquals(1, apply.getArray("displays").length());
                 assertEquals(125, apply.getArray("displays").getObject(0).getInt("scale_pct"));
                 assertEquals("portrait", apply.getArray("displays").getObject(0).getString("orientation"));
 
@@ -374,6 +381,8 @@ public class WorkViewsTest {
                      Robolectric.buildActivity(TestScreen.class).setup().visible()) {
             TestScreen activity = controller.get();
             WorkHostState state = connectedState();
+            state.applyStatusJson(Json.parseObject(STATUS_JSON.replace("\"displays\":2",
+                    "\"capabilities\":{\"microphone\":true},\"displays\":2")));
             transport.reply("pc", "workstation.manage", NativeApiFixtures.ok(MANAGE_JSON));
             WorkSubViews views = new WorkSubViews(activity, state);
             try {
@@ -447,6 +456,9 @@ public class WorkViewsTest {
                 assertTrue(state.fileOffers().isEmpty());
                 assertEquals(2, state.transfers().size());
 
+                // Cancel the active offer-1 transfer first (single active transfer exclusivity).
+                state.cancelTransfer("offer-1");
+                views.render();
                 click(views.filesPage(), "Resume");
                 AlertDialog resume = latestDialog();
                 assertTrue(dialogMessage(resume).contains("fresh consent is required"));
@@ -624,7 +636,7 @@ public class WorkViewsTest {
             assertTrue(switcher.isOpen());
             assertTrue(texts(switcher).stream().anyMatch(text -> text.contains("App 101")));
             assertTrue(texts(switcher).stream().anyMatch(text -> text.contains("Display 2")));
-            click(switcher, "App 101 · running");
+            click(switcher, "App 101 · Running");
             click(switcher, "Display 2 · 1080×1920");
             assertEquals(Arrays.asList("app:101", "display:2"), selected);
             assertTrue("Selecting a surface does not start an app by itself", transport.calls.isEmpty());
@@ -818,4 +830,529 @@ public class WorkViewsTest {
             assertEquals(4, confirmed.get());
         }
     }
+
+    @Test
+    public void filesViewBrowsesSharedFoldersAndShowsDownloadUploadAvailability() throws Exception {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkHostState state = connectedState();
+            state.applyStatusJson(Json.parseObject(STATUS_JSON
+                    .replace("\"files_write\":false", "\"files_write\":true")
+                    .replace("\"displays\":2",
+                            "\"capabilities\":{\"files_download\":true},\"displays\":2")));
+            String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+            transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                    "{\"revision\":4,\"generation\":2,\"request_id\":3,\"policy_revision\":9,"
+                            + "\"shares\":[{\"share_id\":3,\"name\":\"Docs\","
+                            + "\"read_only\":false}]}"));
+            state.refreshShares();
+            WorkSubViews views = new WorkSubViews(activity, state);
+            try {
+                views.selectTab(WorkSubViews.TAB_FILES);
+                assertTrue(texts(views.filesPage()).stream().anyMatch(t -> t.contains("Docs")));
+                assertEquals(Arrays.asList("list_shares"),
+                        Collections.singletonList(body(0).getObject("operation").getString("op")));
+                transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                        "{\"revision\":5,\"generation\":2,\"request_id\":4,"
+                                + "\"policy_revision\":9,\"entries\":["
+                                + "{\"entry_id\":55,\"name\":\"report.txt\",\"is_dir\":false,"
+                                + "\"size\":3,\"version\":4,\"sha256\":\"" + sha + "\"},"
+                                + "{\"entry_id\":56,\"name\":\"Invoices\",\"is_dir\":true}]}"));
+                click(views.filesPage(), "Open");
+                List<String> folderTexts = texts(views.filesPage());
+                assertTrue(folderTexts.stream().anyMatch(t -> t.contains("report.txt")));
+                assertTrue(folderTexts.stream().anyMatch(t -> t.contains("Invoices")));
+                assertTrue(button(views.filesPage(), "Download").isEnabled());
+                assertNotNull(button(views.filesPage(), "Upload file"));
+                assertFalse(button(views.filesPage(), "Up").isEnabled());
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
+    public void fullDesktopSwitchConfirmsDisconnectsViewersAndLocksWithoutCapability() throws Exception {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            ComputerDetails host = NativeApiFixtures.nativeHost("pc", "PC", true);
+            HostEndpoint endpoint = HostEndpoint.of(host, "unique", NativeApiFixtures.crypto());
+            List<String> calls = new ArrayList<>();
+            List<String> args = new ArrayList<>();
+            final List<Runnable> pendingWork = new ArrayList<>();
+            final boolean[] manualWorker = {false};
+            final String[] switchBehavior = {"desktop"};
+            NativeApiClient seqClient = new NativeApiClient((ep, op, arg) -> {
+                calls.add(ep.hostUuid + "|" + op);
+                args.add(arg);
+                if ("workstation.session".equals(op)) {
+                    Json.Obj req = Json.parseObject(arg);
+                    Json.Obj action = req.getObject("action");
+                    if ("switch_presentation".equals(action.getString("action"))) {
+                        if ("concurrent_join".equals(switchBehavior[0])) {
+                            return NativeApiFixtures.ok("{\"result\":\"refused\",\"request_id\":3,"
+                                    + "\"reason\":\"revision_conflict\","
+                                    + "\"message\":\"Another viewer joined; confirm again.\"}");
+                        }
+                        if ("fail".equals(switchBehavior[0])) {
+                            throw new com.limelight.nativeapi.NativeApiException(
+                                    com.limelight.nativeapi.NativeApiException.Kind.API,
+                                    "presentation switch refused");
+                        }
+                        String target = action.getString("target");
+                        return NativeApiFixtures.ok(
+                                "{\"result\":\"ticket\",\"request_id\":2,\"ticket\":{"
+                                        + "\"attachment_token\":\"opaque\",\"generation\":2,"
+                                        + "\"role\":\"control\",\"scope\":\"" + target + "\","
+                                        + "\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}");
+                    }
+                    return NativeApiFixtures.ok(
+                            "{\"result\":\"ticket\",\"request_id\":1,\"ticket\":{"
+                                    + "\"attachment_token\":\"opaque\",\"generation\":2,"
+                                    + "\"role\":\"control\",\"scope\":\"apps\","
+                                    + "\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}");
+                }
+                if ("workstation.viewers".equals(op)) {
+                    return NativeApiFixtures.ok(
+                            "{\"revision\":9,\"generation\":2,\"request_id\":4,\"viewers\":["
+                                    + "{\"visit\":9,\"role\":\"viewer\",\"device\":\"Tablet\","
+                                    + "\"since_unix_ms\":1792303212000},"
+                                    + "{\"visit\":15,\"role\":\"viewer\",\"device\":\"Phone\","
+                                    + "\"since_unix_ms\":1792303260000}]}");
+                }
+                throw new com.limelight.nativeapi.NativeApiException(
+                        com.limelight.nativeapi.NativeApiException.Kind.UNAVAILABLE, op);
+            }, endpoint);
+            WorkHostState state = new WorkHostState(seqClient,
+                    cmd -> {
+                        if (manualWorker[0]) pendingWork.add(cmd);
+                        else cmd.run();
+                    }, Runnable::run);
+            state.applyStatusJson(Json.parseObject(STATUS_JSON.replace("\"displays\":2",
+                    "\"capabilities\":{\"desktop_presentation\":true},\"displays\":2")));
+            state.start();
+            calls.clear();
+            args.clear();
+            WorkSubViews views = new WorkSubViews(activity, state);
+            try {
+                views.selectTab(WorkSubViews.TAB_APPLICATIONS);
+                click(views.appsPage(), "Full desktop");
+                AlertDialog confirm = latestDialog();
+                String singularMsg = dialogMessage(confirm);
+                assertTrue("Singular viewer copy must be properly pluralized",
+                        singularMsg.contains("1 viewer is currently watching"));
+                assertFalse("Must never contain unpluralized viewer(s)",
+                        singularMsg.contains("viewer(s)"));
+                confirm.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+                idle();
+                assertEquals(WorkHostState.PresentationKind.APPS, state.presentationKind());
+                assertTrue(calls.isEmpty());
+
+                // Delayed host confirmation keeps APPS selected until host Ticket { scope: "desktop" }.
+                manualWorker[0] = true;
+                click(views.appsPage(), "Full desktop");
+                latestDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                idle();
+                assertEquals("Must stay in Apps while atomic switch is still in flight",
+                        WorkHostState.PresentationKind.APPS, state.presentationKind());
+                assertEquals(1, pendingWork.size());
+                pendingWork.remove(0).run();
+                assertEquals(WorkHostState.PresentationKind.FULL_DESKTOP, state.presentationKind());
+                assertEquals(Arrays.asList("pc|workstation.session"), calls);
+                Json.Obj sw = Json.parseObject(args.get(0)).getObject("action");
+                assertEquals("switch_presentation", sw.getString("action"));
+                assertEquals("desktop", sw.getString("target"));
+                assertTrue(sw.getBoolean("disconnect_viewers"));
+
+                // Dialog created on attachment A cannot commit after attachment changes to B!
+                manualWorker[0] = false;
+                state.setPresentationKind(WorkHostState.PresentationKind.APPS);
+                state.applyStatusJson(Json.parseObject(STATUS_JSON.replace("\"displays\":2",
+                        "\"capabilities\":{\"desktop_presentation\":true},\"displays\":2")));
+                click(views.appsPage(), "Full desktop");
+                AlertDialog staleDialog = latestDialog();
+                state.markTransportLost();
+                state.start(); // attachment B
+                calls.clear();
+                staleDialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                idle();
+                assertEquals("Stale attachment A dialog must not commit on attachment B",
+                        WorkHostState.PresentationKind.APPS, state.presentationKind());
+                assertTrue(calls.isEmpty());
+
+                // Host Refused(revision_conflict) aborts cleanly, stays in APPS, and refreshes viewers.
+                switchBehavior[0] = "concurrent_join";
+                click(views.appsPage(), "Full desktop");
+                latestDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                idle();
+                assertEquals(WorkHostState.PresentationKind.APPS, state.presentationKind());
+                assertEquals(2, state.audienceCount());
+
+                // Now with 2 viewers, pluralized message says "2 viewers are currently watching".
+                switchBehavior[0] = "fail";
+                click(views.appsPage(), "Full desktop");
+                AlertDialog pluralDialog = latestDialog();
+                assertTrue(dialogMessage(pluralDialog).contains("2 viewers are currently watching"));
+                pluralDialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                idle();
+                assertEquals(WorkHostState.PresentationKind.APPS, state.presentationKind());
+
+                // Non-controller role disables Full desktop even when host advertises capability.
+                state.applyStatusJson(Json.parseObject(STATUS_JSON
+                        .replace("\"control\":true", "\"control\":false")
+                        .replace("\"displays\":2",
+                                "\"capabilities\":{\"desktop_presentation\":true},\"displays\":2")));
+                views.selectTab(WorkSubViews.TAB_APPLICATIONS);
+                assertFalse(button(views.appsPage(), "Full desktop").isEnabled());
+
+                // Without the host capability the control stays visible but disabled and honest.
+                state.applyStatusJson(Json.parseObject(STATUS_JSON));
+                views.selectTab(WorkSubViews.TAB_APPLICATIONS);
+                assertFalse(button(views.appsPage(), "Full desktop").isEnabled());
+                assertTrue(texts(views.appsPage()).stream()
+                        .anyMatch(t -> t.contains("not advertised")));
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
+    public void tabletSwitchRequiresPenInputCapabilityInAdditionToGrant() throws Exception {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkHostState state = connectedState();
+            state.applyStatusJson(Json.parseObject(STATUS_JSON
+                    .replace("\"peripherals\":[\"playback\",\"microphone\"]",
+                            "\"peripherals\":[\"playback\",\"tablet\"]")));
+            WorkSubViews views = new WorkSubViews(activity, state);
+            try {
+                views.selectTab(WorkSubViews.TAB_DEVICES);
+                assertFalse("Tablet switch must stay disabled without pen_input capability",
+                        views.peripheralSwitch("tablet").isEnabled());
+
+                state.applyStatusJson(Json.parseObject(STATUS_JSON
+                        .replace("\"peripherals\":[\"playback\",\"microphone\"]",
+                                "\"peripherals\":[\"playback\",\"tablet\"]")
+                        .replace("\"displays\":2",
+                                "\"capabilities\":{\"pen_input\":true},\"displays\":2")));
+                views.render();
+                assertTrue("Tablet switch enables when both pen_input and grant hold",
+                        views.peripheralSwitch("tablet").isEnabled());
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
+    public void safFilePickerSurvivesPauseResumeForSameAttachmentAndDropsStaleAttachmentResult()
+            throws Exception {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkHostState state = connectedState();
+            state.applyStatusJson(Json.parseObject(STATUS_JSON
+                    .replace("\"files_write\":false", "\"files_write\":true")
+                    .replace("\"displays\":2",
+                            "\"capabilities\":{\"files_download\":true},\"displays\":2")));
+            String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+            transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                    "{\"revision\":4,\"generation\":2,\"request_id\":3,\"policy_revision\":9,"
+                            + "\"shares\":[{\"share_id\":3,\"name\":\"Docs\",\"read_only\":false}]}"));
+            state.refreshShares();
+            transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                    "{\"revision\":5,\"generation\":2,\"request_id\":4,\"policy_revision\":9,"
+                            + "\"entries\":[{\"entry_id\":55,\"name\":\"report.txt\","
+                            + "\"is_dir\":false,\"size\":3,\"version\":4,\"sha256\":\"" + sha + "\"}]}"));
+            state.openShare(state.shares().get(0));
+            final List<android.net.Uri> downloadedUris = new ArrayList<>();
+            state.setFileTransferHandler(new WorkHostState.FileTransferHandler() {
+                @Override public void startDownload(long shareId,
+                        NativeWorkstation.FileEntrySummary entry, long policyRevision,
+                        android.net.Uri targetUri) {
+                    downloadedUris.add(targetUri);
+                }
+                @Override public void startUpload(NativeWorkstation.PreparedUpload upload,
+                        String name, long size, String sha256, String stagingPath) { }
+                @Override public void resumeTransfer(long transferId) { }
+                @Override public void cancelTransfer(long transferId) { }
+            });
+
+            WorkSubViews views = new WorkSubViews(activity, state);
+            try {
+                views.selectTab(WorkSubViews.TAB_FILES);
+                // First click synchronously attaches WorkFilePickerFragment and launches SAF.
+                click(views.filesPage(), "Download");
+                WorkFilePickerFragment picker = WorkFilePickerFragment.find(activity);
+                assertNotNull("Picker fragment must be attached synchronously on first launch", picker);
+                assertTrue(picker.isPickInFlight());
+
+                // Simulate pause -> view unbind -> SAF result -> resume -> view rebind on SAME attachment.
+                controller.pause();
+                views.dispose();
+                android.content.Intent safResult = new android.content.Intent();
+                android.net.Uri docUri = android.net.Uri.parse(
+                        "content://com.android.externalstorage.documents/document/primary:report.txt");
+                safResult.setData(docUri);
+                picker.onActivityResult(8402, android.app.Activity.RESULT_OK, safResult);
+                assertTrue("Pending SAF result must buffer across view disposal",
+                        picker.hasPendingResult());
+                controller.resume();
+
+                transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                        "{\"revision\":5,\"generation\":2,\"request_id\":5,\"policy_revision\":9,"
+                                + "\"entry\":{\"entry_id\":55,\"name\":\"report.txt\",\"is_dir\":false,"
+                                + "\"size\":3,\"version\":4,\"sha256\":\"" + sha + "\"}}"));
+                WorkSubViews rebound = new WorkSubViews(activity, state);
+                try {
+                    assertEquals(Collections.singletonList(docUri), downloadedUris);
+                    assertFalse(picker.hasPendingResult());
+
+                    // Launch a second pick, then detach/change attachment before result returns -> dropped!
+                    rebound.selectTab(WorkSubViews.TAB_FILES);
+                    click(rebound.filesPage(), "Download");
+                    assertTrue(picker.isPickInFlight());
+                    controller.pause();
+                    state.markTransportLost();
+                    picker.onActivityResult(8402, android.app.Activity.RESULT_OK, safResult);
+                    controller.resume();
+                    assertEquals("Stale SAF result after attachment loss must be dropped",
+                            1, downloadedUris.size());
+                } finally {
+                    rebound.dispose();
+                }
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
+    public void microphoneAvailabilityIsHonestWhenHostDoesNotAdvertiseIsolation() throws Exception {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkHostState state = connectedState();
+            WorkSubViews views = new WorkSubViews(activity, state);
+            try {
+                views.selectTab(WorkSubViews.TAB_DEVICES);
+                assertFalse(views.peripheralSwitch("microphone").isEnabled());
+                assertTrue(texts(views.devicesPage()).stream()
+                        .anyMatch(t -> t.contains("not advertised")));
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
+    public void localizedTransferStatesMountsHintAnd48dpButtonsAreApplied() throws Exception {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkHostState state = connectedState();
+            state.applyStatusJson(Json.parseObject(STATUS_JSON
+                    .replace("\"files_write\":false", "\"files_write\":true")
+                    .replace("\"displays\":2",
+                            "\"capabilities\":{\"files_download\":true},\"displays\":2")));
+            transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                    "{\"revision\":4,\"generation\":2,\"request_id\":3,\"policy_revision\":9,"
+                            + "\"shares\":[{\"share_id\":3,\"name\":\"Project Docs\",\"read_only\":false}]}"));
+            state.refreshShares();
+            state.applyFileEvent(new WorkSessionBridge.FileEvent(
+                    7L, "draft.txt", "download", "resumable", 4096, 16384, null));
+
+            WorkSubViews views = new WorkSubViews(activity, state);
+            try {
+                views.selectTab(WorkSubViews.TAB_FILES);
+                List<String> filesTexts = texts(views.filesPage());
+                // M4: Transfer state uses localized display label, not raw lowercase token.
+                assertTrue(filesTexts.stream().anyMatch(t -> t.contains("Paused (resumable)")));
+                // M4: When approved shared folders exist, mounts section must NOT contradict them.
+                assertTrue(filesTexts.stream().anyMatch(t -> t.contains("No additional mounted drives")));
+                assertFalse(filesTexts.stream().anyMatch(t -> t.contains("No folder mounts")));
+
+                // Visual polish: Small Work buttons meet 48dp minimum touch target.
+                android.widget.Button openBtn = button(views.filesPage(), "Open");
+                int expectedMinPx = WorkStyle.dp(activity, 48);
+                assertTrue("Small Work button minHeight must be >= 48dp",
+                        openBtn.getMinHeight() >= expectedMinPx);
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
+    public void realControllerPauseFocusLossResumeSafDownloadUploadAndClipboardRoundTrip()
+            throws Exception {
+        try (ActivityController<TestScreen> actCtrl =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = actCtrl.get();
+            WorkTestBridge workBridge = new WorkTestBridge();
+            workBridge.releaseInputResetsClipboard = true;
+            ComputerDetails host = NativeApiFixtures.nativeHost("pc", "PC", true);
+            HostEndpoint endpoint = HostEndpoint.of(host, "unique", NativeApiFixtures.crypto());
+            NativeApiClient client = new NativeApiClient(transport, endpoint);
+            WorkSessionController.Host sessionHost = new WorkSessionController.Host() {
+                @Override public void bindWorkState(WorkHostState s) { }
+                @Override public void onWorkError(String a, com.limelight.nativeapi.NativeApiException e) { }
+                @Override public android.content.Context context() { return activity; }
+            };
+            WorkSessionController sessionCtrl = new WorkSessionController(
+                    client, workBridge, new byte[]{1, 2, 3}, sessionHost,
+                    Runnable::run, Runnable::run);
+            String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+            transport.reply("pc", "workstation.status", NativeApiFixtures.ok(STATUS_JSON
+                    .replace("\"files_write\":false", "\"files_write\":true")
+                    .replace("\"displays\":2",
+                            "\"capabilities\":{\"files_download\":true},\"displays\":2")));
+            sessionCtrl.refresh(true);
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                    "{\"result\":\"ticket\",\"request_id\":1,\"ticket\":{"
+                            + "\"attachment_token\":\"opaque\",\"generation\":2,"
+                            + "\"role\":\"control\",\"scope\":\"apps\","
+                            + "\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}"));
+            sessionCtrl.start();
+            WorkHostState state = sessionCtrl.state();
+            transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                    "{\"revision\":4,\"generation\":2,\"request_id\":2,\"policy_revision\":9,"
+                            + "\"shares\":[{\"share_id\":3,\"name\":\"Docs\",\"read_only\":false}]}"));
+            state.refreshShares();
+            transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                    "{\"revision\":5,\"generation\":2,\"request_id\":3,\"policy_revision\":9,"
+                            + "\"entries\":[{\"entry_id\":55,\"name\":\"report.txt\","
+                            + "\"is_dir\":false,\"size\":3,\"version\":4,\"sha256\":\"" + sha + "\"}]}"));
+            state.openShare(state.shares().get(0));
+
+            WorkSubViews views = new WorkSubViews(activity, state);
+            try {
+                views.selectTab(WorkSubViews.TAB_FILES);
+                // 1. Download via SAF across real onFocusLost() + onPause() + onResume() + onFocusGained().
+                click(views.filesPage(), "Download");
+                WorkFilePickerFragment picker = WorkFilePickerFragment.find(activity);
+                assertNotNull(picker);
+                sessionCtrl.onFocusLost();
+                sessionCtrl.onPause();
+                actCtrl.pause();
+                android.content.Intent dlIntent = new android.content.Intent();
+                dlIntent.setData(android.net.Uri.parse(
+                        "content://com.android.externalstorage.documents/document/primary:report.txt"));
+                transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                        "{\"revision\":5,\"generation\":2,\"request_id\":4,\"policy_revision\":9,"
+                                + "\"entry\":{\"entry_id\":55,\"name\":\"report.txt\",\"is_dir\":false,"
+                                + "\"size\":3,\"version\":4,\"sha256\":\"" + sha + "\"}}"));
+                picker.onActivityResult(8402, android.app.Activity.RESULT_OK, dlIntent);
+                actCtrl.resume();
+                sessionCtrl.onResume();
+                sessionCtrl.onFocusGained();
+                assertEquals(1, workBridge.fileBegins.size());
+
+                // Retire transfer #1, then test clipboard-file download across real pause + focus loss!
+                workBridge.fileEvents.add(new WorkSessionBridge.FileEvent(
+                        1L, "report.txt", "download", "cancelled", 0, 3, null));
+                workBridge.incomingClipboardFileOffers.add(new WorkSessionBridge.ClipboardFileOffer(
+                        9L, Collections.singletonList(new WorkSessionBridge.ClipboardFileEntry(
+                                3L, 88L, 1L, 12L, sha, "clip.pdf"))));
+                sessionCtrl.pollLive();
+                views.render();
+                click(views.filesPage(), "Accept");
+                latestDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                idle();
+                sessionCtrl.onFocusLost();
+                sessionCtrl.onPause();
+                actCtrl.pause();
+                android.content.Intent clipIntent = new android.content.Intent();
+                clipIntent.setData(android.net.Uri.parse(
+                        "content://com.android.externalstorage.documents/document/primary:clip.pdf"));
+                picker.onActivityResult(8402, android.app.Activity.RESULT_OK, clipIntent);
+                actCtrl.resume();
+                sessionCtrl.onResume();
+                sessionCtrl.onFocusGained();
+                workBridge.clipboardFilesReadLive = true;
+                workBridge.clipboardFilesWriteLive = true;
+                sessionCtrl.pollLive();
+                assertEquals(1, workBridge.clipboardFileBegins.size());
+                assertTrue(workBridge.clipboardFileBegins.get(0).contains("|download|3|88|1|88|12|"));
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "de")
+    public void germanLocaleRendersLocalizedTabsFilesFinishingStateAndLifecycleDialogs() {
+        WorkHostState state = connectedState();
+        state.applyAppsJson(Json.parseObject(APPS_JSON));
+        state.applyDisplaysJson(Json.parseObject(DISPLAYS_JSON));
+        state.applyFileEvent(new WorkSessionBridge.FileEvent(
+                42L, "bericht.pdf", "download", "finishing", 2048, 2048, null));
+        try (ActivityController<TestScreen> actCtrl = Robolectric.buildActivity(TestScreen.class).setup()) {
+            TestScreen activity = actCtrl.get();
+            WorkSubViews views = new WorkSubViews(activity, state);
+            try {
+                // Verify German tab labels.
+                List<String> tabTexts = texts(views);
+                assertTrue(tabTexts.contains("Übersicht"));
+                assertTrue(tabTexts.contains("Anwendungen"));
+                assertTrue(tabTexts.contains("Bildschirme"));
+                assertTrue(tabTexts.contains("Geräte"));
+                assertTrue(tabTexts.contains("Dateien"));
+                assertTrue(tabTexts.contains("Leistung"));
+
+                // Verify Files page heading and localized "finishing" transfer state.
+                views.selectTab(WorkSubViews.TAB_FILES);
+                List<String> filesTexts = texts(views.filesPage());
+                assertTrue("Files heading must be localized in German",
+                        filesTexts.contains("Dateien"));
+                assertTrue("Finishing transfer state must render German label",
+                        filesTexts.stream().anyMatch(t -> t.contains("Wird abgeschlossen")));
+
+                // Verify Apps page renders localized app states (running, closed, preparing)
+                // and Displays page renders localized orientations (landscape, portrait).
+                views.selectTab(WorkSubViews.TAB_APPLICATIONS);
+                List<String> appsTexts = texts(views.appsPage());
+                assertTrue("App state must render localized German label (Läuft)",
+                        appsTexts.stream().anyMatch(t -> t.contains("Läuft")));
+                assertTrue("App state must render localized German label (Geschlossen)",
+                        appsTexts.stream().anyMatch(t -> t.contains("Geschlossen")));
+                assertTrue("App state must render localized German label (Wird vorbereitet)",
+                        appsTexts.stream().anyMatch(t -> t.contains("Wird vorbereitet")));
+                views.selectTab(WorkSubViews.TAB_DISPLAYS);
+                List<String> displayTexts = texts(views.displaysPage());
+                assertTrue("Display orientation must render localized German label (Querformat)",
+                        displayTexts.stream().anyMatch(t -> t.contains("Querformat")));
+                assertTrue("Display orientation must render localized German label (Hochformat)",
+                        displayTexts.stream().anyMatch(t -> t.contains("Hochformat")));
+
+                // Verify WorkWindowSwitcher also reuses localized German app states (not raw protocol values).
+                WorkWindowSwitcher switcher = new WorkWindowSwitcher(activity, state);
+                List<String> switcherTexts = texts(switcher);
+                assertTrue("Window switcher must render localized German app state",
+                        switcherTexts.stream().anyMatch(t -> t.contains("Läuft")));
+                assertFalse("Window switcher must never leak raw protocol app state",
+                        switcherTexts.stream().anyMatch(t -> t.contains("running") || t.contains("closed")));
+
+                // Verify lifecycle confirmation dialogs render German labels.
+                AlertDialog endDialog = WorkLifecycleDialogs.confirmEnd(activity, () -> { });
+                assertEquals("Abbrechen",
+                        endDialog.getButton(DialogInterface.BUTTON_NEGATIVE).getText().toString());
+                endDialog.dismiss();
+
+                AlertDialog acceptDialog = WorkLifecycleDialogs.confirmFileTransfer(
+                        activity, "bericht.pdf", false, () -> { });
+                assertEquals("Abbrechen",
+                        acceptDialog.getButton(DialogInterface.BUTTON_NEGATIVE).getText().toString());
+                acceptDialog.dismiss();
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
 }

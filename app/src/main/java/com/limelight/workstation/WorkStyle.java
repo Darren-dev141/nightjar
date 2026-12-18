@@ -141,9 +141,9 @@ final class WorkStyle {
         MaterialButton button = new MaterialButton(context, null, R.attr.nightjarButtonTonalStyle);
         configure(button, context, label, primary);
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        button.setMinHeight(dp(context, 44));
-        button.setMinimumHeight(dp(context, 44));
-        button.setPadding(dp(context, 10), dp(context, 4), dp(context, 10), dp(context, 4));
+        button.setMinHeight(dp(context, 48));
+        button.setMinimumHeight(dp(context, 48));
+        button.setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6));
         return button;
     }
 

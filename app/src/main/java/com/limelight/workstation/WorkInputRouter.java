@@ -21,6 +21,8 @@ import java.util.Set;
 public final class WorkInputRouter {
     /** USB HID keyboard usage page. */
     public static final int HID_PAGE_KEYBOARD = 0x07;
+    /** Standard Windows wheel notch unit (`WHEEL_DELTA` = 120). */
+    public static final int WHEEL_DELTA = 120;
     private static final int HID_PAGE_SHIFT = 16;
     private static final int HID_USAGE_MASK = 0xFF;
 
@@ -33,7 +35,8 @@ public final class WorkInputRouter {
     @Nullable private final Listener listener;
     private final Rect content = new Rect();
     private final Set<Integer> heldKeys = new LinkedHashSet<>();
-    private int surfaceId;
+    private long surfaceId;
+    private long surfaceIncarnation;
     private int surfaceWidth;
     private int surfaceHeight;
     private int trackedMeta;
@@ -52,9 +55,23 @@ public final class WorkInputRouter {
 
     /** Sets the target surface and its client coordinate space. */
     public void setSurface(int surfaceId, int surfaceWidth, int surfaceHeight) {
+        setSurface(Integer.toUnsignedLong(surfaceId), 0L, surfaceWidth, surfaceHeight);
+    }
+
+    /** Sets the target 64-bit surface id, incarnation, and client coordinate space. */
+    public void setSurface(long surfaceId, long incarnation, int surfaceWidth, int surfaceHeight) {
         this.surfaceId = surfaceId;
+        this.surfaceIncarnation = incarnation;
         this.surfaceWidth = Math.max(0, surfaceWidth);
         this.surfaceHeight = Math.max(0, surfaceHeight);
+    }
+
+    public long surfaceId() {
+        return surfaceId;
+    }
+
+    public long surfaceIncarnation() {
+        return surfaceIncarnation;
     }
 
     /** Sets the content rectangle in the receiving view's coordinate space. */
@@ -113,41 +130,102 @@ public final class WorkInputRouter {
     // Stylus, pointer and touch
     // ------------------------------------------------------------------
 
+    /** Native pen button/flag masks mirrored from the wire contract. */
+    public static final int PEN_BUTTON_BARREL = 0x01;
+    public static final int PEN_BUTTON_ERASER = 0x02;
+    public static final int PEN_BUTTON_TIP = 0x04;
+    public static final int PEN_FLAG_IN_RANGE = 0x01;
+    public static final int PEN_FLAG_INVERTED = 0x02;
+
     /** Handles a stylus event with pressure, tilt, orientation, barrel and eraser state. */
     public boolean handleStylus(@NonNull MotionEvent event) {
         if (event.getPointerCount() < 1) return false;
-        int toolType = event.getToolType(0);
+        int index = pointerIndex(event);
+        int toolType = event.getToolType(index);
         if (toolType != MotionEvent.TOOL_TYPE_STYLUS && toolType != MotionEvent.TOOL_TYPE_ERASER) {
             return false;
         }
+        int masked = event.getActionMasked();
+        if (masked == MotionEvent.ACTION_HOVER_EXIT) {
+            if (penInRange && !penHeld && hasViewport()) {
+                bridge.sendPen(WorkSessionBridge.INPUT_UP, surfaceId, surfaceIncarnation,
+                        lastStylusX, lastStylusY, 0f, 0, 0, 0, 0);
+            }
+            bridge.releasePen();
+            penHeld = false;
+            penInRange = false;
+            stylusActive = false;
+            return true;
+        }
+        if (masked == MotionEvent.ACTION_CANCEL) {
+            bridge.releasePen();
+            penHeld = false;
+            penInRange = false;
+            stylusActive = false;
+            return true;
+        }
         if (inputReleased) return true;
-        int action = mapPointerAction(event.getActionMasked());
+        int action = mapPointerAction(masked);
         if (action < 0) return true;
-        int index = pointerIndex(event);
         float[] point = new float[2];
         if (!mapPoint(event.getX(index), event.getY(index), point)) {
             if (stylusActive && (action == WorkSessionBridge.INPUT_UP
                     || action == WorkSessionBridge.INPUT_CANCEL)) {
                 // Always end a stroke that began on the surface, even if the lift lands in a bar.
-                bridge.sendStylus(action, surfaceId, lastStylusX, lastStylusY, 0f, 0f, 0f, 0, false);
+                bridge.sendPen(action, surfaceId, surfaceIncarnation, lastStylusX, lastStylusY,
+                        0f, 0, 0, 0, PEN_FLAG_IN_RANGE);
+                bridge.releasePen();
                 stylusActive = false;
+                penHeld = false;
+                penInRange = false;
             }
             return true;
         }
         lastStylusX = point[0];
         lastStylusY = point[1];
-        float pressure = clamp(event.getPressure(index), 0f, 1f);
-        float tilt = event.getAxisValue(MotionEvent.AXIS_TILT, index);
-        float orientation = event.getAxisValue(MotionEvent.AXIS_ORIENTATION, index);
-        int buttons = event.getButtonState()
-                & (MotionEvent.BUTTON_STYLUS_PRIMARY | MotionEvent.BUTTON_STYLUS_SECONDARY);
-        boolean eraser = toolType == MotionEvent.TOOL_TYPE_ERASER
-                || (buttons & MotionEvent.BUTTON_STYLUS_SECONDARY) != 0;
-        bridge.sendStylus(action, surfaceId, point[0], point[1], pressure,
-                tilt, orientation, buttons, eraser);
-        if (action == WorkSessionBridge.INPUT_DOWN) stylusActive = true;
-        else if (action == WorkSessionBridge.INPUT_UP || action == WorkSessionBridge.INPUT_CANCEL) {
+        boolean contact = masked == MotionEvent.ACTION_DOWN
+                || masked == MotionEvent.ACTION_MOVE
+                || masked == MotionEvent.ACTION_POINTER_DOWN;
+        boolean lifting = masked == MotionEvent.ACTION_UP
+                || masked == MotionEvent.ACTION_POINTER_UP;
+        boolean hover = masked == MotionEvent.ACTION_HOVER_MOVE
+                || masked == MotionEvent.ACTION_HOVER_ENTER;
+        boolean eraser = toolType == MotionEvent.TOOL_TYPE_ERASER;
+        int buttonState = event.getButtonState();
+        int buttons = 0;
+        if (contact) buttons |= PEN_BUTTON_TIP;
+        if ((buttonState & MotionEvent.BUTTON_STYLUS_PRIMARY) != 0) {
+            buttons |= PEN_BUTTON_BARREL;
+        }
+        if (eraser) buttons |= PEN_BUTTON_ERASER;
+        int flags = PEN_FLAG_IN_RANGE;
+        if (eraser) flags |= PEN_FLAG_INVERTED;
+        float pressure = contact ? clamp(event.getPressure(index), 0f, 1f) : 0f;
+        if (lifting) {
+            pressure = 0f;
+            buttons = 0;
+        }
+        double tilt = Math.max(0.0, Math.min(Math.PI / 2.0,
+                Math.abs((double) event.getAxisValue(MotionEvent.AXIS_TILT, index))));
+        double orientation = event.getAxisValue(MotionEvent.AXIS_ORIENTATION, index);
+        double sinTilt = Math.sin(tilt);
+        double cosTilt = Math.cos(tilt);
+        int tiltX = clampInt((int) Math.round(Math.toDegrees(
+                Math.atan2(sinTilt * Math.sin(orientation), cosTilt))), -90, 90);
+        int tiltY = clampInt((int) Math.round(Math.toDegrees(
+                Math.atan2(sinTilt * Math.cos(orientation), cosTilt))), -90, 90);
+        bridge.sendPen(action, surfaceId, surfaceIncarnation, point[0], point[1], pressure,
+                tiltX, tiltY, buttons, flags);
+        if (contact) {
+            stylusActive = true;
+            penHeld = true;
+            penInRange = true;
+        } else if (lifting) {
             stylusActive = false;
+            penHeld = false;
+            penInRange = true;
+        } else if (hover) {
+            penInRange = true;
         }
         return true;
     }
@@ -155,18 +233,18 @@ public final class WorkInputRouter {
     /** Handles external mouse and trackpad events (hover moves, button presses and releases). */
     public boolean handlePointerMotion(@NonNull MotionEvent event) {
         if (event.getPointerCount() < 1) return false;
-        int toolType = event.getToolType(0);
+        int index = pointerIndex(event);
+        int toolType = event.getToolType(index);
         if (toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER) {
             return false;
         }
         if (inputReleased) return true;
         int action = mapPointerAction(event.getActionMasked());
         if (action < 0) return true;
-        int index = pointerIndex(event);
         float[] point = new float[2];
         if (!mapPoint(event.getX(index), event.getY(index), point)) return true;
         float pressure = clamp(event.getPressure(index), 0f, 1f);
-        bridge.sendPointer(action, surfaceId, point[0], point[1],
+        bridge.sendPointer(action, surfaceId, surfaceIncarnation, point[0], point[1],
                 event.getButtonState(), pressure);
         return true;
     }
@@ -174,18 +252,18 @@ public final class WorkInputRouter {
     /** Maps a finger touch on the mapped surface to a pointer event. */
     public boolean handleTouch(@NonNull MotionEvent event) {
         if (event.getPointerCount() < 1) return false;
-        int toolType = event.getToolType(0);
+        int index = pointerIndex(event);
+        int toolType = event.getToolType(index);
         if (toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER) {
             return handleStylus(event);
         }
         if (inputReleased) return true;
         int action = mapPointerAction(event.getActionMasked());
         if (action < 0) return true;
-        int index = pointerIndex(event);
         float[] point = new float[2];
         if (!mapPoint(event.getX(index), event.getY(index), point)) return true;
         float pressure = clamp(event.getPressure(index), 0f, 1f);
-        bridge.sendPointer(action, surfaceId, point[0], point[1], 0, pressure);
+        bridge.sendPointer(action, surfaceId, surfaceIncarnation, point[0], point[1], 0, pressure);
         return true;
     }
 
@@ -203,6 +281,7 @@ public final class WorkInputRouter {
                 return WorkSessionBridge.INPUT_DOWN;
             case MotionEvent.ACTION_MOVE:
                 return WorkSessionBridge.INPUT_MOVE;
+            case MotionEvent.ACTION_HOVER_ENTER:
             case MotionEvent.ACTION_HOVER_MOVE:
                 return WorkSessionBridge.INPUT_HOVER_MOVE;
             case MotionEvent.ACTION_UP:
@@ -218,40 +297,43 @@ public final class WorkInputRouter {
     }
 
     /**
-     * Maps mouse/trackpad wheel motion to Work pointer wheel button press/release pairs
-     * (wheel up is button 4, wheel down is button 5) at the mapped surface point. Fractional
-     * trackpad deltas accumulate until a full notch is reached.
+     * Maps mouse/trackpad wheel motion to native {@code RWIP} kind 7 wheel records at the mapped
+     * surface point, scaling Android notch units by Windows {@link #WHEEL_DELTA} (120) before
+     * rounding and clamping to signed 16-bit wire bounds.
      */
     public boolean handleScroll(@NonNull MotionEvent event) {
         if (event == null) return false;
-        float delta = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
-        if (delta == 0f) delta = event.getAxisValue(MotionEvent.AXIS_WHEEL);
-        if (event.getActionMasked() != MotionEvent.ACTION_SCROLL && delta == 0f) return false;
+        float vDelta = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
+        if (vDelta == 0f) vDelta = event.getAxisValue(MotionEvent.AXIS_WHEEL);
+        float hDelta = event.getAxisValue(MotionEvent.AXIS_HSCROLL);
+        if (event.getActionMasked() != MotionEvent.ACTION_SCROLL
+                && vDelta == 0f && hDelta == 0f) return false;
         if (inputReleased) return true;
         int index = pointerIndex(event);
         float[] point = new float[2];
         if (!mapPoint(event.getX(index), event.getY(index), point)) return true;
-        if (delta == 0f) return true;
-        scrollRemainder += delta;
-        int ticks = (int) scrollRemainder;
-        scrollRemainder -= ticks;
-        if (ticks == 0) return true;
-        // Positive AXIS_VSCROLL scrolls down; bit 4 maps to Work button 5, bit 3 to button 4.
-        int buttonBit = ticks > 0 ? 16 : 8;
-        int count = Math.min(Math.abs(ticks), 8);
-        for (int i = 0; i < count; i++) {
-            bridge.sendPointer(WorkSessionBridge.INPUT_BUTTON_PRESS, surfaceId,
-                    point[0], point[1], buttonBit, 0f);
-            bridge.sendPointer(WorkSessionBridge.INPUT_BUTTON_RELEASE, surfaceId,
-                    point[0], point[1], buttonBit, 0f);
-        }
+        scrollRemainderY += vDelta * WHEEL_DELTA;
+        scrollRemainderX += hDelta * WHEEL_DELTA;
+        int dyTicks = (int) scrollRemainderY;
+        int dxTicks = (int) scrollRemainderX;
+        scrollRemainderY -= dyTicks;
+        scrollRemainderX -= dxTicks;
+        if (dyTicks == 0 && dxTicks == 0) return true;
+        dyTicks = clampInt(dyTicks, Short.MIN_VALUE, Short.MAX_VALUE);
+        dxTicks = clampInt(dxTicks, Short.MIN_VALUE, Short.MAX_VALUE);
+        int px = clampInt(Math.round(point[0]), 0, Math.max(0, surfaceWidth - 1));
+        int py = clampInt(Math.round(point[1]), 0, Math.max(0, surfaceHeight - 1));
+        bridge.sendWheel(surfaceId, surfaceIncarnation, px, py, dxTicks, dyTicks);
         return true;
     }
 
     private float lastStylusX;
     private float lastStylusY;
     private boolean stylusActive;
-    private float scrollRemainder;
+    private boolean penHeld;
+    private boolean penInRange;
+    private float scrollRemainderX;
+    private float scrollRemainderY;
 
     // ------------------------------------------------------------------
     // Keyboard, modifiers and local release
@@ -325,8 +407,12 @@ public final class WorkInputRouter {
         heldKeys.clear();
         trackedMeta = 0;
         stylusActive = false;
-        scrollRemainder = 0f;
+        penHeld = false;
+        penInRange = false;
+        scrollRemainderX = 0f;
+        scrollRemainderY = 0f;
         releaseChordLatched = false;
+        bridge.releasePen();
         bridge.releaseInput();
     }
 
@@ -335,8 +421,12 @@ public final class WorkInputRouter {
         heldKeys.clear();
         trackedMeta = 0;
         stylusActive = false;
-        scrollRemainder = 0f;
+        penHeld = false;
+        penInRange = false;
+        scrollRemainderX = 0f;
+        scrollRemainderY = 0f;
         inputReleased = true;
+        bridge.releasePen();
         bridge.releaseInput();
         if (listener != null) listener.onLocalInputReleased();
     }
@@ -351,7 +441,10 @@ public final class WorkInputRouter {
         heldKeys.clear();
         trackedMeta = 0;
         stylusActive = false;
-        scrollRemainder = 0f;
+        penHeld = false;
+        penInRange = false;
+        scrollRemainderX = 0f;
+        scrollRemainderY = 0f;
         releaseChordLatched = false;
     }
 
@@ -474,6 +567,10 @@ public final class WorkInputRouter {
     }
 
     private static float clamp(float value, float min, float max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static int clampInt(int value, int min, int max) {
         return Math.max(min, Math.min(max, value));
     }
 }

@@ -1,6 +1,7 @@
 /** Offline tests for the JNI Work session bridge JSON, workspace handle and teardown paths. */
 package com.limelight.workstation;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -37,7 +38,7 @@ public class JniWorkSessionBridgeTest {
             + "\"modal\":false,\"x\":0,\"y\":0,\"width\":1920,\"height\":1080,"
             + "\"scale_pct\":100,\"focused\":false}]}";
 
-    private static final class RecordingNative implements JniWorkSessionBridge.NativeBridge {
+    private static class RecordingNative implements JniWorkSessionBridge.NativeBridge {
         final List<String> calls = new ArrayList<>();
         String openReply = "{\"ok\":{\"handle\":11,\"workspace_handle\":22,\"generation\":5,"
                 + "\"role\":\"control\",\"phase\":\"attached\"}}";
@@ -266,6 +267,211 @@ public class JniWorkSessionBridgeTest {
             cancelledCeremonyId = ceremonyId == null ? null : ceremonyId.clone();
             return cancelWebAuthnReply;
         }
+
+        String capabilitiesReply = "{\"ok\":{\"phase\":\"attached\",\"surfaces\":[]}}";
+        String wheelReply = "{\"ok\":true}";
+        String penReply = "{\"ok\":true}";
+        String releasePenReply = "{\"ok\":true}";
+        String clipboardImagePeekReply = "{\"ok\":null}";
+        String clipboardImageDrainReply = "{\"ok\":null}";
+        String copyClipboardImageReply = "{\"ok\":{\"phase\":\"attached\",\"surfaces\":[]}}";
+        byte[] clipboardImagePayload;
+        String microphoneReply = "{\"ok\":true}";
+        String beginDirectReply = "{\"ok\":{\"phase\":\"attached\",\"surfaces\":[]}}";
+        String resumeReply = "{\"ok\":{\"phase\":\"attached\",\"surfaces\":[]}}";
+        String cancelFileReply = "{\"ok\":{\"phase\":\"attached\",\"surfaces\":[]}}";
+        String pollFileEventReply = "{\"ok\":null}";
+        int takeDownloadFdReply = 42;
+        String reconnectReply;
+        boolean[] capabilityArgs;
+        int capabilityCount;
+        long wheelHandle;
+        long wheelWindow, wheelIncarnation;
+        int wheelX, wheelY, wheelDx, wheelDy;
+        int wheelCount;
+        long penHandle;
+        long penWindow, penIncarnation;
+        int penX, penY, penPressure, penTiltX, penTiltY, penButtons, penFlags;
+        int penCount;
+        long takeDownloadFdHandle, takeDownloadFdId;
+        long releasePenHandle;
+        long clipboardImageHandle;
+        int clipboardImageWidth, clipboardImageHeight;
+        byte[] copiedClipboardImage;
+        byte[] drainedClipboardImage;
+        long microphoneHandle;
+        short[] microphoneBlock;
+        long directFileHandle;
+        long directFileId;
+        String directFileDirection;
+        long directFileShare, directFileSource, directFileVersion, directFileDestination;
+        long directFileSize, directFilePolicy;
+        String directFileSha, directFilePath, directFileName;
+        long resumeFileHandle, resumeFileId;
+        long cancelFileHandle, cancelFileId;
+        long pollFileEventHandle;
+        long reconnectHandle;
+        int reconnectPort;
+        String reconnectToken;
+        long reconnectGeneration;
+        String reconnectRole, reconnectScope;
+        int reconnectCount;
+
+        @Override
+        public String setCapabilities(long handle, boolean securityKey, boolean wheelInput,
+                                      boolean penInput, boolean clipboardImage,
+                                      boolean filesDownload, boolean multiApp,
+                                      boolean microphone, boolean desktopPresentation,
+                                      boolean tabletGranted) {
+            calls.add("setCapabilities");
+            capabilityCount++;
+            capabilityArgs = new boolean[]{securityKey, wheelInput, penInput, clipboardImage,
+                    filesDownload, multiApp, microphone, desktopPresentation, tabletGranted};
+            return capabilitiesReply;
+        }
+
+        @Override
+        public String sendWheel(long handle, long windowId, long incarnation,
+                                int x, int y, int dx, int dy) {
+            calls.add("sendWheel");
+            wheelCount++;
+            wheelHandle = handle;
+            wheelWindow = windowId;
+            wheelIncarnation = incarnation;
+            wheelX = x;
+            wheelY = y;
+            wheelDx = dx;
+            wheelDy = dy;
+            return wheelReply;
+        }
+
+        @Override
+        public String sendPen(long handle, long windowId, long incarnation,
+                              int x, int y, int pressure, int tiltX, int tiltY,
+                              int buttons, int flags) {
+            calls.add("sendPen");
+            penCount++;
+            penHandle = handle;
+            penWindow = windowId;
+            penIncarnation = incarnation;
+            penX = x;
+            penY = y;
+            penPressure = pressure;
+            penTiltX = tiltX;
+            penTiltY = tiltY;
+            penButtons = buttons;
+            penFlags = flags;
+            return penReply;
+        }
+
+        @Override
+        public String releasePen(long handle) {
+            calls.add("releasePen");
+            releasePenHandle = handle;
+            return releasePenReply;
+        }
+
+        @Override
+        public String copyClipboardImage(long handle, int width, int height, byte[] rgba) {
+            calls.add("copyClipboardImage");
+            clipboardImageHandle = handle;
+            clipboardImageWidth = width;
+            clipboardImageHeight = height;
+            copiedClipboardImage = rgba == null ? null : rgba.clone();
+            return copyClipboardImageReply;
+        }
+
+        @Override
+        public String pollClipboardImage(long handle) {
+            calls.add("pollClipboardImage");
+            clipboardImageHandle = handle;
+            return clipboardImagePeekReply;
+        }
+
+        @Override
+        public String drainClipboardImage(long handle, byte[] out) {
+            calls.add("drainClipboardImage");
+            drainedClipboardImage = out;
+            if (out != null && clipboardImagePayload != null
+                    && out.length >= clipboardImagePayload.length) {
+                System.arraycopy(clipboardImagePayload, 0, out, 0, clipboardImagePayload.length);
+            }
+            return clipboardImageDrainReply;
+        }
+
+        @Override
+        public String sendMicrophonePcm(long handle, short[] pcm, int samples) {
+            calls.add("sendMicrophonePcm");
+            microphoneHandle = handle;
+            microphoneBlock = pcm == null ? null : pcm.clone();
+            return microphoneReply;
+        }
+
+        @Override
+        public String beginDirectFile(long handle, long transferId, String direction,
+                                      long share, long source, long version, long destination,
+                                      long size, String sha256, long policyRevision,
+                                      String stagingPath, String name) {
+            calls.add("beginDirectFile");
+            directFileHandle = handle;
+            directFileId = transferId;
+            directFileDirection = direction;
+            directFileShare = share;
+            directFileSource = source;
+            directFileVersion = version;
+            directFileDestination = destination;
+            directFileSize = size;
+            directFileSha = sha256;
+            directFilePolicy = policyRevision;
+            directFilePath = stagingPath;
+            directFileName = name;
+            return beginDirectReply;
+        }
+
+        @Override
+        public String beginResumeFile(long handle, long transferId) {
+            calls.add("beginResumeFile");
+            resumeFileHandle = handle;
+            resumeFileId = transferId;
+            return resumeReply;
+        }
+
+        @Override
+        public String cancelFile(long handle, long transferId) {
+            calls.add("cancelFile");
+            cancelFileHandle = handle;
+            cancelFileId = transferId;
+            return cancelFileReply;
+        }
+
+        @Override
+        public String pollFileEvent(long handle) {
+            calls.add("pollFileEvent");
+            pollFileEventHandle = handle;
+            return pollFileEventReply;
+        }
+
+        @Override
+        public int takeDownloadFd(long handle, long transferId) {
+            calls.add("takeDownloadFd");
+            takeDownloadFdHandle = handle;
+            takeDownloadFdId = transferId;
+            return takeDownloadFdReply;
+        }
+
+        @Override
+        public String reconnect(long handle, int workPort, String attachmentToken,
+                                long generation, String role, String scope) {
+            calls.add("reconnect");
+            reconnectCount++;
+            reconnectHandle = handle;
+            reconnectPort = workPort;
+            reconnectToken = attachmentToken;
+            reconnectGeneration = generation;
+            reconnectRole = role;
+            reconnectScope = scope;
+            return reconnectReply;
+        }
     }
 
     private static HostEndpoint endpoint() {
@@ -457,22 +663,28 @@ public class JniWorkSessionBridgeTest {
         assertFalse(monitor.focused);
     }
 
-    @Test public void pollConnectionLostTearsDownAndClosesHandle() throws Exception {
+    @Test public void pollConnectionLostRetainsHandleForExplicitReconnect() throws Exception {
         RecordingNative nativeBridge = new RecordingNative();
         nativeBridge.pollReply = "{\"ok\":{\"event\":\"connection_lost\",\"service\":null,"
-                + "\"phase\":\"ended\",\"workspace_handle\":0}}";
+                + "\"phase\":\"detached\",\"workspace_handle\":0}}";
         JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge);
         List<Long> workspaceEvents = new ArrayList<>();
         bridge.setWorkspaceListener(workspaceEvents::add);
         assertTrue(bridge.attach(ticket(), new byte[0]));
+        assertTrue(bridge.supportsReconnect());
 
         assertTrue(bridge.pollSurfaces().isEmpty());
         assertFalse(bridge.isConnected());
+        assertEquals("connection_lost", bridge.lastPollEvent());
         assertEquals(0L, bridge.workspaceHandle());
-        assertEquals(1, nativeBridge.closeCount);
-        assertEquals("connection_lost", nativeBridge.closeReason);
+        assertEquals("connection_lost must keep the native handle for resumable files",
+                0, nativeBridge.closeCount);
+        assertEquals(11L, bridge.sessionHandle());
         assertEquals(Arrays.asList(22L, 0L), workspaceEvents);
         assertFalse(nativeBridge.calls.contains("surfaces"));
+        bridge.detach();
+        assertEquals(1, nativeBridge.closeCount);
+        assertEquals("disconnect", nativeBridge.closeReason);
     }
 
     @Test public void surfacesErrorDisconnectsAndInvalidSurfacesAreSkipped() throws Exception {
@@ -719,4 +931,348 @@ public class JniWorkSessionBridgeTest {
         assertFalse(nativeBridge.calls.contains(TOKEN));
         return count;
     }
+
+    @Test public void wheelPenCapabilitiesClipboardImageMicrophoneAndFilesForwardStrictly()
+            throws Exception {
+        RecordingNative nativeBridge = new RecordingNative();
+        nativeBridge.surfacesReply = "{\"ok\":" + SNAPSHOT_WITH_SURFACES + "}";
+        JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge);
+        assertTrue(bridge.attach(ticket(), new byte[]{1}));
+        bridge.pollSurfaces();
+
+        bridge.setCapabilities(true, true, true, true, true, true, true, true, true);
+        assertArrayEquals(new boolean[]{true, true, true, true, true, true, true, true, true},
+                nativeBridge.capabilityArgs);
+
+        bridge.sendWheel(7, 40, 60, 2, -3);
+        assertEquals(11L, nativeBridge.wheelHandle);
+        assertEquals(7L, nativeBridge.wheelWindow);
+        assertEquals(9L, nativeBridge.wheelIncarnation);
+        assertEquals(40, nativeBridge.wheelX);
+        assertEquals(60, nativeBridge.wheelY);
+        assertEquals(2, nativeBridge.wheelDx);
+        assertEquals(-3, nativeBridge.wheelDy);
+
+        bridge.sendPen(WorkSessionBridge.INPUT_DOWN, 7, 40f, 60f, 0.5f, 10, -20,
+                0x05, 0x01);
+        assertEquals(11L, nativeBridge.penHandle);
+        assertEquals(7L, nativeBridge.penWindow);
+        assertEquals(9L, nativeBridge.penIncarnation);
+        assertEquals(40, nativeBridge.penX);
+        assertEquals(60, nativeBridge.penY);
+        assertEquals(512, nativeBridge.penPressure);
+        assertEquals(10, nativeBridge.penTiltX);
+        assertEquals(-20, nativeBridge.penTiltY);
+        assertEquals(0x05, nativeBridge.penButtons);
+        assertEquals(0x01, nativeBridge.penFlags);
+        bridge.releasePen();
+        assertEquals(11L, nativeBridge.releasePenHandle);
+
+        byte[] rgba = {1, 2, 3, 4, 5, 6, 7, 8};
+        assertTrue(bridge.copyClipboardImage(2, 1, rgba));
+        assertEquals(2, nativeBridge.clipboardImageWidth);
+        assertEquals(1, nativeBridge.clipboardImageHeight);
+        assertArrayEquals(rgba, nativeBridge.copiedClipboardImage);
+
+        String b64Rgba = java.util.Base64.getEncoder().encodeToString(rgba);
+        nativeBridge.clipboardImagePeekReply = "{\"ok\":{\"revision\":9,\"width\":2,"
+                + "\"height\":1,\"length\":8}}";
+        nativeBridge.clipboardImageDrainReply = nativeBridge.clipboardImagePeekReply;
+        nativeBridge.clipboardImagePayload = rgba.clone();
+        WorkSessionBridge.ClipboardImage image = bridge.pollClipboardImage();
+        assertNotNull(image);
+        assertEquals(9L, image.revision);
+        assertEquals(2, image.width);
+        assertEquals(1, image.height);
+        assertArrayEquals(rgba, image.rgba());
+        image.wipe();
+        assertFalse(image.toString().contains(b64Rgba));
+
+        short[] mic = new short[240];
+        mic[0] = 123;
+        assertTrue(bridge.sendMicrophonePcm(mic));
+        assertEquals(11L, nativeBridge.microphoneHandle);
+        assertEquals(123, nativeBridge.microphoneBlock[0]);
+
+        assertTrue(bridge.beginDirectFile(77, "download", 3, 55, 4, 55, 3, "abc", 9,
+                "/tmp/a.part", "report.txt"));
+        assertEquals(11L, nativeBridge.directFileHandle);
+        assertEquals(77, nativeBridge.directFileId);
+        assertEquals("download", nativeBridge.directFileDirection);
+        assertEquals(3, nativeBridge.directFileShare);
+        assertEquals(55, nativeBridge.directFileSource);
+        assertEquals(55, nativeBridge.directFileDestination);
+        assertEquals(3, nativeBridge.directFileSize);
+        assertEquals(9, nativeBridge.directFilePolicy);
+        assertEquals("/tmp/a.part", nativeBridge.directFilePath);
+        assertEquals("report.txt", nativeBridge.directFileName);
+        assertTrue(bridge.beginResumeFile(77));
+        assertEquals(77, nativeBridge.resumeFileId);
+        assertTrue(bridge.cancelFile(77));
+        assertEquals(77, nativeBridge.cancelFileId);
+
+        nativeBridge.pollFileEventReply = "{\"ok\":{\"id\":77,\"name\":\"report.txt\","
+                + "\"direction\":\"download\",\"state\":\"active\",\"bytes_done\":2,"
+                + "\"total_bytes\":3}}";
+        WorkSessionBridge.FileEvent event = bridge.pollFileEvent();
+        assertNotNull(event);
+        assertEquals(77L, event.id);
+        assertEquals("active", event.state);
+        assertEquals(2L, event.bytesDone);
+        assertEquals(3L, event.totalBytes);
+        assertFalse(nativeBridge.calls.contains("report.txt"));
+    }
+
+    @Test public void connectionLostRetainsHandleAndAttachReconnectsWithFreshTicket()
+            throws Exception {
+        RecordingNative nativeBridge = new RecordingNative();
+        nativeBridge.pollReply = "{\"ok\":{\"event\":\"connection_lost\",\"service\":null,"
+                + "\"phase\":\"detached\",\"workspace_handle\":0}}";
+        nativeBridge.reconnectReply = "{\"ok\":{\"handle\":11,\"workspace_handle\":33,"
+                + "\"generation\":6,\"role\":\"control\",\"phase\":\"attached\"}}";
+        JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge);
+        List<Long> workspaceEvents = new ArrayList<>();
+        bridge.setWorkspaceListener(workspaceEvents::add);
+        assertTrue(bridge.attach(ticket(), new byte[0]));
+        assertTrue(bridge.pollSurfaces().isEmpty());
+        assertFalse(bridge.isConnected());
+        assertEquals(1, nativeBridge.calls.stream().filter("open"::equals).count());
+        assertEquals(0, nativeBridge.closeCount);
+
+        NativeWorkstation.AttachmentTicket fresh = ticket("fresh-token", NativeWorkstation.WORK_ALPN,
+                47999);
+        assertTrue(bridge.attach(fresh, new byte[0]));
+        assertTrue(bridge.isConnected());
+        assertEquals(1, nativeBridge.reconnectCount);
+        assertEquals(11L, nativeBridge.reconnectHandle);
+        assertEquals(5L, nativeBridge.reconnectGeneration);
+        assertEquals("fresh-token", nativeBridge.reconnectToken);
+        assertEquals(1, nativeBridge.calls.stream().filter("open"::equals).count());
+        assertEquals(0, nativeBridge.closeCount);
+        assertEquals(33L, bridge.workspaceHandle());
+        assertEquals(Arrays.asList(22L, 0L, 33L), workspaceEvents);
+    }
+
+    @Test public void highBitUnsigned64BitIdsAndFlatClipboardImageEnvelopeRoundTripAndWipeScratch()
+            throws Exception {
+        RecordingNative nativeBridge = new RecordingNative();
+        String high1 = "9223372036854775808"; // 1u64 << 63
+        String high2 = "9223372036854775809"; // (1u64 << 63) + 1
+        String maxU64 = "18446744073709551615"; // u64::MAX
+        long h1 = Long.MIN_VALUE;
+        long h2 = Long.MIN_VALUE + 1L;
+        long max = -1L;
+
+        nativeBridge.surfacesReply = "{\"ok\":{\"workspace_handle\":22,\"video_live\":true,"
+                + "\"input_live\":true,\"pending_video\":false,\"pending_file\":false,"
+                + "\"surfaces\":[{\"window\":" + high1 + ",\"incarnation\":" + maxU64
+                + ",\"kind\":\"application\",\"width\":1280,\"height\":720,"
+                + "\"focused\":true,\"presented\":true}]}}";
+        JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge);
+        assertTrue(bridge.attach(ticket(), new byte[]{1}));
+
+        List<WorkSessionBridge.Surface> surfaces = bridge.pollSurfaces();
+        assertEquals(1, surfaces.size());
+        assertEquals(h1, surfaces.get(0).surfaceId);
+        assertEquals(max, surfaces.get(0).incarnation);
+        assertTrue(surfaces.get(0).presented);
+        assertTrue(bridge.isVideoLive());
+        assertTrue(bridge.isInputLive());
+
+        // High-bit unsigned IDs pass verbatim to native pointer, file, and control JSON calls.
+        bridge.sendPointer(WorkSessionBridge.INPUT_DOWN, h1, max, 12f, 34f, 1, 1f);
+        assertEquals(h1, nativeBridge.pointerWindow);
+        assertEquals(max, nativeBridge.pointerIncarnation);
+
+        assertTrue(bridge.beginDirectFile(h1, "download", h2, max, h1, max, 64,
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                max, "/tmp/high.part", "high.bin"));
+        assertEquals(h1, nativeBridge.directFileId);
+        assertEquals(h2, nativeBridge.directFileShare);
+        assertEquals(max, nativeBridge.directFileSource);
+        assertEquals(max, nativeBridge.directFileDestination);
+        assertEquals(max, nativeBridge.directFilePolicy);
+
+        nativeBridge.pollFileEventReply = "{\"ok\":{\"id\":" + maxU64
+                + ",\"name\":\"high.bin\",\"direction\":\"download\",\"state\":\"active\","
+                + "\"bytes_done\":10,\"total_bytes\":64}}";
+        WorkSessionBridge.FileEvent ev = bridge.pollFileEvent();
+        assertNotNull(ev);
+        assertEquals(max, ev.id);
+
+        nativeBridge.controlReply = "{\"ok\":{\"workspace_handle\":22,\"surfaces\":[]}}";
+        assertTrue(bridge.confirmVideoPresented(h1, max, h2));
+        assertTrue(nativeBridge.controlJson.contains("\"window\":" + high1));
+        assertTrue(nativeBridge.controlJson.contains("\"incarnation\":" + maxU64));
+        assertTrue(nativeBridge.controlJson.contains("\"revision\":" + high2));
+
+        // Flat drainClipboardImage envelope succeeds and wipes Java scratch buffer in finally.
+        byte[] rgba = {11, 22, 33, 44, 55, 66, 77, 88};
+        nativeBridge.clipboardImagePeekReply = "{\"ok\":{\"revision\":" + high1
+                + ",\"width\":2,\"height\":1,\"length\":8}}";
+        nativeBridge.clipboardImageDrainReply = "{\"ok\":{\"revision\":" + high1
+                + ",\"width\":2,\"height\":1,\"length\":8}}";
+        nativeBridge.clipboardImagePayload = rgba.clone();
+        WorkSessionBridge.ClipboardImage img = bridge.pollClipboardImage();
+        assertNotNull(img);
+        assertEquals(h1, img.revision);
+        assertArrayEquals(rgba, img.rgba());
+        for (byte b : nativeBridge.drainedClipboardImage) {
+            assertEquals("Reusable Java scratch buffer must be zeroed in finally", 0, b);
+        }
+        img.wipe();
+
+        // Nested broken Rust Result envelope (ok.Ok.length) is cleanly rejected and scratch wiped.
+        nativeBridge.clipboardImageDrainReply = "{\"ok\":{\"Ok\":{\"revision\":9,\"width\":2,"
+                + "\"height\":1,\"length\":8}}}";
+        nativeBridge.clipboardImagePayload = rgba.clone();
+        assertNull(bridge.pollClipboardImage());
+        for (byte b : nativeBridge.drainedClipboardImage) {
+            assertEquals("Scratch buffer must be zeroed even on malformed envelope", 0, b);
+        }
+
+        // M1: High-bit 64-bit wheel and pen surface/incarnation IDs pass explicitly; mismatched drops!
+        bridge.pollSurfaces();
+        bridge.sendWheel(h1, max, 10, 20, 0, -120);
+        assertEquals(h1, nativeBridge.wheelWindow);
+        assertEquals(max, nativeBridge.wheelIncarnation);
+        bridge.sendPen(WorkSessionBridge.INPUT_DOWN, h1, max, 15f, 25f, 0.5f, 5, -5, 1, 1);
+        assertEquals(h1, nativeBridge.penWindow);
+        assertEquals(max, nativeBridge.penIncarnation);
+        int wheelBefore = nativeBridge.wheelCount;
+        int penBefore = nativeBridge.penCount;
+        bridge.sendWheel(h1, h2, 10, 20, 0, -120);
+        bridge.sendPen(WorkSessionBridge.INPUT_DOWN, h1, h2, 15f, 25f, 0.5f, 5, -5, 1, 1);
+        assertEquals("Mismatched wheel incarnation must be dropped", wheelBefore, nativeBridge.wheelCount);
+        assertEquals("Mismatched pen incarnation must be dropped", penBefore, nativeBridge.penCount);
+
+        // H10: Native download fd handoff is required and delegates cleanly.
+        assertTrue(bridge.requiresCommittedDownloadFd());
+        assertEquals(42, bridge.takeCommittedDownloadFd(h1));
+        assertEquals(11L, nativeBridge.takeDownloadFdHandle);
+        assertEquals(h1, nativeBridge.takeDownloadFdId);
+
+        // H9: Empty clipboard image poll does NOT drain or touch scratch buffer; negotiation flag syncs cleanly.
+        nativeBridge.clipboardImagePeekReply = "{\"ok\":null}";
+        nativeBridge.drainedClipboardImage = null;
+        assertNull(bridge.pollClipboardImage());
+        assertNull("Empty clipboard poll must not invoke drain or wipe scratch",
+                nativeBridge.drainedClipboardImage);
+
+        nativeBridge.controlReply = "{\"ok\":{\"workspace_handle\":22,\"surfaces\":[]}}";
+        assertTrue(bridge.beginVideo(false));
+        assertTrue(bridge.isNegotiationInFlight());
+        nativeBridge.pollReply = "{\"ok\":{\"event\":\"video_bound\",\"service\":\"video\","
+                + "\"phase\":\"attached\",\"workspace_handle\":22,\"video_workspace\":false}}";
+        bridge.pollSurfaces();
+        assertFalse(bridge.isNegotiationInFlight());
+        assertFalse(bridge.isVideoWorkspace());
+    }
+
+    @Test
+    public void negotiationCompletionStrictlyCorrelatesServiceKindAndSequenceToken() throws Exception {
+        final String[] pollQueue = new String[1];
+        final Runnable[] onPoll = new Runnable[1];
+        RecordingNative nativeBridge = new RecordingNative() {
+            @Override
+            public String poll(long handle) {
+                if (onPoll[0] != null) {
+                    Runnable hook = onPoll[0];
+                    onPoll[0] = null;
+                    hook.run();
+                }
+                return pollQueue[0] != null ? pollQueue[0] : super.poll(handle);
+            }
+        };
+        nativeBridge.openReply = "{\"ok\":{\"handle\":11,\"workspace_handle\":22,\"surfaces\":[]}}";
+        nativeBridge.surfacesReply = "{\"ok\":{\"workspace_handle\":22,\"surfaces\":[]}}";
+        nativeBridge.controlReply = "{\"ok\":{\"workspace_handle\":22,\"surfaces\":[]}}";
+
+        JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge);
+        assertTrue(bridge.attach(ticket(), new byte[]{1, 2, 3}));
+
+        // 1. Video negotiation in flight: unrelated service events and stopped/video_retrying must NOT clear it!
+        assertTrue(bridge.beginVideo(true));
+        assertTrue(bridge.isNegotiationInFlight());
+
+        pollQueue[0] = "{\"ok\":{\"event\":\"bound\",\"service\":\"clipboard\",\"phase\":\"attached\"}}";
+        bridge.pollTransportEvent();
+        assertTrue("Unrelated clipboard bound must not clear in-flight video negotiation",
+                bridge.isNegotiationInFlight());
+
+        pollQueue[0] = "{\"ok\":{\"event\":\"stopped\",\"service\":\"playback\",\"phase\":\"attached\"}}";
+        bridge.pollTransportEvent();
+        assertTrue("Unrelated playback stopped must not clear in-flight video negotiation",
+                bridge.isNegotiationInFlight());
+
+        pollQueue[0] = "{\"ok\":{\"event\":\"stopped\",\"service\":\"video\",\"phase\":\"attached\"}}";
+        bridge.pollTransportEvent();
+        assertTrue("Video stopped is not a begin_video completion",
+                bridge.isNegotiationInFlight());
+
+        pollQueue[0] = "{\"ok\":{\"event\":\"video_retrying\",\"service\":\"video\","
+                + "\"phase\":\"attached\",\"video_workspace\":false}}";
+        bridge.pollTransportEvent();
+        assertTrue("video_retrying keeps negotiation in flight while retrying kind 5",
+                bridge.isNegotiationInFlight());
+        assertFalse(bridge.isVideoWorkspace());
+
+        // Matching video_bound clears in-flight negotiation and updates video_workspace from poll!
+        pollQueue[0] = "{\"ok\":{\"event\":\"video_bound\",\"service\":\"video\","
+                + "\"phase\":\"attached\",\"video_workspace\":true}}";
+        bridge.pollTransportEvent();
+        assertFalse(bridge.isNegotiationInFlight());
+        assertTrue(bridge.isVideoLive());
+        assertTrue(bridge.isVideoWorkspace());
+
+        // 2. Clipboard negotiation in flight: stale stopped(clipboard) while native still has
+        // negotiation_pending=true OR unrelated bound(playback) must NOT clear it; whereas
+        // revoked-consent stopped(clipboard) with negotiation_pending=false MUST clear it!
+        assertTrue(bridge.controlChannel("{\"op\":\"begin_clipboard\",\"read\":false,\"write\":true,"
+                + "\"files_read\":false,\"files_write\":true,\"interleaved\":true}"));
+        assertTrue(bridge.isNegotiationInFlight());
+
+        pollQueue[0] = "{\"ok\":{\"event\":\"stopped\",\"service\":\"clipboard\",\"phase\":\"attached\","
+                + "\"negotiation_pending\":true}}";
+        bridge.pollTransportEvent();
+        assertTrue("Stale stopped(clipboard) with pending native negotiation must not clear in-flight",
+                bridge.isNegotiationInFlight());
+
+        pollQueue[0] = "{\"ok\":{\"event\":\"bound\",\"service\":\"playback\",\"phase\":\"attached\","
+                + "\"negotiation_pending\":true}}";
+        bridge.pollTransportEvent();
+        assertTrue("Unrelated bound(playback) must not clear in-flight begin_clipboard",
+                bridge.isNegotiationInFlight());
+
+        // Revoked-consent stopped(clipboard) where native already consumed pending MUST clear it.
+        pollQueue[0] = "{\"ok\":{\"event\":\"stopped\",\"service\":\"clipboard\",\"phase\":\"attached\","
+                + "\"negotiation_pending\":false}}";
+        bridge.pollTransportEvent();
+        assertFalse("Revoked-consent stopped(clipboard) with negotiation_pending=false must clear in-flight",
+                bridge.isNegotiationInFlight());
+
+        // Re-arm clipboard negotiation for the sequence-token race check below.
+        assertTrue(bridge.controlChannel("{\"op\":\"begin_clipboard\",\"read\":false,\"write\":true,"
+                + "\"files_read\":false,\"files_write\":true,\"interleaved\":true}"));
+        assertTrue(bridge.isNegotiationInFlight());
+
+        // 3. Sequence token correlation: if a newer begin_* starts while an earlier poll is in flight,
+        // the earlier poll's stale bound(clipboard) must NEVER clear the newer sequence token!
+        pollQueue[0] = "{\"ok\":{\"event\":\"bound\",\"service\":\"clipboard\",\"phase\":\"attached\"}}";
+        onPoll[0] = () -> {
+            // Simulate a newer begin_clipboard starting concurrently while this poll was running!
+            assertTrue(bridge.controlChannel("{\"op\":\"begin_clipboard\",\"read\":true,\"write\":true,"
+                    + "\"files_read\":true,\"files_write\":true,\"interleaved\":true}"));
+        };
+        bridge.pollTransportEvent();
+        assertTrue("Poll observed earlier sequence token and must not clear the newer begin_clipboard",
+                bridge.isNegotiationInFlight());
+
+        // Now a fresh poll observing the new sequence token clears negotiation cleanly.
+        pollQueue[0] = "{\"ok\":{\"event\":\"bound\",\"service\":\"clipboard\",\"phase\":\"attached\"}}";
+        bridge.pollTransportEvent();
+        assertFalse("Matching service + current sequence token clears in-flight negotiation",
+                bridge.isNegotiationInFlight());
+    }
+
 }

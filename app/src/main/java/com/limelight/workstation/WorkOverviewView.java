@@ -11,6 +11,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 
 import com.google.android.material.button.MaterialButton;
+import com.limelight.R;
 
 /**
  * Shows readiness, controller and viewer membership, the local biometric/PIN notice and the
@@ -42,7 +43,8 @@ public final class WorkOverviewView extends LinearLayout {
         setSaveFromParentEnabled(false);
         setPadding(0, WorkStyle.dp(context, 8), 0, WorkStyle.dp(context, 12));
 
-        readinessView = WorkStyle.sectionTitle(context, "Workstation readiness");
+        readinessView = WorkStyle.sectionTitle(context,
+                context.getString(R.string.ws_overview_readiness_title));
         addView(readinessView, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -61,10 +63,12 @@ public final class WorkOverviewView extends LinearLayout {
 
         LinearLayout actions = WorkStyle.row(context);
         actions.setPadding(0, WorkStyle.dp(context, 4), 0, 0);
-        primaryButton = WorkStyle.button(context, "Start", true);
+        primaryButton = WorkStyle.button(context,
+                context.getString(R.string.ws_overview_start), true);
         primaryButton.setId(View.generateViewId());
         actions.addView(primaryButton);
-        watchButton = WorkStyle.button(context, "Watch", false);
+        watchButton = WorkStyle.button(context,
+                context.getString(R.string.ws_overview_watch), false);
         watchButton.setId(View.generateViewId());
         LayoutParams watchParams = new LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -74,10 +78,12 @@ public final class WorkOverviewView extends LinearLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout secondary = WorkStyle.row(context);
-        handoffButton = WorkStyle.smallButton(context, "Hand off control", false);
+        handoffButton = WorkStyle.smallButton(context,
+                context.getString(R.string.ws_overview_handoff), false);
         handoffButton.setId(View.generateViewId());
         secondary.addView(handoffButton);
-        refreshButton = WorkStyle.smallButton(context, "Check readiness", false);
+        refreshButton = WorkStyle.smallButton(context,
+                context.getString(R.string.ws_overview_check_readiness), false);
         refreshButton.setId(View.generateViewId());
         LayoutParams refreshParams = new LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -89,10 +95,11 @@ public final class WorkOverviewView extends LinearLayout {
         statusMessageView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         WorkStyle.addWithTopMargin(this, statusMessageView, 8);
 
-        workspaceHeading = WorkStyle.sectionTitle(context, "Recent workspaces");
+        workspaceHeading = WorkStyle.sectionTitle(context,
+                context.getString(R.string.ws_overview_recent_workspaces));
         WorkStyle.addWithTopMargin(this, workspaceHeading, 12);
         workspaceHint = WorkStyle.supporting(context,
-                "Saved workspaces and their restore actions appear here when this PC shares them.");
+                context.getString(R.string.ws_overview_recent_workspaces_hint));
         addView(workspaceHint, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         workspaceSlot = new LinearLayout(context);
@@ -121,48 +128,59 @@ public final class WorkOverviewView extends LinearLayout {
     public void render() {
         Context context = getContext();
         if (!state.hasStatus()) {
-            readinessView.setText("Workstation readiness: not checked yet");
+            readinessView.setText(context.getString(R.string.ws_overview_readiness_format,
+                    context.getString(R.string.ws_overview_readiness_not_checked)));
         } else {
             String phase = state.phase();
             String label;
-            if ("active".equals(phase)) label = state.isReady() ? "Active and ready" : "Active, not ready";
-            else if ("detached".equals(phase)) label = "Detached — work is still running";
-            else if ("blocked".equals(phase)) label = "Blocked — fresh verification required";
-            else if ("ended".equals(phase)) label = "No workstation running";
-            else label = "Phase: " + phase;
-            readinessView.setText("Workstation readiness: " + label);
+            if ("active".equals(phase)) {
+                label = context.getString(state.isReady()
+                        ? R.string.ws_overview_readiness_active_ready
+                        : R.string.ws_overview_readiness_active_not_ready);
+            } else if ("detached".equals(phase)) {
+                label = context.getString(R.string.ws_overview_readiness_detached);
+            } else if ("blocked".equals(phase)) {
+                label = context.getString(R.string.ws_overview_readiness_blocked);
+            } else if ("ended".equals(phase)) {
+                label = context.getString(R.string.ws_overview_readiness_ended);
+            } else {
+                label = context.getString(R.string.ws_overview_readiness_phase, phase);
+            }
+            readinessView.setText(context.getString(R.string.ws_overview_readiness_format, label));
         }
 
         WorkHostState.Member controller = state.controller();
         controllerView.setText(controller == null
-                ? "Controller: none"
-                : "Controller: " + controller.device + " (" + controller.role + ")");
-        StringBuilder viewerText = new StringBuilder("Viewers: ");
+                ? context.getString(R.string.ws_overview_controller_none)
+                : context.getString(R.string.ws_overview_controller_format,
+                        controller.device, controller.role));
+        String viewersValue;
         if (state.viewers().isEmpty()) {
-            viewerText.append("none");
+            viewersValue = context.getString(R.string.ws_overview_none);
         } else {
+            StringBuilder viewerList = new StringBuilder();
             for (int i = 0; i < state.viewers().size(); i++) {
-                if (i > 0) viewerText.append(", ");
+                if (i > 0) viewerList.append(", ");
                 WorkHostState.Member viewer = state.viewers().get(i);
-                viewerText.append(viewer.device.isEmpty() ? "Unknown device" : viewer.device);
+                viewerList.append(viewer.device.isEmpty()
+                        ? context.getString(R.string.ws_overview_unknown_device)
+                        : viewer.device);
             }
+            viewersValue = viewerList.toString();
         }
-        viewersView.setText(viewerText.toString());
+        viewersView.setText(context.getString(R.string.ws_overview_viewers_format, viewersValue));
 
         WorkHostState.Grants grants = state.grants();
-        if (grants.approvalRequired) {
-            noticeView.setText("Local approval is required on the PC before connecting."
-                    + " This device may also ask for biometric or PIN confirmation.");
-        } else {
-            noticeView.setText("This device may ask for biometric or PIN confirmation before connecting.");
-        }
+        noticeView.setText(context.getString(grants.approvalRequired
+                ? R.string.ws_overview_notice_approval
+                : R.string.ws_overview_notice_biometric));
 
         if (!state.hasStatus() || state.isEnded()) {
-            primaryButton.setText("Start");
+            primaryButton.setText(context.getString(R.string.ws_overview_start));
         } else if (state.isDetached()) {
-            primaryButton.setText("Resume");
+            primaryButton.setText(context.getString(R.string.ws_files_resume));
         } else {
-            primaryButton.setText("Continue here");
+            primaryButton.setText(context.getString(R.string.ws_toolbar_continue_here));
         }
         watchButton.setEnabled(state.hasStatus() && !state.isEnded());
         handoffButton.setVisibility(state.hasAttachment() && grants.control

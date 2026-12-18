@@ -72,6 +72,7 @@ public class WorkSessionControllerMediaTest {
         int height;
         int releaseCalls;
         final List<String> queued = new ArrayList<>();
+        final Deque<Long> readyPts = new ArrayDeque<>();
         boolean queueResult = true;
 
         @Override
@@ -81,6 +82,7 @@ public class WorkSessionControllerMediaTest {
             this.mime = mime;
             this.width = width;
             this.height = height;
+            readyPts.clear();
         }
 
         @Override
@@ -89,12 +91,22 @@ public class WorkSessionControllerMediaTest {
             if (!queueResult) return false;
             queued.add(new String(Arrays.copyOfRange(data, offset, offset + length),
                     StandardCharsets.UTF_8));
+            readyPts.addLast(presentationTimeUs);
+            return true;
+        }
+
+        @Override
+        public boolean drainOutput(@NonNull java.util.function.LongConsumer onRenderedPtsUs) {
+            while (!readyPts.isEmpty()) {
+                onRenderedPtsUs.accept(readyPts.removeFirst());
+            }
             return true;
         }
 
         @Override
         public void release() {
             releaseCalls++;
+            readyPts.clear();
         }
     }
 
@@ -154,6 +166,7 @@ public class WorkSessionControllerMediaTest {
         int setListenerCalls;
         int clearListenerCalls;
         int writeCalls;
+        WorkClipboardBridge.Image image;
 
         @Override
         @Nullable
@@ -165,6 +178,18 @@ public class WorkSessionControllerMediaTest {
         public boolean writeText(@NonNull String next) {
             writeCalls++;
             text = next;
+            return true;
+        }
+
+        @Override
+        @Nullable
+        public WorkClipboardBridge.Image readImage() {
+            return image;
+        }
+
+        @Override
+        public boolean writeImage(@NonNull WorkClipboardBridge.Image next) {
+            image = next;
             return true;
         }
 
@@ -191,6 +216,7 @@ public class WorkSessionControllerMediaTest {
         final Deque<short[]> audio = new ArrayDeque<>();
         final List<String> controlOps = new ArrayList<>();
         WorkSessionBridge.ClipboardText clipboard;
+        WorkSessionBridge.ClipboardImage clipboardImage;
         String copiedText;
         String pollEvent;
         String pollService;
@@ -212,6 +238,14 @@ public class WorkSessionControllerMediaTest {
         public WorkSessionBridge.ClipboardText pollClipboard() {
             WorkSessionBridge.ClipboardText item = clipboard;
             clipboard = null;
+            return item;
+        }
+
+        @Override
+        @Nullable
+        public WorkSessionBridge.ClipboardImage pollClipboardImage() {
+            WorkSessionBridge.ClipboardImage item = clipboardImage;
+            clipboardImage = null;
             return item;
         }
 
@@ -459,7 +493,8 @@ public class WorkSessionControllerMediaTest {
         assertTrue(audioSink.events.contains("release"));
         assertFalse(fixture.clipboardBridge.isListening());
 
-        // Re-attach media state, then hand off control.
+        // Resume and re-attach media state, then hand off control.
+        fixture.controller.onResume();
         bridge.controlOps.clear();
         fixture.decoder.setSurface(7, surface());
         bridge.frames.add(frame(true, 2, "idr-2"));
@@ -504,4 +539,89 @@ public class WorkSessionControllerMediaTest {
         assertEquals(1, bridge.detachCount);
         assertNull(fixture.controller.attachedTicketToken());
     }
+
+    @Test
+    public void clipboardImagesRequireTheHostCapabilityAndAvailableGrant() {
+        Fixture fixture = createController();
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(STATUS_ACTIVE
+                .replace("\"displays\":2", "\"capabilities\":{\"clipboard_image\":true},"
+                        + "\"displays\":2")));
+        fixture.controller.refresh(true);
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        fixture.controller.start();
+        fixture.controller.pollLive();
+        bridge.clipboardImage = new WorkSessionBridge.ClipboardImage(5, 2, 1,
+                new byte[]{1, 2, 3, 4, 5, 6, 7, 8});
+        fixture.controller.pollLive();
+        assertNotNull(clipboard.image);
+        assertEquals(2, clipboard.image.width);
+        assertEquals(1, clipboard.image.height);
+        assertEquals(8, clipboard.image.byteCount());
+
+        // Legacy host without clipboard_image never applies an image.
+        clipboard.image = null;
+        fixture.controller.applyStatusJson(Json.parseObject(STATUS_ACTIVE));
+        bridge.clipboardImage = new WorkSessionBridge.ClipboardImage(6, 1, 1,
+                new byte[]{9, 9, 9, 9});
+        fixture.controller.pollLive();
+        assertNull(clipboard.image);
+    }
+
+    @Test
+    public void isolatedMicrophoneStartsOnlyWhenCapabilityGrantAndPermissionHoldAndStopsOnRevoke() throws Exception {
+        Fixture fixture = createController();
+        final boolean[] sourceStarted = {false};
+        final boolean[] sourceStopped = {false};
+        final int[] blocks = {0};
+        WorkMicrophoneCapture.Source source = new WorkMicrophoneCapture.Source() {
+            @Override public boolean start() {
+                sourceStarted[0] = true;
+                return true;
+            }
+            @Override public int read(@NonNull short[] buffer, int offset, int length) {
+                synchronized (this) {
+                    try {
+                        wait(20);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        return -1;
+                    }
+                }
+                return 0;
+            }
+            @Override public void stop() {
+                sourceStopped[0] = true;
+                synchronized (this) {
+                    notifyAll();
+                }
+            }
+        };
+        fixture.controller.setMicrophoneCaptureForTest(new WorkMicrophoneCapture(source, true,
+                pcm -> blocks[0]++));
+        String withMic = STATUS_ACTIVE
+                .replace("\"peripherals\":[\"playback\"]",
+                        "\"peripherals\":[\"playback\",\"microphone\"]")
+                .replace("\"displays\":2", "\"capabilities\":{\"microphone\":true},"
+                        + "\"displays\":2");
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(withMic));
+        fixture.controller.refresh(true);
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        fixture.controller.start();
+        fixture.controller.pollLive();
+        assertTrue(countContaining(bridge.controlOps, "\"direction\":\"microphone\"") >= 1);
+
+        bridge.pollEvent = "bound";
+        bridge.pollService = "microphone";
+        fixture.controller.pollLive();
+        assertTrue("Capture starts only after the host binds the microphone route",
+                sourceStarted[0]);
+        assertTrue(fixture.controller.state().isMicrophoneActive());
+
+        // Revoking the grant stops capture and sends stop_audio microphone immediately.
+        fixture.controller.applyStatusJson(Json.parseObject(STATUS_ACTIVE));
+        assertTrue(sourceStopped[0]);
+        assertFalse(fixture.controller.state().isMicrophoneActive());
+        assertTrue(countContaining(bridge.controlOps, "stop_audio") >= 1);
+    }
+
 }

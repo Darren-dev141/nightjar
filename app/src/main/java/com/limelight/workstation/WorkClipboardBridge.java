@@ -2,9 +2,29 @@
 package com.limelight.workstation;
 
 import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.os.Build;
 import android.os.PersistableBundle;
+
+import androidx.core.content.FileProvider;
+
+import com.limelight.BuildConfig;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.Arrays;
+import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -23,9 +43,67 @@ public final class WorkClipboardBridge {
     /** Receives local clipboard text that the session may write to the host. */
     public interface Listener {
         void onLocalClipboardText(@NonNull String text);
+
+        /** Receives an RGBA clipboard image that the session may write to the host. */
+        default void onLocalClipboardImage(@NonNull Image image) {
+        }
     }
 
-    /** Testable local clipboard seam. */
+    /** One tightly packed RGBA8 clipboard image. Contents are never logged. */
+    public static final class Image {
+        public final int width;
+        public final int height;
+        private final byte[] rgba;
+
+        public Image(int width, int height, @NonNull byte[] rgba) {
+            if (rgba == null || width <= 0 || height <= 0
+                    || (long) width * height * 4L != rgba.length) {
+                throw new IllegalArgumentException("clipboard image dimensions");
+            }
+            this.width = width;
+            this.height = height;
+            this.rgba = rgba.clone();
+        }
+
+        private Image(int width, int height, @NonNull byte[] rgba, boolean adopt) {
+            this.width = width;
+            this.height = height;
+            this.rgba = adopt ? rgba : rgba.clone();
+        }
+
+        static Image adopt(int width, int height, @NonNull byte[] rgba) {
+            if (rgba == null || width <= 0 || height <= 0
+                    || (long) width * height * 4L != rgba.length) {
+                throw new IllegalArgumentException("clipboard image dimensions");
+            }
+            return new Image(width, height, rgba, true);
+        }
+
+        @NonNull
+        public byte[] rgba() {
+            return rgba.clone();
+        }
+
+        @NonNull
+        byte[] rawRgba() {
+            return rgba;
+        }
+
+        public int byteCount() {
+            return rgba.length;
+        }
+
+        public void wipe() {
+            java.util.Arrays.fill(rgba, (byte) 0);
+        }
+
+        @Override
+        public String toString() {
+            return "Image{width=" + width + ",height=" + height + "}";
+        }
+    }
+
+    /** Testable local clipboard seam. Image methods default to unsupported for text fakes. */
     public interface LocalClipboard {
         @Nullable String readText();
 
@@ -34,9 +112,31 @@ public final class WorkClipboardBridge {
         void setListener(@Nullable Runnable listener);
 
         void clearListener();
+
+        @Nullable default Image readImage() {
+            return null;
+        }
+
+        default boolean writeImage(@NonNull Image image) {
+            return false;
+        }
+
+        /** Clears system clipboard ONLY if it still carries this session's marker, plus dedicated files. */
+        default void clearOwnedClipboard() {
+        }
     }
 
+    private static final String CLIP_OWNER_KEY = "com.limelight.workstation.CLIP_OWNER";
+    private static final int MAX_ENCODED_IMAGE_BYTES = 32 * 1024 * 1024;
+    private static final Executor DEFAULT_IMAGE_DECODER = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "nightjar-work-clipboard");
+        thread.setDaemon(true);
+        return thread;
+    });
+
     private final LocalClipboard clipboard;
+    private final Executor imageExecutor;
+    private final AtomicLong listenerGeneration = new AtomicLong(1L);
     @Nullable private Listener listener;
     private boolean readGranted;
     private boolean writeGranted;
@@ -44,18 +144,58 @@ public final class WorkClipboardBridge {
     private long lastIncomingRevision;
     @Nullable private String lastRemoteText;
     @Nullable private String lastSentText;
+    @Nullable private ImageEcho lastRemoteImage;
+    @Nullable private ImageEcho lastSentImage;
     private boolean applyingRemote;
+
+    private static final class ImageEcho {
+        final int width;
+        final int height;
+        final long hash;
+
+        ImageEcho(int width, int height, byte[] rgba) {
+            this.width = width;
+            this.height = height;
+            long value = 0xcbf29ce484222325L;
+            for (int i = 0; i < rgba.length; i++) {
+                value ^= rgba[i] & 0xFFL;
+                value *= 0x100000001b3L;
+            }
+            this.hash = value;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof ImageEcho)) return false;
+            ImageEcho echo = (ImageEcho) other;
+            return width == echo.width && height == echo.height && hash == echo.hash;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * (31 * width + height) + (int) (hash ^ (hash >>> 32));
+        }
+    }
 
     /** Uses the platform {@link ClipboardManager} when {@code context} is available. */
     public WorkClipboardBridge(@Nullable Context context, @NonNull Listener listener) {
-        this(context == null ? new NullClipboard() : new AndroidClipboard(context), listener);
+        this(context == null ? new NullClipboard() : new AndroidClipboard(context), listener,
+                context == null ? Runnable::run : DEFAULT_IMAGE_DECODER);
     }
 
     /** Test/preview constructor with an injectable local clipboard seam. */
     public WorkClipboardBridge(@NonNull LocalClipboard clipboard, @Nullable Listener listener) {
+        this(clipboard, listener, Runnable::run);
+    }
+
+    /** Test/preview constructor with injectable local clipboard and image-decode executor. */
+    public WorkClipboardBridge(@NonNull LocalClipboard clipboard, @Nullable Listener listener,
+                               @NonNull Executor imageExecutor) {
         if (clipboard == null) throw new IllegalArgumentException("clipboard");
+        if (imageExecutor == null) throw new IllegalArgumentException("imageExecutor");
         this.clipboard = clipboard;
         this.listener = listener;
+        this.imageExecutor = imageExecutor;
     }
 
     /** Replaces the local-clipboard listener (wired by the session controller). */
@@ -78,23 +218,36 @@ public final class WorkClipboardBridge {
     /** Enables or disables the two clipboard directions; disables detach the platform listener. */
     public synchronized void updateGrants(boolean read, boolean write) {
         if (readGranted == read && writeGranted == write) return;
+        boolean wasRead = readGranted;
         readGranted = read;
         writeGranted = write;
         if (!read && !write) {
+            listenerGeneration.incrementAndGet();
             clearTracking();
         }
         if (write) {
             if (!listening) {
-                clipboard.setListener(this::onLocalClipboardChanged);
+                final long registeredGen = listenerGeneration.incrementAndGet();
+                clipboard.setListener(() -> onPlatformClipboardChanged(registeredGen));
                 listening = true;
             }
         } else if (listening) {
+            listenerGeneration.incrementAndGet();
             clipboard.clearListener();
             listening = false;
+            lastSentText = null;
+            lastSentImage = null;
         }
         if (!read) {
-            // Never apply a stale remote paste after read access is withdrawn.
+            // Never apply a stale remote paste or leave session-owned remote clips after read withdrawal.
             lastRemoteText = null;
+            lastRemoteImage = null;
+            if (wasRead) {
+                try {
+                    clipboard.clearOwnedClipboard();
+                } catch (RuntimeException ignored) {
+                }
+            }
         }
     }
 
@@ -104,7 +257,9 @@ public final class WorkClipboardBridge {
      */
     public synchronized boolean applyRemote(long revision, @Nullable String text) {
         if (!readGranted || text == null || text.isEmpty()) return false;
-        if (revision <= lastIncomingRevision) return false;
+        if (revision == 0L || Long.compareUnsigned(revision, lastIncomingRevision) <= 0) {
+            return false;
+        }
         lastIncomingRevision = revision;
         if (text.equals(lastSentText) || text.equals(lastRemoteText)) {
             return false;
@@ -124,30 +279,99 @@ public final class WorkClipboardBridge {
         return written;
     }
 
+    /** Applies one granted host RGBA clipboard image. Returns true only when written locally. */
+    public synchronized boolean applyRemoteImage(long revision, int width, int height,
+                                                @Nullable byte[] rgba) {
+        if (!readGranted || rgba == null || width <= 0 || height <= 0
+                || (long) width * height * 4L != rgba.length) return false;
+        if (revision == 0L || Long.compareUnsigned(revision, lastIncomingRevision) <= 0) {
+            return false;
+        }
+        lastIncomingRevision = revision;
+        ImageEcho echo = new ImageEcho(width, height, rgba);
+        if (echo.equals(lastSentImage) || echo.equals(lastRemoteImage)) return false;
+        ImageEcho previous = lastRemoteImage;
+        lastRemoteImage = echo;
+        applyingRemote = true;
+        boolean written;
+        try {
+            written = clipboard.writeImage(new Image(width, height, rgba));
+        } catch (RuntimeException failure) {
+            written = false;
+        } finally {
+            applyingRemote = false;
+        }
+        if (!written) lastRemoteImage = previous;
+        return written;
+    }
+
+    /** Maximum clipboard text size (1 MiB UTF-16 including the terminator). */
+    public static final int MAX_TEXT_BYTES = 1024 * 1024;
+    private static final int MAX_TEXT_UTF16_UNITS = MAX_TEXT_BYTES / 2 - 1;
+
     /** Called by the platform clipboard listener when local clipboard content changes. */
     public synchronized void onLocalClipboardChanged() {
-        if (!writeGranted || applyingRemote) return;
+        onPlatformClipboardChanged(listenerGeneration.get());
+    }
+
+    private synchronized void onPlatformClipboardChanged(long expectedGen) {
+        if (!writeGranted || applyingRemote || listenerGeneration.get() != expectedGen) return;
         String text;
         try {
             text = clipboard.readText();
         } catch (RuntimeException failure) {
             return;
         }
-        if (text == null || text.isEmpty()) return;
-        // Suppress synchronous or delayed echoes of remote text we wrote or local duplicates.
-        if (text.equals(lastRemoteText) || text.equals(lastSentText)) return;
-        lastSentText = text;
-        if (listener != null) listener.onLocalClipboardText(text);
+        if (text != null && !text.isEmpty()) {
+            if (text.length() > MAX_TEXT_UTF16_UNITS) return;
+            // Suppress synchronous or delayed echoes of remote text we wrote or local duplicates.
+            if (text.equals(lastRemoteText) || text.equals(lastSentText)) return;
+            lastSentText = text;
+            if (listener != null) listener.onLocalClipboardText(text);
+            return;
+        }
+        imageExecutor.execute(() -> {
+            if (listenerGeneration.get() != expectedGen) return;
+            Image image;
+            try {
+                image = clipboard.readImage();
+            } catch (RuntimeException failure) {
+                return;
+            }
+            if (image == null) return;
+            Listener target = null;
+            boolean forward = false;
+            synchronized (WorkClipboardBridge.this) {
+                if (writeGranted && !applyingRemote && listenerGeneration.get() == expectedGen) {
+                    ImageEcho echo = new ImageEcho(image.width, image.height, image.rawRgba());
+                    if (!echo.equals(lastRemoteImage) && !echo.equals(lastSentImage)) {
+                        lastSentImage = echo;
+                        target = listener;
+                        forward = target != null;
+                    }
+                }
+            }
+            if (forward) {
+                target.onLocalClipboardImage(image);
+            } else {
+                image.wipe();
+            }
+        });
     }
 
-    /** Detaches the platform listener and clears every piece of clipboard tracking state. */
+    /** Detaches the platform listener, clears only session-owned clips/files and resets tracking. */
     public synchronized void detach() {
+        listenerGeneration.incrementAndGet();
         if (listening) {
             clipboard.clearListener();
             listening = false;
         }
         readGranted = false;
         writeGranted = false;
+        try {
+            clipboard.clearOwnedClipboard();
+        } catch (RuntimeException ignored) {
+        }
         clearTracking();
     }
 
@@ -171,6 +395,8 @@ public final class WorkClipboardBridge {
         lastIncomingRevision = 0;
         lastRemoteText = null;
         lastSentText = null;
+        lastRemoteImage = null;
+        lastSentImage = null;
         applyingRemote = false;
     }
 
@@ -202,8 +428,12 @@ public final class WorkClipboardBridge {
     }
 
     private static final class AndroidClipboard implements LocalClipboard {
+        @Nullable private final Context context;
         @Nullable private final ClipboardManager manager;
-        @Nullable private Runnable listener;
+        @Nullable private volatile Runnable listener;
+        private volatile String sessionOwnerMarker = UUID.randomUUID().toString();
+        @Nullable private Uri ownedImageUri;
+        @Nullable private File ownedImageFile;
         private final ClipboardManager.OnPrimaryClipChangedListener platformListener =
                 () -> {
                     Runnable current = listener;
@@ -211,13 +441,20 @@ public final class WorkClipboardBridge {
                 };
 
         AndroidClipboard(@NonNull Context context) {
+            Context app = context.getApplicationContext();
+            this.context = app == null ? context : app;
             ClipboardManager service = null;
             try {
-                Object raw = context.getSystemService(Context.CLIPBOARD_SERVICE);
+                Object raw = app == null ? context.getSystemService(Context.CLIPBOARD_SERVICE)
+                        : app.getSystemService(Context.CLIPBOARD_SERVICE);
                 if (raw instanceof ClipboardManager) service = (ClipboardManager) raw;
             } catch (RuntimeException ignored) {
             }
             this.manager = service;
+        }
+
+        private File workClipboardDir() {
+            return new File(new File(context.getCacheDir(), "clipboard"), "work");
         }
 
         @Override
@@ -227,6 +464,8 @@ public final class WorkClipboardBridge {
             try {
                 ClipData clip = manager.getPrimaryClip();
                 if (clip == null || clip.getItemCount() == 0) return null;
+                ClipDescription description = clip.getDescription();
+                if (description != null && isOwnedByCurrentSession(description)) return null;
                 ClipData.Item item = clip.getItemAt(0);
                 CharSequence text = item == null ? null : item.getText();
                 return text == null ? null : text.toString();
@@ -239,15 +478,208 @@ public final class WorkClipboardBridge {
         public boolean writeText(@NonNull String text) {
             if (manager == null) return false;
             try {
+                revokeOwnedImage();
                 ClipData clip = ClipData.newPlainText(
                         com.limelight.BuildConfig.BRAND_NAME, text);
                 PersistableBundle extras = new PersistableBundle();
                 extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+                extras.putString(CLIP_OWNER_KEY, sessionOwnerMarker);
                 clip.getDescription().setExtras(extras);
                 manager.setPrimaryClip(clip);
                 return true;
             } catch (RuntimeException denied) {
                 return false;
+            }
+        }
+
+        @Override
+        @Nullable
+        public Image readImage() {
+            if (manager == null || context == null) return null;
+            try {
+                ClipData clip = manager.getPrimaryClip();
+                if (clip == null) return null;
+                ClipDescription description = clip.getDescription();
+                if (description != null && isOwnedByCurrentSession(description)) return null;
+                boolean described = description != null && description.hasMimeType("image/*");
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    Uri uri = clip.getItemAt(i).getUri();
+                    if (uri == null || !"content".equals(uri.getScheme())) continue;
+                    String type = described ? null
+                            : context.getContentResolver().getType(uri);
+                    if (!described && (type == null || !type.startsWith("image/"))) continue;
+                    byte[] encoded = readBoundedStream(uri);
+                    if (encoded == null) continue;
+                    try {
+                        BitmapFactory.Options bounds = new BitmapFactory.Options();
+                        bounds.inJustDecodeBounds = true;
+                        BitmapFactory.decodeByteArray(encoded, 0, encoded.length, bounds);
+                        int w = bounds.outWidth;
+                        int h = bounds.outHeight;
+                        if (w <= 0 || h <= 0 || w > 16_384 || h > 16_384
+                                || (long) w * h * 4L > 32L * 1024L * 1024L) {
+                            continue;
+                        }
+                        BitmapFactory.Options decode = new BitmapFactory.Options();
+                        decode.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                        Bitmap bitmap = BitmapFactory.decodeByteArray(encoded, 0, encoded.length,
+                                decode);
+                        if (bitmap == null) continue;
+                        int[] argb = null;
+                        try {
+                            int width = bitmap.getWidth();
+                            int height = bitmap.getHeight();
+                            if (width <= 0 || height <= 0 || width > 16_384 || height > 16_384
+                                    || (long) width * height * 4L > 32L * 1024L * 1024L) {
+                                continue;
+                            }
+                            argb = new int[width * height];
+                            bitmap.getPixels(argb, 0, width, 0, 0, width, height);
+                            byte[] rgba = new byte[width * height * 4];
+                            for (int p = 0, o = 0; p < argb.length; p++, o += 4) {
+                                int color = argb[p];
+                                rgba[o] = (byte) ((color >>> 16) & 0xFF);
+                                rgba[o + 1] = (byte) ((color >>> 8) & 0xFF);
+                                rgba[o + 2] = (byte) (color & 0xFF);
+                                rgba[o + 3] = (byte) ((color >>> 24) & 0xFF);
+                            }
+                            return Image.adopt(width, height, rgba);
+                        } finally {
+                            if (argb != null) Arrays.fill(argb, 0);
+                            bitmap.recycle();
+                        }
+                    } finally {
+                        Arrays.fill(encoded, (byte) 0);
+                    }
+                }
+            } catch (RuntimeException | java.io.IOException | OutOfMemoryError ignored) {
+            }
+            return null;
+        }
+
+        @Nullable
+        private byte[] readBoundedStream(@NonNull Uri uri) throws java.io.IOException {
+            byte[] chunk = new byte[16 * 1024];
+            try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+                if (in == null) return null;
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                int total = 0;
+                int read;
+                while ((read = in.read(chunk)) != -1) {
+                    total += read;
+                    if (total > MAX_ENCODED_IMAGE_BYTES) return null;
+                    out.write(chunk, 0, read);
+                }
+                return total == 0 ? null : out.toByteArray();
+            } finally {
+                Arrays.fill(chunk, (byte) 0);
+            }
+        }
+
+        @Override
+        public boolean writeImage(@NonNull Image image) {
+            if (manager == null || context == null) return false;
+            File png = null;
+            byte[] rgba = image.rawRgba();
+            int[] argb = null;
+            try {
+                revokeOwnedImage();
+                argb = new int[image.width * image.height];
+                for (int p = 0, o = 0; p < argb.length; p++, o += 4) {
+                    argb[p] = ((rgba[o + 3] & 0xFF) << 24)
+                            | ((rgba[o] & 0xFF) << 16)
+                            | ((rgba[o + 1] & 0xFF) << 8)
+                            | (rgba[o + 2] & 0xFF);
+                }
+                Bitmap bitmap = Bitmap.createBitmap(argb, image.width, image.height,
+                        Bitmap.Config.ARGB_8888);
+                try {
+                    File directory = workClipboardDir();
+                    if (!directory.isDirectory() && !directory.mkdirs()) return false;
+                    File[] old = directory.listFiles();
+                    if (old != null) {
+                        for (File stale : old) {
+                            if (stale.isFile()) stale.delete();
+                        }
+                    }
+                    png = File.createTempFile("work-clipboard-", ".png", directory);
+                    try (FileOutputStream out = new FileOutputStream(png)) {
+                        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                            return false;
+                        }
+                    }
+                } finally {
+                    bitmap.recycle();
+                }
+                Uri uri = FileProvider.getUriForFile(context,
+                        BuildConfig.APPLICATION_ID + ".reports", png);
+                ClipData clip = ClipData.newUri(context.getContentResolver(),
+                        BuildConfig.BRAND_NAME, uri);
+                PersistableBundle extras = new PersistableBundle();
+                extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+                extras.putString(CLIP_OWNER_KEY, sessionOwnerMarker);
+                clip.getDescription().setExtras(extras);
+                manager.setPrimaryClip(clip);
+                ownedImageUri = uri;
+                ownedImageFile = png;
+                return true;
+            } catch (RuntimeException | java.io.IOException | OutOfMemoryError denied) {
+                if (png != null && png.exists()) png.delete();
+                return false;
+            } finally {
+                if (argb != null) Arrays.fill(argb, 0);
+            }
+        }
+
+        @Override
+        public void clearOwnedClipboard() {
+            if (manager != null) {
+                try {
+                    ClipDescription description = manager.getPrimaryClipDescription();
+                    if (description != null && isOwnedByCurrentSession(description)) {
+                        if (Build.VERSION.SDK_INT >= 28) {
+                            manager.clearPrimaryClip();
+                        } else {
+                            manager.setPrimaryClip(ClipData.newPlainText("", ""));
+                        }
+                    }
+                } catch (RuntimeException ignored) {
+                }
+            }
+            revokeOwnedImage();
+            if (context != null) {
+                File dir = workClipboardDir();
+                File[] files = dir.listFiles();
+                if (files != null) {
+                    for (File file : files) {
+                        if (file.isFile()) file.delete();
+                    }
+                }
+            }
+            sessionOwnerMarker = UUID.randomUUID().toString();
+        }
+
+        private boolean isOwnedByCurrentSession(@NonNull ClipDescription description) {
+            PersistableBundle extras = description.getExtras();
+            if (extras == null) return false;
+            String owner = extras.getString(CLIP_OWNER_KEY);
+            return sessionOwnerMarker.equals(owner);
+        }
+
+        private void revokeOwnedImage() {
+            Uri uri = ownedImageUri;
+            ownedImageUri = null;
+            if (uri != null && context != null) {
+                try {
+                    context.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (RuntimeException ignored) {
+                }
+            }
+            File file = ownedImageFile;
+            ownedImageFile = null;
+            if (file != null && file.isFile()) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
             }
         }
 

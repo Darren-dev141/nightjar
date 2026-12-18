@@ -33,11 +33,19 @@ import com.limelight.AppView;
 import com.limelight.AppViewLifecycleTest.Library;
 import com.limelight.PcViewLifecycleTest;
 import com.limelight.R;
+import com.limelight.nativeapi.HostEndpoint;
 import com.limelight.nativeapi.KnownCapabilities;
+import com.limelight.nativeapi.NativeApiClient;
+import com.limelight.nativeapi.NativeApiFixtures;
 import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.jni.Json;
 import com.limelight.ui.AppTheme;
 import com.limelight.ui.Motion;
 import com.limelight.ui.ScreenShots;
+import com.limelight.workstation.WorkHostState;
+import com.limelight.workstation.WorkLifecycleDialogs;
+import com.limelight.workstation.WorkSessionBridge;
+import com.limelight.workstation.WorkSubViews;
 import com.limelight.workstation.WorkspaceBindings;
 
 import org.junit.After;
@@ -297,6 +305,117 @@ public class WorkDestinationPreviewTest extends HomeShellCase {
             WorkDestinationTest.press(screen, KeyEvent.KEYCODE_DPAD_CENTER);
             capture(screen, "tv-games-focus");
             assertTrue(screen.findViewById(R.id.home_games).hasFocus());
+        }
+    }
+
+    @Test @Config(qualifiers = PHONE + "-night-xhdpi")
+    public void phoneWorkFilesWorkflow() throws Exception {
+        try (var controller = home()) {
+            HomeShellTest.Home screen = controller.get();
+            ComputerDetails pc = nativeHost("studio", "Studio PC", true);
+            HomeDestinations destinations = open(screen, pc);
+            WorkDestinationView workView = destinations.workView();
+
+            NativeApiFixtures.FakeTransport transport = new NativeApiFixtures.FakeTransport();
+            HostEndpoint endpoint = HostEndpoint.of(pc, "unique", NativeApiFixtures.crypto());
+            NativeApiClient client = new NativeApiClient(transport, endpoint);
+            WorkHostState state = new WorkHostState(client, Runnable::run, Runnable::run);
+            String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+            state.applyStatusJson(Json.parseObject("{"
+                    + "\"revision\":7,\"generation\":2,\"phase\":\"active\",\"ready\":true,"
+                    + "\"controller\":{\"role\":\"control\",\"device\":\"Laptop\",\"since_unix_ms\":1},"
+                    + "\"caller\":{\"role\":\"control\",\"wan\":false,\"control\":true,\"terminal\":true,"
+                    + "\"clipboard_read\":true,\"clipboard_write\":true,\"files_read\":true,\"files_write\":true,"
+                    + "\"notifications\":true,\"approval_required\":false,\"peripherals\":[\"playback\"]},"
+                    + "\"capabilities\":{\"files_download\":true,\"desktop_presentation\":true,"
+                    + "\"clipboard_image\":true,\"multi_app\":true},\"displays\":1,\"apps\":2}"));
+            transport.reply("studio", "workstation.session", NativeApiFixtures.ok(
+                    "{\"result\":\"ticket\",\"request_id\":1,\"ticket\":{"
+                            + "\"attachment_token\":\"preview-token\",\"generation\":2,\"role\":\"control\","
+                            + "\"scope\":\"1\",\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}"));
+            state.start();
+            transport.reply("studio", "workstation.files", NativeApiFixtures.ok(
+                    "{\"revision\":4,\"generation\":2,\"request_id\":2,\"policy_revision\":9,"
+                            + "\"shares\":[{\"share_id\":3,\"name\":\"Project Docs\",\"read_only\":false}]}"));
+            state.refreshShares();
+            transport.reply("studio", "workstation.files", NativeApiFixtures.ok(
+                    "{\"revision\":5,\"generation\":2,\"request_id\":3,\"policy_revision\":9,"
+                            + "\"entries\":["
+                            + "{\"entry_id\":55,\"name\":\"report.pdf\",\"is_dir\":false,\"size\":48120,\"version\":4,\"sha256\":\"" + sha + "\"},"
+                            + "{\"entry_id\":56,\"name\":\"Invoices\",\"is_dir\":true}]}"));
+            state.openShare(state.shares().get(0));
+            state.upsertClipboardFileOffer(new WorkSessionBridge.ClipboardFileOffer(5L,
+                    List.of(new WorkSessionBridge.ClipboardFileEntry(3L, 88L, 1L, 128000L, sha, "slides.pdf"))));
+            state.applyFileEvent(new WorkSessionBridge.FileEvent(7L, "draft.txt", "download",
+                    "resumable", 4096, 16384, null));
+
+            workView.bindHostState(state);
+            WorkSubViews subViews = workView.workSubViews();
+            assertNotNull(subViews);
+            subViews.selectTab(WorkSubViews.TAB_FILES);
+            DisplayMetrics size = screen.getResources().getDisplayMetrics();
+            ScreenShots.fit(screen, size.widthPixels, size.heightPixels);
+            // Scroll past the blanked video surface so the Files workflow fills the viewport.
+            View filesPage = subViews.filesPage();
+            filesPage.requestRectangleOnScreen(
+                    new Rect(0, 0, filesPage.getWidth(), Math.min(filesPage.getHeight(), size.heightPixels)),
+                    true);
+            capture(screen, "phone-work-files-workflow");
+            int bottom = filesPage.getHeight();
+            filesPage.requestRectangleOnScreen(
+                    new Rect(0, Math.max(0, bottom - size.heightPixels / 2), filesPage.getWidth(), bottom),
+                    true);
+            capture(screen, "phone-work-files-transfers");
+        }
+    }
+
+    @Test @Config(qualifiers = PHONE + "-night-xhdpi")
+    public void phoneFullDesktopConfirmationDialog() throws Exception {
+        try (var controller = home()) {
+            HomeShellTest.Home screen = controller.get();
+            ComputerDetails pc = nativeHost("studio", "Studio PC", true);
+            HomeDestinations destinations = open(screen, pc);
+            WorkDestinationView workView = destinations.workView();
+
+            NativeApiFixtures.FakeTransport transport = new NativeApiFixtures.FakeTransport();
+            HostEndpoint endpoint = HostEndpoint.of(pc, "unique", NativeApiFixtures.crypto());
+            WorkHostState state = new WorkHostState(new NativeApiClient(transport, endpoint),
+                    Runnable::run, Runnable::run);
+            state.applyStatusJson(Json.parseObject("{"
+                    + "\"revision\":7,\"generation\":2,\"phase\":\"active\",\"ready\":true,"
+                    + "\"controller\":{\"role\":\"control\",\"device\":\"Laptop\",\"since_unix_ms\":1},"
+                    + "\"viewers\":[{\"visit\":9,\"role\":\"viewer\",\"device\":\"Tablet\",\"since_unix_ms\":1},"
+                    + "{\"visit\":10,\"role\":\"viewer\",\"device\":\"TV\",\"since_unix_ms\":2}],"
+                    + "\"caller\":{\"role\":\"control\",\"wan\":false,\"control\":true,\"terminal\":true,"
+                    + "\"clipboard_read\":true,\"clipboard_write\":true,\"files_read\":true,\"files_write\":true,"
+                    + "\"notifications\":true,\"approval_required\":false,\"peripherals\":[\"playback\"]},"
+                    + "\"capabilities\":{\"desktop_presentation\":true,\"multi_app\":true},\"displays\":1,\"apps\":2}"));
+            // Activate a real controller attachment ticket so the background reflects a live
+            // active session rather than a contradictory "No active session" header.
+            transport.reply("studio", "workstation.session", NativeApiFixtures.ok(
+                    "{\"result\":\"ticket\",\"request_id\":1,\"ticket\":{"
+                            + "\"attachment_token\":\"preview-token\",\"generation\":2,\"role\":\"control\","
+                            + "\"scope\":\"apps\",\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}"));
+            state.start();
+            transport.reply("studio", "workstation.viewers", NativeApiFixtures.ok(
+                    "{\"revision\":7,\"generation\":2,\"request_id\":2,\"viewers\":["
+                            + "{\"visit\":9,\"role\":\"viewer\",\"device\":\"Tablet\",\"since_unix_ms\":1},"
+                            + "{\"visit\":10,\"role\":\"viewer\",\"device\":\"TV\",\"since_unix_ms\":2}]}"));
+            state.refreshViewers();
+            assertTrue(state.hasAttachment());
+            assertEquals(2, state.audienceCount());
+            workView.bindHostState(state);
+            WorkSubViews subViews = workView.workSubViews();
+            assertNotNull(subViews);
+            subViews.selectTab(WorkSubViews.TAB_APPLICATIONS);
+
+            DisplayMetrics size = screen.getResources().getDisplayMetrics();
+            ScreenShots.fit(screen, size.widthPixels, size.heightPixels);
+            androidx.appcompat.app.AlertDialog dialog = WorkLifecycleDialogs.confirmViewerSharing(
+                    screen, state.audienceCount(), () -> { });
+            ScreenShots.capture(screen, dialog, size.widthPixels, size.heightPixels,
+                    new File(directory, "phone-work-full-desktop-confirm.png"));
+            dialog.dismiss();
         }
     }
 }

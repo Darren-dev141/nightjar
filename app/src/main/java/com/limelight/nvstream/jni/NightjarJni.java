@@ -521,6 +521,109 @@ public final class NightjarJni {
         return nativeWorkSessionCopyClipboardText(handle, text);
     }
 
+    public static String workSessionSetCapabilities(
+            long handle, boolean securityKey, boolean wheelInput, boolean penInput,
+            boolean clipboardImage, boolean filesDownload, boolean multiApp,
+            boolean microphone, boolean desktopPresentation, boolean tabletGranted) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionSetCapabilities(handle, securityKey, wheelInput, penInput,
+                clipboardImage, filesDownload, multiApp, microphone, desktopPresentation,
+                tabletGranted);
+    }
+
+    public static String workSessionSendWheel(long handle, long windowId, long incarnation,
+                                              int x, int y, int dx, int dy) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionSendWheel(handle, windowId, incarnation, x, y, dx, dy);
+    }
+
+    public static String workSessionSendPen(long handle, long windowId, long incarnation,
+                                            int x, int y, int pressure,
+                                            int tiltX, int tiltY, int buttons, int flags) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionSendPen(handle, windowId, incarnation, x, y, pressure, tiltX,
+                tiltY, buttons, flags);
+    }
+
+    public static String workSessionReleasePen(long handle) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionReleasePen(handle);
+    }
+
+    public static String workSessionCopyClipboardImage(long handle, int width, int height,
+                                                       byte[] rgba) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionCopyClipboardImage(handle, width, height, rgba);
+    }
+
+    public static String workSessionPollClipboardImage(long handle) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionPollClipboardImage(handle);
+    }
+
+    public static String workSessionDrainClipboardImage(long handle, byte[] out) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionDrainClipboardImage(handle, out);
+    }
+
+    public static String workSessionSendMicrophonePcm(long handle, short[] pcm, int samples) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionSendMicrophonePcm(handle, pcm, samples);
+    }
+
+    public static String workSessionBeginDirectFile(
+            long handle, long transferId, String direction, long share, long source,
+            long version, long destination, long size, String sha256, long policyRevision,
+            String stagingPath, String name) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionBeginDirectFile(handle, transferId, direction, share, source,
+                version, destination, size, sha256, policyRevision, stagingPath, name);
+    }
+
+    public static String workSessionFinishDirectFile(long handle, long transferId,
+                                                     byte[] replyBytes) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionFinishDirectFile(handle, transferId, replyBytes);
+    }
+
+    public static String workSessionBeginResumeFile(long handle, long transferId) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionBeginResumeFile(handle, transferId);
+    }
+
+    public static String workSessionFinishResumeFile(long handle, long transferId,
+                                                     byte[] replyBytes) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionFinishResumeFile(handle, transferId, replyBytes);
+    }
+
+    public static String workSessionCancelFile(long handle, long transferId) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionCancelFile(handle, transferId);
+    }
+
+    public static String workSessionPumpFile(long handle) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionPumpFile(handle);
+    }
+
+    public static String workSessionPollFileEvent(long handle) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionPollFileEvent(handle);
+    }
+
+    public static int workSessionTakeDownloadFd(long handle, long transferId) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionTakeDownloadFd(handle, transferId);
+    }
+
+    public static String workSessionReconnect(long handle, int workPort, String attachmentToken,
+                                              long generation, String role, String scope) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionReconnect(handle, workPort, attachmentToken, generation, role,
+                scope);
+    }
+
     public static String workSessionPollWebAuthn(long handle) {
         ensureLibraryLoaded();
         return nativeWorkSessionPollWebAuthn(handle);
@@ -535,6 +638,25 @@ public final class NightjarJni {
     public static String workSessionCancelWebAuthn(long handle, byte[] ceremonyId) {
         ensureLibraryLoaded();
         return nativeWorkSessionCancelWebAuthn(handle, ceremonyId);
+    }
+
+    public static String workSessionPollClipboardFileOffer(long handle) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionPollClipboardFileOffer(handle);
+    }
+
+    public static String workSessionCopyClipboardFiles(long handle, String entriesJson) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionCopyClipboardFiles(handle, entriesJson);
+    }
+
+    public static String workSessionBeginClipboardFile(
+            long handle, long transferId, String direction, long share, long source,
+            long version, long destination, long size, String sha256,
+            String stagingPath, String name) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionBeginClipboardFile(handle, transferId, direction, share, source,
+                version, destination, size, sha256, stagingPath, name);
     }
 
     private static native String nativeWorkSessionOpen(
@@ -574,6 +696,66 @@ public final class NightjarJni {
     private static native String nativeWorkSessionPollClipboard(long handle);
 
     private static native String nativeWorkSessionCopyClipboardText(long handle, String text);
+
+    private static native String nativeWorkSessionSetCapabilities(
+            long handle, boolean securityKey, boolean wheelInput, boolean penInput,
+            boolean clipboardImage, boolean filesDownload, boolean multiApp,
+            boolean microphone, boolean desktopPresentation, boolean tabletGranted);
+
+    private static native String nativeWorkSessionSendWheel(
+            long handle, long windowId, long incarnation, int x, int y, int dx, int dy);
+
+    private static native String nativeWorkSessionSendPen(
+            long handle, long windowId, long incarnation, int x, int y, int pressure, int tiltX,
+            int tiltY, int buttons, int flags);
+
+    private static native String nativeWorkSessionReleasePen(long handle);
+
+    private static native String nativeWorkSessionCopyClipboardImage(
+            long handle, int width, int height, byte[] rgba);
+
+    private static native String nativeWorkSessionPollClipboardImage(long handle);
+
+    private static native String nativeWorkSessionDrainClipboardImage(long handle, byte[] out);
+
+    private static native String nativeWorkSessionPollClipboardFileOffer(long handle);
+
+    private static native String nativeWorkSessionCopyClipboardFiles(
+            long handle, String entriesJson);
+
+    private static native String nativeWorkSessionBeginClipboardFile(
+            long handle, long transferId, String direction, long share, long source,
+            long version, long destination, long size, String sha256,
+            String stagingPath, String name);
+
+    private static native String nativeWorkSessionSendMicrophonePcm(
+            long handle, short[] pcm, int samples);
+
+    private static native String nativeWorkSessionBeginDirectFile(
+            long handle, long transferId, String direction, long share, long source,
+            long version, long destination, long size, String sha256, long policyRevision,
+            String stagingPath, String name);
+
+    private static native String nativeWorkSessionFinishDirectFile(
+            long handle, long transferId, byte[] replyBytes);
+
+    private static native String nativeWorkSessionBeginResumeFile(
+            long handle, long transferId);
+
+    private static native String nativeWorkSessionFinishResumeFile(
+            long handle, long transferId, byte[] replyBytes);
+
+    private static native String nativeWorkSessionCancelFile(long handle, long transferId);
+
+    private static native String nativeWorkSessionPumpFile(long handle);
+
+    private static native String nativeWorkSessionPollFileEvent(long handle);
+
+    private static native int nativeWorkSessionTakeDownloadFd(long handle, long transferId);
+
+    private static native String nativeWorkSessionReconnect(
+            long handle, int workPort, String attachmentToken, long generation, String role,
+            String scope);
 
     private static native String nativeWorkSessionPollWebAuthn(long handle);
 

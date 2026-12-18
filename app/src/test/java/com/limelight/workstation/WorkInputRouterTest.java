@@ -103,7 +103,7 @@ public class WorkInputRouterTest {
     }
 
     @Test
-    public void stylusCarriesPressureTiltOrientationBarrelEraserAndRejectsMargins() {
+    public void stylusCarriesPenPressureTiltBarrelEraserAndReleasesOnHoverExit() {
         WorkInputRouter router = new WorkInputRouter(bridge, null);
         router.setSurface(11, 1000, 1000);
         router.setLetterbox(1000, 500, 1000, 400);
@@ -114,44 +114,60 @@ public class WorkInputRouterTest {
                 MotionEvent.BUTTON_STYLUS_PRIMARY);
         assertTrue(router.handleStylus(marginDown));
         marginDown.recycle();
-        assertTrue(bridge.styluses.isEmpty());
+        assertTrue(bridge.pens.isEmpty());
 
         MotionEvent down = event(MotionEvent.ACTION_DOWN, MotionEvent.TOOL_TYPE_STYLUS,
                 InputDevice.SOURCE_STYLUS, 250f, 150f, 0.8f, 0.35f, 1.2f,
                 MotionEvent.BUTTON_STYLUS_PRIMARY);
         assertTrue(router.handleStylus(down));
         down.recycle();
-        assertEquals(1, bridge.styluses.size());
-        float[] sent = bridge.styluses.get(0);
+        assertEquals(1, bridge.pens.size());
+        float[] sent = bridge.pens.get(0);
         assertEquals(WorkSessionBridge.INPUT_DOWN, (int) sent[0]);
         assertEquals(11, (int) sent[1]);
         assertEquals(250f, sent[2], 0.01f);
         assertEquals(250f, sent[3], 0.01f);
         assertEquals(0.8f, sent[4], 0.01f);
-        assertEquals(0.35f, sent[5], 0.01f);
-        assertEquals(1.2f, sent[6], 0.01f);
-        assertEquals(MotionEvent.BUTTON_STYLUS_PRIMARY, (int) sent[7]);
-        assertEquals(0f, sent[8], 0.01f);
-        assertFalse(bridge.lastStylusEraser);
+        assertEquals(19f, sent[5], 1.1f);
+        assertEquals(7f, sent[6], 1.1f);
+        assertEquals(WorkInputRouter.PEN_BUTTON_TIP | WorkInputRouter.PEN_BUTTON_BARREL,
+                (int) sent[7]);
+        assertEquals(WorkInputRouter.PEN_FLAG_IN_RANGE, (int) sent[8]);
+        assertEquals(WorkSessionBridge.INPUT_DOWN, bridge.lastPenAction);
 
         // Lift in the bottom letterbox still closes the active stroke at the last surface point.
         MotionEvent upInMargin = event(MotionEvent.ACTION_UP, MotionEvent.TOOL_TYPE_STYLUS,
                 InputDevice.SOURCE_STYLUS, 250f, 480f, 0f, 0f, 0f, 0);
         assertTrue(router.handleStylus(upInMargin));
         upInMargin.recycle();
-        assertEquals(2, bridge.styluses.size());
-        float[] lift = bridge.styluses.get(1);
+        assertEquals(2, bridge.pens.size());
+        float[] lift = bridge.pens.get(1);
         assertEquals(WorkSessionBridge.INPUT_UP, (int) lift[0]);
         assertEquals(250f, lift[2], 0.01f);
         assertEquals(250f, lift[3], 0.01f);
+        assertEquals(0f, lift[4], 0.001f);
+        assertEquals(0, (int) lift[7]);
+        assertTrue("A lift in a bar closes the pen cleanly", bridge.releasePenCount >= 1);
 
         MotionEvent eraser = event(MotionEvent.ACTION_DOWN, MotionEvent.TOOL_TYPE_ERASER,
                 InputDevice.SOURCE_STYLUS, 500f, 250f, 0.5f, 0f, 0f,
                 MotionEvent.BUTTON_STYLUS_SECONDARY);
         assertTrue(router.handleStylus(eraser));
         eraser.recycle();
-        assertTrue(bridge.lastStylusEraser);
-        assertEquals(MotionEvent.BUTTON_STYLUS_SECONDARY, bridge.lastStylusButtons);
+        assertEquals(WorkInputRouter.PEN_BUTTON_TIP | WorkInputRouter.PEN_BUTTON_ERASER,
+                bridge.lastPenButtons);
+        assertEquals(WorkInputRouter.PEN_FLAG_IN_RANGE | WorkInputRouter.PEN_FLAG_INVERTED,
+                bridge.lastPenFlags);
+
+        int releasesBefore = bridge.releasePenCount;
+        MotionEvent exit = event(MotionEvent.ACTION_HOVER_EXIT, MotionEvent.TOOL_TYPE_STYLUS,
+                InputDevice.SOURCE_STYLUS, 500f, 250f, 0f, 0f, 0f, 0);
+        assertTrue(router.handleStylus(exit));
+        exit.recycle();
+        assertEquals("Hover exit emits a clean pen lift", releasesBefore + 1,
+                bridge.releasePenCount);
+        router.onFocusLost();
+        assertEquals(releasesBefore + 2, bridge.releasePenCount);
     }
 
     @Test
@@ -192,7 +208,7 @@ public class WorkInputRouterTest {
     }
 
     @Test
-    public void scrollWheelMapsToWheelButtonPressReleasePairsWithAccumulation() {
+    public void scrollWheelMapsToNativeWheelRecordsWithPerAxisAccumulation() {
         WorkInputRouter router = new WorkInputRouter(bridge, null);
         router.setSurface(9, 200, 200);
         router.setContentRect(new Rect(0, 0, 1000, 500));
@@ -200,40 +216,100 @@ public class WorkInputRouterTest {
         MotionEvent down = scrollEvent(MotionEvent.ACTION_SCROLL, 500f, 250f, 1f);
         assertTrue(router.handleScroll(down));
         down.recycle();
-        assertEquals(2, bridge.pointers.size());
-        assertEquals(WorkSessionBridge.INPUT_BUTTON_PRESS, (int) bridge.pointers.get(0)[0]);
-        assertEquals(WorkSessionBridge.INPUT_BUTTON_RELEASE, bridge.lastPointerAction);
-        assertEquals(16f, bridge.pointers.get(0)[4], 0.01f);
-        assertEquals(WorkSessionBridge.INPUT_BUTTON_RELEASE,
-                (int) bridge.pointers.get(1)[0]);
-        assertEquals(9, (int) bridge.pointers.get(0)[1]);
+        assertEquals(1, bridge.wheels.size());
+        int[] first = bridge.wheels.get(0);
+        assertEquals(9, first[0]);
+        assertEquals(100, first[1]);
+        assertEquals(100, first[2]);
+        assertEquals(0, first[3]);
+        assertEquals(WorkInputRouter.WHEEL_DELTA, first[4]);
+        assertTrue("Native wheel records do not synthesize pointer buttons",
+                bridge.pointers.isEmpty());
 
-        // Negative wheel is button 4 (bit 3).
-        int before = bridge.pointers.size();
         MotionEvent up = scrollEvent(MotionEvent.ACTION_SCROLL, 500f, 250f, -1f);
         assertTrue(router.handleScroll(up));
         up.recycle();
-        assertEquals(before + 2, bridge.pointers.size());
-        assertEquals(8f, bridge.pointers.get(before)[4], 0.01f);
+        assertEquals(2, bridge.wheels.size());
+        assertEquals(-WorkInputRouter.WHEEL_DELTA, bridge.wheels.get(1)[4]);
 
-        // Fractional trackpad deltas accumulate until a full notch.
-        int beforeFraction = bridge.pointers.size();
+        // Fractional trackpad deltas scale by 120 before rounding and preserve sub-unit remainders.
         MotionEvent half = scrollEvent(MotionEvent.ACTION_SCROLL, 500f, 250f, 0.5f);
         assertTrue(router.handleScroll(half));
         half.recycle();
-        assertEquals(beforeFraction, bridge.pointers.size());
-        MotionEvent halfAgain = scrollEvent(MotionEvent.ACTION_SCROLL, 500f, 250f, 0.5f);
-        assertTrue(router.handleScroll(halfAgain));
-        halfAgain.recycle();
-        assertEquals(beforeFraction + 2, bridge.pointers.size());
-        assertEquals(16f, bridge.pointers.get(beforeFraction)[4], 0.01f);
+        assertEquals(3, bridge.wheels.size());
+        assertEquals(60, bridge.wheels.get(2)[4]);
+
+        // Tiny sub-unit ticks accumulate until crossing a single wire unit.
+        MotionEvent tiny = scrollEvent(MotionEvent.ACTION_SCROLL, 500f, 250f, 0.005f);
+        assertTrue(router.handleScroll(tiny));
+        tiny.recycle();
+        assertEquals(3, bridge.wheels.size());
+        MotionEvent tinyAgain = scrollEvent(MotionEvent.ACTION_SCROLL, 500f, 250f, 0.005f);
+        assertTrue(router.handleScroll(tinyAgain));
+        tinyAgain.recycle();
+        assertEquals(4, bridge.wheels.size());
+        assertEquals(1, bridge.wheels.get(3)[4]);
+
+        // Huge wheel delta clamps cleanly to signed 16-bit wire bounds.
+        MotionEvent huge = scrollEvent(MotionEvent.ACTION_SCROLL, 500f, 250f, 1000f);
+        assertTrue(router.handleScroll(huge));
+        huge.recycle();
+        assertEquals(5, bridge.wheels.size());
+        assertEquals(Short.MAX_VALUE, bridge.wheels.get(4)[4]);
 
         // Margin scroll is swallowed without sending.
-        int beforeMargin = bridge.pointers.size();
         MotionEvent margin = scrollEvent(MotionEvent.ACTION_SCROLL, -20f, 250f, 1f);
         assertTrue(router.handleScroll(margin));
         margin.recycle();
-        assertEquals(beforeMargin, bridge.pointers.size());
+        assertEquals(5, bridge.wheels.size());
+    }
+
+    @Test
+    public void stylusSphericalAtan2TiltPointerUpHoverEnterUnbuttonedExitAnd64BitSurfaceId() {
+        WorkInputRouter router = new WorkInputRouter(bridge, null);
+        long highBitSurface = (1L << 63) + 77L;
+        long highBitIncarnation = (1L << 63) + 9L;
+        router.setSurface(highBitSurface, highBitIncarnation, 1000, 1000);
+        router.setContentRect(new Rect(0, 0, 1000, 1000));
+
+        // 60° tilt at 45° orientation -> atan2(sin(60°)*sin(45°), cos(60°)) = ~50.77° -> 51° (not 42°).
+        float tilt60 = (float) (Math.PI / 3.0);
+        float ori45 = (float) (Math.PI / 4.0);
+        MotionEvent tilted = event(MotionEvent.ACTION_DOWN, MotionEvent.TOOL_TYPE_STYLUS,
+                InputDevice.SOURCE_STYLUS, 400f, 400f, 0.7f, tilt60, ori45, 0);
+        assertTrue(router.handleStylus(tilted));
+        tilted.recycle();
+        assertEquals(1, bridge.pens.size());
+        assertEquals(highBitSurface, bridge.lastPenSurfaceId);
+        assertEquals(highBitIncarnation, bridge.lastPenIncarnation);
+        assertEquals(51, Math.round(bridge.pens.get(0)[5]));
+        assertEquals(51, Math.round(bridge.pens.get(0)[6]));
+
+        // ACTION_POINTER_UP releases pen tip contact rather than reporting tip down.
+        MotionEvent ptrUp = event(MotionEvent.ACTION_POINTER_UP, MotionEvent.TOOL_TYPE_STYLUS,
+                InputDevice.SOURCE_STYLUS, 400f, 400f, 0f, 0f, 0f, 0);
+        assertTrue(router.handleStylus(ptrUp));
+        ptrUp.recycle();
+        assertEquals(WorkSessionBridge.INPUT_UP, bridge.lastPenAction);
+        assertEquals(0, bridge.lastPenButtons & WorkInputRouter.PEN_BUTTON_TIP);
+
+        // ACTION_HOVER_ENTER is reachable and sends hover move with PEN_FLAG_IN_RANGE.
+        MotionEvent hoverEnter = event(MotionEvent.ACTION_HOVER_ENTER, MotionEvent.TOOL_TYPE_STYLUS,
+                InputDevice.SOURCE_STYLUS, 450f, 450f, 0f, 0f, 0f, 0);
+        assertTrue(router.handleStylus(hoverEnter));
+        hoverEnter.recycle();
+        assertEquals(WorkSessionBridge.INPUT_HOVER_MOVE, bridge.lastPenAction);
+        assertEquals(WorkInputRouter.PEN_FLAG_IN_RANGE, bridge.lastPenFlags);
+
+        // Unbuttoned hover exit sends out-of-range pen lift and releasePen().
+        int releasesBefore = bridge.releasePenCount;
+        MotionEvent hoverExit = event(MotionEvent.ACTION_HOVER_EXIT, MotionEvent.TOOL_TYPE_STYLUS,
+                InputDevice.SOURCE_STYLUS, 450f, 450f, 0f, 0f, 0f, 0);
+        assertTrue(router.handleStylus(hoverExit));
+        hoverExit.recycle();
+        assertEquals(WorkSessionBridge.INPUT_UP, bridge.lastPenAction);
+        assertEquals(0, bridge.lastPenFlags);
+        assertEquals(releasesBefore + 1, bridge.releasePenCount);
     }
 
     @Test
@@ -334,5 +410,41 @@ public class WorkInputRouterTest {
         assertFalse(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C, 0), false));
         assertEquals(sentBefore, bridge.keys.size());
         assertEquals(2, bridge.releaseInputCount);
+    }
+
+    @Test
+    public void mixedPointerStylusActionIndexUsesActionPointerCoordinatesAndToolType() {
+        WorkInputRouter router = new WorkInputRouter(bridge, null);
+        router.setSurface(19L, 3L, 1000, 500);
+        router.setContentRect(new Rect(0, 0, 1000, 500));
+
+        MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[2];
+        props[0] = new MotionEvent.PointerProperties();
+        props[0].id = 0;
+        props[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
+        props[1] = new MotionEvent.PointerProperties();
+        props[1].id = 1;
+        props[1].toolType = MotionEvent.TOOL_TYPE_ERASER;
+        MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[2];
+        coords[0] = new MotionEvent.PointerCoords();
+        coords[0].x = 50f;
+        coords[0].y = 50f;
+        coords[0].pressure = 1f;
+        coords[0].size = 1f;
+        coords[1] = new MotionEvent.PointerCoords();
+        coords[1].x = 640f;
+        coords[1].y = 320f;
+        coords[1].pressure = 0.5f;
+        coords[1].size = 1f;
+        int action = MotionEvent.ACTION_POINTER_DOWN | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
+        MotionEvent mixed = MotionEvent.obtain(100, 200, action, 2, props, coords, 0, 0,
+                1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+        assertTrue(router.handleStylus(mixed));
+        mixed.recycle();
+        assertEquals(1, bridge.pens.size());
+        assertEquals(640f, bridge.pens.get(0)[2], 0.1f);
+        assertEquals(320f, bridge.pens.get(0)[3], 0.1f);
+        assertEquals(WorkInputRouter.PEN_FLAG_IN_RANGE | WorkInputRouter.PEN_FLAG_INVERTED,
+                bridge.lastPenFlags);
     }
 }

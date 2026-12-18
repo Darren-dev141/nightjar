@@ -6,7 +6,9 @@ use nightjar_policy::workstation::{FrameStamp, Refusal, WorkSession, files::File
 use rand_core::{OsRng, RngCore};
 use ring::digest::{Context, SHA256};
 use rubylight_wire::work_clipboard::FileEntry;
-use rubylight_wire::work_files::{Channel, Record};
+use rubylight_wire::work_files::Channel;
+#[doc(hidden)]
+pub use rubylight_wire::work_files::Record;
 pub use rubylight_wire::work_files::{Direction, Error, File, Invitation, MAX_CHUNK, Request};
 use std::fs::File as Handle;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -96,6 +98,116 @@ impl Object {
     }
 }
 
+/// An upload source handle whose metadata and full SHA-256 digest have already
+/// been verified off the session lock. Passing it to [`Pending::new_verified_upload`]
+/// re-checks file metadata (size and modification timestamp) under the session lock
+/// without re-reading or re-hashing the file while holding a session mutex.
+pub struct VerifiedUpload {
+    handle: Handle,
+    file: File,
+    modified: SystemTime,
+}
+
+impl VerifiedUpload {
+    /// Verifies `handle` against `file` (regular file, exact length, full SHA-256
+    /// digest, and unchanged metadata across the read) without holding any session
+    /// lock, then rewinds `handle` for transfer.
+    pub fn prepare(file: File, handle: Handle) -> Result<Self, Error> {
+        if file.direction != Direction::Upload {
+            return Err(Error::Invalid);
+        }
+        file.validate()?;
+        let mut object = Object {
+            handle: Some(handle),
+            modified: None,
+            staged: false,
+        };
+        object.digest(file)?;
+        let modified = object.modified.ok_or(Error::Conflict)?;
+        let handle = object.handle.take().ok_or(Error::Stale)?;
+        Ok(Self {
+            handle,
+            file,
+            modified,
+        })
+    }
+
+    /// The validated file descriptor metadata bound to this verified handle.
+    pub fn file(&self) -> File {
+        self.file
+    }
+}
+
+/// Snapshot of a resumable upload handle extracted under a brief session lock so
+/// full-file SHA-256 verification and prefix-hash reconstruction can run off-lock.
+pub struct ResumeUploadProbe {
+    handle: Handle,
+    file: File,
+    offset: u64,
+    expected_modified: Option<SystemTime>,
+}
+
+/// Result of off-lock verification for resuming an upload without holding a
+/// session mutex during full-file SHA-256 hashing.
+pub struct VerifiedUploadResume {
+    file: File,
+    offset: u64,
+    modified: SystemTime,
+    prefix_hash: Context,
+}
+
+impl ResumeUploadProbe {
+    /// Streams and verifies the entire upload handle against `file.sha256` off-lock,
+    /// capturing the exact SHA-256 prefix context at `self.offset` so `Transfer::finish`
+    /// can finalize without re-reading the file under a session lock.
+    pub fn verify_off_lock(mut self) -> Result<VerifiedUploadResume, Error> {
+        let metadata = self.handle.metadata().map_err(io)?;
+        let modified = metadata.modified().map_err(io)?;
+        if !metadata.is_file()
+            || metadata.len() != self.file.size
+            || self.offset > self.file.size
+            || self
+                .expected_modified
+                .is_some_and(|stamp| stamp != modified)
+        {
+            return Err(Error::Conflict);
+        }
+        self.handle.rewind().map_err(io)?;
+        let mut hash = Context::new(&SHA256);
+        let mut prefix_hash = (self.offset == 0).then(|| hash.clone());
+        let mut bytes = Zeroizing::new(vec![0; MAX_CHUNK]);
+        let mut pos = 0u64;
+        while pos < self.file.size {
+            let mut step = (self.file.size - pos).min(MAX_CHUNK as u64);
+            if pos < self.offset && pos + step > self.offset {
+                step = self.offset - pos;
+            }
+            let count = step as usize;
+            self.handle.read_exact(&mut bytes[..count]).map_err(io)?;
+            hash.update(&bytes[..count]);
+            pos += step;
+            if pos == self.offset && prefix_hash.is_none() {
+                prefix_hash = Some(hash.clone());
+            }
+        }
+        let after = self.handle.metadata().map_err(io)?;
+        let after_modified = after.modified().map_err(io)?;
+        if !after.is_file() || after.len() != self.file.size || after_modified != modified {
+            return Err(Error::Conflict);
+        }
+        let result = hash.finish();
+        if result.as_ref() != self.file.sha256 {
+            return Err(Error::Integrity);
+        }
+        Ok(VerifiedUploadResume {
+            file: self.file,
+            offset: self.offset,
+            modified,
+            prefix_hash: prefix_hash.ok_or(Error::Conflict)?,
+        })
+    }
+}
+
 /// One local consent for a new file or a reattached transfer. The host
 /// must return a fresh invitation for this exact reference and offset.
 pub struct Pending {
@@ -133,8 +245,52 @@ impl Pending {
             outstanding: None,
             finishing: false,
             tls_paired: false,
+            upload_hash: (file.direction == Direction::Upload).then(|| (0, Context::new(&SHA256))),
+            pending_upload_hash: None,
         }
         .negotiate(session, false)
+    }
+
+    /// Like [`Self::new`], for an upload whose full SHA-256 digest was already
+    /// verified off the session lock via [`VerifiedUpload::prepare`]. Re-checks
+    /// file size and modification time under the session lock without re-hashing.
+    pub fn new_verified_upload(
+        session: &WorkSession,
+        stamp: FrameStamp,
+        verified: VerifiedUpload,
+    ) -> Result<Self, Error> {
+        let VerifiedUpload {
+            handle,
+            file,
+            modified,
+        } = verified;
+        if file.direction != Direction::Upload {
+            return Err(Error::Invalid);
+        }
+        file.validate()?;
+        let (binding, object) = session
+            .begin_file(
+                stamp,
+                Mutex::new(Object {
+                    handle: Some(handle),
+                    modified: Some(modified),
+                    staged: false,
+                }),
+            )
+            .map_err(denied)?;
+        Transfer {
+            binding: Some(binding),
+            object,
+            channel: Weak::new(),
+            file,
+            offset: 0,
+            outstanding: None,
+            finishing: false,
+            tls_paired: false,
+            upload_hash: Some((0, Context::new(&SHA256))),
+            pending_upload_hash: None,
+        }
+        .negotiate_verified(session, false)
     }
 
     pub fn request(&self) -> Request {
@@ -276,11 +432,36 @@ pub struct Transfer {
     outstanding: Option<u64>,
     finishing: bool,
     tls_paired: bool,
+    upload_hash: Option<(u64, Context)>,
+    pending_upload_hash: Option<(u64, Context)>,
 }
 
 impl Transfer {
     pub fn offset(&self) -> u64 {
         self.offset
+    }
+
+    /// Clones the pinned upload file handle under a brief O(1) lock so callers
+    /// can verify its full SHA-256 digest off-lock before calling
+    /// [`Self::resume_verified`]. Returns `Ok(None)` for downloads.
+    pub fn prepare_resume_upload(&self) -> Result<Option<ResumeUploadProbe>, Error> {
+        if self.file.direction != Direction::Upload {
+            return Ok(None);
+        }
+        let slot = self.object.upgrade().ok_or(Error::Stale)?;
+        let object = slot.lock().map_err(|_| Error::Unavailable)?;
+        let handle = object
+            .handle
+            .as_ref()
+            .ok_or(Error::Stale)?
+            .try_clone()
+            .map_err(io)?;
+        Ok(Some(ResumeUploadProbe {
+            handle,
+            file: self.file,
+            offset: self.offset,
+            expected_modified: object.modified,
+        }))
     }
 
     fn binding(&self) -> Result<&FileBinding, Error> {
@@ -330,6 +511,16 @@ impl Transfer {
                 .map_err(|_| Error::Unavailable)?
                 .digest(self.file)?;
         }
+        self.finish_negotiate(resume)
+    }
+
+    fn negotiate_verified(self, session: &WorkSession, resume: bool) -> Result<Pending, Error> {
+        // Re-check file size and mtime against the off-lock VerifiedUpload snapshot.
+        self.check_object(session)?;
+        self.finish_negotiate(resume)
+    }
+
+    fn finish_negotiate(self, resume: bool) -> Result<Pending, Error> {
         let mut challenge = [0; 16];
         OsRng
             .try_fill_bytes(&mut challenge)
@@ -357,8 +548,46 @@ impl Transfer {
             .resume(session, stamp)
             .map_err(denied)?;
         self.outstanding = None;
+        self.pending_upload_hash = None;
         self.finishing = false;
         self.negotiate(session, true)
+    }
+
+    /// Like [`Self::resume`], accepting an upload digest already verified off-lock
+    /// via [`Self::prepare_resume_upload`] and [`ResumeUploadProbe::verify_off_lock`].
+    /// Re-verifies file size and modification timestamp in O(1) under the session lock.
+    pub fn resume_verified(
+        mut self,
+        session: &WorkSession,
+        stamp: FrameStamp,
+        verified: Option<VerifiedUploadResume>,
+    ) -> Result<Pending, Error> {
+        self.binding
+            .as_mut()
+            .ok_or(Error::Stale)?
+            .resume(session, stamp)
+            .map_err(denied)?;
+        self.outstanding = None;
+        self.pending_upload_hash = None;
+        self.finishing = false;
+        if self.file.direction == Direction::Upload {
+            let verified = verified.ok_or(Error::Invalid)?;
+            if verified.file != self.file || verified.offset != self.offset {
+                return Err(Error::Conflict);
+            }
+            {
+                let slot = self.object(session)?;
+                let mut object = slot.lock().map_err(|_| Error::Unavailable)?;
+                object.verify(self.file.size)?;
+                if object.modified != Some(verified.modified) {
+                    return Err(Error::Conflict);
+                }
+            }
+            self.upload_hash = Some((self.offset, verified.prefix_hash));
+            self.negotiate_verified(session, true)
+        } else {
+            self.negotiate(session, true)
+        }
     }
 
     fn channel(&self, session: &WorkSession) -> Result<Arc<Mutex<Channel>>, Error> {
@@ -404,6 +633,15 @@ impl Transfer {
                 handle.read_exact(&mut bytes).map_err(io)?;
                 object.verify(transfer.file.size)?;
             }
+            let next_hash = transfer
+                .upload_hash
+                .as_ref()
+                .filter(|(hashed, _)| *hashed == transfer.offset)
+                .map(|(_, ctx)| {
+                    let mut updated = ctx.clone();
+                    updated.update(&bytes);
+                    (transfer.offset + count as u64, updated)
+                });
             let record = transfer.seal(
                 session,
                 &Record::Data {
@@ -412,6 +650,7 @@ impl Transfer {
                 },
             )?;
             transfer.outstanding = Some(transfer.offset + count as u64);
+            transfer.pending_upload_hash = next_hash;
             Ok(record)
         })
     }
@@ -428,6 +667,11 @@ impl Transfer {
             transfer.check_object(session)?;
             transfer.offset = offset;
             transfer.outstanding = None;
+            if let Some(next) = transfer.pending_upload_hash.take()
+                && next.0 == offset
+            {
+                transfer.upload_hash = Some(next);
+            }
             Ok(())
         })
     }
@@ -470,10 +714,23 @@ impl Transfer {
         self.process(session, |transfer| {
             let slot = transfer.object(session)?;
             let mut object = slot.lock().map_err(|_| Error::Unavailable)?;
-            if transfer.file.direction == Direction::Download {
+            let sha256 = if transfer.file.direction == Direction::Download {
                 object.verify(transfer.file.size)?.sync_all().map_err(io)?;
-            }
-            let sha256 = object.digest(transfer.file)?;
+                object.digest(transfer.file)?
+            } else {
+                object.verify(transfer.file.size)?;
+                if let Some((hashed, ctx)) = transfer.upload_hash.take()
+                    && hashed == transfer.file.size
+                {
+                    let result = ctx.finish();
+                    if result.as_ref() != transfer.file.sha256 {
+                        return Err(Error::Integrity);
+                    }
+                    transfer.file.sha256
+                } else {
+                    object.digest(transfer.file)?
+                }
+            };
             let record = transfer.seal(session, &Record::Finish { sha256 })?;
             transfer.finishing = true;
             Ok(record)
@@ -504,5 +761,225 @@ impl Transfer {
         object.digest(self.file)?;
         self.binding()?.check(session).map_err(denied)?;
         Ok(object.handle.take())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nightjar_policy::workstation::{
+        AttachmentResponse, AttachmentResult, PresentationId, Role, Scope, WorkOffer,
+    };
+    use ring::digest::digest;
+
+    fn attached() -> (WorkSession, FrameStamp) {
+        let mut session = WorkSession::new();
+        session.negotiate(WorkOffer::Compatible);
+        let scope = Scope {
+            presentation: PresentationId::new(1),
+            role: Role::Control,
+        };
+        let req = session.begin_attach(scope).unwrap().request;
+        session
+            .receive_attachment(AttachmentResponse {
+                request: req.request,
+                selection_revision: req.selection_revision,
+                result: AttachmentResult::Affirmative {
+                    generation: 1,
+                    isolation_verified: true,
+                    scope,
+                },
+            })
+            .unwrap();
+        let stamp = FrameStamp {
+            generation: 1,
+            selection_revision: req.selection_revision,
+            presentation: scope.presentation,
+        };
+        session.accept_frame(stamp).unwrap();
+        (session, stamp)
+    }
+
+    #[test]
+    fn verified_upload_validates_digest_and_detects_post_prepare_mutation() {
+        let tmp =
+            std::env::temp_dir().join(format!("nightjar-work-files-h9-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let path = tmp.join("upload.bin");
+        let payload = b"off-lock-verified-upload-payload";
+        std::fs::write(&path, payload).unwrap();
+        let sha: [u8; 32] = digest(&SHA256, payload).as_ref().try_into().unwrap();
+        let file = File {
+            direction: Direction::Upload,
+            share: 3,
+            source: 11,
+            version: 1,
+            destination: 12,
+            size: payload.len() as u64,
+            sha256: sha,
+        };
+
+        // 1. Mismatched SHA-256 fails cleanly during off-lock prepare().
+        let mut bad_file = file;
+        bad_file.sha256[0] ^= 0xFF;
+        let handle = Handle::open(&path).unwrap();
+        assert_eq!(
+            VerifiedUpload::prepare(bad_file, handle).err(),
+            Some(Error::Integrity)
+        );
+
+        // 2. Wrong size fails with Conflict during off-lock prepare().
+        let mut wrong_size = file;
+        wrong_size.size += 1;
+        let handle = Handle::open(&path).unwrap();
+        assert_eq!(
+            VerifiedUpload::prepare(wrong_size, handle).err(),
+            Some(Error::Conflict)
+        );
+
+        // 3. Matching file succeeds and creates a Pending request via new_verified_upload().
+        let handle = Handle::open(&path).unwrap();
+        let verified = VerifiedUpload::prepare(file, handle).expect("prepare matching upload");
+        assert!(verified.file() == file);
+        let (session, stamp) = attached();
+        let pending = Pending::new_verified_upload(&session, stamp, verified)
+            .expect("new_verified_upload accepts intact verified handle");
+        assert!(pending.request().file == file);
+        assert_eq!(pending.request().offset, 0);
+
+        // 4. Mutating the file size between prepare() and new_verified_upload() fails with Conflict.
+        let path2 = tmp.join("mutated.bin");
+        std::fs::write(&path2, payload).unwrap();
+        let handle2 = Handle::open(&path2).unwrap();
+        let verified2 = VerifiedUpload::prepare(file, handle2).expect("prepare before mutation");
+        std::fs::write(&path2, b"changed-length-after-prepare!").unwrap();
+        let (session2, stamp2) = attached();
+        assert_eq!(
+            Pending::new_verified_upload(&session2, stamp2, verified2).err(),
+            Some(Error::Conflict)
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn resume_verified_and_incremental_upload_finish_work_off_lock() {
+        let tmp = std::env::temp_dir().join(format!(
+            "nightjar-work-files-h9-resume-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let path = tmp.join("resume.bin");
+        let payload: Vec<u8> = (0..(MAX_CHUNK + 123)).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&path, &payload).unwrap();
+        let sha: [u8; 32] = digest(&SHA256, &payload).as_ref().try_into().unwrap();
+        let file = File {
+            direction: Direction::Upload,
+            share: 4,
+            source: 21,
+            version: 1,
+            destination: 22,
+            size: payload.len() as u64,
+            sha256: sha,
+        };
+
+        let (mut session, stamp) = attached();
+        let verified = VerifiedUpload::prepare(file, Handle::open(&path).unwrap()).unwrap();
+        let pending = Pending::new_verified_upload(&session, stamp, verified).unwrap();
+        let req = pending.request();
+        let mut secret1 = [0x42u8; 32];
+        let (mut host_ch, invite) =
+            Channel::pair(&mut secret1, [0x11u8; 16], "att", stamp.generation, req).unwrap();
+        let mut transfer = pending.accept(&session, "att", invite).unwrap();
+
+        // Upload and acknowledge first chunk, leaving second chunk pending.
+        let chunk1 = transfer.upload(&session).unwrap();
+        let Record::Data { offset, bytes } = host_ch.open(&chunk1).unwrap() else {
+            panic!("expected Data record");
+        };
+        assert_eq!(offset, 0);
+        assert_eq!(bytes.as_slice(), &payload[..MAX_CHUNK]);
+        let ack1 = host_ch
+            .seal(&Record::Ack {
+                offset: MAX_CHUNK as u64,
+            })
+            .unwrap();
+        transfer.acknowledge(&session, &ack1).unwrap();
+        assert_eq!(transfer.offset(), MAX_CHUNK as u64);
+
+        // Clean disconnect pauses the file binding; reattach on generation 2.
+        session.disconnect();
+        let scope = Scope {
+            presentation: PresentationId::new(1),
+            role: Role::Control,
+        };
+        let attach_req2 = session.begin_attach(scope).unwrap().request;
+        session
+            .receive_attachment(AttachmentResponse {
+                request: attach_req2.request,
+                selection_revision: attach_req2.selection_revision,
+                result: AttachmentResult::Affirmative {
+                    generation: 2,
+                    isolation_verified: true,
+                    scope,
+                },
+            })
+            .unwrap();
+        let stamp2 = FrameStamp {
+            generation: 2,
+            selection_revision: attach_req2.selection_revision,
+            presentation: scope.presentation,
+        };
+        session.accept_frame(stamp2).unwrap();
+
+        // Prepare resume probe under lock while paused, verify full digest & prefix hash OFF lock!
+        let probe = transfer
+            .prepare_resume_upload()
+            .unwrap()
+            .expect("upload probe");
+        let verified_resume = probe.verify_off_lock().expect("off-lock resume verify");
+        let pending2 = transfer
+            .resume_verified(&session, stamp2, Some(verified_resume))
+            .expect("resume_verified succeeds in O(1)");
+        assert_eq!(pending2.request().offset, MAX_CHUNK as u64);
+
+        let mut secret2 = [0x43u8; 32];
+        let (mut host_ch2, invite2) = Channel::pair(
+            &mut secret2,
+            [0x12u8; 16],
+            "att",
+            stamp2.generation,
+            pending2.request(),
+        )
+        .unwrap();
+        let mut transfer2 = pending2.accept(&session, "att", invite2).unwrap();
+
+        // Upload and acknowledge final chunk; finish() uses incremental prefix+tail SHA-256!
+        let chunk2 = transfer2.upload(&session).unwrap();
+        let Record::Data {
+            offset: off2,
+            bytes: b2,
+        } = host_ch2.open(&chunk2).unwrap()
+        else {
+            panic!("expected second Data record");
+        };
+        assert_eq!(off2, MAX_CHUNK as u64);
+        assert_eq!(b2.as_slice(), &payload[MAX_CHUNK..]);
+        let ack2 = host_ch2
+            .seal(&Record::Ack {
+                offset: payload.len() as u64,
+            })
+            .unwrap();
+        transfer2.acknowledge(&session, &ack2).unwrap();
+
+        let finish_rec = transfer2.finish(&session).expect("incremental finish");
+        let Record::Finish { sha256: fin_sha } = host_ch2.open(&finish_rec).unwrap() else {
+            panic!("expected Finish record");
+        };
+        assert_eq!(fin_sha, sha);
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

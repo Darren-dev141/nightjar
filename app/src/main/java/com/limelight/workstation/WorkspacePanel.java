@@ -255,7 +255,7 @@ public class WorkspacePanel extends LinearLayout {
         spaceL = res.getDimensionPixelSize(R.dimen.nj_space_l);
 
         boolean television = GlassForm.of(ctx) == GlassForm.TELEVISION;
-        int panelPad = television ? spaceL : spaceM;
+        int panelPad = spaceM;
 
         setOrientation(VERTICAL);
         setClickable(true);
@@ -284,7 +284,7 @@ public class WorkspacePanel extends LinearLayout {
         bodyScroll.setClipToPadding(false);
         bodyScroll.setClipChildren(false);
         LayoutParams scrollParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        scrollParams.topMargin = spaceM;
+        scrollParams.topMargin = television ? spaceS : spaceM;
         addView(bodyScroll, scrollParams);
 
         bodyContainer = new LinearLayout(ctx);

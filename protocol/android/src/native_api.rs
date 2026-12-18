@@ -79,6 +79,12 @@ pub trait Host {
         &self,
         request: &workstation::BrowserRequest,
     ) -> Result<workstation::Browser, Error>;
+    fn workstation_files(
+        &self,
+        _request: &workstation::FilesRequest,
+    ) -> Result<workstation::FilesReply, Error> {
+        Err(Error::workspace_access_lost())
+    }
     fn library(&self) -> Result<NativeLibrary, Error>;
     fn library_with_unadded(&self, include_unadded: bool) -> Result<NativeLibrary, Error>;
     fn add_to_library(&self, game_id: &str) -> Result<Option<AddedGame>, Error>;
@@ -156,6 +162,12 @@ impl Host for HostClient {
         request: &workstation::BrowserRequest,
     ) -> Result<workstation::Browser, Error> {
         HostClient::workstation_browser(self, request)
+    }
+    fn workstation_files(
+        &self,
+        request: &workstation::FilesRequest,
+    ) -> Result<workstation::FilesReply, Error> {
+        HostClient::workstation_files(self, request)
     }
     fn capabilities_with_files(&self) -> Result<NativeCapabilities, Error> {
         self.native_capabilities_with_files()
@@ -624,6 +636,9 @@ pub fn execute(host: &dyn Host, op: &str, argument: &str) -> String {
         }
         "workstation.browser" => {
             execute_workstation_post(host, argument, |r| host.workstation_browser(r))
+        }
+        "workstation.files" => {
+            execute_workstation_post(host, argument, |r| host.workstation_files(r))
         }
         "session" => ok(host.session()),
         "session_move" => ok(host.stream_move()),

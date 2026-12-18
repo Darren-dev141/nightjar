@@ -15,6 +15,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.google.android.material.button.MaterialButton;
+import com.limelight.R;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -69,16 +70,19 @@ public final class WorkToolbar extends LinearLayout {
         handler = looper == null ? null : new Handler(looper);
 
         LinearLayout compactRow = WorkStyle.row(context);
-        releaseButton = WorkStyle.smallButton(context, "Release input", true);
+        releaseButton = WorkStyle.smallButton(context,
+                context.getString(R.string.ws_toolbar_release_input), true);
         releaseButton.setId(View.generateViewId());
-        releaseButton.setContentDescription("Release local input immediately");
+        releaseButton.setContentDescription(
+                context.getString(R.string.ws_toolbar_release_input_desc));
         releaseButton.setOnClickListener(v -> {
             state.releaseLocalInput();
             render();
         });
         compactRow.addView(releaseButton);
 
-        toggleButton = WorkStyle.smallButton(context, "Controls", false);
+        toggleButton = WorkStyle.smallButton(context,
+                context.getString(R.string.ws_toolbar_hide_controls), false);
         toggleButton.setId(View.generateViewId());
         toggleButton.setOnClickListener(v -> {
             if (autoHidden) showControls(); else hideControls();
@@ -91,24 +95,36 @@ public final class WorkToolbar extends LinearLayout {
         toggleParams.setMarginStart(WorkStyle.dp(context, 6));
         compactRow.addView(toggleButton, toggleParams);
 
-        sharingIndicator = WorkStyle.supporting(context, "Not sharing");
+        sharingIndicator = WorkStyle.supporting(context,
+                context.getString(R.string.ws_toolbar_not_sharing));
+        sharingIndicator.setSingleLine(true);
         LayoutParams indicatorParams = new LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         indicatorParams.setMarginStart(WorkStyle.dp(context, 8));
         compactRow.addView(sharingIndicator, indicatorParams);
 
-        recordingIndicator = WorkStyle.supporting(context, "Not recording");
+        recordingIndicator = WorkStyle.supporting(context,
+                context.getString(R.string.ws_toolbar_not_recording));
+        recordingIndicator.setSingleLine(true);
         LayoutParams recordingParams = new LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         recordingParams.setMarginStart(WorkStyle.dp(context, 6));
         compactRow.addView(recordingIndicator, recordingParams);
 
-        audienceIndicator = WorkStyle.supporting(context, "Audience 0");
+        audienceIndicator = WorkStyle.supporting(context,
+                context.getString(R.string.ws_toolbar_audience_count, 0));
+        audienceIndicator.setSingleLine(true);
         LayoutParams audienceParams = new LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         audienceParams.setMarginStart(WorkStyle.dp(context, 6));
         compactRow.addView(audienceIndicator, audienceParams);
-        addView(compactRow, new LayoutParams(
+        HorizontalScrollView compactScroll = new HorizontalScrollView(context);
+        compactScroll.setHorizontalScrollBarEnabled(false);
+        compactScroll.setFocusable(false);
+        compactScroll.setSaveEnabled(false);
+        compactScroll.addView(compactRow, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        addView(compactScroll, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         controlsScroll = new HorizontalScrollView(context);
@@ -122,26 +138,30 @@ public final class WorkToolbar extends LinearLayout {
         controlsRow.setSaveFromParentEnabled(false);
         controlsRow.setPadding(0, WorkStyle.dp(context, 6), 0, 0);
 
-        switcherButton = addControl("Switch window", false);
+        switcherButton = addControl(context.getString(R.string.ws_toolbar_switch_window), false);
         switcherButton.setOnClickListener(v -> callbacks.onToggleWindowSwitcher());
-        continueButton = addControl("Continue here", true);
+        continueButton = addControl(context.getString(R.string.ws_toolbar_continue_here), true);
         continueButton.setOnClickListener(v -> {
             if (!state.hasStatus() || state.isEnded()) state.start();
             else state.resume();
         });
-        disconnectButton = addControl("Disconnect", false);
-        disconnectButton.setContentDescription("Disconnect; work keeps running");
+        disconnectButton = addControl(context.getString(R.string.ws_toolbar_disconnect), false);
+        disconnectButton.setContentDescription(
+                context.getString(R.string.ws_toolbar_disconnect_desc));
         disconnectButton.setOnClickListener(v -> state.disconnect());
-        restartButton = addControl("Restart workstation", false);
+        restartButton = addControl(context.getString(R.string.ws_toolbar_restart), false);
         restartButton.setOnClickListener(v -> {
             List<String> affected = new ArrayList<>();
-            for (WorkHostState.App app : state.apps()) affected.add("App " + app.appId);
+            for (WorkHostState.App app : state.apps()) {
+                affected.add(getContext().getString(R.string.ws_apps_item_id, app.appId));
+            }
             if (affected.isEmpty() && state.appCount() > 0) {
-                affected.add("Workstation apps (" + state.appCount() + " reported by host)");
+                affected.add(getContext().getString(
+                        R.string.ws_apps_reported_by_host, state.appCount()));
             }
             WorkLifecycleDialogs.confirmRestart(getContext(), affected, () -> state.restart(true));
         });
-        endButton = addControl("End workstation", false);
+        endButton = addControl(context.getString(R.string.ws_toolbar_end), false);
         endButton.setOnClickListener(v ->
                 WorkLifecycleDialogs.confirmEnd(getContext(), () -> state.end(true)));
 
@@ -182,22 +202,33 @@ public final class WorkToolbar extends LinearLayout {
     public void render() {
         Context context = getContext();
         sharingIndicator.setText(state.isSharing()
-                ? "Sharing · " + state.audienceCount() : "Not sharing");
+                ? context.getString(R.string.ws_toolbar_sharing_count, state.audienceCount())
+                : context.getString(R.string.ws_toolbar_not_sharing));
         sharingIndicator.setTextColor(state.isSharing()
                 ? WorkStyle.accent(context) : WorkStyle.onSurfaceVariant(context));
-        recordingIndicator.setText(state.isRecording() ? "Recording" : "Not recording");
-        recordingIndicator.setTextColor(state.isRecording()
+        boolean recording = state.isRecording() || state.isMicrophoneActive();
+        recordingIndicator.setText(context.getString(
+                recording ? R.string.ws_toolbar_recording : R.string.ws_toolbar_not_recording));
+        recordingIndicator.setContentDescription(context.getString(recording
+                ? (state.isMicrophoneActive()
+                        ? R.string.ws_toolbar_mic_recording_desc
+                        : R.string.ws_toolbar_recording_desc)
+                : R.string.ws_toolbar_mic_off_desc));
+        recordingIndicator.setTextColor(recording
                 ? WorkStyle.accent(context) : WorkStyle.onSurfaceVariant(context));
-        audienceIndicator.setText("Audience " + state.audienceCount());
-        releaseButton.setText(state.isInputReleased() ? "Input released" : "Release input");
-        toggleButton.setText(autoHidden ? "Show controls" : "Hide controls");
+        audienceIndicator.setText(context.getString(R.string.ws_toolbar_audience_count,
+                state.audienceCount()));
+        releaseButton.setText(context.getString(state.isInputReleased()
+                ? R.string.ws_toolbar_input_released : R.string.ws_toolbar_release_input));
+        toggleButton.setText(context.getString(autoHidden
+                ? R.string.ws_toolbar_show_controls : R.string.ws_toolbar_hide_controls));
     }
 
     /** Shows the secondary action row and schedules auto-hide after the idle delay. */
     public void showControls() {
         autoHidden = false;
         controlsScroll.setVisibility(View.VISIBLE);
-        toggleButton.setText("Hide controls");
+        toggleButton.setText(getContext().getString(R.string.ws_toolbar_hide_controls));
         scheduleAutoHide();
     }
 
@@ -210,7 +241,7 @@ public final class WorkToolbar extends LinearLayout {
         }
         autoHidden = true;
         controlsScroll.setVisibility(View.GONE);
-        toggleButton.setText("Show controls");
+        toggleButton.setText(getContext().getString(R.string.ws_toolbar_show_controls));
     }
 
     public boolean isAutoHidden() {

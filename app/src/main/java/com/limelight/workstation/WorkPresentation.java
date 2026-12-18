@@ -21,6 +21,8 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.limelight.R;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -131,6 +133,26 @@ public final class WorkPresentation {
     public void setBlanked(boolean blanked) {
         for (WorkDisplayPresentation presentation : presentations.values()) {
             presentation.setBlanked(blanked);
+        }
+    }
+
+    /** Shows or removes the opaque black cover on the external presentation for {@code displayId}. */
+    public void setBlanked(long virtualDisplayId, boolean blanked) {
+        for (WorkDisplayPresentation presentation : presentations.values()) {
+            if (presentation.virtualDisplay().id == virtualDisplayId) {
+                presentation.setBlanked(blanked);
+            }
+        }
+    }
+
+    /** Updates the 64-bit incarnation tracked on any external surface matching {@code displayId}. */
+    public void setSurfaceIncarnation(long virtualDisplayId, long incarnation) {
+        for (WorkDisplayPresentation presentation : presentations.values()) {
+            WorkHostState.Display display = presentation.virtualDisplay();
+            if (display.id == virtualDisplayId) {
+                presentation.surfaceHost().setSurfaceTarget(display.id, incarnation,
+                        display.width, display.height);
+            }
         }
     }
 
@@ -286,7 +308,7 @@ public final class WorkPresentation {
             this.labelView.setTextColor(Color.WHITE);
             this.labelView.setBackgroundColor(0x66000000);
             this.labelView.setPadding(16, 8, 16, 8);
-            this.labelView.setText(describe(virtualDisplay));
+            this.labelView.setText(describe(getContext(), virtualDisplay));
             this.content.addView(labelView, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT,
                     FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START));
@@ -348,14 +370,13 @@ public final class WorkPresentation {
             return labelView;
         }
 
-        private static String describe(WorkHostState.Display display) {
-            StringBuilder text = new StringBuilder("Work display ");
-            text.append(display.id);
-            if (display.primary) text.append(" (primary)");
-            text.append(" · ").append(display.width).append('×').append(display.height)
-                    .append(" · ").append(display.scalePct).append("% · ")
-                    .append(display.orientation);
-            return text.toString();
+        private static String describe(@NonNull Context context, WorkHostState.Display display) {
+            return context.getString(
+                    display.primary
+                            ? R.string.ws_displays_work_label_primary
+                            : R.string.ws_displays_work_label,
+                    display.id, display.width, display.height, display.scalePct,
+                    WorkSubViews.localizedOrientation(context, display.orientation));
         }
 
         @Override

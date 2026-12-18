@@ -106,9 +106,11 @@ public class WorkSurfaceHostTest {
                     InputDevice.SOURCE_STYLUS, 500f, 250f, 0.7f, 0f);
             assertTrue(host.dispatchTouchEvent(stylus));
             stylus.recycle();
-            assertEquals(1, bridge.styluses.size());
-            assertEquals(WorkSessionBridge.INPUT_DOWN, bridge.lastStylusAction);
-            assertEquals(0.7f, bridge.styluses.get(0)[4], 0.01f);
+            assertEquals(1, bridge.pens.size());
+            assertEquals(WorkSessionBridge.INPUT_DOWN, bridge.lastPenAction);
+            assertEquals(0.7f, bridge.pens.get(0)[4], 0.01f);
+            assertEquals(WorkInputRouter.PEN_BUTTON_TIP, bridge.lastPenButtons);
+            assertEquals(WorkInputRouter.PEN_FLAG_IN_RANGE, bridge.lastPenFlags);
 
             MotionEvent hover = event(MotionEvent.ACTION_HOVER_MOVE, MotionEvent.TOOL_TYPE_MOUSE,
                     InputDevice.SOURCE_MOUSE, 500f, 250f, 0f, 0f);
@@ -116,17 +118,19 @@ public class WorkSurfaceHostTest {
             hover.recycle();
             assertEquals(WorkSessionBridge.INPUT_HOVER_MOVE, bridge.lastPointerAction);
 
-            int beforeScroll = bridge.pointers.size();
+            int beforeScroll = bridge.wheels.size();
+            int pointersBefore = bridge.pointers.size();
             MotionEvent scroll = event(MotionEvent.ACTION_SCROLL, MotionEvent.TOOL_TYPE_MOUSE,
                     InputDevice.SOURCE_MOUSE, 500f, 250f, 0f, 1f);
             assertTrue(host.dispatchGenericMotionEvent(scroll));
             scroll.recycle();
-            assertEquals(beforeScroll + 2, bridge.pointers.size());
-            assertEquals(WorkSessionBridge.INPUT_BUTTON_PRESS,
-                    (int) bridge.pointers.get(beforeScroll)[0]);
-            assertEquals(16f, bridge.pointers.get(beforeScroll)[4], 0.01f);
-            assertEquals(WorkSessionBridge.INPUT_BUTTON_RELEASE,
-                    (int) bridge.pointers.get(beforeScroll + 1)[0]);
+            assertEquals(beforeScroll + 1, bridge.wheels.size());
+            assertEquals("Wheel routes through native sendWheel",
+                    pointersBefore, bridge.pointers.size());
+            assertEquals(7, bridge.lastWheelSurface);
+            assertEquals(800, bridge.lastWheelX);
+            assertEquals(400, bridge.lastWheelY);
+            assertEquals(WorkInputRouter.WHEEL_DELTA, bridge.lastWheelDy);
 
             activity.getWindow().getDecorView().requestFocus();
             assertTrue(host.requestFocus());
@@ -161,6 +165,90 @@ public class WorkSurfaceHostTest {
             });
             assertNotNull(host.surfaceView().getHolder());
             host.setListener(null);
+        }
+    }
+
+    @Test
+    public void preservesFull64BitSurfaceIdAndIncarnationAcrossTouchStylusAndWheel() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkTestBridge bridge = new WorkTestBridge();
+            WorkInputRouter router = new WorkInputRouter(bridge, null);
+            WorkSurfaceHost host = WorkFreeformLauncher.createSurfaceHost(activity, router);
+            long surfaceId = (1L << 63) + 42L;
+            long incarnation = (1L << 63) + 7L;
+            host.setSurfaceTarget(surfaceId, incarnation, 1600, 800);
+            assertEquals(surfaceId, host.surfaceId());
+            assertEquals(incarnation, host.surfaceIncarnation());
+            activity.setContentView(host);
+            layout(host);
+
+            MotionEvent touch = event(MotionEvent.ACTION_DOWN, MotionEvent.TOOL_TYPE_FINGER,
+                    InputDevice.SOURCE_TOUCHSCREEN, 500f, 250f, 1f, 0f);
+            assertTrue(host.dispatchTouchEvent(touch));
+            touch.recycle();
+            assertEquals(surfaceId, bridge.lastPointerSurfaceId);
+            assertEquals(incarnation, bridge.lastPointerIncarnation);
+
+            MotionEvent stylus = event(MotionEvent.ACTION_DOWN, MotionEvent.TOOL_TYPE_STYLUS,
+                    InputDevice.SOURCE_STYLUS, 500f, 250f, 0.5f, 0f);
+            assertTrue(host.dispatchTouchEvent(stylus));
+            stylus.recycle();
+            assertEquals(surfaceId, bridge.lastPenSurfaceId);
+            assertEquals(incarnation, bridge.lastPenIncarnation);
+
+            MotionEvent scroll = event(MotionEvent.ACTION_SCROLL, MotionEvent.TOOL_TYPE_MOUSE,
+                    InputDevice.SOURCE_MOUSE, 500f, 250f, 0f, -1f);
+            assertTrue(host.dispatchGenericMotionEvent(scroll));
+            scroll.recycle();
+            assertEquals(surfaceId, bridge.lastWheelSurfaceId);
+            assertEquals(incarnation, bridge.lastWheelIncarnation);
+            assertEquals(-WorkInputRouter.WHEEL_DELTA, bridge.lastWheelDy);
+        }
+    }
+
+    @Test
+    public void mixedPointerTouchAndStylusClassifiesActionIndexToolType() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkTestBridge bridge = new WorkTestBridge();
+            WorkInputRouter router = new WorkInputRouter(bridge, null);
+            WorkSurfaceHost host = WorkFreeformLauncher.createSurfaceHost(activity, router);
+            host.setSurfaceTarget(15L, 2L, 1000, 500);
+            activity.setContentView(host);
+            layout(host);
+
+            MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[2];
+            props[0] = new MotionEvent.PointerProperties();
+            props[0].id = 0;
+            props[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
+            props[1] = new MotionEvent.PointerProperties();
+            props[1].id = 1;
+            props[1].toolType = MotionEvent.TOOL_TYPE_STYLUS;
+            MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[2];
+            coords[0] = new MotionEvent.PointerCoords();
+            coords[0].x = 100f;
+            coords[0].y = 100f;
+            coords[0].pressure = 1f;
+            coords[0].size = 1f;
+            coords[1] = new MotionEvent.PointerCoords();
+            coords[1].x = 500f;
+            coords[1].y = 250f;
+            coords[1].pressure = 0.6f;
+            coords[1].size = 1f;
+            int action = MotionEvent.ACTION_POINTER_DOWN | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
+            MotionEvent mixed = MotionEvent.obtain(100, 200, action, 2, props, coords, 0, 0,
+                    1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+            assertTrue(host.dispatchTouchEvent(mixed));
+            mixed.recycle();
+            assertEquals("Action-index stylus must route to pen even when pointer 0 is finger",
+                    1, bridge.pens.size());
+            assertTrue("Must not misclassify pointer 1 stylus as finger pointer",
+                    bridge.pointers.isEmpty());
+            assertEquals(500f, bridge.pens.get(0)[2], 0.1f);
+            assertEquals(250f, bridge.pens.get(0)[3], 0.1f);
         }
     }
 }

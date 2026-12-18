@@ -90,7 +90,7 @@ public class WorkPresentationTest {
             assertTrue(label.contains("Work display 2"));
             assertTrue(label.contains("1080×1920"));
             assertTrue(label.contains("125%"));
-            assertTrue(label.contains("portrait"));
+            assertTrue(label.contains("Portrait"));
         }
     }
 

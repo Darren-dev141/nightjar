@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /** Covers frame dispatch, codec/reconfigure switches, IDR retry and immediate clear without hardware. */
@@ -35,10 +36,12 @@ public class WorkVideoDecoderTest {
         Surface surface;
         boolean configureFails;
         boolean queueResult = true;
+        boolean deferOutput;
         int queueCalls;
         int releaseCalls;
         final List<Boolean> keyFlags = new ArrayList<>();
         final List<byte[]> queued = new ArrayList<>();
+        final java.util.ArrayDeque<Long> readyPts = new java.util.ArrayDeque<>();
 
         @Override
         public void configure(@NonNull String mime, int width, int height,
@@ -49,6 +52,7 @@ public class WorkVideoDecoderTest {
             this.width = width;
             this.height = height;
             this.surface = surface;
+            readyPts.clear();
         }
 
         @Override
@@ -58,12 +62,23 @@ public class WorkVideoDecoderTest {
             if (!queueResult) return false;
             keyFlags.add(keyFrame);
             queued.add(Arrays.copyOfRange(data, offset, offset + length));
+            readyPts.addLast(presentationTimeUs);
+            return true;
+        }
+
+        @Override
+        public boolean drainOutput(@NonNull java.util.function.LongConsumer onRenderedPtsUs) {
+            if (deferOutput || readyPts.isEmpty()) return true;
+            while (!readyPts.isEmpty()) {
+                onRenderedPtsUs.accept(readyPts.removeFirst());
+            }
             return true;
         }
 
         @Override
         public void release() {
             releaseCalls++;
+            readyPts.clear();
         }
     }
 
@@ -272,5 +287,145 @@ public class WorkVideoDecoderTest {
         assertNotNull(WorkVideoDecoder.mimeForCodec("avc"));
         assertEquals(WorkVideoDecoder.MIME_AV1, WorkVideoDecoder.mimeForCodec("av01"));
         assertNull(WorkVideoDecoder.mimeForCodec("vp9"));
+    }
+
+    @Test
+    public void sameSizeWindowSwitchForcesFreshCodecAndDrainsLoneIdrIndependently() {
+        FakeFactory factory = new FakeFactory();
+        List<String> confirmed = new ArrayList<>();
+        final boolean[] acceptConfirm = {true};
+        WorkVideoDecoder decoder = new WorkVideoDecoder(factory, null);
+        decoder.setPresentationListener(new WorkVideoDecoder.FramePresentationListener() {
+            @Override public boolean onFrameRendered(long window, long incarnation, long revision,
+                                                     int width, int height) {
+                confirmed.add(window + ":" + incarnation + ":" + revision);
+                return acceptConfirm[0];
+            }
+            @Override public void onPresentationBlanked(long window) { }
+        });
+        Surface sharedSurface = surface();
+        decoder.setSurface(0L, sharedSurface);
+
+        // Window A (1280x720) renders and unblanks.
+        decoder.decode(frame(101L, "h264", 1280, 720, true, 1, "winA-idr"));
+        assertEquals(1, factory.sinks.size());
+        assertFalse(decoder.isBlanked());
+        assertEquals(Arrays.asList("101:1:101"), confirmed);
+
+        // Switch to SAME-SIZE Window B (1280x720) with delayed output:
+        // Window A's codec MUST be released, decoder MUST blank, and Window B MUST NOT confirm
+        // from Window A's prior rendered output!
+        WorkVideoDecoder.CodecFactory deferredFactory = () -> {
+            FakeSink s = new FakeSink();
+            s.deferOutput = true;
+            factory.sinks.add(s);
+            return s;
+        };
+        WorkVideoDecoder delayed = new WorkVideoDecoder(deferredFactory, null);
+        List<String> delayedConfirmed = new ArrayList<>();
+        delayed.setPresentationListener(new WorkVideoDecoder.FramePresentationListener() {
+            @Override public boolean onFrameRendered(long window, long incarnation, long revision,
+                                                     int width, int height) {
+                delayedConfirmed.add(window + ":" + incarnation + ":" + revision);
+                return acceptConfirm[0];
+            }
+            @Override public void onPresentationBlanked(long window) { }
+        });
+        delayed.setSurface(0L, sharedSurface);
+
+        delayed.decode(frame(101L, "h264", 1280, 720, true, 1, "winA-idr"));
+        FakeSink sinkA = factory.last();
+        assertTrue(delayed.isBlanked());
+        sinkA.deferOutput = false;
+        delayed.drainOutput();
+        assertFalse(delayed.isBlanked());
+        assertEquals(Arrays.asList("101:1:101"), delayedConfirmed);
+
+        // Now switch to same-size Window B while output is still deferred:
+        delayed.decode(frame(202L, "h264", 1280, 720, true, 2, "winB-idr"));
+        FakeSink sinkB = factory.last();
+        assertEquals("Same-size window switch must release previous codec", 1, sinkA.releaseCalls);
+        assertTrue("Window B must remain blanked until its own output drains", delayed.isBlanked());
+        assertEquals("Window B must never confirm from Window A's output",
+                1, delayedConfirmed.size());
+
+        // Independent drainOutput() with NO second input frame confirms Window B's lone IDR!
+        sinkB.deferOutput = false;
+        delayed.drainOutput();
+        assertFalse(delayed.isBlanked());
+        assertEquals(Arrays.asList("101:1:101", "202:1:102"), delayedConfirmed);
+
+        // Incarnation change on same window also forces fresh codec; failed confirmation keeps blank!
+        acceptConfirm[0] = false;
+        byte[] payload = "winB-inc2".getBytes(StandardCharsets.UTF_8);
+        delayed.decode(new WorkVideoDecoder.Frame(202L, 2L, "h264", 1280, 720, 48_000L, true,
+                103L, 3, payload, 0, payload.length));
+        FakeSink sinkB2 = factory.last();
+        assertEquals(1, sinkB.releaseCalls);
+        sinkB2.deferOutput = false;
+        delayed.drainOutput();
+        assertTrue("Decoder must remain blanked if presentation confirmation fails",
+                delayed.isBlanked());
+    }
+
+    @Test
+    public void highBitUnsignedSurfaceIdLongMinValueDecodesAndRendersCleanly() {
+        FakeFactory factory = new FakeFactory();
+        List<Long> confirmedWindows = new ArrayList<>();
+        WorkVideoDecoder decoder = new WorkVideoDecoder(factory, null);
+        decoder.setPresentationListener(new WorkVideoDecoder.FramePresentationListener() {
+            @Override public boolean onFrameRendered(long window, long incarnation, long revision,
+                                                     int width, int height) {
+                confirmedWindows.add(window);
+                return true;
+            }
+            @Override public void onPresentationBlanked(long window) { }
+        });
+        Surface target = surface();
+        decoder.setSurface(Long.MIN_VALUE, target);
+        decoder.decode(frame(Long.MIN_VALUE, "h264", 1280, 720, true, 1, "high-bit-idr"));
+        assertEquals(1, factory.sinks.size());
+        assertEquals(target, factory.last().surface);
+        assertFalse(decoder.isBlanked());
+        assertEquals(Arrays.asList(Long.MIN_VALUE), confirmedWindows);
+    }
+
+    @Test
+    public void failedConfirmationOnAlreadyVisibleWindowBlanksAndNotifiesListener() {
+        FakeFactory factory = new FakeFactory();
+        List<Boolean> blankHistory = new ArrayList<>();
+        List<Long> blankedWindows = new ArrayList<>();
+        final boolean[] acceptConfirm = {true};
+        WorkVideoDecoder decoder = new WorkVideoDecoder(factory, null, blankHistory::add);
+        decoder.setPresentationListener(new WorkVideoDecoder.FramePresentationListener() {
+            @Override
+            public boolean onFrameRendered(long window, long incarnation, long revision,
+                                           int width, int height) {
+                return acceptConfirm[0];
+            }
+
+            @Override
+            public void onPresentationBlanked(long window) {
+                blankedWindows.add(window);
+            }
+        });
+        decoder.setSurface(0L, surface());
+
+        // Frame 1 confirms and makes window 101 visible.
+        decoder.decode(frame(101L, "h264", 1280, 720, true, 1, "idr-visible"));
+        assertEquals(1, factory.sinks.size());
+        assertFalse("Window 101 must be visible after confirmation", decoder.isBlanked());
+        assertEquals(Collections.singletonList(Boolean.FALSE), blankHistory);
+        assertTrue(blankedWindows.isEmpty());
+
+        // Subsequent frame 2 on the SAME existing codec/window fails confirmation:
+        // decoder MUST immediately re-blank and invoke onPresentationBlanked(101)!
+        acceptConfirm[0] = false;
+        decoder.decode(frame(101L, "h264", 1280, 720, false, 2, "delta-unconfirmed"));
+        assertEquals("Same codec stayed active for delta frame", 1, factory.sinks.size());
+        assertTrue("Already-visible window must blank immediately when confirmation fails",
+                decoder.isBlanked());
+        assertEquals(Arrays.asList(Boolean.FALSE, Boolean.TRUE), blankHistory);
+        assertEquals(Collections.singletonList(101L), blankedWindows);
     }
 }

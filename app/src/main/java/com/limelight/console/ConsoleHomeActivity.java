@@ -636,6 +636,8 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         if (capsule != null) capsule.dismiss();
         com.limelight.utils.Dialog.closeDialogs(this);
         handler.removeCallbacksAndMessages(null);
+        if (transfersButton != null) { transfersButton.run(); transfersButton = null; }
+        if (destinations != null) destinations.destroy();
         if (pairingWatch != null) pairingWatch.close();
         hostActions.destroy();
         feed.unbind();
@@ -650,9 +652,12 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (!hasFocus && destinations != null) {
+        if (destinations != null) {
             WorkSessionController active = destinations.sessionController();
-            if (active != null) active.onFocusLost();
+            if (active != null) {
+                if (hasFocus) active.onFocusGained();
+                else active.onFocusLost();
+            }
         }
     }
 

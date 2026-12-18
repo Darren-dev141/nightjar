@@ -19,6 +19,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.google.android.material.button.MaterialButton;
+import com.limelight.R;
 
 /**
  * A compact horizontal strip of the workstation's app windows and displays. On Android devices
@@ -89,7 +90,9 @@ public final class WorkWindowSwitcher extends LinearLayout {
 
         for (WorkHostState.App app : state.apps()) {
             MaterialButton button = WorkStyle.smallButton(context,
-                    "App " + app.appId + " · " + app.state, false);
+                    context.getString(R.string.ws_apps_item_id, app.appId)
+                            + " · " + WorkSubViews.localizedAppState(context, app.state),
+                    false);
             button.setSelected(selectedAppId != null && selectedAppId == app.appId);
             final WorkHostState.App target = app;
             button.setOnClickListener(v -> {
@@ -106,7 +109,8 @@ public final class WorkWindowSwitcher extends LinearLayout {
             surfaces++;
 
             if (supportsFreeformWindows(context)) {
-                MaterialButton window = WorkStyle.smallButton(context, "Open in window", false);
+                MaterialButton window = WorkStyle.smallButton(context,
+                        context.getString(R.string.ws_apps_open_in_window), false);
                 window.setOnClickListener(v -> launchInFreeformWindow(context, target.appId, null));
                 LinearLayout.LayoutParams windowParams = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -116,7 +120,8 @@ public final class WorkWindowSwitcher extends LinearLayout {
         }
 
         for (WorkHostState.Display display : state.displays()) {
-            String label = "Display " + display.id + " · " + display.width + "×" + display.height;
+            String label = context.getString(R.string.ws_displays_item_title, display.id)
+                    + " · " + display.width + "×" + display.height;
             MaterialButton button = WorkStyle.smallButton(context, label, false);
             button.setSelected(selectedDisplayId != null && selectedDisplayId == display.id);
             final WorkHostState.Display target = display;
@@ -134,16 +139,18 @@ public final class WorkWindowSwitcher extends LinearLayout {
         }
 
         if (surfaces == 0) {
-            MaterialButton apps = WorkStyle.smallButton(context, "Load apps", false);
+            MaterialButton apps = WorkStyle.smallButton(context,
+                    context.getString(R.string.ws_switcher_load_apps), false);
             apps.setOnClickListener(v -> state.refreshApps());
             strip.addView(apps);
-            MaterialButton displays = WorkStyle.smallButton(context, "Load displays", false);
+            MaterialButton displays = WorkStyle.smallButton(context,
+                    context.getString(R.string.ws_switcher_load_displays), false);
             displays.setOnClickListener(v -> state.refreshDisplays());
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             params.setMarginStart(WorkStyle.dp(context, 6));
             strip.addView(displays, params);
-            emptyView.setText("No app windows or displays loaded yet.");
+            emptyView.setText(context.getString(R.string.ws_switcher_empty));
             emptyView.setVisibility(View.VISIBLE);
         } else {
             emptyView.setVisibility(View.GONE);

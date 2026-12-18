@@ -10,6 +10,7 @@ import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.jni.Json;
 import com.limelight.nvstream.jni.NightjarJni;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -71,6 +72,100 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         String respondWebAuthn(long handle, byte[] ceremonyId, byte[] cborResponse);
 
         String cancelWebAuthn(long handle, byte[] ceremonyId);
+
+        default String setCapabilities(long handle, boolean securityKey, boolean wheelInput,
+                                       boolean penInput, boolean clipboardImage,
+                                       boolean filesDownload, boolean multiApp,
+                                       boolean microphone, boolean desktopPresentation,
+                                       boolean tabletGranted) {
+            return null;
+        }
+
+        default String sendWheel(long handle, long windowId, long incarnation,
+                                 int x, int y, int dx, int dy) {
+            return null;
+        }
+
+        default String sendPen(long handle, long windowId, long incarnation,
+                               int x, int y, int pressure, int tiltX, int tiltY,
+                               int buttons, int flags) {
+            return null;
+        }
+
+        default String releasePen(long handle) {
+            return null;
+        }
+
+        default String copyClipboardImage(long handle, int width, int height, byte[] rgba) {
+            return null;
+        }
+
+        default String pollClipboardImage(long handle) {
+            return null;
+        }
+
+        default String drainClipboardImage(long handle, byte[] out) {
+            return null;
+        }
+
+        default String pollClipboardFileOffer(long handle) {
+            return null;
+        }
+
+        default String copyClipboardFiles(long handle, String entriesJson) {
+            return null;
+        }
+
+        default String beginClipboardFile(long handle, long transferId, String direction,
+                                          long share, long source, long version, long destination,
+                                          long size, String sha256, String stagingPath,
+                                          String name) {
+            return null;
+        }
+
+        default String sendMicrophonePcm(long handle, short[] pcm, int samples) {
+            return null;
+        }
+
+        default String beginDirectFile(long handle, long transferId, String direction,
+                                       long share, long source, long version, long destination,
+                                       long size, String sha256, long policyRevision,
+                                       String stagingPath, String name) {
+            return null;
+        }
+
+        default String finishDirectFile(long handle, long transferId, byte[] replyBytes) {
+            return null;
+        }
+
+        default String beginResumeFile(long handle, long transferId) {
+            return null;
+        }
+
+        default String finishResumeFile(long handle, long transferId, byte[] replyBytes) {
+            return null;
+        }
+
+        default String cancelFile(long handle, long transferId) {
+            return null;
+        }
+
+        default String pumpFile(long handle) {
+            return null;
+        }
+
+        default String pollFileEvent(long handle) {
+            return null;
+        }
+
+        default int takeDownloadFd(long handle, long transferId) {
+            return -1;
+        }
+
+        default String reconnect(long handle, int workPort, String attachmentToken,
+                                 long generation, String role, String scope) {
+            return null;
+        }
     }
 
     /** Notified on the calling thread whenever the native workspace panel handle appears or drops. */
@@ -180,6 +275,127 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         public String cancelWebAuthn(long handle, byte[] ceremonyId) {
             return NightjarJni.workSessionCancelWebAuthn(handle, ceremonyId);
         }
+
+        @Override
+        public String setCapabilities(long handle, boolean securityKey, boolean wheelInput,
+                                      boolean penInput, boolean clipboardImage,
+                                      boolean filesDownload, boolean multiApp,
+                                      boolean microphone, boolean desktopPresentation,
+                                      boolean tabletGranted) {
+            return NightjarJni.workSessionSetCapabilities(handle, securityKey, wheelInput,
+                    penInput, clipboardImage, filesDownload, multiApp, microphone,
+                    desktopPresentation, tabletGranted);
+        }
+
+        @Override
+        public String sendWheel(long handle, long windowId, long incarnation,
+                                int x, int y, int dx, int dy) {
+            return NightjarJni.workSessionSendWheel(handle, windowId, incarnation, x, y, dx, dy);
+        }
+
+        @Override
+        public String sendPen(long handle, long windowId, long incarnation,
+                              int x, int y, int pressure, int tiltX, int tiltY,
+                              int buttons, int flags) {
+            return NightjarJni.workSessionSendPen(handle, windowId, incarnation, x, y, pressure,
+                    tiltX, tiltY, buttons, flags);
+        }
+
+        @Override
+        public String releasePen(long handle) {
+            return NightjarJni.workSessionReleasePen(handle);
+        }
+
+        @Override
+        public String copyClipboardImage(long handle, int width, int height, byte[] rgba) {
+            return NightjarJni.workSessionCopyClipboardImage(handle, width, height, rgba);
+        }
+
+        @Override
+        public String pollClipboardImage(long handle) {
+            return NightjarJni.workSessionPollClipboardImage(handle);
+        }
+
+        @Override
+        public String drainClipboardImage(long handle, byte[] out) {
+            return NightjarJni.workSessionDrainClipboardImage(handle, out);
+        }
+
+        @Override
+        public String pollClipboardFileOffer(long handle) {
+            return NightjarJni.workSessionPollClipboardFileOffer(handle);
+        }
+
+        @Override
+        public String copyClipboardFiles(long handle, String entriesJson) {
+            return NightjarJni.workSessionCopyClipboardFiles(handle, entriesJson);
+        }
+
+        @Override
+        public String beginClipboardFile(long handle, long transferId, String direction,
+                                         long share, long source, long version, long destination,
+                                         long size, String sha256, String stagingPath,
+                                         String name) {
+            return NightjarJni.workSessionBeginClipboardFile(handle, transferId, direction,
+                    share, source, version, destination, size, sha256, stagingPath, name);
+        }
+
+        @Override
+        public String sendMicrophonePcm(long handle, short[] pcm, int samples) {
+            return NightjarJni.workSessionSendMicrophonePcm(handle, pcm, samples);
+        }
+
+        @Override
+        public String beginDirectFile(long handle, long transferId, String direction,
+                                      long share, long source, long version, long destination,
+                                      long size, String sha256, long policyRevision,
+                                      String stagingPath, String name) {
+            return NightjarJni.workSessionBeginDirectFile(handle, transferId, direction, share,
+                    source, version, destination, size, sha256, policyRevision, stagingPath,
+                    name);
+        }
+
+        @Override
+        public String finishDirectFile(long handle, long transferId, byte[] replyBytes) {
+            return NightjarJni.workSessionFinishDirectFile(handle, transferId, replyBytes);
+        }
+
+        @Override
+        public String beginResumeFile(long handle, long transferId) {
+            return NightjarJni.workSessionBeginResumeFile(handle, transferId);
+        }
+
+        @Override
+        public String finishResumeFile(long handle, long transferId, byte[] replyBytes) {
+            return NightjarJni.workSessionFinishResumeFile(handle, transferId, replyBytes);
+        }
+
+        @Override
+        public String cancelFile(long handle, long transferId) {
+            return NightjarJni.workSessionCancelFile(handle, transferId);
+        }
+
+        @Override
+        public String pumpFile(long handle) {
+            return NightjarJni.workSessionPumpFile(handle);
+        }
+
+        @Override
+        public String pollFileEvent(long handle) {
+            return NightjarJni.workSessionPollFileEvent(handle);
+        }
+
+        @Override
+        public int takeDownloadFd(long handle, long transferId) {
+            return NightjarJni.workSessionTakeDownloadFd(handle, transferId);
+        }
+
+        @Override
+        public String reconnect(long handle, int workPort, String attachmentToken,
+                                long generation, String role, String scope) {
+            return NightjarJni.workSessionReconnect(handle, workPort, attachmentToken,
+                    generation, role, scope);
+        }
     };
 
     private final HostEndpoint endpoint;
@@ -198,6 +414,27 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     private final short[] audioBuffer = new short[WorkAudioPlayer.MAX_BLOCK_SAMPLES];
     @Nullable private volatile String lastEvent;
     @Nullable private volatile String lastService;
+    private volatile boolean lastKeyframeRequested;
+    private volatile boolean videoLive;
+    private volatile boolean videoWorkspace;
+    private volatile boolean inputLive;
+    private volatile boolean clipboardFilesReadLive;
+    private volatile boolean clipboardFilesWriteLive;
+    private boolean negotiationInFlight;
+    private boolean channelBeginInFlight;
+    @Nullable private String channelBeginService;
+    private long channelBeginSeq;
+    private long activeChannelBeginToken;
+    @Nullable private byte[] clipboardImageBuffer;
+    private boolean capabilitySecurityKey;
+    private boolean capabilityWheelInput;
+    private boolean capabilityPenInput;
+    private boolean capabilityClipboardImage;
+    private boolean capabilityFilesDownload;
+    private boolean capabilityMultiApp;
+    private boolean capabilityMicrophone;
+    private boolean capabilityDesktopPresentation;
+    private boolean capabilityTabletGranted;
 
     /** Uses {@code nightjar_core}'s JNI work-session exports. */
     public JniWorkSessionBridge(@NonNull HostEndpoint endpoint, boolean workspacesOffered) {
@@ -250,6 +487,55 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                 || endpoint.clientPrivateKeyPkcs8 == null) {
             return false;
         }
+        long retained;
+        synchronized (lock) {
+            retained = handle;
+        }
+        if (retained > 0) {
+            long notify = -1;
+            String reply;
+            try {
+                reply = nativeBridge.reconnect(retained, ticket.workPort, ticket.token,
+                        ticket.generation, ticket.role == null ? "control" : ticket.role,
+                        ticket.scope == null ? "1" : ticket.scope);
+            } catch (LinkageError | RuntimeException unavailable) {
+                reply = null;
+            }
+            Json.Obj reattached = okObject(parse(reply));
+            if (reattached != null) {
+                try {
+                    long workspace = reattached.optLong("workspace_handle", 0L);
+                    synchronized (lock) {
+                        if (handle != retained) return false;
+                        connected = true;
+                        surfaces = Collections.emptyList();
+                        incarnations.clear();
+                        lastEvent = null;
+                        lastService = null;
+                        lastKeyframeRequested = false;
+                        videoLive = false;
+                        videoWorkspace = false;
+                        inputLive = false;
+                        clipboardFilesReadLive = false;
+                        clipboardFilesWriteLive = false;
+                        negotiationInFlight = false;
+                        channelBeginInFlight = false;
+                        channelBeginService = null;
+                        activeChannelBeginToken = 0L;
+                        channelBeginSeq++;
+                        if (workspace != workspaceHandle) {
+                            workspaceHandle = workspace;
+                            notify = workspace;
+                        }
+                    }
+                    applyCapabilities(retained);
+                    if (notify >= 0) notifyWorkspace(notify);
+                    return true;
+                } catch (Json.SyntaxException ignored) {
+                    // Fall through to a fresh open when the retained session cannot reconnect.
+                }
+            }
+        }
         String reply;
         try {
             reply = nativeBridge.open(endpoint.address, endpoint.httpPort, endpoint.httpsPort,
@@ -282,11 +568,23 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             incarnations.clear();
             lastEvent = null;
             lastService = null;
+            lastKeyframeRequested = false;
+            videoLive = false;
+            videoWorkspace = false;
+            inputLive = false;
+            clipboardFilesReadLive = false;
+            clipboardFilesWriteLive = false;
+            negotiationInFlight = false;
+            channelBeginInFlight = false;
+            channelBeginService = null;
+            activeChannelBeginToken = 0L;
+            channelBeginSeq++;
             if (newWorkspace != workspaceHandle) {
                 workspaceHandle = newWorkspace;
                 notify = newWorkspace;
             }
         }
+        applyCapabilities(newHandle);
         if (notify >= 0) notifyWorkspace(notify);
         return true;
     }
@@ -310,6 +608,21 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             incarnations.clear();
             lastEvent = null;
             lastService = null;
+            lastKeyframeRequested = false;
+            videoLive = false;
+            videoWorkspace = false;
+            inputLive = false;
+            clipboardFilesReadLive = false;
+            clipboardFilesWriteLive = false;
+            negotiationInFlight = false;
+            channelBeginInFlight = false;
+            channelBeginService = null;
+            activeChannelBeginToken = 0L;
+            channelBeginSeq++;
+            if (clipboardImageBuffer != null) {
+                Arrays.fill(clipboardImageBuffer, (byte) 0);
+                clipboardImageBuffer = null;
+            }
             if (workspaceHandle != 0) {
                 workspaceHandle = 0;
                 notify = true;
@@ -325,19 +638,43 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         if (current == 0) return Collections.emptyList();
         long notify = -1;
         boolean lost = false;
+        long observedBeginToken;
+        synchronized (lock) {
+            observedBeginToken = channelBeginInFlight ? activeChannelBeginToken : 0L;
+        }
         try {
             Json.Obj poll = okObject(parse(nativeBridge.poll(current)));
             if (poll != null) {
-                lastEvent = poll.optString("event", "none");
-                lastService = poll.has("service") && !poll.isNull("service")
+                String pollEvent = poll.optString("event", "none");
+                String pollService = poll.has("service") && !poll.isNull("service")
                         ? poll.optString("service", "") : null;
-                if ("connection_lost".equals(poll.optString("event", ""))) {
+                lastEvent = pollEvent;
+                lastService = pollService;
+                lastKeyframeRequested = poll.optBoolean("request_keyframe", false);
+                Boolean negotiationPending = poll.has("negotiation_pending")
+                        && !poll.isNull("negotiation_pending")
+                        ? Boolean.valueOf(poll.optBoolean("negotiation_pending", false))
+                        : null;
+                updateNegotiationStateFromEvent(current, pollEvent, pollService,
+                        observedBeginToken, poll.has("video_workspace"),
+                        poll.optBoolean("video_workspace", false), negotiationPending);
+                if ("connection_lost".equals(pollEvent)) {
                     synchronized (lock) {
                         if (handle == current) {
-                            closeLocked(CLOSE_CONNECTION_LOST);
+                            // Keep the native handle alive so resumable files can reattach.
                             connected = false;
                             surfaces = Collections.emptyList();
                             incarnations.clear();
+                            videoLive = false;
+                            videoWorkspace = false;
+                            inputLive = false;
+                            clipboardFilesReadLive = false;
+                            clipboardFilesWriteLive = false;
+                            negotiationInFlight = false;
+                            channelBeginInFlight = false;
+                            channelBeginService = null;
+                            activeChannelBeginToken = 0L;
+                            channelBeginSeq++;
                             if (workspaceHandle != 0) {
                                 workspaceHandle = 0;
                                 notify = 0;
@@ -414,20 +751,40 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     @Override
     public void sendPointer(int action, int surfaceId, float x, float y, int buttons,
                             float pressure) {
-        sendPointerEvent(action, surfaceId, x, y, buttons, false);
+        sendPointerEvent(action, Integer.toUnsignedLong(surfaceId), 0L, x, y, buttons, false);
+    }
+
+    @Override
+    public void sendPointer(int action, long surfaceId, long incarnation, float x, float y,
+                            int buttons, float pressure) {
+        sendPointerEvent(action, surfaceId, incarnation, x, y, buttons, false);
     }
 
     @Override
     public void sendStylus(int action, int surfaceId, float x, float y, float pressure,
                            float tiltRadians, float orientationRadians, int buttons,
                            boolean eraser) {
-        sendPointerEvent(action, surfaceId, x, y, buttons, eraser);
+        sendPointerEvent(action, Integer.toUnsignedLong(surfaceId), 0L, x, y, buttons, eraser);
+    }
+
+    @Override
+    public void sendStylus(int action, long surfaceId, long incarnation, float x, float y,
+                           float pressure, float tiltRadians, float orientationRadians,
+                           int buttons, boolean eraser) {
+        sendPointerEvent(action, surfaceId, incarnation, x, y, buttons, eraser);
     }
 
     @Override
     public void releaseInput() {
         long current = currentHandle();
         if (current == 0) return;
+        synchronized (lock) {
+            if (handle == current) {
+                inputLive = false;
+                clipboardFilesReadLive = false;
+                clipboardFilesWriteLive = false;
+            }
+        }
         try {
             nativeBridge.releaseInput(current);
         } catch (LinkageError | RuntimeException unavailable) {
@@ -436,8 +793,436 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     }
 
     @Override
+    public void setCapabilities(boolean securityKey, boolean wheelInput, boolean penInput,
+                                boolean clipboardImage, boolean filesDownload, boolean multiApp,
+                                boolean microphone, boolean desktopPresentation,
+                                boolean tabletGranted) {
+        synchronized (lock) {
+            capabilitySecurityKey = securityKey;
+            capabilityWheelInput = wheelInput;
+            capabilityPenInput = penInput;
+            capabilityClipboardImage = clipboardImage;
+            capabilityFilesDownload = filesDownload;
+            capabilityMultiApp = multiApp;
+            capabilityMicrophone = microphone;
+            capabilityDesktopPresentation = desktopPresentation;
+            capabilityTabletGranted = tabletGranted;
+        }
+        long retained;
+        synchronized (lock) {
+            retained = handle;
+        }
+        if (retained > 0) applyCapabilities(retained);
+    }
+
+    private void applyCapabilities(long target) {
+        boolean securityKey;
+        boolean wheelInput;
+        boolean penInput;
+        boolean clipboardImage;
+        boolean filesDownload;
+        boolean multiApp;
+        boolean microphone;
+        boolean desktopPresentation;
+        boolean tabletGranted;
+        synchronized (lock) {
+            securityKey = capabilitySecurityKey;
+            wheelInput = capabilityWheelInput;
+            penInput = capabilityPenInput;
+            clipboardImage = capabilityClipboardImage;
+            filesDownload = capabilityFilesDownload;
+            multiApp = capabilityMultiApp;
+            microphone = capabilityMicrophone;
+            desktopPresentation = capabilityDesktopPresentation;
+            tabletGranted = capabilityTabletGranted;
+        }
+        try {
+            nativeBridge.setCapabilities(target, securityKey, wheelInput, penInput,
+                    clipboardImage, filesDownload, multiApp, microphone, desktopPresentation,
+                    tabletGranted);
+        } catch (LinkageError | RuntimeException unavailable) {
+            // Capability sync is best-effort; the host still enforces its own limits.
+        }
+    }
+
+    @Override
+    public boolean supportsReconnect() {
+        return true;
+    }
+
+    @Override
+    public void sendWheel(int surfaceId, int x, int y, int dx, int dy) {
+        sendWheel(Integer.toUnsignedLong(surfaceId), 0L, x, y, dx, dy);
+    }
+
+    @Override
+    public void sendWheel(long surfaceId, long incarnation, int x, int y, int dx, int dy) {
+        if (dx == 0 && dy == 0) return;
+        long current = currentHandle();
+        if (current == 0) return;
+        long windowId;
+        long resolvedInc;
+        synchronized (lock) {
+            if (!connected || handle != current) return;
+            Surface target = resolveSurfaceLocked(surfaceId, incarnation);
+            if (target == null) return;
+            if (target.width <= 0 || target.height <= 0) return;
+            if (x < 0 || y < 0 || x >= target.width || y >= target.height) return;
+            Long known = incarnations.get(target.surfaceId);
+            if (known == null || known.longValue() == 0L) return;
+            if (incarnation != 0L && known.longValue() != incarnation) return;
+            windowId = target.surfaceId;
+            resolvedInc = known.longValue();
+        }
+        try {
+            nativeBridge.sendWheel(current, windowId, resolvedInc, x, y, dx, dy);
+        } catch (LinkageError | RuntimeException unavailable) {
+            // Wheel input is best-effort and never crashes the UI thread.
+        }
+    }
+
+    @Override
+    public void sendPen(int action, int surfaceId, float x, float y, float pressure,
+                        int tiltX, int tiltY, int buttons, int flags) {
+        sendPen(action, Integer.toUnsignedLong(surfaceId), 0L, x, y, pressure, tiltX, tiltY,
+                buttons, flags);
+    }
+
+    @Override
+    public void sendPen(int action, long surfaceId, long incarnation, float x, float y,
+                        float pressure, int tiltX, int tiltY, int buttons, int flags) {
+        long current = currentHandle();
+        if (current == 0) return;
+        long windowId;
+        long resolvedInc;
+        int px;
+        int py;
+        synchronized (lock) {
+            if (!connected || handle != current) return;
+            Surface target = resolveSurfaceLocked(surfaceId, incarnation);
+            if (target == null || target.width <= 0 || target.height <= 0) return;
+            Long known = incarnations.get(target.surfaceId);
+            if (known == null || known.longValue() == 0L) return;
+            if (incarnation != 0L && known.longValue() != incarnation) return;
+            windowId = target.surfaceId;
+            resolvedInc = known.longValue();
+            px = Math.max(0, Math.min(target.width - 1, Math.round(x)));
+            py = Math.max(0, Math.min(target.height - 1, Math.round(y)));
+        }
+        int p = Math.max(0, Math.min(1024, Math.round(pressure * 1024f)));
+        int tx = Math.max(-90, Math.min(90, tiltX));
+        int ty = Math.max(-90, Math.min(90, tiltY));
+        try {
+            nativeBridge.sendPen(current, windowId, resolvedInc, px, py, p, tx, ty,
+                    buttons & 0xFF, flags & 0xFF);
+        } catch (LinkageError | RuntimeException unavailable) {
+            // Pen input is best-effort and never crashes the UI thread.
+        }
+    }
+
+    @Override
+    public void releasePen() {
+        long current = currentHandle();
+        if (current == 0) return;
+        try {
+            nativeBridge.releasePen(current);
+        } catch (LinkageError | RuntimeException unavailable) {
+        }
+    }
+
+    @Override
+    @Nullable
+    public ClipboardImage pollClipboardImage() {
+        long current = currentHandle();
+        if (current == 0) return null;
+        boolean attemptedDrain = false;
+        int wipeLength = 0;
+        try {
+            Json.Obj peekRoot = parse(nativeBridge.pollClipboardImage(current));
+            if (peekRoot == null || !peekRoot.has("ok")) return null;
+            Json.Obj meta = peekRoot.optObject("ok");
+            if (meta == null) return null;
+            int width = meta.optInt("width", 0);
+            int height = meta.optInt("height", 0);
+            int length = meta.optInt("length", 0);
+            long revision = meta.getUnsignedLong("revision");
+            if (width <= 0 || height <= 0 || length <= 0 || length > 32 * 1024 * 1024
+                    || revision == 0) return null;
+            if ((long) width * height * 4L != length) return null;
+            if (clipboardImageBuffer == null || clipboardImageBuffer.length < length) {
+                clipboardImageBuffer = new byte[length];
+            }
+            attemptedDrain = true;
+            wipeLength = length;
+            Json.Obj drainRoot = parse(nativeBridge.drainClipboardImage(current,
+                    clipboardImageBuffer));
+            if (drainRoot == null || !drainRoot.has("ok")) return null;
+            Json.Obj drained = drainRoot.optObject("ok");
+            if (drained == null) return null;
+            int got = drained.optInt("length", 0);
+            if (got != length) return null;
+            byte[] copy = Arrays.copyOf(clipboardImageBuffer, length);
+            return new ClipboardImage(revision, width, height, copy);
+        } catch (LinkageError | RuntimeException unavailable) {
+            return null;
+        } finally {
+            if (attemptedDrain && clipboardImageBuffer != null) {
+                Arrays.fill(clipboardImageBuffer, 0,
+                        Math.min(wipeLength, clipboardImageBuffer.length), (byte) 0);
+            }
+        }
+    }
+
+    @Override
+    @Nullable
+    public ClipboardFileOffer pollClipboardFileOffer() {
+        long current = currentHandle();
+        if (current == 0) return null;
+        try {
+            Json.Obj reply = parse(nativeBridge.pollClipboardFileOffer(current));
+            if (reply == null || !reply.has("ok")) return null;
+            Json.Obj offer = reply.optObject("ok");
+            if (offer == null) return null;
+            long revision = offer.getUnsignedLong("revision");
+            Json.Arr arr = offer.optArray("entries");
+            if (revision == 0 || arr == null || arr.length() == 0) return null;
+            List<ClipboardFileEntry> entries = new ArrayList<>(arr.length());
+            for (int i = 0; i < arr.length(); i++) {
+                Json.Obj item = arr.optObject(i);
+                if (item == null) continue;
+                long share = item.getUnsignedLong("share");
+                long source = item.getUnsignedLong("source");
+                long version = item.getUnsignedLong("version");
+                long size = item.optLong("size", 0L);
+                String sha256 = item.optString("sha256", "");
+                String name = item.optString("name", "");
+                if (share == 0 || source == 0 || version == 0 || size < 0
+                        || sha256.length() != 64 || name.isEmpty()) continue;
+                entries.add(new ClipboardFileEntry(share, source, version, size, sha256, name));
+            }
+            return entries.isEmpty() ? null : new ClipboardFileOffer(revision, entries);
+        } catch (LinkageError | RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    @Override
+    public boolean copyClipboardFiles(@NonNull List<ClipboardFileEntry> entries) {
+        if (entries == null || entries.isEmpty()) return false;
+        long current = currentHandle();
+        if (current == 0) return false;
+        Json.Arr arr = Json.arr();
+        for (ClipboardFileEntry entry : entries) {
+            if (entry == null || entry.share == 0 || entry.source == 0 || entry.version == 0
+                    || entry.size < 0 || entry.sha256.length() != 64 || entry.name.isEmpty()) {
+                return false;
+            }
+            arr.add(Json.obj()
+                    .put("share", unsigned(entry.share))
+                    .put("source", unsigned(entry.source))
+                    .put("version", unsigned(entry.version))
+                    .put("size", entry.size)
+                    .put("sha256", entry.sha256)
+                    .put("name", entry.name));
+        }
+        try {
+            Json.Obj reply = parse(nativeBridge.copyClipboardFiles(current, arr.toString()));
+            return isOk(reply);
+        } catch (LinkageError | RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean beginClipboardFile(long transferId, @NonNull String direction, long share,
+                                      long source, long version, long destination, long size,
+                                      @NonNull String sha256, @NonNull String stagingPath,
+                                      @NonNull String name) {
+        if (transferId == 0 || direction == null || sha256 == null || stagingPath == null
+                || name == null || size < 0) return false;
+        long current = currentHandle();
+        if (current == 0) return false;
+        try {
+            Json.Obj reply = parse(nativeBridge.beginClipboardFile(current, transferId,
+                    direction, share, source, version, destination, size, sha256,
+                    stagingPath, name));
+            Json.Obj snapshot = okObject(reply);
+            if (snapshot != null) applySnapshot(current, snapshot);
+            return isOk(reply);
+        } catch (LinkageError | RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean copyClipboardImage(int width, int height, @NonNull byte[] rgba) {
+        if (rgba == null || width <= 0 || height <= 0
+                || (long) width * height * 4L != rgba.length) return false;
+        long current = currentHandle();
+        if (current == 0) return false;
+        try {
+            Json.Obj reply = parse(nativeBridge.copyClipboardImage(current, width, height, rgba));
+            return isOk(reply);
+        } catch (LinkageError | RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean sendMicrophonePcm(@NonNull short[] pcm) {
+        if (pcm == null || pcm.length == 0) return false;
+        long current = currentHandle();
+        if (current == 0) return false;
+        try {
+            Json.Obj reply = parse(nativeBridge.sendMicrophonePcm(current, pcm, pcm.length));
+            return isOk(reply);
+        } catch (LinkageError | RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean beginDirectFile(long transferId, @NonNull String direction, long share,
+                                   long source, long version, long destination, long size,
+                                   @NonNull String sha256, long policyRevision,
+                                   @NonNull String stagingPath, @NonNull String name) {
+        if (transferId == 0 || direction == null || sha256 == null || stagingPath == null
+                || name == null || size < 0) return false;
+        long current = currentHandle();
+        if (current == 0) return false;
+        try {
+            Json.Obj reply = parse(nativeBridge.beginDirectFile(current, transferId,
+                    direction, share, source, version, destination, size, sha256,
+                    policyRevision, stagingPath, name));
+            Json.Obj snapshot = okObject(reply);
+            if (snapshot != null) applySnapshot(current, snapshot);
+            return isOk(reply);
+        } catch (LinkageError | RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean beginResumeFile(long transferId) {
+        if (transferId == 0) return false;
+        long current = currentHandle();
+        if (current == 0) return false;
+        try {
+            Json.Obj reply = parse(nativeBridge.beginResumeFile(current, transferId));
+            Json.Obj snapshot = okObject(reply);
+            if (snapshot != null) applySnapshot(current, snapshot);
+            return isOk(reply);
+        } catch (LinkageError | RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean cancelFile(long transferId) {
+        if (transferId == 0) return false;
+        long retained;
+        synchronized (lock) {
+            retained = handle;
+        }
+        if (retained == 0) return false;
+        try {
+            Json.Obj reply = parse(nativeBridge.cancelFile(retained, transferId));
+            if (!isOk(reply)) return false;
+            Json.Obj snapshot = okObject(reply);
+            if (snapshot != null) {
+                if (snapshot.has("channels_live") && !snapshot.optBoolean("channels_live", true)) {
+                    long notify = -1;
+                    synchronized (lock) {
+                        if (handle == retained) {
+                            connected = false;
+                            surfaces = Collections.emptyList();
+                            incarnations.clear();
+                            videoLive = false;
+                            videoWorkspace = false;
+                            inputLive = false;
+                            clipboardFilesReadLive = false;
+                            clipboardFilesWriteLive = false;
+                            negotiationInFlight = false;
+                            channelBeginInFlight = false;
+                            channelBeginService = null;
+                            activeChannelBeginToken = 0L;
+                            channelBeginSeq++;
+                            if (workspaceHandle != 0) {
+                                workspaceHandle = 0;
+                                notify = 0;
+                            }
+                        }
+                    }
+                    if (notify >= 0) notifyWorkspace(notify);
+                } else {
+                    applySnapshot(retained, snapshot);
+                }
+            }
+            return true;
+        } catch (LinkageError | RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    @Override
+    public int takeCommittedDownloadFd(long transferId) {
+        if (transferId == 0) return -1;
+        long retained;
+        synchronized (lock) {
+            retained = handle;
+        }
+        if (retained == 0) return -1;
+        try {
+            return nativeBridge.takeDownloadFd(retained, transferId);
+        } catch (LinkageError | RuntimeException unavailable) {
+            return -1;
+        }
+    }
+
+    @Override
+    public boolean requiresCommittedDownloadFd() {
+        return true;
+    }
+
+    @Override
+    @Nullable
+    public FileEvent pollFileEvent() {
+        long retained;
+        synchronized (lock) {
+            retained = handle;
+        }
+        if (retained == 0) return null;
+        try {
+            Json.Obj reply = parse(nativeBridge.pollFileEvent(retained));
+            if (reply == null || !reply.has("ok")) return null;
+            Json.Obj item = reply.optObject("ok");
+            if (item == null) return null;
+            long id = item.getUnsignedLong("id");
+            if (id == 0) return null;
+            return new FileEvent(id, item.optString("name", ""),
+                    item.optString("direction", "download"),
+                    item.optString("state", "negotiating"),
+                    item.optLong("bytes_done", 0L), item.optLong("total_bytes", 0L),
+                    item.has("message") && !item.isNull("message")
+                            ? item.optString("message", null) : null);
+        } catch (LinkageError | RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    @Override
     public void setPresentationMode(@NonNull PresentationMode mode) {
-        presentationMode = mode == null ? PresentationMode.WINDOW : mode;
+        synchronized (lock) {
+            presentationMode = mode == null ? PresentationMode.WINDOW : mode;
+        }
+    }
+
+    /** Current local presentation mode projection (authoritative scope comes from host tickets). */
+    @NonNull
+    public PresentationMode presentationMode() {
+        synchronized (lock) {
+            return presentationMode;
+        }
     }
 
     @Override
@@ -460,12 +1245,21 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     }
 
     /** Routes surface focus through the native controller. */
+    @Override
     public boolean focusSurface(long windowId, long incarnation) {
         long current = currentHandle();
         if (current == 0) return false;
+        long resolvedInc = incarnation;
+        if (resolvedInc == 0) {
+            synchronized (lock) {
+                Long known = incarnations.get(windowId);
+                if (known != null) resolvedInc = known;
+            }
+        }
+        if (windowId == 0 || resolvedInc == 0) return false;
         try {
             Json.Obj snapshot = okObject(
-                    parse(nativeBridge.focusSurface(current, windowId, incarnation)));
+                    parse(nativeBridge.focusSurface(current, windowId, resolvedInc)));
             if (snapshot == null) return false;
             applySnapshot(current, snapshot);
             return true;
@@ -474,18 +1268,287 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         }
     }
 
+    @Override
+    public boolean confirmVideoPresented(long surfaceId, long incarnation, long revision) {
+        if (surfaceId == 0 || incarnation == 0 || revision == 0) return false;
+        return controlChannel(Json.obj()
+                .put("op", "confirm_video_presented")
+                .put("window", unsigned(surfaceId))
+                .put("incarnation", unsigned(incarnation))
+                .put("revision", unsigned(revision))
+                .toString());
+    }
+
+    @Override
+    public boolean videoSurfaceBlanked(long surfaceId, long incarnation) {
+        Json.Obj cmd = Json.obj().put("op", "video_surface_blanked");
+        if (surfaceId != 0 && incarnation != 0) {
+            cmd.put("window", unsigned(surfaceId)).put("incarnation", unsigned(incarnation));
+        }
+        return controlChannel(cmd.toString());
+    }
+
+    @Override
+    public boolean beginInput(long surfaceId, long incarnation) {
+        long resolvedInc = incarnation;
+        if (resolvedInc == 0) {
+            synchronized (lock) {
+                Long known = incarnations.get(surfaceId);
+                if (known != null) resolvedInc = known;
+            }
+        }
+        if (surfaceId == 0 || resolvedInc == 0) return false;
+        return controlChannel(Json.obj()
+                .put("op", "begin_input")
+                .put("window", unsigned(surfaceId))
+                .put("incarnation", unsigned(resolvedInc))
+                .toString());
+    }
+
+    @Override
+    @Nullable
+    public String pollTransportEvent() {
+        long current = currentHandle();
+        if (current == 0) return null;
+        long notify = -1;
+        String event = null;
+        long observedBeginToken;
+        synchronized (lock) {
+            observedBeginToken = channelBeginInFlight ? activeChannelBeginToken : 0L;
+        }
+        try {
+            Json.Obj poll = okObject(parse(nativeBridge.poll(current)));
+            if (poll != null) {
+                event = poll.optString("event", "none");
+                String pollService = poll.has("service") && !poll.isNull("service")
+                        ? poll.optString("service", "") : null;
+                lastEvent = event;
+                lastService = pollService;
+                lastKeyframeRequested = poll.optBoolean("request_keyframe", false);
+                Boolean negotiationPending = poll.has("negotiation_pending")
+                        ? Boolean.valueOf(poll.optBoolean("negotiation_pending", false)) : null;
+                updateNegotiationStateFromEvent(current, event, pollService,
+                        observedBeginToken, poll.has("video_workspace"),
+                        poll.optBoolean("video_workspace", false), negotiationPending);
+                if ("connection_lost".equals(event)) {
+                    synchronized (lock) {
+                        if (handle == current) {
+                            connected = false;
+                            surfaces = Collections.emptyList();
+                            incarnations.clear();
+                            videoLive = false;
+                            videoWorkspace = false;
+                            inputLive = false;
+                            clipboardFilesReadLive = false;
+                            clipboardFilesWriteLive = false;
+                            negotiationInFlight = false;
+                            channelBeginInFlight = false;
+                            channelBeginService = null;
+                            activeChannelBeginToken = 0L;
+                            channelBeginSeq++;
+                            if (workspaceHandle != 0) {
+                                workspaceHandle = 0;
+                                notify = 0;
+                            }
+                        }
+                    }
+                } else if (poll.has("workspace_handle")) {
+                    long nextWorkspace = poll.optLong("workspace_handle", workspaceHandle);
+                    synchronized (lock) {
+                        if (handle == current && nextWorkspace != workspaceHandle) {
+                            workspaceHandle = nextWorkspace;
+                            notify = nextWorkspace;
+                        }
+                    }
+                }
+            }
+        } catch (LinkageError | RuntimeException pollFailed) {
+            lastEvent = null;
+            lastService = null;
+            return null;
+        }
+        if (notify >= 0) notifyWorkspace(notify);
+        return event;
+    }
+
+    @Override
+    public boolean lastRequestKeyframe() {
+        return lastKeyframeRequested;
+    }
+
+    @Override
+    public boolean isVideoLive() {
+        return videoLive;
+    }
+
+    @Override
+    public boolean isVideoWorkspace() {
+        return videoLive && videoWorkspace;
+    }
+
+    @Override
+    public boolean isInputLive() {
+        return inputLive;
+    }
+
+    @Override
+    public boolean isClipboardFilesReadLive() {
+        return connected && clipboardFilesReadLive;
+    }
+
+    @Override
+    public boolean isClipboardFilesWriteLive() {
+        return connected && clipboardFilesWriteLive;
+    }
+
+    @Override
+    public boolean isNegotiationInFlight() {
+        synchronized (lock) {
+            return negotiationInFlight || channelBeginInFlight;
+        }
+    }
+
+    private void updateNegotiationStateFromEvent(long sessionHandle,
+                                                 @Nullable String event,
+                                                 @Nullable String service,
+                                                 long observedBeginToken,
+                                                 boolean hasVideoWorkspace,
+                                                 boolean pollVideoWorkspace,
+                                                 @Nullable Boolean negotiationPending) {
+        synchronized (lock) {
+            if (handle != sessionHandle) return;
+            if ("video_bound".equals(event)) {
+                videoLive = true;
+                if (hasVideoWorkspace) {
+                    videoWorkspace = pollVideoWorkspace;
+                }
+            } else if ("video_retrying".equals(event)) {
+                videoWorkspace = false;
+            } else if (("stopped".equals(event) || "refused".equals(event))
+                    && "video".equals(service)) {
+                videoLive = false;
+                videoWorkspace = false;
+            }
+            if (("stopped".equals(event) || "refused".equals(event))
+                    && "clipboard".equals(service)) {
+                clipboardFilesReadLive = false;
+                clipboardFilesWriteLive = false;
+            }
+            if ("connection_lost".equals(event)) {
+                channelBeginInFlight = false;
+                channelBeginService = null;
+                activeChannelBeginToken = 0L;
+                channelBeginSeq++;
+                return;
+            }
+            if (!channelBeginInFlight || channelBeginService == null) {
+                return;
+            }
+            if (observedBeginToken != 0L && activeChannelBeginToken != observedBeginToken) {
+                return;
+            }
+            if (matchesNegotiationCompletion(event, service, channelBeginService,
+                    negotiationPending)) {
+                channelBeginInFlight = false;
+                channelBeginService = null;
+                activeChannelBeginToken = 0L;
+            }
+        }
+    }
+
+    private static boolean matchesNegotiationCompletion(@Nullable String event,
+                                                        @Nullable String service,
+                                                        @NonNull String expectedService,
+                                                        @Nullable Boolean negotiationPending) {
+        if ("video".equals(expectedService)) {
+            if ("video_bound".equals(event)) {
+                return service == null || "video".equals(service);
+            }
+            if ("refused".equals(event)) {
+                return "video".equals(service);
+            }
+            if ("stopped".equals(event)) {
+                return "video".equals(service)
+                        && Boolean.FALSE.equals(negotiationPending);
+            }
+            if ("channel_error".equals(event)) {
+                return service == null || "video".equals(service);
+            }
+            return false;
+        }
+        if ("bound".equals(event) || "refused".equals(event)) {
+            return expectedService.equals(service);
+        }
+        if ("stopped".equals(event)) {
+            return expectedService.equals(service)
+                    && Boolean.FALSE.equals(negotiationPending);
+        }
+        if ("channel_error".equals(event)) {
+            return service == null || expectedService.equals(service);
+        }
+        return false;
+    }
+
+    @Nullable
+    private static String beginChannelService(@NonNull String opJson) {
+        Json.Obj parsed = parse(opJson);
+        if (parsed != null) {
+            String op = parsed.optString("op", "");
+            if ("begin_video".equals(op)) return "video";
+            if ("begin_input".equals(op)) return "input";
+            if ("begin_clipboard".equals(op)) return "clipboard";
+            if ("begin_webauthn".equals(op)) return "webauthn";
+            if ("begin_audio".equals(op)) {
+                String dir = parsed.optString("direction", "playback");
+                return "microphone".equals(dir) ? "microphone" : "playback";
+            }
+            return null;
+        }
+        if (opJson.contains("\"begin_video\"")) return "video";
+        if (opJson.contains("\"begin_input\"")) return "input";
+        if (opJson.contains("\"begin_clipboard\"")) return "clipboard";
+        if (opJson.contains("\"begin_webauthn\"")) return "webauthn";
+        if (opJson.contains("\"begin_audio\"")) {
+            return opJson.contains("\"microphone\"") ? "microphone" : "playback";
+        }
+        return null;
+    }
+
     /** Sends one typed channel lifecycle command over the live Work session. */
     @Override
     public boolean controlChannel(@NonNull String opJson) {
         long current = currentHandle();
         if (current == 0) return false;
+        String beginService = beginChannelService(opJson);
+        long beginToken = 0L;
+        if (beginService != null) {
+            synchronized (lock) {
+                if (handle != current || !connected) return false;
+                beginToken = ++channelBeginSeq;
+                activeChannelBeginToken = beginToken;
+                channelBeginService = beginService;
+                channelBeginInFlight = true;
+            }
+        }
+        boolean ok = false;
         try {
             Json.Obj snapshot = okObject(parse(nativeBridge.controlChannel(current, opJson)));
             if (snapshot == null) return false;
             applySnapshot(current, snapshot);
+            ok = true;
             return true;
         } catch (LinkageError | RuntimeException unavailable) {
             return false;
+        } finally {
+            if (beginService != null && !ok) {
+                synchronized (lock) {
+                    if (activeChannelBeginToken == beginToken) {
+                        channelBeginInFlight = false;
+                        channelBeginService = null;
+                        activeChannelBeginToken = 0L;
+                    }
+                }
+            }
         }
     }
 
@@ -558,7 +1621,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             if (item == null) return null;
             long revision = item.getUnsignedLong("revision");
             String text = item.optString("text", "");
-            if (revision <= 0 || text.isEmpty()) return null;
+            if (revision == 0 || text.isEmpty()) return null;
             return new ClipboardText(revision, text);
         } catch (LinkageError | RuntimeException unavailable) {
             return null;
@@ -696,30 +1759,37 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     // Native event translation
     // ------------------------------------------------------------------
 
-    private void sendPointerEvent(int action, int surfaceId, float x, float y, int buttons,
-                                  boolean eraser) {
+    private Surface resolveSurfaceLocked(long surfaceId, long requestedIncarnation) {
+        for (Surface surface : surfaces) {
+            if (surface.surfaceId == surfaceId) {
+                if (requestedIncarnation != 0 && surface.incarnation != 0
+                        && surface.incarnation != requestedIncarnation) {
+                    return null;
+                }
+                return surface;
+            }
+        }
+        return null;
+    }
+
+    private void sendPointerEvent(int action, long surfaceId, long requestedIncarnation,
+                                  float x, float y, int buttons, boolean eraser) {
         int actionCode = pointerActionCode(action);
         if (actionCode < 0) return;
         long current;
-        long windowId = Integer.toUnsignedLong(surfaceId);
+        long windowId;
         long incarnation;
         int viewWidth;
         int viewHeight;
         synchronized (lock) {
             if (!connected || handle == 0) return;
             current = handle;
-            Long known = incarnations.get(windowId);
-            if (known == null) known = incarnations.get((long) surfaceId);
-            if (known == null) return;
-            incarnation = known;
-            Surface target = null;
-            for (Surface surface : surfaces) {
-                if (surface.surfaceId == windowId || surface.surfaceId == surfaceId) {
-                    target = surface;
-                    break;
-                }
-            }
+            Surface target = resolveSurfaceLocked(surfaceId, requestedIncarnation);
             if (target == null || target.width <= 0 || target.height <= 0) return;
+            Long known = incarnations.get(target.surfaceId);
+            if (known == null) return;
+            if (requestedIncarnation != 0 && known != requestedIncarnation) return;
+            incarnation = known;
             viewWidth = target.width;
             viewHeight = target.height;
             windowId = target.surfaceId;
@@ -788,6 +1858,27 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             surfaces = Collections.unmodifiableList(parsedSurfaces);
             incarnations.clear();
             incarnations.putAll(parsedIncarnations);
+            if (snapshot.has("video_live")) {
+                videoLive = snapshot.optBoolean("video_live", videoLive);
+            }
+            if (snapshot.has("video_workspace")) {
+                videoWorkspace = snapshot.optBoolean("video_workspace", videoWorkspace);
+            } else if (!videoLive) {
+                videoWorkspace = false;
+            }
+            if (snapshot.has("input_live")) {
+                inputLive = snapshot.optBoolean("input_live", inputLive);
+            }
+            if (snapshot.has("clipboard_files_read")) {
+                clipboardFilesReadLive = snapshot.optBoolean("clipboard_files_read", false);
+            }
+            if (snapshot.has("clipboard_files_write")) {
+                clipboardFilesWriteLive = snapshot.optBoolean("clipboard_files_write", false);
+            }
+            if (snapshot.has("pending_video") || snapshot.has("pending_file")) {
+                negotiationInFlight = snapshot.optBoolean("pending_video", false)
+                        || snapshot.optBoolean("pending_file", false);
+            }
             if (snapshot.has("workspace_handle")) {
                 long nextWorkspace = snapshot.optLong("workspace_handle", workspaceHandle);
                 if (nextWorkspace != workspaceHandle) {
@@ -831,20 +1922,26 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             int width = item.optInt("width", 0);
             int height = item.optInt("height", 0);
             boolean focused = item.optBoolean("focused", false);
-            parsed.add(new Surface(window, kind,
+            boolean presented = item.optBoolean("presented", false);
+            parsed.add(new Surface(window, incarnation, kind,
                     kind == SurfaceKind.APPLICATION ? window : Surface.NO_APP,
                     kind == SurfaceKind.DISPLAY ? window : Surface.NO_DISPLAY,
-                    width, height, focused));
+                    width, height, focused, presented));
             incarnations.put(window, incarnation);
         }
         return parsed;
+    }
+
+    private static Number unsigned(long bits) {
+        if (bits >= 0) return bits;
+        return BigInteger.valueOf(bits & Long.MAX_VALUE).setBit(Long.SIZE - 1);
     }
 
     @Nullable
     private static Json.Obj parse(@Nullable String reply) {
         if (reply == null) return null;
         try {
-            return Json.parseObject(reply);
+            return Json.parseObjectWithUnsignedLongs(reply);
         } catch (RuntimeException invalid) {
             return null;
         }

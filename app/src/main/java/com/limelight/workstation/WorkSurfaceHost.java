@@ -37,6 +37,7 @@ public final class WorkSurfaceHost extends FrameLayout {
     @Nullable private Surface currentSurface;
     private boolean surfaceAvailable;
     private long surfaceId;
+    private long surfaceIncarnation;
     private int surfaceWidth;
     private int surfaceHeight;
     private boolean blanked = true;
@@ -114,10 +115,33 @@ public final class WorkSurfaceHost extends FrameLayout {
 
     /** Selects the Work surface id and client dimensions mapped by the input router. */
     public void setSurfaceTarget(long surfaceId, int width, int height) {
+        setSurfaceTarget(surfaceId, 0L, width, height);
+    }
+
+    /** Selects the full 64-bit Work surface id, incarnation, and client dimensions. */
+    public void setSurfaceTarget(long surfaceId, long incarnation, int width, int height) {
         this.surfaceId = surfaceId;
+        this.surfaceIncarnation = incarnation;
         this.surfaceWidth = Math.max(0, width);
         this.surfaceHeight = Math.max(0, height);
         applyRouterViewport();
+    }
+
+    public long surfaceId() {
+        return surfaceId;
+    }
+
+    public long surfaceIncarnation() {
+        return surfaceIncarnation;
+    }
+
+    @Nullable
+    public Surface currentSurface() {
+        return surfaceAvailable ? currentSurface : null;
+    }
+
+    public boolean isSurfaceAvailable() {
+        return surfaceAvailable && currentSurface != null;
     }
 
     /** Shows or removes the opaque black cover over the surface. */
@@ -156,7 +180,7 @@ public final class WorkSurfaceHost extends FrameLayout {
     private void applyRouterViewport() {
         WorkInputRouter router = inputRouter;
         if (router == null) return;
-        router.setSurface((int) surfaceId, surfaceWidth, surfaceHeight);
+        router.setSurface(surfaceId, surfaceIncarnation, surfaceWidth, surfaceHeight);
         updateLetterbox();
     }
 
@@ -167,8 +191,7 @@ public final class WorkSurfaceHost extends FrameLayout {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             requestFocus();
         }
-        int toolType = event.getPointerCount() > 0 ? event.getToolType(0)
-                : MotionEvent.TOOL_TYPE_UNKNOWN;
+        int toolType = actionToolType(event);
         boolean handled;
         if (toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER) {
             handled = router.handleStylus(event);
@@ -184,7 +207,11 @@ public final class WorkSurfaceHost extends FrameLayout {
     public boolean onGenericMotionEvent(MotionEvent event) {
         WorkInputRouter router = inputRouter;
         if (router != null && event != null) {
-            if (event.getActionMasked() == MotionEvent.ACTION_SCROLL) {
+            int toolType = actionToolType(event);
+            if (toolType == MotionEvent.TOOL_TYPE_STYLUS
+                    || toolType == MotionEvent.TOOL_TYPE_ERASER) {
+                if (router.handleStylus(event)) return true;
+            } else if (event.getActionMasked() == MotionEvent.ACTION_SCROLL) {
                 if (router.handleScroll(event)) return true;
             } else if (isMouseSource(event)) {
                 if (router.handlePointerMotion(event)) return true;
@@ -203,12 +230,17 @@ public final class WorkSurfaceHost extends FrameLayout {
         return super.dispatchKeyEvent(event);
     }
 
+    private static int actionToolType(@NonNull MotionEvent event) {
+        int count = event.getPointerCount();
+        if (count <= 0) return MotionEvent.TOOL_TYPE_UNKNOWN;
+        int index = Math.max(0, Math.min(event.getActionIndex(), count - 1));
+        return event.getToolType(index);
+    }
+
     private static boolean isMouseSource(MotionEvent event) {
         int source = event.getSource();
         if ((source & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) return true;
         if ((source & InputDevice.SOURCE_TRACKBALL) == InputDevice.SOURCE_TRACKBALL) return true;
-        int toolType = event.getPointerCount() > 0 ? event.getToolType(0)
-                : MotionEvent.TOOL_TYPE_UNKNOWN;
-        return toolType == MotionEvent.TOOL_TYPE_MOUSE;
+        return actionToolType(event) == MotionEvent.TOOL_TYPE_MOUSE;
     }
 }

@@ -18,8 +18,10 @@ import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.jni.NightjarJni;
 import com.limelight.ui.Motion;
 import com.limelight.ui.ShellFocus;
+import com.limelight.workstation.WorkFilePickerFragment;
 import com.limelight.workstation.WorkHostState;
 import com.limelight.workstation.WorkSessionController;
+import com.limelight.workstation.WorkSurfaceHost;
 import com.limelight.workstation.WorkToolbar;
 import com.limelight.workstation.WorkWindowSwitcher;
 import com.limelight.workstation.WorkspaceBinding;
@@ -74,6 +76,9 @@ public final class HomeDestinations {
         }
         @Override public WorkWindowSwitcher windowSwitcher() {
             return workView.windowSwitcher();
+        }
+        @Override public WorkSurfaceHost primarySurfaceHost() {
+            return workView.primarySurfaceHost();
         }
         @Override public Context context() {
             return activity;
@@ -158,9 +163,27 @@ public final class HomeDestinations {
         listening = true;
         KnownCapabilities.observe(observer);
         refresh();
+        if (controller != null && showingWork) controller.onResume();
     }
 
     public void pause() {
+        listening = false;
+        KnownCapabilities.removeObserver(observer);
+        WorkFilePickerFragment picker = WorkFilePickerFragment.find(activity);
+        if (picker != null && picker.isPickInFlight() && controller != null) {
+            // Retain the authorized session attachment across the external SAF document picker
+            // while still immediately blanking video and stopping mic/audio/clipboard/polling.
+            controller.onPause();
+            return;
+        }
+        if (picker != null) picker.clearPendingOperation();
+        clearPanel();
+        releaseSessionController();
+        if (workView.hostState() != null) workView.bindHostState(null);
+    }
+
+    /** Releases every retained Work resource when the host Activity is destroyed. */
+    public void destroy() {
         listening = false;
         KnownCapabilities.removeObserver(observer);
         clearPanel();

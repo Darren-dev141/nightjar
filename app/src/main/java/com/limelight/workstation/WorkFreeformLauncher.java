@@ -4,6 +4,7 @@ package com.limelight.workstation;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Rect;
+import android.util.DisplayMetrics;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -29,6 +30,19 @@ public final class WorkFreeformLauncher {
         return isSupported(context);
     }
 
+    /** Compact freeform bounds for tablets, DeX and large screens: right half, 80% height. */
+    @NonNull
+    public static Rect defaultFreeformBounds(@NonNull Context context) {
+        DisplayMetrics metrics = context.getResources().getDisplayMetrics();
+        int width = Math.max(320, metrics.widthPixels);
+        int height = Math.max(240, metrics.heightPixels);
+        int w = Math.max(320, Math.round(width * 0.52f));
+        int h = Math.max(240, Math.round(height * 0.78f));
+        int left = Math.max(0, width - w);
+        int top = Math.max(0, (height - h) / 2);
+        return new Rect(left, top, left + w, top + h);
+    }
+
     /** Builds the explicit freeform-window intent for one Work application; token-free. */
     @NonNull
     public static Intent freeformWindowIntent(@NonNull Context context, long appId) {
@@ -40,7 +54,12 @@ public final class WorkFreeformLauncher {
      * throwing when freeform is unavailable or no activity handles the launch hook.
      */
     public static boolean launch(@NonNull Context context, long appId, @Nullable Rect bounds) {
-        return WorkWindowSwitcher.launchInFreeformWindow(context, appId, bounds);
+        Rect target = bounds;
+        if (target == null && isSupported(context)) {
+            int w = context.getResources().getConfiguration().screenWidthDp;
+            if (w >= 600) target = defaultFreeformBounds(context);
+        }
+        return WorkWindowSwitcher.launchInFreeformWindow(context, appId, target);
     }
 
     /**

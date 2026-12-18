@@ -8,6 +8,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 
+import com.limelight.R;
 import com.limelight.ui.NavigationDialogBuilder;
 
 import java.util.List;
@@ -34,50 +35,64 @@ public final class WorkLifecycleDialogs {
                                              @Nullable List<String> affectedApps,
                                              @NonNull Runnable onConfirm) {
         StringBuilder message = new StringBuilder();
-        message.append("Restart stops and restarts the workstation's apps. The PC itself is not rebooted.");
+        message.append(context.getString(R.string.ws_dialog_restart_message_intro));
         if (affectedApps != null && !affectedApps.isEmpty()) {
-            message.append("\n\nAffected apps: ");
+            StringBuilder list = new StringBuilder();
             for (int i = 0; i < affectedApps.size(); i++) {
-                if (i > 0) message.append(", ");
-                message.append(affectedApps.get(i));
+                if (i > 0) list.append(", ");
+                list.append(affectedApps.get(i));
             }
+            message.append("\n\n").append(context.getString(
+                    R.string.ws_dialog_restart_affected_apps, list.toString()));
         } else {
-            message.append("\n\nNo running apps were reported; the workstation's apps will be restarted.");
+            message.append("\n\n").append(context.getString(R.string.ws_dialog_restart_no_apps));
         }
-        return confirm(context, "Restart workstation?", message.toString(), RESTART, onConfirm);
+        return confirm(context, context.getString(R.string.ws_dialog_restart_title),
+                message.toString(), context.getString(R.string.ws_toolbar_restart), onConfirm);
     }
 
     /** End signs the workstation out and can lose unsaved documents; Cancel is the default. */
     public static AlertDialog confirmEnd(@NonNull Context context, @NonNull Runnable onConfirm) {
-        String message = "Ending the workstation signs it out. Unsaved documents and work may be lost."
-                + "\n\nUse Disconnect instead to leave work running.";
-        return confirm(context, "End workstation?", message, END, onConfirm);
+        return confirm(context, context.getString(R.string.ws_dialog_end_title),
+                context.getString(R.string.ws_dialog_end_message),
+                context.getString(R.string.ws_toolbar_end), onConfirm);
     }
 
     /** Releases control so another granted device can take over while work and viewers stay. */
     public static AlertDialog confirmHandoff(@NonNull Context context, @NonNull Runnable onConfirm) {
-        String message = "Release control so another granted device can take over?"
-                + " Work keeps running and viewers stay connected.";
-        return confirm(context, "Hand off control?", message, CONTINUE, onConfirm);
+        return confirm(context, context.getString(R.string.ws_dialog_handoff_title),
+                context.getString(R.string.ws_dialog_handoff_message),
+                context.getString(R.string.ws_dialog_continue), onConfirm);
     }
 
     /** Explicit app transfer confirmation; it warns that the original window may change or close. */
     public static AlertDialog confirmTransfer(@NonNull Context context, long appId,
                                               long targetPresentation, @NonNull Runnable onConfirm) {
-        String message = "Transfer app " + appId + " to presentation " + targetPresentation + "?"
-                + " The original window may close or change on the PC. Nothing moves silently.";
-        return confirm(context, "Transfer app?", message, TRANSFER, onConfirm);
+        return confirm(context, context.getString(R.string.ws_dialog_transfer_title),
+                context.getString(R.string.ws_dialog_transfer_message, appId, targetPresentation),
+                context.getString(R.string.ws_dialog_transfer_action), onConfirm);
+    }
+
+    /** Switching to the full desktop while viewers watch requires explicit confirmation and disconnects them. */
+    public static AlertDialog confirmViewerSharing(@NonNull Context context, int viewerCount,
+                                                   @NonNull Runnable onConfirm) {
+        String message = context.getResources().getQuantityString(
+                R.plurals.ws_confirm_desktop_message, viewerCount, viewerCount);
+        return confirm(context, context.getString(R.string.ws_confirm_desktop_title), message,
+                context.getString(R.string.ws_confirm_desktop_disconnect), onConfirm);
     }
 
     /** Explicit consent for a new file offer or a resumed transfer. */
     public static AlertDialog confirmFileTransfer(@NonNull Context context, @NonNull String name,
                                                   boolean resuming, @NonNull Runnable onConfirm) {
-        String message = resuming
-                ? "Resume transferring \"" + name + "\"? Access, file identity and destination"
-                        + " are rechecked and fresh consent is required."
-                : "Accept \"" + name + "\"? Only this file offer is approved; nothing else is shared.";
-        return confirm(context, resuming ? "Resume transfer?" : "Accept file?", message,
-                resuming ? RESUME : ACCEPT, onConfirm);
+        String title = context.getString(resuming
+                ? R.string.ws_dialog_file_resume_title : R.string.ws_dialog_file_accept_title);
+        String message = context.getString(resuming
+                ? R.string.ws_dialog_file_resume_message
+                : R.string.ws_dialog_file_accept_message, name);
+        String positive = context.getString(resuming
+                ? R.string.ws_files_resume : R.string.ws_files_accept);
+        return confirm(context, title, message, positive, onConfirm);
     }
 
     private static AlertDialog confirm(Context context, String title, String message,
@@ -86,7 +101,7 @@ public final class WorkLifecycleDialogs {
                 .setTitle(title)
                 .setMessage(message)
                 .setPositiveButton(positive, (d, which) -> onConfirm.run())
-                .setNegativeButton(CANCEL, (d, which) -> { })
+                .setNegativeButton(context.getString(R.string.ws_dialog_cancel), (d, which) -> { })
                 .create();
         dialog.setOnShowListener(d -> {
             // Cancel is the safe default for a stray controller or keyboard confirmation.

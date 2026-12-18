@@ -268,16 +268,24 @@ public class WorkHostStateTest {
         assertEquals(5, state.displaysRevision());
         assertEquals("portrait", state.displays().get(1).orientation);
         assertTrue(state.displays().get(0).primary);
+        // Rubylight 8.0 supports one virtual monitor and refuses >1 with a clear message.
         state.applyDisplays(state.displays());
+        assertEquals(4, transport.arguments.size());
+        assertTrue(state.lastError().contains("one virtual monitor"));
+        state.applyDisplays(Collections.singletonList(state.displays().get(0)));
         assertEquals("apply", operation(4).getString("op"));
         assertEquals(5, operation(4).getUnsignedLong("expected_revision"));
-        assertEquals(2, operation(4).getArray("displays").length());
+        assertEquals(1, operation(4).getArray("displays").length());
+        // Rubylight 8.0 single virtual display rejects HDR locally before hitting the wire.
         state.matchClientDisplay(1920, 1080, 60000, true);
+        assertEquals(5, transport.arguments.size());
+        assertTrue(state.lastError().contains("HDR"));
+        state.matchClientDisplay(1920, 1080, 60000, false);
         assertEquals("match_client", operation(5).getString("op"));
         assertEquals(1920, operation(5).getObject("preferred").getInt("width"));
         assertEquals(1080, operation(5).getObject("preferred").getInt("height"));
         assertEquals(60000, operation(5).getObject("preferred").getInt("refresh_millihz"));
-        assertTrue(operation(5).getObject("preferred").getBoolean("hdr"));
+        assertFalse(operation(5).getObject("preferred").getBoolean("hdr"));
 
         transport.reply("pc", "workstation.apps", NativeApiFixtures.ok(APPS_JSON));
         state.refreshApps();
@@ -407,6 +415,10 @@ public class WorkHostStateTest {
         assertFalse(state.resumeTransfer("old", false));
         assertEquals("Fresh consent is required before resuming a transfer.", state.lastError());
         assertEquals("resumable", state.transfers().get(0).state);
+        // Single-active-transfer exclusivity blocks resuming while offer-1 is active.
+        assertFalse(state.resumeTransfer("old", true));
+        assertTrue(state.lastError().contains("active file transfer"));
+        state.cancelTransfer("offer-1");
         assertTrue(state.resumeTransfer("old", true));
         assertEquals("active", state.transfers().get(0).state);
         assertFalse(state.transfers().get(0).isResumable());
@@ -585,4 +597,544 @@ public class WorkHostStateTest {
         state.setPeripheralClassEnabled(NativeWorkstation.PERIPHERAL_SECURITY_KEY, true);
         assertTrue(state.securityKeyEnabled());
     }
+
+    private static final String CAPS_STATUS = STATUS_JSON
+            .replace("\"files_write\":false", "\"files_write\":true")
+            .replace("\"peripherals\":[\"playback\",\"microphone\"]",
+                    "\"peripherals\":[\"playback\",\"microphone\",\"tablet\",\"security_key\"]")
+            .replace("\"displays\":2", "\"capabilities\":{\"security_key\":true,"
+                    + "\"wheel_input\":true,\"pen_input\":true,\"clipboard_image\":true,"
+                    + "\"files_download\":true,\"multi_app\":true,\"microphone\":true,"
+                    + "\"desktop_presentation\":true},\"displays\":2");
+
+    @Test
+    public void capabilitiesExposeAllEightFlagsAndDefaultFalseOnLegacyHosts() {
+        WorkHostState legacy = state();
+        legacy.applyStatusJson(Json.parseObject(STATUS_JSON));
+        assertFalse(legacy.supportsSecurityKeys());
+        assertFalse(legacy.supportsWheelInput());
+        assertFalse(legacy.supportsPenInput());
+        assertFalse(legacy.supportsClipboardImages());
+        assertFalse(legacy.supportsFilesDownload());
+        assertFalse(legacy.supportsMultiApp());
+        assertFalse(legacy.supportsMicrophone());
+        assertFalse(legacy.supportsDesktopPresentation());
+        assertTrue(legacy.capabilities().isEmpty());
+
+        WorkHostState upgraded = state();
+        upgraded.applyStatusJson(Json.parseObject(CAPS_STATUS));
+        assertTrue(upgraded.capabilities().securityKey);
+        assertTrue(upgraded.supportsSecurityKeys());
+        assertTrue(upgraded.supportsWheelInput());
+        assertTrue(upgraded.supportsPenInput());
+        assertTrue(upgraded.supportsClipboardImages());
+        assertTrue(upgraded.supportsFilesDownload());
+        assertTrue(upgraded.supportsMultiApp());
+        assertTrue(upgraded.supportsMicrophone());
+        assertTrue(upgraded.supportsDesktopPresentation());
+        assertFalse(upgraded.capabilities().isEmpty());
+    }
+
+    @Test
+    public void sharedFolderBrowserStatAndPrepareUploadUseOpaqueIds() {
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        WorkHostState state = state();
+        state.applyStatusJson(Json.parseObject(CAPS_STATUS));
+        state.start();
+        transport.calls.clear();
+        transport.arguments.clear();
+
+        final List<Object[]> downloads = new ArrayList<>();
+        final List<Object[]> uploads = new ArrayList<>();
+        state.setFileTransferHandler(new WorkHostState.FileTransferHandler() {
+            @Override public void startDownload(long shareId,
+                    NativeWorkstation.FileEntrySummary entry, long policyRevision,
+                    android.net.Uri targetUri) {
+                downloads.add(new Object[]{shareId, entry.entryId, entry.version, entry.sha256,
+                        policyRevision, targetUri});
+            }
+
+            @Override public void startUpload(NativeWorkstation.PreparedUpload upload,
+                    String name, long size, String sha256, String stagingPath) {
+                uploads.add(new Object[]{upload.shareId, upload.sourceId, upload.destinationId,
+                        upload.version, upload.policyRevision, name, size, sha256, stagingPath});
+            }
+
+            @Override public void resumeTransfer(long transferId) { }
+            @Override public void cancelTransfer(long transferId) { }
+        });
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                "{\"revision\":4,\"generation\":2,\"request_id\":3,\"policy_revision\":9,"
+                        + "\"shares\":[{\"share_id\":7,\"name\":\"Documents\",\"read_only\":false}]}"));
+        state.refreshShares();
+        assertEquals("list_shares", operation(0).getString("op"));
+        assertEquals(1, state.shares().size());
+        assertEquals(7, state.shares().get(0).shareId);
+        assertEquals("Documents", state.shares().get(0).name);
+
+        transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                "{\"revision\":5,\"generation\":2,\"request_id\":4,\"policy_revision\":9,"
+                        + "\"entries\":[{\"entry_id\":55,\"name\":\"report.txt\","
+                        + "\"is_dir\":false,\"size\":3,\"version\":4,\"sha256\":\"" + sha + "\"},"
+                        + "{\"entry_id\":56,\"name\":\"Invoices\",\"is_dir\":true}],"
+                        + "\"next_cursor\":\"c1\"}"));
+        state.openShare(state.shares().get(0));
+        assertEquals("list_directory", operation(1).getString("op"));
+        assertEquals(7, operation(1).getUnsignedLong("share"));
+        assertFalse(operation(1).has("parent_entry"));
+        assertEquals(2, state.directoryEntries().size());
+        assertEquals("c1", state.nextDirectoryCursor());
+
+        // Load more appends the next bounded page with the cursor.
+        transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                "{\"revision\":5,\"generation\":2,\"request_id\":5,\"policy_revision\":9,"
+                        + "\"entries\":[{\"entry_id\":57,\"name\":\"zeta.txt\",\"size\":1,"
+                        + "\"version\":1}]}"));
+        state.loadMoreDirectoryEntries();
+        assertEquals("c1", operation(2).getString("cursor"));
+        assertEquals(3, state.directoryEntries().size());
+        assertNull(state.nextDirectoryCursor());
+        NativeWorkstation.FileEntrySummary report = state.directoryEntries().get(0);
+
+        // Opening a directory sends its opaque parent_entry and Up returns to the parent page.
+        transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                "{\"revision\":6,\"generation\":2,\"request_id\":6,\"policy_revision\":9,"
+                        + "\"entries\":[]}"));
+        state.openDirectory(state.directoryEntries().get(1));
+        assertEquals(56, operation(3).getUnsignedLong("parent_entry"));
+        assertEquals(2, state.browseTrail().size());
+        transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                "{\"revision\":7,\"generation\":2,\"request_id\":7,\"policy_revision\":9,"
+                        + "\"entries\":[]}"));
+        state.navigateUp();
+        assertFalse(operation(4).has("parent_entry"));
+
+        // Download uses Stat first and passes the live selection identifiers to the handler.
+        transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                "{\"revision\":7,\"generation\":2,\"request_id\":8,\"policy_revision\":9,"
+                        + "\"entry\":{\"entry_id\":55,\"name\":\"report.txt\",\"is_dir\":false,"
+                        + "\"size\":3,\"version\":4,\"modified_unix_ms\":1,\"sha256\":\"" + sha + "\"}}"));
+        state.downloadEntry(report, null);
+        Json.Obj statOp = operation(5);
+        assertEquals("stat", statOp.getString("op"));
+        assertEquals(7, statOp.getUnsignedLong("share"));
+        assertEquals(55, statOp.getUnsignedLong("entry"));
+        assertEquals(1, downloads.size());
+        assertEquals(7L, downloads.get(0)[0]);
+        assertEquals(55L, downloads.get(0)[1]);
+        assertEquals(4L, downloads.get(0)[2]);
+        assertEquals(sha, downloads.get(0)[3]);
+        assertEquals(9L, downloads.get(0)[4]);
+
+        // PrepareUpload hands the host reservation verbatim to the transfer handler.
+        transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                "{\"revision\":8,\"generation\":2,\"request_id\":9,\"policy_revision\":9,"
+                        + "\"upload\":{\"share_id\":7,\"source_id\":11,\"destination_id\":12,"
+                        + "\"version\":6,\"policy_revision\":9}}"));
+        state.prepareUpload(7, 56L, "new.txt", 3, sha, "/tmp/stage.part");
+        Json.Obj uploadOp = operation(6);
+        assertEquals("prepare_upload", uploadOp.getString("op"));
+        assertEquals(7, uploadOp.getUnsignedLong("share"));
+        assertEquals(56, uploadOp.getUnsignedLong("parent_entry"));
+        assertEquals("new.txt", uploadOp.getString("name"));
+        assertEquals(3, uploadOp.getUnsignedLong("size"));
+        assertEquals(sha, uploadOp.getString("sha256"));
+        assertEquals(1, uploads.size());
+        assertEquals(7L, uploads.get(0)[0]);
+        assertEquals(11L, uploads.get(0)[1]);
+        assertEquals(12L, uploads.get(0)[2]);
+        assertEquals(6L, uploads.get(0)[3]);
+        assertEquals(9L, uploads.get(0)[4]);
+        assertEquals("/tmp/stage.part", uploads.get(0)[8]);
+    }
+
+    @Test
+    public void displayScaleClampsToWindowsRangeAndFullDesktopUsesAtomicSwitchPresentation() {
+        WorkHostState.Display display = new WorkHostState.Display(1, 0, 0, 1920, 1080, 100,
+                "landscape", true);
+        assertEquals(100, display.withScale(10).scalePct);
+        assertEquals(500, display.withScale(900).scalePct);
+        assertEquals(200, display.withScale(200).scalePct);
+        assertTrue(display.withScale(200).rotated().isPortrait());
+
+        ComputerDetails host = NativeApiFixtures.nativeHost("pc", "PC", true);
+        HostEndpoint endpoint = HostEndpoint.of(host, "unique", NativeApiFixtures.crypto());
+        List<String> calls = new ArrayList<>();
+        List<String> args = new ArrayList<>();
+        NativeApiClient sequencedClient = new NativeApiClient((ep, op, arg) -> {
+            calls.add(ep.hostUuid + "|" + op);
+            args.add(arg);
+            if ("workstation.session".equals(op)) {
+                Json.Obj req = Json.parseObject(arg);
+                Json.Obj action = req.getObject("action");
+                if ("switch_presentation".equals(action.getString("action"))) {
+                    String target = action.getString("target");
+                    return NativeApiFixtures.ok("{\"result\":\"ticket\",\"request_id\":4,\"ticket\":{"
+                            + "\"attachment_token\":\"opaque-attachment\",\"generation\":2,"
+                            + "\"role\":\"control\",\"scope\":\"" + target + "\","
+                            + "\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}");
+                }
+                return NativeApiFixtures.ok(TICKET_JSON);
+            }
+            if ("workstation.viewers".equals(op)) {
+                return NativeApiFixtures.ok("{\"revision\":10,\"generation\":2,\"request_id\":5,"
+                        + "\"viewers\":[{\"visit\":9,\"role\":\"viewer\",\"device\":\"Tablet\","
+                        + "\"since_unix_ms\":1792303212000},{\"visit\":12,\"role\":\"viewer\","
+                        + "\"device\":\"Phone\",\"since_unix_ms\":1792303224000}]}");
+            }
+            throw new NativeApiException(NativeApiException.Kind.UNAVAILABLE, op);
+        }, endpoint);
+        WorkHostState state = new WorkHostState(sequencedClient, Runnable::run, Runnable::run);
+        state.applyStatusJson(Json.parseObject(CAPS_STATUS));
+        state.start();
+        assertEquals(1, state.viewers().size());
+        calls.clear();
+        args.clear();
+
+        // 1. Atomic switch to Full Desktop disconnecting viewers sends exact SessionAction JSON.
+        WorkHostState.AttachmentIdentity dialogIdentity = state.currentAttachmentIdentity();
+        state.switchToFullDesktopDisconnectingViewers(
+                state.captureViewerAudienceSnapshot(), dialogIdentity);
+        assertEquals(WorkHostState.PresentationKind.FULL_DESKTOP, state.presentationKind());
+        assertEquals(Arrays.asList("pc|workstation.session"), calls);
+        Json.Obj sent = Json.parseObject(args.get(0));
+        assertEquals("opaque-attachment", sent.getString("attachment"));
+        assertEquals(2L, sent.getUnsignedLong("expected_generation"));
+        assertEquals(7L, sent.getUnsignedLong("expected_revision"));
+        Json.Obj action = sent.getObject("action");
+        assertEquals("switch_presentation", action.getString("action"));
+        assertEquals("desktop", action.getString("target"));
+        assertTrue(action.getBoolean("disconnect_viewers"));
+        assertFalse(action.has("reauthorize_viewers"));
+        assertTrue(state.viewers().isEmpty());
+
+        // 2. Switching back to Apps sends target="apps" with neither viewer option.
+        calls.clear();
+        args.clear();
+        state.setPresentationKind(WorkHostState.PresentationKind.APPS);
+        assertEquals(WorkHostState.PresentationKind.APPS, state.presentationKind());
+        assertEquals(Arrays.asList("pc|workstation.session"), calls);
+        Json.Obj appsAction = Json.parseObject(args.get(0)).getObject("action");
+        assertEquals("switch_presentation", appsAction.getString("action"));
+        assertEquals("apps", appsAction.getString("target"));
+        assertFalse(appsAction.has("disconnect_viewers"));
+        assertFalse(appsAction.has("reauthorize_viewers"));
+
+        // 3. Reauthorizing explicit viewer visit IDs requires matching live viewers, then sends exact array.
+        state.refreshViewers();
+        assertEquals(2, state.viewers().size());
+        calls.clear();
+        args.clear();
+        // Mismatched viewer visit set is refused locally before sending switch_presentation!
+        state.switchToFullDesktopReauthorizingViewers(
+                Collections.singletonList(9L), state.currentAttachmentIdentity());
+        assertEquals(WorkHostState.PresentationKind.APPS, state.presentationKind());
+        assertFalse("Mismatched reauthorize set must not submit switch_presentation",
+                calls.contains("pc|workstation.session"));
+        assertTrue("Audience drift triggers viewers refresh",
+                calls.contains("pc|workstation.viewers"));
+
+        calls.clear();
+        args.clear();
+        state.switchToFullDesktopReauthorizingViewers(
+                Arrays.asList(9L, 12L), state.currentAttachmentIdentity());
+        assertEquals(WorkHostState.PresentationKind.FULL_DESKTOP, state.presentationKind());
+        Json.Obj reauthAction = Json.parseObject(args.get(0)).getObject("action");
+        assertEquals("switch_presentation", reauthAction.getString("action"));
+        assertEquals("desktop", reauthAction.getString("target"));
+        assertFalse(reauthAction.has("disconnect_viewers"));
+        assertEquals(2, reauthAction.getArray("reauthorize_viewers").length());
+        assertEquals(9L, reauthAction.getArray("reauthorize_viewers").getLong(0));
+        assertEquals(12L, reauthAction.getArray("reauthorize_viewers").getLong(1));
+    }
+
+    @Test
+    public void startPassesObservedBaselineAndClearsStaleEndedPhaseOnTicket() {
+        String endedStatus = STATUS_JSON
+                .replace("\"revision\":7", "\"revision\":12")
+                .replace("\"generation\":2", "\"generation\":5")
+                .replace("\"phase\":\"active\"", "\"phase\":\"ended\"");
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(endedStatus));
+        WorkHostState state = state();
+        state.refreshStatus();
+        assertTrue(state.isEnded());
+        assertEquals(5, state.generation());
+        assertEquals(12, state.revision());
+
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        state.start();
+        Json.Obj sent = body(1);
+        assertEquals("start", sent.getObject("action").getString("action"));
+        assertEquals(5, sent.getUnsignedLong("expected_generation"));
+        assertEquals(12, sent.getUnsignedLong("expected_revision"));
+        assertFalse("Stale ended phase must clear immediately on ticket acceptance", state.isEnded());
+        assertEquals("active", state.phase());
+    }
+
+    @Test
+    public void fullDesktopFailsClosedOnHostRefusalWrongScopeOrStaleDialogAttachment() {
+        ComputerDetails host = NativeApiFixtures.nativeHost("pc", "PC", true);
+        HostEndpoint endpoint = HostEndpoint.of(host, "unique", NativeApiFixtures.crypto());
+        final String[] mode = {"wrong_scope"};
+        final int[] viewerRefreshCount = {0};
+        final int[] switchCalls = {0};
+        NativeApiClient client = new NativeApiClient((ep, op, arg) -> {
+            if ("workstation.session".equals(op)) {
+                Json.Obj req = Json.parseObject(arg);
+                if ("switch_presentation".equals(req.getObject("action").getString("action"))) {
+                    switchCalls[0]++;
+                    if ("wrong_scope".equals(mode[0])) {
+                        return NativeApiFixtures.ok("{\"result\":\"ticket\",\"request_id\":4,"
+                                + "\"ticket\":{\"attachment_token\":\"opaque-attachment\","
+                                + "\"generation\":2,\"role\":\"control\",\"scope\":\"apps\","
+                                + "\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}");
+                    }
+                    if ("confirm_required".equals(mode[0])) {
+                        return NativeApiFixtures.ok("{\"result\":\"refused\",\"request_id\":4,"
+                                + "\"reason\":\"confirm_required\","
+                                + "\"message\":\"Audience changed; confirm again.\"}");
+                    }
+                    if ("revision_conflict".equals(mode[0])) {
+                        return NativeApiFixtures.ok("{\"result\":\"refused\",\"request_id\":4,"
+                                + "\"reason\":\"revision_conflict\","
+                                + "\"message\":\"Viewer list changed.\"}");
+                    }
+                    if ("not_permitted".equals(mode[0])) {
+                        return NativeApiFixtures.ok("{\"result\":\"refused\",\"request_id\":4,"
+                                + "\"reason\":\"not_permitted\","
+                                + "\"message\":\"Desktop presentation is not permitted.\"}");
+                    }
+                }
+                return NativeApiFixtures.ok(TICKET_JSON);
+            }
+            if ("workstation.viewers".equals(op)) {
+                viewerRefreshCount[0]++;
+                return NativeApiFixtures.ok("{\"revision\":9,\"generation\":2,\"request_id\":5,"
+                        + "\"viewers\":[{\"visit\":9,\"role\":\"viewer\",\"device\":\"Tablet\","
+                        + "\"since_unix_ms\":1792303212000},{\"visit\":15,\"role\":\"viewer\","
+                        + "\"device\":\"Phone\",\"since_unix_ms\":1792303260000}]}");
+            }
+            throw new NativeApiException(NativeApiException.Kind.UNAVAILABLE, op);
+        }, endpoint);
+        WorkHostState state = new WorkHostState(client, Runnable::run, Runnable::run);
+        state.applyStatusJson(Json.parseObject(CAPS_STATUS));
+        state.start();
+        java.util.Set<String> snapshot = state.captureViewerAudienceSnapshot();
+        WorkHostState.AttachmentIdentity attachmentA = state.currentAttachmentIdentity();
+
+        // Case 1: Host Ticket with scope != "desktop" keeps APPS.
+        state.switchToFullDesktopDisconnectingViewers(snapshot, attachmentA);
+        assertEquals(WorkHostState.PresentationKind.APPS, state.presentationKind());
+
+        // Case 2: Refused(confirm_required) keeps APPS and refreshes viewers (now 2 viewers).
+        mode[0] = "confirm_required";
+        state.switchToFullDesktopDisconnectingViewers(snapshot, attachmentA);
+        assertEquals(WorkHostState.PresentationKind.APPS, state.presentationKind());
+        assertEquals(1, viewerRefreshCount[0]);
+
+        // Case 2b (B2): Submitting with stale captured audience after viewers changed refuses locally
+        // without calling workstation.session and refreshes viewers again!
+        int switchesBeforeDrift = switchCalls[0];
+        state.switchToFullDesktopDisconnectingViewers(snapshot, attachmentA);
+        assertEquals(WorkHostState.PresentationKind.APPS, state.presentationKind());
+        assertEquals("Stale captured viewer audience must not call switch_presentation",
+                switchesBeforeDrift, switchCalls[0]);
+        assertEquals(2, viewerRefreshCount[0]);
+
+        // Re-capture updated audience snapshot for Cases 3 & 4.
+        java.util.Set<String> updatedSnapshot = state.captureViewerAudienceSnapshot();
+
+        // Case 3: Refused(revision_conflict) keeps APPS and refreshes viewers.
+        mode[0] = "revision_conflict";
+        state.switchToFullDesktopDisconnectingViewers(updatedSnapshot, attachmentA);
+        assertEquals(WorkHostState.PresentationKind.APPS, state.presentationKind());
+        assertEquals(3, viewerRefreshCount[0]);
+
+        // Case 4: Refused(not_permitted) keeps APPS without claiming desktop.
+        mode[0] = "not_permitted";
+        state.switchToFullDesktopDisconnectingViewers(updatedSnapshot, attachmentA);
+        assertEquals(WorkHostState.PresentationKind.APPS, state.presentationKind());
+
+        // Case 5: Dialog identity captured on attachment A cannot commit after attachment changes to B!
+        state.markTransportLost();
+        state.start(); // attachment B (new epoch)
+        int callsBefore = switchCalls[0];
+        state.switchToFullDesktopDisconnectingViewers(updatedSnapshot, attachmentA);
+        assertEquals("Dialog created on attachment A must not send switch on attachment B",
+                callsBefore, switchCalls[0]);
+        assertEquals(WorkHostState.PresentationKind.APPS, state.presentationKind());
+    }
+
+    @Test
+    public void distinctHostStatesHaveUniqueAttachmentIdentitiesAndEmptyDisplaysFailClosed() {
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        WorkHostState stateA = state();
+        stateA.start();
+        WorkHostState.AttachmentIdentity idA = stateA.currentAttachmentIdentity();
+
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        WorkHostState stateB = state();
+        stateB.start();
+        WorkHostState.AttachmentIdentity idB = stateB.currentAttachmentIdentity();
+
+        // B4: Distinct controller/state instances with identical epochs/generations/roles/scopes
+        // must NEVER compare equal!
+        assertNotNull(idA);
+        assertNotNull(idB);
+        assertEquals(idA.epoch, idB.epoch);
+        assertEquals(idA.generation, idB.generation);
+        assertEquals(idA.role, idB.role);
+        assertEquals(idA.scope, idB.scope);
+        assertFalse("Distinct instances must have unique controllerInstanceId", idA.equals(idB));
+        assertFalse(stateB.matchesAttachment(idA));
+        assertTrue(stateA.matchesAttachment(idA));
+
+        // M2: applyDisplays must refuse when no verified display list has been loaded yet.
+        transport.calls.clear();
+        assertTrue(stateA.displays().isEmpty());
+        stateA.applyDisplays(Collections.singletonList(new WorkHostState.Display(
+                1, 0, 0, 1920, 1080, 100, "landscape", true)));
+        assertTrue("applyDisplays with empty monitor list must not contact host",
+                transport.calls.isEmpty());
+        assertNotNull(stateA.lastError());
+    }
+
+    @Test
+    public void singlePanelDisplayValidationEnforcesDecision1AContract() {
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        WorkHostState state = state();
+        state.start();
+        state.applyDisplaysJson(Json.parseObject(
+                "{\"revision\":5,\"displays\":[{\"id\":1,\"x\":0,\"y\":0,\"width\":1920,"
+                        + "\"height\":1080,\"scale_pct\":100,\"orientation\":\"landscape\","
+                        + "\"primary\":true}]}"));
+        transport.calls.clear();
+        transport.arguments.clear();
+
+        // Wrong display ID
+        state.applyDisplays(Collections.singletonList(new WorkHostState.Display(
+                2, 0, 0, 1920, 1080, 100, "landscape", true)));
+        // Non-zero origin / non-primary
+        state.applyDisplays(Collections.singletonList(new WorkHostState.Display(
+                1, 10, 0, 1920, 1080, 100, "landscape", true)));
+        state.applyDisplays(Collections.singletonList(new WorkHostState.Display(
+                1, 0, 0, 1920, 1080, 100, "landscape", false)));
+        // Out of range / odd width
+        state.applyDisplays(Collections.singletonList(new WorkHostState.Display(
+                1, 0, 0, 199, 1080, 100, "landscape", true)));
+        state.applyDisplays(Collections.singletonList(new WorkHostState.Display(
+                1, 0, 0, 1921, 1080, 100, "landscape", true)));
+        // Orientation vs width/height mismatch
+        state.applyDisplays(Collections.singletonList(new WorkHostState.Display(
+                1, 0, 0, 1920, 1080, 100, "portrait", true)));
+        // Scale out of 100..500
+        state.applyDisplays(Collections.singletonList(new WorkHostState.Display(
+                1, 0, 0, 1920, 1080, 75, "landscape", true)));
+        // matchClientDisplay invalid odd width and HDR=true
+        state.matchClientDisplay(1081, 1920, 60000, false);
+        state.matchClientDisplay(1920, 1080, 60000, true);
+        assertTrue("Invalid single-panel requests must never contact the host",
+                transport.calls.isEmpty());
+
+        // Rotating landscape 1920x1080 swaps dimensions to 1080x1920 portrait (even width!).
+        WorkHostState.Display rotated = state.displays().get(0).rotated();
+        assertEquals("portrait", rotated.orientation);
+        assertEquals(1080, rotated.width);
+        assertEquals(1920, rotated.height);
+        transport.reply("pc", "workstation.displays", NativeApiFixtures.ok(DISPLAYS_JSON));
+        state.applyDisplays(Collections.singletonList(rotated));
+        assertEquals(1, transport.calls.size());
+    }
+
+    @Test
+    public void staleAsyncCallbacksFromPreviousAttachmentAreDropped() {
+        List<Runnable> deferredWorker = new ArrayList<>();
+        WorkHostState state = new WorkHostState(client(), deferredWorker::add, Runnable::run);
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        state.start();
+        deferredWorker.remove(0).run();
+        assertTrue(state.hasAttachment());
+
+        transport.reply("pc", "workstation.apps", NativeApiFixtures.ok(APPS_JSON));
+        state.refreshApps();
+        assertEquals(1, deferredWorker.size());
+        Runnable staleAppsJob = deferredWorker.remove(0);
+
+        // Detach before the queued job runs.
+        state.markTransportLost();
+        assertFalse(state.hasAttachment());
+        staleAppsJob.run();
+        assertTrue("Stale job from prior attachment must not mutate apps", state.apps().isEmpty());
+    }
+
+    @Test
+    public void generationChangeAfterApplyFileEventClearsUnmodifiableListsWithoutThrowing() {
+        WorkHostState state = state();
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        state.start();
+        assertEquals(2L, state.generation());
+
+        // Populate transfers and fileOffers (both stored as Collections.unmodifiableList).
+        state.applyFileEvent(new WorkSessionBridge.FileEvent(
+                11L, "notes.txt", "download", "resumable", 10, 100, null));
+        state.addFileOffer(new WorkHostState.FileOffer(
+                "offer-1", "slide.pdf", "download", 2048, true));
+        assertEquals(1, state.transfers().size());
+        assertEquals(1, state.fileOffers().size());
+
+        // Reattach on a DIFFERENT generation (generation 3): must NOT throw
+        // UnsupportedOperationException from calling .clear() on unmodifiable lists!
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                "{\"result\":\"ticket\",\"request_id\":2,\"ticket\":{"
+                        + "\"attachment_token\":\"gen3-token\",\"generation\":3,"
+                        + "\"role\":\"control\",\"scope\":\"1\","
+                        + "\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}"));
+        state.resume();
+        assertNull("Generation change must not fail with UnsupportedOperationException",
+                state.lastError());
+        assertTrue(state.hasAttachment());
+        assertEquals(3L, state.generation());
+        assertTrue("Old transfers must be cleared on generation change", state.transfers().isEmpty());
+        assertTrue("Old file offers must be cleared on generation change", state.fileOffers().isEmpty());
+    }
+
+    @Test
+    public void attachmentInvalidationClearsCachedDisplaysAndRevision() {
+        WorkHostState state = state();
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        state.start();
+        transport.reply("pc", "workstation.displays", NativeApiFixtures.ok(DISPLAYS_JSON));
+        state.refreshDisplays();
+        assertEquals(2, state.displays().size());
+        assertEquals(5L, state.displaysRevision());
+
+        // Transport loss invalidates attachment state -> clears cached displays & revision.
+        state.markTransportLost();
+        assertTrue("Cached displays must be cleared on attachment invalidation",
+                state.displays().isEmpty());
+        assertEquals(0L, state.displaysRevision());
+
+        // Reattaching on a new attachment must NOT reuse unverified cached displays.
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        state.resume();
+        assertTrue(state.displays().isEmpty());
+        assertEquals(0L, state.displaysRevision());
+        transport.calls.clear();
+        state.applyDisplays(Collections.singletonList(new WorkHostState.Display(
+                1, 0, 0, 1920, 1080, 100, "landscape", true)));
+        assertTrue("applyDisplays must fail closed until displays are refreshed for new attachment",
+                transport.calls.isEmpty());
+        assertNotNull(state.lastError());
+
+        // Revocation also clears cached displays & revision.
+        transport.reply("pc", "workstation.displays", NativeApiFixtures.ok(DISPLAYS_JSON));
+        state.refreshDisplays();
+        assertEquals(2, state.displays().size());
+        assertEquals(5L, state.displaysRevision());
+        state.revokeAttachment();
+        assertTrue(state.displays().isEmpty());
+        assertEquals(0L, state.displaysRevision());
+    }
+
 }

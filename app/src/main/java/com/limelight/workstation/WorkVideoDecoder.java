@@ -14,8 +14,11 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.LongConsumer;
 
 /**
  * Decodes authenticated H.264, HEVC and AV1 Work access units directly onto one or more live
@@ -46,6 +49,17 @@ public final class WorkVideoDecoder {
         void onBlankChanged(boolean blanked);
     }
 
+    /** Notified when a decoded frame actually renders to a surface or that surface blanks. */
+    public interface FramePresentationListener {
+        /**
+         * Returns {@code true} only when presentation confirmation succeeded and the surface may
+         * unblank; returning {@code false} keeps the decoder blanked.
+         */
+        boolean onFrameRendered(long window, long incarnation, long revision, int width, int height);
+
+        void onPresentationBlanked(long window);
+    }
+
     /** Testable hardware seam around one platform decoder instance. */
     public interface CodecSink {
         /**
@@ -58,6 +72,13 @@ public final class WorkVideoDecoder {
         /** Queues one complete access unit. Returns false on any decode/queue failure. */
         boolean queueAccessUnit(@NonNull byte[] data, int offset, int length,
                                 long presentationTimeUs, boolean keyFrame);
+
+        /**
+         * Non-blockingly drains decoded output buffers onto the target {@link Surface}, invoking
+         * {@code onRenderedPtsUs} with each rendered buffer's exact {@code presentationTimeUs}.
+         * Returns {@code false} if the codec reports a fatal dequeue/release error.
+         */
+        boolean drainOutput(@NonNull LongConsumer onRenderedPtsUs);
 
         /** Stops and releases the decoder immediately. Must be idempotent. */
         void release();
@@ -128,16 +149,41 @@ public final class WorkVideoDecoder {
         }
     }
 
+    private static final int MAX_PENDING_SUBMISSIONS = 64;
+
+    private static final class SubmittedFrame {
+        final long window;
+        final long incarnation;
+        final long revision;
+        final int width;
+        final int height;
+
+        SubmittedFrame(long window, long incarnation, long revision, int width, int height) {
+            this.window = window;
+            this.incarnation = incarnation;
+            this.revision = revision;
+            this.width = width;
+            this.height = height;
+        }
+    }
+
     private final CodecFactory factory;
     @Nullable private final KeyframeRequester keyframeRequester;
     @Nullable private final BlankListener blankListener;
+    @Nullable private FramePresentationListener presentationListener;
     private final Map<Long, Surface> surfaces = new HashMap<>();
+    private final LinkedHashMap<Long, SubmittedFrame> pendingSubmissions = new LinkedHashMap<>();
 
     @Nullable private CodecSink sink;
     @Nullable private String activeMime;
     private int activeWidth;
     private int activeHeight;
-    private long activeSurfaceId = Long.MIN_VALUE;
+    private boolean hasActiveSurface;
+    private long activeSurfaceId;
+    private boolean hasActiveWindow;
+    private long activeWindowId;
+    private long activeIncarnation;
+    private long nextSubmissionPtsUs = 1L;
     private boolean awaitingKeyframe = true;
     private boolean keyframeRequested;
     private boolean blanked = true;
@@ -163,12 +209,18 @@ public final class WorkVideoDecoder {
         this.blankListener = blankListener;
     }
 
+    /** Registers a verified frame-presentation observer (unblank + native receipt ack). */
+    public synchronized void setPresentationListener(
+            @Nullable FramePresentationListener listener) {
+        this.presentationListener = listener;
+    }
+
     /** Registers or replaces the live surface for a Work surface/window id. */
     public synchronized void setSurface(long surfaceId, @NonNull Surface surface) {
         if (surface == null) throw new IllegalArgumentException("surface");
         Surface previous = surfaces.put(surfaceId, surface);
         if (previous == surface) return;
-        if (activeSurfaceId == surfaceId || previous != null) {
+        if ((hasActiveSurface && activeSurfaceId == surfaceId) || previous != null) {
             resetForSurfaceChangeLocked(true);
         } else if (sink == null) {
             // A fresh surface after dropped frames needs an independent picture.
@@ -181,8 +233,7 @@ public final class WorkVideoDecoder {
     public synchronized void removeSurface(long surfaceId) {
         Surface removed = surfaces.remove(surfaceId);
         if (removed == null) return;
-        if (activeSurfaceId == surfaceId) {
-            activeSurfaceId = Long.MIN_VALUE;
+        if (hasActiveSurface && activeSurfaceId == surfaceId) {
             resetForSurfaceChangeLocked(false);
         }
     }
@@ -191,12 +242,20 @@ public final class WorkVideoDecoder {
     public synchronized void onSurfaceChanged(long surfaceId, @NonNull Surface surface) {
         if (surface == null) throw new IllegalArgumentException("surface");
         surfaces.put(surfaceId, surface);
-        if (activeSurfaceId == surfaceId || sink != null) {
+        if ((hasActiveSurface && activeSurfaceId == surfaceId) || sink != null) {
             resetForSurfaceChangeLocked(true);
         } else {
             awaitingKeyframe = true;
             requestKeyframeLocked();
         }
+    }
+
+    /**
+     * Non-blockingly drains any decoded output buffers already ready in the active codec so a
+     * delayed lone IDR confirms presentation even without a following input frame.
+     */
+    public synchronized void drainOutput() {
+        drainPendingOutputLocked();
     }
 
     /** Decodes one access unit; drops deltas until a fresh IDR after any error or reconfig. */
@@ -209,30 +268,41 @@ public final class WorkVideoDecoder {
                 requestKeyframeLocked();
                 return;
             }
-            long surfaceKey = resolveSurfaceKeyLocked(frame.window);
-            if (surfaceKey == Long.MIN_VALUE) return;
+            Long surfaceKey = resolveSurfaceKeyLocked(frame.window);
+            if (surfaceKey == null) return;
+            long resolvedSurfaceId = surfaceKey.longValue();
             Surface surface = surfaces.get(surfaceKey);
             if (surface == null || !surface.isValid()) {
-                if (activeSurfaceId == surfaceKey) {
-                    activeSurfaceId = Long.MIN_VALUE;
+                if (hasActiveSurface && activeSurfaceId == resolvedSurfaceId) {
                     resetForSurfaceChangeLocked(false);
                 }
                 return;
             }
             boolean needsConfig = sink == null || !mime.equals(activeMime)
                     || frame.width != activeWidth || frame.height != activeHeight
-                    || surfaceKey != activeSurfaceId;
+                    || !hasActiveSurface || resolvedSurfaceId != activeSurfaceId
+                    || !hasActiveWindow || frame.window != activeWindowId
+                    || frame.incarnation != activeIncarnation;
             if (needsConfig) {
+                boolean hadCodec = sink != null;
+                long previousWindow = hasActiveWindow
+                        ? activeWindowId
+                        : (hasActiveSurface ? activeSurfaceId : 0L);
                 if (!frame.idr) {
-                    if (sink != null) {
+                    if (hadCodec) {
                         releaseCodecLocked();
                         setBlankedLocked(true);
+                        notifyBlankedLocked(previousWindow);
                     }
                     awaitingKeyframe = true;
                     requestKeyframeLocked();
                     return;
                 }
                 releaseCodecLocked();
+                setBlankedLocked(true);
+                if (hadCodec) {
+                    notifyBlankedLocked(previousWindow);
+                }
                 CodecSink created = null;
                 try {
                     created = factory.create();
@@ -242,7 +312,11 @@ public final class WorkVideoDecoder {
                     activeMime = mime;
                     activeWidth = frame.width;
                     activeHeight = frame.height;
-                    activeSurfaceId = surfaceKey;
+                    hasActiveSurface = true;
+                    activeSurfaceId = resolvedSurfaceId;
+                    hasActiveWindow = true;
+                    activeWindowId = frame.window;
+                    activeIncarnation = frame.incarnation;
                     awaitingKeyframe = true;
                     keyframeRequested = false;
                 } catch (IOException | RuntimeException failure) {
@@ -253,7 +327,6 @@ public final class WorkVideoDecoder {
                         }
                     }
                     releaseCodecLocked();
-                    activeSurfaceId = Long.MIN_VALUE;
                     awaitingKeyframe = true;
                     setBlankedLocked(true);
                     requestKeyframeLocked();
@@ -264,24 +337,36 @@ public final class WorkVideoDecoder {
                 requestKeyframeLocked();
                 return;
             }
+            long submissionToken = nextSubmissionPtsUs++;
             boolean queued;
             try {
                 queued = sink.queueAccessUnit(frame.data, frame.offset, frame.length,
-                        frame.timestampUs, frame.idr);
+                        submissionToken, frame.idr);
             } catch (RuntimeException failure) {
                 queued = false;
             }
             if (!queued) {
+                long failedWindow = hasActiveWindow ? activeWindowId : frame.window;
                 releaseCodecLocked();
                 awaitingKeyframe = true;
                 keyframeRequested = false;
                 setBlankedLocked(true);
+                notifyBlankedLocked(failedWindow);
                 requestKeyframeLocked();
                 return;
             }
+            if (pendingSubmissions.size() >= MAX_PENDING_SUBMISSIONS) {
+                Iterator<Long> oldest = pendingSubmissions.keySet().iterator();
+                if (oldest.hasNext()) {
+                    oldest.next();
+                    oldest.remove();
+                }
+            }
+            pendingSubmissions.put(submissionToken, new SubmittedFrame(
+                    frame.window, frame.incarnation, frame.revision, frame.width, frame.height));
             awaitingKeyframe = false;
             keyframeRequested = false;
-            setBlankedLocked(false);
+            drainPendingOutputLocked();
         } finally {
             frame.wipe();
         }
@@ -289,14 +374,14 @@ public final class WorkVideoDecoder {
 
     /** Immediately stops/releases the codec, blanks every surface and discards pending state. */
     public synchronized void clear() {
+        long previous = hasActiveWindow
+                ? activeWindowId
+                : (hasActiveSurface ? activeSurfaceId : 0L);
         releaseCodecLocked();
-        activeMime = null;
-        activeWidth = 0;
-        activeHeight = 0;
-        activeSurfaceId = Long.MIN_VALUE;
         awaitingKeyframe = true;
         keyframeRequested = false;
         setBlankedLocked(true);
+        notifyBlankedLocked(previous);
     }
 
     /** Releases the codec and forgets every registered surface. */
@@ -362,22 +447,77 @@ public final class WorkVideoDecoder {
         }
     }
 
-    private long resolveSurfaceKeyLocked(long window) {
-        if (surfaces.containsKey(window)) return window;
-        if (surfaces.containsKey(0L)) return 0L;
-        return Long.MIN_VALUE;
+    @Nullable
+    private Long resolveSurfaceKeyLocked(long window) {
+        if (surfaces.containsKey(window)) return Long.valueOf(window);
+        if (surfaces.containsKey(0L)) return Long.valueOf(0L);
+        return null;
+    }
+
+    private void drainPendingOutputLocked() {
+        CodecSink active = sink;
+        if (active == null || !hasActiveWindow || !hasActiveSurface) return;
+        final SubmittedFrame[] latestRendered = {null};
+        boolean healthy;
+        try {
+            healthy = active.drainOutput(renderedToken -> {
+                SubmittedFrame matched = pendingSubmissions.get(renderedToken);
+                if (matched != null
+                        && matched.window == activeWindowId
+                        && matched.incarnation == activeIncarnation) {
+                    latestRendered[0] = matched;
+                    Iterator<Long> it = pendingSubmissions.keySet().iterator();
+                    while (it.hasNext()) {
+                        Long key = it.next();
+                        it.remove();
+                        if (key.longValue() == renderedToken) break;
+                    }
+                }
+            });
+        } catch (RuntimeException failure) {
+            healthy = false;
+        }
+        if (!healthy) {
+            long failedWindow = activeWindowId;
+            releaseCodecLocked();
+            awaitingKeyframe = true;
+            keyframeRequested = false;
+            setBlankedLocked(true);
+            notifyBlankedLocked(failedWindow);
+            requestKeyframeLocked();
+            return;
+        }
+        SubmittedFrame rendered = latestRendered[0];
+        if (rendered != null) {
+            boolean confirmed = presentationListener == null
+                    || presentationListener.onFrameRendered(rendered.window,
+                            rendered.incarnation, rendered.revision,
+                            rendered.width, rendered.height);
+            if (confirmed) {
+                setBlankedLocked(false);
+            } else {
+                setBlankedLocked(true);
+                notifyBlankedLocked(rendered.window);
+            }
+        }
     }
 
     private void resetForSurfaceChangeLocked(boolean requestKeyframe) {
+        long previous = hasActiveWindow
+                ? activeWindowId
+                : (hasActiveSurface ? activeSurfaceId : 0L);
         releaseCodecLocked();
-        activeMime = null;
-        activeWidth = 0;
-        activeHeight = 0;
-        activeSurfaceId = Long.MIN_VALUE;
         awaitingKeyframe = true;
         keyframeRequested = false;
         setBlankedLocked(true);
+        notifyBlankedLocked(previous);
         if (requestKeyframe) requestKeyframeLocked();
+    }
+
+    private void notifyBlankedLocked(long window) {
+        if (presentationListener != null) {
+            presentationListener.onPresentationBlanked(window);
+        }
     }
 
     private void releaseCodecLocked() {
@@ -386,7 +526,12 @@ public final class WorkVideoDecoder {
         activeMime = null;
         activeWidth = 0;
         activeHeight = 0;
-        activeSurfaceId = Long.MIN_VALUE;
+        hasActiveSurface = false;
+        activeSurfaceId = 0L;
+        hasActiveWindow = false;
+        activeWindowId = 0L;
+        activeIncarnation = 0L;
+        pendingSubmissions.clear();
         if (old != null) {
             try {
                 old.release();
@@ -468,6 +613,13 @@ public final class WorkVideoDecoder {
             } catch (RuntimeException failure) {
                 return false;
             }
+            return true;
+        }
+
+        @Override
+        public boolean drainOutput(@NonNull LongConsumer onRenderedPtsUs) {
+            MediaCodec active = codec;
+            if (active == null) return true;
             for (int i = 0; i < 16; i++) {
                 int outputIndex;
                 try {
@@ -476,11 +628,13 @@ public final class WorkVideoDecoder {
                     return false;
                 }
                 if (outputIndex >= 0) {
+                    long renderedPtsUs = bufferInfo.presentationTimeUs;
                     try {
                         active.releaseOutputBuffer(outputIndex, true);
                     } catch (RuntimeException failure) {
                         return false;
                     }
+                    onRenderedPtsUs.accept(renderedPtsUs);
                     continue;
                 }
                 if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED

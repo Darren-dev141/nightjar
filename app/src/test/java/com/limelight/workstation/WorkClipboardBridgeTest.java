@@ -25,6 +25,10 @@ public class WorkClipboardBridgeTest {
         int readCalls;
         boolean writeResult = true;
         boolean notifyOnWrite;
+        WorkClipboardBridge.Image image;
+        int imageWriteCalls;
+        int imageReadCalls;
+        boolean imageWriteResult = true;
 
         @Override
         @Nullable
@@ -56,6 +60,28 @@ public class WorkClipboardBridgeTest {
 
         void changeLocal(String next) {
             text = next;
+            if (listener != null) listener.run();
+        }
+
+        @Override
+        @Nullable
+        public WorkClipboardBridge.Image readImage() {
+            imageReadCalls++;
+            return image;
+        }
+
+        @Override
+        public boolean writeImage(@NonNull WorkClipboardBridge.Image next) {
+            imageWriteCalls++;
+            if (!imageWriteResult) return false;
+            image = next;
+            if (notifyOnWrite && listener != null) listener.run();
+            return true;
+        }
+
+        void changeLocalImage(WorkClipboardBridge.Image next) {
+            image = next;
+            text = "";
             if (listener != null) listener.run();
         }
     }
@@ -204,4 +230,118 @@ public class WorkClipboardBridgeTest {
         clipboard.changeLocal("sent");
         assertEquals(2, localSends.size());
     }
+
+    @Test
+    public void clipboardImageSyncRequiresGrantsSuppressesEchoesAndDetachesCleanly() {
+        FakeClipboard clipboard = new FakeClipboard();
+        List<WorkClipboardBridge.Image> localImages = new ArrayList<>();
+        List<String> localTexts = new ArrayList<>();
+        WorkClipboardBridge bridge = new WorkClipboardBridge(clipboard,
+                new WorkClipboardBridge.Listener() {
+                    @Override public void onLocalClipboardText(@NonNull String text) {
+                        localTexts.add(text);
+                    }
+
+                    @Override public void onLocalClipboardImage(@NonNull WorkClipboardBridge.Image image) {
+                        localImages.add(image);
+                    }
+                });
+        bridge.updateGrants(true, true);
+        byte[] rgba = {1, 2, 3, 4, 5, 6, 7, 8};
+        assertTrue(bridge.applyRemoteImage(4, 2, 1, rgba));
+        assertEquals(1, clipboard.imageWriteCalls);
+        assertFalse("Duplicate revision is ignored", bridge.applyRemoteImage(4, 2, 1, rgba));
+        assertFalse("Malformed pixel length is refused", bridge.applyRemoteImage(5, 2, 2, rgba));
+        assertEquals(4, bridge.lastIncomingRevision());
+
+        // An echo of remote pixels is not sent back to the host.
+        clipboard.changeLocalImage(clipboard.image);
+        assertTrue(localImages.isEmpty());
+        WorkClipboardBridge.Image local = new WorkClipboardBridge.Image(1, 1,
+                new byte[]{9, 8, 7, 6});
+        clipboard.changeLocalImage(local);
+        assertEquals(1, localImages.size());
+        assertEquals(4, localImages.get(0).byteCount());
+        assertFalse("No text leaked into text callback", !localTexts.isEmpty());
+        // Local duplicate and remote echo of sent pixels are suppressed.
+        clipboard.changeLocalImage(local);
+        assertEquals(1, localImages.size());
+        assertFalse(bridge.applyRemoteImage(6, 1, 1, new byte[]{9, 8, 7, 6}));
+        assertEquals(1, clipboard.imageWriteCalls);
+
+        // Withdrawing read/write grants stops local image forwarding and remote writes.
+        clipboard.writeResult = false;
+        bridge.updateGrants(false, false);
+        assertFalse(bridge.applyRemoteImage(7, 1, 1, new byte[]{1, 1, 1, 1}));
+        clipboard.changeLocalImage(new WorkClipboardBridge.Image(1, 1,
+                new byte[]{4, 4, 4, 4}));
+        assertEquals(1, localImages.size());
+        assertFalse(bridge.toString().contains("Image"));
+    }
+
+    @Test
+    public void detachInvalidatesDelayedListenersAndClearsOnlyOwnedClipboardState() {
+        final int[] clearOwnedCalls = {0};
+        final Runnable[] leakedListener = {null};
+        WorkClipboardBridge.LocalClipboard tracking = new WorkClipboardBridge.LocalClipboard() {
+            String text;
+            @Override @Nullable public String readText() { return text; }
+            @Override public boolean writeText(@NonNull String next) {
+                text = next;
+                return true;
+            }
+            @Override public void setListener(@Nullable Runnable listener) {
+                leakedListener[0] = listener;
+            }
+            @Override public void clearListener() {
+                // Intentionally leave leakedListener[0] to simulate an already-queued callback.
+            }
+            @Override public void clearOwnedClipboard() {
+                clearOwnedCalls[0]++;
+                text = null;
+            }
+        };
+        List<String> sent = new ArrayList<>();
+        WorkClipboardBridge bridge = new WorkClipboardBridge(tracking, sent::add);
+        bridge.updateGrants(true, true);
+        assertTrue(bridge.applyRemote(1, "remote secret"));
+        assertTrue(leakedListener[0] != null);
+
+        bridge.detach();
+        assertEquals("Detach must clear session-owned clipboard items", 1, clearOwnedCalls[0]);
+
+        // Even if Android fires a queued listener callback after detach, it is ignored.
+        leakedListener[0].run();
+        assertTrue(sent.isEmpty());
+    }
+
+    @Test
+    public void acceptsHighBitUnsigned64BitRevisionsForTextAndImage() {
+        FakeClipboard clipboard = new FakeClipboard();
+        WorkClipboardBridge bridge = new WorkClipboardBridge(clipboard, null);
+        bridge.updateGrants(true, false);
+
+        long lowRev = 5L;
+        long highBitRev = 0x8000_0000_0000_0001L;
+        long maxUnsignedRev = 0xFFFF_FFFF_FFFF_FFFFL;
+
+        assertTrue(bridge.applyRemote(lowRev, "low"));
+        assertTrue("High-bit u64 revision >= 2^63 must be accepted as newer",
+                bridge.applyRemote(highBitRev, "high-text"));
+        assertEquals("high-text", clipboard.text);
+        assertEquals(highBitRev, bridge.lastIncomingRevision());
+
+        // Duplicate high-bit revision or smaller unsigned revision must be rejected.
+        assertFalse(bridge.applyRemote(highBitRev, "dup"));
+        assertFalse(bridge.applyRemote(100L, "older-unsigned"));
+
+        // u64::MAX must also be accepted for image clipboard.
+        byte[] rgba = new byte[]{1, 2, 3, 4};
+        assertTrue("u64::MAX revision must be accepted for image clipboard",
+                bridge.applyRemoteImage(maxUnsignedRev, 1, 1, rgba));
+        assertEquals(maxUnsignedRev, bridge.lastIncomingRevision());
+        assertFalse(bridge.applyRemoteImage(highBitRev, 1, 1, rgba));
+        assertFalse(bridge.applyRemote(0L, "zero-rejected"));
+    }
+
 }

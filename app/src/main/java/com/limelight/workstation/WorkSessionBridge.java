@@ -49,23 +49,32 @@ public interface WorkSessionBridge {
         public static final long NO_DISPLAY = 0L;
 
         public final long surfaceId;
+        public final long incarnation;
         @NonNull public final SurfaceKind kind;
         public final long appId;
         public final long displayId;
         public final int width;
         public final int height;
         public final boolean focused;
+        public final boolean presented;
 
         public Surface(long surfaceId, @NonNull SurfaceKind kind, long appId, long displayId,
                        int width, int height, boolean focused) {
+            this(surfaceId, 0L, kind, appId, displayId, width, height, focused, false);
+        }
+
+        public Surface(long surfaceId, long incarnation, @NonNull SurfaceKind kind, long appId,
+                       long displayId, int width, int height, boolean focused, boolean presented) {
             if (kind == null) throw new IllegalArgumentException("kind");
             this.surfaceId = surfaceId;
+            this.incarnation = incarnation;
             this.kind = kind;
             this.appId = appId;
             this.displayId = displayId;
             this.width = Math.max(0, width);
             this.height = Math.max(0, height);
             this.focused = focused;
+            this.presented = presented;
         }
 
         public boolean isApplication() {
@@ -116,12 +125,71 @@ public interface WorkSessionBridge {
     /** Sends one pointer event in surface-scoped client coordinates. */
     void sendPointer(int action, int surfaceId, float x, float y, int buttons, float pressure);
 
+    /** Sends one pointer event preserving full 64-bit window and incarnation identifiers. */
+    default void sendPointer(int action, long surfaceId, long incarnation, float x, float y,
+                             int buttons, float pressure) {
+        sendPointer(action, (int) surfaceId, x, y, buttons, pressure);
+    }
+
     /** Sends one stylus event in surface-scoped client coordinates with tilt and orientation. */
     void sendStylus(int action, int surfaceId, float x, float y, float pressure,
                     float tiltRadians, float orientationRadians, int buttons, boolean eraser);
 
+    /** Sends one stylus event preserving full 64-bit window and incarnation identifiers. */
+    default void sendStylus(int action, long surfaceId, long incarnation, float x, float y,
+                            float pressure, float tiltRadians, float orientationRadians,
+                            int buttons, boolean eraser) {
+        sendStylus(action, (int) surfaceId, x, y, pressure, tiltRadians, orientationRadians,
+                buttons, eraser);
+    }
+
+    /** Sends one native scroll wheel event (`RWIP` kind 7) at surface coordinates. */
+    default void sendWheel(int surfaceId, int x, int y, int dx, int dy) {
+    }
+
+    /** Sends one native scroll wheel event preserving full 64-bit surface identifiers. */
+    default void sendWheel(long surfaceId, long incarnation, int x, int y, int dx, int dy) {
+        sendWheel((int) surfaceId, x, y, dx, dy);
+    }
+
+    /**
+     * Sends one native stylus/pen sample (`RWIP` kind 8): pressure 0..1024, tilt -90..90, pen
+     * button and flag masks.
+     */
+    default void sendPen(int action, int surfaceId, float x, float y, float pressure,
+                         int tiltX, int tiltY, int buttons, int flags) {
+    }
+
+    /** Sends one native pen sample preserving full 64-bit surface identifiers. */
+    default void sendPen(int action, long surfaceId, long incarnation, float x, float y,
+                         float pressure, int tiltX, int tiltY, int buttons, int flags) {
+        sendPen(action, (int) surfaceId, x, y, pressure, tiltX, tiltY, buttons, flags);
+    }
+
+    /** Emits a clean zero-pressure pen lift if pen contact is currently held. */
+    default void releasePen() {
+    }
+
     /** Releases every held remote key, button, pointer and stylus state immediately. */
     void releaseInput();
+
+    /** Mirrors host capabilities and this device's live Tablet grant into the native session. */
+    default void setCapabilities(boolean securityKey, boolean wheelInput, boolean penInput,
+                                 boolean clipboardImage, boolean filesDownload,
+                                 boolean multiApp, boolean microphone,
+                                 boolean desktopPresentation, boolean tabletGranted) {
+    }
+
+    /** True when the native handle survives a transient disconnect for reconnect + file resume. */
+    default boolean supportsReconnect() {
+        return false;
+    }
+
+    /** Reattaches a retained native session handle with a fresh host ticket. */
+    default boolean reconnect(@NonNull NativeWorkstation.AttachmentTicket ticket,
+                              @NonNull byte[] hostCertDer) {
+        return false;
+    }
 
     /** Selects how the attached session should present its surfaces on this device. */
     void setPresentationMode(@NonNull PresentationMode mode);
@@ -236,6 +304,72 @@ public interface WorkSessionBridge {
         return null;
     }
 
+    /** True when the last poll indicated the decoder needs a fresh keyframe. */
+    default boolean lastRequestKeyframe() {
+        return false;
+    }
+
+    /** True when a negotiated {@code RWBN} kind 5/6 video receiver is active. */
+    default boolean isVideoLive() {
+        return false;
+    }
+
+    /** True only when a verified workspace video receiver ({@code RWBN} kind 6) is active. */
+    default boolean isVideoWorkspace() {
+        return false;
+    }
+
+    /** True when a {@code Service::Input} route is bound for the focused presented surface. */
+    default boolean isInputLive() {
+        return false;
+    }
+
+    /** True when a {@code Service::Clipboard} route is bound with clipboard-file read access. */
+    default boolean isClipboardFilesReadLive() {
+        return isConnected();
+    }
+
+    /** True when a {@code Service::Clipboard} route is bound with clipboard-file write access. */
+    default boolean isClipboardFilesWriteLive() {
+        return isConnected();
+    }
+
+    /** True while a video or file {@code RWBN} reply is currently in flight. */
+    default boolean isNegotiationInFlight() {
+        return false;
+    }
+
+    /** Non-blockingly drains one native transport event and returns its event name. */
+    @Nullable
+    default String pollTransportEvent() {
+        return null;
+    }
+
+    /** Initiates authenticated {@code RWBN} kind 5/6 video negotiation. */
+    default boolean beginVideo(boolean workspace) {
+        return controlChannel("{\"op\":\"begin_video\",\"workspace\":" + workspace + "}");
+    }
+
+    /** Acknowledges that a decoded frame actually rendered onto a live surface. */
+    default boolean confirmVideoPresented(long surfaceId, long incarnation, long revision) {
+        return false;
+    }
+
+    /** Notifies native policy that a surface blanked so input is stopped immediately. */
+    default boolean videoSurfaceBlanked(long surfaceId, long incarnation) {
+        return false;
+    }
+
+    /** Routes focus to the exact 64-bit surface key. */
+    default boolean focusSurface(long surfaceId, long incarnation) {
+        return false;
+    }
+
+    /** Establishes {@code Service::Input} for the focused presented surface. */
+    default boolean beginInput(long surfaceId, long incarnation) {
+        return false;
+    }
+
     /** One authenticated host WebAuthn message: a sanitized CTAP2 request or a host cancel. */
     final class WebAuthnMessage {
         public enum Kind { REQUEST, CANCEL }
@@ -293,6 +427,185 @@ public interface WorkSessionBridge {
 
     /** Sends an explicit {@code RWWA::Cancel} for the exact ceremony id. */
     default boolean cancelWebAuthn(@NonNull byte[] ceremonyId) {
+        return false;
+    }
+
+    /** One granted incoming host clipboard RGBA image. Bytes are wiped after application. */
+    final class ClipboardImage {
+        public final long revision;
+        public final int width;
+        public final int height;
+        private final byte[] rgba;
+
+        public ClipboardImage(long revision, int width, int height, @NonNull byte[] rgba) {
+            if (rgba == null) throw new IllegalArgumentException("rgba");
+            this.revision = revision;
+            this.width = width;
+            this.height = height;
+            this.rgba = rgba.clone();
+        }
+
+        @NonNull
+        public byte[] rgba() {
+            return rgba.clone();
+        }
+
+        /** Copies the RGBA bytes into {@code out} and returns how many were copied. */
+        public int copyRgbaInto(@NonNull byte[] out) {
+            if (out == null) throw new IllegalArgumentException("out");
+            int length = Math.min(out.length, rgba.length);
+            System.arraycopy(rgba, 0, out, 0, length);
+            return length;
+        }
+
+        public int byteCount() {
+            return rgba.length;
+        }
+
+        public void wipe() {
+            java.util.Arrays.fill(rgba, (byte) 0);
+        }
+
+        @Override
+        public String toString() {
+            return "ClipboardImage{revision=" + revision + ",width=" + width
+                    + ",height=" + height + "}";
+        }
+    }
+
+    /** One file-transfer progress or state event drained from the native file pump. */
+    final class FileEvent {
+        public final long id;
+        @NonNull public final String name;
+        @NonNull public final String direction;
+        @NonNull public final String state;
+        public final long bytesDone;
+        public final long totalBytes;
+        @Nullable public final String message;
+
+        public FileEvent(long id, @Nullable String name, @Nullable String direction,
+                         @Nullable String state, long bytesDone, long totalBytes,
+                         @Nullable String message) {
+            this.id = id;
+            this.name = name == null ? "" : name;
+            this.direction = direction == null ? "download" : direction;
+            this.state = state == null ? "negotiating" : state;
+            this.bytesDone = bytesDone;
+            this.totalBytes = totalBytes;
+            this.message = message;
+        }
+
+        @Override
+        public String toString() {
+            return "FileEvent{id=" + id + ",state=" + state + ",bytesDone=" + bytesDone + "}";
+        }
+    }
+
+    /** Polls the latest granted incoming host clipboard image, or null when none is pending. */
+    @Nullable
+    default ClipboardImage pollClipboardImage() {
+        return null;
+    }
+
+    /** Sends local RGBA clipboard image pixels to the host when image sync is granted. */
+    default boolean copyClipboardImage(int width, int height, @NonNull byte[] rgba) {
+        return false;
+    }
+
+    /** Sends one 5 ms mono 48 kHz microphone PCM block over the active microphone route. */
+    default boolean sendMicrophonePcm(@NonNull short[] pcm) {
+        return false;
+    }
+
+    /** One display-only clipboard file reference offered over {@code RWCB} for {@code RWBN} kind 7. */
+    final class ClipboardFileEntry {
+        public final long share;
+        public final long source;
+        public final long version;
+        public final long size;
+        @NonNull public final String sha256;
+        @NonNull public final String name;
+
+        public ClipboardFileEntry(long share, long source, long version, long size,
+                                  @NonNull String sha256, @NonNull String name) {
+            if (sha256 == null) throw new IllegalArgumentException("sha256");
+            if (name == null) throw new IllegalArgumentException("name");
+            this.share = share;
+            this.source = source;
+            this.version = version;
+            this.size = Math.max(0L, size);
+            this.sha256 = sha256;
+            this.name = name;
+        }
+    }
+
+    /** One inbound clipboard file offer queued until explicitly accepted or ignored. */
+    final class ClipboardFileOffer {
+        public final long revision;
+        @NonNull public final List<ClipboardFileEntry> entries;
+
+        public ClipboardFileOffer(long revision, @NonNull List<ClipboardFileEntry> entries) {
+            this.revision = revision;
+            this.entries = entries == null
+                    ? Collections.emptyList()
+                    : Collections.unmodifiableList(new java.util.ArrayList<>(entries));
+        }
+    }
+
+    /** Polls the next granted incoming host clipboard file offer, or null when idle. */
+    @Nullable
+    default ClipboardFileOffer pollClipboardFileOffer() {
+        return null;
+    }
+
+    /** Announces client-selected files over the active clipboard route for {@code RWBN} kind 7 upload. */
+    default boolean copyClipboardFiles(@NonNull List<ClipboardFileEntry> entries) {
+        return false;
+    }
+
+    /** Starts a clipboard-offered file transfer ({@code RWBN} kind 7) with explicit local consent. */
+    default boolean beginClipboardFile(long transferId, @NonNull String direction, long share,
+                                       long source, long version, long destination, long size,
+                                       @NonNull String sha256, @NonNull String stagingPath,
+                                       @NonNull String name) {
+        return false;
+    }
+
+    /** Starts one direct shared-folder transfer (`RWBN` kind 11) with a staging file path. */
+    default boolean beginDirectFile(long transferId, @NonNull String direction, long share,
+                                    long source, long version, long destination, long size,
+                                    @NonNull String sha256, long policyRevision,
+                                    @NonNull String stagingPath, @NonNull String name) {
+        return false;
+    }
+
+    /** Resumes a paused transfer over `RWBN` kind 8 after reconnect. */
+    default boolean beginResumeFile(long transferId) {
+        return false;
+    }
+
+    /** Cancels a transfer and releases its native binding. */
+    default boolean cancelFile(long transferId) {
+        return false;
+    }
+
+    /** Drains the next native file-transfer progress/state event, or null when idle. */
+    @Nullable
+    default FileEvent pollFileEvent() {
+        return null;
+    }
+
+    /**
+     * Transfers ownership of a duplicated OS file descriptor for a committed, SHA-256-verified
+     * download so Java can adopt it via {@code ParcelFileDescriptor.adoptFd(fd)} without
+     * reopening any filesystem path. Returns {@code -1} when unavailable.
+     */
+    default int takeCommittedDownloadFd(long transferId) {
+        return -1;
+    }
+
+    /** True when committed downloads must be published via an adopted native file descriptor. */
+    default boolean requiresCommittedDownloadFd() {
         return false;
     }
 
