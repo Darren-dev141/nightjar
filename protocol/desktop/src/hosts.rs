@@ -49,12 +49,12 @@ pub use covers::*;
 pub use host::{Host, NativeRead};
 pub use native::*;
 pub use pairing::*;
-pub use poll::{Event, WorkstationEvent};
 pub(crate) use poll::poll_addresses;
 #[cfg(test)]
 pub(crate) use poll::poll_addresses_for;
 #[cfg(test)]
 use poll::punches_now;
+pub use poll::{Event, WorkstationEvent};
 use poll::{away_address, internet_reply, public_ipv4};
 pub use power::*;
 
@@ -823,14 +823,19 @@ impl Hosts {
             facts: self.facts_offered(),
             art: self.art_offered(),
         })));
-        out.list = self.list.iter().map(|host| {
-            let mut view = host.ui_view();
-            view.native.work_offered = self.offers_workstation_workspaces(host.id);
-            if !view.native.work_offered {
-                view.native.workspace = None;
-            }
-            view
-        }).collect();
+        out.list = self
+            .list
+            .iter()
+            .map(|host| {
+                let mut view = host.ui_view();
+                let workspaces = self.offers_workstation_workspaces(host.id);
+                view.native.work_offered = workspaces || self.offers_workstation_control(host.id);
+                if !workspaces {
+                    view.native.workspace = None;
+                }
+                view
+            })
+            .collect();
         out
     }
 

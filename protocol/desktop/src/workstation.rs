@@ -4767,6 +4767,7 @@ mod tests {
         .with_native(&native_caps);
         hosts.list[0].reach = Reach::Online;
         hosts.list[0].info = Some(info);
+        hosts.list[0].native.work_offered = with_work_control;
         hosts.list[0].native.capabilities = Some(native_caps);
         (hosts, id, identity)
     }
@@ -5652,6 +5653,7 @@ mod tests {
             .with_native(&native_caps);
             hosts.list[idx].reach = Reach::Online;
             hosts.list[idx].info = Some(info);
+            hosts.list[idx].native.work_offered = true;
             hosts.list[idx].native.capabilities = Some(native_caps);
         }
 
@@ -6415,6 +6417,7 @@ mod tests {
             .with_native(&native_caps);
             hosts.list[idx].reach = Reach::Online;
             hosts.list[idx].info = Some(info);
+            hosts.list[idx].native.work_offered = true;
             hosts.list[idx].native.capabilities = Some(native_caps);
         }
 

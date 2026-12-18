@@ -200,6 +200,24 @@ public final class HomeDestinations {
         if (listing == null) return false;
         try {
             // Only the paired native listing carries the feature and current View grant.
+            // Idle 8.0+ hosts advertise workstation.control.v1 before a session activates
+            // workstation.workspaces.v1, so either feature unlocks the Work destination.
+            HostCapabilities caps = pc.caps.withNativeCapabilities(listing);
+            return caps.has(HostCapabilities.Feature.WORKSTATION_WORKSPACES)
+                    || caps.has(HostCapabilities.Feature.WORKSTATION_CONTROL);
+        } catch (JSONException invalid) {
+            return false;
+        }
+    }
+
+    static boolean workspacesOffered(ComputerDetails pc) {
+        if (pc == null || pc.uuid == null || pc.uuid.isEmpty() || pc.caps == null
+                || pc.state != ComputerDetails.State.ONLINE || pc.pairState != PairingManager.PairState.PAIRED
+                || pc.activeAddress == null || pc.serverCert == null
+                || !pc.hasPermission(ComputerDetails.PERMISSION_VIEW)) return false;
+        String listing = KnownCapabilities.current(pc.uuid);
+        if (listing == null) return false;
+        try {
             return pc.caps.withNativeCapabilities(listing).has(HostCapabilities.Feature.WORKSTATION_WORKSPACES);
         } catch (JSONException invalid) {
             return false;
@@ -235,6 +253,9 @@ public final class HomeDestinations {
         }
         uuid = next;
         boolean eligible = offered(pc);
+        if (!workspacesOffered(pc)) {
+            clearPanel();
+        }
         boolean lastWork = eligible && !preferGames && choices.getBoolean(uuid, false);
         display(eligible, NightjarJni.openWorkHome(eligible, lastWork), pc);
         syncSession(pc, false);
@@ -312,7 +333,10 @@ public final class HomeDestinations {
 
     private void display(boolean eligible, boolean selected, ComputerDetails pc) {
         if (eligible == available && showingWork == selected) {
-            if (selected && pc != null) bindWorkView(pc);
+            if (selected && pc != null) {
+                if (!workspacesOffered(pc)) clearPanel();
+                bindWorkView(pc);
+            }
             return;
         }
         boolean switching = available && eligible && showingWork != selected;
@@ -326,6 +350,7 @@ public final class HomeDestinations {
             clearPanel();
             workView.clear();
         } else if (pc != null) {
+            if (!workspacesOffered(pc)) clearPanel();
             bindWorkView(pc);
         }
         tabs.setVisibility(eligible ? View.VISIBLE : View.GONE);
@@ -361,6 +386,10 @@ public final class HomeDestinations {
         if (!listening || !showingWork || !Objects.equals(uuid, hostUuid)) return;
         refresh();
         if (!showingWork || !Objects.equals(uuid, hostUuid)) return;
+        if (!workspacesOffered(current.get())) {
+            clearPanel();
+            return;
+        }
         if (handle != panelHandle) {
             boolean hadFocus = workView.contentSlot().hasFocus();
             clearPanel();
@@ -379,8 +408,9 @@ public final class HomeDestinations {
 
     /** A synchronous action reply can change the panel even when there is no further native wake. */
     private void projectionChanged(WorkspaceBinding source, boolean hadFocus) {
-        if (source != binding || activeWorkPc() == null) return;
-        if (source.panel().getVisibility() != View.VISIBLE) clearPanel();
+        ComputerDetails pc = activeWorkPc();
+        if (source != binding || pc == null) return;
+        if (!workspacesOffered(pc) || source.panel().getVisibility() != View.VISIBLE) clearPanel();
         else workView.attachPanel(source.panel());
         if (hadFocus && !tabs.isInTouchMode() && !workView.contentSlot().hasFocus()) {
             View control = workView.firstContentControl();

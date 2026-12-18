@@ -264,4 +264,85 @@ public class HomeDestinationsTest extends HomeShellCase {
             assertTrue(header.hasFocus());
         }
     }
+
+    @Test public void controlOnlyIdleHostOffersWorkDestinationWithoutWorkspacesFeature() throws Exception {
+        ComputerDetails pc = nativeHost("studio", "Studio PC", true);
+        NativeApiFixtures.FakeTransport transport = new NativeApiFixtures.FakeTransport();
+        transport.reply(pc.uuid, "capabilities", ok("{\"api_version\":1,"
+                + "\"host\":{\"name\":\"Studio PC\",\"version\":\"8.0.0\",\"unique_id\":\"" + pc.uuid + "\"},"
+                + "\"features\":[\"library\",\"workstation.control.v1\"],"
+                + "\"permissions\":{\"list\":true,\"view\":true,\"launch\":true,\"host_control\":true}}"));
+        new NativeApiClient(transport, HostEndpoint.of(pc, "unique", NativeApiFixtures.crypto())).capabilities();
+
+        assertTrue(HomeDestinations.offered(pc));
+        assertTrue(HomeDestinations.controlOffered(pc));
+        assertFalse(HomeDestinations.workspacesOffered(pc));
+
+        try (ActivityController<HomeShellTest.Home> controller = home()) {
+            HomeShellTest.Home screen = controller.get();
+            show(screen, pc);
+            check(screen, true, false);
+            screen.findViewById(R.id.home_work).performClick();
+            assertTrue(screen.findViewById(R.id.home_destinations).isShown());
+            assertTrue(screen.findViewById(R.id.home_work_area).isShown());
+            assertFalse(screen.findViewById(R.id.home_content).isShown());
+            assertTrue(screen.findViewById(R.id.home_work).isSelected());
+            assertFalse(screen.findViewById(R.id.home_games).isSelected());
+
+            // Withdrawing view permission hides the Work destination immediately.
+            NativeApiFixtures.FakeTransport denied = new NativeApiFixtures.FakeTransport();
+            denied.reply(pc.uuid, "capabilities", ok("{\"api_version\":1,"
+                    + "\"host\":{\"name\":\"Studio PC\",\"version\":\"8.0.0\",\"unique_id\":\"" + pc.uuid + "\"},"
+                    + "\"features\":[\"library\",\"workstation.control.v1\"],"
+                    + "\"permissions\":{\"list\":true,\"view\":false,\"launch\":true,\"host_control\":true}}"));
+            new NativeApiClient(denied, HostEndpoint.of(pc, "unique", NativeApiFixtures.crypto())).capabilities();
+            assertFalse(HomeDestinations.offered(pc));
+            check(screen, false, false);
+        }
+    }
+
+    @Test public void withdrawingWorkspacesWhileControlRemainsClearsAttachedWorkspacePanel() throws Exception {
+        ComputerDetails pc = nativeHost("studio2", "Studio PC 2", true);
+        NativeApiFixtures.FakeTransport both = new NativeApiFixtures.FakeTransport();
+        both.reply(pc.uuid, "capabilities", ok("{\"api_version\":1,"
+                + "\"host\":{\"name\":\"Studio PC 2\",\"version\":\"8.0.0\",\"unique_id\":\"" + pc.uuid + "\"},"
+                + "\"features\":[\"library\",\"workstation.workspaces.v1\",\"workstation.control.v1\"],"
+                + "\"permissions\":{\"list\":true,\"view\":true,\"launch\":true,\"host_control\":true}}"));
+        new NativeApiClient(both, HostEndpoint.of(pc, "unique", NativeApiFixtures.crypto())).capabilities();
+
+        try (ActivityController<HomeShellTest.Home> controller = home()) {
+            HomeShellTest.Home screen = controller.get();
+            show(screen, pc);
+            screen.findViewById(R.id.home_work).performClick();
+            HomeDestinations pages = WorkDestinationTest.destinationsOf(screen);
+            AtomicInteger calls = new AtomicInteger();
+            pages.setBindingFactory((act, handle) -> WorkspaceBindings.fake(act, handle, action -> {
+                calls.incrementAndGet();
+                return WorkDestinationTest.SAVED_WORKSPACE;
+            }));
+            pages.workspaceChanged(pc.uuid, 77L);
+            assertTrue(ReflectionHelpers.getField(pages.workView(), "attachedPanel") != null);
+            assertEquals(1, calls.get());
+
+            // Withdraw workstation.workspaces.v1 while keeping workstation.control.v1.
+            NativeApiFixtures.FakeTransport controlOnly = new NativeApiFixtures.FakeTransport();
+            controlOnly.reply(pc.uuid, "capabilities", ok("{\"api_version\":1,"
+                    + "\"host\":{\"name\":\"Studio PC 2\",\"version\":\"8.0.0\",\"unique_id\":\"" + pc.uuid + "\"},"
+                    + "\"features\":[\"library\",\"workstation.control.v1\"],"
+                    + "\"permissions\":{\"list\":true,\"view\":true,\"launch\":true,\"host_control\":true}}"));
+            new NativeApiClient(controlOnly, HostEndpoint.of(pc, "unique", NativeApiFixtures.crypto())).capabilities();
+
+            // Work tab remains open for control, while the withdrawn WorkspacePanel is immediately cleared.
+            assertTrue(screen.findViewById(R.id.home_destinations).isShown());
+            assertTrue(screen.findViewById(R.id.home_work_area).isShown());
+            assertNull(ReflectionHelpers.getField(pages.workView(), "attachedPanel"));
+            assertNull(ReflectionHelpers.getField(pages, "binding"));
+
+            // Subsequent workspaceChanged handle cannot reattach a withdrawn workspace panel.
+            pages.workspaceChanged(pc.uuid, 78L);
+            assertNull(ReflectionHelpers.getField(pages.workView(), "attachedPanel"));
+            assertNull(ReflectionHelpers.getField(pages, "binding"));
+            assertEquals(1, calls.get());
+        }
+    }
 }

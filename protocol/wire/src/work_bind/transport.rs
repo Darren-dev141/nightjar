@@ -246,14 +246,19 @@ impl Records {
     }
 
     fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        self.write_until(bytes, None)
+    }
+
+    fn write_until(&mut self, bytes: &[u8], limit: Option<Instant>) -> Result<()> {
         // Never block a control message behind a stalled clipboard write or
         // flush that copy without another check of its original authority.
         if self.copies.draining() {
             return Err(Error::Unavailable);
         }
-        self.stream.socket().until = self
+        let default = self
             .deadline()
             .unwrap_or_else(|| Instant::now() + self.timeout);
+        self.stream.socket().until = limit.map_or(default, |until| default.min(until));
         self.stream
             .socket()
             .remaining()
@@ -529,6 +534,17 @@ impl<B> Transport<B> {
     /// Write one sealed channel record or a Nightjar bind request. Only
     /// ServerTransport::respond can send an affirmative bind response.
     pub fn send(&mut self, bytes: &[u8]) -> Result<()> {
+        self.send_with(bytes, None)
+    }
+
+    /// Write one sealed record bounded by a caller-supplied cumulative
+    /// deadline so fragmented multi-record deliveries (such as one video
+    /// picture) cannot renew a fresh socket timeout per record.
+    pub fn send_until(&mut self, bytes: &[u8], until: Instant) -> Result<()> {
+        self.send_with(bytes, Some(until))
+    }
+
+    fn send_with(&mut self, bytes: &[u8], until: Option<Instant>) -> Result<()> {
         if bytes.starts_with(b"RWST")
             || bytes.starts_with(b"RWCF")
             || (bytes.starts_with(b"RWCB")
@@ -546,7 +562,7 @@ impl<B> Transport<B> {
                 }
                 r.request(bytes)?;
             }
-            r.write(bytes)
+            r.write_until(bytes, until)
         })
     }
 
@@ -807,5 +823,172 @@ impl ServerTransport {
             }
             Ok(result)
         })?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        net::TcpListener,
+        sync::{Arc, Mutex},
+    };
+    use zeroize::Zeroizing;
+
+    struct FakeWire {
+        sock: Socket,
+        observed_deadlines: Arc<Mutex<Vec<Instant>>>,
+        written: Arc<Mutex<Vec<u8>>>,
+        write_delay: Duration,
+    }
+
+    impl Read for FakeWire {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::WouldBlock.into())
+        }
+    }
+
+    impl Write for FakeWire {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.sock.remaining()?;
+            self.observed_deadlines
+                .lock()
+                .unwrap()
+                .push(self.sock.until);
+            if !self.write_delay.is_zero() {
+                std::thread::sleep(self.write_delay);
+                self.sock.remaining()?;
+            }
+            self.written.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.sock.remaining()?;
+            Ok(())
+        }
+    }
+
+    impl Wire for FakeWire {
+        fn socket(&mut self) -> &mut Socket {
+            &mut self.sock
+        }
+        fn buffered(&mut self) -> io::Result<bool> {
+            Ok(false)
+        }
+        fn write_part(&mut self, frame: &[u8]) -> io::Result<()> {
+            self.write_all(frame)
+        }
+        fn read_input(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::WouldBlock.into())
+        }
+    }
+
+    fn loopback_socket(timeout: Duration) -> (Socket, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = TcpStream::connect(addr).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        (Socket::new(server, timeout).unwrap(), client)
+    }
+
+    struct TestTransport {
+        transport: Transport<Context>,
+        deadlines: Arc<Mutex<Vec<Instant>>>,
+        written: Arc<Mutex<Vec<u8>>>,
+        _peer: TcpStream,
+    }
+
+    fn test_transport(timeout: Duration, write_delay: Duration) -> TestTransport {
+        let (sock, peer) = loopback_socket(timeout);
+        let deadlines = Arc::new(Mutex::new(Vec::new()));
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let wire = FakeWire {
+            sock,
+            observed_deadlines: deadlines.clone(),
+            written: written.clone(),
+            write_delay,
+        };
+        let owner = Arc::new(());
+        let ctx = Context {
+            token: Zeroizing::new("work-tok".into()),
+            generation: 7,
+            sequence: 0,
+            exporter: Zeroizing::new([0x55; 32]),
+        };
+        let transport = Transport::attach(
+            ctx,
+            Arc::downgrade(&owner),
+            wire,
+            Peer::Host,
+            |c| c,
+            timeout,
+        );
+        TestTransport {
+            transport,
+            deadlines,
+            written,
+            _peer: peer,
+        }
+    }
+
+    #[test]
+    fn send_until_enforces_cumulative_budget_without_renewing_per_record_timeout() {
+        let mut harness = test_transport(Duration::from_secs(15), Duration::from_millis(15));
+        let record = super::super::video_record(7, (1, 1), &[0xab; 64]).unwrap();
+
+        // Two writes within the same cumulative deadline share the exact deadline
+        // instead of renewing a fresh 15 s socket timeout per record.
+        let budget = Instant::now() + Duration::from_millis(500);
+        harness.transport.send_until(&record, budget).unwrap();
+        harness.transport.send_until(&record, budget).unwrap();
+        let seen = harness.deadlines.lock().unwrap().clone();
+        assert!(!seen.is_empty());
+        assert!(
+            seen.iter().all(|&until| until == budget),
+            "every record must stay clamped to the shared cumulative deadline"
+        );
+        assert!(!harness.written.lock().unwrap().is_empty());
+
+        // Once the cumulative deadline elapses across records, the next write fails
+        // immediately with Unavailable and closes the transport.
+        let tight_budget = Instant::now() + Duration::from_millis(20);
+        let mut writes = 0usize;
+        let mut failed = None;
+        for _ in 0..8 {
+            match harness.transport.send_until(&record, tight_budget) {
+                Ok(()) => writes += 1,
+                Err(err) => {
+                    failed = Some(err);
+                    break;
+                }
+            }
+        }
+        assert_eq!(failed, Some(Error::Unavailable));
+        assert!(
+            writes < 8,
+            "cumulative deadline must abort mid-batch instead of renewing per record"
+        );
+        // Subsequent writes see the transport closed (Stale).
+        assert_eq!(
+            harness
+                .transport
+                .send_until(&record, Instant::now() + Duration::from_secs(1)),
+            Err(Error::Stale)
+        );
+    }
+
+    #[test]
+    fn send_until_refuses_already_expired_deadline_before_writing_bytes() {
+        let mut harness = test_transport(Duration::from_secs(15), Duration::ZERO);
+        let record = super::super::video_record(7, (1, 1), &[0xcd; 32]).unwrap();
+        let expired = Instant::now()
+            .checked_sub(Duration::from_millis(1))
+            .unwrap_or_else(Instant::now);
+        assert_eq!(
+            harness.transport.send_until(&record, expired),
+            Err(Error::Unavailable)
+        );
+        assert!(harness.written.lock().unwrap().is_empty());
     }
 }

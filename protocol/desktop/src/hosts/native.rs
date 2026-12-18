@@ -276,12 +276,14 @@ impl Hosts {
     }
 
     /// Whether this PC currently offers paired Work session control: online, paired,
-    /// without a native error, and its current capabilities list `workstation.control.v1`
+    /// with a fresh post-connect native capability check (`work_offered`), without a
+    /// native error, and its current capabilities list `workstation.control.v1`
     /// (`Feature::WorkstationControl`) with live View streams permission.
     pub fn offers_workstation_control(&self, id: u64) -> bool {
         self.get(id).is_some_and(|host| {
             host.reach == Reach::Online
                 && host.paired()
+                && host.native.work_offered
                 && host.native.error.is_none()
                 && host
                     .native

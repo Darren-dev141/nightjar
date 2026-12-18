@@ -7360,7 +7360,6 @@ mod tests {
     #[test]
     fn loopback_post_reconnect_resumable_download_commits_and_hands_off_verified_fd() {
         use nightjar_core::work_files::{MAX_CHUNK, Record as WireFileRecord};
-        use std::io::Read;
 
         let generation = 56u64;
         let window_id = (1u64 << 63) + 15;
@@ -7686,6 +7685,7 @@ mod tests {
         // Unix/Android POSIX fd ownership verification for committed downloads.
         #[cfg(unix)]
         {
+            use std::io::Read;
             use std::os::fd::FromRawFd;
             let raw_fd = take_committed_download_fd(opened.handle, dl_id)
                 .expect("take committed download fd");

@@ -1,4 +1,4 @@
-• Workstation Mode: Stream isolated Windows apps over TLS 1.3 with multi-app windows, Full desktop, clipboard text/images/files, resumable transfers, display sizing, audio & instant teardown.
+• Workstation Mode: Stream isolated Windows apps over TLS 1.3 with multi-app windows, Full desktop, stylus/pen, clipboard text/images/files, resumable transfers, display sizing & audio.
 • Blanket defaults: Simpler Settings with per-PC & per-game overrides clearly separated.
 • Fluid UI: Ruby bookmark to resume running games from Home, plus per-PC Games/Work memory.
 • Fixes: Uncompressed Vulkan front buffers, visible local cursor on SurfaceView & smoother 120 Hz pacing.
