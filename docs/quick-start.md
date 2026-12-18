@@ -23,7 +23,7 @@ The pairing guide shown on first launch can be skipped and reopened from **Pairi
 
 Select a PC to open its library, pair it or wake it. Use the options button or long-press for **PC settings…**. [Home](console.md#home) gathers games from paired PCs. A running game appears first in its PC's library. See [app navigation](controls.md#app-navigation) for shortcuts.
 
-[Games and Work](console.md#games-and-work) appear together only when a PC offers both. Nightjar remembers your selection for each PC. **Work streaming is unavailable in this build.** On Windows, **Desktop** streams the existing session.
+[Games and Work](console.md#games-and-work) appear together when a Rubylight 8.0+ PC offers Workstation Mode. Nightjar remembers your selection for each PC and waits for you to start a session. On Windows, **Desktop** under **Games** still streams the existing local session.
 
 ## During a stream
 

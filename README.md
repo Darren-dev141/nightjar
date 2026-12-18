@@ -34,7 +34,7 @@
 
 <p align="center">
   <img src="docs/assets/readme/desktop-home.webp" width="49%" alt="Games on Desktop with Redline running on Studio PC.">
-  <img src="docs/assets/readme/desktop-work.webp" width="49%" alt="Work on the same PC with a connected session and the option to save a workspace.">
+  <img src="docs/assets/readme/desktop-work.webp" width="49%" alt="Work on Studio PC with Overview, Applications, Displays, Devices, Files, and Performance tabs, verified isolation, and App windows / Full Desktop presentation controls.">
 </p>
 
 - **Set up the host.** Use the [Rubylight 8.0 Console](https://github.com/RamazanKara/Rubylight/blob/main/docs/workstation-mode.md) on Windows Pro or Enterprise. Follow the guided checks in **Workstations**, then grant this device view or control access. Pairing alone gives no Work permissions.

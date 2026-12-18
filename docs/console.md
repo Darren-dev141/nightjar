@@ -6,11 +6,12 @@ Home collects your games across PCs. The PC list shows connection status and the
 
 ## Games and Work
 
-**Work streaming is unavailable in this build.** Normal game streaming and the host's **Desktop** app remain available where the PC allows them. **Desktop** shows the Windows session already in use, including visible windows and prompts.
+When a paired Rubylight 8.0+ PC offers **Workstation Mode**, **Games** and **Work** appear side by side at the top of Home. Nightjar remembers the last tab separately for each PC and never auto-starts a stream when you switch views. If a host only offers games, the library opens directly.
 
-When a PC offers both **Games** and **Work**, the two choices appear side by side. Nightjar remembers the last selection separately for each PC. If the host only offers games, the library opens directly.
-
-Pairing and gaming permissions do not grant Work access. On Rubylight the PC owner can review **Workstations → Device access** and the isolation checks. Saving access does not make an unavailable session start.
+- **Set up and grant access on the PC:** Pairing and gaming permissions never grant Work access. On Windows Pro or Enterprise, enable Workstation Mode in the Rubylight console under **Workstations → Setup**, then grant this device explicit Work permissions under **Workstations → Device access**.
+- **6-tab Work hub:** Manage sessions, launch and close multiple approved apps (or opt into **Full desktop** inside the child session with explicit viewer consent), resize/scale/rotate the child display, review audio/input/clipboard grants, browse and transfer files with resumable SHA-256 verification, and monitor performance.
+- **Instant safety teardown:** On Desktop, **`Ctrl+Alt+Shift+R`** always releases input locally. Detach, handoff, focus loss, or host revocation immediately wipes frames, audio, and clipboard buffers.
+- **Ordinary Desktop stream:** For the Windows desktop already in use at the PC, choose **Desktop** under **Games**.
 
 ## Home
 

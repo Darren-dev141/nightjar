@@ -24,7 +24,7 @@ The [quick start](quick-start.md) walks you through adding a PC, pairing and sta
 | I want to | Read |
 | --- | --- |
 | Find my way around Home, a game's page and the PC's options | [Home and the session menu](console.md) |
-| Check why Work is missing on a PC | [Games and Work](console.md#games-and-work) · Work streaming is unavailable in this build. |
+| Stream isolated Windows apps in Work mode | [Games and Work](console.md#games-and-work) |
 | Sync per-game profiles, settings and cover art across devices (Host Hub Sync) | [Features](features.md#library) · [Host feature support](PARITY-MATRIX.md) |
 | Use the 4-tab Control Center during a stream, or leave a game | [The Control Center](controls.md#the-control-center) · [Leaving a game](controls.md#leaving-a-game) |
 | Wake or put the PC to sleep, or install a host update with one tap | [Wake a sleeping PC](pairing.md#wake-a-sleeping-pc) · [The PC's power and host updates](console.md#the-pcs-power-and-host-updates) |
