@@ -40,6 +40,8 @@ pub const MAX_FILE_CURSOR_BYTES: usize = 256;
 pub const MAX_FILE_NAME_BYTES: usize = 255;
 /// Hard 16 GiB file transfer limit matching `RWFT`.
 pub const MAX_FILE_SIZE_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+/// Maximum number of explicit viewer visit IDs in a single presentation switch.
+pub const MAX_REAUTHORIZE_VIEWERS: usize = 64;
 /// A browser attach grant lives at least one minute.
 pub const MIN_BROWSER_SECONDS: u32 = 60;
 /// A browser attach grant lives at most one week.
@@ -361,12 +363,48 @@ impl SessionRequest {
                 | SessionAction::Disconnect {}
                 | SessionAction::Restart { .. }
                 | SessionAction::End { .. }
+                | SessionAction::SwitchPresentation { .. }
         );
         if needs_attachment && self.attachment.is_empty() {
             return Err("this action must name the live attachment token");
         }
+        if let SessionAction::SwitchPresentation {
+            target,
+            disconnect_viewers,
+            reauthorize_viewers,
+        } = &self.action
+        {
+            if *target == PresentationTarget::Apps
+                && (*disconnect_viewers || !reauthorize_viewers.is_empty())
+            {
+                return Err("switching back to apps does not take viewer sharing decisions");
+            }
+            if *disconnect_viewers && !reauthorize_viewers.is_empty() {
+                return Err("cannot disconnect and reauthorize viewers at the same time");
+            }
+            if reauthorize_viewers.len() > MAX_REAUTHORIZE_VIEWERS {
+                return Err("too many viewers in presentation switch");
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            for &viewer_id in reauthorize_viewers {
+                if viewer_id == 0 {
+                    return Err("viewer ids must be nonzero");
+                }
+                if !seen.insert(viewer_id) {
+                    return Err("viewer ids must be unique");
+                }
+            }
+        }
         Ok(())
     }
+}
+
+/// Authoritative workstation presentation target (`apps` vs `desktop`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PresentationTarget {
+    Apps,
+    Desktop,
 }
 
 /// The typed session action. `restart` and `end` demand explicit flags so a
@@ -390,6 +428,15 @@ pub enum SessionAction {
     Restart { confirm_restart: bool },
     /// Sign the workstation out; unsaved work may be lost.
     End { confirm_end: bool },
+    /// Atomically switch the live workstation presentation between approved
+    /// applications and the full isolated desktop with host-enforced viewer consent.
+    SwitchPresentation {
+        target: PresentationTarget,
+        #[serde(default)]
+        disconnect_viewers: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        reauthorize_viewers: Vec<u64>,
+    },
 }
 
 /// The ticket a controller or viewer uses to open its `rubylight-work/1`
@@ -1996,5 +2043,125 @@ mod tests {
         let mut mismatch_rev = reply.clone();
         mismatch_rev.upload.as_mut().unwrap().policy_revision = reply.policy_revision + 1;
         assert!(mismatch_rev.validate().is_err());
+    }
+
+    #[test]
+    fn switch_presentation_action_validates_strictly_and_round_trips() {
+        let valid_desktop = SessionRequest {
+            attachment: "live-att".into(),
+            generation: 2,
+            request_id: 9,
+            expected_generation: 2,
+            expected_revision: 4,
+            action: SessionAction::SwitchPresentation {
+                target: PresentationTarget::Desktop,
+                disconnect_viewers: true,
+                reauthorize_viewers: Vec::new(),
+            },
+        };
+        assert_eq!(valid_desktop.validate(), Ok(()));
+        let wire = serde_json::to_value(&valid_desktop).unwrap();
+        assert_eq!(wire["action"]["action"], json!("switch_presentation"));
+        assert_eq!(wire["action"]["target"], json!("desktop"));
+        assert_eq!(wire["action"]["disconnect_viewers"], json!(true));
+        assert!(wire["action"].get("reauthorize_viewers").is_none());
+        let decoded: SessionRequest = serde_json::from_value(wire).unwrap();
+        assert_eq!(decoded, valid_desktop);
+
+        let valid_reauth = SessionRequest {
+            action: SessionAction::SwitchPresentation {
+                target: PresentationTarget::Desktop,
+                disconnect_viewers: false,
+                reauthorize_viewers: vec![7, 11],
+            },
+            ..valid_desktop.clone()
+        };
+        assert_eq!(valid_reauth.validate(), Ok(()));
+
+        let valid_apps = SessionRequest {
+            action: SessionAction::SwitchPresentation {
+                target: PresentationTarget::Apps,
+                disconnect_viewers: false,
+                reauthorize_viewers: Vec::new(),
+            },
+            ..valid_desktop.clone()
+        };
+        assert_eq!(valid_apps.validate(), Ok(()));
+
+        // Unknown fields on switch_presentation are rejected loudly.
+        assert!(
+            serde_json::from_value::<SessionRequest>(json!({
+                "attachment": "live-att",
+                "generation": 2,
+                "request_id": 9,
+                "expected_generation": 2,
+                "expected_revision": 4,
+                "action": {
+                    "action": "switch_presentation",
+                    "target": "desktop",
+                    "disconnect_viewers": true,
+                    "force": true
+                }
+            }))
+            .is_err()
+        );
+
+        // Missing attachment, conflicting options, apps options, zero/duplicate/overflow IDs fail.
+        for bad in [
+            SessionRequest {
+                attachment: String::new(),
+                ..valid_desktop.clone()
+            },
+            SessionRequest {
+                action: SessionAction::SwitchPresentation {
+                    target: PresentationTarget::Desktop,
+                    disconnect_viewers: true,
+                    reauthorize_viewers: vec![7],
+                },
+                ..valid_desktop.clone()
+            },
+            SessionRequest {
+                action: SessionAction::SwitchPresentation {
+                    target: PresentationTarget::Apps,
+                    disconnect_viewers: true,
+                    reauthorize_viewers: Vec::new(),
+                },
+                ..valid_desktop.clone()
+            },
+            SessionRequest {
+                action: SessionAction::SwitchPresentation {
+                    target: PresentationTarget::Apps,
+                    disconnect_viewers: false,
+                    reauthorize_viewers: vec![7],
+                },
+                ..valid_desktop.clone()
+            },
+            SessionRequest {
+                action: SessionAction::SwitchPresentation {
+                    target: PresentationTarget::Desktop,
+                    disconnect_viewers: false,
+                    reauthorize_viewers: vec![0],
+                },
+                ..valid_desktop.clone()
+            },
+            SessionRequest {
+                action: SessionAction::SwitchPresentation {
+                    target: PresentationTarget::Desktop,
+                    disconnect_viewers: false,
+                    reauthorize_viewers: vec![7, 7],
+                },
+                ..valid_desktop.clone()
+            },
+            SessionRequest {
+                action: SessionAction::SwitchPresentation {
+                    target: PresentationTarget::Desktop,
+                    disconnect_viewers: false,
+                    reauthorize_viewers: (1..=(MAX_REAUTHORIZE_VIEWERS as u64 + 1)).collect(),
+                },
+                ..valid_desktop
+            },
+        ] {
+            assert!(bad.validate().is_err(), "{bad:?}");
+        }
     }
 }
