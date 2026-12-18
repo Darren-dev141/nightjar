@@ -21,6 +21,7 @@ use nightjar_core::video::{
 use nightjar_core::work_video::{Error as VideoError, Picture, Track, Video};
 use nightjar_policy::workstation::windows::{SurfaceKey, WindowController};
 
+use super::volatile_zero_bytes;
 use crate::media::{
     AGAIN, Codec, FRAME_NV12, FRAME_P010, FRAME_YUV420P, FRAME_YUV420P10, FRAME_YUV444P,
     FRAME_YUV444P10, FRAME_YUV444P16, Frame as DecodedMediaFrame, Hardware, Received, VideoDecoder,
@@ -89,21 +90,21 @@ impl DecodedWorkPixels {
     pub fn wipe(&mut self) {
         match self {
             Self::Yuv420p { y, u, v, .. } => {
-                y.fill(0);
+                volatile_zero_bytes(y);
                 y.clear();
-                u.fill(0);
+                volatile_zero_bytes(u);
                 u.clear();
-                v.fill(0);
+                volatile_zero_bytes(v);
                 v.clear();
             }
             Self::Nv12 { y, uv, .. } => {
-                y.fill(0);
+                volatile_zero_bytes(y);
                 y.clear();
-                uv.fill(0);
+                volatile_zero_bytes(uv);
                 uv.clear();
             }
             Self::Rgba32 { bytes, .. } => {
-                bytes.fill(0);
+                volatile_zero_bytes(bytes);
                 bytes.clear();
             }
         }
@@ -196,7 +197,9 @@ impl DecodingWorkVideoSink {
     /// Returns and clears the list of surfaces with newly decoded frames waiting
     /// to be uploaded and presented onto their SDL3 windows.
     pub fn take_dirty_surfaces(&mut self) -> Vec<SurfaceKey> {
-        std::mem::take(&mut self.dirty_surfaces).into_iter().collect()
+        std::mem::take(&mut self.dirty_surfaces)
+            .into_iter()
+            .collect()
     }
 
     /// Returns and clears pending window clear directives: `(clear_all, surfaces)`.
@@ -208,7 +211,11 @@ impl DecodingWorkVideoSink {
         (all, surfaces)
     }
 
-    fn ensure_decoder(&mut self, surface: SurfaceKey, codec: Codec) -> Result<&mut VideoDecoder, String> {
+    fn ensure_decoder(
+        &mut self,
+        surface: SurfaceKey,
+        codec: Codec,
+    ) -> Result<&mut VideoDecoder, String> {
         let needs_open = self
             .decoders
             .get(&surface)
@@ -221,7 +228,11 @@ impl DecodingWorkVideoSink {
             self.decoders
                 .insert(surface, SurfaceDecoderSlot { codec, decoder });
         }
-        Ok(&mut self.decoders.get_mut(&surface).expect("inserted slot").decoder)
+        Ok(&mut self
+            .decoders
+            .get_mut(&surface)
+            .expect("inserted slot")
+            .decoder)
     }
 
     /// Decodes one whole-frame H.264 / HEVC / AV1 bitstream picture for `surface` and
@@ -373,9 +384,8 @@ fn ycbcr_to_rgba(y_norm: f32, cb_norm: f32, cr_norm: f32, colorspace: u8) -> [u8
     let kg = 1.0 - kr - kb;
     let r = y_norm + 2.0 * (1.0 - kr) * cr_norm;
     let b = y_norm + 2.0 * (1.0 - kb) * cb_norm;
-    let g = y_norm
-        - (2.0 * kb * (1.0 - kb) / kg) * cb_norm
-        - (2.0 * kr * (1.0 - kr) / kg) * cr_norm;
+    let g =
+        y_norm - (2.0 * kb * (1.0 - kb) / kg) * cb_norm - (2.0 * kr * (1.0 - kr) / kg) * cr_norm;
     [
         (r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
         (g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
@@ -474,16 +484,17 @@ fn convert_planar_to_rgba32(
         let cy = if chroma444 { y } else { y / 2 };
         let dst_row = &mut rgba[y * pitch..(y + 1) * pitch];
         if ten_bit {
-            // SAFETY: FFmpeg guarantees each plane has valid readable rows of `linesize`.
-            let y_row = unsafe {
-                std::slice::from_raw_parts(data[0].add(y * y_stride), width * 2)
-            };
-            let u_row = unsafe {
-                std::slice::from_raw_parts(data[1].add(cy * u_stride), chroma_w * 2)
-            };
-            let v_row = unsafe {
-                std::slice::from_raw_parts(data[2].add(cy * v_stride), chroma_w * 2)
-            };
+            // SAFETY: FFmpeg guarantees plane 0 (`data[0]`) holds at least `height * y_stride` readable bytes,
+            // and `y_stride >= width * 2` was checked above.
+            let y_row = unsafe { std::slice::from_raw_parts(data[0].add(y * y_stride), width * 2) };
+            // SAFETY: FFmpeg guarantees plane 1 (`data[1]`) holds at least `chroma_h * u_stride` readable bytes,
+            // and `u_stride >= chroma_w * 2` was checked above.
+            let u_row =
+                unsafe { std::slice::from_raw_parts(data[1].add(cy * u_stride), chroma_w * 2) };
+            // SAFETY: FFmpeg guarantees plane 2 (`data[2]`) holds at least `chroma_h * v_stride` readable bytes,
+            // and `v_stride >= chroma_w * 2` was checked above.
+            let v_row =
+                unsafe { std::slice::from_raw_parts(data[2].add(cy * v_stride), chroma_w * 2) };
             for x in 0..width {
                 let cx = if chroma444 { x } else { x / 2 };
                 let yv = u16::from_le_bytes([y_row[x * 2], y_row[x * 2 + 1]]) >> shift;
@@ -494,9 +505,14 @@ fn convert_planar_to_rgba32(
                 dst_row[x * 4..x * 4 + 4].copy_from_slice(&px);
             }
         } else {
-            // SAFETY: FFmpeg guarantees each plane has valid readable rows of `linesize`.
+            // SAFETY: FFmpeg guarantees plane 0 (`data[0]`) holds at least `height * y_stride` readable bytes,
+            // and `y_stride >= width` was checked above.
             let y_row = unsafe { std::slice::from_raw_parts(data[0].add(y * y_stride), width) };
+            // SAFETY: FFmpeg guarantees plane 1 (`data[1]`) holds at least `chroma_h * u_stride` readable bytes,
+            // and `u_stride >= chroma_w` was checked above.
             let u_row = unsafe { std::slice::from_raw_parts(data[1].add(cy * u_stride), chroma_w) };
+            // SAFETY: FFmpeg guarantees plane 2 (`data[2]`) holds at least `chroma_h * v_stride` readable bytes,
+            // and `v_stride >= chroma_w` was checked above.
             let v_row = unsafe { std::slice::from_raw_parts(data[2].add(cy * v_stride), chroma_w) };
             for x in 0..width {
                 let cx = if chroma444 { x } else { x / 2 };
@@ -535,11 +551,13 @@ fn convert_p010_to_rgba32(
     for y in 0..height {
         let cy = y / 2;
         let dst_row = &mut rgba[y * pitch..(y + 1) * pitch];
-        // SAFETY: FFmpeg guarantees P010 luma and interleaved chroma planes are readable.
+        // SAFETY: FFmpeg guarantees P010 luma plane (`data[0]`) holds at least `height * y_stride` readable bytes,
+        // and `y_stride >= width * 2` was checked above.
         let y_row = unsafe { std::slice::from_raw_parts(data[0].add(y * y_stride), width * 2) };
-        let uv_row = unsafe {
-            std::slice::from_raw_parts(data[1].add(cy * uv_stride), chroma_w * 4)
-        };
+        // SAFETY: FFmpeg guarantees P010 interleaved chroma plane (`data[1]`) holds at least `(height / 2) * uv_stride`
+        // readable bytes, and `uv_stride >= chroma_w * 4` was checked above.
+        let uv_row =
+            unsafe { std::slice::from_raw_parts(data[1].add(cy * uv_stride), chroma_w * 4) };
         for x in 0..width {
             let cx = x / 2;
             let yv = u16::from_le_bytes([y_row[x * 2], y_row[x * 2 + 1]]) >> 6;
@@ -573,7 +591,9 @@ fn extract_decoded_frame(
         FRAME_YUV420P => {
             let cw = width.div_ceil(2);
             let ch = height.div_ceil(2);
-            let total = width.checked_mul(height)?.checked_add(cw.checked_mul(ch)?.checked_mul(2)?)?;
+            let total = width
+                .checked_mul(height)?
+                .checked_add(cw.checked_mul(ch)?.checked_mul(2)?)?;
             if total > MAX_SURFACE_FRAME_BYTES {
                 return None;
             }
@@ -593,7 +613,9 @@ fn extract_decoded_frame(
         FRAME_NV12 => {
             let ch = height.div_ceil(2);
             let uv_row_bytes = width.div_ceil(2).checked_mul(2)?;
-            let total = width.checked_mul(height)?.checked_add(uv_row_bytes.checked_mul(ch)?)?;
+            let total = width
+                .checked_mul(height)?
+                .checked_add(uv_row_bytes.checked_mul(ch)?)?;
             if total > MAX_SURFACE_FRAME_BYTES {
                 return None;
             }
@@ -608,9 +630,14 @@ fn extract_decoded_frame(
                 colorspace,
             }
         }
-        FRAME_P010 => {
-            convert_p010_to_rgba32(width, height, info.data, info.linesize, full_range, colorspace)?
-        }
+        FRAME_P010 => convert_p010_to_rgba32(
+            width,
+            height,
+            info.data,
+            info.linesize,
+            full_range,
+            colorspace,
+        )?,
         FRAME_YUV444P => convert_planar_to_rgba32(
             PlanarSpec {
                 width,
@@ -759,7 +786,13 @@ impl WorkVideoAdapter {
         let revision = picture.revision();
         let mut staged: Option<PresentedSurfaceFrame> = None;
 
+        let needs_idr = self.needs_idr(surface);
         let result = video.present(controller, picture, |track, frame| {
+            // H2: When a keyframe was requested (e.g. after focus-loss clearing), reject
+            // non-IDR delta frames until an independent IDR frame arrives cleanly.
+            if needs_idr && frame.frame_type != FrameType::Idr {
+                return false;
+            }
             if !sink.present_frame(surface, track, frame) {
                 return false;
             }
@@ -835,7 +868,7 @@ impl WorkVideoAdapter {
     /// Immediately wipes and drops the buffered frame for `surface` and notifies `sink`.
     pub fn clear_surface<S: WorkVideoSink>(&mut self, surface: SurfaceKey, sink: &mut S) {
         if let Some(mut frame) = self.surfaces.remove(&surface) {
-            frame.payload.fill(0);
+            volatile_zero_bytes(&mut frame.payload);
             frame.payload.clear();
         }
         self.idr_requested.remove(&surface);
@@ -846,7 +879,7 @@ impl WorkVideoAdapter {
     /// Must run on focus loss, ReleaseInput, detach, disconnect, handoff, or revocation.
     pub fn clear_all<S: WorkVideoSink>(&mut self, sink: &mut S) {
         for (_, mut frame) in std::mem::take(&mut self.surfaces) {
-            frame.payload.fill(0);
+            volatile_zero_bytes(&mut frame.payload);
             frame.payload.clear();
         }
         self.idr_requested.clear();
@@ -1065,13 +1098,7 @@ mod tests {
         assert_eq!(sink.decoded_surface_count(), 0);
 
         // Empty bitstream.
-        assert!(!sink.decode_bitstream(
-            surf,
-            test_track(surf, 0x0001, 640, 360),
-            2,
-            false,
-            &[],
-        ));
+        assert!(!sink.decode_bitstream(surf, test_track(surf, 0x0001, 640, 360), 2, false, &[],));
         assert_eq!(sink.decode_failure_count(), 2);
 
         // Corrupt garbage H.264 bytes -> cleanly returns false and leaves no stale pixels.

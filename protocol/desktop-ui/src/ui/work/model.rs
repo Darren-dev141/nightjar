@@ -9,6 +9,8 @@ use std::collections::BTreeSet;
 
 use rubylight_native_api::workspace::Template;
 
+use crate::strings::en;
+
 /// Sub-navigation destinations inside the 8.0 Work page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum WorkTab {
@@ -44,12 +46,12 @@ impl WorkTab {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Overview => "Overview",
-            Self::Applications => "Applications",
-            Self::Displays => "Displays",
-            Self::Devices => "Devices",
-            Self::Files => "Files",
-            Self::Performance => "Performance",
+            Self::Overview => en("Overview"),
+            Self::Applications => en("Applications"),
+            Self::Displays => en("Displays"),
+            Self::Devices => en("Devices"),
+            Self::Files => en("Files"),
+            Self::Performance => en("Performance"),
         }
     }
 }
@@ -131,13 +133,13 @@ impl PeripheralClass {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Playback => "Audio playback",
-            Self::Microphone => "Microphone",
-            Self::Webcam => "Webcam",
-            Self::Printer => "Printer forwarding",
-            Self::Usb => "Approved USB devices",
-            Self::Tablet => "Drawing tablet",
-            Self::SecurityKey => "Security keys",
+            Self::Playback => en("Audio playback"),
+            Self::Microphone => en("Microphone"),
+            Self::Webcam => en("Webcam"),
+            Self::Printer => en("Printer forwarding"),
+            Self::Usb => en("Approved USB devices"),
+            Self::Tablet => en("Drawing tablet"),
+            Self::SecurityKey => en("Security keys"),
         }
     }
 
@@ -234,6 +236,10 @@ pub struct WorkReadiness {
     pub session_provider: String,
     pub encoder: String,
     pub isolation_verified: bool,
+    /// Authoritative virtual display count reported by host `GET /workstation/status`.
+    pub display_count: u32,
+    /// True only when the live controller `Service::WebAuthn` channel is actively bound (M2).
+    pub webauthn_channel_bound: bool,
     pub checks: Vec<ReadinessItem>,
     pub next_step: Option<String>,
 }
@@ -302,8 +308,10 @@ pub struct WorkProcessEntry {
     pub created_unix_ms: u64,
     pub label: String,
     pub kind: WorkProcessKind,
-    pub cpu_pct: f32,
-    pub memory_mib: u32,
+    /// `None` when the host does not report per-process CPU telemetry (rendered as `—`).
+    pub cpu_pct: Option<f32>,
+    /// `None` when the host does not report per-process memory telemetry (rendered as `—`).
+    pub memory_mib: Option<u32>,
     pub can_terminate: bool,
 }
 
@@ -335,10 +343,22 @@ impl DisplayOrientation {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Landscape => "Landscape",
-            Self::Portrait => "Portrait",
-            Self::LandscapeFlipped => "Landscape (flipped)",
-            Self::PortraitFlipped => "Portrait (flipped)",
+            Self::Landscape => en("Landscape"),
+            Self::Portrait => en("Portrait"),
+            Self::LandscapeFlipped => en("Landscape (flipped)"),
+            Self::PortraitFlipped => en("Portrait (flipped)"),
+        }
+    }
+
+    pub const fn is_portrait(self) -> bool {
+        matches!(self, Self::Portrait | Self::PortraitFlipped)
+    }
+
+    pub const fn matches_dimensions(self, width: u32, height: u32) -> bool {
+        if self.is_portrait() {
+            height >= width
+        } else {
+            width >= height
         }
     }
 
@@ -365,6 +385,90 @@ pub struct WorkDisplayEntry {
     pub orientation: DisplayOrientation,
     pub primary: bool,
     pub refresh_hz: u32,
+}
+
+impl WorkDisplayEntry {
+    /// Minimum virtual display width/height enforced by host `services/displays.rs`.
+    pub const MIN_DIM: u32 = 200;
+    /// Maximum virtual display width/height enforced by host `services/displays.rs`.
+    pub const MAX_DIM: u32 = 8192;
+    /// Minimum virtual display scale percentage (`100%`).
+    pub const MIN_SCALE_PCT: u16 = 100;
+    /// Maximum virtual display scale percentage (`500%`).
+    pub const MAX_SCALE_PCT: u16 = 500;
+
+    /// Clamps `width` into `200..=8192` and rounds down to an even number matching host validation.
+    pub const fn clamp_even_width(width: u32) -> u32 {
+        let clamped = if width < Self::MIN_DIM {
+            Self::MIN_DIM
+        } else if width > Self::MAX_DIM {
+            Self::MAX_DIM
+        } else {
+            width
+        };
+        clamped & !1
+    }
+
+    /// Clamps `height` into `200..=8192`.
+    pub const fn clamp_height(height: u32) -> u32 {
+        if height < Self::MIN_DIM {
+            Self::MIN_DIM
+        } else if height > Self::MAX_DIM {
+            Self::MAX_DIM
+        } else {
+            height
+        }
+    }
+
+    /// Switches orientation and auto-swaps `(width, height)` cleanly when crossing between
+    /// landscape (`0/180°`) and portrait (`90/270°`) so dimensions always satisfy host checks.
+    pub fn set_orientation_preserving_aspect(&mut self, next: DisplayOrientation) {
+        if self.orientation.is_portrait() != next.is_portrait() {
+            std::mem::swap(&mut self.width, &mut self.height);
+        }
+        self.orientation = next;
+        self.ensure_valid_dimensions();
+    }
+
+    /// Applies a canonical `(long_side, short_side)` preset respecting the current orientation.
+    pub fn apply_resolution_preset(&mut self, long_side: u32, short_side: u32) {
+        let (big, small) = if long_side >= short_side {
+            (long_side, short_side)
+        } else {
+            (short_side, long_side)
+        };
+        if self.orientation.is_portrait() {
+            self.width = Self::clamp_even_width(small);
+            self.height = Self::clamp_height(big);
+        } else {
+            self.width = Self::clamp_even_width(big);
+            self.height = Self::clamp_height(small);
+        }
+        self.ensure_valid_dimensions();
+    }
+
+    /// Enforces host `200..=8192`, even width, `100..=500%` scale, and orientation-matching dimensions.
+    pub fn ensure_valid_dimensions(&mut self) {
+        self.width = Self::clamp_even_width(self.width);
+        self.height = Self::clamp_height(self.height);
+        if !self.orientation.matches_dimensions(self.width, self.height) {
+            std::mem::swap(&mut self.width, &mut self.height);
+            self.width = Self::clamp_even_width(self.width);
+            self.height = Self::clamp_height(self.height);
+        }
+        self.scale_pct = self
+            .scale_pct
+            .clamp(Self::MIN_SCALE_PCT, Self::MAX_SCALE_PCT);
+    }
+
+    /// Enforces Decision 1A single-panel invariants: primary panel at origin `(0, 0)` with valid
+    /// dimensions, orientation-matching aspect, and `100..=500%` scale.
+    pub fn normalize_single_panel(&mut self) {
+        self.x = 0;
+        self.y = 0;
+        self.primary = true;
+        self.ensure_valid_dimensions();
+    }
 }
 
 /// One saved display layout preset.
@@ -395,15 +499,81 @@ pub struct WorkDeviceSettings {
     pub notifications_enabled: bool,
     pub remember_identities_opt_in: bool,
     pub privacy_verified: bool,
+    pub mic_muted: bool,
 }
 
-/// One shared folder exposed to this device.
+/// Host-advertised additive workstation capabilities projected into UI controls.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WorkUiCapabilities {
+    pub security_key: bool,
+    pub wheel_input: bool,
+    pub pen_input: bool,
+    pub clipboard_image: bool,
+    pub files_download: bool,
+    pub multi_app: bool,
+    pub microphone: bool,
+    pub desktop_presentation: bool,
+    /// True only when the host supports multi-panel virtual display layouts (Decision 1A is single-panel).
+    pub multi_display: bool,
+    /// True only when the host exposes authenticated quality-mode mutation endpoints.
+    pub host_quality_controls: bool,
+    /// True only when the host exposes authenticated resource-profile / custom-cap endpoints.
+    pub host_resource_controls: bool,
+    /// True only when the host exposes authenticated saved-layout switching.
+    pub saved_layouts: bool,
+    /// True only when the host exposes authenticated drive-mount toggling.
+    pub drive_mounts: bool,
+    /// True only when the host/client shortcut workflow is wired end to end.
+    pub app_shortcuts: bool,
+}
+
+/// One shared folder exposed to this device (opaque `share_id`, never an OS path).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkSharedFolder {
     pub id: String,
+    pub share_id: u64,
     pub name: String,
     pub read_only: bool,
     pub mounted: bool,
+}
+
+/// One clickable breadcrumb segment in the shared-folder browser.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkBrowseBreadcrumb {
+    pub entry_id: Option<u64>,
+    pub label: String,
+}
+
+/// One file or directory entry returned by `POST /workstation/files` (`ListDirectory`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkBrowseEntry {
+    pub entry_id: u64,
+    pub name: String,
+    pub is_dir: bool,
+    pub size_bytes: u64,
+    pub version: u64,
+    pub modified_label: String,
+    pub has_sha256: bool,
+}
+
+/// Live bounded directory browsing state inside the Work Files sub-view.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkFileBrowserState {
+    pub active_share_id: Option<u64>,
+    pub active_share_name: String,
+    pub active_share_read_only: bool,
+    pub breadcrumbs: Vec<WorkBrowseBreadcrumb>,
+    pub entries: Vec<WorkBrowseEntry>,
+    pub next_cursor: Option<String>,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub policy_revision: u64,
+}
+
+impl WorkFileBrowserState {
+    pub fn current_parent_entry(&self) -> Option<u64> {
+        self.breadcrumbs.last().and_then(|crumb| crumb.entry_id)
+    }
 }
 
 /// One selected drive mount exposed to the workstation.
@@ -415,6 +585,17 @@ pub struct WorkDriveMount {
     pub read_only: bool,
 }
 
+/// Lifecycle state of an inbound file clipboard offer (H8): stays actionable until the host
+/// confirms negotiation, and exposes Retry + Decline with error detail if rejected.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum WorkFileOfferState {
+    #[default]
+    Pending,
+    Negotiating,
+    Accepted,
+    Failed(String),
+}
+
 /// One pending file clipboard offer requiring explicit acceptance.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkFileOffer {
@@ -423,6 +604,7 @@ pub struct WorkFileOffer {
     pub size_bytes: u64,
     pub source_label: String,
     pub accepted: bool,
+    pub state: WorkFileOfferState,
 }
 
 /// Direction of a resumable file transfer.
@@ -490,28 +672,28 @@ impl WorkQualityMode {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::TextFullChroma => "Text & fine lines (4:4:4)",
-            Self::Drawing3dLowLatency => "Drawing & 3D (low latency)",
-            Self::VideoCadence => "Video cadence",
-            Self::CreativeColor => "Creative color",
-            Self::LosslessDesktop => "Lossless desktop",
+            Self::TextFullChroma => en("Text & fine lines (4:4:4)"),
+            Self::Drawing3dLowLatency => en("Drawing & 3D (low latency)"),
+            Self::VideoCadence => en("Video cadence"),
+            Self::CreativeColor => en("Creative color"),
+            Self::LosslessDesktop => en("Lossless desktop"),
         }
     }
 
     pub const fn description(self) -> &'static str {
         match self {
             Self::TextFullChroma => {
-                "Native resolution, full chroma and idle frame suppression for crisp text."
+                en("Native resolution, full chroma and idle frame suppression for crisp text.")
             }
             Self::Drawing3dLowLatency => {
-                "Prioritizes input delay and refresh responsiveness for pen and 3D work."
+                en("Prioritizes input delay and refresh responsiveness for pen and 3D work.")
             }
-            Self::VideoCadence => "Smooth frame pacing for timeline playback and calls.",
+            Self::VideoCadence => en("Smooth frame pacing for timeline playback and calls."),
             Self::CreativeColor => {
-                "Verified transfer function, primaries, range and bit depth for color work."
+                en("Verified transfer function, primaries, range and bit depth for color work.")
             }
             Self::LosslessDesktop => {
-                "Exact decoded sample equality for colored text and fine edges."
+                en("Exact decoded sample equality for colored text and fine edges.")
             }
         }
     }
@@ -562,25 +744,25 @@ impl WorkResourceProfile {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Balanced => "Balanced",
-            Self::ProtectLocalGaming => "Protect local gaming",
-            Self::WorkstationPriority => "Workstation priority",
-            Self::Custom => "Custom",
+            Self::Balanced => en("Balanced"),
+            Self::ProtectLocalGaming => en("Protect local gaming"),
+            Self::WorkstationPriority => en("Workstation priority"),
+            Self::Custom => en("Custom"),
         }
     }
 
     pub const fn description(self) -> &'static str {
         match self {
             Self::Balanced => {
-                "Automatically protects local gaming under GPU or encoder contention."
+                en("Automatically protects local gaming under GPU or encoder contention.")
             }
             Self::ProtectLocalGaming => {
-                "Strictly caps workstation capture cost so the console game stays in front."
+                en("Strictly caps workstation capture cost so the console game stays in front.")
             }
             Self::WorkstationPriority => {
-                "Prioritizes workstation responsiveness and frame delivery."
+                en("Prioritizes workstation responsiveness and frame delivery.")
             }
-            Self::Custom => "Apply explicit caps enforced by the workstation provider.",
+            Self::Custom => en("Apply explicit caps enforced by the workstation provider."),
         }
     }
 }
@@ -609,18 +791,19 @@ impl Default for CustomResourceCaps {
 }
 
 /// Live workstation-scoped telemetry (never reports system-wide unrelated processes).
+/// Optional fields render as `—` when not reported by the host instead of fabricated zeroes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WorkTelemetry {
     pub scope_label: String,
-    pub cpu_pct: f32,
-    pub gpu_pct: f32,
-    pub vram_used_mib: u32,
-    pub vram_total_mib: u32,
-    pub ram_used_mib: u32,
-    pub ram_total_mib: u32,
+    pub cpu_pct: Option<f32>,
+    pub gpu_pct: Option<f32>,
+    pub vram_used_mib: Option<u32>,
+    pub vram_total_mib: Option<u32>,
+    pub ram_used_mib: Option<u32>,
+    pub ram_total_mib: Option<u32>,
     pub bandwidth_kbps: u32,
     pub video_fps: f32,
-    pub encode_ms: f32,
+    pub encode_ms: Option<f32>,
     pub sample_age_ms: u64,
     pub contention_throttled: bool,
 }
@@ -657,7 +840,9 @@ pub struct WorkHostState {
     pub saved_layouts: Vec<SavedDisplayLayout>,
     pub peripherals: Vec<WorkPeripheralDevice>,
     pub device_settings: WorkDeviceSettings,
+    pub capabilities: WorkUiCapabilities,
     pub shared_folders: Vec<WorkSharedFolder>,
+    pub file_browser: WorkFileBrowserState,
     pub drive_mounts: Vec<WorkDriveMount>,
     pub file_offers: Vec<WorkFileOffer>,
     pub transfers: Vec<WorkFileTransfer>,
@@ -694,7 +879,9 @@ impl Default for WorkHostState {
             saved_layouts: Vec::new(),
             peripherals: Vec::new(),
             device_settings: WorkDeviceSettings::default(),
+            capabilities: WorkUiCapabilities::default(),
             shared_folders: Vec::new(),
+            file_browser: WorkFileBrowserState::default(),
             drive_mounts: Vec::new(),
             file_offers: Vec::new(),
             transfers: Vec::new(),
@@ -706,7 +893,7 @@ impl Default for WorkHostState {
             telemetry: None,
             diagnostics: ConnectionDiagnostic::default(),
             status_notice: None,
-            input_release_shortcut: "Ctrl+Alt+Shift+G".to_owned(),
+            input_release_shortcut: "Ctrl+Alt+Shift+R".to_owned(),
             recording_active: false,
             sharing_active: false,
         }
@@ -747,13 +934,48 @@ impl WorkHostState {
             .collect()
     }
 
-    /// Whether any recording peripheral (microphone or webcam) is currently active.
+    /// Whether any recording peripheral (unmuted microphone or webcam) is currently active.
     pub fn any_recording_active(&self) -> bool {
-        self.recording_active
-            || self
-                .peripherals
-                .iter()
-                .any(|dev| dev.attached && (dev.active_recording || dev.class.is_recording_class()))
+        let mic_muted = self.device_settings.mic_muted;
+        let attached_recording = self.peripherals.iter().any(|dev| {
+            dev.attached
+                && match dev.class {
+                    PeripheralClass::Microphone => !mic_muted,
+                    PeripheralClass::Webcam => true,
+                    _ => dev.active_recording,
+                }
+        });
+        attached_recording || (self.recording_active && !mic_muted)
+    }
+
+    /// True while an isolated microphone peripheral is attached.
+    pub fn microphone_attached(&self) -> bool {
+        self.peripherals
+            .iter()
+            .any(|dev| dev.class == PeripheralClass::Microphone && dev.attached)
+    }
+
+    /// True while an isolated playback peripheral is attached.
+    pub fn playback_attached(&self) -> bool {
+        self.peripherals
+            .iter()
+            .any(|dev| dev.class == PeripheralClass::Playback && dev.attached)
+    }
+
+    /// Count of active or resumable file transfers.
+    pub fn active_transfer_count(&self) -> usize {
+        self.transfers
+            .iter()
+            .filter(|t| {
+                matches!(
+                    t.status,
+                    TransferStatus::InProgress
+                        | TransferStatus::PausedResumable
+                        | TransferStatus::AwaitingConsent
+                        | TransferStatus::VerifyingIntegrity
+                )
+            })
+            .count()
     }
 }
 
@@ -784,6 +1006,17 @@ pub enum WorkIntent {
         visit_id: u64,
     },
     SwitchPresentation(PresentationMode),
+    /// Confirmed switch to Full Desktop or Single Monitor bound to exact generation,
+    /// revision, target presentation, confirmed viewer visit IDs, and viewer sharing
+    /// decision (`reauthorize_viewers: false` disconnects viewers atomically; `true`
+    /// explicitly reauthorizes the listed nonzero `viewer_visit_ids`) (B5).
+    ConfirmDesktopSwitch {
+        target: PresentationMode,
+        expected_generation: u64,
+        expected_revision: u64,
+        viewer_visit_ids: Vec<u64>,
+        reauthorize_viewers: bool,
+    },
     ReleaseInput,
 
     // Workspaces
@@ -842,10 +1075,26 @@ pub enum WorkIntent {
     SetClipboardWrite(bool),
     SetNotifications(bool),
     SetRememberIdentitiesOptIn(bool),
+    ToggleMicrophoneMute,
 
     // Files & transfers
+    RefreshSharedFolders,
     BrowseSharedFolder {
         folder_id: String,
+    },
+    BrowseDirectory {
+        share_id: u64,
+        parent_entry: Option<u64>,
+        cursor: Option<String>,
+    },
+    DownloadSharedFile {
+        share_id: u64,
+        entry_id: u64,
+        name: String,
+    },
+    UploadFilesToShare {
+        share_id: u64,
+        parent_entry: Option<u64>,
     },
     ToggleDriveMount {
         mount_id: String,
@@ -857,12 +1106,18 @@ pub enum WorkIntent {
     DeclineFileOffer {
         offer_id: u64,
     },
+    PauseTransfer {
+        transfer_id: u64,
+    },
     ResumeTransfer {
         transfer_id: u64,
     },
     CancelTransfer {
         transfer_id: u64,
     },
+
+    // Navigation quick access from stream toolbar
+    OpenWorkTab(WorkTab),
 
     // Performance & diagnostics
     SetQualityMode(WorkQualityMode),
@@ -872,9 +1127,38 @@ pub enum WorkIntent {
     RunConnectionDiagnostics,
 }
 
-/// A [`WorkIntent`] tagged with the PC it targets, returned by `Launcher::take_work_intents`.
+/// Immutable attachment identity tag propagated from `WorkCoordinator` into `WorkUiState`
+/// so launcher confirmation dialogs (`WorkDialog`) and emitted confirmation intents
+/// (`HostWorkIntent`) bind strictly to the exact attachment instance present when the
+/// dialog opened — never `host_id` alone (B2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkAttachmentTag {
+    pub host_id: u64,
+    pub attachment_epoch: u64,
+    pub generation: u64,
+}
+
+impl WorkIntent {
+    /// True for destructive or audience-sharing confirmation intents emitted from a
+    /// [`super::dialogs::WorkDialog`] modal, which MUST bind strictly to the immutable
+    /// [`WorkAttachmentTag`] captured when the dialog opened (B2).
+    pub fn is_confirmation(&self) -> bool {
+        matches!(
+            self,
+            Self::RestartConfirmed { .. }
+                | Self::EndConfirmed { .. }
+                | Self::ConfirmDesktopSwitch { .. }
+                | Self::TransferApp { .. }
+        )
+    }
+}
+
+/// A [`WorkIntent`] tagged with the PC it targets and optional immutable attachment binding,
+/// returned by `Launcher::take_work_intents`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostWorkIntent {
     pub host: u64,
+    /// Exact attachment binding captured when the originating control or modal dialog opened (B2).
+    pub attachment: Option<WorkAttachmentTag>,
     pub intent: WorkIntent,
 }

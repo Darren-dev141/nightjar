@@ -194,8 +194,14 @@ mod tests {
         let mut observed_action = None;
         run_frame(&ctx, Vec::new(), |ui| {
             observed_action = show_banner(ui, ceremony.state(), false);
-            approve_rect = ui.ctx().read_response(Id::unique(WEBAUTHN_APPROVE_ID)).map(|r| r.rect);
-            cancel_rect = ui.ctx().read_response(Id::unique(WEBAUTHN_CANCEL_ID)).map(|r| r.rect);
+            approve_rect = ui
+                .ctx()
+                .read_response(Id::unique(WEBAUTHN_APPROVE_ID))
+                .map(|r| r.rect);
+            cancel_rect = ui
+                .ctx()
+                .read_response(Id::unique(WEBAUTHN_CANCEL_ID))
+                .map(|r| r.rect);
         });
         assert_eq!(observed_action, None);
         let approve_pos = approve_rect.expect("approve button rendered").center();
@@ -226,8 +232,10 @@ mod tests {
         let mut approved_cancel_rect = None;
         run_frame(&ctx, Vec::new(), |ui| {
             let _ = show_banner(ui, ceremony.state(), false);
-            approved_cancel_rect =
-                ui.ctx().read_response(Id::unique(WEBAUTHN_CANCEL_ID)).map(|r| r.rect);
+            approved_cancel_rect = ui
+                .ctx()
+                .read_response(Id::unique(WEBAUTHN_CANCEL_ID))
+                .map(|r| r.rect);
         });
         assert!(approved_cancel_rect.is_some());
 

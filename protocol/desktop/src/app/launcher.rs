@@ -897,6 +897,7 @@ impl App {
                             id,
                             Some(nightjar_policy::workstation::LossReason::Revoked),
                         );
+                        self.work.sync_launcher_attachment(&mut self.launcher);
                         self.forget_library(id);
                     }
                     if let Err(e) = result {
@@ -942,7 +943,7 @@ impl App {
                 _ => {}
             }
         }
-        if self.work.poll_runtime() {
+        if self.work.poll_runtime_with_launcher(&mut self.launcher) {
             state_changed = true;
         }
         // A launch without a network query in flight is waiting for its app list (see

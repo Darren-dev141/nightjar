@@ -9,12 +9,13 @@
 
 use nightjar_core::http::native_api::workstation::{
     AppsOperation, AppsRequest, BrowserRequest, ClientDisplay, DisplaysOperation, DisplaysRequest,
-    ManageOperation, ManageRequest, SessionAction, SessionRequest, ViewersOperation,
-    ViewersRequest,
+    FilesOperation, FilesRequest, MAX_REAUTHORIZE_VIEWERS, ManageOperation, ManageRequest,
+    SessionAction, SessionRequest, ViewersOperation, ViewersRequest,
 };
+use nightjar_desktop_config::strings::{en, tr, trf};
 use nightjar_desktop_ui::ui::work::{
     CustomResourceCaps, PeripheralClass, PresentationMode, WorkHostState, WorkIntent,
-    WorkQualityMode, WorkResourceProfile,
+    WorkQualityMode, WorkResourceProfile, WorkTab,
 };
 
 use super::projection::entry_to_workspace_display;
@@ -42,7 +43,7 @@ impl RequestIdGenerator {
         let id = self.next;
         self.next = id
             .checked_add(1)
-            .ok_or("workstation request id sequence exhausted")?;
+            .ok_or(en("Workstation request ID sequence exhausted."))?;
         Ok(id)
     }
 
@@ -76,6 +77,7 @@ pub enum WorkApiRequest {
     Displays(DisplaysRequest),
     Apps(AppsRequest),
     Manage(ManageRequest),
+    Files(FilesRequest),
     #[allow(dead_code)]
     Browser(BrowserRequest),
 }
@@ -84,28 +86,76 @@ pub enum WorkApiRequest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkLocalAction {
     SwitchPresentation(PresentationMode),
-    SelectActiveDisplay { display_id: u64 },
+    ConfirmDesktopSwitch {
+        target: PresentationMode,
+        expected_generation: u64,
+        expected_revision: u64,
+        viewer_visit_ids: Vec<u64>,
+        reauthorize_viewers: bool,
+    },
+    SelectActiveDisplay {
+        display_id: u64,
+    },
     ReleaseInput,
-    RestoreWorkspace { key: String },
-    TogglePinApp { app_id: u64, pinned: bool },
-    CreateAppShortcut { app_id: u64 },
-    ApplySavedLayout { layout_id: String },
-    SetPeripheralRemembered { peripheral_id: u64, remembered: bool },
+    RestoreWorkspace {
+        key: String,
+    },
+    TogglePinApp {
+        app_id: u64,
+        pinned: bool,
+    },
+    CreateAppShortcut {
+        app_id: u64,
+    },
+    ApplySavedLayout {
+        layout_id: String,
+    },
+    SetPeripheralRemembered {
+        peripheral_id: u64,
+        remembered: bool,
+    },
     SetClipboardRead(bool),
     SetClipboardWrite(bool),
     SetNotifications(bool),
     SetRememberIdentitiesOptIn(bool),
-    BrowseSharedFolder { folder_id: String },
-    ToggleDriveMount { mount_id: String, mount: bool },
-    AcceptFileOffer { offer_id: u64 },
-    DeclineFileOffer { offer_id: u64 },
-    ResumeTransfer { transfer_id: u64 },
-    CancelTransfer { transfer_id: u64 },
+    ToggleMicrophoneMute,
+    BrowseSharedFolder {
+        folder_id: String,
+    },
+    DownloadSharedFile {
+        share_id: u64,
+        entry_id: u64,
+        name: String,
+    },
+    UploadFilesToShare {
+        share_id: u64,
+        parent_entry: Option<u64>,
+    },
+    ToggleDriveMount {
+        mount_id: String,
+        mount: bool,
+    },
+    AcceptFileOffer {
+        offer_id: u64,
+    },
+    DeclineFileOffer {
+        offer_id: u64,
+    },
+    PauseTransfer {
+        transfer_id: u64,
+    },
+    ResumeTransfer {
+        transfer_id: u64,
+    },
+    CancelTransfer {
+        transfer_id: u64,
+    },
     SetQualityMode(WorkQualityMode),
     SetBatterySaver(bool),
     SetResourceProfile(WorkResourceProfile),
     ApplyCustomResourceCaps(CustomResourceCaps),
     RunConnectionDiagnostics,
+    OpenWorkTab(WorkTab),
 }
 
 /// Result of translating a [`WorkIntent`] on the UI thread.
@@ -120,7 +170,7 @@ pub enum DispatchedWorkAction {
 
 fn require_attachment<'a>(ctx: &DispatchContext<'a>) -> Result<(&'a str, u64), String> {
     let Some(token) = ctx.attachment_token.filter(|t| !t.is_empty()) else {
-        return Err("Attach to the workstation before performing this action.".to_owned());
+        return Err(en("Attach to the workstation before performing this action.").to_owned());
     };
     let generation = ctx
         .attachment_generation
@@ -133,7 +183,7 @@ fn require_control(ctx: &DispatchContext<'_>) -> Result<(), String> {
     if ctx.work.grants.can_control() {
         Ok(())
     } else {
-        Err("This device does not hold a Work control grant on this PC.".to_owned())
+        Err(en("This device does not hold a Work control grant on this PC.").to_owned())
     }
 }
 
@@ -141,9 +191,9 @@ fn require_peripheral(ctx: &DispatchContext<'_>, class: PeripheralClass) -> Resu
     if ctx.work.grants.has_peripheral(class) {
         Ok(())
     } else {
-        Err(format!(
+        Err(trf(
             "{} forwarding is not granted for this device on this PC.",
-            class.label()
+            &[&tr(class.label())],
         ))
     }
 }
@@ -188,7 +238,7 @@ pub fn translate_intent(
         WorkIntent::Watch => {
             if !ctx.work.grants.can_watch() {
                 return DispatchedWorkAction::RefusedLocally(
-                    "This device does not hold a Work view grant on this PC.".to_owned(),
+                    en("This device does not hold a Work view grant on this PC.").to_owned(),
                 );
             }
             build_session_request(
@@ -332,15 +382,23 @@ pub fn translate_intent(
         }
         WorkIntent::TransferApp {
             app_id,
-            close_original_after_verify: _,
-        } => build_apps_request(
-            ids,
-            ctx,
-            AppsOperation::Transfer {
-                app_id,
-                presentation: ctx.presentation_id.max(1),
-            },
-        ),
+            close_original_after_verify,
+        } => {
+            if close_original_after_verify {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Closing the original window on the physical PC automatically is not supported by this host yet.")
+                        .to_owned(),
+                );
+            }
+            build_apps_request(
+                ids,
+                ctx,
+                AppsOperation::Transfer {
+                    app_id,
+                    presentation: ctx.presentation_id.max(1),
+                },
+            )
+        }
         WorkIntent::CloseAppWindow { app_id } => {
             build_apps_request(ids, ctx, AppsOperation::CloseWindow { app_id })
         }
@@ -358,24 +416,58 @@ pub fn translate_intent(
         WorkIntent::OpenTerminal => {
             if !ctx.work.grants.can_open_terminal() {
                 return DispatchedWorkAction::RefusedLocally(
-                    "Integrated terminal access is not granted for this device.".to_owned(),
+                    en("Integrated terminal access is not granted for this device.").to_owned(),
                 );
             }
             build_manage_request(ids, ctx, ManageOperation::OpenTerminal {})
         }
 
         // Displays
-        WorkIntent::MatchClientMonitors => build_displays_request(
-            ids,
-            ctx,
-            DisplaysOperation::MatchClient {
-                preferred: ctx.client_display,
-            },
-        ),
+        WorkIntent::MatchClientMonitors => {
+            let mut preferred = ctx.client_display;
+            preferred.width = preferred.width.clamp(200, 8192) & !1;
+            preferred.height = preferred.height.clamp(200, 8192);
+            if !ctx.work.capabilities.multi_display {
+                // Decision 1A single-panel RDP resize requires SDR (`!preferred.hdr`).
+                preferred.hdr = false;
+            }
+            build_displays_request(ids, ctx, DisplaysOperation::MatchClient { preferred })
+        }
         WorkIntent::ApplyDisplays {
             expected_revision,
             displays,
         } => {
+            if !ctx.work.capabilities.multi_display {
+                let [single] = displays.as_slice() else {
+                    return DispatchedWorkAction::RefusedLocally(
+                        en("This host supports a single primary virtual display at origin (0, 0).")
+                            .to_owned(),
+                    );
+                };
+                if let Some(current) = ctx.work.displays.first()
+                    && single.id != current.id
+                {
+                    return DispatchedWorkAction::RefusedLocally(
+                        en("Display ID does not match the active host virtual display.").to_owned(),
+                    );
+                }
+                if !single.primary
+                    || single.x != 0
+                    || single.y != 0
+                    || !(200..=8192).contains(&single.width)
+                    || !(200..=8192).contains(&single.height)
+                    || !single.width.is_multiple_of(2)
+                    || !(100..=500).contains(&single.scale_pct)
+                    || !single
+                        .orientation
+                        .matches_dimensions(single.width, single.height)
+                {
+                    return DispatchedWorkAction::RefusedLocally(
+                        en("Display settings must keep one primary panel at (0, 0) with even width (200–8192), matching orientation, and 100–500% scale.")
+                            .to_owned(),
+                    );
+                }
+            }
             let wire_displays = displays.iter().map(entry_to_workspace_display).collect();
             build_displays_request(
                 ids,
@@ -410,9 +502,102 @@ pub fn translate_intent(
 
         // Local runtime & UI state intents
         WorkIntent::SwitchPresentation(mode) => {
+            if let Err(msg) = require_control(ctx) {
+                return DispatchedWorkAction::RefusedLocally(msg);
+            }
+            if let Err(msg) = require_attachment(ctx) {
+                return DispatchedWorkAction::RefusedLocally(msg);
+            }
+            match mode {
+                PresentationMode::Desktop | PresentationMode::SingleMonitor { .. } => {
+                    if !ctx.work.capabilities.desktop_presentation {
+                        return DispatchedWorkAction::RefusedLocally(
+                            en("Full Desktop presentation is not advertised by this host.")
+                                .to_owned(),
+                        );
+                    }
+                }
+                PresentationMode::AppWindows => {
+                    if !ctx.work.capabilities.multi_app {
+                        return DispatchedWorkAction::RefusedLocally(
+                            en("Multi-app window presentation is not advertised by this host.")
+                                .to_owned(),
+                        );
+                    }
+                }
+            }
             DispatchedWorkAction::Local(WorkLocalAction::SwitchPresentation(mode))
         }
+        WorkIntent::ConfirmDesktopSwitch {
+            target,
+            expected_generation,
+            expected_revision,
+            viewer_visit_ids,
+            reauthorize_viewers,
+        } => {
+            if let Err(msg) = require_control(ctx) {
+                return DispatchedWorkAction::RefusedLocally(msg);
+            }
+            if let Err(msg) = require_attachment(ctx) {
+                return DispatchedWorkAction::RefusedLocally(msg);
+            }
+            if !ctx.work.capabilities.desktop_presentation {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Full Desktop presentation is not advertised by this host.").to_owned(),
+                );
+            }
+            if !matches!(
+                target,
+                PresentationMode::Desktop | PresentationMode::SingleMonitor { .. }
+            ) {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Desktop switch confirmation requires a Desktop or single-monitor target.")
+                        .to_owned(),
+                );
+            }
+            if reauthorize_viewers {
+                if viewer_visit_ids.is_empty() {
+                    return DispatchedWorkAction::RefusedLocally(
+                        en("Reauthorizing viewers requires at least one nonzero viewer visit ID.")
+                            .to_owned(),
+                    );
+                }
+                if viewer_visit_ids.len() > MAX_REAUTHORIZE_VIEWERS {
+                    return DispatchedWorkAction::RefusedLocally(
+                        en("Too many viewer visit IDs to reauthorize in one presentation switch.")
+                            .to_owned(),
+                    );
+                }
+                let mut seen = std::collections::BTreeSet::new();
+                for &vid in &viewer_visit_ids {
+                    if vid == 0 || !seen.insert(vid) {
+                        return DispatchedWorkAction::RefusedLocally(
+                            en("Reauthorized viewer visit IDs must be unique and nonzero.")
+                                .to_owned(),
+                        );
+                    }
+                }
+            }
+            DispatchedWorkAction::Local(WorkLocalAction::ConfirmDesktopSwitch {
+                target,
+                expected_generation,
+                expected_revision,
+                viewer_visit_ids,
+                reauthorize_viewers,
+            })
+        }
         WorkIntent::SelectActiveDisplay { display_id } => {
+            if let Err(msg) = require_control(ctx) {
+                return DispatchedWorkAction::RefusedLocally(msg);
+            }
+            if let Err(msg) = require_attachment(ctx) {
+                return DispatchedWorkAction::RefusedLocally(msg);
+            }
+            if !ctx.work.capabilities.desktop_presentation {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Full Desktop presentation is not advertised by this host.").to_owned(),
+                );
+            }
             DispatchedWorkAction::Local(WorkLocalAction::SelectActiveDisplay { display_id })
         }
         WorkIntent::ReleaseInput => DispatchedWorkAction::Local(WorkLocalAction::ReleaseInput),
@@ -423,9 +608,20 @@ pub fn translate_intent(
             DispatchedWorkAction::Local(WorkLocalAction::TogglePinApp { app_id, pinned })
         }
         WorkIntent::CreateAppShortcut { app_id } => {
+            if !ctx.work.capabilities.app_shortcuts {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Desktop shortcuts for workstation apps are not supported by this host yet.")
+                        .to_owned(),
+                );
+            }
             DispatchedWorkAction::Local(WorkLocalAction::CreateAppShortcut { app_id })
         }
         WorkIntent::ApplySavedLayout { layout_id } => {
+            if !ctx.work.capabilities.saved_layouts {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Saved display layouts are not supported by this host yet.").to_owned(),
+                );
+            }
             DispatchedWorkAction::Local(WorkLocalAction::ApplySavedLayout { layout_id })
         }
         WorkIntent::SetPeripheralRemembered {
@@ -447,10 +643,90 @@ pub fn translate_intent(
         WorkIntent::SetRememberIdentitiesOptIn(enabled) => {
             DispatchedWorkAction::Local(WorkLocalAction::SetRememberIdentitiesOptIn(enabled))
         }
+        WorkIntent::ToggleMicrophoneMute => {
+            DispatchedWorkAction::Local(WorkLocalAction::ToggleMicrophoneMute)
+        }
+        WorkIntent::RefreshSharedFolders => {
+            if !ctx.work.grants.can_files_read() && !ctx.work.grants.can_files_write() {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("File sharing requires Files read or Files write grants on this PC.")
+                        .to_owned(),
+                );
+            }
+            build_files_request(ids, ctx, FilesOperation::ListShares {})
+        }
         WorkIntent::BrowseSharedFolder { folder_id } => {
             DispatchedWorkAction::Local(WorkLocalAction::BrowseSharedFolder { folder_id })
         }
+        WorkIntent::BrowseDirectory {
+            share_id,
+            parent_entry,
+            cursor,
+        } => {
+            if !ctx.work.grants.can_files_read() {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Browsing shared folders requires the Files read grant on this PC.")
+                        .to_owned(),
+                );
+            }
+            build_files_request(
+                ids,
+                ctx,
+                FilesOperation::ListDirectory {
+                    share: share_id,
+                    parent_entry,
+                    cursor,
+                },
+            )
+        }
+        WorkIntent::DownloadSharedFile {
+            share_id,
+            entry_id,
+            name,
+        } => {
+            if !ctx.work.grants.can_files_read() {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Downloading files requires the Files read grant on this PC.").to_owned(),
+                );
+            }
+            if !ctx.work.capabilities.files_download {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("This PC does not advertise workstation file downloads.").to_owned(),
+                );
+            }
+            if let Err(msg) = require_attachment(ctx) {
+                return DispatchedWorkAction::RefusedLocally(msg);
+            }
+            DispatchedWorkAction::Local(WorkLocalAction::DownloadSharedFile {
+                share_id,
+                entry_id,
+                name,
+            })
+        }
+        WorkIntent::UploadFilesToShare {
+            share_id,
+            parent_entry,
+        } => {
+            if !ctx.work.grants.can_files_write() {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Uploading files requires the Files write grant on this PC.").to_owned(),
+                );
+            }
+            if let Err(msg) = require_attachment(ctx) {
+                return DispatchedWorkAction::RefusedLocally(msg);
+            }
+            DispatchedWorkAction::Local(WorkLocalAction::UploadFilesToShare {
+                share_id,
+                parent_entry,
+            })
+        }
         WorkIntent::ToggleDriveMount { mount_id, mount } => {
+            if !ctx.work.capabilities.drive_mounts {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("OS drive mounts are not supported by this host yet. Use the Files browser to upload or download.")
+                        .to_owned(),
+                );
+            }
             DispatchedWorkAction::Local(WorkLocalAction::ToggleDriveMount { mount_id, mount })
         }
         WorkIntent::AcceptFileOffer { offer_id } => {
@@ -459,6 +735,9 @@ pub fn translate_intent(
         WorkIntent::DeclineFileOffer { offer_id } => {
             DispatchedWorkAction::Local(WorkLocalAction::DeclineFileOffer { offer_id })
         }
+        WorkIntent::PauseTransfer { transfer_id } => {
+            DispatchedWorkAction::Local(WorkLocalAction::PauseTransfer { transfer_id })
+        }
         WorkIntent::ResumeTransfer { transfer_id } => {
             DispatchedWorkAction::Local(WorkLocalAction::ResumeTransfer { transfer_id })
         }
@@ -466,19 +745,46 @@ pub fn translate_intent(
             DispatchedWorkAction::Local(WorkLocalAction::CancelTransfer { transfer_id })
         }
         WorkIntent::SetQualityMode(mode) => {
+            if !ctx.work.capabilities.host_quality_controls {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Host workstation quality controls are not supported by this host yet.")
+                        .to_owned(),
+                );
+            }
             DispatchedWorkAction::Local(WorkLocalAction::SetQualityMode(mode))
         }
         WorkIntent::SetBatterySaver(enabled) => {
+            if !ctx.work.capabilities.host_quality_controls {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Host workstation battery saver is not supported by this host yet.")
+                        .to_owned(),
+                );
+            }
             DispatchedWorkAction::Local(WorkLocalAction::SetBatterySaver(enabled))
         }
         WorkIntent::SetResourceProfile(profile) => {
+            if !ctx.work.capabilities.host_resource_controls {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Host workstation resource profiles are not supported by this host yet.")
+                        .to_owned(),
+                );
+            }
             DispatchedWorkAction::Local(WorkLocalAction::SetResourceProfile(profile))
         }
         WorkIntent::ApplyCustomResourceCaps(caps) => {
+            if !ctx.work.capabilities.host_resource_controls {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Host workstation resource caps are not supported by this host yet.")
+                        .to_owned(),
+                );
+            }
             DispatchedWorkAction::Local(WorkLocalAction::ApplyCustomResourceCaps(caps))
         }
         WorkIntent::RunConnectionDiagnostics => {
             DispatchedWorkAction::Local(WorkLocalAction::RunConnectionDiagnostics)
+        }
+        WorkIntent::OpenWorkTab(tab) => {
+            DispatchedWorkAction::Local(WorkLocalAction::OpenWorkTab(tab))
         }
     }
 }
@@ -591,6 +897,56 @@ fn build_manage_request(
         Ok(()) => DispatchedWorkAction::Api(WorkApiRequest::Manage(req)),
         Err(msg) => DispatchedWorkAction::RefusedLocally(msg.to_owned()),
     }
+}
+
+fn build_files_request(
+    ids: &mut RequestIdGenerator,
+    ctx: &DispatchContext<'_>,
+    operation: FilesOperation,
+) -> DispatchedWorkAction {
+    if let Err(msg) = require_control(ctx) {
+        return DispatchedWorkAction::RefusedLocally(msg);
+    }
+    let (token, generation) = match require_attachment(ctx) {
+        Ok(pair) => pair,
+        Err(msg) => return DispatchedWorkAction::RefusedLocally(msg),
+    };
+    let request_id = match ids.next_id() {
+        Ok(id) => id,
+        Err(msg) => return DispatchedWorkAction::RefusedLocally(msg.to_owned()),
+    };
+    let req = FilesRequest {
+        attachment: token.to_owned(),
+        generation,
+        request_id,
+        operation,
+    };
+    match req.validate() {
+        Ok(()) => DispatchedWorkAction::Api(WorkApiRequest::Files(req)),
+        Err(_) => {
+            DispatchedWorkAction::RefusedLocally(en("Could not prepare the files request.").into())
+        }
+    }
+}
+
+/// Builds a validated `FilesRequest` (`ListShares`, `ListDirectory`, or `Stat`) directly
+/// for a live controller attachment.
+pub fn build_validated_files_request(
+    ids: &mut RequestIdGenerator,
+    token: &str,
+    generation: u64,
+    operation: FilesOperation,
+) -> Result<FilesRequest, String> {
+    let request_id = ids.next_id().map_err(str::to_owned)?;
+    let req = FilesRequest {
+        attachment: token.to_owned(),
+        generation: generation.max(1),
+        request_id,
+        operation,
+    };
+    req.validate()
+        .map_err(|_| en("Could not prepare the files request.").to_owned())?;
+    Ok(req)
 }
 
 /// Helper to build initial post-attach poll requests (displays, apps, viewers, manage).
@@ -851,5 +1207,183 @@ mod tests {
         };
         assert!(req.validate().is_ok());
         assert_eq!(req.generation, 9);
+
+        // Decision 1A single-panel host refuses odd width, non-origin, or landscape dims in Portrait.
+        let bad_portrait = WorkDisplayEntry {
+            id: 1,
+            label: String::new(),
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale_pct: 100,
+            orientation: DisplayOrientation::Portrait,
+            primary: true,
+            refresh_hz: 60,
+        };
+        assert!(matches!(
+            translate_intent(
+                &mut ids,
+                &ctx,
+                WorkIntent::ApplyDisplays {
+                    expected_revision: 14,
+                    displays: vec![bad_portrait],
+                }
+            ),
+            DispatchedWorkAction::RefusedLocally(_)
+        ));
+    }
+
+    #[test]
+    fn capability_and_unbacked_actions_refuse_honestly() {
+        let mut work = control_state();
+        work.capabilities.desktop_presentation = false;
+        work.capabilities.multi_app = false;
+        let mut ids = RequestIdGenerator::new();
+        let ctx = DispatchContext {
+            work: &work,
+            attachment_token: Some("tok-live-1"),
+            attachment_generation: Some(9),
+            presentation_id: 1,
+            client_display: client_display(),
+        };
+
+        assert!(matches!(
+            translate_intent(
+                &mut ids,
+                &ctx,
+                WorkIntent::SwitchPresentation(PresentationMode::Desktop)
+            ),
+            DispatchedWorkAction::RefusedLocally(_)
+        ));
+        assert!(matches!(
+            translate_intent(
+                &mut ids,
+                &ctx,
+                WorkIntent::SwitchPresentation(PresentationMode::AppWindows)
+            ),
+            DispatchedWorkAction::RefusedLocally(_)
+        ));
+        assert!(matches!(
+            translate_intent(
+                &mut ids,
+                &ctx,
+                WorkIntent::TransferApp {
+                    app_id: 1,
+                    close_original_after_verify: true,
+                }
+            ),
+            DispatchedWorkAction::RefusedLocally(_)
+        ));
+        assert!(matches!(
+            translate_intent(&mut ids, &ctx, WorkIntent::CreateAppShortcut { app_id: 1 }),
+            DispatchedWorkAction::RefusedLocally(_)
+        ));
+        assert!(matches!(
+            translate_intent(
+                &mut ids,
+                &ctx,
+                WorkIntent::ToggleDriveMount {
+                    mount_id: "m1".into(),
+                    mount: true
+                }
+            ),
+            DispatchedWorkAction::RefusedLocally(_)
+        ));
+
+        work.capabilities.desktop_presentation = true;
+        let ctx_desktop = DispatchContext {
+            work: &work,
+            attachment_token: Some("tok-live-1"),
+            attachment_generation: Some(9),
+            presentation_id: 1,
+            client_display: client_display(),
+        };
+        assert!(matches!(
+            translate_intent(
+                &mut ids,
+                &ctx_desktop,
+                WorkIntent::ConfirmDesktopSwitch {
+                    target: PresentationMode::Desktop,
+                    expected_generation: 9,
+                    expected_revision: 14,
+                    viewer_visit_ids: vec![11, 12],
+                    reauthorize_viewers: false,
+                }
+            ),
+            DispatchedWorkAction::Local(WorkLocalAction::ConfirmDesktopSwitch { .. })
+        ));
+        assert!(matches!(
+            translate_intent(
+                &mut ids,
+                &ctx_desktop,
+                WorkIntent::ConfirmDesktopSwitch {
+                    target: PresentationMode::Desktop,
+                    expected_generation: 9,
+                    expected_revision: 14,
+                    viewer_visit_ids: vec![11, 12],
+                    reauthorize_viewers: true,
+                }
+            ),
+            DispatchedWorkAction::Local(WorkLocalAction::ConfirmDesktopSwitch {
+                reauthorize_viewers: true,
+                ..
+            })
+        ));
+        assert!(matches!(
+            translate_intent(
+                &mut ids,
+                &ctx_desktop,
+                WorkIntent::ConfirmDesktopSwitch {
+                    target: PresentationMode::Desktop,
+                    expected_generation: 9,
+                    expected_revision: 14,
+                    viewer_visit_ids: vec![0],
+                    reauthorize_viewers: true,
+                }
+            ),
+            DispatchedWorkAction::RefusedLocally(_)
+        ));
+    }
+
+    #[test]
+    fn v1_invalid_files_request_returns_localized_message() {
+        let mut work = control_state();
+        work.grants.files_read = true;
+        let ctx = DispatchContext {
+            work: &work,
+            attachment_token: Some("tok_files"),
+            attachment_generation: Some(1),
+            presentation_id: 1,
+            client_display: client_display(),
+        };
+        let mut ids = RequestIdGenerator::new();
+        let action = translate_intent(
+            &mut ids,
+            &ctx,
+            WorkIntent::BrowseDirectory {
+                share_id: 0,
+                parent_entry: None,
+                cursor: None,
+            },
+        );
+        match action {
+            DispatchedWorkAction::RefusedLocally(msg) => {
+                assert_eq!(msg, en("Could not prepare the files request."));
+            }
+            other => panic!("expected localized RefusedLocally, got {other:?}"),
+        }
+        let err = build_validated_files_request(
+            &mut ids,
+            "tok_files",
+            1,
+            FilesOperation::ListDirectory {
+                share: 0,
+                parent_entry: None,
+                cursor: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err, en("Could not prepare the files request."));
     }
 }

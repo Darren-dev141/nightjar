@@ -177,19 +177,14 @@ impl Launcher {
             if let Some(work) = pc.native.work.as_ref() {
                 self.work_check = None;
                 self.focus_screen = false;
-                let intents = self.work_ui.show(
+                let intents = self.work_ui.show_bound(
                     ui,
                     pc,
                     work,
                     &mut self.workspace_panel,
                     self.tv,
                 );
-                for intent in intents {
-                    self.work_intents.push(work::HostWorkIntent {
-                        host: pc.id,
-                        intent,
-                    });
-                }
+                self.work_intents.extend(intents);
             } else {
                 self.work_ui.reset();
                 let connection = pc

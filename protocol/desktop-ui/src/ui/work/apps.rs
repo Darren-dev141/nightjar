@@ -15,12 +15,15 @@ use crate::ui::widgets::Tone;
 
 use super::dialogs::WorkDialog;
 use super::model::{
-    AppHandoffPolicy, AppLaunchState, WorkAppEntry, WorkHostState, WorkIntent, WorkProcessKind,
+    AppHandoffPolicy, AppLaunchState, PresentationMode, WorkAppEntry, WorkHostState, WorkIntent,
+    WorkProcessKind,
 };
 use super::{WorkUiState, badge, grant_locked_banner, section_heading, work_button, work_card};
 
 pub const APP_SEARCH_ID: &str = "work-apps-search";
 pub const OPEN_TERMINAL_ID: &str = "work-apps-open-terminal";
+pub const APPS_MODE_DESKTOP_ID: &str = "work-apps-mode-desktop";
+pub const APPS_MODE_APPS_ID: &str = "work-apps-mode-apps";
 
 pub fn show(
     state: &mut WorkUiState,
@@ -48,9 +51,92 @@ fn show_apps_card(
             ui,
             tr("Approved applications"),
             Some(tr(
-                "Opens a separate instance by default. Supported apps offer explicit document handoff without silently closing work on the PC.",
+                "Launch multiple approved apps into separate native windows, or switch to Full Desktop.",
             )),
         );
+        ui.add_space(space::S);
+
+        let running_windows = work
+            .apps
+            .iter()
+            .filter(|a| a.state == AppLaunchState::Running)
+            .count();
+        let can_control = work.grants.can_control();
+        let can_multi_app = can_control && work.capabilities.multi_app;
+        let can_desktop = can_control && work.capabilities.desktop_presentation;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
+            let apps_selected = matches!(work.presentation, PresentationMode::AppWindows);
+            let desktop_selected = matches!(work.presentation, PresentationMode::Desktop);
+            let apps_btn = work_button(
+                ui,
+                Id::unique(APPS_MODE_APPS_ID),
+                Some(Icon::App),
+                tr("App windows"),
+                if apps_selected {
+                    Tone::Selected
+                } else {
+                    Tone::Quiet
+                },
+                can_multi_app || apps_selected,
+                tv,
+            );
+            if apps_btn.clicked() && can_multi_app && !apps_selected {
+                intents.push(WorkIntent::SwitchPresentation(PresentationMode::AppWindows));
+            }
+            let desktop_btn = work_button(
+                ui,
+                Id::unique(APPS_MODE_DESKTOP_ID),
+                Some(Icon::Monitor),
+                tr("Full Desktop"),
+                if desktop_selected {
+                    Tone::Selected
+                } else {
+                    Tone::Quiet
+                },
+                can_desktop || desktop_selected,
+                tv,
+            );
+            if desktop_btn.clicked() && can_desktop && !desktop_selected {
+                let non_self: Vec<_> = work.viewers.iter().filter(|v| !v.is_self).collect();
+                if !non_self.is_empty() {
+                    state.open_dialog(WorkDialog::ConfirmDesktopSharing {
+                        expected_generation: work.generation,
+                        expected_revision: work.revision,
+                        target: PresentationMode::Desktop,
+                        viewer_visit_ids: non_self.iter().map(|v| v.visit_id).collect(),
+                        viewer_count: non_self.len(),
+                        viewer_names: non_self.iter().map(|v| v.device.clone()).collect(),
+                    });
+                } else {
+                    intents.push(WorkIntent::SwitchPresentation(PresentationMode::Desktop));
+                }
+            }
+            if running_windows > 0 {
+                let win_badge = if running_windows == 1 {
+                    tr("1 active window").to_owned()
+                } else {
+                    trf("{} active windows", &[&running_windows.to_string()])
+                };
+                badge(ui, &win_badge, *OK, *ON_MOON);
+            }
+            if !work.capabilities.multi_app {
+                badge(
+                    ui,
+                    tr("Multi-app windows unavailable on host"),
+                    *SURFACE_HIGH,
+                    *ON_SURFACE_VARIANT,
+                );
+            }
+            if !work.capabilities.desktop_presentation {
+                badge(
+                    ui,
+                    tr("Desktop presentation unavailable on host"),
+                    *SURFACE_HIGH,
+                    *ON_SURFACE_VARIANT,
+                );
+            }
+        });
         ui.add_space(space::S);
 
         let search_edit = egui::TextEdit::singleline(&mut state.app_search)
@@ -85,13 +171,22 @@ fn show_apps_card(
         }
 
         let can_control = work.grants.can_control();
+        let shortcuts_supported = work.capabilities.app_shortcuts;
         for (idx, app) in filtered.iter().enumerate() {
             if idx > 0 {
                 ui.add_space(space::S);
                 ui.separator();
                 ui.add_space(space::S);
             }
-            show_app_row(state, ui, app, can_control, tv, intents);
+            show_app_row(
+                state,
+                ui,
+                app,
+                can_control,
+                shortcuts_supported,
+                tv,
+                intents,
+            );
         }
     });
 }
@@ -101,18 +196,24 @@ fn show_app_row(
     ui: &mut Ui,
     app: &WorkAppEntry,
     can_control: bool,
+    shortcuts_supported: bool,
     tv: bool,
     intents: &mut Vec<WorkIntent>,
 ) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
+        let display_name = if app.name.is_empty() {
+            trf("App #{}", &[&app.app_id.to_string()])
+        } else {
+            app.name.clone()
+        };
         ui.label(
-            RichText::new(&app.name)
+            RichText::new(&display_name)
                 .font(semibold(text::CARD_TITLE))
                 .color(*ON_SURFACE),
         );
         if !app.category.is_empty() {
-            badge(ui, &app.category, *SURFACE_HIGH, *ON_SURFACE_VARIANT);
+            badge(ui, tr(&app.category), *SURFACE_HIGH, *ON_SURFACE_VARIANT);
         }
         let (state_text, bg, fg) = match app.state {
             AppLaunchState::Running => (tr("Running"), *OK, *ON_MOON),
@@ -182,7 +283,7 @@ fn show_app_row(
                 tv,
             );
             if transfer.clicked() && can_control {
-                state.dialog.open(WorkDialog::AppTransfer {
+                state.open_dialog(WorkDialog::AppTransfer {
                     app_id: app.app_id,
                     app_name: app.name.clone(),
                     document_hint: document_hint.clone(),
@@ -223,7 +324,7 @@ fn show_app_row(
             });
         }
 
-        if app.can_create_shortcut {
+        if app.can_create_shortcut && shortcuts_supported {
             let shortcut = work_button(
                 ui,
                 Id::unique(("work-app-shortcut", app.app_id)),
@@ -274,8 +375,21 @@ fn show_task_manager_card(
             }
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
+                let proc_label = if proc_entry.label.is_empty() {
+                    match proc_entry.kind {
+                        WorkProcessKind::App => {
+                            trf("Work app (PID {})", &[&proc_entry.pid.to_string()])
+                        }
+                        WorkProcessKind::Worker => trf(
+                            "Workstation worker (PID {})",
+                            &[&proc_entry.pid.to_string()],
+                        ),
+                    }
+                } else {
+                    proc_entry.label.clone()
+                };
                 ui.label(
-                    RichText::new(&proc_entry.label)
+                    RichText::new(&proc_label)
                         .font(semibold(text::LABEL))
                         .color(*ON_SURFACE),
                 );
@@ -284,13 +398,23 @@ fn show_task_manager_card(
                     WorkProcessKind::Worker => tr("Worker"),
                 };
                 badge(ui, kind_label, *SURFACE_HIGH, *ON_SURFACE_VARIANT);
+                let cpu_str = proc_entry
+                    .cpu_pct
+                    .map_or_else(|| "—".to_owned(), |v| format!("{v:.1}%"));
+                let mem_str = proc_entry
+                    .memory_mib
+                    .map_or_else(|| "—".to_owned(), |m| format!("{m} MiB"));
+                let proc_meta = format!(
+                    "PID {} · {} {} · {}",
+                    proc_entry.pid,
+                    cpu_str,
+                    tr("CPU"),
+                    mem_str
+                );
                 ui.label(
-                    RichText::new(format!(
-                        "PID {} · {:.1}% CPU · {} MiB",
-                        proc_entry.pid, proc_entry.cpu_pct, proc_entry.memory_mib
-                    ))
-                    .font(regular(text::CAPTION))
-                    .color(*ON_SURFACE_VARIANT),
+                    RichText::new(proc_meta)
+                        .font(regular(text::CAPTION))
+                        .color(*ON_SURFACE_VARIANT),
                 );
 
                 // Never allow terminating the pinned worker or unverified/zero PIDs.
@@ -369,7 +493,21 @@ fn show_terminal_card(ui: &mut Ui, work: &WorkHostState, tv: bool, intents: &mut
                 intents.push(WorkIntent::OpenTerminal);
             }
         });
-        if let Some(note) = work.terminal.note.as_deref().filter(|s| !s.is_empty()) {
+        let term_note = work
+            .terminal
+            .note
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(|n| tr(n).to_owned())
+            .or_else(|| {
+                work.terminal.running.then(|| {
+                    work.terminal
+                        .app_id
+                        .map(|id| trf("Running (app #{})", &[&id.to_string()]))
+                        .unwrap_or_else(|| tr("Running").to_owned())
+                })
+            });
+        if let Some(note) = term_note {
             ui.add_space(space::XS);
             ui.label(
                 RichText::new(note)

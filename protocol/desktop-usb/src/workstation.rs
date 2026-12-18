@@ -15,6 +15,8 @@
 //!   and workstation end immediately detach every attached handle and return the exact detached
 //!   handles so callers release the underlying OS / libusb handles right away.
 
+#![deny(clippy::undocumented_unsafe_blocks)]
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -40,6 +42,7 @@ pub enum PeripheralClass {
     Printer,
     Usb,
     Tablet,
+    SecurityKey,
 }
 
 /// Stable USB device identity used for explicit opt-in remembering: vendor ID, product ID, and
@@ -53,7 +56,11 @@ pub struct UsbDeviceIdentity {
 
 impl UsbDeviceIdentity {
     pub const fn new(vid: u16, pid: u16, serial_digest: [u8; 32]) -> Self {
-        Self { vid, pid, serial_digest }
+        Self {
+            vid,
+            pid,
+            serial_digest,
+        }
     }
 
     /// Returns whether the vendor and product IDs are nonzero.
@@ -519,9 +526,7 @@ impl WorkUsbController {
     }
 
     fn drain_all(&mut self, reason: DetachReason) -> DetachedHandles {
-        let handles = std::mem::take(&mut self.attached)
-            .into_values()
-            .collect();
+        let handles = std::mem::take(&mut self.attached).into_values().collect();
         DetachedHandles::new(reason, handles)
     }
 }
@@ -573,13 +578,7 @@ mod tests {
     #[test]
     fn viewer_can_never_attach_usb_even_if_usb_class_listed() {
         let mut ctrl = WorkUsbController::new();
-        let viewer_grant = WorkUsbGrant::new(
-            2,
-            20,
-            Role::Viewer,
-            [PeripheralClass::Usb],
-            true,
-        );
+        let viewer_grant = WorkUsbGrant::new(2, 20, Role::Viewer, [PeripheralClass::Usb], true);
         assert!(!viewer_grant.allows_usb());
         ctrl.activate_grant(viewer_grant).unwrap();
         assert_eq!(
@@ -596,7 +595,12 @@ mod tests {
             3,
             30,
             Role::Control,
-            [PeripheralClass::Playback, PeripheralClass::Microphone],
+            [
+                PeripheralClass::Playback,
+                PeripheralClass::Microphone,
+                PeripheralClass::Tablet,
+                PeripheralClass::SecurityKey,
+            ],
             true,
         );
         assert!(!no_usb.allows_usb());
@@ -606,13 +610,7 @@ mod tests {
             Err(UsbRefusal::UsbGrantMissing)
         );
 
-        let unverified = WorkUsbGrant::new(
-            3,
-            30,
-            Role::Control,
-            [PeripheralClass::Usb],
-            false,
-        );
+        let unverified = WorkUsbGrant::new(3, 30, Role::Control, [PeripheralClass::Usb], false);
         assert!(!unverified.allows_usb());
         ctrl.activate_grant(unverified).unwrap();
         // Unverified isolation clears active_grant, refusing all attaches.
@@ -629,11 +627,17 @@ mod tests {
 
         assert_eq!(
             ctrl.attach_explicit(4, 50, "1-2.1", sample_device(1), false),
-            Err(UsbRefusal::GenerationMismatch { expected: 5, actual: 4 })
+            Err(UsbRefusal::GenerationMismatch {
+                expected: 5,
+                actual: 4
+            })
         );
         assert_eq!(
             ctrl.attach_explicit(5, 49, "1-2.1", sample_device(1), false),
-            Err(UsbRefusal::AttachmentMismatch { expected: 50, actual: 49 })
+            Err(UsbRefusal::AttachmentMismatch {
+                expected: 50,
+                actual: 49
+            })
         );
         let handle = ctrl
             .attach_explicit(5, 50, "1-2.1", sample_device(1), false)
@@ -657,11 +661,23 @@ mod tests {
             Err(UsbRefusal::InvalidDevice)
         );
         assert_eq!(
-            ctrl.attach_explicit(1, 10, "1-2.1", UsbDeviceIdentity::new(0, 0x1234, [1; 32]), false),
+            ctrl.attach_explicit(
+                1,
+                10,
+                "1-2.1",
+                UsbDeviceIdentity::new(0, 0x1234, [1; 32]),
+                false
+            ),
             Err(UsbRefusal::InvalidDevice)
         );
         assert_eq!(
-            ctrl.attach_explicit(1, 10, "1-2.1", UsbDeviceIdentity::new(0x1234, 0, [1; 32]), false),
+            ctrl.attach_explicit(
+                1,
+                10,
+                "1-2.1",
+                UsbDeviceIdentity::new(0x1234, 0, [1; 32]),
+                false
+            ),
             Err(UsbRefusal::InvalidDevice)
         );
     }
@@ -674,7 +690,10 @@ mod tests {
 
         // Opt-in is off by default: remembering is refused and auto-attach is refused.
         assert!(!ctrl.remember_opt_in());
-        assert_eq!(ctrl.remember_identity(dev), Err(UsbRefusal::RememberNotEnabled));
+        assert_eq!(
+            ctrl.remember_identity(dev),
+            Err(UsbRefusal::RememberNotEnabled)
+        );
         assert_eq!(
             ctrl.attach_explicit(1, 10, "1-2.1", dev, true),
             Err(UsbRefusal::RememberNotEnabled)
@@ -725,7 +744,9 @@ mod tests {
         ctrl.register_other_generation_claim("1-3.2", 9).unwrap();
         assert_eq!(
             ctrl.attach_explicit(10, 100, "1-3.2", sample_device(2), false),
-            Err(UsbRefusal::ClaimedByOtherGeneration { owner_generation: 9 })
+            Err(UsbRefusal::ClaimedByOtherGeneration {
+                owner_generation: 9
+            })
         );
         assert!(ctrl.release_other_generation_claim("1-3.2"));
 
@@ -753,7 +774,10 @@ mod tests {
     fn immediate_detach_returns_all_handles_on_every_revocation_and_lifecycle_event() {
         type DetachTrigger = fn(&mut WorkUsbController) -> DetachedHandles;
         let scenarios: [(DetachReason, DetachTrigger); 5] = [
-            (DetachReason::GrantRevoked, WorkUsbController::revoke_usb_grant),
+            (
+                DetachReason::GrantRevoked,
+                WorkUsbController::revoke_usb_grant,
+            ),
             (
                 DetachReason::ControllerDisconnected,
                 WorkUsbController::on_controller_disconnect,
@@ -816,7 +840,8 @@ mod tests {
             .unwrap();
 
         // Live grant update removing PeripheralClass::Usb immediately detaches handles.
-        let revoked_grant = WorkUsbGrant::new(1, 11, Role::Control, [PeripheralClass::Playback], true);
+        let revoked_grant =
+            WorkUsbGrant::new(1, 11, Role::Control, [PeripheralClass::Playback], true);
         let detached = ctrl
             .activate_grant(revoked_grant)
             .unwrap()

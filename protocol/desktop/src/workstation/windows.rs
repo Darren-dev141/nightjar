@@ -22,8 +22,8 @@ use nightjar_policy::workstation::{
     InputId,
     windows::{
         Error as WindowError, FocusChange, PointerAction, Rect, ReleaseReport, Surface,
-        SurfaceFrame, SurfaceKey, SurfaceKind, SurfacePoint, SurfaceSnapshot, ViewLayout,
-        ViewSize, WindowAction, WindowController,
+        SurfaceFrame, SurfaceKey, SurfaceKind, SurfacePoint, SurfaceSnapshot, ViewLayout, ViewSize,
+        WindowAction, WindowController,
     },
 };
 use sdl3_sys::everything::*;
@@ -63,6 +63,7 @@ pub trait NativeWindowBackend {
     fn set_parent(&mut self, handle: NativeWindowId, parent: Option<NativeWindowId>);
     fn set_visible(&mut self, handle: NativeWindowId, visible: bool);
     fn focus_window(&mut self, handle: NativeWindowId);
+    fn set_title(&mut self, _handle: NativeWindowId, _title: &str) {}
     fn present_window_frame(
         &mut self,
         _handle: NativeWindowId,
@@ -88,6 +89,8 @@ struct SdlManagedWindow {
     window: *mut SDL_Window,
     renderer: *mut SDL_Renderer,
     texture: Option<SdlWindowTexture>,
+    last_dst: Option<SDL_FRect>,
+    parent: Option<NativeWindowId>,
 }
 
 /// Real SDL3 multi-window backend creating separate top-level `SDL_Window`s +
@@ -124,6 +127,36 @@ impl SdlWindowBackend {
     #[allow(dead_code)]
     pub fn raw_window(&self, handle: NativeWindowId) -> Option<*mut SDL_Window> {
         self.windows.get(&handle).map(|m| m.window)
+    }
+
+    /// Re-blits the last presented video texture for `handle` (or opaque black),
+    /// invokes `draw_overlay(window, renderer)` to composite a zero-blur compact
+    /// `WorkToolbar` / dialog directly onto the window's renderer, and presents.
+    pub fn render_overlay_pass(
+        &mut self,
+        handle: NativeWindowId,
+        draw_overlay: impl FnOnce(*mut SDL_Window, *mut SDL_Renderer),
+    ) -> bool {
+        let Some(managed) = self.windows.get(&handle) else {
+            return false;
+        };
+        if managed.renderer.is_null() {
+            return false;
+        }
+        // SAFETY: `managed.window` and `managed.renderer` are live main-thread SDL3 handles.
+        unsafe {
+            let _ = SDL_SetRenderDrawColor(managed.renderer, 0, 0, 0, 255);
+            let _ = SDL_RenderClear(managed.renderer);
+            if let Some(tex) = managed.texture.as_ref() {
+                let dst_ptr = managed
+                    .last_dst
+                    .as_ref()
+                    .map_or(std::ptr::null(), |r| r as *const SDL_FRect);
+                let _ = SDL_RenderTexture(managed.renderer, tex.raw, std::ptr::null(), dst_ptr);
+            }
+            draw_overlay(managed.window, managed.renderer);
+            SDL_RenderPresent(managed.renderer)
+        }
     }
 
     pub fn open_count(&self) -> usize {
@@ -205,6 +238,13 @@ impl NativeWindowBackend for SdlWindowBackend {
         desc: &SurfaceWindowDescriptor,
         parent: Option<NativeWindowId>,
     ) -> Result<NativeWindowId, String> {
+        // Guard against calling `SDL_CreateWindow` before `SDL_Init(SDL_INIT_VIDEO)`
+        // (for instance in headless tests where SDL3 video is uninitialized, which
+        // would otherwise implicitly initialize SDL video concurrently across threads).
+        // SAFETY: `SDL_WasInit` is a lock-free query of SDL subsystem initialization state.
+        if unsafe { SDL_WasInit(SDL_INIT_VIDEO) } & SDL_INIT_VIDEO == 0 {
+            return Err("SDL video subsystem is not initialized".to_owned());
+        }
         let title = CString::new(desc.title.as_str()).unwrap_or_else(|_| c"Nightjar Work".into());
         let width = desc.bounds.width.clamp(160, 16_384) as i32;
         let height = desc.bounds.height.clamp(120, 16_384) as i32;
@@ -240,15 +280,19 @@ impl NativeWindowBackend for SdlWindowBackend {
             }
             r
         };
+        // SAFETY: `win` is a live main-thread `SDL_Window` just created above.
         let sdl_id = unsafe { SDL_GetWindowID(win) }.0;
         let handle = NativeWindowId(self.next_handle);
         self.next_handle = self.next_handle.saturating_add(1);
+        let actual_parent = parent.filter(|pid| self.windows.contains_key(pid));
         self.windows.insert(
             handle,
             SdlManagedWindow {
                 window: win,
                 renderer,
                 texture: None,
+                last_dst: None,
+                parent: actual_parent,
             },
         );
         if sdl_id != 0 {
@@ -278,12 +322,16 @@ impl NativeWindowBackend for SdlWindowBackend {
         let Some(win) = self.windows.get(&handle).map(|m| m.window) else {
             return;
         };
-        let parent_ptr = parent
+        let valid_parent = parent.filter(|pid| *pid != handle && self.windows.contains_key(pid));
+        let parent_ptr = valid_parent
             .and_then(|pid| self.windows.get(&pid).map(|m| m.window))
             .unwrap_or(std::ptr::null_mut());
-        // SAFETY: live main-thread SDL_Windows owned by this backend.
+        // SAFETY: live main-thread `SDL_Window` pointers owned exclusively by this backend.
         unsafe {
             let _ = SDL_SetWindowParent(win, parent_ptr);
+        }
+        if let Some(managed) = self.windows.get_mut(&handle) {
+            managed.parent = valid_parent;
         }
     }
 
@@ -308,6 +356,18 @@ impl NativeWindowBackend for SdlWindowBackend {
         // SAFETY: live main-thread SDL_Window owned by this backend.
         unsafe {
             let _ = SDL_RaiseWindow(win);
+        }
+    }
+
+    fn set_title(&mut self, handle: NativeWindowId, title: &str) {
+        let Some(win) = self.windows.get(&handle).map(|m| m.window) else {
+            return;
+        };
+        if let Ok(cstr) = CString::new(title) {
+            // SAFETY: live main-thread SDL_Window owned by this backend.
+            unsafe {
+                let _ = SDL_SetWindowTitle(win, cstr.as_ptr());
+            }
         }
     }
 
@@ -433,7 +493,10 @@ impl NativeWindowBackend for SdlWindowBackend {
                 && out_h > 0;
             let _ = SDL_SetRenderDrawColor(managed.renderer, 0, 0, 0, 255);
             let _ = SDL_RenderClear(managed.renderer);
-            let dst = if let (Some(lay), true) = (layout, has_out && view_size.width > 0 && view_size.height > 0) {
+            let dst = if let (Some(lay), true) = (
+                layout,
+                has_out && view_size.width > 0 && view_size.height > 0,
+            ) {
                 let sx = out_w as f32 / view_size.width as f32;
                 let sy = out_h as f32 / view_size.height as f32;
                 Some(SDL_FRect {
@@ -445,7 +508,10 @@ impl NativeWindowBackend for SdlWindowBackend {
             } else {
                 None
             };
-            let dst_ptr = dst.as_ref().map_or(std::ptr::null(), |r| r as *const SDL_FRect);
+            let dst_ptr = dst
+                .as_ref()
+                .map_or(std::ptr::null(), |r| r as *const SDL_FRect);
+            managed.last_dst = dst;
             SDL_RenderTexture(managed.renderer, tex.raw, std::ptr::null(), dst_ptr)
                 && SDL_RenderPresent(managed.renderer)
         }
@@ -456,12 +522,14 @@ impl NativeWindowBackend for SdlWindowBackend {
             return;
         };
         // Immediately drop GPU texture so zero stale pixels can remain in VRAM.
+        managed.last_dst = None;
         if let Some(old) = managed.texture.take() {
             // SAFETY: `old.raw` was created on `managed.renderer`.
             unsafe { SDL_DestroyTexture(old.raw) };
         }
-        // SAFETY: clear auxiliary window's renderer immediately to opaque black.
         if !managed.renderer.is_null() {
+            // SAFETY: `managed.renderer` is a live main-thread `SDL_Renderer` owned by this window
+            // (checked non-null above) and is cleared immediately to opaque black to wipe pixels.
             unsafe {
                 let _ = SDL_SetRenderDrawColor(managed.renderer, 0, 0, 0, 255);
                 let _ = SDL_RenderClear(managed.renderer);
@@ -471,18 +539,31 @@ impl NativeWindowBackend for SdlWindowBackend {
     }
 
     fn destroy_window(&mut self, handle: NativeWindowId) {
+        // H1: defensively detach any remaining child windows from `handle` BEFORE calling
+        // `SDL_DestroyWindow`, so SDL never recursively destroys children behind our back
+        // and leaves dangling pointers in `self.windows`.
+        for child in self.windows.values_mut() {
+            if child.parent == Some(handle) {
+                child.parent = None;
+                // SAFETY: `child.window` is a live main-thread `SDL_Window` owned by this backend.
+                unsafe {
+                    let _ = SDL_SetWindowParent(child.window, std::ptr::null_mut());
+                }
+            }
+        }
         if let Some(mut managed) = self.windows.remove(&handle) {
             if let Some(tex) = managed.texture.take() {
-                // SAFETY: `tex.raw` belongs to `managed.renderer`.
+                // SAFETY: `tex.raw` belongs to `managed.renderer`, destroyed before renderer.
                 unsafe { SDL_DestroyTexture(tex.raw) };
             }
             if !managed.renderer.is_null() {
-                // SAFETY: destroy renderer before its owning window.
+                // SAFETY: destroy renderer before its owning `SDL_Window`.
                 unsafe { SDL_DestroyRenderer(managed.renderer) };
             }
-            // SAFETY: live main-thread SDL_Window owned by this backend.
+            // SAFETY: live main-thread `SDL_Window` owned by this backend.
             let sdl_id = unsafe { SDL_GetWindowID(managed.window) }.0;
             self.sdl_id_to_handle.remove(&sdl_id);
+            // SAFETY: all textures, renderer, and child parent links have been detached/destroyed.
             unsafe { SDL_DestroyWindow(managed.window) };
         }
     }
@@ -490,8 +571,27 @@ impl NativeWindowBackend for SdlWindowBackend {
 
 impl Drop for SdlWindowBackend {
     fn drop(&mut self) {
-        let handles: Vec<NativeWindowId> = self.windows.keys().copied().collect();
-        for handle in handles {
+        // H1: destroy child windows before parent windows in reverse topological order.
+        let mut ordered = Vec::with_capacity(self.windows.len());
+        let mut remaining: BTreeMap<NativeWindowId, Option<NativeWindowId>> =
+            self.windows.iter().map(|(&id, m)| (id, m.parent)).collect();
+        while !remaining.is_empty() {
+            let parents: BTreeSet<NativeWindowId> = remaining.values().filter_map(|p| *p).collect();
+            let leaves: Vec<NativeWindowId> = remaining
+                .keys()
+                .copied()
+                .filter(|id| !parents.contains(id))
+                .collect();
+            if leaves.is_empty() {
+                ordered.extend(remaining.keys().copied());
+                break;
+            }
+            for leaf in leaves {
+                remaining.remove(&leaf);
+                ordered.push(leaf);
+            }
+        }
+        for handle in ordered {
             self.destroy_window(handle);
         }
     }
@@ -523,9 +623,15 @@ pub struct MultiWindowManager<B: NativeWindowBackend> {
 #[allow(dead_code)]
 impl<B: NativeWindowBackend> MultiWindowManager<B> {
     pub fn new(backend: B) -> Self {
+        Self::with_presentation(backend, PresentationMode::Desktop)
+    }
+
+    /// Creates a [`MultiWindowManager`] initialized to the authoritative attachment ticket
+    /// presentation mode (B5: never defaulting `"apps"` tickets to `Desktop`).
+    pub fn with_presentation(backend: B, presentation: PresentationMode) -> Self {
         Self {
             backend,
-            presentation: PresentationMode::Desktop,
+            presentation,
             surfaces: BTreeMap::new(),
             handle_to_surface: BTreeMap::new(),
         }
@@ -559,11 +665,55 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         self.handle_to_surface.get(&handle).copied()
     }
 
+    pub fn surface_keys(&self) -> Vec<SurfaceKey> {
+        self.surfaces.keys().copied().collect()
+    }
+
     pub fn visible_surfaces(&self) -> Vec<SurfaceKey> {
         self.surfaces
             .iter()
             .filter_map(|(&key, managed)| managed.desc.visible.then_some(key))
             .collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn register_headless_surface_for_test(
+        &mut self,
+        surface: &Surface,
+        focused: bool,
+    ) -> NativeWindowId {
+        let next_id = self
+            .handle_to_surface
+            .keys()
+            .map(|h| h.0)
+            .max()
+            .unwrap_or(0)
+            .saturating_add(1);
+        let handle = NativeWindowId(next_id);
+        let view_size = ViewSize {
+            width: surface.bounds.width,
+            height: surface.bounds.height,
+        };
+        let desc = SurfaceWindowDescriptor {
+            key: surface.key,
+            kind: surface.kind,
+            parent: surface.parent,
+            modal: surface.modal,
+            bounds: surface.bounds,
+            scale_pct: surface.scale_pct,
+            view_size,
+            layout: surface.fit_in(view_size).ok(),
+            visible: true,
+            minimized: false,
+            focused,
+            presented_revision: None,
+            frame_cleared: false,
+            title: default_surface_title(surface),
+        };
+        self.handle_to_surface.insert(handle, surface.key);
+        self.surfaces
+            .insert(surface.key, ManagedSurface { handle, desc });
+        handle
     }
 
     /// Reconciles a host [`SurfaceSnapshot`] atomically through `controller` and
@@ -573,28 +723,73 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         controller: &mut WindowController,
         snapshot: SurfaceSnapshot,
     ) -> Result<ReconcileReport, WindowError> {
+        self.reconcile_snapshot_with_hook(controller, snapshot, |_| {})
+    }
+
+    /// Reconciles a host [`SurfaceSnapshot`], invoking `before_destroy` with all handles
+    /// about to be destroyed STRICTLY BEFORE any renderer/window destruction (H1).
+    pub fn reconcile_snapshot_with_hook(
+        &mut self,
+        controller: &mut WindowController,
+        snapshot: SurfaceSnapshot,
+        before_destroy: impl FnMut(&[NativeWindowId]),
+    ) -> Result<ReconcileReport, WindowError> {
         let release = controller.apply_snapshot(snapshot)?;
+        let mut report = self.sync_from_controller_with_hook(controller, before_destroy);
+        report.release = release;
+        Ok(report)
+    }
+
+    /// Reconciles native windows directly from `controller.snapshot()` WITHOUT calling
+    /// `controller.apply_snapshot` (used after `work_video::Negotiation::accept` has already
+    /// installed the host-authenticated track snapshot into `WindowController`, B1).
+    /// Empty or absent snapshots clear and destroy all previously managed surfaces.
+    pub fn sync_from_controller(&mut self, controller: &WindowController) -> ReconcileReport {
+        self.sync_from_controller_with_hook(controller, |_| {})
+    }
+
+    /// Like [`Self::sync_from_controller`], invoking `before_destroy` STRICTLY BEFORE any
+    /// managed window or SDL renderer is destroyed so overlay GUI textures are freed first (H1).
+    pub fn sync_from_controller_with_hook(
+        &mut self,
+        controller: &WindowController,
+        mut before_destroy: impl FnMut(&[NativeWindowId]),
+    ) -> ReconcileReport {
         let Some(applied) = controller.snapshot().cloned() else {
-            return Ok(ReconcileReport {
-                release,
+            let destroyed = self.destroy_all_returning_keys_with_hook(&mut before_destroy);
+            return ReconcileReport {
+                destroyed,
                 ..Default::default()
-            });
+            };
         };
+        if applied.surfaces.is_empty() {
+            let destroyed = self.destroy_all_returning_keys_with_hook(&mut before_destroy);
+            return ReconcileReport {
+                destroyed,
+                ..Default::default()
+            };
+        }
         let focused = controller.focused();
-        let mut report = ReconcileReport {
-            release,
-            ..Default::default()
-        };
+        let mut report = ReconcileReport::default();
 
         let live_keys: BTreeSet<SurfaceKey> = applied.surfaces.iter().map(|s| s.key).collect();
-        // Destroy removed or re-incarnated surfaces first (dialogs before parents).
+        // H1: destroy removed or re-incarnated surfaces in strict children-before-parents order,
+        // releasing any renderer-owned overlay GUI textures BEFORE `SDL_DestroyRenderer`!
         let stale: Vec<SurfaceKey> = self
             .surfaces
             .keys()
             .copied()
             .filter(|k| !live_keys.contains(k))
             .collect();
-        for key in stale {
+        let stale_ordered = order_children_first(&self.surfaces, &stale);
+        let handles_to_destroy: Vec<NativeWindowId> = stale_ordered
+            .iter()
+            .filter_map(|k| self.surfaces.get(k).map(|m| m.handle))
+            .collect();
+        if !handles_to_destroy.is_empty() {
+            before_destroy(&handles_to_destroy);
+        }
+        for key in stale_ordered {
             if let Some(managed) = self.surfaces.remove(&key) {
                 self.handle_to_surface.remove(&managed.handle);
                 self.backend.clear_window_frame(managed.handle);
@@ -603,10 +798,17 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
             }
         }
 
+        let has_monitors = applied
+            .surfaces
+            .iter()
+            .any(|s| s.kind == SurfaceKind::Monitor);
+        let total_surfaces = applied.surfaces.len();
+
         // Order parents before child dialogs so `parent_handle` always exists at creation.
         let ordered = order_parents_first(&applied.surfaces);
         for surface in ordered {
-            let visible = surface_visible_in_mode(surface, self.presentation);
+            let visible =
+                surface_visible_in_mode(surface, self.presentation, has_monitors, total_surfaces);
             let parent_handle = surface.parent.and_then(|p| self.handle_for(p));
             let is_focused = focused == Some(surface.key);
             let view_size = ViewSize {
@@ -676,7 +878,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
             self.backend.focus_window(managed.handle);
         }
 
-        Ok(report)
+        report
     }
 
     /// Switches presentation mode seamlessly (`Desktop` <-> `AppWindows` <-> `SingleMonitor`)
@@ -686,6 +888,11 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
             return;
         }
         self.presentation = mode;
+        let has_monitors = self
+            .surfaces
+            .values()
+            .any(|m| m.desc.kind == SurfaceKind::Monitor);
+        let total_surfaces = self.surfaces.len();
         for managed in self.surfaces.values_mut() {
             let synthetic = Surface {
                 key: managed.desc.key,
@@ -695,11 +902,21 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
                 bounds: managed.desc.bounds,
                 scale_pct: managed.desc.scale_pct,
             };
-            let next_visible = surface_visible_in_mode(&synthetic, mode);
+            let next_visible =
+                surface_visible_in_mode(&synthetic, mode, has_monitors, total_surfaces);
             if managed.desc.visible != next_visible {
                 managed.desc.visible = next_visible;
                 self.backend.set_visible(managed.handle, next_visible);
             }
+        }
+    }
+
+    /// Updates cached presentation receipt revision after `work_video::Video::present`
+    /// has already recorded the presentation receipt on `WindowController` (B1).
+    pub fn mark_presented_revision(&mut self, surface: SurfaceKey, revision: u64) {
+        if let Some(managed) = self.surfaces.get_mut(&surface) {
+            managed.desc.presented_revision = Some(revision);
+            managed.desc.frame_cleared = false;
         }
     }
 
@@ -736,6 +953,33 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         Ok(change)
     }
 
+    /// Updates local cached viewport size and letterbox layout WITHOUT queuing a wire
+    /// `WindowAction::Resize` (which `work_input` rejects, H8).
+    pub fn update_local_viewport(&mut self, key: SurfaceKey, width: u32, height: u32) {
+        if let Some(managed) = self.surfaces.get_mut(&key) {
+            managed.desc.view_size = ViewSize {
+                width: width.max(1),
+                height: height.max(1),
+            };
+            let synthetic = Surface {
+                key: managed.desc.key,
+                kind: managed.desc.kind,
+                parent: managed.desc.parent,
+                modal: managed.desc.modal,
+                bounds: managed.desc.bounds,
+                scale_pct: managed.desc.scale_pct,
+            };
+            managed.desc.layout = synthetic.fit_in(managed.desc.view_size).ok();
+        }
+    }
+
+    /// Updates local minimized flag WITHOUT queuing a wire `WindowAction::Minimize` (H8).
+    pub fn set_local_minimized(&mut self, key: SurfaceKey, minimized: bool) {
+        if let Some(managed) = self.surfaces.get_mut(&key) {
+            managed.desc.minimized = minimized;
+        }
+    }
+
     /// Forwards a local window resize into `controller` and updates the cached viewport layout.
     pub fn handle_resize(
         &mut self,
@@ -758,6 +1002,43 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
             managed.desc.layout = synthetic.fit_in(managed.desc.view_size).ok();
         }
         Ok(id)
+    }
+
+    /// Updates the window title for one managed surface (e.g. when an approved app name resolves).
+    pub fn set_surface_title(&mut self, key: SurfaceKey, title: String) {
+        if let Some(managed) = self.surfaces.get_mut(&key)
+            && managed.desc.title != title
+        {
+            managed.desc.title = title;
+            self.backend.set_title(managed.handle, &managed.desc.title);
+        }
+    }
+
+    /// Returns the currently focused visible surface key, if any.
+    pub fn focused_visible_surface(&self) -> Option<SurfaceKey> {
+        self.surfaces
+            .iter()
+            .find_map(|(&key, m)| (m.desc.visible && m.desc.focused).then_some(key))
+            .or_else(|| {
+                self.surfaces
+                    .iter()
+                    .find_map(|(&key, m)| m.desc.visible.then_some(key))
+            })
+    }
+
+    /// Records a local window move/snap position on `key` (updating cached descriptor bounds).
+    pub fn handle_move(&mut self, key: SurfaceKey, x: i32, y: i32) {
+        if let Some(managed) = self.surfaces.get_mut(&key) {
+            managed.desc.bounds.x = x;
+            managed.desc.bounds.y = y;
+        }
+    }
+
+    /// Marks a minimized surface window as restored.
+    pub fn handle_restore(&mut self, key: SurfaceKey) {
+        if let Some(managed) = self.surfaces.get_mut(&key) {
+            managed.desc.minimized = false;
+        }
     }
 
     /// Forwards a local window minimize event into `controller`.
@@ -856,27 +1137,99 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         }
     }
 
-    /// Immediately clears frames and destroys every managed native window.
-    pub fn destroy_all(&mut self) {
-        let entries = std::mem::take(&mut self.surfaces);
-        self.handle_to_surface.clear();
-        for (_, managed) in entries {
-            self.backend.clear_window_frame(managed.handle);
-            self.backend.destroy_window(managed.handle);
+    fn destroy_all_returning_keys_with_hook(
+        &mut self,
+        mut before_destroy: impl FnMut(&[NativeWindowId]),
+    ) -> Vec<SurfaceKey> {
+        let all_keys: Vec<SurfaceKey> = self.surfaces.keys().copied().collect();
+        let ordered = order_children_first(&self.surfaces, &all_keys);
+        let handles_to_destroy: Vec<NativeWindowId> = ordered
+            .iter()
+            .filter_map(|k| self.surfaces.get(k).map(|m| m.handle))
+            .collect();
+        if !handles_to_destroy.is_empty() {
+            before_destroy(&handles_to_destroy);
         }
+        self.handle_to_surface.clear();
+        for key in &ordered {
+            if let Some(managed) = self.surfaces.remove(key) {
+                self.backend.clear_window_frame(managed.handle);
+                self.backend.destroy_window(managed.handle);
+            }
+        }
+        ordered
+    }
+
+    /// Immediately clears frames and destroys every managed native window in strict
+    /// children-before-parents order, invoking `before_destroy` STRICTLY BEFORE any
+    /// window/renderer destruction (H1).
+    pub fn destroy_all_with_hook(&mut self, before_destroy: impl FnMut(&[NativeWindowId])) {
+        let _ = self.destroy_all_returning_keys_with_hook(before_destroy);
+    }
+
+    /// Immediately clears frames and destroys every managed native window in strict
+    /// children-before-parents order (H1).
+    pub fn destroy_all(&mut self) {
+        self.destroy_all_with_hook(|_| {});
     }
 }
 
-fn surface_visible_in_mode(surface: &Surface, mode: PresentationMode) -> bool {
+fn surface_visible_in_mode(
+    surface: &Surface,
+    mode: PresentationMode,
+    has_monitors: bool,
+    total_surfaces: usize,
+) -> bool {
     match mode {
-        PresentationMode::Desktop => matches!(surface.kind, SurfaceKind::Monitor),
+        PresentationMode::Desktop => {
+            if has_monitors {
+                matches!(surface.kind, SurfaceKind::Monitor)
+            } else {
+                // Host-authenticated `work_video` tracks are stamped `SurfaceKind::Application`;
+                // keep them visible in Desktop mode when no separate synthetic Monitor surface exists.
+                true
+            }
+        }
         PresentationMode::AppWindows => {
             matches!(surface.kind, SurfaceKind::Application | SurfaceKind::Dialog)
         }
         PresentationMode::SingleMonitor { display_id } => {
-            surface.kind == SurfaceKind::Monitor && surface.key.window.raw() == display_id
+            if has_monitors {
+                surface.kind == SurfaceKind::Monitor && surface.key.window.raw() == display_id
+            } else {
+                surface.key.window.raw() == display_id || total_surfaces == 1
+            }
         }
     }
+}
+
+fn order_children_first(
+    surfaces: &BTreeMap<SurfaceKey, ManagedSurface>,
+    subset: &[SurfaceKey],
+) -> Vec<SurfaceKey> {
+    let mut remaining: BTreeSet<SurfaceKey> = subset.iter().copied().collect();
+    let mut ordered = Vec::with_capacity(remaining.len());
+    while !remaining.is_empty() {
+        let parents_in_remaining: BTreeSet<SurfaceKey> = remaining
+            .iter()
+            .filter_map(|key| surfaces.get(key).and_then(|m| m.desc.parent))
+            .filter(|parent| remaining.contains(parent))
+            .collect();
+        let leaves: Vec<SurfaceKey> = remaining
+            .iter()
+            .copied()
+            .filter(|key| !parents_in_remaining.contains(key))
+            .collect();
+        if leaves.is_empty() {
+            ordered.extend(remaining.iter().copied());
+            break;
+        }
+        for leaf in leaves {
+            remaining.remove(&leaf);
+            ordered.push(leaf);
+        }
+    }
+    ordered
 }
 
 fn default_surface_title(surface: &Surface) -> String {
@@ -1191,5 +1544,87 @@ mod tests {
         manager.clear_all_frames();
         assert!(manager.descriptor(app_a.key).unwrap().frame_cleared);
         assert_eq!(manager.backend().windows[&app_a_handle].cleared_count, 1);
+
+        // H1: destroy_all MUST destroy child dialogs BEFORE their parent windows!
+        manager.destroy_all();
+        let destroyed = &manager.backend().destroyed;
+        let dialog_pos = destroyed
+            .iter()
+            .position(|&h| h == dialog_handle)
+            .expect("dialog destroyed");
+        let parent_pos = destroyed
+            .iter()
+            .position(|&h| h == app_a_handle)
+            .expect("parent destroyed");
+        assert!(
+            dialog_pos < parent_pos,
+            "child dialog must be destroyed BEFORE its parent window (destroyed order: {destroyed:?})"
+        );
+    }
+
+    #[test]
+    fn reconcile_destroys_children_before_parents_and_clears_on_empty_inventory() {
+        let (mut controller, stamp) = attached_controller();
+        let mut manager = MultiWindowManager::new(FakeWindowBackend::default());
+        manager.set_presentation_mode(PresentationMode::AppWindows);
+
+        let parent = Surface {
+            key: key(100, 1),
+            kind: SurfaceKind::Application,
+            parent: None,
+            modal: false,
+            bounds: Rect {
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 720,
+            },
+            scale_pct: 100,
+        };
+        let child = Surface {
+            key: key(10, 1), // Deliberately lower WindowId than parent!
+            kind: SurfaceKind::Dialog,
+            parent: Some(parent.key),
+            modal: true,
+            bounds: Rect {
+                x: 200,
+                y: 150,
+                width: 400,
+                height: 300,
+            },
+            scale_pct: 100,
+        };
+        manager
+            .reconcile_snapshot(
+                &mut controller,
+                SurfaceSnapshot {
+                    stamp,
+                    revision: 1,
+                    surfaces: vec![child, parent],
+                    focused: Some(parent.key),
+                },
+            )
+            .unwrap();
+        let parent_handle = manager.handle_for(parent.key).unwrap();
+        let child_handle = manager.handle_for(child.key).unwrap();
+
+        // Removing both in a snapshot update (empty inventory) clears surfaces AND destroys child first!
+        let report = manager
+            .reconcile_snapshot(
+                &mut controller,
+                SurfaceSnapshot {
+                    stamp,
+                    revision: 2,
+                    surfaces: Vec::new(),
+                    focused: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(manager.surface_count(), 0);
+        assert_eq!(report.destroyed, vec![child.key, parent.key]);
+        assert_eq!(
+            manager.backend().destroyed,
+            vec![child_handle, parent_handle]
+        );
     }
 }

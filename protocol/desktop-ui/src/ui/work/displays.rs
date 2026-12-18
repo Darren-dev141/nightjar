@@ -1,23 +1,34 @@
 //! Work Displays sub-view: virtual monitor layout diagram, Match client monitors, per-display
 //! scale/rotation/primary controls, saved layout switcher, and single-monitor screen switcher.
 
-use egui::{Align2, Id, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, Id, Label, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::strings::{tr, trf};
 use crate::theme::{
-    self, MOON, ON_MOON, ON_SURFACE, ON_SURFACE_VARIANT, OUTLINE, OUTLINE_VARIANT, SURFACE_HIGH,
-    SURFACE_LOW, SURFACE_LOWEST, high_contrast, regular, semibold, space, text,
+    self, ACCENT_TEXT, MOON, ON_MOON, ON_SURFACE, ON_SURFACE_VARIANT, OUTLINE, OUTLINE_VARIANT,
+    SURFACE_HIGH, SURFACE_LOW, SURFACE_LOWEST, high_contrast, regular, semibold, space, text,
 };
 use crate::ui::Icon;
 use crate::ui::widgets::Tone;
 
-use super::model::{DisplayOrientation, WorkDisplayEntry, WorkHostState, WorkIntent};
+use super::dialogs::WorkDialog;
+use super::model::{PresentationMode, WorkDisplayEntry, WorkHostState, WorkIntent};
 use super::{WorkUiState, badge, section_heading, work_button, work_card};
 
 pub const MATCH_CLIENT_ID: &str = "work-displays-match-client";
 pub const APPLY_DISPLAYS_ID: &str = "work-displays-apply";
 
-const SCALE_STEPS: [u16; 5] = [100, 125, 150, 175, 200];
+const SCALE_STEPS: [u16; 9] = [100, 125, 150, 175, 200, 250, 300, 400, 500];
+const RESOLUTION_PRESETS: [(u32, u32); 5] = [
+    (1920, 1080),
+    (2560, 1440),
+    (3840, 2160),
+    (2560, 1080),
+    (3440, 1440),
+];
+const POSITION_NUDGE_PX: i32 = 320;
+const DIMENSION_STEP_PX: u32 = 64;
+const SCALE_FINE_STEP_PCT: u16 = 5;
 
 pub fn show(
     state: &mut WorkUiState,
@@ -27,6 +38,23 @@ pub fn show(
     intents: &mut Vec<WorkIntent>,
 ) {
     let can_control = work.grants.can_control();
+    let multi_display = work.capabilities.multi_display;
+
+    if !multi_display && state.display_draft.len() > 1 {
+        // Keep the single primary panel matching Decision 1A host validation.
+        if let Some(primary) = state
+            .display_draft
+            .iter()
+            .find(|d| d.primary)
+            .or_else(|| state.display_draft.first())
+            .cloned()
+        {
+            state.display_draft = vec![primary];
+        }
+    }
+    if !multi_display && let Some(single) = state.display_draft.first_mut() {
+        single.normalize_single_panel();
+    }
 
     work_card(ui, |ui| {
         section_heading(
@@ -36,6 +64,28 @@ pub fn show(
                 "Match this device’s monitors or customize virtual workstation screens without touching the PC’s physical display.",
             )),
         );
+        if !multi_display {
+            ui.add_space(space::XS);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
+                badge(
+                    ui,
+                    tr("Single primary display"),
+                    *SURFACE_HIGH,
+                    *ON_SURFACE,
+                );
+                ui.add(
+                    Label::new(
+                        RichText::new(tr(
+                            "This workstation host supports one primary virtual display at origin (0, 0). Multi-monitor layouts are not available on this host yet.",
+                        ))
+                        .font(regular(text::CAPTION))
+                        .color(*ON_SURFACE_VARIANT),
+                    )
+                    .wrap(),
+                );
+            });
+        }
         ui.add_space(space::S);
         draw_layout_canvas(ui, &state.display_draft, work.active_display_id);
         ui.add_space(space::M);
@@ -65,22 +115,45 @@ pub fn show(
                 tv,
             );
             if apply_btn.clicked() && can_control && !state.display_draft.is_empty() {
+                let mut displays = state.display_draft.clone();
+                if !multi_display {
+                    displays.truncate(1);
+                    if let Some(d) = displays.first_mut() {
+                        d.normalize_single_panel();
+                    }
+                } else {
+                    for d in &mut displays {
+                        d.ensure_valid_dimensions();
+                    }
+                }
                 intents.push(WorkIntent::ApplyDisplays {
                     expected_revision: work.revision,
-                    displays: state.display_draft.clone(),
+                    displays,
                 });
             }
         });
+
+        if let Some(notice) = work.status_notice.as_deref().filter(|s| !s.is_empty()) {
+            ui.add_space(space::S);
+            ui.add(
+                Label::new(
+                    RichText::new(tr(notice))
+                        .font(semibold(text::LABEL))
+                        .color(*ACCENT_TEXT),
+                )
+                .wrap(),
+            );
+        }
     });
 
     ui.add_space(space::M);
-    show_single_monitor_switcher(ui, work, tv, intents);
+    show_single_monitor_switcher(state, ui, work, tv, intents);
 
     ui.add_space(space::M);
     show_saved_layouts_card(ui, work, can_control, tv, intents);
 
     ui.add_space(space::M);
-    show_per_display_controls(state, ui, can_control, tv);
+    show_per_display_controls(state, ui, can_control, multi_display, tv);
 }
 
 fn draw_layout_canvas(ui: &mut Ui, displays: &[WorkDisplayEntry], active_id: Option<u64>) {
@@ -91,10 +164,14 @@ fn draw_layout_canvas(ui: &mut Ui, displays: &[WorkDisplayEntry], active_id: Opt
         egui::WidgetInfo::labeled(
             egui::Role::Image,
             true,
-            trf(
-                "Virtual display layout with {} monitors",
-                &[&displays.len().to_string()],
-            ),
+            if displays.len() == 1 {
+                tr("Virtual display layout with 1 monitor").to_owned()
+            } else {
+                trf(
+                    "Virtual display layout with {} monitors",
+                    &[&displays.len().to_string()],
+                )
+            },
         )
     });
 
@@ -174,36 +251,61 @@ fn draw_layout_canvas(ui: &mut Ui, displays: &[WorkDisplayEntry], active_id: Opt
             StrokeKind::Inside,
         );
         let title = if d.label.is_empty() {
-            format!("{}", index + 1)
+            trf("Display {}", &[&(index + 1).to_string()])
         } else {
             d.label.clone()
         };
-        let subtitle = format!("{}×{} · {}%", d.width, d.height, d.scale_pct);
-        ui.painter().text(
-            pos2(tile.center().x, tile.center().y - 7.0),
-            Align2::CENTER_CENTER,
-            title,
-            semibold(text::CAPTION),
-            *ON_SURFACE,
-        );
-        ui.painter().text(
-            pos2(tile.center().x, tile.center().y + 7.0),
-            Align2::CENTER_CENTER,
-            subtitle,
-            regular(text::CAPTION - 1.0),
-            *ON_SURFACE_VARIANT,
-        );
+        let clipped = ui.painter().with_clip_rect(tile.shrink(3.0));
+        if tile.width() < 115.0 {
+            clipped.text(
+                pos2(tile.center().x, tile.center().y - 13.0),
+                Align2::CENTER_CENTER,
+                title,
+                semibold(text::CAPTION),
+                *ON_SURFACE,
+            );
+            clipped.text(
+                pos2(tile.center().x, tile.center().y),
+                Align2::CENTER_CENTER,
+                format!("{}×{}", d.width, d.height),
+                regular(text::CAPTION - 1.5),
+                *ON_SURFACE_VARIANT,
+            );
+            clipped.text(
+                pos2(tile.center().x, tile.center().y + 12.0),
+                Align2::CENTER_CENTER,
+                format!("{}%", d.scale_pct),
+                regular(text::CAPTION - 1.5),
+                *ON_SURFACE_VARIANT,
+            );
+        } else {
+            let subtitle = format!("{}×{} · {}%", d.width, d.height, d.scale_pct);
+            clipped.text(
+                pos2(tile.center().x, tile.center().y - 7.0),
+                Align2::CENTER_CENTER,
+                title,
+                semibold(text::CAPTION),
+                *ON_SURFACE,
+            );
+            clipped.text(
+                pos2(tile.center().x, tile.center().y + 7.0),
+                Align2::CENTER_CENTER,
+                subtitle,
+                regular(text::CAPTION - 1.0),
+                *ON_SURFACE_VARIANT,
+            );
+        }
     }
 }
 
+/// Host `WorkDisplay` width and height ALREADY match `orientation`
+/// (`rust/host/stream/src/workstation/services/displays.rs`); never double-swap.
 fn effective_dims(d: &WorkDisplayEntry) -> (u32, u32) {
-    match d.orientation {
-        DisplayOrientation::Portrait | DisplayOrientation::PortraitFlipped => (d.height, d.width),
-        DisplayOrientation::Landscape | DisplayOrientation::LandscapeFlipped => (d.width, d.height),
-    }
+    (d.width, d.height)
 }
 
 fn show_single_monitor_switcher(
+    state: &mut WorkUiState,
     ui: &mut Ui,
     work: &WorkHostState,
     tv: bool,
@@ -218,6 +320,17 @@ fn show_single_monitor_switcher(
             )),
         );
         ui.add_space(space::S);
+        let can_switch_desktop =
+            work.grants.can_control() && work.capabilities.desktop_presentation;
+        if !work.capabilities.desktop_presentation {
+            badge(
+                ui,
+                tr("Desktop presentation unavailable on host"),
+                *SURFACE_HIGH,
+                *ON_SURFACE_VARIANT,
+            );
+            ui.add_space(space::S);
+        }
         if work.displays.is_empty() {
             ui.label(
                 RichText::new(tr("No virtual displays available."))
@@ -231,7 +344,7 @@ fn show_single_monitor_switcher(
             for (idx, disp) in work.displays.iter().enumerate() {
                 let active = work.active_display_id == Some(disp.id);
                 let label = if disp.label.is_empty() {
-                    format!("{} {}", tr("Display"), idx + 1)
+                    trf("Display {}", &[&(idx + 1).to_string()])
                 } else {
                     disp.label.clone()
                 };
@@ -241,13 +354,30 @@ fn show_single_monitor_switcher(
                     Some(Icon::Monitor),
                     &label,
                     if active { Tone::Selected } else { Tone::Quiet },
-                    true,
+                    can_switch_desktop,
                     tv,
                 );
-                if btn.clicked() {
-                    intents.push(WorkIntent::SelectActiveDisplay {
+                if btn.clicked() && can_switch_desktop {
+                    let target = PresentationMode::SingleMonitor {
                         display_id: disp.id,
-                    });
+                    };
+                    let non_self: Vec<_> = work.viewers.iter().filter(|v| !v.is_self).collect();
+                    if !non_self.is_empty()
+                        && matches!(work.presentation, PresentationMode::AppWindows)
+                    {
+                        state.open_dialog(WorkDialog::ConfirmDesktopSharing {
+                            expected_generation: work.generation,
+                            expected_revision: work.revision,
+                            target,
+                            viewer_visit_ids: non_self.iter().map(|v| v.visit_id).collect(),
+                            viewer_count: non_self.len(),
+                            viewer_names: non_self.iter().map(|v| v.device.clone()).collect(),
+                        });
+                    } else {
+                        intents.push(WorkIntent::SelectActiveDisplay {
+                            display_id: disp.id,
+                        });
+                    }
                 }
             }
         });
@@ -270,6 +400,30 @@ fn show_saved_layouts_card(
             )),
         );
         ui.add_space(space::S);
+        let supported = work.capabilities.saved_layouts;
+        if !supported {
+            badge(
+                ui,
+                tr("Unavailable on host"),
+                *SURFACE_HIGH,
+                *ON_SURFACE_VARIANT,
+            );
+            ui.add_space(space::XS);
+            ui.add(
+                Label::new(
+                    RichText::new(tr(
+                        "Saved display layout switching is not yet supported by this host.",
+                    ))
+                    .font(regular(text::CAPTION))
+                    .color(*ON_SURFACE_VARIANT),
+                )
+                .wrap(),
+            );
+            if work.saved_layouts.is_empty() {
+                return;
+            }
+            ui.add_space(space::S);
+        }
         if work.saved_layouts.is_empty() {
             ui.label(
                 RichText::new(tr("No saved display layouts yet."))
@@ -278,6 +432,7 @@ fn show_saved_layouts_card(
             );
             return;
         }
+        let usable = can_control && supported;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
             for layout in &work.saved_layouts {
@@ -292,10 +447,10 @@ fn show_saved_layouts_card(
                     } else {
                         Tone::Quiet
                     },
-                    can_control,
+                    usable,
                     tv,
                 );
-                if btn.clicked() && can_control {
+                if btn.clicked() && usable {
                     intents.push(WorkIntent::ApplySavedLayout {
                         layout_id: layout.id.clone(),
                     });
@@ -305,14 +460,26 @@ fn show_saved_layouts_card(
     });
 }
 
-fn show_per_display_controls(state: &mut WorkUiState, ui: &mut Ui, can_control: bool, tv: bool) {
+fn show_per_display_controls(
+    state: &mut WorkUiState,
+    ui: &mut Ui,
+    can_control: bool,
+    multi_display: bool,
+    tv: bool,
+) {
     work_card(ui, |ui| {
         section_heading(
             ui,
-            tr("Per-display scale, rotation, and primary"),
-            Some(tr(
-                "Adjust individual monitors, then choose Apply display layout above.",
-            )),
+            tr("Per-display arrangement, resolution, scale, and rotation"),
+            Some(if multi_display {
+                tr(
+                    "Adjust position, resolution, scale, rotation, or primary display, then choose Apply display layout above.",
+                )
+            } else {
+                tr(
+                    "Adjust resolution (200–8192 px, even width), scale (100–500%), and rotation, then choose Apply display layout above.",
+                )
+            }),
         );
         ui.add_space(space::S);
         if state.display_draft.is_empty() {
@@ -325,6 +492,7 @@ fn show_per_display_controls(state: &mut WorkUiState, ui: &mut Ui, can_control: 
         }
 
         let mut make_primary: Option<u64> = None;
+        let show_multi_controls = multi_display && state.display_draft.len() > 1;
         for idx in 0..state.display_draft.len() {
             if idx > 0 {
                 ui.add_space(space::S);
@@ -333,7 +501,7 @@ fn show_per_display_controls(state: &mut WorkUiState, ui: &mut Ui, can_control: 
             }
             let disp = &mut state.display_draft[idx];
             let title = if disp.label.is_empty() {
-                format!("{} {}", tr("Display"), idx + 1)
+                trf("Display {}", &[&(idx + 1).to_string()])
             } else {
                 disp.label.clone()
             };
@@ -347,22 +515,116 @@ fn show_per_display_controls(state: &mut WorkUiState, ui: &mut Ui, can_control: 
                 if disp.primary {
                     badge(ui, tr("Primary"), *MOON, *ON_MOON);
                 }
+                let disp_meta = format!(
+                    "{}×{} @ {} Hz · {}% · {} · ({}, {})",
+                    disp.width,
+                    disp.height,
+                    disp.refresh_hz,
+                    disp.scale_pct,
+                    tr(disp.orientation.label()),
+                    disp.x,
+                    disp.y,
+                );
                 ui.label(
-                    RichText::new(format!(
-                        "{}×{} @ {} Hz · {}% · {}",
-                        disp.width,
-                        disp.height,
-                        disp.refresh_hz,
-                        disp.scale_pct,
-                        tr(disp.orientation.label())
-                    ))
-                    .font(regular(text::CAPTION))
-                    .color(*ON_SURFACE_VARIANT),
+                    RichText::new(disp_meta)
+                        .font(regular(text::CAPTION))
+                        .color(*ON_SURFACE_VARIANT),
                 );
             });
             ui.add_space(space::XS);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
+
+                let res_btn = work_button(
+                    ui,
+                    Id::unique(("work-display-resolution", disp.id)),
+                    Some(Icon::Monitor),
+                    &format!("{}: {}×{}", tr("Resolution"), disp.width, disp.height),
+                    Tone::Quiet,
+                    can_control,
+                    tv,
+                );
+                if res_btn.clicked() && can_control {
+                    let cur_long = disp.width.max(disp.height);
+                    let cur_short = disp.width.min(disp.height);
+                    let next_idx = RESOLUTION_PRESETS
+                        .iter()
+                        .position(|&(w, h)| w == cur_long && h == cur_short)
+                        .map_or(0, |pos| (pos + 1) % RESOLUTION_PRESETS.len());
+                    let (w, h) = RESOLUTION_PRESETS[next_idx];
+                    disp.apply_resolution_preset(w, h);
+                }
+
+                let w_minus = work_button(
+                    ui,
+                    Id::unique(("work-display-width-minus", disp.id)),
+                    None,
+                    &format!("{} −", tr("Width")),
+                    Tone::Quiet,
+                    can_control && disp.width > WorkDisplayEntry::MIN_DIM,
+                    tv,
+                );
+                if w_minus.clicked() && can_control {
+                    disp.width = WorkDisplayEntry::clamp_even_width(
+                        disp.width.saturating_sub(DIMENSION_STEP_PX),
+                    );
+                    if !disp.orientation.matches_dimensions(disp.width, disp.height) {
+                        disp.height = WorkDisplayEntry::clamp_height(disp.width);
+                    }
+                }
+                let w_plus = work_button(
+                    ui,
+                    Id::unique(("work-display-width-plus", disp.id)),
+                    None,
+                    &format!("{} +", tr("Width")),
+                    Tone::Quiet,
+                    can_control && disp.width < WorkDisplayEntry::MAX_DIM,
+                    tv,
+                );
+                if w_plus.clicked() && can_control {
+                    disp.width = WorkDisplayEntry::clamp_even_width(
+                        disp.width.saturating_add(DIMENSION_STEP_PX),
+                    );
+                    if !disp.orientation.matches_dimensions(disp.width, disp.height) {
+                        disp.height = WorkDisplayEntry::clamp_height(disp.width);
+                    }
+                }
+
+                let h_minus = work_button(
+                    ui,
+                    Id::unique(("work-display-height-minus", disp.id)),
+                    None,
+                    &format!("{} −", tr("Height")),
+                    Tone::Quiet,
+                    can_control && disp.height > WorkDisplayEntry::MIN_DIM,
+                    tv,
+                );
+                if h_minus.clicked() && can_control {
+                    disp.height = WorkDisplayEntry::clamp_height(
+                        disp.height.saturating_sub(DIMENSION_STEP_PX),
+                    );
+                    if !disp.orientation.matches_dimensions(disp.width, disp.height) {
+                        disp.width = WorkDisplayEntry::clamp_even_width(disp.height);
+                    }
+                }
+                let h_plus = work_button(
+                    ui,
+                    Id::unique(("work-display-height-plus", disp.id)),
+                    None,
+                    &format!("{} +", tr("Height")),
+                    Tone::Quiet,
+                    can_control && disp.height < WorkDisplayEntry::MAX_DIM,
+                    tv,
+                );
+                if h_plus.clicked() && can_control {
+                    disp.height = WorkDisplayEntry::clamp_height(
+                        disp.height.saturating_add(DIMENSION_STEP_PX),
+                    );
+                    if !disp.orientation.matches_dimensions(disp.width, disp.height) {
+                        disp.width = WorkDisplayEntry::clamp_even_width(disp.height);
+                    }
+                }
+
                 let scale_btn = work_button(
                     ui,
                     Id::unique(("work-display-scale", disp.id)),
@@ -380,6 +642,38 @@ fn show_per_display_controls(state: &mut WorkUiState, ui: &mut Ui, can_control: 
                     disp.scale_pct = SCALE_STEPS[next_idx];
                 }
 
+                let scale_minus = work_button(
+                    ui,
+                    Id::unique(("work-display-scale-minus", disp.id)),
+                    None,
+                    &format!("{} −", tr("Scale")),
+                    Tone::Quiet,
+                    can_control && disp.scale_pct > WorkDisplayEntry::MIN_SCALE_PCT,
+                    tv,
+                );
+                if scale_minus.clicked() && can_control {
+                    disp.scale_pct = disp
+                        .scale_pct
+                        .saturating_sub(SCALE_FINE_STEP_PCT)
+                        .max(WorkDisplayEntry::MIN_SCALE_PCT);
+                }
+
+                let scale_plus = work_button(
+                    ui,
+                    Id::unique(("work-display-scale-plus", disp.id)),
+                    None,
+                    &format!("{} +", tr("Scale")),
+                    Tone::Quiet,
+                    can_control && disp.scale_pct < WorkDisplayEntry::MAX_SCALE_PCT,
+                    tv,
+                );
+                if scale_plus.clicked() && can_control {
+                    disp.scale_pct = disp
+                        .scale_pct
+                        .saturating_add(SCALE_FINE_STEP_PCT)
+                        .min(WorkDisplayEntry::MAX_SCALE_PCT);
+                }
+
                 let rot_btn = work_button(
                     ui,
                     Id::unique(("work-display-rotate", disp.id)),
@@ -390,24 +684,94 @@ fn show_per_display_controls(state: &mut WorkUiState, ui: &mut Ui, can_control: 
                     tv,
                 );
                 if rot_btn.clicked() && can_control {
-                    disp.orientation = disp.orientation.next();
+                    disp.set_orientation_preserving_aspect(disp.orientation.next());
                 }
 
-                if !disp.primary {
-                    let primary_btn = work_button(
+                if show_multi_controls {
+                    let left_btn = work_button(
                         ui,
-                        Id::unique(("work-display-primary", disp.id)),
-                        Some(Icon::Star),
-                        tr("Set primary"),
+                        Id::unique(("work-display-pos-left", disp.id)),
+                        None,
+                        "X −",
                         Tone::Quiet,
                         can_control,
                         tv,
                     );
-                    if primary_btn.clicked() && can_control {
-                        make_primary = Some(disp.id);
+                    if left_btn.clicked() && can_control {
+                        disp.x = disp.x.saturating_sub(POSITION_NUDGE_PX);
+                    }
+
+                    let right_btn = work_button(
+                        ui,
+                        Id::unique(("work-display-pos-right", disp.id)),
+                        None,
+                        "X +",
+                        Tone::Quiet,
+                        can_control,
+                        tv,
+                    );
+                    if right_btn.clicked() && can_control {
+                        disp.x = disp.x.saturating_add(POSITION_NUDGE_PX);
+                    }
+
+                    let up_btn = work_button(
+                        ui,
+                        Id::unique(("work-display-pos-up", disp.id)),
+                        None,
+                        "Y −",
+                        Tone::Quiet,
+                        can_control,
+                        tv,
+                    );
+                    if up_btn.clicked() && can_control {
+                        disp.y = disp.y.saturating_sub(POSITION_NUDGE_PX);
+                    }
+
+                    let down_btn = work_button(
+                        ui,
+                        Id::unique(("work-display-pos-down", disp.id)),
+                        None,
+                        "Y +",
+                        Tone::Quiet,
+                        can_control,
+                        tv,
+                    );
+                    if down_btn.clicked() && can_control {
+                        disp.y = disp.y.saturating_add(POSITION_NUDGE_PX);
+                    }
+
+                    if !disp.primary {
+                        let primary_btn = work_button(
+                            ui,
+                            Id::unique(("work-display-primary", disp.id)),
+                            Some(Icon::Star),
+                            tr("Set primary"),
+                            Tone::Quiet,
+                            can_control,
+                            tv,
+                        );
+                        if primary_btn.clicked() && can_control {
+                            make_primary = Some(disp.id);
+                        }
                     }
                 }
             });
+
+            // Fine 1% custom scale slider covering the full 100..=500% host integer range.
+            ui.add_space(space::XS);
+            ui.add_enabled_ui(can_control, |ui| {
+                ui.add(
+                    egui::Slider::new(
+                        &mut disp.scale_pct,
+                        WorkDisplayEntry::MIN_SCALE_PCT..=WorkDisplayEntry::MAX_SCALE_PCT,
+                    )
+                    .suffix("%")
+                    .text(tr("Custom scale")),
+                );
+            });
+            if !multi_display {
+                disp.normalize_single_panel();
+            }
         }
 
         if let Some(target_id) = make_primary {

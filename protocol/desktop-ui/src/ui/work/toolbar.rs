@@ -11,8 +11,9 @@ use egui::{
 
 use crate::strings::{tr, trf};
 use crate::theme::{
-    self, ERROR, MOON, ON_MOON, ON_SURFACE, ON_SURFACE_VARIANT, OUTLINE, OUTLINE_VARIANT,
-    SURFACE_LOW, SURFACE_LOWEST, WARN, high_contrast, regular, semibold, space, text,
+    self, ERROR, ERROR_CONTAINER, MOON, ON_ERROR_CONTAINER, ON_MOON, ON_SURFACE,
+    ON_SURFACE_VARIANT, OUTLINE, OUTLINE_VARIANT, SURFACE_HIGH, SURFACE_LOW, SURFACE_LOWEST, WARN,
+    high_contrast, regular, semibold, space, text,
 };
 use crate::ui::Icon;
 use crate::ui::design_tokens as t;
@@ -20,7 +21,7 @@ use crate::ui::widgets::{Size, Tone, button_with, focus_ring};
 
 use super::dialogs::{WorkDialog, WorkDialogState};
 use super::model::{
-    PresentationMode, WorkDisplayEntry, WorkHostState, WorkIntent, WorkMember, WorkRole,
+    PresentationMode, WorkDisplayEntry, WorkHostState, WorkIntent, WorkMember, WorkRole, WorkTab,
 };
 
 pub const TOOLBAR_AREA_ID: &str = "work-stream-toolbar";
@@ -28,6 +29,9 @@ pub const TOOLBAR_REVEAL_ID: &str = "work-toolbar-reveal";
 pub const TOOLBAR_RELEASE_INPUT_ID: &str = "work-toolbar-release-input";
 pub const TOOLBAR_MODE_DESKTOP_ID: &str = "work-toolbar-mode-desktop";
 pub const TOOLBAR_MODE_APPS_ID: &str = "work-toolbar-mode-apps";
+pub const TOOLBAR_MIC_MUTE_ID: &str = "work-toolbar-mic-mute";
+pub const TOOLBAR_FILES_ID: &str = "work-toolbar-files";
+pub const TOOLBAR_CLIPBOARD_ID: &str = "work-toolbar-clipboard";
 pub const TOOLBAR_VIEWERS_ID: &str = "work-toolbar-viewers";
 pub const TOOLBAR_HANDOFF_ID: &str = "work-toolbar-handoff";
 pub const TOOLBAR_DISCONNECT_ID: &str = "work-toolbar-disconnect";
@@ -46,6 +50,8 @@ pub struct WorkToolbarState {
     pub role: WorkRole,
     pub can_control: bool,
     pub can_handoff: bool,
+    pub desktop_presentation: bool,
+    pub multi_app: bool,
     pub presentation: PresentationMode,
     pub active_display_id: Option<u64>,
     pub displays: Vec<WorkDisplayEntry>,
@@ -54,6 +60,11 @@ pub struct WorkToolbarState {
     pub input_release_shortcut: String,
     pub sharing_active: bool,
     pub recording_active: bool,
+    pub playback_active: bool,
+    pub mic_active: bool,
+    pub mic_muted: bool,
+    pub clipboard_active: bool,
+    pub active_transfers: usize,
 }
 
 impl Default for WorkToolbarState {
@@ -64,14 +75,21 @@ impl Default for WorkToolbarState {
             role: WorkRole::None,
             can_control: false,
             can_handoff: false,
+            desktop_presentation: false,
+            multi_app: false,
             presentation: PresentationMode::Desktop,
             active_display_id: None,
             displays: Vec::new(),
             viewers: Vec::new(),
             running_apps: Vec::new(),
-            input_release_shortcut: "Ctrl+Alt+Shift+G".to_owned(),
+            input_release_shortcut: "Ctrl+Alt+Shift+R".to_owned(),
             sharing_active: false,
             recording_active: false,
+            playback_active: false,
+            mic_active: false,
+            mic_muted: false,
+            clipboard_active: false,
+            active_transfers: 0,
         }
     }
 }
@@ -85,13 +103,18 @@ impl From<&WorkHostState> for WorkToolbarState {
         } else {
             WorkRole::None
         };
+        let clipboard_active = (work.grants.can_clipboard_read()
+            && work.device_settings.clipboard_read_enabled)
+            || (work.grants.can_clipboard_write() && work.device_settings.clipboard_write_enabled);
         Self {
             generation: work.generation,
             revision: work.revision,
             role,
-            can_control: work.grants.can_control(),
+            can_control: work.grants.can_control() && role == WorkRole::Control,
             can_handoff: work.grants.can_control()
                 && (work.another_device_controls() || work.self_is_controller()),
+            desktop_presentation: work.capabilities.desktop_presentation,
+            multi_app: work.capabilities.multi_app,
             presentation: work.presentation,
             active_display_id: work.active_display_id,
             displays: work.displays.clone(),
@@ -100,6 +123,11 @@ impl From<&WorkHostState> for WorkToolbarState {
             input_release_shortcut: work.input_release_shortcut.clone(),
             sharing_active: work.sharing_active || !work.viewers.is_empty(),
             recording_active: work.any_recording_active(),
+            playback_active: work.playback_attached(),
+            mic_active: work.microphone_attached(),
+            mic_muted: work.device_settings.mic_muted,
+            clipboard_active,
+            active_transfers: work.active_transfer_count(),
         }
     }
 }
@@ -112,6 +140,7 @@ pub struct WorkToolbar {
     last_activity_secs: Option<f64>,
     viewers_open: bool,
     focus_first: bool,
+    last_area_rect: Option<egui::Rect>,
     dialog: WorkDialogState,
 }
 
@@ -123,6 +152,7 @@ impl Default for WorkToolbar {
             last_activity_secs: None,
             viewers_open: false,
             focus_first: false,
+            last_area_rect: None,
             dialog: WorkDialogState::default(),
         }
     }
@@ -160,6 +190,43 @@ impl WorkToolbar {
 
     pub fn close_dialog(&mut self) {
         self.dialog.close();
+    }
+
+    /// Opens a confirmation dialog explicitly (used by coordinator tests and callers).
+    pub fn open_dialog(&mut self, dialog: WorkDialog) {
+        self.dialog.open(dialog);
+    }
+
+    /// Resets transient confirmation dialogs and popovers when an attachment is invalidated (B2).
+    pub fn reset_for_attachment(&mut self) {
+        self.dialog.close();
+        self.viewers_open = false;
+        self.focus_first = false;
+        self.last_area_rect = None;
+    }
+
+    /// Returns the exact egui logical point rect of the rendered toolbar / popover area from
+    /// the last frame, if drawn (H3).
+    pub fn last_area_rect(&self) -> Option<egui::Rect> {
+        self.last_area_rect
+    }
+
+    /// Top-edge auto-reveal hotzone height in egui logical points (H3).
+    pub const fn top_edge_hotzone_pts() -> f32 {
+        TOP_EDGE_HOTZONE_PX
+    }
+
+    /// Deterministic hit-test in egui logical points (H3): returns true if `pos` targets an
+    /// open confirmation modal, the last rendered toolbar/popover rect (collapsed or expanded),
+    /// or the scaled top-edge reveal hotzone. Never relies on previous-frame egui pointer state!
+    pub fn hit_test_point(&self, pos: egui::Pos2) -> bool {
+        if self.dialog.is_open() {
+            return true;
+        }
+        if pos.y <= TOP_EDGE_HOTZONE_PX {
+            return true;
+        }
+        self.last_area_rect.is_some_and(|rect| rect.contains(pos))
     }
 
     /// Draws the opaque Work toolbar (and any open lifecycle confirmation dialog) and returns all
@@ -207,6 +274,7 @@ impl WorkToolbar {
                     self.show_collapsed_handle(ui, state, now, &mut intents);
                 }
             });
+        self.last_area_rect = Some(area_resp.response.rect);
 
         if area_resp.response.hovered() {
             self.last_activity_secs = Some(now);
@@ -300,9 +368,11 @@ impl WorkToolbar {
 
                 bar_divider(ui);
 
-                // 2. Presentation mode & display switcher.
+                // 2. Presentation mode & display switcher (role + capability gated).
+                let controller_active = state.can_control && state.role == WorkRole::Control;
                 let desktop_selected = matches!(state.presentation, PresentationMode::Desktop);
-                let desktop_btn = compact_button(
+                let can_desktop = controller_active && state.desktop_presentation;
+                let desktop_btn = compact_button_enabled(
                     ui,
                     Id::unique(TOOLBAR_MODE_DESKTOP_ID),
                     Some(Icon::Monitor),
@@ -312,14 +382,29 @@ impl WorkToolbar {
                     } else {
                         Tone::Quiet
                     },
+                    can_desktop || desktop_selected,
                 );
-                if desktop_btn.clicked() && !desktop_selected {
+                if desktop_btn.clicked() && can_desktop && !desktop_selected {
                     self.last_activity_secs = Some(now);
-                    intents.push(WorkIntent::SwitchPresentation(PresentationMode::Desktop));
+                    let non_self: Vec<&WorkMember> =
+                        state.viewers.iter().filter(|v| !v.is_self).collect();
+                    if !non_self.is_empty() {
+                        self.dialog.open(WorkDialog::ConfirmDesktopSharing {
+                            expected_generation: state.generation,
+                            expected_revision: state.revision,
+                            target: PresentationMode::Desktop,
+                            viewer_visit_ids: non_self.iter().map(|v| v.visit_id).collect(),
+                            viewer_count: non_self.len(),
+                            viewer_names: non_self.iter().map(|v| v.device.clone()).collect(),
+                        });
+                    } else {
+                        intents.push(WorkIntent::SwitchPresentation(PresentationMode::Desktop));
+                    }
                 }
 
                 let apps_selected = matches!(state.presentation, PresentationMode::AppWindows);
-                let apps_btn = compact_button(
+                let can_apps = controller_active && state.multi_app;
+                let apps_btn = compact_button_enabled(
                     ui,
                     Id::unique(TOOLBAR_MODE_APPS_ID),
                     Some(Icon::App),
@@ -329,8 +414,9 @@ impl WorkToolbar {
                     } else {
                         Tone::Quiet
                     },
+                    can_apps || apps_selected,
                 );
-                if apps_btn.clicked() && !apps_selected {
+                if apps_btn.clicked() && can_apps && !apps_selected {
                     self.last_activity_secs = Some(now);
                     intents.push(WorkIntent::SwitchPresentation(PresentationMode::AppWindows));
                 }
@@ -344,35 +430,124 @@ impl WorkToolbar {
                                     if display_id == disp.id
                             );
                         let label = if disp.label.is_empty() {
-                            format!("{} {}", tr("Display"), idx + 1)
+                            trf("Display {}", &[&(idx + 1).to_string()])
                         } else {
                             disp.label.clone()
                         };
-                        let btn = compact_button(
+                        let btn = compact_button_enabled(
                             ui,
                             Id::unique(("work-toolbar-display", disp.id)),
                             None,
                             &label,
                             if active { Tone::Selected } else { Tone::Quiet },
+                            can_desktop || active,
                         );
-                        if btn.clicked() {
+                        if btn.clicked() && can_desktop {
                             self.last_activity_secs = Some(now);
-                            intents.push(WorkIntent::SelectActiveDisplay {
+                            let target = PresentationMode::SingleMonitor {
                                 display_id: disp.id,
-                            });
+                            };
+                            let non_self: Vec<&WorkMember> =
+                                state.viewers.iter().filter(|v| !v.is_self).collect();
+                            if !non_self.is_empty()
+                                && matches!(state.presentation, PresentationMode::AppWindows)
+                            {
+                                self.dialog.open(WorkDialog::ConfirmDesktopSharing {
+                                    expected_generation: state.generation,
+                                    expected_revision: state.revision,
+                                    target,
+                                    viewer_visit_ids: non_self.iter().map(|v| v.visit_id).collect(),
+                                    viewer_count: non_self.len(),
+                                    viewer_names: non_self
+                                        .iter()
+                                        .map(|v| v.device.clone())
+                                        .collect(),
+                                });
+                            } else {
+                                intents.push(WorkIntent::SelectActiveDisplay {
+                                    display_id: disp.id,
+                                });
+                            }
                         }
                     }
                 }
 
                 bar_divider(ui);
 
-                // 3. Live sharing, recording & audience indicators.
+                // 3. Live audio, mic, sharing, recording & quick access (Files / Clipboard).
                 if state.sharing_active {
                     status_pill(ui, *MOON, *ON_MOON, tr("Sharing"));
                 }
                 if state.recording_active {
-                    status_pill(ui, *ERROR, *ON_MOON, tr("Recording"));
+                    status_pill(ui, *ERROR_CONTAINER, *ON_ERROR_CONTAINER, tr("Recording"));
                 }
+                if state.playback_active {
+                    status_pill(ui, *SURFACE_HIGH, *ON_SURFACE, tr("Audio"));
+                }
+                if state.mic_active && state.can_control {
+                    let mic_label = if state.mic_muted {
+                        tr("Unmute")
+                    } else {
+                        tr("Mute")
+                    };
+                    let mic_btn = compact_button(
+                        ui,
+                        Id::unique(TOOLBAR_MIC_MUTE_ID),
+                        Some(Icon::Mic),
+                        mic_label,
+                        if state.mic_muted {
+                            Tone::Selected
+                        } else {
+                            Tone::Quiet
+                        },
+                    );
+                    if mic_btn.clicked() {
+                        self.last_activity_secs = Some(now);
+                        intents.push(WorkIntent::ToggleMicrophoneMute);
+                    }
+                }
+
+                let files_label = if state.active_transfers > 0 {
+                    trf("Files ({})", &[&state.active_transfers.to_string()])
+                } else {
+                    tr("Files").to_owned()
+                };
+                let files_btn = compact_button(
+                    ui,
+                    Id::unique(TOOLBAR_FILES_ID),
+                    Some(Icon::Folder),
+                    &files_label,
+                    if state.active_transfers > 0 {
+                        Tone::Selected
+                    } else {
+                        Tone::Quiet
+                    },
+                );
+                if files_btn.clicked() {
+                    self.last_activity_secs = Some(now);
+                    intents.push(WorkIntent::OpenWorkTab(WorkTab::Files));
+                }
+
+                let clip_btn = compact_button(
+                    ui,
+                    Id::unique(TOOLBAR_CLIPBOARD_ID),
+                    Some(Icon::Link),
+                    if state.clipboard_active {
+                        tr("Clipboard · On")
+                    } else {
+                        tr("Clipboard")
+                    },
+                    if state.clipboard_active {
+                        Tone::Selected
+                    } else {
+                        Tone::Quiet
+                    },
+                );
+                if clip_btn.clicked() {
+                    self.last_activity_secs = Some(now);
+                    intents.push(WorkIntent::OpenWorkTab(WorkTab::Devices));
+                }
+
                 let audience_label = if state.viewers.is_empty() {
                     tr("Audience (0)").to_owned()
                 } else {
@@ -546,7 +721,7 @@ impl WorkToolbar {
                 );
                 if !viewer.since_label.is_empty() {
                     ui.label(
-                        RichText::new(&viewer.since_label)
+                        RichText::new(tr(&viewer.since_label))
                             .font(regular(text::CAPTION))
                             .color(*ON_SURFACE_VARIANT),
                     );
@@ -579,6 +754,9 @@ impl WorkToolbar {
             Id::unique(TOOLBAR_RELEASE_INPUT_ID),
             Id::unique(TOOLBAR_MODE_DESKTOP_ID),
             Id::unique(TOOLBAR_MODE_APPS_ID),
+            Id::unique(TOOLBAR_MIC_MUTE_ID),
+            Id::unique(TOOLBAR_FILES_ID),
+            Id::unique(TOOLBAR_CLIPBOARD_ID),
             Id::unique(TOOLBAR_VIEWERS_ID),
             Id::unique(TOOLBAR_HANDOFF_ID),
             Id::unique(TOOLBAR_DISCONNECT_ID),
@@ -641,30 +819,57 @@ fn compact_button(
     label: &str,
     tone: Tone,
 ) -> egui::Response {
+    compact_button_enabled(ui, id, icon, label, tone, true)
+}
+
+fn compact_button_enabled(
+    ui: &mut Ui,
+    id: Id,
+    icon: Option<Icon>,
+    label: &str,
+    tone: Tone,
+    enabled: bool,
+) -> egui::Response {
+    // V2: enforce full 48dp minimum interactive hit target while preserving compact horizontal silhouette.
     let size = Size {
-        height: 36.0_f32.max(t::SIZE_TOUCH_MIN * 0.75),
-        pad: 12.0,
+        height: t::SIZE_TOUCH_MIN,
+        pad: 10.0,
         radius: theme::radius::CONTROL,
         font: text::LABEL,
     };
-    button_with(ui, Some(id), icon, label, None, tone, size)
+    ui.add_enabled(enabled, |ui: &mut Ui| {
+        button_with(ui, Some(id), icon, label, None, tone, size)
+    })
 }
 
 fn status_pill(ui: &mut Ui, bg: Color32, fg: Color32, text_label: &str) {
+    let fill = if high_contrast() { *SURFACE_LOWEST } else { bg };
+    let ink = if high_contrast() {
+        *ON_SURFACE
+    } else {
+        super::contrast_safe_ink(fill, fg)
+    };
     let galley = ui
         .painter()
-        .layout_no_wrap(text_label.to_owned(), semibold(text::CAPTION), fg);
+        .layout_no_wrap(text_label.to_owned(), semibold(text::CAPTION), ink);
     let size = vec2(galley.size().x + 16.0, 26.0);
     let (id, rect) = ui.allocate_space(size);
     let resp = ui.interact(rect, id, Sense::hover());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text_label));
-    let fill = if high_contrast() { *SURFACE_LOWEST } else { bg };
-    let ink = if high_contrast() { *ON_SURFACE } else { fg };
     ui.painter().rect_filled(rect, 13.0, fill);
-    if high_contrast() {
-        ui.painter()
-            .rect_stroke(rect, 13.0, Stroke::new(1.5, *OUTLINE), StrokeKind::Inside);
-    }
+    ui.painter().rect_stroke(
+        rect,
+        13.0,
+        Stroke::new(
+            if high_contrast() { 1.5 } else { 1.0 },
+            if high_contrast() {
+                *OUTLINE
+            } else {
+                *OUTLINE_VARIANT
+            },
+        ),
+        StrokeKind::Inside,
+    );
     ui.painter()
         .galley(rect.center() - galley.size() / 2.0, galley, ink);
     focus_ring(ui, rect, &resp, 13);

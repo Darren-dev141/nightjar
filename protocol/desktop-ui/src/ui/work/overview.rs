@@ -9,7 +9,7 @@ use nightjar_policy::workstation::panel::{State as PanelState, WorkspaceUi};
 use rubylight_native_api::workspace::Template;
 
 use crate::hosts::Host;
-use crate::strings::{tr, trf};
+use crate::strings::{en, tr, trf};
 use crate::theme::{
     ACCENT_TEXT, ERROR, MOON, OK, ON_MOON, ON_SURFACE, ON_SURFACE_VARIANT, SURFACE_HIGH, WARN,
     bold, regular, semibold, space, text,
@@ -19,7 +19,7 @@ use crate::ui::design_tokens as t;
 use crate::ui::widgets::Tone;
 
 use super::dialogs::WorkDialog;
-use super::model::{WorkHostState, WorkIntent, WorkSessionPhase};
+use super::model::{PresentationMode, WorkHostState, WorkIntent, WorkSessionPhase};
 use super::{WorkUiState, badge, section_heading, work_button, work_card};
 
 pub const ACTION_START_ID: &str = "work-action-start";
@@ -30,6 +30,8 @@ pub const ACTION_DISCONNECT_ID: &str = "work-action-disconnect";
 pub const ACTION_RESTART_ID: &str = "work-action-restart";
 pub const ACTION_END_ID: &str = "work-action-end";
 pub const ACTION_REFRESH_ID: &str = "work-action-refresh";
+pub const OVERVIEW_MODE_DESKTOP_ID: &str = "work-overview-mode-desktop";
+pub const OVERVIEW_MODE_APPS_ID: &str = "work-overview-mode-apps";
 pub const INVITE_INPUT_ID: &str = "work-overview-invite-input";
 pub const INVITE_SUBMIT_ID: &str = "work-overview-invite-submit";
 
@@ -42,18 +44,18 @@ pub fn show(
     tv: bool,
     intents: &mut Vec<WorkIntent>,
 ) {
-    show_readiness_and_actions(state, ui, work, tv, intents);
-    ui.add_space(space::M);
-    show_members_card(state, ui, work, tv, intents);
-    ui.add_space(space::M);
-    show_recent_workspaces_card(ui, work, tv, intents);
-
-    // Integrate the controller-bound WorkspacePanel cleanly when attached.
     let connection = pc
         .native
         .workspace
         .as_deref()
         .map(|session| session as &dyn WorkspaceUi);
+    show_readiness_and_actions(state, ui, work, tv, intents);
+    ui.add_space(space::M);
+    show_members_card(state, ui, work, tv, intents);
+    ui.add_space(space::M);
+    show_recent_workspaces_card(ui, work, connection.is_some(), tv, intents);
+
+    // Integrate the controller-bound WorkspacePanel cleanly when attached.
     if connection.is_some() {
         ui.add_space(space::M);
         workspace_panel.show_on_page(ui, connection, |ui, panel_state| {
@@ -91,9 +93,9 @@ fn show_readiness_and_actions(
 
         ui.add_space(space::S);
         let summary = if work.readiness.summary.is_empty() {
-            default_phase_summary(work.phase)
+            default_phase_summary(work.phase, work.readiness.ready)
         } else {
-            work.readiness.summary.as_str()
+            tr(&work.readiness.summary)
         };
         ui.add(
             Label::new(
@@ -104,9 +106,18 @@ fn show_readiness_and_actions(
             .wrap(),
         );
 
+        let provider_label = if work.readiness.session_provider.is_empty() {
+            if work.readiness.isolation_verified {
+                tr("Verified workstation")
+            } else {
+                ""
+            }
+        } else {
+            tr(&work.readiness.session_provider)
+        };
         let meta_parts: Vec<&str> = [
             work.readiness.windows_edition.as_str(),
-            work.readiness.session_provider.as_str(),
+            provider_label,
             work.readiness.encoder.as_str(),
         ]
         .into_iter()
@@ -128,7 +139,7 @@ fn show_readiness_and_actions(
             ui.add_space(space::S);
             ui.add(
                 Label::new(
-                    RichText::new(notice)
+                    RichText::new(tr(notice))
                         .font(semibold(text::LABEL))
                         .color(*ACCENT_TEXT),
                 )
@@ -160,23 +171,21 @@ fn show_readiness_and_actions(
             );
         }
 
-        if !work.readiness.checks.is_empty() {
+        // V1: Render localized readiness checks cleanly (either explicit items or derived from host status).
+        let localized_checks = build_localized_readiness_checks(work);
+        if !localized_checks.is_empty() {
             ui.add_space(space::S);
-            for check in &work.readiness.checks {
+            for (ready, label, detail) in localized_checks {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = space::S;
-                    let (mark, color) = if check.ready {
-                        ("●", *OK)
-                    } else {
-                        ("▲", *ERROR)
-                    };
+                    let (mark, color) = if ready { ("●", *OK) } else { ("▲", *ERROR) };
                     ui.label(RichText::new(mark).font(semibold(text::LABEL)).color(color));
                     ui.label(
-                        RichText::new(&check.label)
+                        RichText::new(label)
                             .font(semibold(text::LABEL))
                             .color(*ON_SURFACE),
                     );
-                    if let Some(detail) = check.detail.as_deref().filter(|s| !s.is_empty()) {
+                    if let Some(detail) = detail.as_deref().filter(|s| !s.is_empty()) {
                         ui.label(
                             RichText::new(detail)
                                 .font(regular(text::CAPTION))
@@ -187,12 +196,18 @@ fn show_readiness_and_actions(
             }
         }
 
-        if let Some(next_step) = work
+        let next_step_text = work
             .readiness
             .next_step
             .as_deref()
             .filter(|s| !s.is_empty())
-        {
+            .map(tr)
+            .or_else(|| {
+                (!work.readiness.ready || work.phase == WorkSessionPhase::Blocked).then(|| {
+                    tr("Check Rubylight Console -> Workstations on the PC to verify isolation and grants.")
+                })
+            });
+        if let Some(next_step) = next_step_text {
             ui.add_space(space::S);
             ui.add(
                 Label::new(
@@ -290,7 +305,7 @@ fn show_readiness_and_actions(
                             tv,
                         );
                         if restart.clicked() {
-                            state.dialog.open(WorkDialog::RestartWorkstation {
+                            state.open_dialog(WorkDialog::RestartWorkstation {
                                 expected_generation: work.generation,
                                 expected_revision: work.revision,
                                 affected_apps: work.running_app_names(),
@@ -306,7 +321,7 @@ fn show_readiness_and_actions(
                             tv,
                         );
                         if end.clicked() {
-                            state.dialog.open(WorkDialog::EndWorkstation {
+                            state.open_dialog(WorkDialog::EndWorkstation {
                                 expected_generation: work.generation,
                                 expected_revision: work.revision,
                                 running_apps: work.running_app_names(),
@@ -400,6 +415,87 @@ fn show_readiness_and_actions(
                 .color(*ON_SURFACE_VARIANT),
             );
         }
+
+        if work.phase == WorkSessionPhase::Active
+            && work.grants.can_control()
+            && work.self_is_controller()
+        {
+            ui.add_space(space::S);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
+                ui.label(
+                    RichText::new(tr("Presentation"))
+                        .font(semibold(text::LABEL))
+                        .color(*ON_SURFACE_VARIANT),
+                );
+                let desktop_selected = matches!(work.presentation, PresentationMode::Desktop);
+                let apps_selected = matches!(work.presentation, PresentationMode::AppWindows);
+                let can_desktop = work.capabilities.desktop_presentation;
+                let can_multi_app = work.capabilities.multi_app;
+
+                let desktop_btn = work_button(
+                    ui,
+                    Id::unique(OVERVIEW_MODE_DESKTOP_ID),
+                    Some(Icon::Monitor),
+                    tr("Full Desktop"),
+                    if desktop_selected {
+                        Tone::Selected
+                    } else {
+                        Tone::Quiet
+                    },
+                    can_desktop || desktop_selected,
+                    tv,
+                );
+                if desktop_btn.clicked() && can_desktop && !desktop_selected {
+                    let non_self: Vec<_> = work.viewers.iter().filter(|v| !v.is_self).collect();
+                    if !non_self.is_empty() {
+                        state.open_dialog(WorkDialog::ConfirmDesktopSharing {
+                            expected_generation: work.generation,
+                            expected_revision: work.revision,
+                            target: PresentationMode::Desktop,
+                            viewer_visit_ids: non_self.iter().map(|v| v.visit_id).collect(),
+                            viewer_count: non_self.len(),
+                            viewer_names: non_self.iter().map(|v| v.device.clone()).collect(),
+                        });
+                    } else {
+                        intents.push(WorkIntent::SwitchPresentation(PresentationMode::Desktop));
+                    }
+                }
+
+                let apps_btn = work_button(
+                    ui,
+                    Id::unique(OVERVIEW_MODE_APPS_ID),
+                    Some(Icon::App),
+                    tr("App windows"),
+                    if apps_selected {
+                        Tone::Selected
+                    } else {
+                        Tone::Quiet
+                    },
+                    can_multi_app || apps_selected,
+                    tv,
+                );
+                if apps_btn.clicked() && can_multi_app && !apps_selected {
+                    intents.push(WorkIntent::SwitchPresentation(PresentationMode::AppWindows));
+                }
+                if !can_desktop {
+                    badge(
+                        ui,
+                        tr("Desktop presentation unavailable on host"),
+                        *SURFACE_HIGH,
+                        *ON_SURFACE_VARIANT,
+                    );
+                }
+                if !can_multi_app {
+                    badge(
+                        ui,
+                        tr("Multi-app windows unavailable on host"),
+                        *SURFACE_HIGH,
+                        *ON_SURFACE_VARIANT,
+                    );
+                }
+            });
+        }
     });
 }
 
@@ -440,7 +536,7 @@ fn show_members_card(
                 );
                 if !controller.since_label.is_empty() {
                     ui.label(
-                        RichText::new(&controller.since_label)
+                        RichText::new(tr(&controller.since_label))
                             .font(regular(text::CAPTION))
                             .color(*ON_SURFACE_VARIANT),
                     );
@@ -483,7 +579,7 @@ fn show_members_card(
                     );
                     if !viewer.since_label.is_empty() {
                         ui.label(
-                            RichText::new(&viewer.since_label)
+                            RichText::new(tr(&viewer.since_label))
                                 .font(regular(text::CAPTION))
                                 .color(*ON_SURFACE_VARIANT),
                         );
@@ -547,6 +643,7 @@ fn show_members_card(
 fn show_recent_workspaces_card(
     ui: &mut Ui,
     work: &WorkHostState,
+    workspace_attached: bool,
     tv: bool,
     intents: &mut Vec<WorkIntent>,
 ) {
@@ -567,6 +664,27 @@ fn show_recent_workspaces_card(
             );
             return;
         }
+        if !workspace_attached {
+            badge(
+                ui,
+                tr("Unavailable on host"),
+                *SURFACE_HIGH,
+                *ON_SURFACE_VARIANT,
+            );
+            ui.add_space(space::XS);
+            ui.add(
+                Label::new(
+                    RichText::new(tr(
+                        "Workspace restore requires an active workspace catalog connection on this host.",
+                    ))
+                    .font(regular(text::CAPTION))
+                    .color(*ON_SURFACE_VARIANT),
+                )
+                .wrap(),
+            );
+            ui.add_space(space::S);
+        }
+        let restore_usable = work.readiness.ready && workspace_attached;
         for ws in &work.recent_workspaces {
             ui.add_space(space::XS);
             ui.horizontal_wrapped(|ui| {
@@ -582,16 +700,20 @@ fn show_recent_workspaces_card(
                     *SURFACE_HIGH,
                     *ON_SURFACE,
                 );
+                let apps_txt = if ws.apps == 1 {
+                    tr("1 app").to_owned()
+                } else {
+                    trf("{} apps", &[&ws.apps.to_string()])
+                };
+                let displays_txt = if ws.displays == 1 {
+                    tr("1 display").to_owned()
+                } else {
+                    trf("{} displays", &[&ws.displays.to_string()])
+                };
                 ui.label(
-                    RichText::new(format!(
-                        "{} {} · {} {}",
-                        ws.apps,
-                        tr("apps"),
-                        ws.displays,
-                        tr("displays")
-                    ))
-                    .font(regular(text::CAPTION))
-                    .color(*ON_SURFACE_VARIANT),
+                    RichText::new(format!("{apps_txt} · {displays_txt}"))
+                        .font(regular(text::CAPTION))
+                        .color(*ON_SURFACE_VARIANT),
                 );
                 if work.grants.can_control() {
                     let restore = work_button(
@@ -600,10 +722,10 @@ fn show_recent_workspaces_card(
                         Some(Icon::Play),
                         tr("Restore"),
                         Tone::Quiet,
-                        work.readiness.ready,
+                        restore_usable,
                         tv,
                     );
-                    if restore.clicked() && work.readiness.ready {
+                    if restore.clicked() && restore_usable {
                         intents.push(WorkIntent::RestoreWorkspace {
                             key: ws.key.clone(),
                         });
@@ -616,17 +738,97 @@ fn show_recent_workspaces_card(
 
 fn phase_badge(phase: WorkSessionPhase) -> (&'static str, egui::Color32, egui::Color32) {
     match phase {
-        WorkSessionPhase::Idle => ("Ready to start", *SURFACE_HIGH, *ON_SURFACE),
-        WorkSessionPhase::Checking => ("Checking", *SURFACE_HIGH, *ON_SURFACE),
-        WorkSessionPhase::Starting => ("Starting", *MOON, *ON_MOON),
-        WorkSessionPhase::Active => ("Active", *OK, *ON_MOON),
-        WorkSessionPhase::Detached => ("Running (detached)", *MOON, *ON_MOON),
-        WorkSessionPhase::Blocked => ("Blocked", *ERROR, *ON_MOON),
-        WorkSessionPhase::Ended => ("Ended", *SURFACE_HIGH, *ON_SURFACE_VARIANT),
+        WorkSessionPhase::Idle => (en("Ready to start"), *SURFACE_HIGH, *ON_SURFACE),
+        WorkSessionPhase::Checking => (en("Checking"), *SURFACE_HIGH, *ON_SURFACE),
+        WorkSessionPhase::Starting => (en("Starting"), *MOON, *ON_MOON),
+        WorkSessionPhase::Active => (en("Active"), *OK, *ON_MOON),
+        WorkSessionPhase::Detached => (en("Running (detached)"), *MOON, *ON_MOON),
+        WorkSessionPhase::Blocked => (en("Blocked"), *ERROR, *ON_MOON),
+        WorkSessionPhase::Ended => (en("Ended"), *SURFACE_HIGH, *ON_SURFACE_VARIANT),
     }
 }
 
-fn default_phase_summary(phase: WorkSessionPhase) -> &'static str {
+fn build_localized_readiness_checks(work: &WorkHostState) -> Vec<(bool, String, Option<String>)> {
+    if !work.readiness.checks.is_empty() {
+        return work
+            .readiness
+            .checks
+            .iter()
+            .map(|c| {
+                (
+                    c.ready,
+                    tr(&c.label).to_owned(),
+                    c.detail.as_deref().map(|d| tr(d).to_owned()),
+                )
+            })
+            .collect();
+    }
+    let display_count = if work.readiness.display_count > 0 {
+        work.readiness.display_count
+    } else {
+        work.displays.len() as u32
+    };
+    let displays_detail = if display_count == 1 {
+        tr("1 virtual display").to_owned()
+    } else {
+        trf("{} virtual displays", &[&display_count.to_string()])
+    };
+    let mut checks = vec![
+        (
+            work.readiness.isolation_verified,
+            tr("Session isolation").to_owned(),
+            Some(
+                if work.readiness.isolation_verified {
+                    tr("Verified by host")
+                } else {
+                    tr("Verification required on PC")
+                }
+                .to_owned(),
+            ),
+        ),
+        (
+            work.readiness.ready,
+            tr("Workstation displays").to_owned(),
+            Some(displays_detail),
+        ),
+    ];
+    // M2: Match runtime.rs:1367–1381 honestly — never show green "Isolated child channel ready"
+    // from host capability alone; require controller role, live grant, capability, AND bound channel!
+    let has_cap = work.capabilities.security_key;
+    let has_grant = work
+        .grants
+        .has_peripheral(super::model::PeripheralClass::SecurityKey);
+    if has_cap || has_grant {
+        let is_controller = work.self_is_controller();
+        let is_viewer = work.self_is_viewer();
+        let (ready, detail) = if !has_cap {
+            (
+                false,
+                if !work.readiness.isolation_verified {
+                    tr("Waiting for host isolation verification")
+                } else {
+                    tr("Unavailable on host")
+                },
+            )
+        } else if is_viewer || !work.grants.can_control() {
+            (false, tr("View-only · controller required"))
+        } else if !has_grant {
+            (false, tr("Not granted for this device"))
+        } else if !is_controller || !work.readiness.webauthn_channel_bound {
+            (false, tr("Pending controller channel negotiation"))
+        } else {
+            (true, tr("Isolated child channel ready"))
+        };
+        checks.push((
+            ready,
+            tr("Security keys (WebAuthn)").to_owned(),
+            Some(detail.to_owned()),
+        ));
+    }
+    checks
+}
+
+fn default_phase_summary(phase: WorkSessionPhase, ready: bool) -> &'static str {
     match phase {
         WorkSessionPhase::Idle => tr("Workstation ready to start"),
         WorkSessionPhase::Checking => tr("Checking workstation readiness"),
@@ -634,15 +836,21 @@ fn default_phase_summary(phase: WorkSessionPhase) -> &'static str {
         WorkSessionPhase::Active => tr("Workstation session active"),
         WorkSessionPhase::Detached => tr("Workstation running in background"),
         WorkSessionPhase::Blocked => tr("Workstation paused for safety"),
-        WorkSessionPhase::Ended => tr("Workstation session ended"),
+        WorkSessionPhase::Ended => {
+            if ready {
+                tr("Workstation ended · ready to start")
+            } else {
+                tr("Workstation unavailable on this PC")
+            }
+        }
     }
 }
 
 fn template_label(template: Template) -> &'static str {
     match template {
-        Template::Development => "Development",
-        Template::Office => "Office",
-        Template::Creative => "Creative",
-        Template::General => "General",
+        Template::Development => en("Development"),
+        Template::Office => en("Office"),
+        Template::Creative => en("Creative"),
+        Template::General => en("General"),
     }
 }

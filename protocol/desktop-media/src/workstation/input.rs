@@ -1,19 +1,30 @@
 //! Work input event translator converting SDL3 keyboard scancodes, mouse
-//! buttons, wheel ticks, and pointer positions into USB HID usage page 0x07
-//! codes and [`WindowController`] queued events.
+//! buttons, native scroll wheel deltas, pen/stylus telemetry, and pointer
+//! positions into USB HID usage page 0x07 codes, [`PenSample`]s, and
+//! [`WindowController`] queued events.
 //!
 //! Routes every keyboard event through [`WorkShortcutPolicy`], unconditionally
 //! intercepting the local `Ctrl+Alt+Shift+R` [`TranslatedKey::ReleaseInput`]
 //! shortcut before any key can be queued or forwarded to the remote host.
 
+pub use nightjar_core::work_input::{
+    PEN_BUTTON_BARREL, PEN_BUTTON_ERASER, PEN_BUTTON_MASK, PEN_BUTTON_TIP, PEN_FLAG_IN_RANGE,
+    PEN_FLAG_INVERTED, PEN_FLAG_MASK, PEN_MAX_PRESSURE, PEN_MAX_TILT, PenSample,
+};
 use nightjar_policy::workstation::{
     InputId,
-    windows::{Error as WindowError, PointerAction, ReleaseReport, SurfaceKey, ViewSize, WindowController},
+    windows::{
+        Error as WindowError, PointerAction, ReleaseReport, SurfaceKey, ViewSize, WindowController,
+    },
 };
 use sdl3_sys::everything::*;
 
-/// Maximum discrete wheel key taps emitted per single SDL mouse wheel event per axis.
+/// Maximum discrete wheel key taps emitted per single SDL mouse wheel event per axis
+/// (legacy fallback helper).
 const MAX_WHEEL_STEPS_PER_EVENT: usize = 3;
+
+/// Canonical Windows `WHEEL_DELTA` ticks per single SDL3 wheel unit (`1.0` notch = `120`).
+pub const WHEEL_TICKS_PER_UNIT: f32 = 120.0;
 
 /// Routing decision made by [`WorkShortcutPolicy`] before any key enters the wire queue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +111,71 @@ pub enum TranslatedKey {
     Ignored,
 }
 
+/// Result of translating one SDL3 pen/stylus event for Workstation Mode.
+/// Deliberately omits [`std::fmt::Debug`] so stylus coordinates and pressure
+/// never leak into logs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TranslatedPen {
+    /// Canonical stylus sample ready for `Channels::send_pen`.
+    Sample(PenSample),
+    /// Stylus left proximity; caller should invoke `Channels::release_pen`
+    /// and/or send `out_of_range_sample` if present to leave zero held contact.
+    ProximityOut {
+        out_of_range_sample: Option<PenSample>,
+    },
+    /// Ignored event (released locally, unmapped/black-bar point, or secondary pen).
+    Ignored,
+}
+
+#[derive(Default)]
+struct WorkPenState {
+    active_id: Option<SDL_PenID>,
+    last_pos: Option<(u32, u32)>,
+    pressure: u16,
+    tilt_x: i8,
+    tilt_y: i8,
+    buttons: u8,
+    inverted: bool,
+}
+
+impl WorkPenState {
+    fn clear(&mut self) {
+        self.active_id = None;
+        self.last_pos = None;
+        self.pressure = 0;
+        self.tilt_x = 0;
+        self.tilt_y = 0;
+        self.buttons = 0;
+        self.inverted = false;
+    }
+
+    fn sync_sdl_flags(&mut self, state: SDL_PenInputFlags) {
+        let mut buttons = 0u8;
+        if (state & SDL_PEN_INPUT_DOWN) != SDL_PenInputFlags(0) {
+            buttons |= PEN_BUTTON_TIP;
+        }
+        if (state & SDL_PEN_INPUT_BUTTON_1) != SDL_PenInputFlags(0) {
+            buttons |= PEN_BUTTON_BARREL;
+        }
+        if (state & SDL_PEN_INPUT_BUTTON_2) != SDL_PenInputFlags(0) {
+            buttons |= PEN_BUTTON_ERASER;
+        }
+        self.buttons = buttons & PEN_BUTTON_MASK;
+        self.inverted = (state & SDL_PEN_INPUT_ERASER_TIP) != SDL_PenInputFlags(0);
+    }
+
+    fn flags(&self, in_range: bool) -> u8 {
+        let mut f = 0u8;
+        if in_range {
+            f |= PEN_FLAG_IN_RANGE;
+        }
+        if self.inverted {
+            f |= PEN_FLAG_INVERTED;
+        }
+        f & PEN_FLAG_MASK
+    }
+}
+
 /// Stateful local input translator for Workstation Mode.
 #[derive(Default)]
 pub struct WorkInputTranslator {
@@ -107,6 +183,7 @@ pub struct WorkInputTranslator {
     /// (`Ctrl+Alt+Shift+R` or toolbar button) and remote input is suppressed until re-engaged.
     released_locally: bool,
     shortcut_policy: WorkShortcutPolicy,
+    pen: WorkPenState,
 }
 
 impl WorkInputTranslator {
@@ -126,15 +203,43 @@ impl WorkInputTranslator {
         self.released_locally
     }
 
+    /// True while a stylus is currently tracked in proximity by this translator.
+    pub fn has_active_pen(&self) -> bool {
+        self.pen.active_id.is_some()
+    }
+
+    /// Clears local pen tracking state (called on focus loss, revocation, or teardown).
+    pub fn clear_pen(&mut self) {
+        self.pen.clear();
+    }
+
+    /// Consumes active pen tracking state and returns a terminal out-of-range zero-pressure
+    /// lift sample at the last valid coordinates (if any) so focus loss, revocation, or
+    /// capability loss never leaves a stylus stuck down.
+    pub fn take_pen_lift_sample(&mut self) -> Option<PenSample> {
+        let sample = self.pen.last_pos.map(|(x, y)| PenSample {
+            x,
+            y,
+            pressure: 0,
+            tilt_x: 0,
+            tilt_y: 0,
+            buttons: 0,
+            flags: self.pen.flags(false),
+        });
+        self.pen.clear();
+        sample
+    }
+
     /// Re-engages remote input forwarding (e.g. after the user clicks back into a Work surface).
     pub fn engage(&mut self) {
         self.released_locally = false;
     }
 
-    /// Immediately releases all locally held/queued inputs on `controller` and marks input as
-    /// locally released.
+    /// Immediately releases all locally held/queued inputs on `controller`, resets local pen
+    /// state, and marks input as locally released.
     pub fn release_all_held(&mut self, controller: &mut WindowController) -> ReleaseReport {
         self.released_locally = true;
+        self.pen.clear();
         controller.emergency_release()
     }
 
@@ -148,10 +253,13 @@ impl WorkInputTranslator {
         down: bool,
         repeat: bool,
     ) -> TranslatedKey {
-        match self
-            .shortcut_policy
-            .evaluate(scancode, modifiers, down, repeat, self.released_locally)
-        {
+        match self.shortcut_policy.evaluate(
+            scancode,
+            modifiers,
+            down,
+            repeat,
+            self.released_locally,
+        ) {
             WorkShortcutDecision::ReleaseInput => TranslatedKey::ReleaseInput,
             WorkShortcutDecision::LocalOnly => TranslatedKey::Ignored,
             WorkShortcutDecision::ForwardToWorkstation => match sdl_scancode_to_hid(scancode) {
@@ -159,6 +267,203 @@ impl WorkInputTranslator {
                 None => TranslatedKey::Ignored,
             },
         }
+    }
+
+    /// Scales an SDL3 `SDL_EVENT_MOUSE_WHEEL` `(dx, dy)` delta into canonical `i16`
+    /// `WHEEL_DELTA` ticks (`120` per notch) for `Channels::send_wheel`, honoring
+    /// `SDL_MOUSEWHEEL_FLIPPED`. Returns `None` when released locally, non-finite, or zero.
+    pub fn translate_wheel_ticks(&self, dx: f32, dy: f32, flipped: bool) -> Option<(i16, i16)> {
+        if self.released_locally || !dx.is_finite() || !dy.is_finite() {
+            return None;
+        }
+        let sign = if flipped { -1.0f32 } else { 1.0f32 };
+        let scale_axis = |delta: f32| -> i16 {
+            let v = delta * sign;
+            if v.abs() <= 1e-4 {
+                return 0;
+            }
+            let scaled = (v * WHEEL_TICKS_PER_UNIT).round();
+            if scaled == 0.0 {
+                if v > 0.0 { 1 } else { -1 }
+            } else {
+                scaled.clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16
+            }
+        };
+        let tick_x = scale_axis(dx);
+        let tick_y = scale_axis(dy);
+        if tick_x == 0 && tick_y == 0 {
+            None
+        } else {
+            Some((tick_x, tick_y))
+        }
+    }
+
+    /// Translates an SDL3 pen/stylus event (`SDL_EVENT_PEN_MOTION`, `DOWN`, `UP`, `AXIS`,
+    /// `BUTTON_DOWN`, `BUTTON_UP`, `PROXIMITY_OUT`) into a canonical [`PenSample`] or
+    /// [`TranslatedPen::ProximityOut`] for `Channels::send_pen` / `Channels::release_pen`.
+    ///
+    /// Enforces `PEN_MAX_PRESSURE = 1024`, `PEN_MAX_TILT = 90`, `PEN_BUTTON_*`, and
+    /// `PEN_FLAG_*`. Returns [`TranslatedPen::Ignored`] when locally released or outside
+    /// the mapped surface content area.
+    pub fn translate_sdl_pen(
+        &mut self,
+        event: &SDL_Event,
+        map_point: impl FnOnce(f32, f32) -> Option<(u32, u32)>,
+    ) -> TranslatedPen {
+        // SAFETY: union fields accessed strictly according to `event.r#type`.
+        let kind = SDL_EventType(unsafe { event.r#type });
+        if kind == SDL_EVENT_PEN_PROXIMITY_OUT {
+            // SAFETY: `pproximity` is valid for `SDL_EVENT_PEN_PROXIMITY_OUT`.
+            let which = unsafe { event.pproximity.which };
+            if self.pen.active_id.is_some_and(|id| id != which) {
+                return TranslatedPen::Ignored;
+            }
+            let sample = self.pen.last_pos.map(|(x, y)| PenSample {
+                x,
+                y,
+                pressure: 0,
+                tilt_x: 0,
+                tilt_y: 0,
+                buttons: 0,
+                flags: self.pen.flags(false),
+            });
+            self.pen.clear();
+            return TranslatedPen::ProximityOut {
+                out_of_range_sample: sample,
+            };
+        }
+
+        if self.released_locally {
+            return TranslatedPen::Ignored;
+        }
+
+        // SAFETY: each SDL pen event variant matches its union field.
+        let (which, pen_state, raw_x, raw_y) = unsafe {
+            match kind {
+                SDL_EVENT_PEN_MOTION => {
+                    let e = event.pmotion;
+                    (e.which, e.pen_state, e.x, e.y)
+                }
+                SDL_EVENT_PEN_DOWN | SDL_EVENT_PEN_UP => {
+                    let e = event.ptouch;
+                    (e.which, e.pen_state, e.x, e.y)
+                }
+                SDL_EVENT_PEN_AXIS => {
+                    let e = event.paxis;
+                    (e.which, e.pen_state, e.x, e.y)
+                }
+                SDL_EVENT_PEN_BUTTON_DOWN | SDL_EVENT_PEN_BUTTON_UP => {
+                    let e = event.pbutton;
+                    (e.which, e.pen_state, e.x, e.y)
+                }
+                _ => return TranslatedPen::Ignored,
+            }
+        };
+
+        if let Some(active) = self.pen.active_id {
+            if active != which {
+                return TranslatedPen::Ignored;
+            }
+        } else {
+            self.pen.active_id = Some(which);
+        }
+
+        self.pen.sync_sdl_flags(pen_state);
+
+        // SAFETY: variant-specific fields guarded by `kind`.
+        unsafe {
+            match kind {
+                SDL_EVENT_PEN_DOWN => {
+                    self.pen.buttons |= PEN_BUTTON_TIP;
+                    if event.ptouch.eraser {
+                        self.pen.inverted = true;
+                    }
+                    if self.pen.pressure == 0 {
+                        // Ensure tip contact reports non-zero pressure even if SDL_PEN_AXIS_PRESSURE
+                        // arrives on a subsequent event.
+                        self.pen.pressure = PEN_MAX_PRESSURE / 2;
+                    }
+                }
+                SDL_EVENT_PEN_UP => {
+                    self.pen.buttons &= !PEN_BUTTON_TIP;
+                    self.pen.pressure = 0;
+                    if event.ptouch.eraser {
+                        self.pen.inverted = true;
+                    }
+                }
+                SDL_EVENT_PEN_AXIS => {
+                    let value = event.paxis.value;
+                    if value.is_finite() {
+                        match event.paxis.axis {
+                            SDL_PEN_AXIS_PRESSURE => {
+                                let scaled =
+                                    (value.clamp(0.0, 1.0) * f32::from(PEN_MAX_PRESSURE)).round();
+                                self.pen.pressure = (scaled as u16).min(PEN_MAX_PRESSURE);
+                            }
+                            SDL_PEN_AXIS_XTILT => {
+                                let clamped =
+                                    value.clamp(-f32::from(PEN_MAX_TILT), f32::from(PEN_MAX_TILT));
+                                self.pen.tilt_x = clamped.round() as i8;
+                            }
+                            SDL_PEN_AXIS_YTILT => {
+                                let clamped =
+                                    value.clamp(-f32::from(PEN_MAX_TILT), f32::from(PEN_MAX_TILT));
+                                self.pen.tilt_y = clamped.round() as i8;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                SDL_EVENT_PEN_BUTTON_DOWN => match event.pbutton.button {
+                    1 => self.pen.buttons |= PEN_BUTTON_BARREL,
+                    2 => self.pen.buttons |= PEN_BUTTON_ERASER,
+                    _ => {}
+                },
+                SDL_EVENT_PEN_BUTTON_UP => match event.pbutton.button {
+                    1 => self.pen.buttons &= !PEN_BUTTON_BARREL,
+                    2 => self.pen.buttons &= !PEN_BUTTON_ERASER,
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+
+        // If tip is not down, pressure must be 0 so hover frames never report phantom contact.
+        let pressure = if (self.pen.buttons & PEN_BUTTON_TIP) != 0 {
+            self.pen.pressure.min(PEN_MAX_PRESSURE)
+        } else {
+            0
+        };
+
+        let Some((x, y)) = map_point(raw_x, raw_y) else {
+            // H3: if pen tip or button lifted outside the mapped content area, still emit a
+            // terminal lift sample at the last valid coordinates so contact never sticks down.
+            if matches!(kind, SDL_EVENT_PEN_UP | SDL_EVENT_PEN_BUTTON_UP)
+                && let Some((lx, ly)) = self.pen.last_pos
+            {
+                return TranslatedPen::Sample(PenSample {
+                    x: lx,
+                    y: ly,
+                    pressure,
+                    tilt_x: self.pen.tilt_x.clamp(-PEN_MAX_TILT, PEN_MAX_TILT),
+                    tilt_y: self.pen.tilt_y.clamp(-PEN_MAX_TILT, PEN_MAX_TILT),
+                    buttons: self.pen.buttons & PEN_BUTTON_MASK,
+                    flags: self.pen.flags(true),
+                });
+            }
+            return TranslatedPen::Ignored;
+        };
+        self.pen.last_pos = Some((x, y));
+
+        TranslatedPen::Sample(PenSample {
+            x,
+            y,
+            pressure,
+            tilt_x: self.pen.tilt_x.clamp(-PEN_MAX_TILT, PEN_MAX_TILT),
+            tilt_y: self.pen.tilt_y.clamp(-PEN_MAX_TILT, PEN_MAX_TILT),
+            buttons: self.pen.buttons & PEN_BUTTON_MASK,
+            flags: self.pen.flags(true),
+        })
     }
 
     /// Translates an SDL3 mouse wheel delta into bounded discrete USB HID scroll key taps
@@ -254,6 +559,58 @@ pub fn is_release_input_chord(scancode: SDL_Scancode, modifiers: SDL_Keymod) -> 
     has_ctrl && has_alt && has_shift
 }
 
+/// Returns true when `event` is any SDL3 pen/stylus event (including `PROXIMITY_OUT`
+/// with `windowID == 0`).
+pub fn is_sdl_pen_event(event: &SDL_Event) -> bool {
+    // SAFETY: `event.r#type` is the common leading discriminant field of the `SDL_Event` union.
+    let ty = SDL_EventType(unsafe { event.r#type });
+    matches!(
+        ty,
+        SDL_EVENT_PEN_PROXIMITY_IN
+            | SDL_EVENT_PEN_PROXIMITY_OUT
+            | SDL_EVENT_PEN_MOTION
+            | SDL_EVENT_PEN_DOWN
+            | SDL_EVENT_PEN_UP
+            | SDL_EVENT_PEN_AXIS
+            | SDL_EVENT_PEN_BUTTON_DOWN
+            | SDL_EVENT_PEN_BUTTON_UP
+    )
+}
+
+/// Returns true when `event` is `SDL_EVENT_PEN_PROXIMITY_OUT` (even if `windowID == 0`).
+pub fn is_sdl_pen_proximity_out(event: &SDL_Event) -> bool {
+    // SAFETY: `event.r#type` is the common leading discriminant field of the `SDL_Event` union.
+    SDL_EventType(unsafe { event.r#type }) == SDL_EVENT_PEN_PROXIMITY_OUT
+}
+
+/// Extracts the target SDL window ID from any SDL3 pen/stylus event, returning
+/// `None` for non-pen events or events with `windowID == 0`.
+pub fn sdl_pen_window_id(event: &SDL_Event) -> Option<u32> {
+    // SAFETY: union fields accessed strictly according to `event.r#type`.
+    let id = unsafe {
+        match SDL_EventType(event.r#type) {
+            SDL_EVENT_PEN_PROXIMITY_IN | SDL_EVENT_PEN_PROXIMITY_OUT => {
+                u32::from(event.pproximity.windowID)
+            }
+            SDL_EVENT_PEN_MOTION => u32::from(event.pmotion.windowID),
+            SDL_EVENT_PEN_DOWN | SDL_EVENT_PEN_UP => u32::from(event.ptouch.windowID),
+            SDL_EVENT_PEN_AXIS => u32::from(event.paxis.windowID),
+            SDL_EVENT_PEN_BUTTON_DOWN | SDL_EVENT_PEN_BUTTON_UP => {
+                u32::from(event.pbutton.windowID)
+            }
+            _ => return None,
+        }
+    };
+    (id != 0).then_some(id)
+}
+
+/// Returns true when an SDL3 mouse event (`motion`/`button`/`wheel`) was
+/// synthesized by SDL from a pen/stylus (`SDL_PEN_MOUSEID`) so callers forwarding
+/// native pen telemetry can avoid duplicate pointer/click injection.
+pub fn is_synthetic_pen_mouse(which: SDL_MouseID) -> bool {
+    which == SDL_PEN_MOUSEID
+}
+
 /// Maps an SDL3 mouse button index (`SDL_BUTTON_*`) into the wire protocol's `1..=5` range.
 pub fn sdl_mouse_button_to_work(button: u8) -> Option<u16> {
     match i32::from(button) {
@@ -290,7 +647,9 @@ mod tests {
     use super::*;
     use nightjar_policy::workstation::{
         AttachmentResponse, AttachmentResult, FrameStamp, PresentationId, Role, Scope, WorkOffer,
-        windows::{Incarnation, Rect, Surface, SurfaceFrame, SurfaceKind, SurfaceSnapshot, WindowId},
+        windows::{
+            Incarnation, Rect, Surface, SurfaceFrame, SurfaceKind, SurfaceSnapshot, WindowId,
+        },
     };
 
     fn ready_controller() -> (WindowController, SurfaceKey) {
@@ -434,5 +793,311 @@ mod tests {
             translator.translate_key(SDL_SCANCODE_R, release_mods, true, false),
             TranslatedKey::ReleaseInput
         );
+    }
+
+    #[test]
+    fn native_wheel_ticks_scale_clamp_flip_and_suppress_when_released() {
+        let mut translator = WorkInputTranslator::new();
+
+        // Standard single notch up/right maps cleanly to 120 WHEEL_DELTA ticks.
+        assert_eq!(
+            translator.translate_wheel_ticks(1.0, 2.0, false),
+            Some((120, 240))
+        );
+        // Flipped (natural scroll) negates both axes.
+        assert_eq!(
+            translator.translate_wheel_ticks(1.0, 2.0, true),
+            Some((-120, -240))
+        );
+        // High-resolution smooth trackpad ticks never vanish to 0 when above threshold.
+        assert_eq!(
+            translator.translate_wheel_ticks(0.002, -0.002, false),
+            Some((1, -1))
+        );
+        // Zero and non-finite deltas are cleanly ignored.
+        assert_eq!(translator.translate_wheel_ticks(0.0, 0.0, false), None);
+        assert_eq!(translator.translate_wheel_ticks(f32::NAN, 1.0, false), None);
+        assert_eq!(
+            translator.translate_wheel_ticks(0.0, f32::INFINITY, false),
+            None
+        );
+        // Huge deltas clamp safely to i16 bounds without overflow.
+        assert_eq!(
+            translator.translate_wheel_ticks(1000.0, -1000.0, false),
+            Some((i16::MAX, i16::MIN))
+        );
+
+        // Local input release suppresses all wheel ticks.
+        let (mut controller, _) = ready_controller();
+        let _ = translator.release_all_held(&mut controller);
+        assert_eq!(translator.translate_wheel_ticks(1.0, 1.0, false), None);
+        translator.engage();
+        assert_eq!(
+            translator.translate_wheel_ticks(0.0, -1.0, false),
+            Some((0, -120))
+        );
+    }
+
+    fn zero_sdl_event() -> SDL_Event {
+        // SAFETY: SDL_Event is a plain C union of integer/float POD fields.
+        unsafe { std::mem::zeroed() }
+    }
+
+    #[test]
+    fn pen_translation_tracks_pressure_tilt_buttons_eraser_proximity_and_release() {
+        let mut translator = WorkInputTranslator::new();
+        let map = |x: f32, y: f32| -> Option<(u32, u32)> {
+            if (0.0..=1920.0).contains(&x) && (0.0..=1080.0).contains(&y) {
+                Some((x.round() as u32, y.round() as u32))
+            } else {
+                None
+            }
+        };
+
+        // 1. Hover motion in range -> pressure 0, IN_RANGE flag set.
+        let mut hover = zero_sdl_event();
+        hover.pmotion.r#type = SDL_EVENT_PEN_MOTION;
+        hover.pmotion.timestamp = 1;
+        hover.pmotion.windowID = SDL_WindowID(7);
+        hover.pmotion.which = SDL_PenID(42);
+        hover.pmotion.pen_state = SDL_PenInputFlags(0);
+        hover.pmotion.x = 100.0;
+        hover.pmotion.y = 200.0;
+        assert_eq!(sdl_pen_window_id(&hover), Some(7));
+        assert!(is_synthetic_pen_mouse(SDL_PEN_MOUSEID));
+        assert!(!is_synthetic_pen_mouse(SDL_MouseID(1)));
+        match translator.translate_sdl_pen(&hover, map) {
+            TranslatedPen::Sample(s) => {
+                assert_eq!((s.x, s.y), (100, 200));
+                assert_eq!(s.pressure, 0);
+                assert_eq!(s.buttons, 0);
+                assert_eq!(s.flags, PEN_FLAG_IN_RANGE);
+            }
+            _ => panic!("expected hover pen sample"),
+        }
+        assert!(translator.has_active_pen());
+
+        // 2. Pen down -> TIP button and fallback non-zero pressure; eraser tip sets INVERTED.
+        let mut down = zero_sdl_event();
+        down.ptouch.r#type = SDL_EVENT_PEN_DOWN;
+        down.ptouch.timestamp = 2;
+        down.ptouch.windowID = SDL_WindowID(7);
+        down.ptouch.which = SDL_PenID(42);
+        down.ptouch.pen_state = SDL_PEN_INPUT_DOWN | SDL_PEN_INPUT_ERASER_TIP;
+        down.ptouch.x = 120.0;
+        down.ptouch.y = 240.0;
+        down.ptouch.eraser = true;
+        down.ptouch.down = true;
+        match translator.translate_sdl_pen(&down, map) {
+            TranslatedPen::Sample(s) => {
+                assert_eq!((s.x, s.y), (120, 240));
+                assert_eq!(s.pressure, PEN_MAX_PRESSURE / 2);
+                assert_eq!(s.buttons, PEN_BUTTON_TIP);
+                assert_eq!(s.flags, PEN_FLAG_IN_RANGE | PEN_FLAG_INVERTED);
+            }
+            _ => panic!("expected down pen sample"),
+        }
+
+        // 3. Pressure & tilt axes clamp cleanly to PEN_MAX_PRESSURE (1024) and +-PEN_MAX_TILT (90).
+        let mut axis_p = zero_sdl_event();
+        axis_p.paxis.r#type = SDL_EVENT_PEN_AXIS;
+        axis_p.paxis.timestamp = 3;
+        axis_p.paxis.windowID = SDL_WindowID(7);
+        axis_p.paxis.which = SDL_PenID(42);
+        axis_p.paxis.pen_state = SDL_PEN_INPUT_DOWN;
+        axis_p.paxis.x = 125.0;
+        axis_p.paxis.y = 245.0;
+        axis_p.paxis.axis = SDL_PEN_AXIS_PRESSURE;
+        axis_p.paxis.value = 1.5; // exceeds 1.0 -> clamps to 1024
+        match translator.translate_sdl_pen(&axis_p, map) {
+            TranslatedPen::Sample(s) => assert_eq!(s.pressure, PEN_MAX_PRESSURE),
+            _ => panic!("expected pressure axis sample"),
+        }
+
+        let mut axis_tx = zero_sdl_event();
+        axis_tx.paxis.r#type = SDL_EVENT_PEN_AXIS;
+        axis_tx.paxis.timestamp = 4;
+        axis_tx.paxis.windowID = SDL_WindowID(7);
+        axis_tx.paxis.which = SDL_PenID(42);
+        axis_tx.paxis.pen_state = SDL_PEN_INPUT_DOWN;
+        axis_tx.paxis.x = 125.0;
+        axis_tx.paxis.y = 245.0;
+        axis_tx.paxis.axis = SDL_PEN_AXIS_XTILT;
+        axis_tx.paxis.value = -135.0; // clamps to -90
+        match translator.translate_sdl_pen(&axis_tx, map) {
+            TranslatedPen::Sample(s) => assert_eq!(s.tilt_x, -PEN_MAX_TILT),
+            _ => panic!("expected xtilt sample"),
+        }
+
+        let mut axis_ty = zero_sdl_event();
+        axis_ty.paxis.r#type = SDL_EVENT_PEN_AXIS;
+        axis_ty.paxis.timestamp = 5;
+        axis_ty.paxis.windowID = SDL_WindowID(7);
+        axis_ty.paxis.which = SDL_PenID(42);
+        axis_ty.paxis.pen_state = SDL_PEN_INPUT_DOWN;
+        axis_ty.paxis.x = 125.0;
+        axis_ty.paxis.y = 245.0;
+        axis_ty.paxis.axis = SDL_PEN_AXIS_YTILT;
+        axis_ty.paxis.value = 44.6;
+        match translator.translate_sdl_pen(&axis_ty, map) {
+            TranslatedPen::Sample(s) => assert_eq!(s.tilt_y, 45),
+            _ => panic!("expected ytilt sample"),
+        }
+
+        // 4. Barrel button down + secondary pen ignored while primary is active.
+        let mut barrel = zero_sdl_event();
+        barrel.pbutton.r#type = SDL_EVENT_PEN_BUTTON_DOWN;
+        barrel.pbutton.timestamp = 6;
+        barrel.pbutton.windowID = SDL_WindowID(7);
+        barrel.pbutton.which = SDL_PenID(42);
+        barrel.pbutton.pen_state = SDL_PEN_INPUT_DOWN | SDL_PEN_INPUT_BUTTON_1;
+        barrel.pbutton.x = 130.0;
+        barrel.pbutton.y = 250.0;
+        barrel.pbutton.button = 1;
+        barrel.pbutton.down = true;
+        match translator.translate_sdl_pen(&barrel, map) {
+            TranslatedPen::Sample(s) => {
+                assert_eq!(s.buttons, PEN_BUTTON_TIP | PEN_BUTTON_BARREL);
+            }
+            _ => panic!("expected barrel button sample"),
+        }
+
+        let mut secondary = hover;
+        secondary.pmotion.which = SDL_PenID(99);
+        assert!(matches!(
+            translator.translate_sdl_pen(&secondary, map),
+            TranslatedPen::Ignored
+        ));
+
+        // 5. Out-of-bounds black bar returns Ignored without panicking.
+        let mut black_bar = hover;
+        black_bar.pmotion.x = -50.0;
+        assert!(matches!(
+            translator.translate_sdl_pen(&black_bar, map),
+            TranslatedPen::Ignored
+        ));
+
+        // 6. Pen up drops TIP & zeroes pressure cleanly.
+        let mut up = down;
+        up.ptouch.r#type = SDL_EVENT_PEN_UP;
+        up.ptouch.pen_state = SDL_PenInputFlags(0);
+        up.ptouch.down = false;
+        up.ptouch.eraser = false;
+        match translator.translate_sdl_pen(&up, map) {
+            TranslatedPen::Sample(s) => {
+                assert_eq!(s.pressure, 0);
+                assert_eq!(s.buttons, 0);
+                assert_eq!(s.flags, PEN_FLAG_IN_RANGE);
+            }
+            _ => panic!("expected pen up sample"),
+        }
+
+        // 7. Proximity out yields clean zero-pressure out-of-range sample and clears tracking.
+        let mut prox_out = zero_sdl_event();
+        prox_out.pproximity.r#type = SDL_EVENT_PEN_PROXIMITY_OUT;
+        prox_out.pproximity.timestamp = 8;
+        prox_out.pproximity.windowID = SDL_WindowID(7);
+        prox_out.pproximity.which = SDL_PenID(42);
+        assert_eq!(sdl_pen_window_id(&prox_out), Some(7));
+        match translator.translate_sdl_pen(&prox_out, map) {
+            TranslatedPen::ProximityOut {
+                out_of_range_sample: Some(s),
+            } => {
+                assert_eq!(s.pressure, 0);
+                assert_eq!(s.buttons, 0);
+                assert_eq!(s.flags & PEN_FLAG_IN_RANGE, 0);
+            }
+            _ => panic!("expected proximity-out sample"),
+        }
+        assert!(!translator.has_active_pen());
+
+        // 8. Local release clears pen and ignores subsequent pen events until re-engaged.
+        assert!(matches!(
+            translator.translate_sdl_pen(&down, map),
+            TranslatedPen::Sample(_)
+        ));
+        assert!(translator.has_active_pen());
+        let (mut controller, _) = ready_controller();
+        let _ = translator.release_all_held(&mut controller);
+        assert!(!translator.has_active_pen());
+        assert!(matches!(
+            translator.translate_sdl_pen(&down, map),
+            TranslatedPen::Ignored
+        ));
+    }
+
+    #[test]
+    fn pen_up_outside_content_and_windowless_proximity_out_emit_terminal_lift() {
+        let mut translator = WorkInputTranslator::new();
+        let map = |x: f32, y: f32| -> Option<(u32, u32)> {
+            if (0.0..=1920.0).contains(&x) && (0.0..=1080.0).contains(&y) {
+                Some((x.round() as u32, y.round() as u32))
+            } else {
+                None
+            }
+        };
+
+        // Press down inside content area.
+        let mut down = zero_sdl_event();
+        down.ptouch.r#type = SDL_EVENT_PEN_DOWN;
+        down.ptouch.windowID = SDL_WindowID(7);
+        down.ptouch.which = SDL_PenID(11);
+        down.ptouch.pen_state = SDL_PEN_INPUT_DOWN;
+        down.ptouch.x = 300.0;
+        down.ptouch.y = 400.0;
+        down.ptouch.down = true;
+        assert!(matches!(
+            translator.translate_sdl_pen(&down, map),
+            TranslatedPen::Sample(s) if s.x == 300 && s.y == 400 && (s.buttons & PEN_BUTTON_TIP) != 0
+        ));
+
+        // Lift pen OUTSIDE content area (e.g. black bar / window border): must emit terminal lift at last_pos!
+        let mut up_outside = down;
+        up_outside.ptouch.r#type = SDL_EVENT_PEN_UP;
+        up_outside.ptouch.pen_state = SDL_PenInputFlags(0);
+        up_outside.ptouch.x = -120.0;
+        up_outside.ptouch.y = 5000.0;
+        up_outside.ptouch.down = false;
+        match translator.translate_sdl_pen(&up_outside, map) {
+            TranslatedPen::Sample(s) => {
+                assert_eq!((s.x, s.y), (300, 400));
+                assert_eq!(s.pressure, 0);
+                assert_eq!(s.buttons, 0);
+            }
+            _ => panic!("PEN_UP outside content area must emit terminal lift at last_pos"),
+        }
+
+        // Windowless PEN_PROXIMITY_OUT (windowID == 0) must still be recognized and emit lift.
+        let mut prox_out = zero_sdl_event();
+        prox_out.pproximity.r#type = SDL_EVENT_PEN_PROXIMITY_OUT;
+        prox_out.pproximity.windowID = SDL_WindowID(0);
+        prox_out.pproximity.which = SDL_PenID(11);
+        assert!(is_sdl_pen_event(&prox_out));
+        assert!(is_sdl_pen_proximity_out(&prox_out));
+        assert_eq!(sdl_pen_window_id(&prox_out), None);
+        match translator.translate_sdl_pen(&prox_out, map) {
+            TranslatedPen::ProximityOut {
+                out_of_range_sample: Some(s),
+            } => {
+                assert_eq!((s.x, s.y), (300, 400));
+                assert_eq!(s.pressure, 0);
+                assert_eq!(s.buttons, 0);
+                assert_eq!(s.flags & PEN_FLAG_IN_RANGE, 0);
+            }
+            _ => panic!("windowless proximity-out must emit out-of-range lift"),
+        }
+        assert!(!translator.has_active_pen());
+
+        // take_pen_lift_sample emits clean lift on focus loss / revocation.
+        assert!(matches!(
+            translator.translate_sdl_pen(&down, map),
+            TranslatedPen::Sample(_)
+        ));
+        let lift = translator.take_pen_lift_sample().expect("lift sample");
+        assert_eq!((lift.x, lift.y), (300, 400));
+        assert_eq!(lift.pressure, 0);
+        assert_eq!(lift.buttons, 0);
+        assert_eq!(lift.flags & PEN_FLAG_IN_RANGE, 0);
+        assert!(!translator.has_active_pen());
     }
 }

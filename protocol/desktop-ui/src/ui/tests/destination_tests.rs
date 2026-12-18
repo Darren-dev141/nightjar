@@ -818,13 +818,76 @@ fn home_destination_screenshots() {
         offer(&mut f.hosts.list[0], true);
         if work {
             f.hosts.list[0].record.alias = Some("Studio PC".to_owned());
-            if matches!(name, "work-attached" | "work-retry") {
-                let state = if name == "work-attached" {
-                    PanelState::Ready
-                } else {
-                    PanelState::Retry
+            if name == "work-attached" {
+                use crate::ui::work::{
+                    PeripheralClass, PresentationMode, WorkGrants, WorkHostState, WorkMember,
+                    WorkReadiness, WorkRole, WorkSessionPhase, WorkUiCapabilities,
                 };
-                f.hosts.list[0].native.workspace = Some(Arc::new(Attached(Some(state))));
+                let mut peripherals = std::collections::BTreeSet::new();
+                peripherals.insert(PeripheralClass::Playback);
+                f.hosts.list[0].native.work = Some(WorkHostState {
+                    generation: 42,
+                    revision: 7,
+                    phase: WorkSessionPhase::Active,
+                    readiness: WorkReadiness {
+                        ready: true,
+                        summary: String::new(),
+                        windows_edition: "Windows 11 Pro".into(),
+                        session_provider: "Verified workstation".into(),
+                        encoder: "AMD AMF".into(),
+                        isolation_verified: true,
+                        webauthn_channel_bound: false,
+                        display_count: 1,
+                        ..WorkReadiness::default()
+                    },
+                    grants: WorkGrants {
+                        view: true,
+                        control: true,
+                        terminal: true,
+                        clipboard_read: true,
+                        clipboard_write: true,
+                        files_read: true,
+                        files_write: true,
+                        peripherals,
+                        ..WorkGrants::default()
+                    },
+                    controller: Some(WorkMember {
+                        visit_id: 1,
+                        device: "Laptop".into(),
+                        role: WorkRole::Control,
+                        is_self: true,
+                        since_label: "4m ago".into(),
+                    }),
+                    viewers: vec![WorkMember {
+                        visit_id: 9,
+                        device: "Studio Tablet".into(),
+                        role: WorkRole::Viewer,
+                        is_self: false,
+                        since_label: "1m ago".into(),
+                    }],
+                    presentation: PresentationMode::AppWindows,
+                    active_display_id: Some(1),
+                    capabilities: WorkUiCapabilities {
+                        security_key: false,
+                        wheel_input: true,
+                        pen_input: false,
+                        clipboard_image: true,
+                        files_download: true,
+                        multi_app: true,
+                        microphone: false,
+                        desktop_presentation: true,
+                        multi_display: false,
+                        host_quality_controls: false,
+                        host_resource_controls: false,
+                        saved_layouts: false,
+                        drive_mounts: false,
+                        app_shortcuts: false,
+                    },
+                    ..WorkHostState::default()
+                });
+            } else if name == "work-retry" {
+                f.hosts.list[0].native.workspace =
+                    Some(Arc::new(Attached(Some(PanelState::Retry))));
             } else if matches!(name, "work-library" | "work-short") {
                 f.l.go(Screen::Apps(f.hosts.list[0].id));
             } else if name == "work-picker" {
@@ -933,10 +996,15 @@ fn everyday_screenshots() {
             f.l.settings.language = language;
             f.l.input_source = crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox);
             match page {
-                "game" => f.l.open(Screen::Game { host: pc.id, app: 1002 }),
+                "game" => f.l.open(Screen::Game {
+                    host: pc.id,
+                    app: 1002,
+                }),
                 "pcs" => f.l.go(Screen::Hosts),
                 "sparse" => {
-                    let Apps::Loaded(apps) = &mut pc.apps else { unreachable!() };
+                    let Apps::Loaded(apps) = &mut pc.apps else {
+                        unreachable!()
+                    };
                     Arc::make_mut(apps).truncate(2);
                     pc.info.as_mut().unwrap().current_game = 0;
                     pc.native.library = None;

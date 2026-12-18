@@ -6,8 +6,8 @@ use egui::{Id, Label, RichText, Ui, vec2};
 
 use crate::strings::tr;
 use crate::theme::{
-    ERROR, MOON, OK, ON_MOON, ON_SURFACE, ON_SURFACE_VARIANT, SURFACE_HIGH, WARN, regular,
-    semibold, space, text,
+    ERROR_CONTAINER, MOON, OK, ON_ERROR_CONTAINER, ON_MOON, ON_SURFACE, ON_SURFACE_VARIANT,
+    SURFACE_HIGH, WARN, regular, semibold, space, text,
 };
 use crate::ui::Icon;
 use crate::ui::widgets::Tone;
@@ -19,6 +19,7 @@ pub const CLIPBOARD_READ_ID: &str = "work-device-clipboard-read";
 pub const CLIPBOARD_WRITE_ID: &str = "work-device-clipboard-write";
 pub const NOTIFICATIONS_ID: &str = "work-device-notifications";
 pub const REMEMBER_IDENTITIES_ID: &str = "work-device-remember-identities";
+pub const MIC_MUTE_ID: &str = "work-device-mic-mute";
 
 pub fn show(ui: &mut Ui, work: &WorkHostState, tv: bool, intents: &mut Vec<WorkIntent>) {
     show_peripherals_card(ui, work, tv, intents);
@@ -40,6 +41,25 @@ fn show_peripherals_card(
                 "Each device class requires an explicit grant on the PC. Forwarding detaches automatically on disconnect or revocation.",
             )),
         );
+        if work.sharing_active || !work.viewers.is_empty() || work.any_recording_active() {
+            ui.add_space(space::S);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
+                if work.sharing_active || !work.viewers.is_empty() {
+                    badge(ui, tr("Sharing active"), *MOON, *ON_MOON);
+                }
+                if work.any_recording_active() {
+                    badge(
+                        ui,
+                        tr("Recording active"),
+                        *ERROR_CONTAINER,
+                        *ON_ERROR_CONTAINER,
+                    );
+                } else if work.microphone_attached() && work.device_settings.mic_muted {
+                    badge(ui, tr("Microphone muted"), *SURFACE_HIGH, *ON_SURFACE);
+                }
+            });
+        }
         ui.add_space(space::M);
 
         for (class_idx, class) in PeripheralClass::ALL.iter().copied().enumerate() {
@@ -49,6 +69,13 @@ fn show_peripherals_card(
                 ui.add_space(space::S);
             }
             let granted = work.grants.has_peripheral(class);
+            let host_supported = match class {
+                PeripheralClass::Microphone => work.capabilities.microphone,
+                PeripheralClass::Tablet => work.capabilities.pen_input,
+                PeripheralClass::SecurityKey => work.capabilities.security_key,
+                _ => true,
+            };
+            let class_usable = granted && host_supported;
             let matching: Vec<_> = work
                 .peripherals
                 .iter()
@@ -72,14 +99,27 @@ fn show_peripherals_card(
                         *ON_SURFACE_VARIANT,
                     );
                 }
+                if !host_supported {
+                    let cap_label = match class {
+                        PeripheralClass::Microphone => tr("Unavailable on host"),
+                        PeripheralClass::Tablet => tr("Pen input unavailable on host"),
+                        PeripheralClass::SecurityKey => tr("Host verification pending"),
+                        _ => tr("Unavailable on host"),
+                    };
+                    badge(ui, cap_label, *SURFACE_HIGH, *ON_SURFACE_VARIANT);
+                }
             });
 
             if matching.is_empty() {
                 ui.add_space(space::XS);
                 let hint = if !granted {
-                    tr("Enable this peripheral class in Workstations → Device access on the PC to attach devices.")
+                    tr(
+                        "Enable this peripheral class in Workstations → Device access on the PC to attach devices.",
+                    )
                 } else if class == PeripheralClass::SecurityKey {
-                    tr("Security keys are controller-only and separate from USB forwarding. Prompts appear when a workstation app asks for a key.")
+                    tr(
+                        "Security keys are controller-only and separate from USB forwarding. Prompts appear when a workstation app asks for a key.",
+                    )
                 } else {
                     tr("No devices detected in this class.")
                 };
@@ -95,19 +135,52 @@ fn show_peripherals_card(
                 ui.add_space(space::XS);
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
+                    let dev_name = if dev.name.is_empty() {
+                        format!("{} #{}", tr(dev.class.label()), dev.id)
+                    } else {
+                        dev.name.clone()
+                    };
                     ui.label(
-                        RichText::new(&dev.name)
+                        RichText::new(&dev_name)
                             .font(semibold(text::LABEL))
                             .color(*ON_SURFACE),
                     );
                     if dev.attached {
                         badge(ui, tr("Attached"), *MOON, *ON_MOON);
                     }
-                    if dev.active_recording || (dev.attached && dev.class.is_recording_class()) {
-                        badge(ui, tr("Recording"), *ERROR, *ON_MOON);
+                    let is_mic = dev.class == PeripheralClass::Microphone;
+                    if is_mic && dev.attached && work.device_settings.mic_muted {
+                        badge(ui, tr("Muted"), *SURFACE_HIGH, *ON_SURFACE);
+                    } else if dev.active_recording
+                        || (dev.attached && dev.class.is_recording_class())
+                    {
+                        badge(ui, tr("Recording"), *ERROR_CONTAINER, *ON_ERROR_CONTAINER);
                     }
                     if dev.remembered {
                         badge(ui, tr("Remembered"), *SURFACE_HIGH, *ON_SURFACE);
+                    }
+
+                    if is_mic && dev.attached && granted {
+                        let mute_btn = work_button(
+                            ui,
+                            Id::unique(MIC_MUTE_ID),
+                            Some(Icon::Mic),
+                            if work.device_settings.mic_muted {
+                                tr("Unmute")
+                            } else {
+                                tr("Mute")
+                            },
+                            if work.device_settings.mic_muted {
+                                Tone::Selected
+                            } else {
+                                Tone::Quiet
+                            },
+                            true,
+                            tv,
+                        );
+                        if mute_btn.clicked() {
+                            intents.push(WorkIntent::ToggleMicrophoneMute);
+                        }
                     }
 
                     let toggle_label = if dev.attached {
@@ -125,11 +198,11 @@ fn show_peripherals_card(
                         } else {
                             Tone::Primary
                         },
-                        granted,
+                        if dev.attached { granted } else { class_usable },
                         tv,
                     );
-                    // Strictly refuse to emit TogglePeripheral unless live grant permits this class.
-                    if toggle_btn.clicked() && granted {
+                    // Strictly refuse to emit TogglePeripheral unless live grant (and host capability for attach) permits this class.
+                    if toggle_btn.clicked() && (if dev.attached { granted } else { class_usable }) {
                         intents.push(WorkIntent::TogglePeripheral {
                             peripheral_id: dev.id,
                             class,
@@ -180,11 +253,25 @@ fn show_clipboard_and_notifications_card(
         );
         ui.add_space(space::S);
 
-        if work.device_settings.privacy_verified {
-            badge(ui, tr("Clipboard privacy verified"), *OK, *ON_MOON);
-        } else {
-            badge(ui, tr("Clipboard privacy unverified"), *WARN, *ON_MOON);
-        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
+            if work.device_settings.privacy_verified {
+                badge(ui, tr("Clipboard privacy verified"), *OK, *ON_MOON);
+            } else {
+                badge(ui, tr("Clipboard privacy unverified"), *WARN, *ON_MOON);
+            }
+            badge(ui, tr("Text · 1 MiB"), *SURFACE_HIGH, *ON_SURFACE);
+            if work.capabilities.clipboard_image {
+                badge(ui, tr("RGBA images · 32 MiB"), *OK, *ON_MOON);
+            } else {
+                badge(
+                    ui,
+                    tr("RGBA images unavailable on host"),
+                    *SURFACE_HIGH,
+                    *ON_SURFACE_VARIANT,
+                );
+            }
+        });
 
         ui.add_space(space::M);
         toggle_row(

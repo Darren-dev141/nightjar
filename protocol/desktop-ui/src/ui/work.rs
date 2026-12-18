@@ -5,6 +5,8 @@
 //! controller focus. Every user action emits a typed [`WorkIntent`] without performing network or
 //! platform I/O directly.
 
+#![deny(clippy::undocumented_unsafe_blocks)]
+
 pub mod apps;
 pub mod devices;
 pub mod dialogs;
@@ -43,7 +45,12 @@ pub struct WorkUiState {
     pub viewer_invite_input: String,
     pub dialog: WorkDialogState,
     active_host: Option<u64>,
+    /// Live attachment identity synchronized by `WorkCoordinator` (B2).
+    active_attachment: Option<WorkAttachmentTag>,
+    /// Immutable attachment identity captured at the moment `self.dialog` opened (B2).
+    dialog_attachment: Option<WorkAttachmentTag>,
     display_draft_key: Option<(u64, u64)>,
+    last_confirmed_displays: Vec<WorkDisplayEntry>,
     pub(crate) display_draft: Vec<WorkDisplayEntry>,
     caps_draft_key: Option<(u64, u64)>,
     pub(crate) custom_caps_draft: CustomResourceCaps,
@@ -60,8 +67,10 @@ impl WorkUiState {
         self.app_search.clear();
         self.viewer_invite_input.clear();
         self.dialog.close();
+        self.dialog_attachment = None;
         self.active_host = None;
         self.display_draft_key = None;
+        self.last_confirmed_displays.clear();
         self.display_draft.clear();
         self.caps_draft_key = None;
         self.custom_caps_draft = CustomResourceCaps::default();
@@ -89,11 +98,163 @@ impl WorkUiState {
         self.dialog.is_open()
     }
 
+    /// Synchronizes the active attachment identity from `WorkCoordinator` and immediately
+    /// closes any open confirmation dialog whose captured attachment no longer matches (B2).
+    pub fn set_active_attachment(&mut self, attachment: Option<WorkAttachmentTag>) {
+        if self.active_attachment != attachment {
+            self.active_attachment = attachment;
+            if self.dialog.is_open() && self.dialog_attachment != attachment {
+                self.dialog.close();
+                self.dialog_attachment = None;
+            }
+        }
+    }
+
+    pub fn active_attachment(&self) -> Option<WorkAttachmentTag> {
+        self.active_attachment
+    }
+
+    pub fn dialog_attachment(&self) -> Option<WorkAttachmentTag> {
+        self.dialog_attachment
+    }
+
+    /// Opens a Work confirmation dialog bound to the current active attachment identity (B2).
+    pub fn open_dialog(&mut self, dialog: WorkDialog) {
+        self.dialog.open(dialog);
+        self.dialog_attachment = self.active_attachment;
+    }
+
+    /// Closes any open Work confirmation dialog and clears its captured attachment binding (B2).
+    pub fn close_dialog(&mut self) {
+        self.dialog.close();
+        self.dialog_attachment = None;
+    }
+
     pub fn select_tab(&mut self, tab: WorkTab) {
         if self.tab != tab {
             self.tab = tab;
             self.focus_active_tab = true;
         }
+    }
+
+    /// Renders the full 8.0 Work destination for a PC whose `native.work` state is live,
+    /// returning [`HostWorkIntent`]s bound to their exact [`WorkAttachmentTag`] (B2).
+    /// Restoring or viewing this page NEVER auto-starts a stream.
+    pub fn show_bound(
+        &mut self,
+        ui: &mut Ui,
+        pc: &Host,
+        work: &WorkHostState,
+        workspace_panel: &mut crate::workspaces::WorkspacePanel,
+        tv: bool,
+    ) -> Vec<HostWorkIntent> {
+        if self.active_host != Some(pc.id) {
+            self.reset();
+            self.active_host = Some(pc.id);
+        }
+
+        let current_tag = self.active_attachment.filter(|t| t.host_id == pc.id);
+        // B2: Close any confirmation modal whose captured attachment binding no longer matches
+        // BEFORE drawing so no stale Confirm button can render or fire!
+        if self.dialog.is_open() && self.dialog_attachment != current_tag {
+            self.dialog.close();
+            self.dialog_attachment = None;
+        }
+        let was_open = self.dialog.is_open();
+        let open_dialog_tag = self.dialog_attachment;
+
+        // M1: Sync display draft whenever host revision advances OR confirmed display state updates.
+        let rev_key = (pc.id, work.revision);
+        if self.display_draft_key != Some(rev_key) || self.last_confirmed_displays != work.displays
+        {
+            self.display_draft = work.displays.clone();
+            if !work.capabilities.multi_display
+                && let Some(primary) = self
+                    .display_draft
+                    .iter()
+                    .find(|d| d.primary)
+                    .or_else(|| self.display_draft.first())
+                    .cloned()
+            {
+                let mut single = primary;
+                single.normalize_single_panel();
+                self.display_draft = vec![single];
+            }
+            self.last_confirmed_displays = work.displays.clone();
+            self.display_draft_key = Some(rev_key);
+        }
+        if self.caps_draft_key != Some(rev_key) {
+            self.custom_caps_draft = work.custom_caps;
+            self.caps_draft_key = Some(rev_key);
+        }
+
+        let mut subview_intents = Vec::new();
+        self.show_subnav(ui, tv);
+        if let Some(action) = webauthn::show_banner(ui, &self.webauthn_state, tv) {
+            self.last_webauthn_action = Some(action);
+        }
+        ui.add_space(space::M);
+
+        match self.tab {
+            WorkTab::Overview => {
+                overview::show(
+                    self,
+                    ui,
+                    pc,
+                    work,
+                    workspace_panel,
+                    tv,
+                    &mut subview_intents,
+                );
+            }
+            WorkTab::Applications => {
+                apps::show(self, ui, work, tv, &mut subview_intents);
+            }
+            WorkTab::Displays => {
+                displays::show(self, ui, work, tv, &mut subview_intents);
+            }
+            WorkTab::Devices => {
+                devices::show(ui, work, tv, &mut subview_intents);
+            }
+            WorkTab::Files => {
+                files::show(ui, work, tv, &mut subview_intents);
+            }
+            WorkTab::Performance => {
+                performance::show(self, ui, work, tv, &mut subview_intents);
+            }
+        }
+
+        if !was_open && self.dialog.is_open() && self.dialog_attachment.is_none() {
+            self.dialog_attachment = current_tag;
+        }
+        let effective_dialog_tag = if was_open {
+            open_dialog_tag
+        } else {
+            self.dialog_attachment
+        };
+
+        let mut dialog_intents = Vec::new();
+        self.dialog.show(ui.ctx(), &mut dialog_intents);
+        if !self.dialog.is_open() {
+            self.dialog_attachment = None;
+        }
+
+        let mut bound = Vec::with_capacity(subview_intents.len() + dialog_intents.len());
+        for intent in subview_intents {
+            bound.push(HostWorkIntent {
+                host: pc.id,
+                attachment: current_tag,
+                intent,
+            });
+        }
+        for intent in dialog_intents {
+            bound.push(HostWorkIntent {
+                host: pc.id,
+                attachment: effective_dialog_tag,
+                intent,
+            });
+        }
+        bound
     }
 
     /// Renders the full 8.0 Work destination for a PC whose `native.work` state is live.
@@ -106,52 +267,10 @@ impl WorkUiState {
         workspace_panel: &mut crate::workspaces::WorkspacePanel,
         tv: bool,
     ) -> Vec<WorkIntent> {
-        if self.active_host != Some(pc.id) {
-            self.reset();
-            self.active_host = Some(pc.id);
-        }
-
-        // Sync display and custom-cap drafts whenever the host revision advances.
-        let rev_key = (pc.id, work.revision);
-        if self.display_draft_key != Some(rev_key) {
-            self.display_draft = work.displays.clone();
-            self.display_draft_key = Some(rev_key);
-        }
-        if self.caps_draft_key != Some(rev_key) {
-            self.custom_caps_draft = work.custom_caps;
-            self.caps_draft_key = Some(rev_key);
-        }
-
-        let mut intents = Vec::new();
-        self.show_subnav(ui, tv);
-        if let Some(action) = webauthn::show_banner(ui, &self.webauthn_state, tv) {
-            self.last_webauthn_action = Some(action);
-        }
-        ui.add_space(space::M);
-
-        match self.tab {
-            WorkTab::Overview => {
-                overview::show(self, ui, pc, work, workspace_panel, tv, &mut intents);
-            }
-            WorkTab::Applications => {
-                apps::show(self, ui, work, tv, &mut intents);
-            }
-            WorkTab::Displays => {
-                displays::show(self, ui, work, tv, &mut intents);
-            }
-            WorkTab::Devices => {
-                devices::show(ui, work, tv, &mut intents);
-            }
-            WorkTab::Files => {
-                files::show(ui, work, tv, &mut intents);
-            }
-            WorkTab::Performance => {
-                performance::show(self, ui, work, tv, &mut intents);
-            }
-        }
-
-        self.dialog.show(ui.ctx(), &mut intents);
-        intents
+        self.show_bound(ui, pc, work, workspace_panel, tv)
+            .into_iter()
+            .map(|h| h.intent)
+            .collect()
     }
 
     fn show_subnav(&mut self, ui: &mut Ui, tv: bool) {
@@ -311,9 +430,43 @@ pub(crate) fn section_heading(ui: &mut Ui, title: &str, subtitle: Option<&str>) 
     }
 }
 
+/// Guarantees WCAG AA (>= 4.5:1) foreground contrast on filled pills across Night, Day, and OLED.
+pub(crate) fn contrast_safe_ink(bg: Color32, preferred: Color32) -> Color32 {
+    fn channel(v: u8) -> f32 {
+        let s = f32::from(v) / 255.0;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    }
+    fn lum(c: Color32) -> f32 {
+        0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
+    }
+    fn ratio(a: f32, b: f32) -> f32 {
+        let (hi, lo) = if a >= b { (a, b) } else { (b, a) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+    let bg_l = lum(bg);
+    if ratio(bg_l, lum(preferred)) >= 4.5 {
+        return preferred;
+    }
+    let dark = Color32::from_rgb(0x0B, 0x0D, 0x12);
+    let light = Color32::WHITE;
+    if ratio(bg_l, lum(dark)) >= ratio(bg_l, lum(light)) {
+        dark
+    } else {
+        light
+    }
+}
+
 pub(crate) fn badge(ui: &mut Ui, label: &str, bg: Color32, fg: Color32) {
     let fill = if high_contrast() { *SURFACE_LOWEST } else { bg };
-    let ink = if high_contrast() { *ON_SURFACE } else { fg };
+    let ink = if high_contrast() {
+        *ON_SURFACE
+    } else {
+        contrast_safe_ink(fill, fg)
+    };
     let galley = ui
         .painter()
         .layout_no_wrap(label.to_owned(), semibold(text::CAPTION), ink);

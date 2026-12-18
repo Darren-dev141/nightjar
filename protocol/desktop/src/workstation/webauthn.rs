@@ -1648,12 +1648,15 @@ mod windows_backend {
 
     // SAFETY: Inbox `webauthn.dll` function pointers stay valid for the process lifetime.
     unsafe impl Send for WebAuthnDll {}
+    // SAFETY: Inbox `webauthn.dll` exported C functions are thread-safe and immutable once loaded.
     unsafe impl Sync for WebAuthnDll {}
 
     static WEBAUTHN_DLL: OnceLock<Result<WebAuthnDll, String>> = OnceLock::new();
 
     fn load_webauthn_dll() -> Result<&'static WebAuthnDll, String> {
         WEBAUTHN_DLL
+            // SAFETY: Loads inbox `System32\webauthn.dll` with `LOAD_LIBRARY_SEARCH_SYSTEM32`
+            // and resolves documented Microsoft WebAuthn ABI symbols once for process lifetime.
             .get_or_init(|| unsafe {
                 let module = LoadLibraryExW(w!("webauthn.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)
                     .map_err(|e| format!("inbox webauthn.dll could not be loaded: {e}"))?;
@@ -1715,6 +1718,7 @@ mod windows_backend {
         while len < 256 && unsafe { *ptr.add(len) } != 0 {
             len += 1;
         }
+        // SAFETY: `ptr` was checked non-null and walked for `len` valid UTF-16 code units above.
         let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
         String::from_utf16_lossy(slice)
     }
@@ -1935,10 +1939,13 @@ mod windows_backend {
 
                     // SAFETY: `guard.ptr` is non-null and valid until `guard` drops.
                     let att = unsafe { &*guard.ptr };
+                    // SAFETY: `pwsz_format_type` is owned by `guard.ptr` until `guard` drops.
                     let fmt_name = unsafe { wide_ptr_to_string(att.pwsz_format_type) };
+                    // SAFETY: `pb_attestation_object` is valid for `cb_attestation_object` bytes until `guard` drops.
                     let att_obj = unsafe {
                         slice_from_raw(att.pb_attestation_object, att.cb_attestation_object)
                     };
+                    // SAFETY: `pb_authenticator_data` is valid for `cb_authenticator_data` bytes until `guard` drops.
                     let auth_data = unsafe {
                         slice_from_raw(att.pb_authenticator_data, att.cb_authenticator_data)
                     };
@@ -2027,17 +2034,21 @@ mod windows_backend {
 
                     // SAFETY: `guard.ptr` is non-null and valid until `guard` drops.
                     let assertion = unsafe { &*guard.ptr };
+                    // SAFETY: `pb_authenticator_data` is valid for `cb_authenticator_data` bytes until `guard` drops.
                     let auth_data = unsafe {
                         slice_from_raw(
                             assertion.pb_authenticator_data,
                             assertion.cb_authenticator_data,
                         )
                     };
+                    // SAFETY: `pb_signature` is valid for `cb_signature` bytes until `guard` drops.
                     let signature =
                         unsafe { slice_from_raw(assertion.pb_signature, assertion.cb_signature) };
+                    // SAFETY: `credential.pb_id` is valid for `credential.cb_id` bytes until `guard` drops.
                     let cred_id = unsafe {
                         slice_from_raw(assertion.credential.pb_id, assertion.credential.cb_id)
                     };
+                    // SAFETY: `pb_user_id` is valid for `cb_user_id` bytes until `guard` drops.
                     let user_handle =
                         unsafe { slice_from_raw(assertion.pb_user_id, assertion.cb_user_id) };
                     BackendOutcome::Signed(encode_ctap2_get_assertion_response(

@@ -102,6 +102,9 @@ pub struct Gui {
     resting: Option<(Pos2, Instant)>,
     /// iPhone Duo: the finger that taps while another only rests on the glass (`take_over`).
     tapping: Option<u64>,
+    /// H3: When true (Work toolbar overlay), ignore SDL's synthetic pen-to-mouse events
+    /// (`SDL_PEN_MOUSEID`) so one pen interaction never drives BOTH local GUI and remote pen input.
+    ignore_synthetic_pen_mouse: bool,
 }
 
 /// How long the first finger has to have rested, and how little it may have moved meanwhile in
@@ -424,6 +427,77 @@ impl Gui {
             deferring_touch_frame: false,
             resting: None,
             tapping: None,
+            ignore_synthetic_pen_mouse: false,
+        }
+    }
+
+    /// H3: Configures whether this `Gui` rejects SDL's pen-synthesized mouse events
+    /// (`SDL_PEN_MOUSEID`), used by Work overlay toolbars to guarantee mutual exclusion
+    /// between local modal/toolbar UI and remote pen input.
+    pub fn set_ignore_synthetic_pen_mouse(&mut self, ignore: bool) {
+        self.ignore_synthetic_pen_mouse = ignore;
+    }
+
+    /// B2: Discards all queued/deferred input, modifiers, and touch state (called when a
+    /// Workstation attachment is invalidated or replaced so stale input can never confirm a
+    /// dialog or fire against the replacement attachment).
+    pub fn clear_pending_input(&mut self) {
+        self.events.clear();
+        self.deferred_events.clear();
+        self.clear_touch_state();
+        self.modifiers = Modifiers::NONE;
+        self.text_field = TextField::default();
+        self.ime_composing = false;
+        self.ime_area = None;
+    }
+
+    /// H3: Converts SDL window coordinates `(x, y)` into the exact egui logical point space
+    /// used by `WorkToolbar` and `handle_pen_as_pointer` (accounting for both display scale
+    /// density and egui `zoom_factor`).
+    pub fn sdl_point_to_egui(&self, x: f32, y: f32, scale: Scale) -> Pos2 {
+        let zoom = self.ctx.zoom_factor().max(f32::EPSILON);
+        let p = scale.point(x, y);
+        Pos2::new(p.x / zoom, p.y / zoom)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ctx(&self) -> &egui::Context {
+        &self.ctx
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pending_events_len(&self) -> usize {
+        self.events.len()
+    }
+
+    /// H3: Routes a native SDL3 pen event (`SDL_EVENT_PEN_MOTION`, `SDL_EVENT_PEN_DOWN`,
+    /// `SDL_EVENT_PEN_UP`) to local egui UI when a modal dialog or toolbar explicitly
+    /// captures stylus input instead of forwarding it remotely.
+    pub fn handle_pen_as_pointer(&mut self, event: &SDL_Event, scale: Scale) -> bool {
+        // SAFETY: union member accessed matches `event.r#type`.
+        unsafe {
+            match SDL_EventType(event.r#type) {
+                SDL_EVENT_PEN_MOTION => {
+                    self.clear_touch_state();
+                    let pos = self.sdl_point_to_egui(event.pmotion.x, event.pmotion.y, scale);
+                    self.push_event(Event::PointerMoved(pos));
+                    true
+                }
+                SDL_EVENT_PEN_DOWN | SDL_EVENT_PEN_UP => {
+                    self.clear_touch_state();
+                    let pos = self.sdl_point_to_egui(event.ptouch.x, event.ptouch.y, scale);
+                    let pressed = SDL_EventType(event.r#type) == SDL_EVENT_PEN_DOWN;
+                    self.push_event(Event::PointerMoved(pos));
+                    self.push_event(Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: self.modifiers,
+                    });
+                    true
+                }
+                _ => false,
+            }
         }
     }
 
@@ -675,6 +749,9 @@ impl Gui {
             match kind {
                 SDL_EVENT_MOUSE_MOTION => {
                     let m = event.motion;
+                    if self.ignore_synthetic_pen_mouse && m.which == SDL_PEN_MOUSEID {
+                        return false;
+                    }
                     if m.which == SDL_TOUCH_MOUSEID {
                         if self.tapping.is_some() {
                             return true;
@@ -708,6 +785,9 @@ impl Gui {
                 }
                 SDL_EVENT_MOUSE_BUTTON_DOWN | SDL_EVENT_MOUSE_BUTTON_UP => {
                     let b = event.button;
+                    if self.ignore_synthetic_pen_mouse && b.which == SDL_PEN_MOUSEID {
+                        return false;
+                    }
                     let button = match i32::from(b.button) {
                         SDL_BUTTON_LEFT => PointerButton::Primary,
                         SDL_BUTTON_RIGHT => PointerButton::Secondary,
@@ -753,6 +833,9 @@ impl Gui {
                 }
                 SDL_EVENT_MOUSE_WHEEL => {
                     let w = event.wheel;
+                    if self.ignore_synthetic_pen_mouse && w.which == SDL_PEN_MOUSEID {
+                        return false;
+                    }
                     let (x, y) = crate::sdl::wheel_turn(&w);
                     // egui scrolls what is under the pointer it last heard of: a turn with no
                     // motion before it (the window just opened, a stream just ended, a touchpad's

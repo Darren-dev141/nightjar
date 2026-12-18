@@ -247,6 +247,7 @@ pub enum Event {
 pub enum WorkstationEvent {
     Status(Result<nightjar_core::http::native_api::workstation::Status, String>),
     Session {
+        request_id: u64,
         action: nightjar_core::http::native_api::workstation::SessionAction,
         result: Result<nightjar_core::http::native_api::workstation::SessionReply, String>,
     },
@@ -277,7 +278,11 @@ static IOS_BONJOUR_ACTIVE: std::sync::atomic::AtomicBool =
 
 impl Hosts {
     /// False when no reply can come. A launch waiting on a read must not wait forever.
-    pub(super) fn spawn(&self, name: &str, work: impl FnOnce() -> Option<Event> + Send + 'static) -> bool {
+    pub(super) fn spawn(
+        &self,
+        name: &str,
+        work: impl FnOnce() -> Option<Event> + Send + 'static,
+    ) -> bool {
         // The demo library never reaches for a network, even by accident.
         if cfg!(feature = "demo-library") {
             return false;
@@ -357,8 +362,7 @@ impl Hosts {
         {
             if !self.discovering {
                 self._mdns = self.start_discovery();
-                self.discovering =
-                    IOS_BONJOUR_ACTIVE.load(std::sync::atomic::Ordering::Acquire);
+                self.discovering = IOS_BONJOUR_ACTIVE.load(std::sync::atomic::Ordering::Acquire);
             }
             return self.discovering;
         }
@@ -453,8 +457,7 @@ impl Hosts {
             if !crate::ios_bridge::start_bonjour_browser() {
                 return None;
             }
-            let generation =
-                IOS_BONJOUR_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            let generation = IOS_BONJOUR_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
             IOS_BONJOUR_ACTIVE.store(true, std::sync::atomic::Ordering::Release);
             let sender = self.sender.clone();
             let waker = self.waker.clone();
@@ -498,8 +501,7 @@ impl Hosts {
             let receiver = daemon.browse(MDNS_SERVICE).ok()?;
             let sender = self.sender.clone();
             let waker = self.waker.clone();
-            let generation =
-                MDNS_PROBE_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            let generation = MDNS_PROBE_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
             MDNS_FOUND.store(false, std::sync::atomic::Ordering::Release);
             let browse_sender = sender.clone();
             let browse_waker = waker.clone();
@@ -1026,10 +1028,7 @@ where
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
-fn probe_one(
-    identity: &Arc<nightjar_core::http::ClientIdentity>,
-    ip: Ipv4Addr,
-) -> Option<String> {
+fn probe_one(identity: &Arc<nightjar_core::http::ClientIdentity>, ip: Ipv4Addr) -> Option<String> {
     let address = (ip, 47989).into();
     std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_millis(350)).ok()?;
     let record = HostRecord {

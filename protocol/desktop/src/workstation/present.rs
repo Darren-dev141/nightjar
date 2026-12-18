@@ -8,11 +8,62 @@
 use nightjar_core::video::Frame;
 use nightjar_core::work_video::Track;
 use nightjar_desktop_media::workstation::video::{
-    DecodedWorkFrame, DecodingWorkVideoSink, WorkVideoSink,
+    DecodedWorkFrame, DecodingWorkVideoSink, NoopVideoSink, WorkVideoSink,
 };
 use nightjar_policy::workstation::windows::SurfaceKey;
 
 use super::windows::{MultiWindowManager, NativeWindowBackend};
+
+/// Extension of [`WorkVideoSink`] that renders decoded pixels onto `MultiWindowManager`
+/// BEFORE returning `true`, guaranteeing presentation receipts are recorded only after
+/// actual native frame presentation (B1).
+pub trait WindowedWorkVideoSink: WorkVideoSink {
+    fn present_frame_to_windows<B: NativeWindowBackend>(
+        &mut self,
+        surface: SurfaceKey,
+        track: Track,
+        frame: &Frame,
+        windows: &mut MultiWindowManager<B>,
+    ) -> bool;
+}
+
+impl WindowedWorkVideoSink for SdlWorkVideoSink {
+    fn present_frame_to_windows<B: NativeWindowBackend>(
+        &mut self,
+        surface: SurfaceKey,
+        track: Track,
+        frame: &Frame,
+        windows: &mut MultiWindowManager<B>,
+    ) -> bool {
+        if !self.decoder.present_frame(surface, track, frame) {
+            return false;
+        }
+        let presented = self
+            .decoder
+            .decoded_frame(surface)
+            .is_some_and(|decoded| windows.present_decoded_frame(surface, decoded));
+        // Consume dirty marker for this surface whether render succeeded or failed so we
+        // never falsely defer presentation past `video.present`'s receipt decision.
+        let dirty = self.decoder.take_dirty_surfaces();
+        let _ = dirty;
+        presented
+    }
+}
+
+impl WindowedWorkVideoSink for NoopVideoSink {
+    fn present_frame_to_windows<B: NativeWindowBackend>(
+        &mut self,
+        surface: SurfaceKey,
+        track: Track,
+        frame: &Frame,
+        windows: &mut MultiWindowManager<B>,
+    ) -> bool {
+        if !windows.descriptor(surface).is_some_and(|d| d.visible) {
+            return false;
+        }
+        self.present_frame(surface, track, frame)
+    }
+}
 
 /// Live desktop [`WorkVideoSink`] decoding incoming H.264 / HEVC / AV1 frames
 /// and presenting or wiping them on [`MultiWindowManager`] SDL3 windows.
@@ -115,10 +166,16 @@ mod tests {
     use nightjar_desktop_ui::ui::work::PresentationMode;
     use nightjar_policy::workstation::{
         AttachmentResponse, AttachmentResult, FrameStamp, PresentationId, Role, Scope, WorkOffer,
-        windows::{Incarnation, Rect, Surface, SurfaceKind, SurfaceSnapshot, WindowController, WindowId},
+        windows::{
+            Incarnation, Rect, Surface, SurfaceKind, SurfaceSnapshot, WindowController, WindowId,
+        },
     };
 
-    fn setup_manager() -> (WindowController, MultiWindowManager<FakeWindowBackend>, SurfaceKey) {
+    fn setup_manager() -> (
+        WindowController,
+        MultiWindowManager<FakeWindowBackend>,
+        SurfaceKey,
+    ) {
         let mut controller = WindowController::new();
         controller.negotiate(WorkOffer::Compatible);
         let scope = Scope {

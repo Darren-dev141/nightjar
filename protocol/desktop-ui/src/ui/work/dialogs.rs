@@ -7,6 +7,7 @@
 use egui::{
     Align, Context, Frame, Id, Label, Layout, Margin, RichText, Shape, Stroke, StrokeKind, Ui,
 };
+use rubylight_native_api::workstation::MAX_REAUTHORIZE_VIEWERS;
 
 use crate::strings::{tr, trf};
 use crate::theme::{
@@ -17,13 +18,16 @@ use crate::ui::Icon;
 use crate::ui::design_tokens as t;
 use crate::ui::widgets::{Size, Tone, button_with};
 
-use super::model::WorkIntent;
+use super::model::{PresentationMode, WorkIntent};
 
 pub const WORK_DIALOG_MODAL_ID: &str = "work-lifecycle-modal";
 pub const WORK_DIALOG_CANCEL_ID: &str = "work-dialog-cancel";
 pub const WORK_DIALOG_CONFIRM_RESTART_ID: &str = "work-dialog-confirm-restart";
 pub const WORK_DIALOG_CONFIRM_END_ID: &str = "work-dialog-confirm-end";
 pub const WORK_DIALOG_CONFIRM_TRANSFER_ID: &str = "work-dialog-confirm-transfer";
+pub const WORK_DIALOG_CONFIRM_DESKTOP_SHARING_ID: &str = "work-dialog-confirm-desktop-sharing";
+pub const WORK_DIALOG_REAUTHORIZE_DESKTOP_SHARING_ID: &str =
+    "work-dialog-reauthorize-desktop-sharing";
 pub const WORK_DIALOG_SEPARATE_INSTANCE_ID: &str = "work-dialog-separate-instance";
 pub const WORK_DIALOG_TRANSFER_CLOSE_ID: &str = "work-dialog-transfer-close";
 
@@ -49,6 +53,16 @@ pub enum WorkDialog {
         document_hint: Option<String>,
         affects_original: String,
         close_original_after_verify: bool,
+    },
+    /// Explicit confirmation before switching from App windows to Full Desktop or Single Monitor
+    /// while viewers watch, bound to the exact generation, revision, target, and viewer visit IDs.
+    ConfirmDesktopSharing {
+        expected_generation: u64,
+        expected_revision: u64,
+        target: PresentationMode,
+        viewer_visit_ids: Vec<u64>,
+        viewer_count: usize,
+        viewer_names: Vec<String>,
     },
 }
 
@@ -210,19 +224,20 @@ impl WorkDialogState {
                                 body_text(ui, affects_original, *ON_SURFACE_VARIANT);
                             }
                             ui.add_space(space::M);
-                            ui.horizontal(|ui| {
+                            ui.add_enabled_ui(false, |ui| {
+                                *close_original_after_verify = false;
                                 let checkbox = ui.add(
                                     egui::Checkbox::new(
                                         close_original_after_verify,
                                         RichText::new(tr("Close original on PC after verifying handoff"))
                                             .font(regular(text::LABEL))
-                                            .color(*ON_SURFACE),
+                                            .color(*ON_SURFACE_VARIANT),
                                     ),
                                 );
                                 checkbox.widget_info(|| {
                                     egui::WidgetInfo::selected(
                                         egui::Role::CheckBox,
-                                        true,
+                                        false,
                                         *close_original_after_verify,
                                         tr("Close original on PC after verifying handoff"),
                                     )
@@ -230,6 +245,12 @@ impl WorkDialogState {
                                 // Keep a predictable id for tests and keyboard navigation.
                                 let _ = Id::unique(WORK_DIALOG_TRANSFER_CLOSE_ID);
                             });
+                            ui.add_space(space::XS);
+                            body_text(
+                                ui,
+                                tr("Automatic close of the original window on the physical PC is not supported by this host yet."),
+                                *ON_SURFACE_VARIANT,
+                            );
                             ui.add_space(space::L);
                             ui.separator();
                             ui.add_space(space::M);
@@ -276,6 +297,113 @@ impl WorkDialogState {
                                     emitted = Some(WorkIntent::TransferApp {
                                         app_id: *app_id,
                                         close_original_after_verify: *close_original_after_verify,
+                                    });
+                                }
+                            });
+                        }
+                        WorkDialog::ConfirmDesktopSharing {
+                            expected_generation,
+                            expected_revision,
+                            target,
+                            viewer_visit_ids,
+                            viewer_count,
+                            viewer_names,
+                        } => {
+                            let heading = match target {
+                                PresentationMode::SingleMonitor { .. } => {
+                                    tr("Switch to monitor view while sharing?")
+                                }
+                                _ => tr("Switch to Full Desktop while sharing?"),
+                            };
+                            dialog_heading(ui, Icon::Monitor, *ERROR, heading);
+                            ui.add_space(space::S);
+                            let audience_msg = if *viewer_count == 1 {
+                                tr("1 paired viewer is currently watching this workstation.")
+                                    .to_owned()
+                            } else {
+                                trf(
+                                    "{} paired viewers are currently watching this workstation.",
+                                    &[&viewer_count.to_string()],
+                                )
+                            };
+                            body_text(ui, &audience_msg, *ON_SURFACE);
+                            ui.add_space(space::XS);
+                            body_text(
+                                ui,
+                                tr("Disconnect attached viewers to keep background windows private, or explicitly keep and reauthorize only the listed viewers for Full Desktop."),
+                                *ON_SURFACE_VARIANT,
+                            );
+                            if !viewer_names.is_empty() {
+                                ui.add_space(space::M);
+                                app_list_box(ui, tr("Current audience"), viewer_names);
+                            }
+                            ui.add_space(space::L);
+                            ui.separator();
+                            ui.add_space(space::M);
+                            let mut unique_ids = std::collections::BTreeSet::new();
+                            let can_reauthorize = !viewer_visit_ids.is_empty()
+                                && viewer_visit_ids.len() <= MAX_REAUTHORIZE_VIEWERS
+                                && viewer_visit_ids
+                                    .iter()
+                                    .all(|&vid| vid != 0 && unique_ids.insert(vid));
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = egui::vec2(space::S, space::S);
+                                let cancel_resp = button_with(
+                                    ui,
+                                    Some(Id::unique(WORK_DIALOG_CANCEL_ID)),
+                                    None,
+                                    tr("Cancel"),
+                                    None,
+                                    Tone::Quiet,
+                                    dialog_button_size(),
+                                );
+                                if focus_cancel {
+                                    cancel_resp.request_focus();
+                                    cancel_resp.scroll_to_me(None);
+                                }
+                                if cancel_resp.clicked() {
+                                    cancelled = true;
+                                }
+                                let reauth_resp = ui
+                                    .add_enabled_ui(can_reauthorize, |ui| {
+                                        button_with(
+                                            ui,
+                                            Some(Id::unique(
+                                                WORK_DIALOG_REAUTHORIZE_DESKTOP_SHARING_ID,
+                                            )),
+                                            None,
+                                            tr("Keep & reauthorize listed viewers"),
+                                            None,
+                                            Tone::Quiet,
+                                            dialog_button_size(),
+                                        )
+                                    })
+                                    .inner;
+                                if reauth_resp.clicked() && can_reauthorize {
+                                    emitted = Some(WorkIntent::ConfirmDesktopSwitch {
+                                        target: *target,
+                                        expected_generation: *expected_generation,
+                                        expected_revision: *expected_revision,
+                                        viewer_visit_ids: viewer_visit_ids.clone(),
+                                        reauthorize_viewers: true,
+                                    });
+                                }
+                                let disconnect_resp = button_with(
+                                    ui,
+                                    Some(Id::unique(WORK_DIALOG_CONFIRM_DESKTOP_SHARING_ID)),
+                                    None,
+                                    tr("Disconnect viewers & switch"),
+                                    None,
+                                    Tone::Danger,
+                                    dialog_button_size(),
+                                );
+                                if disconnect_resp.clicked() {
+                                    emitted = Some(WorkIntent::ConfirmDesktopSwitch {
+                                        target: *target,
+                                        expected_generation: *expected_generation,
+                                        expected_revision: *expected_revision,
+                                        viewer_visit_ids: viewer_visit_ids.clone(),
+                                        reauthorize_viewers: false,
                                     });
                                 }
                             });

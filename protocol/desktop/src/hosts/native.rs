@@ -11,14 +11,22 @@ const MOVE_WATCH_EVERY: Duration = Duration::from_secs(3);
 pub const MOVE_WATCH_READS: u32 = 50;
 
 /// `work`'s answer, or an error when it takes longer than `wait`. It then ends on its own.
-pub(super) fn within<T: Send + 'static>(wait: Duration, work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+pub(super) fn within<T: Send + 'static>(
+    wait: Duration,
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
     let (sender, answer) = std::sync::mpsc::channel();
-    if let Err(err) = std::thread::Builder::new().name("native-timeout".into()).spawn(move || {
-        let _ = sender.send(work());
-    }) {
+    if let Err(err) = std::thread::Builder::new()
+        .name("native-timeout".into())
+        .spawn(move || {
+            let _ = sender.send(work());
+        })
+    {
         return Err(format!("could not start request: {err}"));
     }
-    answer.recv_timeout(wait).unwrap_or_else(|_| Err(format!("no answer within {} ms", wait.as_millis())))
+    answer
+        .recv_timeout(wait)
+        .unwrap_or_else(|_| Err(format!("no answer within {} ms", wait.as_millis())))
 }
 
 impl Hosts {
@@ -33,22 +41,41 @@ impl Hosts {
         };
         let live = host.reach == Reach::Online
             && host.paired()
-            && host.info.as_ref().is_some_and(|i| i.capabilities.has(Feature::NativeApi));
+            && host
+                .info
+                .as_ref()
+                .is_some_and(|i| i.capabilities.has(Feature::NativeApi));
         if !live || host.native.loading {
             return;
         }
         let full = force
             || host.native.library.is_none()
             || !host.native.library_live
-            || host.native.full_at.is_none_or(|t| t.elapsed() >= NATIVE_FULL_INTERVAL);
+            || host
+                .native
+                .full_at
+                .is_none_or(|t| t.elapsed() >= NATIVE_FULL_INTERVAL);
         let prev_full_at = host.native.full_at;
         host.native.loading = true;
         if full {
             host.native.full_at = Some(Instant::now());
         }
-        let approves = host.native.capabilities.as_ref().is_some_and(NativeCapabilities::may_approve_pairing);
-        let prev_work_control = host.native.capabilities.as_ref().is_some_and(NativeCapabilities::offers_workstation_control);
-        let server_caps = host.info.as_ref().map_or(nightjar_policy::http::HostCapabilities::UNKNOWN, |i| i.capabilities.clone());
+        let approves = host
+            .native
+            .capabilities
+            .as_ref()
+            .is_some_and(NativeCapabilities::may_approve_pairing);
+        let prev_work_control = host
+            .native
+            .capabilities
+            .as_ref()
+            .is_some_and(NativeCapabilities::offers_workstation_control);
+        let server_caps = host
+            .info
+            .as_ref()
+            .map_or(nightjar_policy::http::HostCapabilities::UNKNOWN, |i| {
+                i.capabilities.clone()
+            });
         host.native_seq += 1;
         let (epoch, seq) = (host.native_epoch, host.native_seq);
         let record = host.connect_record();
@@ -56,7 +83,11 @@ impl Hosts {
             let result = client_for(&identity, &record, &record.address).and_then(|client| {
                 let (capabilities, library) = if full {
                     (
-                        Some(client.native_capabilities_with_files().map_err(|e| describe(&e))?),
+                        Some(
+                            client
+                                .native_capabilities_with_files()
+                                .map_err(|e| describe(&e))?,
+                        ),
                         Some(client.library().map_err(|e| describe(&e))?),
                     )
                 } else {
@@ -83,22 +114,40 @@ impl Hosts {
                     super::wake_relay::fetch_sync(&client, offered)
                 });
                 let update = capabilities.as_ref().and_then(|c| {
-                    if !c.capabilities.features.iter().any(|f| f == nightjar_core::http::FEATURE_UPDATE) {
+                    if !c
+                        .capabilities
+                        .features
+                        .iter()
+                        .any(|f| f == nightjar_core::http::FEATURE_UPDATE)
+                    {
                         return None;
                     }
-                    client.host_update().map_err(|e| eprintln!("nightjar: host update not read: {}", describe(&e))).ok()
+                    client
+                        .host_update()
+                        .map_err(|e| eprintln!("nightjar: host update not read: {}", describe(&e)))
+                        .ok()
                 });
-                let pairing_requests = if capabilities.as_ref().map_or(approves, NativeCapabilities::may_approve_pairing) {
-                    client.pairing_requests().map(|r| r.requests).unwrap_or_else(|e| {
-                        eprintln!("nightjar: devices waiting to pair not read: {}", describe(&e));
-                        Vec::new()
-                    })
+                let pairing_requests = if capabilities
+                    .as_ref()
+                    .map_or(approves, NativeCapabilities::may_approve_pairing)
+                {
+                    client
+                        .pairing_requests()
+                        .map(|r| r.requests)
+                        .unwrap_or_else(|e| {
+                            eprintln!(
+                                "nightjar: devices waiting to pair not read: {}",
+                                describe(&e)
+                            );
+                            Vec::new()
+                        })
                 } else {
                     Vec::new()
                 };
-                let work_control_offered = capabilities
-                    .as_ref()
-                    .map_or(prev_work_control, NativeCapabilities::offers_workstation_control);
+                let work_control_offered = capabilities.as_ref().map_or(
+                    prev_work_control,
+                    NativeCapabilities::offers_workstation_control,
+                );
                 let workstation_status = if work_control_offered {
                     Some(client.workstation_status().map_err(|e| describe(&e)))
                 } else {
@@ -109,11 +158,26 @@ impl Hosts {
                 // one, Home still has the games and shows the session error beside them.
                 match (&session, full) {
                     (Err(e), false) => Err(e.clone()),
-                    _ => Ok(Box::new(NativeRead { capabilities, library, session, wake, wake_relay, update, pairing_requests, workstation_status })),
+                    _ => Ok(Box::new(NativeRead {
+                        capabilities,
+                        library,
+                        session,
+                        wake,
+                        wake_relay,
+                        update,
+                        pairing_requests,
+                        workstation_status,
+                    })),
                 }
             });
-            Some(Event::Native { id, epoch, seq, result })
-        }) && let Some(host) = self.get_mut(id) {
+            Some(Event::Native {
+                id,
+                epoch,
+                seq,
+                result,
+            })
+        }) && let Some(host) = self.get_mut(id)
+        {
             host.native.loading = false;
             if full {
                 host.native.full_at = prev_full_at;
@@ -123,9 +187,11 @@ impl Hosts {
 
     /// Whether this PC offers moving its game's stream between devices.
     pub fn offers_continue_here(&self, id: u64) -> bool {
-        self.get(id).and_then(|host| host.info.as_ref()).is_some_and(|info| {
-            info.capabilities.availability(Feature::ContinueHere) == Availability::Supported
-        })
+        self.get(id)
+            .and_then(|host| host.info.as_ref())
+            .is_some_and(|info| {
+                info.capabilities.availability(Feature::ContinueHere) == Availability::Supported
+            })
     }
 
     /// Whether this PC makes a stream of another device's game a guest of that device
@@ -145,7 +211,11 @@ impl Hosts {
                 && host.paired()
                 && host.native.work_offered
                 && host.native.error.is_none()
-                && host.native.capabilities.as_ref().is_some_and(NativeCapabilities::offers_workstation_workspaces)
+                && host
+                    .native
+                    .capabilities
+                    .as_ref()
+                    .is_some_and(NativeCapabilities::offers_workstation_workspaces)
                 && host
                     .info
                     .as_ref()
@@ -349,7 +419,7 @@ impl Hosts {
 
     fn run_workstation_job<F>(&mut self, id: u64, work: F) -> bool
     where
-        F: FnOnce(&PooledHostClient) -> WorkstationEvent + Send + 'static,
+        F: FnOnce(Result<&PooledHostClient, String>) -> WorkstationEvent + Send + 'static,
     {
         if !self.offers_workstation_control(id) {
             return false;
@@ -361,8 +431,8 @@ impl Hosts {
         let record = host.connect_record();
         self.run_on(id, Lane::Asked, move || {
             let reply = match client_for(&identity, &record, &record.address) {
-                Ok(client) => work(&client),
-                Err(err) => WorkstationEvent::Status(Err(err)),
+                Ok(client) => work(Ok(&client)),
+                Err(err) => work(Err(err)),
             };
             Some(Event::Workstation { id, epoch, reply })
         })
@@ -371,7 +441,9 @@ impl Hosts {
     /// Refreshes `GET /workstation/status` on the PC's worker lane.
     pub fn refresh_workstation_status(&mut self, id: u64) -> bool {
         self.run_workstation_job(id, |client| {
-            WorkstationEvent::Status(client.workstation_status().map_err(|e| describe(&e)))
+            WorkstationEvent::Status(
+                client.and_then(|c| c.workstation_status().map_err(|e| describe(&e))),
+            )
         })
     }
 
@@ -381,12 +453,16 @@ impl Hosts {
         id: u64,
         request: nightjar_core::http::native_api::workstation::SessionRequest,
     ) -> bool {
+        let request_id = request.request_id;
         let action = request.action.clone();
         self.run_workstation_job(id, move |client| {
-            let result = client
-                .workstation_session(&request)
-                .map_err(|e| describe(&e));
-            WorkstationEvent::Session { action, result }
+            let result =
+                client.and_then(|c| c.workstation_session(&request).map_err(|e| describe(&e)));
+            WorkstationEvent::Session {
+                request_id,
+                action,
+                result,
+            }
         })
     }
 
@@ -398,9 +474,7 @@ impl Hosts {
     ) -> bool {
         self.run_workstation_job(id, move |client| {
             WorkstationEvent::Viewers(
-                client
-                    .workstation_viewers(&request)
-                    .map_err(|e| describe(&e)),
+                client.and_then(|c| c.workstation_viewers(&request).map_err(|e| describe(&e))),
             )
         })
     }
@@ -413,9 +487,7 @@ impl Hosts {
     ) -> bool {
         self.run_workstation_job(id, move |client| {
             WorkstationEvent::Displays(
-                client
-                    .workstation_displays(&request)
-                    .map_err(|e| describe(&e)),
+                client.and_then(|c| c.workstation_displays(&request).map_err(|e| describe(&e))),
             )
         })
     }
@@ -427,7 +499,9 @@ impl Hosts {
         request: nightjar_core::http::native_api::workstation::AppsRequest,
     ) -> bool {
         self.run_workstation_job(id, move |client| {
-            WorkstationEvent::Apps(client.workstation_apps(&request).map_err(|e| describe(&e)))
+            WorkstationEvent::Apps(
+                client.and_then(|c| c.workstation_apps(&request).map_err(|e| describe(&e))),
+            )
         })
     }
 
@@ -439,9 +513,7 @@ impl Hosts {
     ) -> bool {
         self.run_workstation_job(id, move |client| {
             WorkstationEvent::Manage(
-                client
-                    .workstation_manage(&request)
-                    .map_err(|e| describe(&e)),
+                client.and_then(|c| c.workstation_manage(&request).map_err(|e| describe(&e))),
             )
         })
     }
@@ -454,9 +526,7 @@ impl Hosts {
     ) -> bool {
         self.run_workstation_job(id, move |client| {
             WorkstationEvent::Browser(
-                client
-                    .workstation_browser(&request)
-                    .map_err(|e| describe(&e)),
+                client.and_then(|c| c.workstation_browser(&request).map_err(|e| describe(&e))),
             )
         })
     }
@@ -464,7 +534,11 @@ impl Hosts {
     /// After a stream ended, unless the player left it on purpose: asks the PC whether it moved
     /// to another device.
     pub fn read_stream_move(&mut self, id: u64, app: i32, left_on_purpose: bool) {
-        if !nightjar_policy::continue_here::reads_move_after_end(self.offers_continue_here(id), left_on_purpose, false) {
+        if !nightjar_policy::continue_here::reads_move_after_end(
+            self.offers_continue_here(id),
+            left_on_purpose,
+            false,
+        ) {
             return;
         }
         let (Some(identity), Some(host)) = (self.identity.clone(), self.get(id)) else {
@@ -497,7 +571,12 @@ impl Hosts {
             std::thread::sleep(MOVE_WATCH_EVERY);
             let read = client_for(&identity, &record, &record.address)
                 .and_then(|client| client.stream_move().map_err(|e| describe(&e)));
-            Some(Event::MoveWatched { token, id, app, read })
+            Some(Event::MoveWatched {
+                token,
+                id,
+                app,
+                read,
+            })
         });
         true
     }
@@ -506,23 +585,40 @@ impl Hosts {
     /// for at most [`SELECT_READ_WAIT`], and answers with [`Event::SelectRead`]. False when it cannot
     /// ask, and no answer comes.
     /// `too`: the user pressed Stream here too on "did not move" (`continue_here::joins_after_read`).
-    pub fn read_before_start(&mut self, id: u64, app: i32, resume: bool, too: bool, token: u64) -> bool {
+    pub fn read_before_start(
+        &mut self,
+        id: u64,
+        app: i32,
+        resume: bool,
+        too: bool,
+        token: u64,
+    ) -> bool {
         let (Some(identity), Some(host)) = (self.identity.clone(), self.get(id)) else {
             return false;
         };
         let record = host.connect_record();
         self.spawn("continue-here-read", move || {
             let read = within(SELECT_READ_WAIT, move || {
-                client_for(&identity, &record, &record.address).and_then(|client| client.stream_move().map_err(|e| describe(&e)))
+                client_for(&identity, &record, &record.address)
+                    .and_then(|client| client.stream_move().map_err(|e| describe(&e)))
             });
             let read = match read {
                 Ok(read) => Some(read),
                 Err(e) => {
-                    eprintln!("nightjar: could not read who plays the game; starting the stream: {e}");
+                    eprintln!(
+                        "nightjar: could not read who plays the game; starting the stream: {e}"
+                    );
                     None
                 }
             };
-            Some(Event::SelectRead { token, id, app, resume, too, read })
+            Some(Event::SelectRead {
+                token,
+                id,
+                app,
+                resume,
+                too,
+                read,
+            })
         })
     }
 
@@ -555,7 +651,10 @@ impl Hosts {
         let record = host.connect_record();
         self.spawn("session-action", move || {
             let result = client_for(&identity, &record, &record.address).and_then(|client| {
-                client.session_action(action).map(Box::new).map_err(|e| describe(&e))
+                client
+                    .session_action(action)
+                    .map(Box::new)
+                    .map_err(|e| describe(&e))
             });
             Some(Event::Session { id, action, result })
         });
@@ -566,11 +665,29 @@ impl Hosts {
         for host in &mut self.list {
             if host.record.server_certificate.is_some() && !host.record.unique_id.is_empty() {
                 let saved = store.library(&host.record.unique_id);
-                host.native.last_played = Arc::new(saved.as_ref().map(|l| l.last_played.clone()).unwrap_or_default());
-                host.native.playtime_minutes = Arc::new(saved.as_ref().map(|l| l.playtime_minutes.clone()).unwrap_or_default());
-                host.native.collections = Arc::new(saved.as_ref().map(|l| l.collections.clone()).unwrap_or_default());
+                host.native.last_played = Arc::new(
+                    saved
+                        .as_ref()
+                        .map(|l| l.last_played.clone())
+                        .unwrap_or_default(),
+                );
+                host.native.playtime_minutes = Arc::new(
+                    saved
+                        .as_ref()
+                        .map(|l| l.playtime_minutes.clone())
+                        .unwrap_or_default(),
+                );
+                host.native.collections = Arc::new(
+                    saved
+                        .as_ref()
+                        .map(|l| l.collections.clone())
+                        .unwrap_or_default(),
+                );
                 // A PC without the native library: the app list it sent last.
-                let classic = saved.is_none().then(|| store.classic_apps(&host.record.unique_id)).flatten();
+                let classic = saved
+                    .is_none()
+                    .then(|| store.classic_apps(&host.record.unique_id))
+                    .flatten();
                 host.native.library = saved.map(|l| Arc::new(l.library));
                 host.set_classic_apps(classic);
             }
@@ -586,7 +703,10 @@ impl Hosts {
                 let host = self.get(id)?;
                 // A PC unpaired while its list was in flight must not get it back.
                 host.record.server_certificate.as_ref()?;
-                Some((host.record.unique_id.clone(), host.classic_apps.as_deref().cloned()))
+                Some((
+                    host.record.unique_id.clone(),
+                    host.classic_apps.as_deref().cloned(),
+                ))
             })
             .filter(|(unique_id, _)| !unique_id.is_empty())
             .collect()
@@ -600,8 +720,17 @@ impl Hosts {
                 let host = self.get(id)?;
                 // A PC unpaired while its read was in flight must not get its library back.
                 host.record.server_certificate.as_ref()?;
-                let extra = vec![Default::default(); host.native.library.as_ref().map_or(0, |l| l.games.len())];
-                let library = NativeLibrary { library: host.native.library.as_deref()?.clone(), last_played: (*host.native.last_played).clone(), playtime_minutes: (*host.native.playtime_minutes).clone(), collections: (*host.native.collections).clone(), extra };
+                let extra = vec![
+                    Default::default();
+                    host.native.library.as_ref().map_or(0, |l| l.games.len())
+                ];
+                let library = NativeLibrary {
+                    library: host.native.library.as_deref()?.clone(),
+                    last_played: (*host.native.last_played).clone(),
+                    playtime_minutes: (*host.native.playtime_minutes).clone(),
+                    collections: (*host.native.collections).clone(),
+                    extra,
+                };
                 Some((host.record.unique_id.clone(), library))
             })
             .filter(|(unique_id, _)| !unique_id.is_empty())
@@ -609,10 +738,19 @@ impl Hosts {
     }
 
     pub fn control_action(&mut self, id: u64, app_id: i32) {
-        let Some(identity) = self.identity.clone() else { return };
+        let Some(identity) = self.identity.clone() else {
+            return;
+        };
         let Some(host) = self.get(id) else { return };
-        let Apps::Loaded(apps) = &host.apps else { return };
-        let Some(app) = apps.iter().find(|app| app.id == app_id && app.is_control_action()) else { return };
+        let Apps::Loaded(apps) = &host.apps else {
+            return;
+        };
+        let Some(app) = apps
+            .iter()
+            .find(|app| app.id == app_id && app.is_control_action())
+        else {
+            return;
+        };
         let request = nightjar_core::http::LaunchRequest {
             app_id,
             app_uuid: app.uuid.clone(),
@@ -649,15 +787,29 @@ impl Hosts {
 
 /// Recognized host-specific 410 messages for control actions that already completed.
 pub(super) fn completed_action(control: AppControl, error: &nightjar_core::http::Error) -> bool {
-    let nightjar_core::http::Error::Status { code: 410, message } = error else { return false; };
+    let nightjar_core::http::Error::Status { code: 410, message } = error else {
+        return false;
+    };
     let message = message.trim().trim_end_matches('.');
     let known: &[&str] = match control {
-        AppControl::DisconnectMonitor => &["Remote monitor disconnected", "Remote Monitor disconnected successfully"],
-        AppControl::DisconnectInput => &["Remote input disconnected", "Remote Input disconnected successfully"],
-        AppControl::Terminate => &["Application terminated", "Active stream terminated. Remote Monitor and Remote Input remain connected", "App terminated"],
+        AppControl::DisconnectMonitor => &[
+            "Remote monitor disconnected",
+            "Remote Monitor disconnected successfully",
+        ],
+        AppControl::DisconnectInput => &[
+            "Remote input disconnected",
+            "Remote Input disconnected successfully",
+        ],
+        AppControl::Terminate => &[
+            "Application terminated",
+            "Active stream terminated. Remote Monitor and Remote Input remain connected",
+            "App terminated",
+        ],
         _ => &[],
     };
-    known.iter().any(|known| message.eq_ignore_ascii_case(known))
+    known
+        .iter()
+        .any(|known| message.eq_ignore_ascii_case(known))
 }
 
 /// Whether a cover asked for at `asked` replaces the one known at `known`. No version says nothing

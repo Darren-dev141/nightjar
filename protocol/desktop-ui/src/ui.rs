@@ -821,6 +821,26 @@ impl Launcher {
         &self.work_intents
     }
 
+    /// Enqueues a typed Work intent (used by coordinator tests exercising stale-dialog guards).
+    pub fn push_work_intent(&mut self, intent: work::HostWorkIntent) {
+        self.work_intents.push(intent);
+    }
+
+    /// B2: Discards any queued launcher confirmation intents whose captured attachment binding
+    /// does not match `current_attachment` so stale dialogs can never fire after transport loss
+    /// or attachment replacement.
+    pub fn discard_stale_work_confirmation_intents(
+        &mut self,
+        current_attachment: Option<work::WorkAttachmentTag>,
+    ) {
+        self.work_intents.retain(|item| {
+            !item.intent.is_confirmation()
+                || (item.attachment.is_some()
+                    && item.attachment == current_attachment
+                    && item.attachment.is_some_and(|tag| tag.host_id == item.host))
+        });
+    }
+
     /// A dialog or a connecting or waking card is over the page.
     fn panel_is_up(&self, view: &View<'_>) -> bool {
         !matches!(self.dialog, Dialog::None)

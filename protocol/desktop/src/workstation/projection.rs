@@ -11,19 +11,23 @@ use std::collections::{BTreeMap, BTreeSet};
 use nightjar_core::http::native_api::{
     workspace::{Display as WorkspaceDisplay, Orientation as WorkspaceOrientation},
     workstation::{
-        AppState, Apps, CallerStatus, Displays, Manage, MemberSummary,
+        AppState, Apps, CallerStatus, Displays, FilesReply, Manage, MemberSummary,
         PeripheralClass as WirePeripheral, ProcessKind, RefusalReason, Status,
         Telemetry as WireTelemetry, Viewers, WorkDisplay, WorkOrientation, WorkPhase,
         WorkRole as WireRole, WorkstationCapabilities,
     },
 };
+use nightjar_desktop_config::strings::en;
 use nightjar_desktop_media::workstation::WORK_RELEASE_INPUT_SHORTCUT;
 use nightjar_desktop_ui::ui::work::{
     AppHandoffPolicy, AppLaunchState, ConnectionDiagnostic, DisplayOrientation, PeripheralClass,
-    PresentationMode, ReadinessItem, WorkAppEntry, WorkDeviceSettings, WorkDisplayEntry,
-    WorkGrants, WorkHostState, WorkMember, WorkPeripheralDevice, WorkProcessEntry,
-    WorkProcessKind, WorkReadiness, WorkRole, WorkSessionPhase, WorkTelemetry, WorkTerminalState,
+    PresentationMode, WorkAppEntry, WorkBrowseBreadcrumb, WorkBrowseEntry, WorkDeviceSettings,
+    WorkDisplayEntry, WorkFileBrowserState, WorkGrants, WorkHostState, WorkMember,
+    WorkPeripheralDevice, WorkProcessEntry, WorkProcessKind, WorkReadiness, WorkRole,
+    WorkSessionPhase, WorkSharedFolder, WorkTelemetry, WorkTerminalState, WorkUiCapabilities,
 };
+
+use super::files::format_unix_ms_label;
 
 /// Optional supplementary host snapshots cached alongside `GET /workstation/status`.
 #[derive(Clone, Debug, Default)]
@@ -36,6 +40,26 @@ pub struct WorkExtras {
     pub path_label: Option<String>,
     pub status_notice: Option<String>,
     pub local_role: Option<WorkRole>,
+    /// Authoritative attachment ticket scope (`"desktop"`, `"apps"`, `"app-*"`, etc.) (B5).
+    pub ticket_scope: Option<String>,
+}
+
+/// Maps an authoritative host `AttachmentTicket.scope` string to its initial [`PresentationMode`] (B5).
+/// Never defaults `"apps"` / `"app-*"` tickets to Full Desktop.
+pub fn presentation_mode_from_scope(scope: &str) -> PresentationMode {
+    let trimmed = scope.trim();
+    if trimmed.eq_ignore_ascii_case("apps")
+        || trimmed
+            .get(..4)
+            .is_some_and(|p| p.eq_ignore_ascii_case("app-"))
+        || trimmed
+            .get(..5)
+            .is_some_and(|p| p.eq_ignore_ascii_case("apps-"))
+    {
+        PresentationMode::AppWindows
+    } else {
+        PresentationMode::Desktop
+    }
 }
 
 /// True only when the host has verified isolated child-session WebAuthn support
@@ -67,6 +91,19 @@ pub fn project_if_offered(
     ))
 }
 
+/// Outcome of applying a `FilesOperation::ListDirectory` reply to the UI
+/// file browser projection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DirectoryReplyOutcome {
+    /// Reply matched the active policy revision and was applied cleanly.
+    Applied,
+    /// Host `policy_revision` advanced; caller must refresh shares / re-list
+    /// cleanly instead of continuing pagination on a stale revision.
+    PolicyRevisionChanged,
+    /// Paginated reply did not match the currently open share or directory and was discarded (H7).
+    StaleTarget,
+}
+
 /// Projects a live [`Status`] (plus optional displays/apps/viewers/manage snapshots)
 /// into [`WorkHostState`], preserving local non-authoritative preferences clamped to
 /// the host's live grants.
@@ -78,6 +115,17 @@ pub fn project_work_host_state(
 ) -> WorkHostState {
     let phase = map_phase(status.phase, status.generation, status.ready);
     let grants = map_grants(&status.caller, previous.map(|p| &p.grants));
+    let capabilities = map_capabilities(status.capabilities);
+
+    // Never carry session-scoped state (transfers, offers, file browser,
+    // shares, apps, displays) across generation changes or into Ended/Idle.
+    let same_generation = previous.filter(|p| {
+        p.generation == status.generation
+            && status.generation != 0
+            && !matches!(phase, WorkSessionPhase::Ended | WorkSessionPhase::Idle)
+    });
+    let same_session = same_generation
+        .filter(|_| matches!(phase, WorkSessionPhase::Active | WorkSessionPhase::Detached));
 
     let controller = status.controller.as_ref().map(|member| {
         let is_self = extras.local_role == Some(WorkRole::Control)
@@ -91,32 +139,69 @@ pub fn project_work_host_state(
         }
     });
 
-    let viewers = project_viewers(status, extras.viewers.as_ref(), local_device_name, extras.local_role);
-    let displays = project_displays(extras.displays.as_ref(), previous);
-    let apps = project_apps(extras.apps.as_ref(), previous);
+    let viewers = project_viewers(
+        status,
+        extras.viewers.as_ref(),
+        local_device_name,
+        extras.local_role,
+    );
+    let displays = project_displays(
+        extras.displays.as_ref(),
+        same_generation,
+        capabilities.multi_display,
+    );
+    let apps = project_apps(
+        extras.apps.as_ref(),
+        same_generation,
+        capabilities.app_shortcuts,
+    );
     let (processes, peripherals, terminal) =
-        project_manage(extras.manage.as_ref(), &grants, previous);
+        project_manage(extras.manage.as_ref(), &grants, same_generation);
 
-    let active_display_id = previous
+    let active_display_id = same_generation
         .and_then(|p| p.active_display_id)
         .filter(|id| displays.iter().any(|d| d.id == *id))
         .or_else(|| displays.iter().find(|d| d.primary).map(|d| d.id))
         .or_else(|| displays.first().map(|d| d.id));
 
-    let presentation = previous
-        .map(|p| match p.presentation {
-            PresentationMode::SingleMonitor { display_id }
-                if !displays.is_empty() && !displays.iter().any(|d| d.id == display_id) =>
-            {
-                PresentationMode::Desktop
+    let presentation = if let Some(scope) = extras.ticket_scope.as_deref() {
+        match presentation_mode_from_scope(scope) {
+            PresentationMode::AppWindows => PresentationMode::AppWindows,
+            PresentationMode::Desktop => match same_generation.map(|p| p.presentation) {
+                Some(PresentationMode::SingleMonitor { display_id })
+                    if displays.is_empty() || displays.iter().any(|d| d.id == display_id) =>
+                {
+                    PresentationMode::SingleMonitor { display_id }
+                }
+                _ => PresentationMode::Desktop,
+            },
+            PresentationMode::SingleMonitor { display_id } => {
+                PresentationMode::SingleMonitor { display_id }
             }
-            mode => mode,
-        })
-        .unwrap_or(PresentationMode::Desktop);
+        }
+    } else {
+        same_generation
+            .map(|p| match p.presentation {
+                PresentationMode::SingleMonitor { display_id }
+                    if !displays.is_empty() && !displays.iter().any(|d| d.id == display_id) =>
+                {
+                    PresentationMode::Desktop
+                }
+                mode => mode,
+            })
+            .unwrap_or(PresentationMode::Desktop)
+    };
 
-    let device_settings = project_device_settings(&grants, previous.map(|p| &p.device_settings));
+    let privacy_verified = status.ready && phase != WorkSessionPhase::Blocked;
+    let device_settings = project_device_settings(
+        &grants,
+        privacy_verified,
+        previous.map(|p| &p.device_settings),
+    );
     let telemetry = status.telemetry.map(map_telemetry);
-    let readiness = project_readiness(status, phase);
+    let mut readiness = project_readiness(status, phase);
+    readiness.webauthn_channel_bound =
+        same_session.is_some_and(|p| p.readiness.webauthn_channel_bound);
     let diagnostics = project_diagnostics(status, phase, extras.path_label.as_deref(), previous);
 
     let status_notice = extras.status_notice.clone().or_else(|| {
@@ -125,10 +210,43 @@ pub fn project_work_host_state(
             .and_then(|prev| prev.status_notice.clone())
     });
 
-    let recording_active = peripherals
-        .iter()
-        .any(|p| p.attached && p.class.is_recording_class());
+    let recording_active = peripherals.iter().any(|p| {
+        p.attached
+            && match p.class {
+                PeripheralClass::Microphone => !device_settings.mic_muted,
+                PeripheralClass::Webcam => true,
+                _ => false,
+            }
+    });
     let sharing_active = !viewers.is_empty();
+    let can_files = grants.can_files_read() || grants.can_files_write();
+    let shared_folders = if can_files {
+        same_session
+            .map(|p| p.shared_folders.clone())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let file_browser = if grants.can_files_read() {
+        same_session
+            .map(|p| p.file_browser.clone())
+            .unwrap_or_default()
+    } else {
+        WorkFileBrowserState::default()
+    };
+    let drive_mounts = if capabilities.drive_mounts {
+        same_session
+            .map(|p| p.drive_mounts.clone())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let file_offers = same_session
+        .map(|p| p.file_offers.clone())
+        .unwrap_or_default();
+    let transfers = same_session
+        .map(|p| p.transfers.clone())
+        .unwrap_or_default();
 
     WorkHostState {
         generation: status.generation,
@@ -147,15 +265,21 @@ pub fn project_work_host_state(
         processes,
         terminal,
         displays,
-        saved_layouts: previous.map(|p| p.saved_layouts.clone()).unwrap_or_default(),
+        saved_layouts: if capabilities.saved_layouts {
+            previous
+                .map(|p| p.saved_layouts.clone())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        },
         peripherals,
         device_settings,
-        shared_folders: previous
-            .map(|p| p.shared_folders.clone())
-            .unwrap_or_default(),
-        drive_mounts: previous.map(|p| p.drive_mounts.clone()).unwrap_or_default(),
-        file_offers: previous.map(|p| p.file_offers.clone()).unwrap_or_default(),
-        transfers: previous.map(|p| p.transfers.clone()).unwrap_or_default(),
+        capabilities,
+        shared_folders,
+        file_browser,
+        drive_mounts,
+        file_offers,
+        transfers,
         quality_mode: previous.map(|p| p.quality_mode).unwrap_or_default(),
         lossless_compat: previous
             .map(|p| p.lossless_compat.clone())
@@ -169,6 +293,164 @@ pub fn project_work_host_state(
         input_release_shortcut: WORK_RELEASE_INPUT_SHORTCUT.to_owned(),
         recording_active,
         sharing_active,
+    }
+}
+
+/// Projects host `WorkstationCapabilities` into UI capability flags.
+pub fn map_capabilities(caps: WorkstationCapabilities) -> WorkUiCapabilities {
+    WorkUiCapabilities {
+        security_key: caps.security_key,
+        wheel_input: caps.wheel_input,
+        pen_input: caps.pen_input,
+        clipboard_image: caps.clipboard_image,
+        files_download: caps.files_download,
+        multi_app: caps.multi_app,
+        microphone: caps.microphone,
+        desktop_presentation: caps.desktop_presentation,
+        // 8.0 hosts expose single-panel Decision 1A display controls and do not
+        // yet back multi-display topology, host quality/resource sliders, saved
+        // layouts, OS drive mounts, or desktop app shortcuts.
+        multi_display: false,
+        host_quality_controls: false,
+        host_resource_controls: false,
+        saved_layouts: false,
+        drive_mounts: false,
+        app_shortcuts: false,
+    }
+}
+
+/// Applies a validated `FilesOperation::ListShares` reply into `work.shared_folders`.
+pub fn apply_shares_reply(work: &mut WorkHostState, reply: &FilesReply) {
+    let policy_changed = work.file_browser.policy_revision != 0
+        && work.file_browser.policy_revision != reply.policy_revision;
+    work.file_browser.policy_revision = reply.policy_revision;
+    work.file_browser.loading = false;
+    work.file_browser.error = None;
+    work.shared_folders = reply
+        .shares
+        .iter()
+        .map(|s| WorkSharedFolder {
+            id: s.share_id.to_string(),
+            share_id: s.share_id,
+            name: s.name.clone(),
+            read_only: s.read_only,
+            // Listed shares are remote browsing/transfer targets, not OS-mounted drives.
+            mounted: false,
+        })
+        .collect();
+    if let Some(active_id) = work.file_browser.active_share_id {
+        if let Some(share) = work.shared_folders.iter().find(|s| s.share_id == active_id) {
+            work.file_browser.active_share_name = share.name.clone();
+            work.file_browser.active_share_read_only = share.read_only;
+            if policy_changed {
+                work.file_browser.entries.clear();
+                work.file_browser.breadcrumbs.clear();
+                work.file_browser.next_cursor = None;
+            }
+        } else {
+            work.file_browser = WorkFileBrowserState {
+                policy_revision: reply.policy_revision,
+                ..WorkFileBrowserState::default()
+            };
+        }
+    }
+}
+
+/// Applies a validated `FilesOperation::ListDirectory` reply into `work.file_browser`.
+///
+/// Unknown shares default strictly to `read_only = true`. If `policy_revision`
+/// advanced during pagination (`append == true`), the stale listing is cleared
+/// rather than mixing entries across revisions, and
+/// [`DirectoryReplyOutcome::PolicyRevisionChanged`] is returned so the caller
+/// can invalidate and re-list cleanly.
+pub fn apply_directory_reply(
+    work: &mut WorkHostState,
+    share_id: u64,
+    parent_entry: Option<u64>,
+    append: bool,
+    reply: &FilesReply,
+) -> DirectoryReplyOutcome {
+    let (share_name, read_only) = work
+        .shared_folders
+        .iter()
+        .find(|s| s.share_id == share_id)
+        .map(|s| (s.name.clone(), s.read_only))
+        .unwrap_or_else(|| (format!("#{share_id}"), true));
+
+    let same_share = work.file_browser.active_share_id == Some(share_id);
+    let same_parent = work.file_browser.current_parent_entry() == parent_entry;
+    // H7: Never append a delayed pagination page from share A / folder A onto share B / folder B!
+    if append && (!same_share || !same_parent) {
+        return DirectoryReplyOutcome::StaleTarget;
+    }
+    let policy_changed = work.file_browser.policy_revision != 0
+        && work.file_browser.policy_revision != reply.policy_revision;
+    if !same_share {
+        work.file_browser.breadcrumbs.clear();
+    }
+    work.file_browser.active_share_id = Some(share_id);
+    work.file_browser.active_share_name = share_name;
+    work.file_browser.active_share_read_only = read_only;
+    work.file_browser.policy_revision = reply.policy_revision;
+    work.file_browser.loading = false;
+    work.file_browser.error = None;
+
+    if append && policy_changed {
+        // Never stitch paginated entries across a host policy revision boundary.
+        work.file_browser.entries.clear();
+        work.file_browser.next_cursor = None;
+        return DirectoryReplyOutcome::PolicyRevisionChanged;
+    }
+
+    work.file_browser.next_cursor = reply.next_cursor.clone();
+
+    if !append {
+        if policy_changed {
+            work.file_browser.breadcrumbs.clear();
+        }
+        match parent_entry {
+            None => work.file_browser.breadcrumbs.clear(),
+            Some(target_id) => {
+                if let Some(pos) = work
+                    .file_browser
+                    .breadcrumbs
+                    .iter()
+                    .position(|c| c.entry_id == Some(target_id))
+                {
+                    work.file_browser.breadcrumbs.truncate(pos + 1);
+                } else {
+                    let label = work
+                        .file_browser
+                        .entries
+                        .iter()
+                        .find(|e| e.entry_id == target_id)
+                        .map(|e| e.name.clone())
+                        .unwrap_or_else(|| format!("#{target_id}"));
+                    work.file_browser.breadcrumbs.push(WorkBrowseBreadcrumb {
+                        entry_id: Some(target_id),
+                        label,
+                    });
+                }
+            }
+        }
+        work.file_browser.entries.clear();
+    }
+
+    for entry in &reply.entries {
+        work.file_browser.entries.push(WorkBrowseEntry {
+            entry_id: entry.entry_id,
+            name: entry.name.clone(),
+            is_dir: entry.is_dir,
+            size_bytes: entry.size,
+            version: entry.version,
+            modified_label: format_unix_ms_label(entry.modified_unix_ms),
+            has_sha256: entry.sha256.is_some(),
+        });
+    }
+    if policy_changed {
+        DirectoryReplyOutcome::PolicyRevisionChanged
+    } else {
+        DirectoryReplyOutcome::Applied
     }
 }
 
@@ -201,24 +483,26 @@ pub fn apply_error(work: &mut WorkHostState, error: &str) {
 
 pub fn default_refusal_message(reason: RefusalReason) -> &'static str {
     match reason {
-        RefusalReason::NotActive => "No workstation is active on this PC.",
-        RefusalReason::AlreadyAttached => "This device already holds that workstation attachment.",
-        RefusalReason::StaleAttachment => {
-            "Your workstation attachment expired. Refresh and reattach."
+        RefusalReason::NotActive => en("No workstation is active on this PC."),
+        RefusalReason::AlreadyAttached => {
+            en("This device already holds that workstation attachment.")
         }
-        RefusalReason::NotPermitted => "This device's Work grant does not allow that action.",
+        RefusalReason::StaleAttachment => {
+            en("Your workstation attachment expired. Refresh and reattach.")
+        }
+        RefusalReason::NotPermitted => en("This device's Work grant does not allow that action."),
         RefusalReason::WanNotGranted => {
-            "Workstation access over the internet is not granted for this device."
+            en("Workstation access over the internet is not granted for this device.")
         }
         RefusalReason::RevisionConflict => {
-            "The workstation state changed before your request arrived. Refresh and try again."
+            en("The workstation state changed before your request arrived. Refresh and try again.")
         }
-        RefusalReason::ConfirmRequired => "Explicit confirmation is required for this action.",
+        RefusalReason::ConfirmRequired => en("Explicit confirmation is required for this action."),
         RefusalReason::ApprovalRequired => {
-            "Local approval on the PC is required before this device can attach."
+            en("Local approval on the PC is required before this device can attach.")
         }
-        RefusalReason::InvalidRequest => "The host rejected the workstation request.",
-        RefusalReason::Unknown => "The host refused the workstation request.",
+        RefusalReason::InvalidRequest => en("The host rejected the workstation request."),
+        RefusalReason::Unknown => en("The host refused the workstation request."),
     }
 }
 
@@ -285,10 +569,11 @@ pub fn entry_to_workspace_display(entry: &WorkDisplayEntry) -> WorkspaceDisplay 
     }
 }
 
-pub fn work_display_to_entry(display: &WorkDisplay, index: usize) -> WorkDisplayEntry {
+pub fn work_display_to_entry(display: &WorkDisplay, _index: usize) -> WorkDisplayEntry {
     WorkDisplayEntry {
         id: display.id,
-        label: format!("Display {}", index + 1),
+        // Left empty so desktop-ui renders localized "Display {0}" labels.
+        label: String::new(),
         x: display.x,
         y: display.y,
         width: display.width,
@@ -309,7 +594,8 @@ fn map_grants(caller: &CallerStatus, previous: Option<&WorkGrants>) -> WorkGrant
             }
         }
     }
-    let view = caller.role == WireRole::Viewer || caller.role == WireRole::Control || caller.control;
+    let view =
+        caller.role == WireRole::Viewer || caller.role == WireRole::Control || caller.control;
     WorkGrants {
         view,
         control: caller.control,
@@ -333,8 +619,14 @@ fn project_viewers(
     local_device_name: &str,
     local_role: Option<WorkRole>,
 ) -> Vec<WorkMember> {
+    // B5: Never resurrect disconnected viewers from a stale cached `Viewers` reply once
+    // authoritative `status.viewers` is empty or has advanced past `detailed.revision`.
+    if status.viewers.is_empty() {
+        return Vec::new();
+    }
     if let Some(viewers) = detailed
         && viewers.generation == status.generation
+        && viewers.revision >= status.revision
     {
         return viewers
             .viewers
@@ -368,6 +660,7 @@ fn project_viewers(
 fn project_displays(
     displays: Option<&Displays>,
     previous: Option<&WorkHostState>,
+    multi_display: bool,
 ) -> Vec<WorkDisplayEntry> {
     if let Some(displays) = displays {
         let prev_by_id: BTreeMap<u64, &WorkDisplayEntry> = previous
@@ -387,6 +680,11 @@ fn project_displays(
                         entry.refresh_hz = old.refresh_hz;
                     }
                 }
+                if !multi_display && displays.displays.len() == 1 {
+                    entry.normalize_single_panel();
+                } else {
+                    entry.ensure_valid_dimensions();
+                }
                 entry
             })
             .collect();
@@ -394,7 +692,11 @@ fn project_displays(
     previous.map(|p| p.displays.clone()).unwrap_or_default()
 }
 
-fn project_apps(apps: Option<&Apps>, previous: Option<&WorkHostState>) -> Vec<WorkAppEntry> {
+fn project_apps(
+    apps: Option<&Apps>,
+    previous: Option<&WorkHostState>,
+    app_shortcuts: bool,
+) -> Vec<WorkAppEntry> {
     if let Some(apps) = apps {
         let prev_by_id: BTreeMap<u64, &WorkAppEntry> = previous
             .map(|p| p.apps.iter().map(|a| (a.app_id, a)).collect())
@@ -406,12 +708,10 @@ fn project_apps(apps: Option<&Apps>, previous: Option<&WorkHostState>) -> Vec<Wo
                 let old = prev_by_id.get(&app.app_id);
                 WorkAppEntry {
                     app_id: app.app_id,
-                    name: old
-                        .map(|a| a.name.clone())
-                        .unwrap_or_else(|| format!("App #{}", app.app_id)),
-                    category: old
-                        .map(|a| a.category.clone())
-                        .unwrap_or_else(|| "Workstation".to_owned()),
+                    // Empty fallback renders localized "App #{0}" in desktop-ui.
+                    name: old.map(|a| a.name.clone()).unwrap_or_default(),
+                    // Empty fallback renders localized "Workstation" in desktop-ui.
+                    category: old.map(|a| a.category.clone()).unwrap_or_default(),
                     pinned: old.is_some_and(|a| a.pinned),
                     state: match app.state {
                         AppState::Closed => AppLaunchState::Closed,
@@ -423,7 +723,7 @@ fn project_apps(apps: Option<&Apps>, previous: Option<&WorkHostState>) -> Vec<Wo
                     handoff: old
                         .map(|a| a.handoff.clone())
                         .unwrap_or(AppHandoffPolicy::SeparateInstanceOnly),
-                    can_create_shortcut: old.is_none_or(|a| a.can_create_shortcut),
+                    can_create_shortcut: app_shortcuts && old.is_none_or(|a| a.can_create_shortcut),
                 }
             })
             .collect();
@@ -459,13 +759,11 @@ fn project_manage(
             WorkProcessEntry {
                 pid: proc.pid,
                 created_unix_ms: proc.created_unix_ms,
-                label: match kind {
-                    WorkProcessKind::App => format!("Work app (PID {})", proc.pid),
-                    WorkProcessKind::Worker => format!("Workstation worker (PID {})", proc.pid),
-                },
+                // Empty fallback renders localized "Work app (PID {0})" / "Workstation worker (PID {0})".
+                label: String::new(),
                 kind,
-                cpu_pct: 0.0,
-                memory_mib: 0,
+                cpu_pct: None,
+                memory_mib: None,
                 can_terminate: grants.can_control() && kind == WorkProcessKind::App,
             }
         })
@@ -483,9 +781,8 @@ fn project_manage(
             Some(WorkPeripheralDevice {
                 id: p.id,
                 class,
-                name: old
-                    .map(|d| d.name.clone())
-                    .unwrap_or_else(|| format!("{} #{}", class.label(), p.id)),
+                // Empty fallback renders localized "{class} #{id}" in desktop-ui.
+                name: old.map(|d| d.name.clone()).unwrap_or_default(),
                 attached: p.attached,
                 active_recording: p.attached && class.is_recording_class(),
                 remembered: old.is_some_and(|d| d.remembered),
@@ -497,7 +794,8 @@ fn project_manage(
         Some(term) => WorkTerminalState {
             running: true,
             app_id: Some(term.app_id),
-            note: Some(format!("Running (app #{})", term.app_id)),
+            // Left None so desktop-ui renders localized "Running (app #{0})".
+            note: None,
         },
         None => WorkTerminalState::default(),
     };
@@ -507,6 +805,7 @@ fn project_manage(
 
 fn project_device_settings(
     grants: &WorkGrants,
+    privacy_verified: bool,
     previous: Option<&WorkDeviceSettings>,
 ) -> WorkDeviceSettings {
     let prev = previous.cloned().unwrap_or_default();
@@ -515,22 +814,24 @@ fn project_device_settings(
         clipboard_write_enabled: grants.can_clipboard_write() && prev.clipboard_write_enabled,
         notifications_enabled: grants.control && grants.notifications && prev.notifications_enabled,
         remember_identities_opt_in: prev.remember_identities_opt_in,
-        privacy_verified: true,
+        privacy_verified,
+        mic_muted: prev.mic_muted,
     }
 }
 
 fn map_telemetry(t: WireTelemetry) -> WorkTelemetry {
     WorkTelemetry {
-        scope_label: "Workstation only".to_owned(),
-        cpu_pct: 0.0,
-        gpu_pct: 0.0,
-        vram_used_mib: 0,
-        vram_total_mib: 0,
-        ram_used_mib: 0,
-        ram_total_mib: 0,
+        // Left empty so desktop-ui renders localized "Workstation only".
+        scope_label: String::new(),
+        cpu_pct: None,
+        gpu_pct: None,
+        vram_used_mib: None,
+        vram_total_mib: None,
+        ram_used_mib: None,
+        ram_total_mib: None,
         bandwidth_kbps: t.bitrate_kbps,
         video_fps: t.video_rate_millihz as f32 / 1000.0,
-        encode_ms: 0.0,
+        encode_ms: None,
         sample_age_ms: t.sample_age_ms,
         contention_throttled: false,
     }
@@ -538,63 +839,19 @@ fn map_telemetry(t: WireTelemetry) -> WorkTelemetry {
 
 fn project_readiness(status: &Status, phase: WorkSessionPhase) -> WorkReadiness {
     let isolation_verified = status.ready && phase != WorkSessionPhase::Blocked;
-    let summary = match phase {
-        WorkSessionPhase::Active => "Workstation is active".to_owned(),
-        WorkSessionPhase::Detached => "Workstation is running (detached)".to_owned(),
-        WorkSessionPhase::Blocked => "Workstation blocked: isolation or grant unverified".to_owned(),
-        WorkSessionPhase::Idle => "Workstation ready".to_owned(),
-        WorkSessionPhase::Ended => {
-            if status.ready {
-                "Workstation ended · ready to start".to_owned()
-            } else {
-                "Workstation unavailable on this PC".to_owned()
-            }
-        }
-        WorkSessionPhase::Checking => "Checking workstation readiness".to_owned(),
-        WorkSessionPhase::Starting => "Starting workstation".to_owned(),
-    };
-    let mut checks = vec![
-        ReadinessItem {
-            label: "Session isolation".to_owned(),
-            ready: isolation_verified,
-            detail: Some(if isolation_verified {
-                "Verified by host".to_owned()
-            } else {
-                "Verification required on PC".to_owned()
-            }),
-        },
-        ReadinessItem {
-            label: "Workstation displays".to_owned(),
-            ready: status.ready,
-            detail: Some(format!("{} virtual display(s)", status.displays)),
-        },
-    ];
-    if status.capabilities.security_key || status.caller.has_security_key() {
-        checks.push(ReadinessItem {
-            label: "Security keys (WebAuthn)".to_owned(),
-            ready: status.capabilities.security_key,
-            detail: Some(if status.capabilities.security_key {
-                "Isolated child channel ready".to_owned()
-            } else {
-                "Waiting for host isolation verification".to_owned()
-            }),
-        });
-    }
-    let next_step = if !status.ready || phase == WorkSessionPhase::Blocked {
-        Some("Check Rubylight Console -> Workstations on the PC to verify isolation and grants.".to_owned())
-    } else {
-        None
-    };
-
+    // Leave prose strings empty so desktop-ui localizes every readiness summary,
+    // check item, and recovery instruction through `tr`/`trf`.
     WorkReadiness {
         ready: status.ready,
-        summary,
+        summary: String::new(),
         windows_edition: String::new(),
-        session_provider: "Verified workstation".to_owned(),
+        session_provider: String::new(),
         encoder: String::new(),
         isolation_verified,
-        checks,
-        next_step,
+        display_count: status.displays,
+        webauthn_channel_bound: false,
+        checks: Vec::new(),
+        next_step: None,
     }
 }
 
@@ -608,26 +865,14 @@ fn project_diagnostics(
     let path_label = path_label
         .map(ToOwned::to_owned)
         .or_else(|| previous.map(|p| p.diagnostics.path_label.clone()))
-        .unwrap_or_else(|| "Paired TLS 1.3 (rubylight-work/1)".to_owned());
-    let summary = if healthy {
-        "Host workstation control reachable".to_owned()
-    } else {
-        "Workstation is blocked or not ready on the PC".to_owned()
-    };
-    let recovery_steps = if healthy {
-        Vec::new()
-    } else {
-        vec![
-            "Confirm the PC has a verified Work provider and active grant for this device."
-                .to_owned(),
-            "Refresh workstation status after resolving any isolation warning on the PC.".to_owned(),
-        ]
-    };
+        .unwrap_or_else(|| en("Paired TLS 1.3 (rubylight-work/1)").to_owned());
+    // Leave default summary and recovery steps empty so desktop-ui localizes them
+    // cleanly; explicit host refusals/transport errors populate `summary`.
     ConnectionDiagnostic {
         path_label,
         healthy,
-        summary,
-        recovery_steps,
+        summary: String::new(),
+        recovery_steps: Vec::new(),
     }
 }
 
@@ -635,7 +880,7 @@ fn format_since(since_unix_ms: u64) -> String {
     if since_unix_ms == 0 {
         String::new()
     } else {
-        "Connected".to_owned()
+        en("Connected").to_owned()
     }
 }
 
@@ -704,14 +949,16 @@ mod tests {
         assert!(!projected.grants.can_open_terminal());
         assert!(projected.grants.has_peripheral(PeripheralClass::Playback));
         assert!(projected.grants.has_peripheral(PeripheralClass::Microphone));
-        assert_eq!(projected.input_release_shortcut, WORK_RELEASE_INPUT_SHORTCUT);
+        assert_eq!(
+            projected.input_release_shortcut,
+            WORK_RELEASE_INPUT_SHORTCUT
+        );
     }
 
     #[test]
     fn viewer_role_never_gains_control_or_peripheral_grants() {
         let status = sample_status(WorkPhase::Active, true, false);
-        let projected =
-            project_work_host_state(None, &status, &WorkExtras::default(), "Retroid");
+        let projected = project_work_host_state(None, &status, &WorkExtras::default(), "Retroid");
         assert!(!projected.grants.can_control());
         assert!(projected.grants.can_watch());
         assert!(projected.grants.peripherals.is_empty());
@@ -750,28 +997,22 @@ mod tests {
         status.caller.peripherals.push(WirePeripheral::SecurityKey);
         status.capabilities.security_key = false;
         assert!(!security_key_channel_ready(&status));
-        let unverified =
-            project_work_host_state(None, &status, &WorkExtras::default(), "ThinkPad");
-        assert!(unverified.grants.has_peripheral(PeripheralClass::SecurityKey));
+        let unverified = project_work_host_state(None, &status, &WorkExtras::default(), "ThinkPad");
         assert!(
             unverified
-                .readiness
-                .checks
-                .iter()
-                .any(|c| c.label == "Security keys (WebAuthn)" && !c.ready)
+                .grants
+                .has_peripheral(PeripheralClass::SecurityKey)
         );
+        assert!(!unverified.capabilities.security_key);
+        assert!(unverified.readiness.isolation_verified);
+        assert_eq!(unverified.readiness.display_count, 2);
 
         status.capabilities.security_key = true;
         assert!(security_key_channel_ready(&status));
         let verified = project_work_host_state(None, &status, &WorkExtras::default(), "ThinkPad");
         assert!(verified.grants.has_peripheral(PeripheralClass::SecurityKey));
-        assert!(
-            verified
-                .readiness
-                .checks
-                .iter()
-                .any(|c| c.label == "Security keys (WebAuthn)" && c.ready)
-        );
+        assert!(verified.capabilities.security_key);
+        assert!(verified.readiness.checks.is_empty());
 
         // Viewers never receive SecurityKey peripheral grants even if the host advertises capability.
         let mut viewer_status = sample_status(WorkPhase::Active, true, false);
@@ -784,5 +1025,140 @@ mod tests {
         let viewer =
             project_work_host_state(None, &viewer_status, &WorkExtras::default(), "Retroid");
         assert!(!viewer.grants.has_peripheral(PeripheralClass::SecurityKey));
+    }
+
+    #[test]
+    fn generation_change_and_blocked_clear_stale_session_data_and_honest_metrics() {
+        use nightjar_core::http::native_api::workstation::{FileEntrySummary, ShareSummary};
+        use nightjar_desktop_ui::ui::work::{
+            TransferDirection, TransferStatus, WorkFileOffer, WorkFileOfferState, WorkFileTransfer,
+        };
+
+        let status_gen1 = sample_status(WorkPhase::Active, true, true);
+        let mut gen1 =
+            project_work_host_state(None, &status_gen1, &WorkExtras::default(), "ThinkPad");
+        assert!(gen1.device_settings.privacy_verified);
+        let telemetry = gen1.telemetry.as_ref().expect("telemetry");
+        assert!(telemetry.cpu_pct.is_none());
+        assert!(telemetry.gpu_pct.is_none());
+        assert!(telemetry.encode_ms.is_none());
+        assert_eq!(telemetry.bandwidth_kbps, 24_000);
+
+        // Apply shares + unknown share directory reply (H7 + M2).
+        apply_shares_reply(
+            &mut gen1,
+            &FilesReply {
+                revision: 1,
+                generation: 42,
+                request_id: 1,
+                policy_revision: 5,
+                shares: vec![ShareSummary {
+                    share_id: 1,
+                    name: "Docs".into(),
+                    read_only: false,
+                }],
+                entries: vec![],
+                next_cursor: None,
+                entry: None,
+                upload: None,
+            },
+        );
+        assert!(!gen1.shared_folders[0].mounted);
+
+        // Unknown share defaults strictly to read-only.
+        let outcome = apply_directory_reply(
+            &mut gen1,
+            999,
+            None,
+            false,
+            &FilesReply {
+                revision: 2,
+                generation: 42,
+                request_id: 2,
+                policy_revision: 5,
+                shares: vec![],
+                entries: vec![FileEntrySummary {
+                    entry_id: 10,
+                    name: "a.txt".into(),
+                    is_dir: false,
+                    size: 4,
+                    version: 1,
+                    modified_unix_ms: 0,
+                    sha256: None,
+                }],
+                next_cursor: Some("c1".into()),
+                entry: None,
+                upload: None,
+            },
+        );
+        assert_eq!(outcome, DirectoryReplyOutcome::Applied);
+        assert!(gen1.file_browser.active_share_read_only);
+
+        // Policy revision advance during append clears stale listing instead of mixing.
+        let rev_change = apply_directory_reply(
+            &mut gen1,
+            999,
+            None,
+            true,
+            &FilesReply {
+                revision: 3,
+                generation: 42,
+                request_id: 3,
+                policy_revision: 6,
+                shares: vec![],
+                entries: vec![],
+                next_cursor: None,
+                entry: None,
+                upload: None,
+            },
+        );
+        assert_eq!(rev_change, DirectoryReplyOutcome::PolicyRevisionChanged);
+        assert!(gen1.file_browser.entries.is_empty());
+
+        gen1.file_offers.push(WorkFileOffer {
+            offer_id: 1,
+            name: "secret.pdf".into(),
+            size_bytes: 128,
+            source_label: "Clipboard".into(),
+            accepted: false,
+            state: WorkFileOfferState::Pending,
+        });
+        gen1.transfers.push(WorkFileTransfer {
+            transfer_id: 1,
+            name: "secret.pdf".into(),
+            direction: TransferDirection::Download,
+            bytes_done: 64,
+            bytes_total: 128,
+            status: TransferStatus::InProgress,
+            integrity_verified: false,
+            requires_fresh_consent: false,
+            detail: None,
+        });
+
+        // Generation change discards all prior session offers/transfers/shares/browser.
+        let mut status_gen2 = sample_status(WorkPhase::Active, true, true);
+        status_gen2.generation = 43;
+        let gen2 = project_work_host_state(
+            Some(&gen1),
+            &status_gen2,
+            &WorkExtras::default(),
+            "ThinkPad",
+        );
+        assert!(gen2.file_offers.is_empty());
+        assert!(gen2.transfers.is_empty());
+        assert!(gen2.shared_folders.is_empty());
+        assert!(gen2.file_browser.entries.is_empty());
+
+        // Blocked status marks privacy_verified = false.
+        let blocked_status = sample_status(WorkPhase::Blocked, false, true);
+        let blocked = project_work_host_state(
+            Some(&gen1),
+            &blocked_status,
+            &WorkExtras::default(),
+            "ThinkPad",
+        );
+        assert!(!blocked.device_settings.privacy_verified);
+        assert!(blocked.file_offers.is_empty());
+        assert!(blocked.transfers.is_empty());
     }
 }

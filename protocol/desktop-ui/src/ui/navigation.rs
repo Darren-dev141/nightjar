@@ -400,7 +400,7 @@ impl Launcher {
                 ui.set_max_width((ctx.content_rect().width() - 24.0).max(64.0));
                 let place = ui.painter().add(egui::Shape::Noop);
                 let shown = Frame::new().inner_margin(Margin::symmetric(18, 10)).show(ui, |ui| {
-                    let line = ui.add(egui::Label::new(RichText::new(notice).font(regular(text::LABEL)).color(ON_SURFACE)).wrap());
+                    let line = ui.add(egui::Label::new(RichText::new(tr(notice)).font(regular(text::LABEL)).color(ON_SURFACE)).wrap());
                     ctx.accesskit_node_builder(line.id, |node| node.set_live(egui::accesskit::Live::Polite));
                 });
                 let rect = shown.response.rect;
