@@ -35,7 +35,7 @@ use super::{DecodeStatus, Shared, VideoDecoder, error, now_us};
 use crate::control::driver::ControlHandle;
 #[cfg(test)]
 use crate::video::Frame;
-use crate::video::{FrameType, VideoReceiver, VideoSignal};
+use crate::video::{FrameType, VideoReceiver, VideoSignal, VideoStats};
 
 /// No video packet, or no complete key frame after the first packet, for this long ends the
 /// stream (`FIRST_FRAME_TIMEOUT_SEC`).
@@ -320,6 +320,8 @@ pub struct VideoStart {
     pub next_socket: Arc<NextSocket>,
     /// The stream's frame rate, which paces a failing decoder's key frame requests.
     pub fps: i32,
+    /// Optional client-to-host Wi-Fi keep-awake interval (`b"RLKA"` on the video UDP socket).
+    pub uplink_keepawake: Option<Duration>,
 }
 
 /// The running video stream.
@@ -417,11 +419,12 @@ impl VideoStream {
                 },
             )?);
         }
-        stream.pinger = Some(Pinger::start(
+        stream.pinger = Some(Pinger::start_with_keepawake(
             "VideoPing",
             &start.socket,
             start.target,
             start.ping_payload,
+            start.uplink_keepawake,
         )?);
         Ok(stream)
     }
@@ -530,6 +533,7 @@ fn receive_thread(
     let mut staged = StagedChunks::default();
     let mut trace = PacketTrace::from_env(Stream::Video { encrypted });
     let mut reorder_deadline: Option<u64> = None;
+    let mut last_published_stats: Option<VideoStats> = None;
     while !stop.load(Ordering::Acquire) {
         if let Some(trace) = trace.as_mut() {
             trace.waiting();
@@ -552,15 +556,18 @@ fn receive_thread(
                     continue;
                 }
                 if reorder_deadline.is_some_and(|due| now_us() >= due) {
-                    reorder_deadline = receive_batch_stamped(
-                        &shared,
-                        direct.as_mut(),
-                        &mut signals,
+                    reorder_deadline = receive_batch_stamped_inner(
+                        ReceiveBatchCtx {
+                            shared: &shared,
+                            direct: direct.as_mut(),
+                            signals: &mut signals,
+                            trace: &mut trace,
+                            staged: &mut staged,
+                            last_published_stats: &mut last_published_stats,
+                        },
                         0,
                         |_| &[],
                         |_| None,
-                        &mut trace,
-                        &mut staged,
                         |signals| route(&control, signals),
                     );
                     continue;
@@ -628,15 +635,18 @@ fn receive_thread(
         }
         if !has_real {
             if reorder_deadline.is_some_and(|due| now_us() >= due) {
-                reorder_deadline = receive_batch_stamped(
-                    &shared,
-                    direct.as_mut(),
-                    &mut signals,
+                reorder_deadline = receive_batch_stamped_inner(
+                    ReceiveBatchCtx {
+                        shared: &shared,
+                        direct: direct.as_mut(),
+                        signals: &mut signals,
+                        trace: &mut trace,
+                        staged: &mut staged,
+                        last_published_stats: &mut last_published_stats,
+                    },
                     0,
                     |_| &[],
                     |_| None,
-                    &mut trace,
-                    &mut staged,
                     |signals| route(&control, signals),
                 );
             }
@@ -655,15 +665,18 @@ fn receive_thread(
             session.terminate(error::NO_VIDEO_FRAME);
             break;
         }
-        reorder_deadline = receive_batch_stamped(
-            &shared,
-            direct.as_mut(),
-            &mut signals,
+        reorder_deadline = receive_batch_stamped_inner(
+            ReceiveBatchCtx {
+                shared: &shared,
+                direct: direct.as_mut(),
+                signals: &mut signals,
+                trace: &mut trace,
+                staged: &mut staged,
+                last_published_stats: &mut last_published_stats,
+            },
             count,
             |i| batch.datagram(i),
             |i| batch.arrival_us(i),
-            &mut trace,
-            &mut staged,
             |signals| route(&control, signals),
         );
         // Datagrams that completed no frame (a held request needs a frame or this to go out).
@@ -729,20 +742,62 @@ fn ends_section(signal: &VideoSignal) -> bool {
     )
 }
 
+struct ReceiveBatchCtx<'a> {
+    shared: &'a VideoShared,
+    direct: Option<&'a mut Direct>,
+    signals: &'a mut Vec<VideoSignal>,
+    trace: &'a mut Option<PacketTrace>,
+    staged: &'a mut StagedChunks,
+    last_published_stats: &'a mut Option<VideoStats>,
+}
+
 /// [`receive_batch`] with each datagram's own arrival where the receive has one.
 /// A zero count services a reorder deadline through the same sink and decoder path.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn receive_batch_stamped<'b>(
     shared: &VideoShared,
-    mut direct: Option<&mut Direct>,
+    direct: Option<&mut Direct>,
     signals: &mut Vec<VideoSignal>,
     count: usize,
     datagram_at: impl Fn(usize) -> &'b [u8],
     arrival_at: impl Fn(usize) -> Option<u64>,
     trace: &mut Option<PacketTrace>,
     staged: &mut StagedChunks,
+    route_signals: impl FnMut(&mut Vec<VideoSignal>),
+) -> Option<u64> {
+    let mut last_published_stats = None;
+    receive_batch_stamped_inner(
+        ReceiveBatchCtx {
+            shared,
+            direct,
+            signals,
+            trace,
+            staged,
+            last_published_stats: &mut last_published_stats,
+        },
+        count,
+        datagram_at,
+        arrival_at,
+        route_signals,
+    )
+}
+
+fn receive_batch_stamped_inner<'b>(
+    ctx: ReceiveBatchCtx<'_>,
+    count: usize,
+    datagram_at: impl Fn(usize) -> &'b [u8],
+    arrival_at: impl Fn(usize) -> Option<u64>,
     mut route_signals: impl FnMut(&mut Vec<VideoSignal>),
 ) -> Option<u64> {
+    let ReceiveBatchCtx {
+        shared,
+        mut direct,
+        signals,
+        trace,
+        staged,
+        last_published_stats,
+    } = ctx;
     let mut next = 0;
     // An idle timeout and a resumed drain both process only buffered packets.
     // Keep their original clock even across a blocking direct submission.
@@ -823,11 +878,14 @@ fn receive_batch_stamped<'b>(
             {
                 signals.push(VideoSignal::RequestIdr);
             }
-            shared
-                .counters
-                .decoder_drops
-                .store(stats.decoder_drops, Ordering::Relaxed);
-            *lock(&shared.stats) = stats;
+            if *last_published_stats != Some(stats) {
+                shared
+                    .counters
+                    .decoder_drops
+                    .store(stats.decoder_drops, Ordering::Relaxed);
+                *lock(&shared.stats) = stats;
+                *last_published_stats = Some(stats);
+            }
         }
         // Outside the lock.
         let finished = next >= count && resume_at.is_none();

@@ -284,6 +284,12 @@ pub struct VideoTexture {
     converted_view: Option<windows::Win32::Graphics::Direct3D11::ID3D11RenderTargetView>,
     #[cfg(windows)]
     converted_current: bool,
+    /// Cached render-target view for the external 3D LUT intermediate texture (`raw_target` ptr).
+    #[cfg(windows)]
+    lut_target_view: Option<(
+        usize,
+        windows::Win32::Graphics::Direct3D11::ID3D11RenderTargetView,
+    )>,
     #[cfg(windows)]
     d3d12_cache: upload::D3d12LeaseCache,
     /// Frame Warp's shift for the next draw of the picture into the window (identity without it);
@@ -409,6 +415,8 @@ impl Default for VideoTexture {
             converted_view: None,
             #[cfg(windows)]
             converted_current: false,
+            #[cfg(windows)]
+            lut_target_view: None,
             #[cfg(windows)]
             d3d12_cache: Default::default(),
             warp: super::frame_warp::WarpDraw::default(),
@@ -984,6 +992,10 @@ impl VideoTexture {
         if !self.texture.is_null() {
             // SAFETY: a texture we created.
             unsafe { SDL_DestroyTexture(self.texture) };
+        }
+        #[cfg(windows)]
+        {
+            self.lut_target_view = None;
         }
         #[cfg(windows)]
         if !self.converted.is_null() {

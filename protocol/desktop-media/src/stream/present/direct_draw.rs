@@ -636,7 +636,9 @@ impl VideoTexture {
         };
         let output = super::super::direct::Output {
             linear: target_linear,
-            dither_8bit: !target_linear && picture.ten_bit && target_format == SDL_PIXELFORMAT_RGBA32,
+            dither_8bit: !target_linear
+                && picture.ten_bit
+                && matches!(target_format, SDL_PIXELFORMAT_RGBA32 | SDL_PIXELFORMAT_BGRA32),
             // Intermediate RGB targets store 1.0 == white_nits; SDL applies SDR white point on present.
             color_scale: 1.0,
             headroom: target_headroom.max(1.0),
@@ -667,13 +669,25 @@ impl VideoTexture {
                     &raw_target,
                 )
                 .ok_or_else(|| "no D3D11 intermediate texture".to_owned())?;
-                let mut rtv = None;
-                device
-                    .CreateRenderTargetView(tex, None, Some(&mut rtv))
-                    .map_err(|e| format!("intermediate RTV: {e}"))?;
-                let rtv = rtv.ok_or_else(|| "no intermediate RTV".to_owned())?;
+                let target_key = raw_target as usize;
+                let cached_matches = self
+                    .lut_target_view
+                    .as_ref()
+                    .is_some_and(|(ptr, _)| *ptr == target_key);
+                if !cached_matches {
+                    let mut rtv = None;
+                    device
+                        .CreateRenderTargetView(tex, None, Some(&mut rtv))
+                        .map_err(|e| format!("intermediate RTV: {e}"))?;
+                    let rtv = rtv.ok_or_else(|| "no intermediate RTV".to_owned())?;
+                    self.lut_target_view = Some((target_key, rtv));
+                }
+                let (_, rtv) = self
+                    .lut_target_view
+                    .as_ref()
+                    .ok_or_else(|| "no intermediate RTV".to_owned())?;
                 pass.draw_warped(
-                    &rtv,
+                    rtv,
                     viewport,
                     &picture,
                     output,

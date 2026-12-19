@@ -284,10 +284,103 @@ unsafe fn texture_colorspace(texture: *mut SDL_Texture) -> SDL_Colorspace {
     }
 }
 
+#[cfg(any(windows, test))]
+const DIRECT_FILTER_CACHE_CAP: usize = 8;
+
+/// Bounded lookup table mapping `(SDL_Texture ptr, ID3D11Texture2D ptr)` pairs to their
+/// `d3d11::Filter::bind` slot index so rotating decoder surface rings reuse one compiled shader.
+#[cfg(any(windows, test))]
+struct DirectFilterRing {
+    entries: Vec<(usize, usize)>,
+}
+
+#[cfg(any(windows, test))]
+impl DirectFilterRing {
+    fn new() -> Self {
+        Self {
+            entries: Vec::with_capacity(DIRECT_FILTER_CACHE_CAP),
+        }
+    }
+
+    fn find(&self, key: (usize, usize)) -> Option<usize> {
+        self.entries.iter().position(|&e| e == key)
+    }
+
+    fn is_full(&self) -> bool {
+        self.entries.len() >= DIRECT_FILTER_CACHE_CAP
+    }
+
+    fn push(&mut self, key: (usize, usize)) -> usize {
+        let idx = self.entries.len();
+        self.entries.push(key);
+        idx
+    }
+}
+
+#[cfg(windows)]
+struct DirectFilterCache {
+    filter: super::d3d11::Filter,
+    ring: DirectFilterRing,
+}
+
+#[cfg(windows)]
+impl DirectFilterCache {
+    /// Returns the cached binding index for `(source, src_d3d11)` targeting `target`, compiling
+    /// one shared `d3d11::Filter` lazily and resetting only when the ring exceeds
+    /// `DIRECT_FILTER_CACHE_CAP` distinct textures.
+    ///
+    /// # Safety
+    /// `target` and `source` must be live D3D11-backed SDL textures on the presenting thread.
+    unsafe fn resolve(
+        slot: &mut Option<Self>,
+        target: *mut SDL_Texture,
+        source: *mut SDL_Texture,
+        src_d3d11: *mut std::ffi::c_void,
+    ) -> Option<usize> {
+        let key = (source as usize, src_d3d11 as usize);
+        if let Some(cache) = slot.as_ref()
+            && let Some(idx) = cache.ring.find(key)
+        {
+            return Some(idx);
+        }
+        // SAFETY: caller guarantees `target` and `source` are live D3D11-backed SDL textures.
+        unsafe {
+            let target_d3d11 = SDL_GetPointerProperty(
+                SDL_GetTextureProperties(target),
+                SDL_PROP_TEXTURE_D3D11_TEXTURE_POINTER,
+                ptr::null_mut(),
+            );
+            if target_d3d11.is_null() {
+                return None;
+            }
+            if slot.as_ref().is_some_and(|c| c.ring.is_full()) {
+                // Full ring (e.g. decoder recreated with new surfaces): drop stale SRV refs and
+                // start a fresh filter so bindings stay bounded.
+                *slot = None;
+            }
+            if slot.is_none() {
+                let filter =
+                    super::d3d11::Filter::compiled(target_d3d11, Shader::Upscale.filter_hlsl())
+                        .map_err(|e| eprintln!("nightjar: GPU filter: {e}"))
+                        .ok()?;
+                *slot = Some(Self {
+                    filter,
+                    ring: DirectFilterRing::new(),
+                });
+            }
+            let cache = slot.as_mut()?;
+            if cache.filter.bind(&[src_d3d11], target_d3d11).is_err() {
+                return None;
+            }
+            Some(cache.ring.push(key))
+        }
+    }
+}
+
 pub struct Upscaler {
     passes: Vec<Pass>,
     #[cfg(windows)]
-    direct_first: Option<(usize, usize, Pass)>,
+    direct_first: Option<DirectFilterCache>,
     textures: [*mut SDL_Texture; 3],
     input: (i32, i32),
     output: (i32, i32),
@@ -383,29 +476,29 @@ impl Upscaler {
                 && can_skip_input_copy(warp.is_identity(), source_size, self.input, source_format, source_space, self.target_colorspace);
 
             #[cfg(windows)]
-            let use_direct_native = if direct_eligible && native {
+            let direct_binding = if direct_eligible && native {
                 let src_d3d11 = SDL_GetPointerProperty(
                     SDL_GetTextureProperties(source),
                     SDL_PROP_TEXTURE_D3D11_TEXTURE_POINTER,
                     ptr::null_mut(),
                 );
                 if src_d3d11.is_null() {
-                    false
+                    None
                 } else {
-                    let key = (source as usize, src_d3d11 as usize);
-                    if !self.direct_first.as_ref().is_some_and(|(s, d, _)| (*s, *d) == key) {
-                        self.direct_first = Pass::new(renderer, source, self.textures[1], Shader::Upscale)
-                            .map(|pass| (key.0, key.1, pass));
-                    }
-                    self.direct_first.is_some()
+                    DirectFilterCache::resolve(
+                        &mut self.direct_first,
+                        self.textures[1],
+                        source,
+                        src_d3d11,
+                    )
                 }
             } else {
-                false
+                None
             };
             #[cfg(not(windows))]
-            let use_direct_native = false;
+            let direct_binding: Option<usize> = None;
 
-            let skip_copy = direct_eligible && (!native || use_direct_native);
+            let skip_copy = direct_eligible && (!native || direct_binding.is_some());
             if skip_copy {
                 // On D3D11, flush any queued SDL draws into `source` before our immediate-context filter reads it.
                 if native && !SDL_FlushRenderer(renderer) {
@@ -438,14 +531,20 @@ impl Upscaler {
                 ];
                 let pass_input = if i == 0 && skip_copy { source } else { self.textures[i] };
                 #[cfg(windows)]
-                let active_pass = if i == 0 && use_direct_native {
-                    &self.direct_first.as_ref().expect("checked above").2
+                let drew = if i == 0
+                    && let Some(binding) = direct_binding
+                {
+                    self.direct_first
+                        .as_ref()
+                        .expect("checked above")
+                        .filter
+                        .draw_binding(binding, &parameters, None)
                 } else {
-                    pass
+                    pass.draw_batched(renderer, pass_input, self.textures[i + 1], &parameters, None)
                 };
                 #[cfg(not(windows))]
-                let active_pass = pass;
-                if !active_pass.draw_batched(renderer, pass_input, self.textures[i + 1], &parameters, None) {
+                let drew = pass.draw_batched(renderer, pass_input, self.textures[i + 1], &parameters, None);
+                if !drew {
                     return Err(failed("an upscaling pass failed"));
                 }
             }
@@ -687,6 +786,29 @@ mod tests {
             SDL_COLORSPACE_SRGB_LINEAR,
             SDL_COLORSPACE_SRGB,
         ));
+    }
+
+    #[test]
+    fn direct_filter_ring_caches_rotating_surfaces_and_bounds_capacity() {
+        let mut ring = DirectFilterRing::new();
+        for i in 0..DIRECT_FILTER_CACHE_CAP {
+            let key = (0x1000 + i, 0x2000 + i);
+            assert_eq!(ring.find(key), None);
+            assert!(!ring.is_full());
+            assert_eq!(ring.push(key), i);
+        }
+        assert!(ring.is_full());
+        // Rotating back across all cached surfaces hits existing binding slots.
+        for i in 0..DIRECT_FILTER_CACHE_CAP {
+            assert_eq!(ring.find((0x1000 + i, 0x2000 + i)), Some(i));
+        }
+        // A different backing pointer for the same SDL_Texture misses.
+        assert_eq!(ring.find((0x1000, 0x9999)), None);
+        // Resetting clears cleanly so a recreated decoder starts fresh from slot 0.
+        ring = DirectFilterRing::new();
+        assert!(!ring.is_full());
+        assert_eq!(ring.find((0x1000, 0x2000)), None);
+        assert_eq!(ring.push((0x3000, 0x4000)), 0);
     }
 
     #[cfg(not(target_os = "macos"))]

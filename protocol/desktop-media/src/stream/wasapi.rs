@@ -169,7 +169,7 @@ impl IMMNotificationClient_Impl for DefaultDeviceWatch_Impl {
         Ok(())
     }
     fn OnDefaultDeviceChanged(&self, flow: EDataFlow, role: ERole, _: &PCWSTR) -> windows::core::Result<()> {
-        if flow == eRender && role == eConsole {
+        if !self.named && flow == eRender && role == eConsole {
             poke(&self.reopen, &self.wake);
         }
         Ok(())

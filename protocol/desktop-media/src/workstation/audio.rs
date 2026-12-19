@@ -23,8 +23,108 @@ pub const WORK_MIC_CHANNELS: u8 = 1;
 pub const WORK_PLAYBACK_BLOCK_SAMPLES: usize = 480;
 /// Exact PCM samples per 5 ms mono microphone block (`48000 * 0.005 * 1 = 240`).
 pub const WORK_MIC_BLOCK_SAMPLES: usize = 240;
+/// Exact byte length of one 5 ms stereo playback block (`480 * 2 = 960`).
+const PLAYBACK_BLOCK_BYTES: i32 = (WORK_PLAYBACK_BLOCK_SAMPLES * 2) as i32;
+/// Exact byte length of one 5 ms mono microphone block (`240 * 2 = 480`).
+const MIC_BLOCK_BYTES: i32 = (WORK_MIC_BLOCK_SAMPLES * 2) as i32;
 /// Maximum queued bytes in SDL's playback stream (8 blocks * 480 samples * 2 bytes = 40 ms).
 const MAX_SDL_QUEUED_BYTES: i32 = (MAX_PLAYBACK_BLOCKS * WORK_PLAYBACK_BLOCK_SAMPLES * 2) as i32;
+/// Low-latency target depth retained after trimming oldest excess audio (4 blocks = 20 ms).
+const TARGET_SDL_PLAYBACK_BYTES: i32 = (4 * WORK_PLAYBACK_BLOCK_SAMPLES * 2) as i32;
+const TARGET_SDL_MIC_BYTES: i32 = (4 * WORK_MIC_BLOCK_SAMPLES * 2) as i32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SdlQueueAction {
+    Enqueue,
+    TrimOldestAndEnqueue { drain_bytes: i32 },
+    ClearAndEnqueue,
+}
+
+fn sdl_queue_action(queued: i32, incoming: i32) -> SdlQueueAction {
+    if queued < 0 {
+        SdlQueueAction::ClearAndEnqueue
+    } else if queued.saturating_add(incoming) > MAX_SDL_QUEUED_BYTES {
+        let target_before = (TARGET_SDL_PLAYBACK_BYTES - incoming.max(0)).max(0);
+        let raw_excess = queued.saturating_sub(target_before);
+        let aligned = if raw_excess <= 0 {
+            0
+        } else {
+            let blocks = (raw_excess as u32).div_ceil(PLAYBACK_BLOCK_BYTES as u32);
+            (blocks
+                .saturating_mul(PLAYBACK_BLOCK_BYTES as u32)
+                .min(queued as u32) as i32)
+                .min((queued / PLAYBACK_BLOCK_BYTES) * PLAYBACK_BLOCK_BYTES)
+        };
+        SdlQueueAction::TrimOldestAndEnqueue {
+            drain_bytes: aligned,
+        }
+    } else {
+        SdlQueueAction::Enqueue
+    }
+}
+
+fn mic_discard_bytes(available: i32) -> i32 {
+    if available <= MAX_SDL_MIC_QUEUED_BYTES {
+        return 0;
+    }
+    let excess = available - TARGET_SDL_MIC_BYTES;
+    ((excess / MIC_BLOCK_BYTES) * MIC_BLOCK_BYTES)
+        .max(0)
+        .min(available)
+}
+
+/// Discards approximately `drain_bytes` (measured in `queued`'s input byte units)
+/// from the front of a bound SDL3 playback stream in frame-aligned destination units.
+/// Returns `true` when oldest audio was drained; `false` if the caller should clear.
+unsafe fn drain_oldest_playback_bytes(
+    stream: *mut SDL_AudioStream,
+    queued: i32,
+    drain_bytes: i32,
+) -> bool {
+    if drain_bytes <= 0 || queued <= 0 {
+        return true;
+    }
+    let mut dst_spec = SDL_AudioSpec {
+        format: SDL_AUDIO_UNKNOWN,
+        channels: 0,
+        freq: 0,
+    };
+    // SAFETY: caller guarantees `stream` is a valid live SDL3 audio stream.
+    if !unsafe { SDL_GetAudioStreamFormat(stream, std::ptr::null_mut(), &mut dst_spec) } {
+        return false;
+    }
+    let dst_sample_bytes = (dst_spec.format.0 & 0xFF) as i32 / 8;
+    let dst_frame_bytes = dst_sample_bytes.saturating_mul(dst_spec.channels);
+    if dst_frame_bytes <= 0 || dst_frame_bytes > 4096 {
+        return false;
+    }
+    // SAFETY: caller guarantees `stream` is a valid live SDL3 audio stream.
+    let available = unsafe { SDL_GetAudioStreamAvailable(stream) };
+    if available <= 0 {
+        return false;
+    }
+    let target_dst = ((available as i64 * drain_bytes as i64) / queued as i64) as i32;
+    let max_aligned = (available / dst_frame_bytes) * dst_frame_bytes;
+    let mut remaining = {
+        let frames = (target_dst.max(dst_frame_bytes) as u32).div_ceil(dst_frame_bytes as u32);
+        let bytes = frames.saturating_mul(dst_frame_bytes as u32);
+        (bytes.min(max_aligned as u32)) as i32
+    };
+    let mut scratch = [0u8; 4096];
+    let max_chunk = (scratch.len() as i32 / dst_frame_bytes) * dst_frame_bytes;
+    let mut drained_any = false;
+    while remaining >= dst_frame_bytes {
+        let chunk = remaining.min(max_chunk);
+        // SAFETY: `scratch` has at least `chunk` writable bytes.
+        let got = unsafe { SDL_GetAudioStreamData(stream, scratch.as_mut_ptr().cast(), chunk) };
+        if got <= 0 {
+            break;
+        }
+        drained_any = true;
+        remaining -= got;
+    }
+    drained_any
+}
 /// Maximum queued bytes in SDL's microphone capture stream (8 blocks * 240 samples * 2 bytes = 40 ms).
 const MAX_SDL_MIC_QUEUED_BYTES: i32 = (MAX_PLAYBACK_BLOCKS * WORK_MIC_BLOCK_SAMPLES * 2) as i32;
 /// Retry cooldown after an SDL audio open failure on headless/audio-less systems.
@@ -169,11 +269,27 @@ impl WorkAudioSink for SdlWorkAudioSink {
         let byte_len = std::mem::size_of_val(samples) as i32;
         // SAFETY: `stream` is a live dedicated SDL3 audio stream owned by `self`.
         unsafe {
-            if SDL_GetAudioStreamQueued(stream) > MAX_SDL_QUEUED_BYTES {
-                let _ = SDL_ClearAudioStream(stream);
-            }
-            if !SDL_PutAudioStreamData(stream, samples.as_ptr().cast(), byte_len) {
-                return Err(crate::sdl::error());
+            let queued = SDL_GetAudioStreamQueued(stream);
+            match sdl_queue_action(queued, byte_len) {
+                SdlQueueAction::Enqueue => {
+                    if !SDL_PutAudioStreamData(stream, samples.as_ptr().cast(), byte_len) {
+                        return Err(crate::sdl::error());
+                    }
+                }
+                SdlQueueAction::TrimOldestAndEnqueue { drain_bytes } => {
+                    if !drain_oldest_playback_bytes(stream, queued, drain_bytes) {
+                        let _ = SDL_ClearAudioStream(stream);
+                    }
+                    if !SDL_PutAudioStreamData(stream, samples.as_ptr().cast(), byte_len) {
+                        return Err(crate::sdl::error());
+                    }
+                }
+                SdlQueueAction::ClearAndEnqueue => {
+                    let _ = SDL_ClearAudioStream(stream);
+                    if !SDL_PutAudioStreamData(stream, samples.as_ptr().cast(), byte_len) {
+                        return Err(crate::sdl::error());
+                    }
+                }
             }
         }
         Ok(())
@@ -426,19 +542,38 @@ impl WorkMicSource for SdlWorkMicSource {
         }
         let stream = self.ensure_open()?;
         // SAFETY: `stream` is a live dedicated SDL3 capture stream owned by `self`.
-        let available = unsafe { SDL_GetAudioStreamAvailable(stream) };
+        let mut available = unsafe { SDL_GetAudioStreamAvailable(stream) };
         if available <= 0 {
             return Ok(0);
         }
-        if available > MAX_SDL_MIC_QUEUED_BYTES * 2 {
-            // Drop stale backlog so capture stays within bounded latency.
-            // SAFETY: `stream` is owned by `self`.
-            unsafe {
-                let _ = SDL_ClearAudioStream(stream);
+        let mut discard = mic_discard_bytes(available);
+        if discard >= MIC_BLOCK_BYTES {
+            // Drain only the oldest excess block-aligned speech back to target depth
+            // instead of clearing the latest 40 ms, zeroizing the drained scratch buffer.
+            let mut drain_buf = [0i16; WORK_MIC_BLOCK_SAMPLES];
+            while discard >= MIC_BLOCK_BYTES {
+                let chunk = discard.min(MIC_BLOCK_BYTES);
+                // SAFETY: `drain_buf` has `MIC_BLOCK_BYTES` writable bytes.
+                let got =
+                    unsafe { SDL_GetAudioStreamData(stream, drain_buf.as_mut_ptr().cast(), chunk) };
+                volatile_zero_i16(&mut drain_buf);
+                if got <= 0 {
+                    break;
+                }
+                discard -= got;
             }
+            // SAFETY: `stream` is owned by `self`.
+            available = unsafe { SDL_GetAudioStreamAvailable(stream) };
+            if available <= 0 {
+                return Ok(0);
+            }
+        }
+        // Drain in full 5 ms mono block multiples unless flushing to avoid partial-block churn.
+        if available < MIC_BLOCK_BYTES {
             return Ok(0);
         }
-        let bytes_to_read = (available.min(MAX_SDL_MIC_QUEUED_BYTES) / 2) * 2;
+        let bytes_to_read =
+            (available.min(MAX_SDL_MIC_QUEUED_BYTES) / MIC_BLOCK_BYTES) * MIC_BLOCK_BYTES;
         if bytes_to_read <= 0 {
             return Ok(0);
         }
@@ -479,12 +614,12 @@ impl Drop for SdlWorkMicSource {
 
 struct BufferedBlock {
     received_at: Instant,
-    samples: Vec<i16>,
+    samples: [i16; WORK_PLAYBACK_BLOCK_SAMPLES],
 }
 
 impl Drop for BufferedBlock {
     fn drop(&mut self) {
-        volatile_zero_i16_vec_full(&mut self.samples);
+        volatile_zero_i16(&mut self.samples);
     }
 }
 
@@ -499,6 +634,7 @@ pub struct WorkAudioAdapter {
     mic_muted: bool,
     playback_queue: VecDeque<BufferedBlock>,
     mic_staging: Vec<i16>,
+    mic_scratch: Vec<i16>,
     last_time: Option<Instant>,
     dropped_overflow: u64,
     dropped_expired: u64,
@@ -518,6 +654,7 @@ impl WorkAudioAdapter {
             mic_muted: false,
             playback_queue: VecDeque::with_capacity(MAX_PLAYBACK_BLOCKS),
             mic_staging: Vec::with_capacity(WORK_MIC_BLOCK_SAMPLES * 2),
+            mic_scratch: Vec::with_capacity(WORK_MIC_BLOCK_SAMPLES * 2),
             last_time: None,
             dropped_overflow: 0,
             dropped_expired: 0,
@@ -577,8 +714,9 @@ impl WorkAudioAdapter {
     }
 
     fn purge_expired(&mut self, now: Instant) {
-        while let Some(front) = self.playback_queue.front() {
+        while let Some(front) = self.playback_queue.front_mut() {
             if now.saturating_duration_since(front.received_at) >= PLAYBACK_EXPIRY {
+                volatile_zero_i16(&mut front.samples);
                 self.playback_queue.pop_front();
                 self.dropped_expired += 1;
             } else {
@@ -611,30 +749,48 @@ impl WorkAudioAdapter {
             return Ok(());
         }
         if self.playback_queue.len() >= MAX_PLAYBACK_BLOCKS {
+            if let Some(front) = self.playback_queue.front_mut() {
+                volatile_zero_i16(&mut front.samples);
+            }
             self.playback_queue.pop_front();
             self.dropped_overflow += 1;
         }
+        let mut inline = [0i16; WORK_PLAYBACK_BLOCK_SAMPLES];
+        inline.copy_from_slice(samples);
         self.playback_queue.push_back(BufferedBlock {
             received_at,
-            samples: samples.to_vec(),
+            samples: inline,
         });
         Ok(())
+    }
+
+    fn pop_buffered_block(&mut self, now: Instant) -> Result<BufferedBlock, AudioError> {
+        if !self.playback_enabled {
+            return Err(AudioError::Denied);
+        }
+        let had_any = !self.playback_queue.is_empty();
+        self.advance_clock(now)?;
+        if let Some(front) = self.playback_queue.front_mut() {
+            let copied = BufferedBlock {
+                received_at: front.received_at,
+                samples: front.samples,
+            };
+            volatile_zero_i16(&mut front.samples);
+            self.playback_queue.pop_front();
+            Ok(copied)
+        } else if had_any {
+            Err(AudioError::Stale)
+        } else {
+            Err(AudioError::Unavailable)
+        }
     }
 
     /// Pops the next fresh 5 ms playback PCM block for output delivery.
     /// Returns `Err(AudioError::Stale)` if blocks were discarded due to >= 50 ms
     /// expiry, or `Err(AudioError::Unavailable)` when empty.
     pub fn pop_playback_block(&mut self, now: Instant) -> Result<Vec<i16>, AudioError> {
-        if !self.playback_enabled {
-            return Err(AudioError::Denied);
-        }
-        let had_any = !self.playback_queue.is_empty();
-        self.advance_clock(now)?;
-        match self.playback_queue.pop_front() {
-            Some(mut block) => Ok(std::mem::take(&mut block.samples)),
-            None if had_any => Err(AudioError::Stale),
-            None => Err(AudioError::Unavailable),
-        }
+        self.pop_buffered_block(now)
+            .map(|block| block.samples.to_vec())
     }
 
     /// Stages captured 48 kHz mono microphone samples and yields sealed 5 ms
@@ -654,19 +810,27 @@ impl WorkAudioAdapter {
             volatile_zero_i16_spare_capacity(&mut self.mic_staging);
         }
         let mut blocks = Vec::new();
-        while self.mic_staging.len() >= WORK_MIC_BLOCK_SAMPLES {
-            let mut chunk: Vec<i16> = self.mic_staging.drain(..WORK_MIC_BLOCK_SAMPLES).collect();
-            // H6: Zeroize the entire spare capacity vacated by `drain(..)` so no residual
-            // PCM samples survive past `self.mic_staging.len()`.
-            volatile_zero_i16_spare_capacity(&mut self.mic_staging);
-            let block_res = Block::new(Direction::Microphone, &chunk);
-            volatile_zero_i16_vec_full(&mut chunk);
-            match block_res {
+        let mut offset = 0usize;
+        while self.mic_staging.len() - offset >= WORK_MIC_BLOCK_SAMPLES {
+            let end = offset + WORK_MIC_BLOCK_SAMPLES;
+            match Block::new(Direction::Microphone, &self.mic_staging[offset..end]) {
                 Ok(block) => blocks.push(block),
                 Err(err) => {
                     self.clear_microphone();
                     return Err(err);
                 }
+            }
+            offset = end;
+        }
+        if offset > 0 {
+            if offset == self.mic_staging.len() {
+                volatile_zero_i16_vec_full(&mut self.mic_staging);
+            } else {
+                volatile_zero_i16(&mut self.mic_staging[..offset]);
+                self.mic_staging.drain(..offset);
+                // H6: Zeroize the entire spare capacity vacated by `drain(..)` so no residual
+                // PCM samples survive past `self.mic_staging.len()`.
+                volatile_zero_i16_spare_capacity(&mut self.mic_staging);
             }
         }
         Ok(blocks)
@@ -693,14 +857,16 @@ impl WorkAudioAdapter {
 
     /// Wipes and drops all queued playback PCM blocks immediately.
     pub fn clear_playback(&mut self) {
-        for mut block in self.playback_queue.drain(..) {
-            volatile_zero_i16_vec_full(&mut block.samples);
+        for block in &mut self.playback_queue {
+            volatile_zero_i16(&mut block.samples);
         }
+        self.playback_queue.clear();
     }
 
-    /// Wipes the entire allocated staging capacity and clears all staged microphone samples.
+    /// Wipes the entire allocated staging and scratch capacities and clears all staged microphone samples.
     pub fn clear_microphone(&mut self) {
         volatile_zero_i16_vec_full(&mut self.mic_staging);
+        volatile_zero_i16_vec_full(&mut self.mic_scratch);
     }
 
     /// Immediately stops both playback and microphone capture and wipes all
@@ -757,18 +923,23 @@ impl WorkAudioAdapter {
             source.flush_and_stop();
             return Vec::new();
         }
-        let mut scratch = Vec::with_capacity(WORK_MIC_BLOCK_SAMPLES * 2);
+        let mut scratch = std::mem::take(&mut self.mic_scratch);
+        scratch.clear();
         let read = match source.read_mic_pcm(&mut scratch) {
             Ok(n) => n,
             Err(_) => {
                 volatile_zero_i16_vec_full(&mut scratch);
+                self.mic_scratch = scratch;
                 self.clear_microphone();
                 source.flush_and_stop();
                 return Vec::new();
             }
         };
         if read == 0 {
-            volatile_zero_i16_vec_full(&mut scratch);
+            if !scratch.is_empty() {
+                volatile_zero_i16_vec_full(&mut scratch);
+            }
+            self.mic_scratch = scratch;
             return Vec::new();
         }
         let blocks = match self.push_mic_samples(&scratch) {
@@ -779,6 +950,7 @@ impl WorkAudioAdapter {
             }
         };
         volatile_zero_i16_vec_full(&mut scratch);
+        self.mic_scratch = scratch;
         blocks
     }
 
@@ -796,16 +968,18 @@ impl WorkAudioAdapter {
             sink.flush_and_stop();
             return 0;
         }
+        // Advance/purge first so an empty or fully expired queue stays silent
+        // and never opens or writes to the audio sink.
+        if self.advance_clock(now).is_err() || self.playback_queue.is_empty() {
+            return 0;
+        }
         if sink.set_active(true).is_err() {
-            // Still advance clock/purge expired blocks so stale audio never accumulates
-            // while waiting for an audio device.
-            let _ = self.advance_clock(now);
             return 0;
         }
         let mut delivered = 0;
-        while let Ok(mut block) = self.pop_playback_block(now) {
-            let wrote = sink.write_playback_pcm(&block).is_ok();
-            volatile_zero_i16_vec_full(&mut block);
+        while let Ok(mut block) = self.pop_buffered_block(now) {
+            let wrote = sink.write_playback_pcm(&block.samples).is_ok();
+            volatile_zero_i16(&mut block.samples);
             if wrote {
                 delivered += 1;
             } else {
@@ -940,6 +1114,98 @@ mod tests {
         // Already-expired incoming block is dropped without entering queue.
         audio.push_playback_block(&block, t0, t_expired).unwrap();
         assert_eq!(audio.queued_playback_blocks(), 0);
+    }
+
+    #[test]
+    fn playback_freshness_survives_push_to_sink_and_empty_queue_stays_silent() {
+        let mut audio = WorkAudioAdapter::new();
+        let mut sink = NoopWorkAudioSink::default();
+        let base = Instant::now();
+        let block = vec![17i16; WORK_PLAYBACK_BLOCK_SAMPLES];
+
+        audio.set_playback_enabled(true);
+        // Enabled playback with no fresh block must not open/start the sink.
+        assert_eq!(audio.drain_playback_to_sink(base, &mut sink), 0);
+        assert!(!sink.active);
+        assert_eq!(sink.blocks_written, 0);
+        assert_eq!(sink.flush_count, 0);
+
+        // A block timestamped with its local first-byte receipt time is
+        // discarded at >= 50 ms on the way to the sink.
+        audio
+            .push_playback_block(&block, base, base + Duration::from_millis(10))
+            .unwrap();
+        let _ = audio.drain_playback_to_sink(base + Duration::from_millis(49), &mut sink);
+        assert_eq!(sink.blocks_written, 1);
+        assert!(sink.active);
+
+        audio
+            .push_playback_block(
+                &block,
+                base + Duration::from_millis(60),
+                base + Duration::from_millis(60),
+            )
+            .unwrap();
+        let expired_at = base + Duration::from_millis(60) + PLAYBACK_EXPIRY;
+        assert_eq!(audio.drain_playback_to_sink(expired_at, &mut sink), 0);
+        // The already-expired block is discarded before writing to the sink.
+        assert_eq!(sink.blocks_written, 1);
+
+        // Incoming already-expired blocks never start playback.
+        audio.teardown_with_sink(&mut sink);
+        let mut fresh_sink = NoopWorkAudioSink::default();
+        audio.set_playback_enabled(true);
+        let late = expired_at + Duration::from_millis(10);
+        audio.push_playback_block(&block, base, late).unwrap();
+        assert_eq!(audio.drain_playback_to_sink(late, &mut fresh_sink), 0);
+        assert!(!fresh_sink.active);
+        assert_eq!(fresh_sink.blocks_written, 0);
+        assert_eq!(audio.dropped_expired_blocks(), 2);
+    }
+
+    #[test]
+    fn sdl_queue_trims_oldest_to_target_depth() {
+        let block_bytes = (WORK_PLAYBACK_BLOCK_SAMPLES * 2) as i32;
+        assert_eq!(MAX_PLAYBACK_BLOCKS, 8);
+        assert_eq!(
+            MAX_SDL_QUEUED_BYTES,
+            block_bytes * MAX_PLAYBACK_BLOCKS as i32
+        );
+        assert_eq!(sdl_queue_action(0, block_bytes), SdlQueueAction::Enqueue);
+        assert_eq!(
+            sdl_queue_action(MAX_SDL_QUEUED_BYTES - block_bytes, block_bytes),
+            SdlQueueAction::Enqueue
+        );
+        // At 8 blocks queued + 1 incoming (9 > 8), trim oldest 5 blocks so 3 old + 1 new = 4 blocks (20 ms).
+        assert_eq!(
+            sdl_queue_action(MAX_SDL_QUEUED_BYTES, block_bytes),
+            SdlQueueAction::TrimOldestAndEnqueue {
+                drain_bytes: block_bytes * 5
+            }
+        );
+        // Large backlog trims down to target depth in whole blocks rather than clearing or dropping newest.
+        assert_eq!(
+            sdl_queue_action(MAX_SDL_QUEUED_BYTES * 2 + 1, block_bytes),
+            SdlQueueAction::TrimOldestAndEnqueue {
+                drain_bytes: block_bytes * 14
+            }
+        );
+        assert_eq!(
+            sdl_queue_action(-1, block_bytes),
+            SdlQueueAction::ClearAndEnqueue
+        );
+
+        // Microphone backlog trimming discards only oldest whole 5 ms blocks back to 20 ms target.
+        assert_eq!(mic_discard_bytes(0), 0);
+        assert_eq!(mic_discard_bytes(MAX_SDL_MIC_QUEUED_BYTES), 0);
+        assert_eq!(
+            mic_discard_bytes(MAX_SDL_MIC_QUEUED_BYTES + MIC_BLOCK_BYTES),
+            MIC_BLOCK_BYTES * 5
+        );
+        assert_eq!(
+            mic_discard_bytes(MAX_SDL_MIC_QUEUED_BYTES * 2 + 100),
+            MIC_BLOCK_BYTES * 12
+        );
     }
 
     #[test]

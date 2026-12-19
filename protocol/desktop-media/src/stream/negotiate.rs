@@ -267,6 +267,8 @@ pub(super) fn codec_fallback(settings: &Settings, scm: u32, hardware_decodable: 
     // format asked for is the one HEVC carries instead, checked by the color probe (`color_decodable`).
     let given_up = if settings.hdr || negotiated & VIDEO_FORMAT_MASK_H265 == 0 || scm & SCM_AV1_MAIN8 == 0 {
         None
+    } else if negotiated & VIDEO_FORMAT_MASK_YUV444 != 0 && negotiated & VIDEO_FORMAT_MASK_10BIT != 0 {
+        Some((VIDEO_FORMAT_AV1_HIGH10_444, SCM_AV1_HIGH10_444))
     } else if negotiated & VIDEO_FORMAT_MASK_YUV444 != 0 {
         Some((VIDEO_FORMAT_AV1_HIGH8_444, SCM_AV1_HIGH8_444))
     } else if negotiated & VIDEO_FORMAT_MASK_10BIT != 0 {
@@ -545,5 +547,32 @@ mod claimed_color_tests {
         // No color notice: nothing to tell, nothing claimed, but a 4:4:4 format clears its refusal.
         assert_eq!(claimed_color_notice(&mut pc, None, VIDEO_FORMAT_MASK_YUV444), (None, true), "the 4:4:4 refusal is forgotten");
         assert_eq!(claimed_color_notice(&mut pc, Some(yuv_refused), 0).0.as_deref(), Some(yuv_refused));
+    }
+
+    #[test]
+    fn av1_ten_bit_444_fallback_reports_high10_444_instead_of_high8_444() {
+        let settings = Settings {
+            codec: CodecPreference::Av1,
+            hdr: false,
+            ..Settings::default()
+        };
+        let scm = SCM_AV1_MAIN8 | SCM_AV1_HIGH10_444 | SCM_HEVC_REXT10_444;
+        let hardware_decodable = VIDEO_FORMAT_AV1_MAIN8 | VIDEO_FORMAT_H265_REXT10_444;
+        let color_decodable = VIDEO_FORMAT_H265_REXT10_444;
+        let (log, notice) = codec_fallback(
+            &settings,
+            scm,
+            hardware_decodable,
+            color_decodable,
+            VIDEO_FORMAT_H265_REXT10_444,
+            false,
+        )
+        .expect("fallback notice expected for AV1 10-bit 4:4:4 -> HEVC Main10 4:4:4");
+        assert!(log.contains("AV1 10-bit 4:4:4"), "unexpected log: {log}");
+        assert!(log.contains("HEVC Main10 4:4:4"), "unexpected log: {log}");
+        assert!(
+            notice.contains("AV1 10-bit 4:4:4"),
+            "unexpected notice: {notice}"
+        );
     }
 }
