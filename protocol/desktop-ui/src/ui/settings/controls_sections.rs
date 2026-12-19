@@ -228,6 +228,26 @@ pub(super) fn draw_controls_sections(
         },
         |ui, s| toggle(ui, &mut s.right_alt_as_meta),
     );
+    setting_row(
+        ui,
+        s,
+        rows,
+        &["work_shortcut_mode"],
+        en("Work shortcut routing"),
+        en(
+            "Smart routes shortcuts like Ctrl+C and Alt+Tab to the remote PC while keeping window and Nightjar shortcuts local. Pick Remote to send almost everything to the PC, or Local to keep desktop shortcuts on this device.",
+        ),
+        |ui, s| {
+            Combo::from_id_salt("work-shortcut-mode")
+                .selected_text(tr(s.work_shortcut_mode.label()))
+                .show_ui(ui, |ui| {
+                    for mode in crate::config::WorkShortcutMode::ALL {
+                        ui.selectable_value(&mut s.work_shortcut_mode, mode, tr(mode.label()));
+                    }
+                })
+                .response
+        },
+    );
     if cfg!(any(
         target_os = "macos",
         target_os = "ios",

@@ -262,12 +262,30 @@ final class PreferenceMigrations {
             if (all == null) all = prefs.getAll();
             Object value = all.get(rename[0]);
             editor = editor != null ? editor : prefs.edit();
+            if ("checkbox_auto_bitrate".equals(rename[0])) {
+                // Fold checkbox_auto_bitrate directly into lower_bitrate before retireUnusedPrefs
+                // can remove the intermediate retired adaptive_bitrate key.
+                if (value instanceof Boolean) {
+                    boolean lost = prefs.getBoolean(AutoBitrateChoice.RETIRED_LOST, false);
+                    boolean keep = prefs.getBoolean(AutoBitrateChoice.RETIRED_KEEP, false);
+                    editor.putString(AutoBitrateChoice.SETTINGS_KEY,
+                            AutoBitrateChoice.fromSwitches((Boolean) value, lost, keep));
+                }
+                editor.remove(rename[0])
+                        .remove(AutoBitrateChoice.RETIRED_BUSY)
+                        .remove(AutoBitrateChoice.RETIRED_LOST)
+                        .remove(AutoBitrateChoice.RETIRED_KEEP);
+                continue;
+            }
             if (value instanceof Boolean) editor.putBoolean(rename[1], (Boolean) value);
             else if (value instanceof String) editor.putString(rename[1], (String) value);
             else if (value instanceof Integer) editor.putInt(rename[1], (Integer) value);
             editor.remove(rename[0]);
         }
         if (editor != null) editor.apply();
+        // Ensure any remaining legacy adaptive-bitrate switch keys fold into lower_bitrate
+        // before retireUnusedPrefs runs (no-op without getAll() when absent).
+        AutoBitrateChoice.migrateSettings(prefs);
     }
 
     static void dropAutoBitrateLimits(SharedPreferences prefs) {

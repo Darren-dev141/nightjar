@@ -56,6 +56,15 @@ public class SettingsMigrationsAndChoicesTest {
         assertFalse(PreferenceConfiguration.readPreferences(RuntimeEnvironment.getApplication()).autoBitrate);
         assertFalse(prefs().contains("checkbox_auto_bitrate"));
         assertEquals(AutoBitrateChoice.PC, prefs().getString(AutoBitrateChoice.SETTINGS_KEY, null));
+
+        // Direct migrateKeyNames + retireUnusedPrefs must preserve checkbox_auto_bitrate in lower_bitrate.
+        prefs().edit().clear().putBoolean("checkbox_auto_bitrate", true).commit();
+        PreferenceMigrations.migrateKeyNames(prefs());
+        PreferenceMigrations.retireUnusedPrefs(prefs());
+        assertFalse(prefs().contains("checkbox_auto_bitrate"));
+        assertFalse(prefs().contains(AutoBitrateChoice.RETIRED_BUSY));
+        assertEquals(AutoBitrateChoice.SOONER, prefs().getString(AutoBitrateChoice.SETTINGS_KEY, null));
+        assertTrue(PreferenceConfiguration.readPreferences(RuntimeEnvironment.getApplication()).autoBitrate);
     }
 
     @Test

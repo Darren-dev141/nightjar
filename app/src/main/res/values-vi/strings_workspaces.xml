@@ -34,4 +34,9 @@
     <string name="ws_session_connected">Đã kết nối với phiên làm việc</string>
     <string name="ws_check_device">Trên %1$s, mở mục “Workstations → Device access” và kiểm tra quyền truy cập của thiết bị này.</string>
     <string name="ws_cannot_start">Phiên bản Nightjar này chưa thể bắt đầu phiên làm việc.</string>
+    <string name="title_work_shortcut_mode">Định tuyến phím tắt làm việc</string>
+    <string name="summary_work_shortcut_mode">Thông minh gửi phím tắt như Ctrl+C và Alt+Tab tới PC nhưng giữ phím tắt cửa sổ và Nightjar ở máy này. Chọn Từ xa để gửi gần như tất cả tới PC, hoặc Cục bộ để giữ lại trên thiết bị.</string>
+    <string name="work_shortcut_mode_smart">Thông minh</string>
+    <string name="work_shortcut_mode_local">Cục bộ</string>
+    <string name="work_shortcut_mode_remote">Từ xa</string>
 </resources>

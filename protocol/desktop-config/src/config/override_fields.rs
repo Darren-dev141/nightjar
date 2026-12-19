@@ -29,6 +29,12 @@ macro_rules! settings_fields {
                 "virtual_display_dpi" => {
                     out.virtual_display_dpi = migrate::display_scale(value)?;
                 }
+                "mcp_human_takeover_cooldown_ms" => {
+                    out.mcp_human_takeover_cooldown_ms = migrate::mcp_cooldown_ms(value)?;
+                }
+                "mcp_max_actions_per_sec" => {
+                    out.mcp_max_actions_per_sec = migrate::mcp_max_actions_per_sec(value)?;
+                }
                 $($retired_key => {
                     out.$retired_field = serde_json::from_value(value.clone())?;
                 })*
@@ -53,6 +59,12 @@ macro_rules! settings_fields {
                 "virtual_display_dpi" => {
                     serde_json::to_value(settings.virtual_display_dpi).expect("setting serialize")
                 }
+                "mcp_human_takeover_cooldown_ms" => {
+                    serde_json::to_value(settings.mcp_human_takeover_cooldown_ms).expect("setting serialize")
+                }
+                "mcp_max_actions_per_sec" => {
+                    serde_json::to_value(settings.mcp_max_actions_per_sec).expect("setting serialize")
+                }
                 other => {
                     // Fallback ensures any future field added before updating this table still captures.
                     let all = serde_json::to_value(settings).expect("settings serialize");
@@ -69,6 +81,12 @@ macro_rules! settings_fields {
                     Some(a.virtual_display_scale != b.virtual_display_scale)
                 }
                 "virtual_display_dpi" => Some(a.virtual_display_dpi != b.virtual_display_dpi),
+                "mcp_human_takeover_cooldown_ms" => {
+                    Some(a.mcp_human_takeover_cooldown_ms != b.mcp_human_takeover_cooldown_ms)
+                }
+                "mcp_max_actions_per_sec" => {
+                    Some(a.mcp_max_actions_per_sec != b.mcp_max_actions_per_sec)
+                }
                 $($retired_key => Some(a.$retired_field != b.$retired_field),)*
                 _ => None,
             }
@@ -91,6 +109,8 @@ macro_rules! settings_fields {
                 $(stringify!($bool_field) => settings.$bool_field.hash(h),)*
                 "virtual_display_scale" => settings.virtual_display_scale.hash(h),
                 "virtual_display_dpi" => settings.virtual_display_dpi.hash(h),
+                "mcp_human_takeover_cooldown_ms" => settings.mcp_human_takeover_cooldown_ms.hash(h),
+                "mcp_max_actions_per_sec" => settings.mcp_max_actions_per_sec.hash(h),
                 $($retired_key => hash_serialized(&settings.$retired_field, h),)*
                 _ => {}
             }
@@ -114,6 +134,8 @@ macro_rules! settings_fields {
             $(settings.$bool_field.hash(h);)*
             settings.virtual_display_scale.hash(h);
             settings.virtual_display_dpi.hash(h);
+            settings.mcp_human_takeover_cooldown_ms.hash(h);
+            settings.mcp_max_actions_per_sec.hash(h);
         }
 
         impl Settings {
@@ -278,6 +300,7 @@ settings_fields!(
     plain audio_haptics_target,
     plain audio_haptics_intensity,
     plain mobile_bitrate_kbps,
+    plain work_shortcut_mode,
     ;
     bool hdr,
     bool hdr_desktop_brightness,
@@ -363,6 +386,9 @@ settings_fields!(
     bool gamepad_motion_fallback,
     bool mic_allow_bluetooth,
     bool ui_sounds,
+    bool mcp_computer_use_enabled,
+    bool mcp_require_session_approval,
+    bool mcp_spectator_virtual_display,
     ;
 );
 

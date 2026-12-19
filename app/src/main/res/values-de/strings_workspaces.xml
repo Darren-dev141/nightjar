@@ -34,4 +34,9 @@
     <string name="ws_session_connected">Arbeitssitzung verbunden</string>
     <string name="ws_check_device">Öffne auf %1$s „Workstations → Device access“ und prüfe den Zugriff für dieses Gerät.</string>
     <string name="ws_cannot_start">Mit dieser Version von Nightjar kannst du keine Arbeitssitzung starten.</string>
+    <string name="title_work_shortcut_mode">Weiterleitung von Arbeits-Tastenkombinationen</string>
+    <string name="summary_work_shortcut_mode">Intelligent leitet Kombinationen wie Strg+C und Alt+Tab an den PC weiter und behält Fenster- und Nightjar-Kürzel lokal. Wähle Fernzugriff für fast alle Kürzel am PC oder Lokal, um Desktop-Kürzel hier zu behalten.</string>
+    <string name="work_shortcut_mode_smart">Intelligent</string>
+    <string name="work_shortcut_mode_local">Lokal</string>
+    <string name="work_shortcut_mode_remote">Fernzugriff</string>
 </resources>

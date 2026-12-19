@@ -1,7 +1,7 @@
 //! Source inventories for the desktop localization table tests (`SOURCES` and `MARKED_ONLY`).
 
 /// The UI sources, up to their test modules.
-pub(super) const SOURCES: [(&str, &str); 123] = [
+pub(super) const SOURCES: [(&str, &str); 124] = [
     ("strings.rs", include_str!("../../strings.rs")),
     ("app_types.rs", include_str!("../../app_types.rs")),
     ("gamepad_types.rs", include_str!("../../gamepad_types.rs")),
@@ -441,6 +441,10 @@ pub(super) const SOURCES: [(&str, &str); 123] = [
         include_str!("../../../../desktop-ui/src/ui/work/displays.rs"),
     ),
     (
+        "ui/work/browser.rs",
+        include_str!("../../../../desktop-ui/src/ui/work/browser.rs"),
+    ),
+    (
         "ui/work/files.rs",
         include_str!("../../../../desktop-ui/src/ui/work/files.rs"),
     ),
@@ -467,7 +471,7 @@ pub(super) const SOURCES: [(&str, &str); 123] = [
 ];
 
 /// Read for its marked texts and its toasts only: the stream code keeps its own overlay lines.
-pub(super) const MARKED_ONLY: [(&str, &str); 46] = [
+pub(super) const MARKED_ONLY: [(&str, &str); 48] = [
     (
         "app/launch_probe.rs",
         include_str!("../../../../desktop/src/app/launch_probe.rs"),
@@ -625,6 +629,10 @@ pub(super) const MARKED_ONLY: [(&str, &str); 46] = [
         include_str!("../../../../desktop/src/workstation.rs"),
     ),
     (
+        "workstation/browser.rs",
+        include_str!("../../../../desktop/src/workstation/browser.rs"),
+    ),
+    (
         "workstation/dispatch.rs",
         include_str!("../../../../desktop/src/workstation/dispatch.rs"),
     ),
@@ -640,4 +648,5 @@ pub(super) const MARKED_ONLY: [(&str, &str); 46] = [
         "workstation/runtime.rs",
         include_str!("../../../../desktop/src/workstation/runtime.rs"),
     ),
+    ("steam_controller_2026/hid.rs", include_str!("../../../../desktop-media/src/steam_controller_2026/hid.rs")),
 ];

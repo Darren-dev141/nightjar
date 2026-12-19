@@ -34,4 +34,9 @@
     <string name="ws_session_connected">작업 세션에 연결됨</string>
     <string name="ws_check_device">%1$s에서 ‘Workstations → Device access’를 열고 이 기기의 접근 권한을 확인하세요.</string>
     <string name="ws_cannot_start">이 버전의 Nightjar에서는 작업 세션을 시작할 수 없습니다.</string>
+    <string name="title_work_shortcut_mode">작업 단축키 전달 방식</string>
+    <string name="summary_work_shortcut_mode">스마트는 Ctrl+C 및 Alt+Tab 같은 단축키를 PC로 보내고 창 및 Nightjar 단축키는 로컬에 유지합니다. 거의 모두 PC로 보내려면 원격, 이 기기에 유지하려면 로컬을 선택하세요.</string>
+    <string name="work_shortcut_mode_smart">스마트</string>
+    <string name="work_shortcut_mode_local">로컬</string>
+    <string name="work_shortcut_mode_remote">원격</string>
 </resources>

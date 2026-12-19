@@ -209,6 +209,9 @@ pub(in crate::ui) fn value_text_for(key: &str, s: &Settings, display: &Display, 
         "audio_haptics_target" => tr(super::ios::audio_haptics_target_name(s.audio_haptics_target)).to_owned(),
         "audio_haptics_intensity" => format!("{}%", s.audio_haptics_intensity),
         "ui_sounds" => if s.ui_sounds { tr("On") } else { tr("Off") }.to_owned(),
+        "work_shortcut_mode" => tr(s.work_shortcut_mode.label()).to_owned(),
+        "mcp_human_takeover_cooldown_ms" => trf("{} ms", &[&s.mcp_human_takeover_cooldown_ms]),
+        "mcp_max_actions_per_sec" => format!("{}", s.mcp_max_actions_per_sec),
         // The rest are switches.
         _ => match s.bool_field(key) {
             Some(true) => tr("On").to_owned(),
@@ -229,8 +232,8 @@ pub(in crate::ui) const MAIN_KEYS: [(&str, &[&str]); SECTION_COUNT] = [
     ("audio", &["list_audio_config", "checkbox_host_audio", "checkbox_enable_mic", "checkbox_mic_button"]),
     ("streaming", &["checkbox_enable_perf_overlay", "performance_overlay_position", "performance_overlay_opacity", "network_tests"]),
     ("app", &["theme", "list_languages", "list_open_on_start", "help", "report_problem", "check_updates_now"]),
-    ("advanced", &["checkbox_phone_performance_hints", "list_decoder_cpu_warmup", "gpu_driver"]),
-    ("debug", &["list_fec_choice"]),
+    ("advanced", &[]),
+    ("debug", &[]),
 ];
 
 /// Every desktop row on both platforms and the Android preference it is: a setting's first key or
@@ -270,7 +273,8 @@ pub(in crate::ui) const ANDROID_KEYS: &[(&str, &str)] = &[
     ("stream_menu_buttons", "list_stream_menu_button_y"), ("keyboard_shortcuts", "keyboard_shortcuts_editor"),
     ("mouse_speed", "seekbar_mouse_speed"), ("mouse_nav_buttons", "checkbox_mouse_nav_buttons"), ("stream_hotkeys", "stream_hotkeys"),
     ("capture_system_keys", "checkbox_capture_system_keys"),
-    ("right_alt_as_meta", "checkbox_right_alt_as_meta"), ("controller_audio", "checkbox_usb_dualsense_haptics"),
+    ("right_alt_as_meta", "checkbox_right_alt_as_meta"),
+    ("work_shortcut_mode", "list_work_shortcut_mode"), ("controller_audio", "checkbox_usb_dualsense_haptics"),
     ("usb_forwarding", "checkbox_usb_forwarding"),
     // Audio
     ("audio", "list_audio_config"), ("play_audio_on_host", "checkbox_host_audio"), ("microphone", "checkbox_enable_mic"),

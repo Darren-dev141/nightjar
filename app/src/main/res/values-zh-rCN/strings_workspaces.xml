@@ -34,4 +34,9 @@
     <string name="ws_session_connected">已连接到工作会话</string>
     <string name="ws_check_device">在 %1$s 上打开“Workstations → Device access”，检查此设备的访问权限。</string>
     <string name="ws_cannot_start">此版本的 Nightjar 无法启动工作会话。</string>
+    <string name="title_work_shortcut_mode">工作快捷键路由</string>
+    <string name="summary_work_shortcut_mode">智能模式会将 Ctrl+C 和 Alt+Tab 等快捷键发送到 PC，并将窗口与 Nightjar 快捷键留在本地。选择远程可将几乎所有快捷键发送到 PC，选择本地则保留在此设备。</string>
+    <string name="work_shortcut_mode_smart">智能</string>
+    <string name="work_shortcut_mode_local">本地</string>
+    <string name="work_shortcut_mode_remote">远程</string>
 </resources>

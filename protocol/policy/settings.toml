@@ -3160,6 +3160,16 @@ desktop_key = "right_alt_as_meta"
 advice = "Enable on a Mac host so Right Alt acts as Command (the Windows key). Left Alt is unchanged; leave off if you type with AltGr."
 
 [[android_setting]]
+key = "list_work_shortcut_mode"
+category = "category_keyboard_shortcuts"
+tier = "more"
+kind = "list"
+xml_default = "smart"
+scope = "global"
+desktop_key = "work_shortcut_mode"
+advice = "Smart routes shortcuts like Ctrl+C and Alt+Tab to the remote PC while keeping window and Nightjar shortcuts local. Pick Remote to send almost everything to the PC, or Local to keep desktop shortcuts on this device."
+
+[[android_setting]]
 key = "list_pc_keyboard_layout"
 category = "category_keyboard_shortcuts"
 tier = "more"
@@ -3978,7 +3988,7 @@ advice = "Follow system reduces motion when Android's animation scale is 0 or an
 [[android_setting]]
 key = "checkbox_phone_performance_hints"
 category = "category_advanced_settings"
-tier = "main"
+tier = "more"
 kind = "bool"
 xml_default = "false"
 scope = "global"
@@ -3987,7 +3997,7 @@ advice = "Off by default. On Android 12 and later, reports the decoder thread's 
 [[android_setting]]
 key = "list_decoder_cpu_warmup"
 category = "category_advanced_settings"
-tier = "main"
+tier = "more"
 kind = "list"
 xml_default = "off"
 scope = "global"
@@ -3996,7 +4006,7 @@ advice = "Off by default on Android 10 and later. Try Light if decoding slows wh
 [[android_setting]]
 key = "gpu_driver"
 category = "category_advanced_settings"
-tier = "main"
+tier = "more"
 kind = "action"
 scope = "global"
 advice = "Import and select a compatible Adreno or Mali (MediaTek) Vulkan driver for PyroWave and Vulkan video rendering. Shown on arm64 Adreno and Mali devices only. The system driver remains the default; changes apply to the next stream."
@@ -4064,7 +4074,7 @@ advice = "The client secret of the same Twitch developer app as the IGDB client 
 [[android_setting]]
 key = "list_fec_choice"
 category = "category_debug"
-tier = "main"
+tier = "more"
 kind = "list"
 xml_default = "host"
 scope = "global"
@@ -5408,3 +5418,46 @@ default_expr = "false"
 scope = "layer"
 override_allowed = true
 android_key = "checkbox_mic_allow_bluetooth"
+
+[[desktop_setting]]
+key = "work_shortcut_mode"
+rust_type = "WorkShortcutMode"
+default_expr = "super::WorkShortcutMode::Smart"
+scope = "layer"
+override_allowed = true
+android_key = "list_work_shortcut_mode"
+
+[[desktop_setting]]
+key = "mcp_computer_use_enabled"
+rust_type = "bool"
+default_expr = "false"
+scope = "global"
+override_allowed = false
+
+[[desktop_setting]]
+key = "mcp_require_session_approval"
+rust_type = "bool"
+default_expr = "true"
+scope = "global"
+override_allowed = false
+
+[[desktop_setting]]
+key = "mcp_human_takeover_cooldown_ms"
+rust_type = "u32"
+default_expr = "5_000"
+scope = "global"
+override_allowed = false
+
+[[desktop_setting]]
+key = "mcp_max_actions_per_sec"
+rust_type = "u32"
+default_expr = "10"
+scope = "global"
+override_allowed = false
+
+[[desktop_setting]]
+key = "mcp_spectator_virtual_display"
+rust_type = "bool"
+default_expr = "true"
+scope = "global"
+override_allowed = false

@@ -13,6 +13,17 @@ pub(super) fn display_scale<'de, D: serde::Deserializer<'de>>(deserializer: D) -
     Ok(if DISPLAY_SCALES.contains(&percent) { percent } else { 0 })
 }
 
+pub(super) fn mcp_cooldown_ms<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    Ok(u32::deserialize(deserializer)?.clamp(500, 60_000))
+}
+
+pub(super) fn mcp_max_actions_per_sec<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    Ok(u32::deserialize(deserializer)?.clamp(
+        rubylight_native_api::mcp_ipc::MIN_MAX_ACTIONS_PER_SEC,
+        rubylight_native_api::mcp_ipc::MAX_MAX_ACTIONS_PER_SEC,
+    ))
+}
+
 impl Settings {
     /// What every load does to settings saved by an earlier version. Idempotent.
     pub(crate) fn migrate(&mut self) {

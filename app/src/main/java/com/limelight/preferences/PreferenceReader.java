@@ -38,10 +38,15 @@ final class PreferenceReader {
 
     static StreamLayers.Input layerInput(Context context, PreferenceConfiguration main, String hostUuid,
                                          String appUuid, int appId) {
+        return layerInput(context, main, hostUuid, appUuid, null, appId);
+    }
+
+    static StreamLayers.Input layerInput(Context context, PreferenceConfiguration main, String hostUuid,
+                                         String appUuid, String stableId, int appId) {
         StreamLayers.Input input = new StreamLayers.Input();
         input.profiles = StreamProfiles.load(context);
         input.pcValues = HostStreamProfile.raw(context, hostUuid);
-        input.gameValues = AppStreamSettings.raw(context, hostUuid, appUuid, appId);
+        input.gameValues = AppStreamSettings.raw(context, hostUuid, appUuid, stableId, appId);
         input.mobileLimitKbps = main.mobileBitrateLimit;
         input.mainBitrate = main.bitrate;
         return input;
@@ -56,12 +61,18 @@ final class PreferenceReader {
     static PreferenceConfiguration readLayered(Context context, String hostUuid, HostCapabilities caps,
                                                String appUuid, int appId, StreamLayers.Network network,
                                                StreamScreen screen) {
+        return readLayered(context, hostUuid, caps, appUuid, null, appId, network, screen);
+    }
+
+    static PreferenceConfiguration readLayered(Context context, String hostUuid, HostCapabilities caps,
+                                               String appUuid, String stableId, int appId,
+                                               StreamLayers.Network network, StreamScreen screen) {
         PreferenceConfiguration config = readGlobal(context);
         if (hostUuid != null) config.applyLowerBitrate(AutoBitrateChoice.forPc(context, hostUuid));
         PreferenceConfiguration.FormatOption allPcsFormat = config.videoFormat;
         PreferenceMigrations.migratePcProfilesToOverrides(context);
         config.hostDisplay = hostUuid == null ? null : HostDisplayChoice.load(context, hostUuid);
-        StreamLayers.Input input = layerInput(context, config, hostUuid, appUuid, appId);
+        StreamLayers.Input input = layerInput(context, config, hostUuid, appUuid, stableId, appId);
         if (network == null) {
             StreamNetwork.fill(context, input);
         } else {
@@ -381,6 +392,9 @@ final class PreferenceReader {
         config.captureSystemKeys = prefs.getBoolean(CAPTURE_SYSTEM_KEYS_PREF_STRING, true);
         config.systemKeysFullscreenOnly = prefs.getBoolean(SYSTEM_KEYS_FULLSCREEN_ONLY_PREF_STRING, false);
         config.rightAltAsMeta = prefs.getBoolean(RIGHT_ALT_AS_META_PREF_STRING, false);
+        String rawShortcutMode = prefs.getString("list_work_shortcut_mode", "smart");
+        config.workShortcutMode = "local".equals(rawShortcutMode) || "remote".equals(rawShortcutMode)
+                ? rawShortcutMode : "smart";
         config.keyboardFollowsTextFields = prefs.getBoolean(KEYBOARD_FOLLOWS_TEXT_FIELDS_PREF_STRING, true);
         config.clipboardSync = prefs.getBoolean(CLIPBOARD_SYNC_PREF_STRING, false);
         config.mouseNavButtons = prefs.getBoolean(MOUSE_NAV_BUTTONS_STRING, DEFAULT_MOUSE_NAV_BUTTONS);
@@ -455,14 +469,14 @@ final class PreferenceReader {
         config.reportDeviceBattery = prefs.getBoolean(REPORT_DEVICE_BATTERY_PREF_STRING, DEFAULT_REPORT_DEVICE_BATTERY);
         config.hevcLowLatencyMode = PreferenceConfiguration.readHevcLowLatencyMode(prefs);
         config.disableHevcLowLatency = config.hevcLowLatencyMode == HEVC_LOW_LATENCY_OFF;
-        config.phonePerformanceHints = prefs.getBoolean(PHONE_PERFORMANCE_HINTS_PREF_STRING, true);
+        config.phonePerformanceHints = prefs.getBoolean(PHONE_PERFORMANCE_HINTS_PREF_STRING, false);
         config.decoderCpuWarmup = prefs.getString(DECODER_CPU_WARMUP_PREF_STRING, "off");
         config.fractionalVsync = prefs.getBoolean(FRACTIONAL_VSYNC_PREF_STRING, DEFAULT_FRACTIONAL_VSYNC);
         config.phaseLock = prefs.getBoolean(PHASE_LOCK_PREF_STRING, DEFAULT_PHASE_LOCK);
         config.clientRoaming = prefs.getBoolean(CLIENT_ROAMING_PREF_STRING, true);
         config.roamingMetered = prefs.getBoolean(ROAMING_METERED_PREF_STRING, false);
         config.jumboFrames = prefs.getBoolean(JUMBO_FRAMES_PREF_STRING, false);
-        config.wifiKeepAwake = prefs.getBoolean(WIFI_KEEPAWAKE_PREF_STRING, false);
+        config.wifiKeepAwake = prefs.getBoolean(WIFI_KEEPAWAKE_PREF_STRING, true);
         config.internetPlay = prefs.getBoolean(INTERNET_PLAY_PREF_STRING, true);
         config.wakeOnLan = prefs.getBoolean(WAKE_ON_LAN_PREF_STRING, true);
         config.virtualDisplay = prefs.getBoolean(VIRTUAL_DISPLAY_PREF_STRING, false);

@@ -34,4 +34,9 @@
     <string name="ws_session_connected">已連線至工作階段</string>
     <string name="ws_check_device">請在 %1$s 上開啟「Workstations → Device access」，確認這部裝置的存取權限。</string>
     <string name="ws_cannot_start">此版本的 Nightjar 無法啟動工作階段。</string>
+    <string name="title_work_shortcut_mode">工作快速鍵路由</string>
+    <string name="summary_work_shortcut_mode">智慧模式會將 Ctrl+C 和 Alt+Tab 等快速鍵傳送到 PC，並將視窗與 Nightjar 快速鍵留在本機。選擇遠端可將幾乎所有快速鍵傳送到 PC，選擇本機則保留在此裝置。</string>
+    <string name="work_shortcut_mode_smart">智慧</string>
+    <string name="work_shortcut_mode_local">本機</string>
+    <string name="work_shortcut_mode_remote">遠端</string>
 </resources>

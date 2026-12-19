@@ -34,4 +34,9 @@
     <string name="ws_session_connected">Рабочий сеанс подключён</string>
     <string name="ws_check_device">На компьютере %1$s откройте «Workstations → Device access» и проверьте доступ для этого устройства.</string>
     <string name="ws_cannot_start">В этой версии Nightjar нельзя начать рабочий сеанс.</string>
+    <string name="title_work_shortcut_mode">Маршрутизация рабочих горячих клавиш</string>
+    <string name="summary_work_shortcut_mode">Умный режим отправляет Ctrl+C и Alt+Tab на ПК, оставляя системные сочетания окна и Nightjar локально. Выберите Удалённый, чтобы отправлять почти всё на ПК, или Локальный, чтобы оставить их здесь.</string>
+    <string name="work_shortcut_mode_smart">Умный</string>
+    <string name="work_shortcut_mode_local">Локальный</string>
+    <string name="work_shortcut_mode_remote">Удалённый</string>
 </resources>

@@ -34,4 +34,9 @@
     <string name="ws_session_connected">Session de travail connectée</string>
     <string name="ws_check_device">Sur %1$s, ouvrez « Workstations → Device access » et vérifiez les droits de cet appareil.</string>
     <string name="ws_cannot_start">Cette version de Nightjar ne permet pas de lancer une session de travail.</string>
+    <string name="title_work_shortcut_mode">Routage des raccourcis bureau</string>
+    <string name="summary_work_shortcut_mode">Intelligent envoie Ctrl+C et Alt+Tab au PC tout en gardant les raccourcis de fenêtre et Nightjar en local. Choisissez Distant pour presque tout envoyer au PC, ou Local pour tout garder sur cet appareil.</string>
+    <string name="work_shortcut_mode_smart">Intelligent</string>
+    <string name="work_shortcut_mode_local">Sur cet appareil</string>
+    <string name="work_shortcut_mode_remote">Distant</string>
 </resources>

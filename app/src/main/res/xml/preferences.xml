@@ -506,6 +506,13 @@
             android:dialogMessage="@string/summary_checkbox_right_alt_as_meta"
             android:defaultValue="false" />
         <com.limelight.preferences.MaterialListPreference
+            android:key="list_work_shortcut_mode"
+            android:title="@string/title_work_shortcut_mode"
+            android:dialogMessage="@string/summary_work_shortcut_mode"
+            android:entries="@array/work_shortcut_mode_names"
+            android:entryValues="@array/work_shortcut_mode_values"
+            android:defaultValue="smart" />
+        <com.limelight.preferences.MaterialListPreference
             android:key="list_pc_keyboard_layout"
             android:title="@string/pc_keyboard_layout_title"
             android:dialogMessage="@string/pc_keyboard_layout_summary"
@@ -1051,7 +1058,7 @@
             android:key="checkbox_wifi_keepawake"
             android:title="@string/title_wifi_keepawake"
             android:dialogMessage="@string/summary_wifi_keepawake"
-            android:defaultValue="false" />
+            android:defaultValue="true" />
         <!-- Last resort after the local network, IPv6 and a forwarded port (InternetPlay, nightjar-core internet.rs). -->
         <com.limelight.preferences.MaterialSwitchPreference
             android:key="checkbox_internet_play"
@@ -1212,7 +1219,7 @@
             android:key="checkbox_phone_performance_hints"
             android:title="@string/title_phone_performance_hints"
             android:dialogMessage="@string/summary_phone_performance_hints"
-            android:defaultValue="true" />
+            android:defaultValue="false" />
         <com.limelight.preferences.MaterialListPreference
             android:key="list_decoder_cpu_warmup"
             android:title="@string/title_decoder_cpu_warmup"

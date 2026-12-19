@@ -319,6 +319,7 @@ public class SettingsKeysTest {
         reads.put("checkbox_capture_system_keys", new Read(true, false, c -> c.captureSystemKeys));
         reads.put("checkbox_system_keys_fullscreen_only", new Read(false, true, c -> c.systemKeysFullscreenOnly));
         reads.put("checkbox_right_alt_as_meta", new Read(false, true, c -> c.rightAltAsMeta));
+        reads.put("list_work_shortcut_mode", new Read("smart", "remote", c -> c.workShortcutMode));
         reads.put("checkbox_keyboard_follows_text_fields", new Read(true, false, c -> c.keyboardFollowsTextFields));
         reads.put("checkbox_clipboard_sync", new Read(false, true, c -> c.clipboardSync));
         reads.put("checkbox_gamepad_touchpad_as_mouse", new Read(false, true, c -> c.gamepadTouchpadAsMouse));
@@ -417,7 +418,7 @@ public class SettingsKeysTest {
         reads.put("checkbox_quick_resume", new Read(false, true, c -> c.quickResume));
         reads.put("checkbox_ui_sounds", new Read(true, false, c -> c.uiSounds));
         reads.put("list_hevc_low_latency_mode", new Read("auto", "on", c -> c.hevcLowLatencyMode));
-        reads.put("checkbox_phone_performance_hints", new Read(true, false, c -> c.phonePerformanceHints));
+        reads.put("checkbox_phone_performance_hints", new Read(false, true, c -> c.phonePerformanceHints));
         reads.put("list_decoder_cpu_warmup", new Read("off", "strong", c -> c.decoderCpuWarmup));
         reads.put("checkbox_fractional_vsync", new Read(true, false, c -> c.fractionalVsync));
         reads.put("checkbox_phase_lock", new Read(true, false, c -> c.phaseLock));
@@ -427,7 +428,7 @@ public class SettingsKeysTest {
         reads.put("checkbox_client_roaming", new Read(true, false, c -> c.clientRoaming));
         reads.put("checkbox_roaming_metered", new Read(false, true, c -> c.roamingMetered));
         reads.put("jumbo_frames", new Read(false, true, c -> c.jumboFrames));
-        reads.put("checkbox_wifi_keepawake", new Read(false, true, c -> c.wifiKeepAwake));
+        reads.put("checkbox_wifi_keepawake", new Read(true, false, c -> c.wifiKeepAwake));
         reads.put("checkbox_internet_play", new Read(true, false, c -> c.internetPlay));
         reads.put("conntest_auto", new Read(true, false, c -> c.conntestAuto));
         reads.put("checkbox_wake_on_lan", new Read(true, false, c -> c.wakeOnLan));

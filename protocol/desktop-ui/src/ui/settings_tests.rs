@@ -1044,3 +1044,32 @@ fn settings_scope_screenshots() {
         f.shoot(&dir, name);
     }
 }
+
+#[test]
+fn mcp_computer_use_subsection_warns_when_enabled_and_disables_subcontrols_when_off() {
+    let mut f = settings_with(Settings::default());
+    open_folds(&mut f);
+    in_section(&mut f, "Advanced");
+    assert!(shows(&f, "MCP Computer Use"), "{:?}", f.drawn);
+    assert!(shows(&f, "Enable MCP computer use"), "{:?}", f.drawn);
+    assert!(shows(&f, "Require session approval"), "{:?}", f.drawn);
+    assert!(shows(&f, "Human takeover cooldown"), "{:?}", f.drawn);
+    assert!(shows(&f, "Max agent actions per second"), "{:?}", f.drawn);
+    assert!(shows(&f, "Use spectator virtual display"), "{:?}", f.drawn);
+    assert!(!shows(&f, "Local AI agents can view frames and send input while enabled. Press Ctrl+Alt+Esc to stop immediately."));
+    assert!(shows(&f, "Not used without Enable MCP computer use"));
+
+    f.l.settings.mcp_computer_use_enabled = true;
+    f.settle();
+    assert!(shows(&f, "Local AI agents can view frames and send input while enabled. Press Ctrl+Alt+Esc to stop immediately."));
+    assert!(!shows(&f, "Not used without Enable MCP computer use"));
+}
+
+#[test]
+fn work_shortcut_routing_row_appears_under_mouse_and_keyboard() {
+    let mut f = settings_with(Settings::default());
+    open_folds(&mut f);
+    in_section(&mut f, "Mouse & keyboard");
+    assert!(shows(&f, "Work shortcut routing"), "{:?}", f.drawn);
+    assert!(setting_keys(&f).contains(&"work_shortcut_mode"), "{:?}", setting_keys(&f));
+}

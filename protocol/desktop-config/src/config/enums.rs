@@ -754,6 +754,28 @@ impl From<ErrorCorrection> for rubylight_protocol::fec_report::FecChoice {
     }
 }
 
+/// How workstation keyboard shortcuts are routed between this device and the remote PC.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkShortcutMode {
+    Local,
+    Remote,
+    #[default]
+    Smart,
+}
+
+impl WorkShortcutMode {
+    pub const ALL: [Self; 3] = [Self::Smart, Self::Local, Self::Remote];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Local => labels::WORK_SHORTCUT_LOCAL,
+            Self::Remote => labels::WORK_SHORTCUT_REMOTE,
+            Self::Smart => labels::WORK_SHORTCUT_SMART,
+        }
+    }
+}
+
 #[cfg(test)]
 mod mouse_mode_tests {
     use super::MouseMode;

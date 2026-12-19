@@ -67,6 +67,93 @@ pub(super) fn draw_advanced_sections(
             toggle(ui, &mut s.steamos_dock_vrr_recovery)
         });
     }
+    // Desktop-only MCP computer-use safety controls, disabled by default and never overridable
+    // per PC, game, or profile.
+    if !layered {
+        rows.group(en("MCP Computer Use"));
+        if s.mcp_computer_use_enabled {
+            rows.note(
+                tr("Local AI agents can view frames and send input while enabled. Press Ctrl+Alt+Esc to stop immediately.").to_owned(),
+                *WARN,
+            );
+        }
+        setting_row(
+            ui,
+            s,
+            rows,
+            &["mcp_computer_use_enabled"],
+            en("Enable MCP computer use"),
+            en("Allow a local MCP client to capture stream frames and send input to this session. Off by default; turn on only while actively supervising an agent."),
+            |ui, s| toggle(ui, &mut s.mcp_computer_use_enabled),
+        );
+        let mcp_on = s.mcp_computer_use_enabled;
+        rows.unused(mcp_on, || trf("Not used without {}", &[&tr("Enable MCP computer use")]));
+        setting_row(
+            ui,
+            s,
+            rows,
+            &["mcp_require_session_approval"],
+            en("Require session approval"),
+            en("Ask for explicit approval before an MCP agent can send input to a session. Leave on unless running in a dedicated isolated sandbox."),
+            |ui, s| ui.add_enabled_ui(mcp_on, |ui| toggle(ui, &mut s.mcp_require_session_approval)).inner,
+        );
+        rows.unused(mcp_on, || trf("Not used without {}", &[&tr("Enable MCP computer use")]));
+        setting_row(
+            ui,
+            s,
+            rows,
+            &["mcp_human_takeover_cooldown_ms"],
+            en("Human takeover cooldown"),
+            en("Pause agent input after you move the mouse or press a key (500 to 60000 ms). Higher values give you more time before control can resume."),
+            |ui, s| {
+                ui.add_enabled_ui(mcp_on, |ui| {
+                    slider(
+                        ui,
+                        &mut s.mcp_human_takeover_cooldown_ms,
+                        500..=60_000,
+                        500.0,
+                        |v| format!("{v} ms"),
+                        |rail| rail,
+                        |field| field.suffix(" ms"),
+                    )
+                })
+                .inner
+            },
+        );
+        rows.unused(mcp_on, || trf("Not used without {}", &[&tr("Enable MCP computer use")]));
+        setting_row(
+            ui,
+            s,
+            rows,
+            &["mcp_max_actions_per_sec"],
+            en("Max agent actions per second"),
+            en("Cap how many mouse or keyboard actions an MCP agent can send each second (1 to 60). Lower values make runaway scripts easier to interrupt."),
+            |ui, s| {
+                ui.add_enabled_ui(mcp_on, |ui| {
+                    slider(
+                        ui,
+                        &mut s.mcp_max_actions_per_sec,
+                        1..=60,
+                        1.0,
+                        |v| format!("{v}"),
+                        |rail| rail,
+                        |field| field,
+                    )
+                })
+                .inner
+            },
+        );
+        rows.unused(mcp_on, || trf("Not used without {}", &[&tr("Enable MCP computer use")]));
+        setting_row(
+            ui,
+            s,
+            rows,
+            &["mcp_spectator_virtual_display"],
+            en("Use spectator virtual display"),
+            en("Prefer an isolated virtual display when an MCP agent takes control of a session. Leave on to keep your main desktop separate from agent input."),
+            |ui, s| ui.add_enabled_ui(mcp_on, |ui| toggle(ui, &mut s.mcp_spectator_virtual_display)).inner,
+        );
+    }
     // The player's own keys for SteamGridDB and IGDB, for the whole app: kept apart from the
     // settings (`crate::game_info`), taken in when a field is left.
     if !layered {

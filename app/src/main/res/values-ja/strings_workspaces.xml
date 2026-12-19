@@ -34,4 +34,9 @@
     <string name="ws_session_connected">作業セッションに接続しました</string>
     <string name="ws_check_device">%1$s で「Workstations → Device access」を開き、このデバイスのアクセス権を確認してください。</string>
     <string name="ws_cannot_start">このバージョンの Nightjar では作業セッションを開始できません。</string>
+    <string name="title_work_shortcut_mode">ワーク用ショートカットの転送</string>
+    <string name="summary_work_shortcut_mode">スマートは Ctrl+C や Alt+Tab を PC に送り、ウィンドウ操作や Nightjar のショートカットは手元に残します。ほぼすべてを PC に送るならリモート、手元に残すならローカルを選びます。</string>
+    <string name="work_shortcut_mode_smart">スマート</string>
+    <string name="work_shortcut_mode_local">ローカル</string>
+    <string name="work_shortcut_mode_remote">リモート</string>
 </resources>

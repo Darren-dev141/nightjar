@@ -34,4 +34,9 @@
     <string name="ws_session_connected">Sessão de trabalho conectada</string>
     <string name="ws_check_device">Em %1$s, abra “Workstations → Device access” e verifique o acesso deste dispositivo.</string>
     <string name="ws_cannot_start">Esta versão do Nightjar não permite iniciar uma sessão de trabalho.</string>
+    <string name="title_work_shortcut_mode">Roteamento de atalhos de trabalho</string>
+    <string name="summary_work_shortcut_mode">Inteligente envia atalhos como Ctrl+C e Alt+Tab ao PC e mantém locais os de janela e do Nightjar. Escolha Remoto para enviar quase tudo ao PC ou Local para manter os atalhos neste dispositivo.</string>
+    <string name="work_shortcut_mode_smart">Inteligente</string>
+    <string name="work_shortcut_mode_local">Local (dispositivo)</string>
+    <string name="work_shortcut_mode_remote">Remoto</string>
 </resources>

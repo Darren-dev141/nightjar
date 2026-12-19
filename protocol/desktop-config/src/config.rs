@@ -426,6 +426,21 @@ pub struct Settings {
     pub gamepad_motion_fallback: bool,
     /// Allow Bluetooth HFP microphone routing on mobile (may lower Bluetooth audio quality).
     pub mic_allow_bluetooth: bool,
+    /// Workstation keyboard shortcut routing (`local`, `remote`, or `smart`).
+    pub work_shortcut_mode: WorkShortcutMode,
+    /// Desktop-only: master switch allowing a local MCP computer-use client to capture frames and
+    /// inject input. Disabled by default; never overridable per PC, game, or profile.
+    pub mcp_computer_use_enabled: bool,
+    /// Desktop-only: require explicit human approval before an MCP agent can send input.
+    pub mcp_require_session_approval: bool,
+    /// Desktop-only: cooldown after human input before an MCP agent may resume (500..=60000 ms).
+    #[serde(deserialize_with = "migrate::mcp_cooldown_ms")]
+    pub mcp_human_takeover_cooldown_ms: u32,
+    /// Desktop-only: sliding 1-second cap on MCP agent input actions (1..=60).
+    #[serde(deserialize_with = "migrate::mcp_max_actions_per_sec")]
+    pub mcp_max_actions_per_sec: u32,
+    /// Desktop-only: prefer an isolated spectator virtual display during MCP agent control.
+    pub mcp_spectator_virtual_display: bool,
 }
 
 impl Default for Settings {
@@ -514,6 +529,21 @@ impl Settings {
     pub fn field_differs(&self, other: &Self, key: &str) -> bool {
         override_fields::field_differs(self, other, key).unwrap_or(false)
     }
+
+    /// Builds the fail-closed MCP computer-use guardrail configuration from these settings.
+    pub fn mcp_guard_config(&self) -> rubylight_native_api::mcp_ipc::AgentGuardConfig {
+        rubylight_native_api::mcp_ipc::AgentGuardConfig {
+            enabled: self.mcp_computer_use_enabled,
+            require_session_approval: self.mcp_require_session_approval,
+            human_takeover_cooldown_ms: u64::from(self.mcp_human_takeover_cooldown_ms.clamp(500, 60_000)),
+            max_actions_per_sec: self.mcp_max_actions_per_sec.clamp(
+                rubylight_native_api::mcp_ipc::MIN_MAX_ACTIONS_PER_SEC,
+                rubylight_native_api::mcp_ipc::MAX_MAX_ACTIONS_PER_SEC,
+            ),
+            prefer_spectator_virtual_display: self.mcp_spectator_virtual_display,
+            ..Default::default()
+        }
+    }
 }
 
 /// The settings page's name for what [`Settings::gpu_need`] found, for a refusal to translate.
@@ -599,6 +629,9 @@ pub(super) mod labels {
     pub const PROFILE_NAME_TAKEN: &str = en("A profile already uses that name.");
     pub const PROFILE_LIMIT: &str = en("You can save up to 50 profiles.");
     pub const PROFILE_NO_IDS: &str = en("No profile IDs available.");
+    pub const WORK_SHORTCUT_SMART: &str = en("Smart");
+    pub const WORK_SHORTCUT_LOCAL: &str = en("Local");
+    pub const WORK_SHORTCUT_REMOTE: &str = en("Remote");
 }
 
 #[cfg(test)]

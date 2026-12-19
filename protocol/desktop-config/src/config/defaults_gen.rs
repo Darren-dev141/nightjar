@@ -183,6 +183,12 @@ pub const DESKTOP_SETTING_KEYS: &[&str] = &[
     "hdr_max_brightness",
     "gamepad_motion_fallback",
     "mic_allow_bluetooth",
+    "work_shortcut_mode",
+    "mcp_computer_use_enabled",
+    "mcp_require_session_approval",
+    "mcp_human_takeover_cooldown_ms",
+    "mcp_max_actions_per_sec",
+    "mcp_spectator_virtual_display",
 ];
 
 /// Desktop `Settings` keys permitted in per-PC, per-game, or named profile overrides.
@@ -313,6 +319,7 @@ pub const DESKTOP_OVERRIDE_KEYS: &[&str] = &[
     "hdr_max_brightness",
     "gamepad_motion_fallback",
     "mic_allow_bluetooth",
+    "work_shortcut_mode",
 ];
 
 /// Generated default values for [`Settings`].
@@ -405,7 +412,7 @@ pub(super) fn default_settings() -> Settings {
         client_roaming: true,
         roaming_metered: false,
         jumbo_frames: false,
-        wifi_keepawake: false,
+        wifi_keepawake: true,
         packet_size: 0,
         internet_play: true,
         wake_on_lan: true,
@@ -485,5 +492,11 @@ pub(super) fn default_settings() -> Settings {
         hdr_max_brightness: false,
         gamepad_motion_fallback: false,
         mic_allow_bluetooth: false,
+        work_shortcut_mode: super::WorkShortcutMode::Smart,
+        mcp_computer_use_enabled: false,
+        mcp_require_session_approval: true,
+        mcp_human_takeover_cooldown_ms: 5_000,
+        mcp_max_actions_per_sec: 10,
+        mcp_spectator_virtual_display: true,
     }
 }

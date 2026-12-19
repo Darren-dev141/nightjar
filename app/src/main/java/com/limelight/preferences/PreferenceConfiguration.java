@@ -176,6 +176,8 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     }
 
     public boolean rightAltAsMeta;
+    /** Workstation keyboard shortcut routing ("smart", "local", or "remote"). */
+    public String workShortcutMode = "smart";
     public boolean keyboardFollowsTextFields;
     public boolean clipboardSync;
     public AnalogStickForScrolling analogStickForScrolling;
@@ -254,7 +256,7 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public boolean clientRoaming, roamingMetered;
     /** Jumbo video packets (Rubylight's MaxVideoPacket and x-rl-max-packet-size). Off by default. */
     public boolean jumboFrames;
-    /** Keep Wi-Fi awake (Rubylight's WifiKeepAwakeVersion and x-rl-video[0].wifiKeepAwake). Off by default. */
+    /** Keep Wi-Fi awake (Rubylight's WifiKeepAwakeVersion and x-rl-video[0].wifiKeepAwake). On by default. */
     public boolean wifiKeepAwake;
     /** Play over the internet: a punched path to a PC that offers it, after every direct path. */
     public boolean internetPlay;
@@ -495,7 +497,14 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public static PreferenceConfiguration readPreferences(Context context, String hostUuid, HostCapabilities caps,
                                                           String appUuid, int appId, StreamLayers.Network network,
                                                           StreamScreen screen) {
-        return PreferenceReader.readLayered(context, hostUuid, caps, appUuid, appId, network, screen);
+        return readPreferences(context, hostUuid, caps, appUuid, null, appId, network, screen);
+    }
+
+    /** As above, also accepting the native library {@code stableId} as fallback when {@code appUuid} is empty. */
+    public static PreferenceConfiguration readPreferences(Context context, String hostUuid, HostCapabilities caps,
+                                                          String appUuid, String stableId, int appId,
+                                                          StreamLayers.Network network, StreamScreen screen) {
+        return PreferenceReader.readLayered(context, hostUuid, caps, appUuid, stableId, appId, network, screen);
     }
 
     /** The codec for all PCs, or the device's own choice when that is PyroWave too. */

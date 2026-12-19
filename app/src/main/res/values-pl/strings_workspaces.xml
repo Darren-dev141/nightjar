@@ -34,4 +34,9 @@
     <string name="ws_session_connected">Połączono z sesją pracy</string>
     <string name="ws_check_device">Na komputerze %1$s otwórz „Workstations → Device access” i sprawdź dostęp dla tego urządzenia.</string>
     <string name="ws_cannot_start">Ta wersja Nightjar nie pozwala rozpocząć sesji pracy.</string>
+    <string name="title_work_shortcut_mode">Kierowanie skrótów roboczych</string>
+    <string name="summary_work_shortcut_mode">Inteligentny wysyła skróty jak Ctrl+C i Alt+Tab na PC, zostawiając skróty okna i Nightjar lokalnie. Wybierz Zdalny, aby wysyłać niemal wszystko na PC, lub Lokalny, aby zostawić je na tym urządzeniu.</string>
+    <string name="work_shortcut_mode_smart">Inteligentny</string>
+    <string name="work_shortcut_mode_local">Lokalny</string>
+    <string name="work_shortcut_mode_remote">Zdalny</string>
 </resources>
