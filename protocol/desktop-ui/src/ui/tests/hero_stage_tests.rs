@@ -64,11 +64,17 @@ fn phone_art_is_edge_to_edge_and_the_bookmark_never_uses_an_old_running_flag() {
     let menu = rect_of(&f, Id::unique("hero-options"));
     assert!(play.top() > photo.bottom() && play.right() < menu.left() && play.height() >= 48.0);
     let pc = &mut f.hosts.list[0];
+    let current = pc.info.as_ref().unwrap().current_game;
     pc.info.as_mut().unwrap().current_game = 0;
     pc.native.library_live = false;
     f.settle();
     assert!(!marked(&f));
+    // Live, the library marks the PC's game running for every device, while serverinfo names it
+    // to its owner alone: another device's game earns no bookmark here.
     f.hosts.list[0].native.library_live = true;
+    f.settle();
+    assert!(!marked(&f));
+    f.hosts.list[0].info.as_mut().unwrap().current_game = current;
     f.settle();
     assert!(marked(&f));
     f.hosts.list[0].reach = Reach::Offline;

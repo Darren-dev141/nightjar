@@ -279,8 +279,10 @@ fn the_go_hint_names_what_the_control_does() {
     f.l.go(Screen::Game { host: pc, app: 1000 });
     f.settle();
     tab_until(&mut f, "Play", "Play");
-    // A running game: Resume, and its Quit game by its name.
+    // A running game of this device's (serverinfo names it to its owner): Resume, and its Quit
+    // game by its name.
     Arc::make_mut(f.hosts.list[0].native.library.as_mut().unwrap()).games[0].running = true;
+    f.hosts.list[0].info.as_mut().unwrap().current_game = 1000;
     f.settle();
     tab_until(&mut f, "Resume", "Resume");
     f.l.go(Screen::Home);

@@ -1293,6 +1293,14 @@ impl Launcher {
                 detail.can_start &= detail.installed;
                 detail.other_running = Some(running_name(host));
             }
+        } else if online
+            && console::runs_for_another_device(source, app_id, host.info.as_ref().map(|info| (info.current_game != 0).then_some(info.current_game)))
+        {
+            // Another device left it running: the library marks it for every device, serverinfo
+            // only for its owner, and a resume from here is refused as no longer running. Play
+            // joins or takes it over on the PC; Quit game stays.
+            detail.state = GameState::Idle;
+            detail.can_start &= detail.installed;
         }
         let resumes = detail.resumes() || classic_running;
         let other_running = if resumes {
