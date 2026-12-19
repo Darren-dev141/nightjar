@@ -37,20 +37,18 @@ use std::sync::atomic::Ordering;
 use nightjar_core::session;
 use nightjar_core::session::{DecodeStatus, VideoSetup};
 use nightjar_core::video::Frame;
-#[cfg(target_os = "linux")]
-use nightjar_core::video::FrameType;
 
 #[cfg(target_os = "linux")]
 use super::Decoded;
 use super::Shared;
-use super::native_common::{H264HevcParsers, dmabuf_rung_eligible, native_codec_of};
 #[cfg(target_os = "linux")]
 use super::native_common::{
-    Parsed, arm_stall_since, check_stall, codec_label, finish_rebuild, frame_pts,
-    is_eight_bit_420_h264_hevc, meta_color_range_for, meta_color_space_for, meta_color_trc,
-    note_decoded_progress, parsed_display_size, parsed_is_keyframe, parsed_sei,
-    parsed_transfer_characteristics, pipeline_full_status, record_decode_window, visible_crop,
+    DmabufMetaInput, ParseErrorCtx, Parsed, arm_stall_since, build_dmabuf_meta, check_stall,
+    finish_rebuild, frame_pts, handle_parse_error, note_decoded_progress, parsed_display_size,
+    parsed_is_keyframe, record_decode_window, record_pipeline_full_drop,
+    require_eight_bit_420_dmabuf, resolve_picture_geometry,
 };
+use super::native_common::{H264HevcParsers, native_codec_of};
 use crate::native_decode::Codec;
 
 /// Whether the presenter can import native VA-API pictures: `upload_vaapi` in the
@@ -62,40 +60,9 @@ pub(super) fn presenter_wired() -> bool {
     cfg!(target_os = "linux")
 }
 
-/// The native rung's pure gate: native decoders on (the shared resolver's verdict:
-/// the `native_decoders` setting, overridden by `NIGHTJAR_NATIVE_DECODER`),
-/// H.264 or HEVC (the VA-API session opens no other codec — AV1 stays refused
-/// visibly this wave), 8-bit (the EGL importer takes NV12 layers only, see the
-/// header), not 4:4:4, unpacked, not refused this stream, a presenter that can
-/// import the session's pictures, a probed VA-API render node offering the
-/// codec, and no specific hardware decoder requested (`Hardware::Auto`): an
-/// explicit VAAPI/Software (or any other single-backend) choice is the user's
-/// selection and this rung must never override it, mirroring the other rungs.
+/// The native rung's pure gate (see [`super::native_common::dmabuf_rung_eligible`]).
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-#[allow(clippy::too_many_arguments)]
-pub(super) fn rung_eligible(
-    native_on: bool,
-    codec: Codec,
-    ten_bit: bool,
-    chroma444: bool,
-    chroma_packing: u8,
-    refused: bool,
-    presenter_ready: bool,
-    device_found: bool,
-    auto_hardware: bool,
-) -> bool {
-    dmabuf_rung_eligible(
-        native_on,
-        codec,
-        ten_bit,
-        chroma444,
-        chroma_packing,
-        refused,
-        presenter_ready,
-        device_found,
-        auto_hardware,
-    )
-}
+pub(super) use super::native_common::dmabuf_rung_eligible as rung_eligible;
 
 /// The decoder name the rung announces.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -237,11 +204,15 @@ impl VaapiDirect {
         self.opened_key = None;
         self.parsers.reset(self.codec);
         self.last_decoded_count = self.shared.counters.decoded.load(Ordering::Relaxed);
-        finish_rebuild(&mut self.stall_since_us, &mut self.said_full, &mut self.rebuilds);
+        finish_rebuild(
+            &mut self.stall_since_us,
+            &mut self.said_full,
+            &mut self.rebuilds,
+        );
     }
 
     fn submit_frame_linux(&mut self, frame: &Frame) -> Result<DecodeStatus, String> {
-        use crate::media::{Picture, V4l2Meta};
+        use crate::media::Picture;
         use crate::native_decode::vaapi_decode::{VaSessionParams, VaapiDecodeError};
 
         let now_us = session::now_us();
@@ -266,29 +237,24 @@ impl VaapiDirect {
                         .into(),
                 );
             }
-            let parsed_result = self.parsers.parse_access_unit(self.codec, frame.data());
-            let parsed = match parsed_result {
+            let parsed = match self.parsers.parse_access_unit(self.codec, frame.data()) {
                 Ok(parsed) => parsed,
                 Err(error) => {
-                    if self.session.is_none() && !rebuilt && frame.frame_type != FrameType::Idr {
-                        // No session yet and this is not the key frame that would open one.
-                        // (`!rebuilt`: a fresh parser that cannot re-parse the retry AU
-                        // has spent the one rebuild — that is the sticky fallback below,
-                        // not another pictureless wait for a keyframe.)
-                        arm_stall_since(&mut self.stall_since_us, started);
-                        return Ok(DecodeStatus::NeedIdr);
-                    }
-                    self.shared
-                        .counters
-                        .decode_errors
-                        .fetch_add(1, Ordering::Relaxed);
-                    return Err(format!(
-                        "native VA-API {} could not parse the access unit: {error}",
-                        codec_label(self.codec)
-                    ));
+                    return handle_parse_error(
+                        &self.shared,
+                        &mut self.stall_since_us,
+                        ParseErrorCtx {
+                            started,
+                            waiting_for_idr: self.session.is_none(),
+                            rebuilt,
+                            frame_type: frame.frame_type,
+                            backend_label: "native VA-API",
+                            codec: self.codec,
+                        },
+                        error,
+                    );
                 }
             };
-            let transfer = parsed_transfer_characteristics(&parsed);
             // HLG (transfer 18) is accepted here, as on the V4L2 rung: the
             // parsed transfer rides each picture's meta at queue time via
             // `meta_color_trc`, where the presenter's HLG route
@@ -297,16 +263,12 @@ impl VaapiDirect {
             // NV12 layers and the session opens 8-bit only), so a stream outside
             // that shape parsed here refuses visibly and is never copied through
             // another path.
-            if !is_eight_bit_420_h264_hevc(&parsed) {
-                self.shared
-                    .counters
-                    .decode_errors
-                    .fetch_add(1, Ordering::Relaxed);
-                return Err(
-                    "native VA-API only decodes 8-bit 4:2:0 H.264/HEVC (10-bit and 4:4:4 are refused here, not copied)"
-                        .to_owned(),
-                );
-            }
+            require_eight_bit_420_dmabuf(
+                &self.shared,
+                &parsed,
+                "native VA-API",
+                "10-bit and 4:4:4 are refused here, not copied",
+            )?;
             let (params, bit_depth, chroma_format_idc) = match &parsed {
                 Parsed::H264(info) => (
                     VaSessionParams::h264(&info.params),
@@ -398,18 +360,13 @@ impl VaapiDirect {
                     match decode_once() {
                         Ok(decoded) => decoded,
                         Err(VaapiDecodeError::PipelineFull) => {
-                            self.shared
-                                .counters
-                                .replaced
-                                .fetch_add(1, Ordering::Relaxed);
-                            arm_stall_since(&mut self.stall_since_us, started);
-                            if !self.said_full {
-                                self.said_full = true;
-                                eprintln!(
-                                    "nightjar: native VA-API: every surface is leased or referenced, dropping this frame (counted, not repeated)"
-                                );
-                            }
-                            return Ok(pipeline_full_status(false));
+                            return Ok(record_pipeline_full_drop(
+                                &self.shared,
+                                &mut self.stall_since_us,
+                                &mut self.said_full,
+                                started,
+                                "nightjar: native VA-API: every surface is leased or referenced, dropping this frame (counted, not repeated)",
+                            ));
                         }
                         Err(error) => {
                             self.shared
@@ -437,36 +394,22 @@ impl VaapiDirect {
             self.stall_since_us = None;
 
             let (p_display_w, p_display_h) = parsed_display_size(&parsed);
-            let sei = parsed_sei(&parsed);
             let setup = self.setup;
             let pts = frame_pts(frame.number, frame.rtp_timestamp);
-            let (width, height) = (
-                i32::try_from(p_display_w).unwrap_or(setup.width),
-                i32::try_from(p_display_h).unwrap_or(setup.height),
-            );
             let (lease_w, lease_h) = decoded.lease.coded_size();
-            let (coded_width, coded_height) = (
-                i32::try_from(lease_w).unwrap_or(width),
-                i32::try_from(lease_h).unwrap_or(height),
-            );
-            let visible = visible_crop(width, height, coded_width, coded_height);
-            let meta = V4l2Meta {
+            let (width, height, coded_width, coded_height, visible) =
+                resolve_picture_geometry(setup, p_display_w, p_display_h, lease_w, lease_h);
+            let meta = build_dmabuf_meta(DmabufMetaInput {
+                setup: &setup,
+                parsed: &parsed,
                 width,
                 height,
                 coded_width,
                 coded_height,
                 ten_bit: false,
                 pts,
-                color_space: meta_color_space_for(&setup, &parsed),
-                color_range: meta_color_range_for(&setup, &parsed),
-                // The AU's parsed VUI transfer (18 for HLG), so the presenter's
-                // HLG route can fire; undescribed reads as 0.
-                color_trc: meta_color_trc(transfer),
-                centred_chroma: false,
-                hdr10_plus_peak: sei.hdr10_plus_peak,
-                dolby_vision: sei.dolby_vision,
                 session_generation: decoded.lease.generation(),
-            };
+            });
             self.shared.queue(Decoded {
                 picture: Picture::VaapiVideo {
                     lease: Box::new(decoded.lease),
@@ -494,107 +437,6 @@ impl VaapiDirect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::native_common::{
-        SILENT_STALL_US, arm_stall, meta_color_trc, pipeline_full_status,
-    };
-
-    #[test]
-    fn rung_gate_needs_every_condition() {
-        // (native_on, codec, ten_bit, chroma444, packing, refused, presenter_ready, device_found, auto_hardware)
-        let base = (
-            true,
-            Codec::H264,
-            false,
-            false,
-            0u8,
-            false,
-            true,
-            true,
-            true,
-        );
-        let run = |gate: &dyn Fn(bool, Codec, bool, bool, u8, bool, bool, bool, bool) -> bool| {
-            gate(
-                base.0, base.1, base.2, base.3, base.4, base.5, base.6, base.7, base.8,
-            )
-        };
-        assert!(run(&rung_eligible), "all conditions met opens the rung");
-        assert!(
-            rung_eligible(
-                base.0,
-                Codec::Hevc,
-                base.2,
-                base.3,
-                base.4,
-                base.5,
-                base.6,
-                base.7,
-                base.8
-            ),
-            "HEVC 8-bit opens the rung like H.264"
-        );
-        assert!(
-            !rung_eligible(
-                false, base.1, base.2, base.3, base.4, base.5, base.6, base.7, base.8
-            ),
-            "native decoders off"
-        );
-        assert!(
-            !rung_eligible(
-                base.0,
-                Codec::Av1,
-                base.2,
-                base.3,
-                base.4,
-                base.5,
-                base.6,
-                base.7,
-                base.8
-            ),
-            "AV1: the VA-API session opens H.264/HEVC only this wave"
-        );
-        assert!(
-            !rung_eligible(
-                base.0, base.1, true, base.3, base.4, base.5, base.6, base.7, base.8
-            ),
-            "10-bit: the EGL importer takes NV12 layers only (refused at the rung)"
-        );
-        assert!(
-            !rung_eligible(
-                base.0, base.1, base.2, true, base.4, base.5, base.6, base.7, base.8
-            ),
-            "4:4:4"
-        );
-        assert!(
-            !rung_eligible(
-                base.0, base.1, base.2, base.3, 1, base.5, base.6, base.7, base.8
-            ),
-            "packed"
-        );
-        assert!(
-            !rung_eligible(
-                base.0, base.1, base.2, base.3, base.4, true, base.6, base.7, base.8
-            ),
-            "refused this stream"
-        );
-        assert!(
-            !rung_eligible(
-                base.0, base.1, base.2, base.3, base.4, base.5, false, base.7, base.8
-            ),
-            "presenter cannot import yet"
-        );
-        assert!(
-            !rung_eligible(
-                base.0, base.1, base.2, base.3, base.4, base.5, base.6, false, base.8
-            ),
-            "no probed VA-API render node"
-        );
-        assert!(
-            !rung_eligible(
-                base.0, base.1, base.2, base.3, base.4, base.5, base.6, base.7, false
-            ),
-            "a specific hardware decoder was requested: the rung must not override the user's selection"
-        );
-    }
 
     #[test]
     fn presenter_wiring_gates_the_rung_on_its_lease_contract() {
@@ -637,54 +479,6 @@ mod tests {
     }
 
     #[test]
-    fn stall_bound_is_the_shared_one_and_a_half_seconds() {
-        assert_eq!(SILENT_STALL_US, 1_500_000);
-    }
-
-    #[test]
-    fn meta_color_trc_carries_the_parsed_transfer_including_hlg() {
-        // HLG is accepted on this rung and carried as 18 so the presenter's
-        // HLG route (`hdr && color_trc == TRC_HLG`) fires; PQ/SDR keep their
-        // values and no colour description reads as unspecified, as before.
-        assert_eq!(
-            meta_color_trc(Some(18)),
-            18,
-            "ARIB STD-B67 (HLG) transfer 18 is carried into the meta, not refused"
-        );
-        assert_eq!(meta_color_trc(Some(16)), 16, "PQ transfer 16");
-        assert_eq!(meta_color_trc(Some(1)), 1, "BT.709 transfer 1 is not HLG");
-        assert_eq!(
-            meta_color_trc(None),
-            0,
-            "no colour description reads as unspecified, as before"
-        );
-        assert_eq!(
-            meta_color_trc(Some(0)),
-            0,
-            "signalled unspecified reads as 0"
-        );
-    }
-
-    #[test]
-    fn stall_arming_starts_once_and_never_restarts() {
-        assert_eq!(
-            arm_stall(None, 100),
-            Some(100),
-            "first no-output submit arms"
-        );
-        assert_eq!(
-            arm_stall(Some(100), 200),
-            Some(100),
-            "a running stall keeps its start (the 1.5 s bound is not restarted)"
-        );
-        assert_eq!(
-            arm_stall(None, 300),
-            Some(300),
-            "after output cleared it, the next no-output submit arms afresh"
-        );
-    }
-
-    #[test]
     fn same_size_profile_change_rebuilds_instead_of_flushing_stale_config() {
         let base = OpenedKey {
             size: (1920, 1080),
@@ -714,47 +508,6 @@ mod tests {
             classify_key_change(base, new_profile, true, true),
             KeyChangeAction::Refuse,
             "second mismatch after rebuild must refuse"
-        );
-        assert_eq!(pipeline_full_status(true), DecodeStatus::Ok);
-        assert_eq!(pipeline_full_status(false), DecodeStatus::NeedIdr);
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn parsed_keyframe_detection_reads_each_codec_shape() {
-        use crate::native_decode::{HevcParser, Parser};
-        // Linux-only: `Parsed` exists only there. First AU of each bundled
-        // clip is the IDR carrying the parameter sets; the host's own IDR
-        // marking also counts on its own. (FrameType is in scope via the
-        // module's Linux import.)
-        let h264 = crate::mp4::read(crate::latency_bench::H264_CLIP)
-            .expect("bundled H.264 clip")
-            .samples;
-        let mut parser = Parser::new();
-        let idr = parser
-            .parse_access_unit(Codec::H264, &h264[0])
-            .expect("first H.264 AU parses");
-        assert!(idr.is_idr, "the clip opens on an IDR");
-        let parsed = Parsed::H264(Box::new(idr));
-        assert!(
-            parsed_is_keyframe(&parsed, FrameType::P),
-            "parsed IDR counts"
-        );
-        assert!(
-            parsed_is_keyframe(&parsed, FrameType::Idr),
-            "host IDR marking counts too"
-        );
-
-        let hevc = crate::mp4::read(crate::latency_bench::HEVC_CLIP)
-            .expect("bundled HEVC clip")
-            .samples;
-        let mut hevc_parser = HevcParser::new();
-        let idr = hevc_parser
-            .parse_access_unit(&hevc[0])
-            .expect("first HEVC AU parses");
-        assert!(
-            parsed_is_keyframe(&Parsed::Hevc(Box::new(idr)), FrameType::P),
-            "the HEVC clip opens on an IDR"
         );
     }
 }

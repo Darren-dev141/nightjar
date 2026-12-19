@@ -1,13 +1,19 @@
 //! Unit tests for the native AV1 Vulkan Video decoder (`native_decode/vk_decode_av1.rs`).
 
-use super::*;
 use super::super::vk_common::pool_initial_layout;
-use super::super::vk_decode::{
-    color_range, find_memory_type, plane0_bytes_per_sample, plane0_staging_format,
-    readback_post_copy_barrier, readback_pre_copy_barrier,
+use super::super::vk_common::test_helpers::{
+    bench_stats, display_order_hashes, ffmpeg_luma_hashes, ffmpeg_luma10_hashes,
+    vk10_luma_code_bytes,
 };
+use super::super::vk_decode::{
+    DeviceGuard, DeviceOwnership, SemaphoreGuard, color_range, find_memory_type,
+    plane0_bytes_per_sample, plane0_staging_format, readback_post_copy_barrier,
+    readback_pre_copy_barrier,
+};
+use super::*;
 use crate::latency_bench::AV1_CLIP;
 use crate::native_decode::Av1Parser;
+use std::sync::atomic::Ordering;
 
 fn clip_samples() -> Vec<Vec<u8>> {
     crate::mp4::read(AV1_CLIP).unwrap().samples
@@ -76,21 +82,6 @@ fn av1_profile1_fixtures_parse_as_444_and_admit() {
     }
 }
 
-/// A Vulkan 10-bit plane-0 copy (`copy_plane0_to_host`, samples in the high bits of
-/// each 16-bit word) reduced to true 10-bit codes packed little-endian — the same
-/// code values a low-bits `yuv420p10le` software plane holds. `>> 6` is exact for a
-/// raw `code << 6` word and also inverts the `G10X6` to `R16` UNORM conversion
-/// (`round(code * 65535 / 1023) >> 6 == code` for every 10-bit code), so both sides
-/// of the 10-bit hash compare hash identical codes (see `ffmpeg_luma10_hashes`).
-fn vk10_luma_code_bytes(plane: &[u8]) -> Vec<u8> {
-    plane
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .flat_map(|word| (u16::from_le_bytes(*word) >> 6).to_le_bytes())
-        .collect()
-}
-
 /// Whether a parsed AV1 picture is presented: a coded frame with
 /// `show_frame` set, or a `show_existing_frame` header re-presenting an
 /// earlier hidden frame. Hidden coded frames are decoded (they refresh
@@ -98,23 +89,6 @@ fn vk10_luma_code_bytes(plane: &[u8]) -> Vec<u8> {
 /// gates decode them and hash only shown pictures.
 fn picture_is_shown(info: &Av1PictureInfo) -> bool {
     info.frame.show_existing_frame || info.frame.show_frame
-}
-
-/// The gate hashes in display order: AV1 pictures decode in decode order
-/// (hidden frames first), while the FFmpeg reference emits shown pictures
-/// in display order — ascending `order_hint`, with a `show_existing_frame`
-/// picture carrying its shown frame's hint (the parser resolves it).
-/// Sorting the shown `(order_hint, hash)` pairs and taking the first
-/// `count` makes the sequences comparable; on an in-order clip (the 8-bit
-/// bench clip) the stable sort is a no-op.
-fn display_order_hashes(order_hint_hashes: &[(u32, String)], count: usize) -> Vec<String> {
-    let mut sorted: Vec<(u32, String)> = order_hint_hashes.to_vec();
-    sorted.sort_by_key(|(hint, _)| *hint);
-    sorted
-        .into_iter()
-        .take(count)
-        .map(|(_, hash)| hash)
-        .collect()
 }
 
 #[test]
@@ -547,19 +521,6 @@ fn probe_permutation_identifies_expanded_tile_segments() {
     );
 }
 
-#[test]
-fn vk10_luma_codes_drop_the_high_bits_padding() {
-    let plane: Vec<u8> = [0u16, 1 << 6, 512 << 6, 1023 << 6]
-        .iter()
-        .flat_map(|word| word.to_le_bytes())
-        .collect();
-    let expected: Vec<u8> = [0u16, 1, 512, 1023]
-        .iter()
-        .flat_map(|code| code.to_le_bytes())
-        .collect();
-    assert_eq!(vk10_luma_code_bytes(&plane), expected);
-}
-
 /// The Profile 0 fixture is what the 10-bit gates claim it is (sequence profile 0,
 /// bit depth 10, 1080p60 shape) and the software reference path decodes it to
 /// 10-bit pictures — the frames
@@ -578,6 +539,7 @@ fn av1_profile0_10bit_clip_is_profile0_and_decodes_in_software() {
     assert_eq!(first.params.seq_profile, 0, "Profile 0");
     assert_eq!(first.params.bit_depth, 10, "10-bit");
     match ffmpeg_luma10_hashes(
+        crate::media::Codec::Av1,
         &clip.samples,
         5,
         u32::from(clip.width),
@@ -609,52 +571,6 @@ fn picture_at(index: usize) -> (Vec<u8>, Av1PictureInfo) {
         info = Some(parser.parse_access_unit(au).unwrap());
     }
     (samples[index].clone(), info.expect("index in range"))
-}
-
-#[test]
-fn pool_images_enter_their_role_layouts() {
-    assert!(
-        pool_initial_layout(true) == vk::ImageLayout::VIDEO_DECODE_DPB_KHR,
-        "DPB images are reference/setup slots"
-    );
-    assert!(
-        pool_initial_layout(false) == vk::ImageLayout::VIDEO_DECODE_DST_KHR,
-        "distinct output images are decode destinations"
-    );
-}
-
-#[test]
-fn open_refuses_formats_lacking_decode_features() {
-    let dpb = vk::FormatFeatureFlags::VIDEO_DECODE_DPB_KHR;
-    let dst = vk::FormatFeatureFlags::VIDEO_DECODE_OUTPUT_KHR;
-    let storage = vk::FormatFeatureFlags::STORAGE_IMAGE;
-    assert!(
-        !format_features_refused(dpb, dst),
-        "distinct DPB format with VIDEO_DECODE_DPB alone suffices"
-    );
-    assert!(
-        format_features_refused(dst, dpb),
-        "DPB format without the DPB feature refuses"
-    );
-    assert!(
-        format_features_refused(dpb | dst, dpb),
-        "output format without the OUTPUT feature refuses"
-    );
-    assert!(
-        format_features_refused(
-            vk::FormatFeatureFlags::empty(),
-            vk::FormatFeatureFlags::empty()
-        ),
-        "featureless picked formats refuse"
-    );
-    assert!(
-        !format_features_refused(dpb | dst, dst),
-        "complete picked formats open"
-    );
-    assert!(
-        !format_features_refused(dpb | dst | storage, dst | storage),
-        "extra features (incl. STORAGE) do not refuse"
-    );
 }
 
 #[test]
@@ -723,7 +639,16 @@ fn sign_bias_masks_pass_whole_to_active_and_setup_infos() {
 
     // OrderHints[8] must carry named reference hints (`frame.order_hints`), not raw slots.
     let mut named = info.frame.clone();
-    named.slot_order_hints = [Some(10), Some(11), Some(12), Some(13), Some(14), Some(15), Some(16), Some(17)];
+    named.slot_order_hints = [
+        Some(10),
+        Some(11),
+        Some(12),
+        Some(13),
+        Some(14),
+        Some(15),
+        Some(16),
+        Some(17),
+    ];
     named.order_hints = [0, 16, 15, 14, 13, 12, 11, 10];
     assert_eq!(order_hints_u8(&named), [0, 16, 15, 14, 13, 12, 11, 10]);
 
@@ -1399,8 +1324,8 @@ fn vk_decode_av1_clip_luma_matches_ffmpeg() {
     eprintln!(
         "vk_decode_av1 gate: mode={} dpb_format={} output_format={}",
         session.mode(),
-        session.format.as_raw(),
-        session.output_format.as_raw()
+        session.core.format.as_raw(),
+        session.core.output_format.as_raw()
     );
     const HASHED: usize = 5;
     // Access units may carry several pictures (hidden frames plus a
@@ -1423,7 +1348,7 @@ fn vk_decode_av1_clip_luma_matches_ffmpeg() {
                 assert_eq!(
                     plane.len(),
                     (params.max_frame_width * params.max_frame_height) as usize
-                        * plane0_bytes_per_sample(session.output_format),
+                        * plane0_bytes_per_sample(session.core.output_format),
                     "tight display luma rows (2 bytes/sample at 10-bit)"
                 );
                 vk_hint_hashes.push((
@@ -1448,6 +1373,7 @@ fn vk_decode_av1_clip_luma_matches_ffmpeg() {
         "first pictures hashed (decode order): {vk_hint_hashes:?}"
     );
     match ffmpeg_luma_hashes(
+        crate::media::Codec::Av1,
         &samples,
         HASHED,
         params.max_frame_width,
@@ -1504,15 +1430,15 @@ fn vk_decode_av1_profile0_10bit_clip_luma10_matches_ffmpeg() {
         }
     };
     assert_eq!(
-        session.output_format.as_raw(),
+        session.core.output_format.as_raw(),
         vk::Format::G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16.as_raw(),
         "a Profile 0 10-bit session opens the 10-bit two-plane output, never 8-bit"
     );
     eprintln!(
         "vk_decode_av1 Profile0-10 gate: mode={} dpb_format={} output_format={}",
         session.mode(),
-        session.format.as_raw(),
-        session.output_format.as_raw()
+        session.core.format.as_raw(),
+        session.core.output_format.as_raw()
     );
     const HASHED: usize = 5;
     // SVT-AV1 packs several coded pictures (hidden frames) and
@@ -1569,6 +1495,7 @@ fn vk_decode_av1_profile0_10bit_clip_luma10_matches_ffmpeg() {
         "first pictures hashed (decode order): {vk_hint_hashes:?}"
     );
     match ffmpeg_luma10_hashes(
+        crate::media::Codec::Av1,
         &samples,
         HASHED,
         params.max_frame_width,
@@ -1630,15 +1557,15 @@ fn run_av1_profile1_gate(ten_bit: bool) {
         vk::Format::G8_B8R8_2PLANE_444_UNORM
     };
     assert_eq!(
-        session.output_format.as_raw(),
+        session.core.output_format.as_raw(),
         expected.as_raw(),
         "a Profile 1 session opens the two-plane 4:4:4 output of its depth, never 4:2:0"
     );
     eprintln!(
         "vk_decode_av1 Profile1 gate: mode={} dpb_format={} output_format={}",
         session.mode(),
-        session.format.as_raw(),
-        session.output_format.as_raw()
+        session.core.format.as_raw(),
+        session.core.output_format.as_raw()
     );
     const HASHED: usize = 5;
     let mut vk_hint_hashes: Vec<(u32, String)> = Vec::new();
@@ -1655,7 +1582,7 @@ fn run_av1_profile1_gate(ten_bit: bool) {
                 let plane = session
                     .copy_plane0_to_host(decoded.output_image)
                     .unwrap_or_else(|e| panic!("plane copy AU {index}: {e}"));
-                let sample_bytes = plane0_bytes_per_sample(session.output_format);
+                let sample_bytes = plane0_bytes_per_sample(session.core.output_format);
                 assert_eq!(
                     plane.len(),
                     (params.max_frame_width * params.max_frame_height) as usize * sample_bytes,
@@ -1678,6 +1605,7 @@ fn run_av1_profile1_gate(ten_bit: bool) {
     );
     let ffmpeg_hashes = if ten_bit {
         ffmpeg_luma10_hashes(
+            crate::media::Codec::Av1,
             &samples,
             HASHED,
             params.max_frame_width,
@@ -1685,6 +1613,7 @@ fn run_av1_profile1_gate(ten_bit: bool) {
         )
     } else {
         ffmpeg_luma_hashes(
+            crate::media::Codec::Av1,
             &samples,
             HASHED,
             params.max_frame_width,
@@ -1767,17 +1696,17 @@ fn probe_plane0_to_host_from(
     extract_rows: usize,
     extract_row_bytes: usize,
 ) -> Result<(Vec<u8>, u64, u64, usize)> {
-    session.drain_ring()?;
+    session.core.drain_ring()?;
     // SAFETY: plain Vulkan calls on this session's device; every submit
     // is fenced via `run_copy_submit`, staging is destroyed here or parked
     // in `session.pending_staging` on timeout.
     unsafe {
-        if session.fence_in_flight.load(Ordering::Acquire) {
-            session.submit_ctx().wait_fence()?;
+        if session.core.fence_in_flight.load(Ordering::Acquire) {
+            session.core.submit_ctx().wait_fence()?;
         }
         // SAFETY: `fence_in_flight` is now false (either waited above or cleared
         // by an earlier successful `wait_fence`), so any parked staging is idle.
-        vk_common::destroy_pending_staging(&session.device, &mut session.pending_staging);
+        vk_common::destroy_pending_staging(&session.core.device, &mut session.core.pending_staging);
         struct ProbeStagingGuard<'a> {
             device: &'a ash::Device,
             staging: vk::Image,
@@ -1805,7 +1734,7 @@ fn probe_plane0_to_host_from(
                 }
             }
         }
-        let staging = session.device.create_image(
+        let staging = session.core.device.create_image(
             &vk::ImageCreateInfo::default()
                 .image_type(vk::ImageType::TYPE_2D)
                 .format(staging_format)
@@ -1824,16 +1753,17 @@ fn probe_plane0_to_host_from(
             None,
         )?;
         let mut guard = ProbeStagingGuard {
-            device: &session.device,
+            device: &session.core.device,
             staging,
             memory: None,
             mapped: false,
             leaked: false,
         };
-        let requirements = session.device.get_image_memory_requirements(staging);
+        let requirements = session.core.device.get_image_memory_requirements(staging);
         let mem_props = session
+            .core
             .instance
-            .get_physical_device_memory_properties(session.physical_device);
+            .get_physical_device_memory_properties(session.core.physical_device);
         let (memory_type, is_coherent) = if let Some(idx) = find_memory_type(
             &mem_props,
             requirements.memory_type_bits,
@@ -1849,14 +1779,14 @@ fn probe_plane0_to_host_from(
         } else {
             return unsupported("probe: no host-visible memory type for staging");
         };
-        let memory = session.device.allocate_memory(
+        let memory = session.core.device.allocate_memory(
             &vk::MemoryAllocateInfo::default()
                 .allocation_size(requirements.size)
                 .memory_type_index(memory_type),
             None,
         )?;
         guard.memory = Some(memory);
-        session.device.bind_image_memory(staging, memory, 0)?;
+        session.core.device.bind_image_memory(staging, memory, 0)?;
         let barrier_range = vk::ImageSubresourceRange {
             aspect_mask: vk::ImageAspectFlags::COLOR,
             base_mip_level: 0,
@@ -1930,7 +1860,7 @@ fn probe_plane0_to_host_from(
             ignored,
             ignored,
         );
-        let result = if session.copy_family == session.queue_family {
+        let result = if session.core.copy_family == session.core.queue_family {
             let pre = [
                 barrier(
                     src_image,
@@ -1959,8 +1889,8 @@ fn probe_plane0_to_host_from(
                 ignored,
             )];
             session.run_copy_submit(
-                session.copy_commands,
-                session.copy_queue,
+                session.core.copy_commands,
+                session.core.copy_queue,
                 src_image,
                 staging,
                 &pre,
@@ -1978,8 +1908,8 @@ fn probe_plane0_to_host_from(
             ];
             let post = [readback_post_copy_barrier(src_image, barrier_range, false)];
             session.run_copy_submit(
-                session.copy_commands,
-                session.copy_queue,
+                session.core.copy_commands,
+                session.core.copy_queue,
                 src_image,
                 staging,
                 &pre,
@@ -1999,12 +1929,12 @@ fn probe_plane0_to_host_from(
                 vk::AccessFlags2::NONE,
                 dpb_layout,
                 vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                session.queue_family,
-                session.copy_family,
+                session.core.queue_family,
+                session.core.copy_family,
             )];
             let mut done = session.run_copy_submit(
-                session.commands,
-                session.queue,
+                session.core.commands,
+                session.core.queue,
                 src_image,
                 staging,
                 &release,
@@ -2023,8 +1953,8 @@ fn probe_plane0_to_host_from(
                         TREAD,
                         dpb_layout,
                         vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                        session.queue_family,
-                        session.copy_family,
+                        session.core.queue_family,
+                        session.core.copy_family,
                     ),
                     staging_pre,
                 ];
@@ -2037,12 +1967,12 @@ fn probe_plane0_to_host_from(
                     vk::AccessFlags2::NONE,
                     vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
                     dpb_layout,
-                    session.copy_family,
-                    session.queue_family,
+                    session.core.copy_family,
+                    session.core.queue_family,
                 )];
                 done = session.run_copy_submit(
-                    session.copy_commands,
-                    session.copy_queue,
+                    session.core.copy_commands,
+                    session.core.copy_queue,
                     src_image,
                     staging,
                     &acquire,
@@ -2061,12 +1991,12 @@ fn probe_plane0_to_host_from(
                     read_write,
                     vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
                     dpb_layout,
-                    session.copy_family,
-                    session.queue_family,
+                    session.core.copy_family,
+                    session.core.queue_family,
                 )];
                 done = session.run_copy_submit(
-                    session.commands,
-                    session.queue,
+                    session.core.commands,
+                    session.core.queue,
                     src_image,
                     staging,
                     &acquire_back,
@@ -2078,15 +2008,18 @@ fn probe_plane0_to_host_from(
             done
         };
         if let Err(e) = result {
-            if session.fence_in_flight.load(Ordering::Acquire)
+            if session.core.fence_in_flight.load(Ordering::Acquire)
                 && !matches!(e, VkAv1DecodeError::Vulkan(vk::Result::ERROR_DEVICE_LOST))
             {
                 guard.leaked = true;
                 drop(guard);
-                session.pending_staging.push(vk_common::PendingStaging {
-                    image: staging,
-                    memory,
-                });
+                session
+                    .core
+                    .pending_staging
+                    .push(vk_common::PendingStaging {
+                        image: staging,
+                        memory,
+                    });
             }
             return Err(e);
         }
@@ -2097,7 +2030,7 @@ fn probe_plane0_to_host_from(
         // rows bounded by the allocation so a surprising pitch cannot
         // read out of bounds.
         let (layout, rows, row_bytes) = if whole_image {
-            let layout = session.device.get_image_subresource_layout(
+            let layout = session.core.device.get_image_subresource_layout(
                 staging,
                 vk::ImageSubresource {
                     aspect_mask: extract_aspect,
@@ -2112,7 +2045,7 @@ fn probe_plane0_to_host_from(
                 .map_or(0, |by_pitch| extract_rows.min(by_pitch));
             (layout, rows, pitch)
         } else {
-            let layout = session.device.get_image_subresource_layout(
+            let layout = session.core.device.get_image_subresource_layout(
                 staging,
                 vk::ImageSubresource {
                     aspect_mask: vk::ImageAspectFlags::COLOR,
@@ -2123,8 +2056,10 @@ fn probe_plane0_to_host_from(
             (layout, extract_rows, extract_row_bytes)
         };
         let (staging_offset, staging_pitch) = (layout.offset, layout.row_pitch);
-        let alloc_size = usize::try_from(requirements.size).map_err(|_| VkAv1DecodeError::Overflow)?;
-        let offset_usize = usize::try_from(staging_offset).map_err(|_| VkAv1DecodeError::Overflow)?;
+        let alloc_size =
+            usize::try_from(requirements.size).map_err(|_| VkAv1DecodeError::Overflow)?;
+        let offset_usize =
+            usize::try_from(staging_offset).map_err(|_| VkAv1DecodeError::Overflow)?;
         let pitch_usize = usize::try_from(staging_pitch).map_err(|_| VkAv1DecodeError::Overflow)?;
         let total_bytes = row_bytes
             .checked_mul(rows)
@@ -2141,7 +2076,7 @@ fn probe_plane0_to_host_from(
                 ));
             }
         }
-        let mapped = session.device.map_memory(
+        let mapped = session.core.device.map_memory(
             memory,
             0,
             vk::WHOLE_SIZE,
@@ -2149,7 +2084,7 @@ fn probe_plane0_to_host_from(
         )?;
         guard.mapped = true;
         if !is_coherent {
-            session.device.invalidate_mapped_memory_ranges(&[
+            session.core.device.invalidate_mapped_memory_ranges(&[
                 vk::MappedMemoryRange::default()
                     .memory(memory)
                     .offset(0)
@@ -2178,16 +2113,13 @@ fn probe_plane0_to_host_from(
 /// images-vec-index, staging_offset, staging_pitch, row_bytes)`.
 type ProbeDpbPlaneRead = (Vec<u8>, vk::Image, u32, usize, u64, u64, usize);
 
-fn probe_plane0_from_dpb_to_host(
-    session: &mut Session,
-    dpb: usize,
-) -> Result<ProbeDpbPlaneRead> {
+fn probe_plane0_from_dpb_to_host(session: &mut Session, dpb: usize) -> Result<ProbeDpbPlaneRead> {
     let (src_image, _) = session.dpb_image_and_layers(dpb);
     let (_, src_layer) = session.dpb_view_and_layer(dpb);
     let vec_idx = if session.is_layered() { 0 } else { dpb };
     let read_write =
         vk::AccessFlags2::VIDEO_DECODE_READ_KHR | vk::AccessFlags2::VIDEO_DECODE_WRITE_KHR;
-    let coded = session.coded;
+    let coded = session.core.coded;
     let (plane, offset, pitch, row_bytes) = probe_plane0_to_host_from(
         session,
         src_image,
@@ -2195,14 +2127,14 @@ fn probe_plane0_from_dpb_to_host(
         pool_initial_layout(true),
         read_write,
         vk::ImageAspectFlags::PLANE_0,
-        plane0_staging_format(session.output_format),
+        plane0_staging_format(session.core.output_format),
         false,
         coded,
         coded,
         vk::ImageAspectFlags::COLOR,
         vk::ImageAspectFlags::PLANE_0,
-        session.display.1 as usize,
-        session.display.0 as usize * plane0_bytes_per_sample(session.output_format),
+        session.core.display.1 as usize,
+        session.core.display.0 as usize * plane0_bytes_per_sample(session.core.output_format),
     )?;
     Ok((
         plane, src_image, src_layer, vec_idx, offset, pitch, row_bytes,
@@ -2217,7 +2149,7 @@ fn probe_plane0_from_output_to_host(
     session: &mut Session,
     image: vk::Image,
 ) -> Result<(Vec<u8>, u64, u64, usize)> {
-    let coded = session.coded;
+    let coded = session.core.coded;
     probe_plane0_to_host_from(
         session,
         image,
@@ -2225,14 +2157,14 @@ fn probe_plane0_from_output_to_host(
         pool_initial_layout(false),
         vk::AccessFlags2::VIDEO_DECODE_WRITE_KHR,
         vk::ImageAspectFlags::PLANE_0,
-        plane0_staging_format(session.output_format),
+        plane0_staging_format(session.core.output_format),
         false,
         coded,
         coded,
         vk::ImageAspectFlags::COLOR,
         vk::ImageAspectFlags::PLANE_0,
-        session.display.1 as usize,
-        session.display.0 as usize * plane0_bytes_per_sample(session.output_format),
+        session.core.display.1 as usize,
+        session.core.display.0 as usize * plane0_bytes_per_sample(session.core.output_format),
     )
 }
 
@@ -2251,8 +2183,8 @@ fn probe_plane1_from_dpb_to_host(
     let read_write =
         vk::AccessFlags2::VIDEO_DECODE_READ_KHR | vk::AccessFlags2::VIDEO_DECODE_WRITE_KHR;
     let half = vk::Extent2D {
-        width: session.coded.width.div_ceil(2),
-        height: session.coded.height.div_ceil(2),
+        width: session.core.coded.width.div_ceil(2),
+        height: session.core.coded.height.div_ceil(2),
     };
     probe_plane0_to_host_from(
         session,
@@ -2261,9 +2193,9 @@ fn probe_plane1_from_dpb_to_host(
         pool_initial_layout(true),
         read_write,
         vk::ImageAspectFlags::PLANE_1,
-        session.format,
+        session.core.format,
         true,
-        session.coded,
+        session.core.coded,
         half,
         vk::ImageAspectFlags::PLANE_1,
         vk::ImageAspectFlags::PLANE_1,
@@ -2281,8 +2213,8 @@ fn probe_plane1_from_output_to_host(
     image: vk::Image,
 ) -> Result<(Vec<u8>, u64, u64, usize)> {
     let chroma = vk::Extent2D {
-        width: session.display.0.div_ceil(2),
-        height: session.display.1.div_ceil(2),
+        width: session.core.display.0.div_ceil(2),
+        height: session.core.display.1.div_ceil(2),
     };
     probe_plane0_to_host_from(
         session,
@@ -2325,13 +2257,13 @@ fn probe_whole_color_from_dpb_to_host(
         pool_initial_layout(true),
         read_write,
         vk::ImageAspectFlags::COLOR,
-        session.format,
+        session.core.format,
         true,
-        session.coded,
-        session.coded,
+        session.core.coded,
+        session.core.coded,
         vk::ImageAspectFlags::COLOR,
         vk::ImageAspectFlags::PLANE_0,
-        session.coded.height as usize,
+        session.core.coded.height as usize,
         0,
     )
 }
@@ -2454,14 +2386,11 @@ fn probe_ffmpeg_luma10_row_hashes(
                 crate::media::Received::Frame(frame) => {
                     if frames.len() < count {
                         let info = frame.info();
-                        if info.data[0].is_null() || info.linesize[0] <= 0 || info.ten_bit == 0
-                        {
+                        if info.data[0].is_null() || info.linesize[0] <= 0 || info.ten_bit == 0 {
                             return None;
                         }
                         let high_bits = match info.kind {
-                            crate::media::FRAME_YUV420P10 | crate::media::FRAME_YUV444P10 => {
-                                false
-                            }
+                            crate::media::FRAME_YUV420P10 | crate::media::FRAME_YUV444P10 => false,
                             crate::media::FRAME_P010 => true,
                             _ => return None,
                         };
@@ -3030,9 +2959,7 @@ fn probe_packed10_matches(
     lease_plane: &[u8],
     lease_row_bytes: usize,
 ) -> Option<Packed10Matches> {
-    if dpb_row_bytes == 0
-        || dpb_row_bytes != lease_row_bytes
-        || !lease_row_bytes.is_multiple_of(2)
+    if dpb_row_bytes == 0 || dpb_row_bytes != lease_row_bytes || !lease_row_bytes.is_multiple_of(2)
     {
         return None;
     }
@@ -3234,10 +3161,11 @@ fn probe_print_image_facts(
     // SAFETY: plain Vulkan queries on this session's device and images.
     unsafe {
         let mem_props = session
+            .core
             .instance
-            .get_physical_device_memory_properties(session.physical_device);
+            .get_physical_device_memory_properties(session.core.physical_device);
         let mut requirements2 = vk::MemoryRequirements2::default();
-        session.device.get_image_memory_requirements2(
+        session.core.device.get_image_memory_requirements2(
             &vk::ImageMemoryRequirementsInfo2::default().image(image),
             &mut requirements2,
         );
@@ -3254,8 +3182,8 @@ fn probe_print_image_facts(
             image.as_raw(),
             format.as_raw(),
             create_flags.as_raw(),
-            session.coded.width,
-            session.coded.height,
+            session.core.coded.width,
+            session.core.coded.height,
             mr.size,
             mr.alignment,
             mr.memory_type_bits
@@ -3265,7 +3193,7 @@ fn probe_print_image_facts(
             ("PLANE_1", vk::ImageAspectFlags::PLANE_1),
             ("COLOR", vk::ImageAspectFlags::COLOR),
         ] {
-            let layout = session.device.get_image_subresource_layout(
+            let layout = session.core.device.get_image_subresource_layout(
                 image,
                 vk::ImageSubresource {
                     aspect_mask: aspect,
@@ -3420,7 +3348,7 @@ fn vk_decode_av1_profile0_10bit_show_existing_probe() {
         }
     };
     assert_eq!(
-        session.output_format.as_raw(),
+        session.core.output_format.as_raw(),
         vk::Format::G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16.as_raw(),
         "a Profile 0 10-bit session opens the 10-bit two-plane output, never 8-bit"
     );
@@ -3428,6 +3356,7 @@ fn vk_decode_av1_profile0_10bit_show_existing_probe() {
     // fixture's shown hints are 0,1,2,... in display order, so hash[i]
     // is hint i's FFmpeg hash).
     let ffmpeg_hashes = ffmpeg_luma10_hashes(
+        crate::media::Codec::Av1,
         &samples,
         32,
         params.max_frame_width,
@@ -3439,15 +3368,15 @@ fn vk_decode_av1_profile0_10bit_show_existing_probe() {
          copy_family={} queue_family={} same_family={}",
         session.mode(),
         session.is_layered(),
-        session.layered_array_layers,
-        session.dpb_images.len(),
-        session.format.as_raw(),
-        session.output_format.as_raw(),
-        session.coded.width,
-        session.coded.height,
-        session.copy_family,
-        session.queue_family,
-        session.copy_family == session.queue_family,
+        session.core.layered_array_layers,
+        session.core.dpb_images.len(),
+        session.core.format.as_raw(),
+        session.core.output_format.as_raw(),
+        session.core.coded.width,
+        session.core.coded.height,
+        session.core.copy_family,
+        session.core.queue_family,
+        session.core.copy_family == session.core.queue_family,
     );
     let identify = |hash: &str| -> String {
         ffmpeg_hashes
@@ -3481,9 +3410,9 @@ fn vk_decode_av1_profile0_10bit_show_existing_probe() {
     // Creation/memory facts for DPB slot 0 vs the first pooled output
     // image (taken and returned, so the decode loop below is unaffected;
     // the returned slot is the next take, i.e. hint 0's lease image).
-    if let Some(dpb0) = session.dpb_images.first() {
+    if let Some(dpb0) = session.core.dpb_images.first() {
         let layers = if session.is_layered() {
-            session.layered_array_layers
+            session.core.layered_array_layers
         } else {
             1
         };
@@ -3491,24 +3420,24 @@ fn vk_decode_av1_profile0_10bit_show_existing_probe() {
             &session,
             "dpb0",
             dpb0.image,
-            session.format,
-            session.dpb_create_flags,
+            session.core.format,
+            session.core.dpb_create_flags,
             layers,
         );
     } else {
         eprintln!("probe-mem dpb0: no DPB images in this session");
     }
-    match session.output_pool.take() {
+    match session.core.output_pool.take() {
         Some(slot) => {
             probe_print_image_facts(
                 &session,
                 "output0-pool",
                 slot.image,
-                session.output_format,
-                session.output_create_flags,
+                session.core.output_format,
+                session.core.output_create_flags,
                 1,
             );
-            session.output_pool.give_back(slot);
+            session.core.output_pool.give_back(slot);
         }
         None => eprintln!(
             "probe-mem output0-pool: output pool empty (mode={:?})",
@@ -3584,10 +3513,9 @@ fn vk_decode_av1_profile0_10bit_show_existing_probe() {
                         setup_offset,
                         setup_pitch,
                         setup_row_bytes,
-                    ) = probe_plane0_from_dpb_to_host(&mut session, plan.setup_dpb)
-                        .unwrap_or_else(|e| {
-                            panic!("probe setup copy AU {index} pic {pic_idx}: {e}")
-                        });
+                    ) = probe_plane0_from_dpb_to_host(&mut session, plan.setup_dpb).unwrap_or_else(
+                        |e| panic!("probe setup copy AU {index} pic {pic_idx}: {e}"),
+                    );
                     let setup_hash =
                         format!("{:x}", Sha256::digest(vk10_luma_code_bytes(&setup_plane)));
                     eprintln!(
@@ -3623,10 +3551,7 @@ fn vk_decode_av1_profile0_10bit_show_existing_probe() {
                                 prod_lease.len()
                             );
                         }
-                        match probe_plane0_from_output_to_host(
-                            &mut session,
-                            decoded.output_image,
-                        ) {
+                        match probe_plane0_from_output_to_host(&mut session, decoded.output_image) {
                             Ok((lease_probe_plane, lease_offset, lease_pitch, lease_rb)) => {
                                 let probe_hash = format!(
                                     "{:x}",
@@ -3719,12 +3644,10 @@ fn vk_decode_av1_profile0_10bit_show_existing_probe() {
                                                         rb1 / 4,
                                                         2,
                                                     ) {
-                                                        Some(s1) => {
-                                                            probe_print_candidate_scores(
-                                                                "hint0-plane1",
-                                                                &s1,
-                                                            )
-                                                        }
+                                                        Some(s1) => probe_print_candidate_scores(
+                                                            "hint0-plane1",
+                                                            &s1,
+                                                        ),
                                                         None => eprintln!(
                                                             "probe-cand hint0-plane1: SKIPPED \
                                                              (plane shapes differ)"
@@ -3813,12 +3736,12 @@ fn vk_decode_av1_profile0_10bit_show_existing_probe() {
                         frame.frame_to_show_map_idx,
                         decoded.slot,
                         src_image.as_raw(),
-                        session.dpb_images[vec_idx].image.as_raw(),
-                        session.format.as_raw(),
-                        session.coded.width,
-                        session.coded.height,
-                        session.display.0,
-                        session.display.1,
+                        session.core.dpb_images[vec_idx].image.as_raw(),
+                        session.core.format.as_raw(),
+                        session.core.coded.width,
+                        session.core.coded.height,
+                        session.core.display.0,
+                        session.core.display.1,
                         session.is_layered(),
                         identify(&direct_hash),
                         direct_hash == expected,
@@ -3837,10 +3760,7 @@ fn vk_decode_av1_profile0_10bit_show_existing_probe() {
                                 prod_lease.len()
                             );
                         }
-                        match probe_plane0_from_output_to_host(
-                            &mut session,
-                            decoded.output_image,
-                        ) {
+                        match probe_plane0_from_output_to_host(&mut session, decoded.output_image) {
                             Ok((lease_probe_plane, lease_offset, lease_pitch, lease_rb)) => {
                                 let probe_hash = format!(
                                     "{:x}",
@@ -3871,13 +3791,7 @@ fn vk_decode_av1_profile0_10bit_show_existing_probe() {
                                 "probe-bytes hint2 lease-probe FAILED (diagnostic only): {e:?}"
                             ),
                         }
-                        probe_print_whole_color(
-                            &mut session,
-                            dpb,
-                            "hint2",
-                            &lease_hash,
-                            expected,
-                        );
+                        probe_print_whole_color(&mut session, dpb, "hint2", &lease_hash, expected);
                     }
                 }
             }
@@ -3900,33 +3814,6 @@ fn vk_decode_av1_profile0_10bit_show_existing_probe() {
              trace and probe-perm lines above)"
         );
     }
-}
-
-/// Median/p95/mean of bench durations (p95 nearest-rank: `ceil(0.95 * n)`th
-/// smallest). Empty input reads as zero so a degenerate clip cannot panic
-/// the timing print.
-fn bench_stats(
-    durations: &[std::time::Duration],
-) -> (
-    std::time::Duration,
-    std::time::Duration,
-    std::time::Duration,
-) {
-    use std::time::Duration;
-    if durations.is_empty() {
-        return (Duration::ZERO, Duration::ZERO, Duration::ZERO);
-    }
-    let mut sorted = durations.to_vec();
-    sorted.sort();
-    let median = if sorted.len() % 2 == 1 {
-        sorted[sorted.len() / 2]
-    } else {
-        (sorted[sorted.len() / 2 - 1] + sorted[sorted.len() / 2]) / 2
-    };
-    let p95 = sorted[(sorted.len() * 95).div_ceil(100).saturating_sub(1)];
-    let mean = durations.iter().copied().sum::<Duration>()
-        / u32::try_from(durations.len()).unwrap_or(u32::MAX);
-    (median, p95, mean)
 }
 
 /// Decode-latency bench (timing only, no pixel/hash assertion): opens the
@@ -4023,156 +3910,6 @@ fn gpu_bench_av1_vk_decode_latency() {
         ready_p95.as_secs_f64() * 1_000.0,
         ready_mean.as_secs_f64() * 1_000.0,
     );
-}
-
-/// Luma hashes (SHA-256 over tight display rows) of the first `count`
-/// software-decoded AV1 pictures, or `None` when the software decoder
-/// cannot run here. The bundled clip is 8-bit, so the hash compare this
-/// feeds is exercised 8-bit only; a 10-bit software frame's rows are read
-/// tight at 2 bytes/sample here, but equality with the Vulkan `R16` copy
-/// is not claimed (see the H.264 gate's helper).
-fn ffmpeg_luma_hashes(
-    samples: &[Vec<u8>],
-    count: usize,
-    display_width: u32,
-    display_height: u32,
-) -> Option<Vec<String>> {
-    use sha2::{Digest, Sha256};
-    let mut decoder = crate::media::VideoDecoder::open(
-        crate::media::Codec::Av1,
-        crate::media::Hardware::None,
-        2,
-        false,
-    )
-    .ok()?;
-    let mut hashes = Vec::new();
-    for (index, sample) in samples.iter().enumerate() {
-        if hashes.len() >= count {
-            break;
-        }
-        let pts = index as i64;
-        let mut status = decoder.send(sample, pts);
-        if status == crate::media::AGAIN {
-            while matches!(decoder.receive(), crate::media::Received::Frame(_)) {}
-            status = decoder.send(sample, pts);
-        }
-        if status < 0 {
-            return None;
-        }
-        loop {
-            match decoder.receive() {
-                crate::media::Received::Frame(frame) => {
-                    if hashes.len() < count {
-                        let info = frame.info();
-                        if info.data[0].is_null() || info.linesize[0] <= 0 {
-                            return None;
-                        }
-                        let rows = (info.height.max(0) as usize).min(display_height as usize);
-                        let sample_bytes = if info.ten_bit != 0 { 2 } else { 1 };
-                        let width = (display_width as usize * sample_bytes)
-                            .min(info.linesize[0] as usize);
-                        let mut digest = Sha256::new();
-                        // SAFETY: the software frame's plane 0 is host
-                        // memory of linesize[0] x height, live while
-                        // `frame` is.
-                        unsafe {
-                            for y in 0..rows {
-                                let start = info.data[0].add(y * info.linesize[0] as usize);
-                                digest.update(std::slice::from_raw_parts(start, width));
-                            }
-                        }
-                        hashes.push(format!("{:x}", digest.finalize()));
-                    }
-                }
-                crate::media::Received::None => break,
-                crate::media::Received::Error => return None,
-            }
-        }
-    }
-    (hashes.len() == count).then_some(hashes)
-}
-
-/// 10-bit counterpart of `ffmpeg_luma_hashes`: SHA-256 over tight display luma rows
-/// of the first `count` software-decoded pictures, reduced to true 10-bit codes
-/// packed little-endian — the representation `vk10_luma_code_bytes` produces from
-/// the Vulkan copy, so the Profile 0 gate compares codes, not stored layouts. The
-/// software plane's layout is read from its frame kind: `FRAME_YUV420P10` and
-/// `FRAME_YUV444P10` samples sit in the low bits, `FRAME_P010` samples in the
-/// high bits; any other kind, or a non-10-bit frame, yields `None` (no usable
-/// reference) rather than a hash over the wrong plane.
-fn ffmpeg_luma10_hashes(
-    samples: &[Vec<u8>],
-    count: usize,
-    display_width: u32,
-    display_height: u32,
-) -> Option<Vec<String>> {
-    use sha2::{Digest, Sha256};
-    let mut decoder = crate::media::VideoDecoder::open(
-        crate::media::Codec::Av1,
-        crate::media::Hardware::None,
-        2,
-        false,
-    )
-    .ok()?;
-    let mut hashes = Vec::new();
-    for (index, sample) in samples.iter().enumerate() {
-        if hashes.len() >= count {
-            break;
-        }
-        let pts = index as i64;
-        let mut status = decoder.send(sample, pts);
-        if status == crate::media::AGAIN {
-            while matches!(decoder.receive(), crate::media::Received::Frame(_)) {}
-            status = decoder.send(sample, pts);
-        }
-        if status < 0 {
-            return None;
-        }
-        loop {
-            match decoder.receive() {
-                crate::media::Received::Frame(frame) => {
-                    if hashes.len() < count {
-                        let info = frame.info();
-                        if info.data[0].is_null() || info.linesize[0] <= 0 || info.ten_bit == 0
-                        {
-                            return None;
-                        }
-                        let high_bits = match info.kind {
-                            crate::media::FRAME_YUV420P10 | crate::media::FRAME_YUV444P10 => {
-                                false
-                            }
-                            crate::media::FRAME_P010 => true,
-                            _ => return None,
-                        };
-                        let rows = (info.height.max(0) as usize).min(display_height as usize);
-                        let width = (display_width as usize * 2).min(info.linesize[0] as usize);
-                        let mut digest = Sha256::new();
-                        // SAFETY: the software frame's plane 0 is host memory of
-                        // linesize[0] x height, live while `frame` is.
-                        unsafe {
-                            for y in 0..rows {
-                                let start = info.data[0].add(y * info.linesize[0] as usize);
-                                let row = std::slice::from_raw_parts(start, width);
-                                for word in row.as_chunks::<2>().0 {
-                                    let stored = u16::from_le_bytes(*word);
-                                    let code = if high_bits {
-                                        stored >> 6
-                                    } else {
-                                        stored & 0x3FF
-                                    };
-                                    digest.update(code.to_le_bytes());
-                                }
-                            }
-                        }
-                        hashes.push(format!("{:x}", digest.finalize()));
-                    }
-                }
-                crate::media::Received::None => break,
-                crate::media::Received::Error => return None,
-            }
-        }
-    }
-    (hashes.len() == count).then_some(hashes)
 }
 
 #[test]

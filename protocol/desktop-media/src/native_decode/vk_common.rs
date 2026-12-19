@@ -19,10 +19,11 @@ use super::vk_decode::{
     Probe, RingTracker, SemaphoreGuard, SessionOpenGuard, SlotPool, ValidationDiagnostic,
     VkDecodeError, WAIT, align_up_usize, color_range, describe_component_mapping,
     destroy_instance_with_validation, dpb_format_features_ok, find_memory_type,
-    make_bitstream_buffer, make_decode_ring, output_format_features_ok, output_image_count,
-    plane0_bytes_per_sample, plane0_staging_format, query_output_sharing_families,
-    readback_post_copy_barrier, readback_pre_copy_barrier, unsupported,
-    vk_validation_extension_listed,
+    format_optimal_features, layered_dpb_required, make_bitstream_buffer, make_decode_ring,
+    next_session_generation, output_format_features_ok, output_image_count,
+    output_usage_with_storage, plane0_bytes_per_sample, plane0_staging_format,
+    query_output_sharing_families, readback_post_copy_barrier, readback_pre_copy_barrier,
+    unsupported, vk_validation_extension_listed,
 };
 
 type Result<T> = std::result::Result<T, VkDecodeError>;
@@ -1026,7 +1027,8 @@ impl QueueSubmitCtx<'_> {
                 params.display.0, params.display.1, width, height
             ));
         }
-        let (display_width, display_height) = (params.display.0 as usize, params.display.1 as usize);
+        let (display_width, display_height) =
+            (params.display.0 as usize, params.display.1 as usize);
         let sample_bytes = plane0_bytes_per_sample(params.output_format);
         let row_bytes = display_width
             .checked_mul(sample_bytes)
@@ -1222,12 +1224,12 @@ impl QueueSubmitCtx<'_> {
                     array_layer: 0,
                 },
             );
-            let alloc_size = usize::try_from(requirements.size)
-                .map_err(|_| VkDecodeError::Overflow)?;
-            let layout_offset = usize::try_from(layout.offset)
-                .map_err(|_| VkDecodeError::Overflow)?;
-            let row_pitch = usize::try_from(layout.row_pitch)
-                .map_err(|_| VkDecodeError::Overflow)?;
+            let alloc_size =
+                usize::try_from(requirements.size).map_err(|_| VkDecodeError::Overflow)?;
+            let layout_offset =
+                usize::try_from(layout.offset).map_err(|_| VkDecodeError::Overflow)?;
+            let row_pitch =
+                usize::try_from(layout.row_pitch).map_err(|_| VkDecodeError::Overflow)?;
             if display_height > 0 {
                 let last_row_end = (display_height - 1)
                     .checked_mul(row_pitch)
@@ -1245,12 +1247,11 @@ impl QueueSubmitCtx<'_> {
                     .map_memory(memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())?;
             guard.mapped = true;
             if !is_coherent {
-                self.device.invalidate_mapped_memory_ranges(&[
-                    vk::MappedMemoryRange::default()
+                self.device
+                    .invalidate_mapped_memory_ranges(&[vk::MappedMemoryRange::default()
                         .memory(memory)
                         .offset(0)
-                        .size(vk::WHOLE_SIZE),
-                ])?;
+                        .size(vk::WHOLE_SIZE)])?;
             }
             let base = mapped.cast::<u8>();
             let mut plane = Vec::with_capacity(total_bytes);
@@ -1527,10 +1528,7 @@ pub(super) unsafe fn open_vulkan_source(source: OpenSource) -> Result<OpenedSour
             ),
         };
         let get_instance_proc_addr = entry.as_ref().map_or_else(
-            || {
-                shared_get_instance_proc_addr
-                    .expect("a shared open carries its instance loader")
-            },
+            || shared_get_instance_proc_addr.expect("a shared open carries its instance loader"),
             |entry| entry.static_fn().get_instance_proc_addr,
         );
         let instance_fns = ash::khr::video_queue::InstanceFn::load(|name| {
@@ -1606,14 +1604,16 @@ pub(super) unsafe fn open_video_device(
                     .enabled_extension_names(&extension_names)
                     .push_next(&mut features12)
                     .push_next(&mut features13);
-                let device = instance.create_device(physical, &create, None).map_err(|e| {
-                    VkDecodeError::Unsupported(format!(
-                        "cannot create the video decode device on {:?} ({e}); \
+                let device = instance
+                    .create_device(physical, &create, None)
+                    .map_err(|e| {
+                        VkDecodeError::Unsupported(format!(
+                            "cannot create the video decode device on {:?} ({e}); \
                          caps were: {}",
-                        probe.device_name,
-                        probe.describe()
-                    ))
-                })?;
+                            probe.device_name,
+                            probe.describe()
+                        ))
+                    })?;
                 let load_video = |name: &CStr| {
                     std::mem::transmute(
                         instance.get_device_proc_addr(device.handle(), name.as_ptr()),
@@ -1647,10 +1647,11 @@ pub(super) unsafe fn open_video_device(
                     c"vkDestroyVideoSessionKHR",
                     c"vkDestroyVideoSessionParametersKHR",
                 ];
-                if let Some(missing) = REQUIRED_VIDEO_ENTRY_POINTS
-                    .iter()
-                    .find(|name| instance.get_device_proc_addr(device.handle(), name.as_ptr()).is_none())
-                {
+                if let Some(missing) = REQUIRED_VIDEO_ENTRY_POINTS.iter().find(|name| {
+                    instance
+                        .get_device_proc_addr(device.handle(), name.as_ptr())
+                        .is_none()
+                }) {
                     let name = missing.to_string_lossy();
                     return unsupported(format!(
                         "the shared Vulkan device was not created with the video decode \
@@ -2315,5 +2316,821 @@ unsafe fn destroy_session_handles_now(
         }
         // Device/instance destruction belongs to `device_guard` (last `Arc`
         // drop); a shared session's guard destroys neither.
+    }
+}
+
+/// Validates that a shared open's requested video queue family matches the
+/// probed family and that the driver offers distinct output images (not
+/// `Coincide`, which leased presentation cannot use).
+pub(super) fn validate_queue_and_mode(
+    codec_label: &str,
+    log_prefix: &str,
+    video_family_hint: Option<u32>,
+    queue_family: u32,
+    mode: OutputMode,
+    probe: &Probe,
+) -> Result<()> {
+    if let Some(wanted) = video_family_hint
+        && wanted != queue_family
+    {
+        return unsupported(format!(
+            "the shared device's video queue family {wanted} does not decode {codec_label} \
+             (the probe found family {queue_family} on {:?})",
+            probe.device_name
+        ));
+    }
+    if mode == OutputMode::Coincide {
+        eprintln!(
+            "{log_prefix} probe: {} offers only DPB-and-output coincide, \
+             which leased output cannot use (see the probe line above)",
+            probe.device_name
+        );
+        return unsupported(
+            "the device offers only DPB-and-output coincide; leased presentation \
+             needs distinct output images",
+        );
+    }
+    Ok(())
+}
+
+/// Queries the optimal-tiling format features of the picked DPB and output
+/// formats and refuses visibly when either lacks its required decode feature.
+///
+/// # Safety
+/// `physical` must belong to `instance`.
+pub(super) unsafe fn check_format_features(
+    instance: &ash::Instance,
+    physical: vk::PhysicalDevice,
+    dpb_format: vk::Format,
+    output_format: vk::Format,
+    probe: &Probe,
+) -> Result<(vk::FormatFeatureFlags, vk::FormatFeatureFlags)> {
+    // SAFETY: Caller guarantees `physical` belongs to `instance`.
+    unsafe {
+        let dpb_features = format_optimal_features(instance, physical, dpb_format);
+        let output_features = format_optimal_features(instance, physical, output_format);
+        if format_features_refused(dpb_features, output_features) {
+            return unsupported(format!(
+                "picked picture formats lack the required optimal-tiling decode features \
+                 (dpb 0x{:x} must carry VIDEO_DECODE_DPB, output 0x{:x} \
+                 must carry VIDEO_DECODE_OUTPUT); caps were: {}",
+                dpb_features.as_raw(),
+                output_features.as_raw(),
+                probe.describe()
+            ));
+        }
+        Ok((dpb_features, output_features))
+    }
+}
+
+/// Parameters for [`SessionCore::open`], bundling the common handles and
+/// codec-selected image flags/usage overrides.
+pub(super) struct SessionOpenCoreSpec<'a> {
+    pub(super) instance: ash::Instance,
+    pub(super) entry: Option<ash::Entry>,
+    pub(super) owned: bool,
+    pub(super) owned_guard: OwnedOpenGuard,
+    pub(super) physical_device: vk::PhysicalDevice,
+    pub(super) device: ash::Device,
+    pub(super) queue_lock: *mut std::ffi::c_void,
+    pub(super) queue: vk::Queue,
+    pub(super) queue_family: u32,
+    pub(super) copy_queue: vk::Queue,
+    pub(super) copy_family: u32,
+    pub(super) video_queue: ash::khr::video_queue::DeviceFn,
+    pub(super) decode_queue: ash::khr::video_decode_queue::DeviceFn,
+    pub(super) mem_props: &'a vk::PhysicalDeviceMemoryProperties,
+    pub(super) probe: &'a Probe,
+    pub(super) profile: &'a vk::VideoProfileInfoKHR<'a>,
+    pub(super) dpb_props: &'a vk::VideoFormatPropertiesKHR<'static>,
+    pub(super) output_props: &'a vk::VideoFormatPropertiesKHR<'static>,
+    pub(super) output_features: vk::FormatFeatureFlags,
+    pub(super) dpb_create_flags: vk::ImageCreateFlags,
+    pub(super) dpb_extra_usage: vk::ImageUsageFlags,
+    pub(super) output_extra_usage: vk::ImageUsageFlags,
+    pub(super) mode: OutputMode,
+    pub(super) coded: vk::Extent2D,
+    pub(super) display: (u32, u32),
+    pub(super) slots: u32,
+    pub(super) submit_scratch_len: usize,
+    pub(super) bitstream_capacity: usize,
+    pub(super) log_prefix: &'a str,
+    pub(super) extra_pool_log: &'a str,
+}
+
+/// Shared Vulkan Video decode session state owned by the H.264 (`vk_decode`),
+/// HEVC (`vk_decode_hevc`), and AV1 (`vk_decode_av1`) sessions.
+pub(super) struct SessionCore<Ref, DpbSlot> {
+    pub(super) instance: ash::Instance,
+    pub(super) device_guard: Arc<DeviceGuard>,
+    pub(super) queue_lock: *mut std::ffi::c_void,
+    pub(super) physical_device: vk::PhysicalDevice,
+    pub(super) device: ash::Device,
+    pub(super) queue: vk::Queue,
+    pub(super) queue_family: u32,
+    pub(super) copy_queue: vk::Queue,
+    pub(super) copy_family: u32,
+    pub(super) video_queue: ash::khr::video_queue::DeviceFn,
+    pub(super) decode_queue: ash::khr::video_decode_queue::DeviceFn,
+    pub(super) video_session: vk::VideoSessionKHR,
+    pub(super) session_parameters: vk::VideoSessionParametersKHR,
+    pub(super) session_memory: Vec<vk::DeviceMemory>,
+    pub(super) semaphore: vk::Semaphore,
+    pub(super) semaphore_guard: Arc<SemaphoreGuard>,
+    pub(super) signalled: u64,
+    pub(super) pool: vk::CommandPool,
+    pub(super) commands: vk::CommandBuffer,
+    pub(super) copy_pool: vk::CommandPool,
+    pub(super) copy_commands: vk::CommandBuffer,
+    pub(super) fence: vk::Fence,
+    pub(super) fence_in_flight: AtomicBool,
+    pub(super) pending_staging: Vec<PendingStaging>,
+    pub(super) ring: Vec<DecodeRingSlot>,
+    pub(super) tracker: RingTracker,
+    pub(super) submit_scratch: SubmitScratch<Ref, DpbSlot>,
+    pub(super) dpb_images: Vec<PictureSlot>,
+    pub(super) layered_dpb: bool,
+    pub(super) layered_array_layers: u32,
+    pub(super) dpb_component_mapping: vk::ComponentMapping,
+    pub(super) output_component_mapping: vk::ComponentMapping,
+    pub(super) output_pool: Arc<SlotPool>,
+    pub(super) generation: u64,
+    pub(super) mode: OutputMode,
+    pub(super) format: vk::Format,
+    pub(super) output_format: vk::Format,
+    pub(super) dpb_create_flags: vk::ImageCreateFlags,
+    pub(super) output_create_flags: vk::ImageCreateFlags,
+    pub(super) dpb_usage_flags: vk::ImageUsageFlags,
+    pub(super) output_usage_flags: vk::ImageUsageFlags,
+    pub(super) coded: vk::Extent2D,
+    pub(super) display: (u32, u32),
+    pub(super) active_reference_pictures: u32,
+    pub(super) bitstream_buffer: vk::Buffer,
+    pub(super) bitstream_memory: vk::DeviceMemory,
+    pub(super) bitstream_mapped: *mut u8,
+    pub(super) bitstream_capacity: usize,
+    pub(super) min_bitstream_size_alignment: u64,
+}
+
+// SAFETY: a session core is owned outright by one decoder session at a time and
+// moved only by ownership (never shared); its methods take `&mut self` for every
+// submit, and the raw staging/scratch pointers are touched only by that owner.
+unsafe impl<Ref, DpbSlot> Send for SessionCore<Ref, DpbSlot> {}
+
+impl<Ref, DpbSlot> SessionCore<Ref, DpbSlot> {
+    /// Creates the video session, codec-specific session parameters, session
+    /// memory, queue objects, async decode ring, first-use reset, and picture
+    /// pools in the shared creation order.
+    ///
+    /// # Safety
+    /// All Vulkan handles inside `spec` must be live and compatible; the
+    /// returned `SessionCore` owns every object it creates (and takes ownership
+    /// of `spec.owned_guard`'s validation/instance state).
+    pub(super) unsafe fn open<E, F>(
+        mut spec: SessionOpenCoreSpec<'_>,
+        create_session_parameters: F,
+    ) -> std::result::Result<Self, E>
+    where
+        E: From<VkDecodeError>,
+        F: FnOnce(
+            &ash::Device,
+            &ash::khr::video_queue::DeviceFn,
+            vk::VideoSessionKHR,
+        ) -> std::result::Result<vk::VideoSessionParametersKHR, E>,
+    {
+        // SAFETY: Caller guarantees every handle in `spec` matches; partial
+        // creations unwind through `destroy_video_session_khr`, `SessionOpenGuard`,
+        // and `SessionCore::quiesce_and_destroy`.
+        unsafe {
+            let video_session = create_video_session(
+                &spec.device,
+                &spec.video_queue,
+                spec.queue_family,
+                spec.profile,
+                spec.output_props.format,
+                spec.dpb_props.format,
+                spec.probe,
+            )?;
+            let session_parameters =
+                match create_session_parameters(&spec.device, &spec.video_queue, video_session) {
+                    Ok(parameters) => parameters,
+                    Err(err) => {
+                        (spec.video_queue.destroy_video_session_khr)(
+                            spec.device.handle(),
+                            video_session,
+                            ptr::null(),
+                        );
+                        return Err(err);
+                    }
+                };
+            let session_memory = allocate_and_bind_session_memory(
+                &spec.device,
+                &spec.video_queue,
+                video_session,
+                session_parameters,
+                spec.mem_props,
+                spec.log_prefix,
+            )?;
+            let mut open_guard = SessionOpenGuard::new(
+                &spec.device,
+                &spec.video_queue,
+                &spec.instance,
+                spec.owned_guard.disarm(),
+                spec.owned,
+                video_session,
+                session_parameters,
+                session_memory,
+            );
+            let bitstream_capacity = create_session_queue_objects(
+                &spec.device,
+                (spec.queue_family, spec.copy_family),
+                spec.mem_props,
+                spec.profile,
+                spec.bitstream_capacity,
+                spec.probe.min_bitstream_size_alignment,
+                &mut open_guard,
+            )?;
+            let super::vk_decode::SessionOpenParts {
+                validation,
+                session_memory,
+                semaphore,
+                pool,
+                commands,
+                copy_pool,
+                copy_commands,
+                fence,
+                bitstream_buffer,
+                bitstream_memory,
+                bitstream_mapped,
+            } = open_guard.disarm();
+            let device_guard = Arc::new(DeviceGuard::new(
+                spec.entry,
+                spec.owned.then(|| spec.instance.clone()),
+                spec.device.clone(),
+                if spec.owned {
+                    super::vk_decode::DeviceOwnership::Owned
+                } else {
+                    super::vk_decode::DeviceOwnership::Shared
+                },
+                validation,
+            ));
+            let semaphore_guard =
+                Arc::new(SemaphoreGuard::new(semaphore, Arc::clone(&device_guard)));
+            let dpb_usage_flags = match spec.mode {
+                OutputMode::Distinct => {
+                    vk::ImageUsageFlags::VIDEO_DECODE_DPB_KHR | spec.dpb_extra_usage
+                }
+                OutputMode::Coincide => {
+                    spec.dpb_props.image_usage_flags
+                        & (vk::ImageUsageFlags::VIDEO_DECODE_DST_KHR
+                            | vk::ImageUsageFlags::VIDEO_DECODE_DPB_KHR
+                            | vk::ImageUsageFlags::TRANSFER_SRC
+                            | vk::ImageUsageFlags::SAMPLED)
+                }
+            };
+            let output_usage_flags = output_usage_with_storage(
+                spec.output_props.image_usage_flags
+                    & (vk::ImageUsageFlags::VIDEO_DECODE_DST_KHR
+                        | vk::ImageUsageFlags::TRANSFER_SRC
+                        | vk::ImageUsageFlags::SAMPLED),
+                spec.output_features,
+            ) | spec.output_extra_usage;
+            let mut core = Self {
+                instance: spec.instance,
+                device_guard,
+                queue_lock: spec.queue_lock,
+                physical_device: spec.physical_device,
+                device: spec.device,
+                queue: spec.queue,
+                queue_family: spec.queue_family,
+                copy_queue: spec.copy_queue,
+                copy_family: spec.copy_family,
+                video_queue: spec.video_queue,
+                decode_queue: spec.decode_queue,
+                video_session,
+                session_parameters,
+                session_memory,
+                semaphore,
+                semaphore_guard,
+                signalled: 0,
+                pool,
+                commands,
+                copy_pool,
+                copy_commands,
+                fence,
+                fence_in_flight: AtomicBool::new(false),
+                pending_staging: Vec::new(),
+                ring: Vec::new(),
+                tracker: RingTracker::new(),
+                submit_scratch: SubmitScratch::new(spec.submit_scratch_len),
+                dpb_images: Vec::new(),
+                layered_dpb: layered_dpb_required(
+                    spec.probe.capability_flags,
+                    spec.probe.decode_flags,
+                ),
+                layered_array_layers: spec.probe.max_dpb_slots,
+                dpb_component_mapping: spec.dpb_props.component_mapping,
+                output_component_mapping: spec.output_props.component_mapping,
+                output_pool: Arc::new(FreeList::new(Vec::new())),
+                generation: next_session_generation(),
+                mode: spec.mode,
+                format: spec.dpb_props.format,
+                output_format: spec.output_props.format,
+                dpb_create_flags: spec.dpb_create_flags,
+                output_create_flags: spec.output_props.image_create_flags
+                    | vk::ImageCreateFlags::MUTABLE_FORMAT
+                    | vk::ImageCreateFlags::EXTENDED_USAGE,
+                dpb_usage_flags,
+                output_usage_flags,
+                coded: spec.coded,
+                display: spec.display,
+                active_reference_pictures: spec.probe.max_active_reference_pictures,
+                bitstream_buffer,
+                bitstream_memory,
+                bitstream_mapped,
+                bitstream_capacity,
+                min_bitstream_size_alignment: spec.probe.min_bitstream_size_alignment.max(1),
+            };
+            core.open_decode_ring(spec.mem_props, spec.profile)?;
+            core.reset_video_session()?;
+            core.make_picture_pools(
+                spec.slots,
+                spec.mem_props,
+                spec.probe,
+                spec.profile,
+                spec.log_prefix,
+                spec.extra_pool_log,
+            )?;
+            Ok(core)
+        }
+    }
+
+    pub(super) fn submit_ctx(&self) -> QueueSubmitCtx<'_> {
+        QueueSubmitCtx {
+            device: &self.device,
+            queue_lock: self.queue_lock,
+            fence: self.fence,
+            fence_in_flight: &self.fence_in_flight,
+        }
+    }
+
+    pub(super) fn make_picture_pools(
+        &mut self,
+        slots: u32,
+        mem_props: &vk::PhysicalDeviceMemoryProperties,
+        probe: &Probe,
+        profile: &vk::VideoProfileInfoKHR<'_>,
+        log_prefix: &str,
+        extra_log: &str,
+    ) -> Result<()> {
+        // SAFETY: all handles belong to this session's live device. Pools are
+        // installed onto `self` before the layout-transition submit so a wait
+        // timeout retains them until `Drop` quiescence confirms completion.
+        let pools = unsafe {
+            self.submit_ctx().allocate_picture_pools(
+                &PicturePoolParams {
+                    instance: &self.instance,
+                    physical_device: self.physical_device,
+                    device_guard: &self.device_guard,
+                    semaphore_guard: &self.semaphore_guard,
+                    queue_family: self.queue_family,
+                    copy_family: self.copy_family,
+                    mode: self.mode,
+                    layered_dpb: self.layered_dpb,
+                    layered_array_layers: self.layered_array_layers,
+                    format: self.format,
+                    output_format: self.output_format,
+                    dpb_create_flags: self.dpb_create_flags,
+                    output_create_flags: self.output_create_flags,
+                    dpb_usage_flags: self.dpb_usage_flags,
+                    output_usage_flags: self.output_usage_flags,
+                    dpb_component_mapping: self.dpb_component_mapping,
+                    output_component_mapping: self.output_component_mapping,
+                    coded: self.coded,
+                    slots,
+                    log_prefix,
+                    extra_log,
+                },
+                mem_props,
+                probe,
+                profile,
+            )?
+        };
+        self.dpb_images = pools.dpb_images;
+        if let Some(output_pool) = pools.output_pool {
+            self.output_pool = output_pool;
+        }
+        // SAFETY: `self` now owns both pools and `self.commands` is idle.
+        unsafe {
+            self.submit_ctx().transition_picture_pools(
+                self.queue,
+                self.commands,
+                pools.layered,
+                &self.dpb_images,
+                &pools.output_handles,
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn open_decode_ring(
+        &mut self,
+        mem_props: &vk::PhysicalDeviceMemoryProperties,
+        profile: &vk::VideoProfileInfoKHR<'_>,
+    ) -> Result<()> {
+        // SAFETY: this session's device/pool/mem_props pair; the returned
+        // slots are freed by `quiesce_and_destroy`.
+        self.ring = unsafe {
+            open_decode_ring(
+                &self.device,
+                self.pool,
+                mem_props,
+                profile,
+                self.bitstream_capacity,
+                (
+                    &mut self.bitstream_buffer,
+                    &mut self.bitstream_memory,
+                    &mut self.bitstream_mapped,
+                ),
+            )?
+        };
+        Ok(())
+    }
+
+    pub(super) fn poll_ring(&mut self) -> Result<u64> {
+        poll_ring(
+            &self.device,
+            &self.ring,
+            &mut self.tracker,
+            &mut self.submit_scratch.statuses,
+        )
+    }
+
+    pub(super) fn begin_decode_submit<E: From<VkDecodeError>>(
+        &mut self,
+        drain_extra: impl FnMut() -> std::result::Result<(), E>,
+    ) -> std::result::Result<usize, E> {
+        begin_decode_submit(
+            &self.device,
+            &self.ring,
+            &mut self.tracker,
+            &mut self.submit_scratch.statuses,
+            drain_extra,
+        )
+    }
+
+    pub(super) fn drain_ring(&mut self) -> Result<()> {
+        drain_ring(&self.device, &self.ring, &mut self.tracker)
+    }
+
+    pub(super) fn reset_video_session(&mut self) -> Result<()> {
+        // SAFETY: all handles belong to this session's live device.
+        unsafe {
+            self.submit_ctx().reset_video_session(
+                self.commands,
+                self.queue,
+                &self.video_queue,
+                self.video_session,
+                self.session_parameters,
+            )
+        }
+    }
+
+    pub(super) fn wait_timeline(&self, value: u64) -> Result<()> {
+        self.submit_ctx().wait_timeline(self.semaphore, value)
+    }
+
+    pub(super) fn copy_plane0_to_host(&mut self, image: vk::Image) -> Result<Vec<u8>> {
+        // SAFETY: callers drain the decode ring before calling readback, and
+        // every handle below belongs to this session's live device.
+        let mut pending = std::mem::take(&mut self.pending_staging);
+        let res = unsafe {
+            self.submit_ctx().copy_plane0_to_host(
+                &ReadbackParams {
+                    instance: &self.instance,
+                    physical_device: self.physical_device,
+                    queue_family: self.queue_family,
+                    copy_family: self.copy_family,
+                    copy_queue: self.copy_queue,
+                    copy_commands: self.copy_commands,
+                    coded: self.coded,
+                    display: self.display,
+                    output_format: self.output_format,
+                },
+                image,
+                &mut pending,
+            )
+        };
+        self.pending_staging = pending;
+        res
+    }
+
+    /// Quiesces the timeline semaphore, auxiliary fence, and async decode ring
+    /// using bounded waits, then destroys (or defers, on timeout) all
+    /// session-owned Vulkan handles.
+    pub(super) fn quiesce_and_destroy(&mut self, extra_quiesced: bool) {
+        let is_lost =
+            |e: &VkDecodeError| matches!(e, VkDecodeError::Vulkan(vk::Result::ERROR_DEVICE_LOST));
+        let timeline_ok = !RingTracker::drop_should_wait_timeline(self.signalled)
+            || wait_allows_destroy(&self.wait_timeline(self.signalled), is_lost);
+        let fence_ok = !self.fence_in_flight.load(Ordering::Acquire)
+            || wait_allows_destroy(&self.submit_ctx().wait_fence(), is_lost);
+        let ring_ok = wait_allows_destroy(&self.drain_ring(), is_lost);
+        let quiesced = timeline_ok && fence_ok && ring_ok && extra_quiesced;
+        // SAFETY: every handle below was made by this session and is freed
+        // at most once, and only when `quiesced` confirmed GPU completion or
+        // device loss.
+        unsafe {
+            destroy_session_handles(SessionDropHandles {
+                quiesced,
+                device: &self.device,
+                device_guard: &self.device_guard,
+                semaphore_guard: &self.semaphore_guard,
+                semaphore: self.semaphore,
+                signalled: self.signalled,
+                fence_in_flight: self.fence_in_flight.load(Ordering::Acquire),
+                video_queue: &self.video_queue,
+                ring: &mut self.ring,
+                tracker: &mut self.tracker,
+                bitstream_buffer: self.bitstream_buffer,
+                bitstream_memory: self.bitstream_memory,
+                bitstream_mapped: self.bitstream_mapped,
+                dpb_images: &mut self.dpb_images,
+                output_pool: &self.output_pool,
+                pending_staging: &mut self.pending_staging,
+                fence: self.fence,
+                pool: self.pool,
+                commands: self.commands,
+                copy_pool: self.copy_pool,
+                copy_commands: self.copy_commands,
+                video_session: self.video_session,
+                session_parameters: self.session_parameters,
+                session_memory: &mut self.session_memory,
+            });
+        }
+    }
+}
+
+/// Borrowed handles and scratch buffers for [`submit_decode_parts`].
+pub(super) struct SubmitDecodeParts<'a> {
+    pub(super) ctx: QueueSubmitCtx<'a>,
+    pub(super) target: DecodeSubmitTarget<'a>,
+    pub(super) decode_info: &'a vk::VideoDecodeInfoKHR<'a>,
+    pub(super) reference_slots: &'a [vk::VideoReferenceSlotInfoKHR<'a>],
+    pub(super) barrier_images: &'a [(vk::Image, bool, u32)],
+    pub(super) seen: &'a mut Vec<vk::Image>,
+    pub(super) image_barriers: &'a mut Vec<vk::ImageMemoryBarrier2<'static>>,
+}
+
+/// Records barriers + begin/decode/end on `parts.target.ring_slot`'s command
+/// buffer and submits it signalling `parts.target.semaphore` at
+/// `parts.target.next_signalled`, without waiting for the fence.
+pub(super) fn submit_decode_parts(parts: SubmitDecodeParts<'_>) -> Result<()> {
+    // SAFETY: plain Vulkan calls on the session's live handles; the ring
+    // slot's command buffer and fence were proven free (and its fence
+    // resettable) by `begin_decode_submit` before staging.
+    unsafe {
+        parts.ctx.submit_decode(
+            &parts.target,
+            parts.decode_info,
+            parts.reference_slots,
+            parts.barrier_images,
+            parts.seen,
+            parts.image_barriers,
+        )?;
+    }
+    Ok(())
+}
+
+/// Shared verification and benchmark helpers for the Vulkan Video codec test
+/// suites (`vk_decode_tests`, `vk_decode_hevc_tests`, `vk_decode_av1_tests`).
+#[cfg(test)]
+pub(super) mod test_helpers {
+    use std::time::Duration;
+
+    /// Median/p95/mean of bench durations (p95 nearest-rank: `ceil(0.95 * n)`th
+    /// smallest). Empty input reads as zero so a degenerate clip cannot panic
+    /// the timing print.
+    pub(in crate::native_decode) fn bench_stats(
+        durations: &[Duration],
+    ) -> (Duration, Duration, Duration) {
+        if durations.is_empty() {
+            return (Duration::ZERO, Duration::ZERO, Duration::ZERO);
+        }
+        let mut sorted = durations.to_vec();
+        sorted.sort();
+        let median = if sorted.len() % 2 == 1 {
+            sorted[sorted.len() / 2]
+        } else {
+            (sorted[sorted.len() / 2 - 1] + sorted[sorted.len() / 2]) / 2
+        };
+        let p95 = sorted[(sorted.len() * 95).div_ceil(100).saturating_sub(1)];
+        let mean = durations.iter().copied().sum::<Duration>()
+            / u32::try_from(durations.len()).unwrap_or(u32::MAX);
+        (median, p95, mean)
+    }
+
+    /// A Vulkan 10-bit plane-0 copy (`copy_plane0_to_host`, samples in the high
+    /// bits of each 16-bit word) reduced to true 10-bit codes packed
+    /// little-endian — the same code values a low-bits `yuv420p10le` software
+    /// plane holds (`>> 6` also inverts `G10X6` to `R16` UNORM conversion).
+    pub(in crate::native_decode) fn vk10_luma_code_bytes(plane: &[u8]) -> Vec<u8> {
+        plane
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .flat_map(|word| (u16::from_le_bytes(*word) >> 6).to_le_bytes())
+            .collect()
+    }
+
+    /// Sorts `(order_key, hash)` pairs by `order_key` (POC for HEVC,
+    /// `order_hint` for AV1) and returns the first `count` hashes.
+    pub(in crate::native_decode) fn display_order_hashes<K: Ord + Clone>(
+        order_hashes: &[(K, String)],
+        count: usize,
+    ) -> Vec<String> {
+        let mut sorted = order_hashes.to_vec();
+        sorted.sort_by(|(a, _), (b, _)| a.cmp(b));
+        sorted
+            .into_iter()
+            .take(count)
+            .map(|(_, hash)| hash)
+            .collect()
+    }
+
+    fn hash_ffmpeg_luma(
+        codec: crate::media::Codec,
+        samples: &[Vec<u8>],
+        count: usize,
+        display_width: u32,
+        display_height: u32,
+        reduce_10bit: bool,
+    ) -> Option<Vec<String>> {
+        use sha2::{Digest, Sha256};
+        let mut decoder =
+            crate::media::VideoDecoder::open(codec, crate::media::Hardware::None, 2, false).ok()?;
+        let mut hashes = Vec::new();
+        for (index, sample) in samples.iter().enumerate() {
+            if hashes.len() >= count {
+                break;
+            }
+            let pts = index as i64;
+            let mut status = decoder.send(sample, pts);
+            if status == crate::media::AGAIN {
+                while matches!(decoder.receive(), crate::media::Received::Frame(_)) {}
+                status = decoder.send(sample, pts);
+            }
+            if status < 0 {
+                return None;
+            }
+            loop {
+                match decoder.receive() {
+                    crate::media::Received::Frame(frame) => {
+                        if hashes.len() < count {
+                            let info = frame.info();
+                            if info.data[0].is_null() || info.linesize[0] <= 0 {
+                                return None;
+                            }
+                            let rows = (info.height.max(0) as usize).min(display_height as usize);
+                            let mut digest = Sha256::new();
+                            if reduce_10bit {
+                                if info.ten_bit == 0 {
+                                    return None;
+                                }
+                                let high_bits = match info.kind {
+                                    crate::media::FRAME_YUV420P10
+                                    | crate::media::FRAME_YUV444P10 => false,
+                                    crate::media::FRAME_P010 => true,
+                                    _ => return None,
+                                };
+                                let width =
+                                    (display_width as usize * 2).min(info.linesize[0] as usize);
+                                // SAFETY: the software frame's plane 0 is host memory of
+                                // linesize[0] x height, live while `frame` is.
+                                unsafe {
+                                    for y in 0..rows {
+                                        let start = info.data[0].add(y * info.linesize[0] as usize);
+                                        let row = std::slice::from_raw_parts(start, width);
+                                        for word in row.as_chunks::<2>().0 {
+                                            let stored = u16::from_le_bytes(*word);
+                                            let code = if high_bits {
+                                                stored >> 6
+                                            } else {
+                                                stored & 0x3FF
+                                            };
+                                            digest.update(code.to_le_bytes());
+                                        }
+                                    }
+                                }
+                            } else {
+                                let sample_bytes = if info.ten_bit != 0 { 2 } else { 1 };
+                                let width = (display_width as usize * sample_bytes)
+                                    .min(info.linesize[0] as usize);
+                                // SAFETY: the software frame's plane 0 is host memory of
+                                // linesize[0] x height, live while `frame` is.
+                                unsafe {
+                                    for y in 0..rows {
+                                        let start = info.data[0].add(y * info.linesize[0] as usize);
+                                        digest.update(std::slice::from_raw_parts(start, width));
+                                    }
+                                }
+                            }
+                            hashes.push(format!("{:x}", digest.finalize()));
+                        }
+                    }
+                    crate::media::Received::None => break,
+                    crate::media::Received::Error => return None,
+                }
+            }
+        }
+        (hashes.len() == count).then_some(hashes)
+    }
+
+    /// SHA-256 over tight display luma rows of the first `count`
+    /// software-decoded pictures for `codec`.
+    pub(in crate::native_decode) fn ffmpeg_luma_hashes(
+        codec: crate::media::Codec,
+        samples: &[Vec<u8>],
+        count: usize,
+        display_width: u32,
+        display_height: u32,
+    ) -> Option<Vec<String>> {
+        hash_ffmpeg_luma(codec, samples, count, display_width, display_height, false)
+    }
+
+    /// 10-bit counterpart of [`ffmpeg_luma_hashes`]: SHA-256 over tight display
+    /// luma rows reduced to true 10-bit codes packed little-endian.
+    pub(in crate::native_decode) fn ffmpeg_luma10_hashes(
+        codec: crate::media::Codec,
+        samples: &[Vec<u8>],
+        count: usize,
+        display_width: u32,
+        display_height: u32,
+    ) -> Option<Vec<String>> {
+        hash_ffmpeg_luma(codec, samples, count, display_width, display_height, true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pool_images_enter_their_role_layouts() {
+        assert!(
+            pool_initial_layout(true) == vk::ImageLayout::VIDEO_DECODE_DPB_KHR,
+            "DPB images are reference/setup slots"
+        );
+        assert!(
+            pool_initial_layout(false) == vk::ImageLayout::VIDEO_DECODE_DST_KHR,
+            "distinct output images are decode destinations"
+        );
+    }
+
+    #[test]
+    fn open_refuses_formats_lacking_decode_features() {
+        let dpb = vk::FormatFeatureFlags::VIDEO_DECODE_DPB_KHR;
+        let dst = vk::FormatFeatureFlags::VIDEO_DECODE_OUTPUT_KHR;
+        let storage = vk::FormatFeatureFlags::STORAGE_IMAGE;
+        assert!(
+            !format_features_refused(dpb, dst),
+            "distinct DPB format with VIDEO_DECODE_DPB alone suffices"
+        );
+        assert!(
+            format_features_refused(dst, dpb),
+            "DPB format without the DPB feature refuses"
+        );
+        assert!(
+            format_features_refused(dpb | dst, dpb),
+            "output format without the OUTPUT feature refuses"
+        );
+        assert!(
+            format_features_refused(
+                vk::FormatFeatureFlags::empty(),
+                vk::FormatFeatureFlags::empty()
+            ),
+            "featureless picked formats refuse"
+        );
+        assert!(
+            !format_features_refused(dpb | dst, dst),
+            "complete picked formats open"
+        );
+        assert!(
+            !format_features_refused(dpb | dst | storage, dst | storage),
+            "extra features (incl. STORAGE) do not refuse"
+        );
+    }
+
+    #[test]
+    fn vk10_luma_codes_drop_the_high_bits_padding() {
+        let plane: Vec<u8> = [0u16, 1 << 6, 512 << 6, 1023 << 6]
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect();
+        let expected: Vec<u8> = [0u16, 1, 512, 1023]
+            .iter()
+            .flat_map(|code| code.to_le_bytes())
+            .collect();
+        assert_eq!(test_helpers::vk10_luma_code_bytes(&plane), expected);
     }
 }

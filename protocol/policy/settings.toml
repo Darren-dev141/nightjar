@@ -2188,6 +2188,7 @@ advice = "PC default is the default and is recommended: the PC lowers the bitrat
 
 [[android_setting]]
 key = "list_mobile_bitrate_kbps"
+desktop_key = "mobile_bitrate_kbps"
 category = "category_basic_settings"
 tier = "more"
 kind = "list"
@@ -2243,6 +2244,7 @@ advice = "Imports per-display Adobe .cube 3D LUT files (up to 65×65×65) with s
 
 [[android_setting]]
 key = "checkbox_hdr_max_brightness"
+desktop_key = "hdr_max_brightness"
 category = "category_basic_settings"
 tier = "more"
 kind = "bool"
@@ -2360,6 +2362,7 @@ advice = "How the stream fills a screen of another shape: Fit shows all of it wi
 
 [[android_setting]]
 key = "stream_orientation"
+desktop_key = "stream_orientation"
 category = "category_display_main"
 tier = "main"
 kind = "list"
@@ -2506,6 +2509,7 @@ advice = "Raise for larger text and interface on the virtual display, for exampl
 
 [[android_setting]]
 key = "touch_mode"
+desktop_key = "touch_mode"
 category = "category_input_main"
 tier = "main"
 kind = "action"
@@ -2550,6 +2554,7 @@ advice = "Open Controller test to see buttons, sticks, triggers and the D-pad li
 
 [[android_setting]]
 key = "checkbox_show_onscreen_controls"
+desktop_key = "show_onscreen_controls"
 category = "category_input_main"
 tier = "main"
 kind = "bool"
@@ -2663,6 +2668,7 @@ advice = "Enable for controller gyro/accelerometer input on Android 12+. Fresh A
 
 [[android_setting]]
 key = "checkbox_gamepad_motion_fallback"
+desktop_key = "gamepad_motion_fallback"
 category = "category_gamepad_settings"
 tier = "more"
 kind = "bool"
@@ -2690,6 +2696,7 @@ advice = "Off stops every vibration the host asks for. Strong makes weak vibrati
 
 [[android_setting]]
 key = "checkbox_vibrate_fallback"
+desktop_key = "device_haptics_fallback"
 category = "category_gamepad_settings"
 tier = "more"
 kind = "bool"
@@ -2975,6 +2982,7 @@ advice = "Limit where Trackpad and Local cursor gestures may start, for example 
 
 [[android_setting]]
 key = "list_three_finger_tap"
+desktop_key = "three_finger_tap"
 category = "category_input_settings"
 tier = "more"
 kind = "list"
@@ -2984,6 +2992,7 @@ advice = "Choose System keyboard (default), PC keyboard, Keyboard & mouse, Middl
 
 [[android_setting]]
 key = "list_four_finger_tap"
+desktop_key = "four_finger_tap"
 category = "category_input_settings"
 tier = "more"
 kind = "list"
@@ -3013,6 +3022,7 @@ advice = "Off by default. Three- and four-finger taps that the system cancels, a
 
 [[android_setting]]
 key = "checkbox_pinch_to_zoom"
+desktop_key = "pinch_to_zoom"
 category = "category_input_settings"
 tier = "more"
 kind = "bool"
@@ -3178,6 +3188,7 @@ advice = "How opaque the PC keyboard is, 30-100%. Lower shows more of the stream
 
 [[android_setting]]
 key = "list_osc_stick_mode"
+desktop_key = "osc_stick_mode"
 category = "category_onscreen_controls"
 tier = "more"
 kind = "list"
@@ -3198,6 +3209,7 @@ advice = "Raise if a resting thumb drifts the camera or character; lower for fin
 
 [[android_setting]]
 key = "checkbox_vibrate_osc"
+desktop_key = "osc_haptics"
 category = "category_onscreen_controls"
 tier = "more"
 kind = "bool"
@@ -3208,6 +3220,7 @@ advice = "Vibrate when you press on-screen controls: the controller's buttons an
 
 [[android_setting]]
 key = "checkbox_osc_auto_hide"
+desktop_key = "osc_auto_hide"
 category = "category_onscreen_controls"
 tier = "more"
 kind = "bool"
@@ -3218,6 +3231,7 @@ advice = "Hides the on-screen controls while an external gamepad is connected an
 
 [[android_setting]]
 key = "checkbox_only_show_L3R3"
+desktop_key = "osc_only_l3_r3"
 category = "category_onscreen_controls"
 tier = "more"
 kind = "bool"
@@ -3267,6 +3281,7 @@ advice = "Enable when the PC turns these controls into a Steam Controller, as on
 
 [[android_setting]]
 key = "seekbar_osc_opacity"
+desktop_key = "osc_opacity"
 category = "category_onscreen_controls"
 tier = "more"
 kind = "int"
@@ -3454,6 +3469,7 @@ advice = "Choose which Android microphone input to send (Automatic, Built-in, Wi
 
 [[android_setting]]
 key = "checkbox_mic_allow_bluetooth"
+desktop_key = "mic_allow_bluetooth"
 category = "category_audio_settings"
 tier = "more"
 kind = "bool"
@@ -3513,6 +3529,7 @@ advice = "Enable for a receiver, soundbar or TV that decodes Dolby Digital or Do
 
 [[android_setting]]
 key = "checkbox_audio_haptics"
+desktop_key = "audio_haptics"
 category = "category_audio_settings"
 tier = "more"
 kind = "bool"
@@ -3522,6 +3539,7 @@ advice = "Off by default (zero CPU or battery overhead when off). Converts the d
 
 [[android_setting]]
 key = "list_audio_haptics_scene"
+desktop_key = "audio_haptics_scene"
 category = "category_audio_settings"
 tier = "more"
 kind = "list"
@@ -3532,6 +3550,7 @@ advice = "Selects the DSP profile for audio-to-haptics: Game emphasizes sustaine
 
 [[android_setting]]
 key = "list_audio_haptics_target"
+desktop_key = "audio_haptics_target"
 category = "category_audio_settings"
 tier = "more"
 kind = "list"
@@ -3542,6 +3561,7 @@ advice = "Selects where Nightjar's audio-to-haptics plays: this device's motor, 
 
 [[android_setting]]
 key = "seekbar_audio_haptics_intensity"
+desktop_key = "audio_haptics_intensity"
 category = "category_audio_settings"
 tier = "more"
 kind = "int"
@@ -3661,10 +3681,10 @@ key = "checkbox_wifi_keepawake"
 category = "category_streaming_connection"
 tier = "more"
 kind = "bool"
-xml_default = "false"
+xml_default = "true"
 scope = "global"
 desktop_key = "wifi_keepawake"
-advice = "Off by default. On Wi-Fi streams to a PC that supports it, asks the PC to fill idle gaps between video frames with tiny 4-byte packets so aggressive Wi-Fi power saving does not batch the stream into choppy bursts. Uses slightly more Wi-Fi battery and negligible bandwidth during quiet scenes; leave off unless Wi-Fi turns laggy during menus or slow scenes."
+advice = "On by default. On Wi-Fi streams to a PC that supports it, asks the PC to fill idle gaps between video frames with tiny 4-byte packets so aggressive Wi-Fi power saving does not batch the stream into choppy bursts. Uses slightly more Wi-Fi battery and negligible bandwidth during quiet scenes; turn off if you prefer maximum battery on a Wi-Fi network that already streams smoothly."
 
 [[android_setting]]
 key = "checkbox_internet_play"
@@ -3960,9 +3980,9 @@ key = "checkbox_phone_performance_hints"
 category = "category_advanced_settings"
 tier = "main"
 kind = "bool"
-xml_default = "true"
+xml_default = "false"
 scope = "global"
-advice = "On by default, independent of Low-latency decoding. On Android 12 and later, reports the decoder thread's work time against the frame time, so Android can raise CPU performance when decoding falls behind. Turn it off only to compare decode times with and without it."
+advice = "Off by default. On Android 12 and later, reports the decoder thread's work time to Android's ADPF hint session so clocks boost if decoding falls behind. Leave off unless testing whether it smooths frame times on your phone."
 
 [[android_setting]]
 key = "list_decoder_cpu_warmup"
@@ -4775,7 +4795,7 @@ android_key = "jumbo_frames"
 [[desktop_setting]]
 key = "wifi_keepawake"
 rust_type = "bool"
-default_expr = "false"
+default_expr = "true"
 scope = "layer"
 override_allowed = true
 android_key = "checkbox_wifi_keepawake"

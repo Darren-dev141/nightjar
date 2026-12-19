@@ -27,24 +27,25 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use nightjar_core::session::{self, DecodeStatus, VideoSetup};
-use nightjar_core::video::{Frame, FrameType};
+use nightjar_core::video::Frame;
 #[cfg(target_os = "linux")]
 use sdl3_sys::everything::*;
 
 use super::native_common::{
-    AllCodecParsers, Parsed, arm_stall_since, check_stall, codec_label, confirmed_delta,
-    finish_rebuild, frame_pts, meta_color_range_for, meta_color_space_for, meta_color_trc,
+    AllCodecParsers, ParseErrorCtx, Parsed, arm_stall_since, check_stall, finish_rebuild,
+    frame_pts, handle_parse_error, meta_color_range_for, meta_color_space_for, meta_color_trc,
     native_codec_of, parsed_coded_size, parsed_display_size, parsed_is_keyframe, parsed_sei,
-    parsed_transfer_characteristics, record_decode_window, visible_crop,
+    parsed_transfer_characteristics, record_decode_window, record_pipeline_full_drop,
+    resolve_picture_geometry, sync_confirmed_decoded,
 };
 use super::{Decoded, Shared};
 use crate::media::{Picture, VkMeta};
+use crate::native_decode::Codec;
 use crate::native_decode::vk_decode::{
     DecodedPicture, Session as H264Session, SharedDevice, VkDecodeError,
 };
 use crate::native_decode::vk_decode_av1::{Session as Av1Session, VkAv1DecodeError};
 use crate::native_decode::vk_decode_hevc::{Session as HevcSession, VkHevcDecodeError};
-use crate::native_decode::Codec;
 #[cfg(target_os = "linux")]
 use crate::stream::pyrowave_sdk::zero_copy::{self, SdlVulkan};
 
@@ -67,7 +68,10 @@ pub(super) fn presenter_wired() -> bool {
 /// `gpu` must be a live SDL GPU device that outlives the session made from it (the
 /// renderer keeps its device alive while streams run on the decoder thread).
 #[cfg(target_os = "linux")]
-pub(in crate::stream) unsafe fn shared_device(gpu: *mut c_void, codec: Codec) -> Result<SharedDevice, String> {
+pub(in crate::stream) unsafe fn shared_device(
+    gpu: *mut c_void,
+    codec: Codec,
+) -> Result<SharedDevice, String> {
     // SAFETY: Caller guarantees `gpu` is the renderer's live SDL GPU device.
     unsafe {
         let sdl = SdlVulkan::of_device(gpu.cast::<SDL_GPUDevice>())?;
@@ -213,7 +217,10 @@ impl NativeSession {
     fn poll_confirmed(&mut self) -> Result<u64, VkDirectError> {
         match self {
             NativeSession::H264(session) => session.confirmed_decoded().map_err(|error| {
-                if matches!(error, VkDecodeError::Vulkan(ash::vk::Result::ERROR_DEVICE_LOST)) {
+                if matches!(
+                    error,
+                    VkDecodeError::Vulkan(ash::vk::Result::ERROR_DEVICE_LOST)
+                ) {
                     VkDirectError::DeviceLost(format!("native Vulkan video decode failed: {error}"))
                 } else {
                     VkDirectError::Fallback(format!("native Vulkan video decode failed: {error}"))
@@ -401,11 +408,9 @@ fn hevc_attempt<T>(result: Result<Option<T>, VkHevcDecodeError>) -> Result<Optio
                 "native Vulkan video decode failed: {error}"
             )))
         }
-        Err(error @ VkHevcDecodeError::Vulkan(ash::vk::Result::ERROR_DEVICE_LOST)) => {
-            Err(DecodeFail::DeviceLost(format!(
-                "native Vulkan HEVC decode failed: {error}"
-            )))
-        }
+        Err(error @ VkHevcDecodeError::Vulkan(ash::vk::Result::ERROR_DEVICE_LOST)) => Err(
+            DecodeFail::DeviceLost(format!("native Vulkan HEVC decode failed: {error}")),
+        ),
         Err(other) => Err(DecodeFail::Fatal(format!(
             "native Vulkan video decode failed: {other}"
         ))),
@@ -474,7 +479,11 @@ impl VkDirect {
         self.parsers.reset(self.codec);
         self.applied_confirmed = 0;
         self.awaiting_idr = false;
-        finish_rebuild(&mut self.stall_since_us, &mut self.said_full, &mut self.rebuilds);
+        finish_rebuild(
+            &mut self.stall_since_us,
+            &mut self.said_full,
+            &mut self.rebuilds,
+        );
     }
 
     /// Submits one access unit. `Err(VkDirectError::Fallback(reason))` falls back to FFmpeg
@@ -498,15 +507,12 @@ impl VkDirect {
                     return Err(err);
                 }
             };
-            let delta = confirmed_delta(self.applied_confirmed, confirmed);
-            if delta > 0 {
-                self.applied_confirmed = confirmed;
-                self.shared
-                    .counters
-                    .decoded
-                    .fetch_add(delta, Ordering::Relaxed);
-                self.stall_since_us = None;
-            }
+            sync_confirmed_decoded(
+                &mut self.applied_confirmed,
+                confirmed,
+                &self.shared,
+                &mut self.stall_since_us,
+            );
         }
         check_stall(self.stall_since_us, now_us, "native Vulkan video")
             .map_err(VkDirectError::Fallback)?;
@@ -524,29 +530,23 @@ impl VkDirect {
         // below, queueing only the shown ones. H.264/HEVC carry one picture
         // per access unit, as before.
         'attempt: loop {
-            let parsed_result = self.parsers.parse_access_unit(self.codec, frame.data());
-            let pictures = match parsed_result {
+            let pictures = match self.parsers.parse_access_unit(self.codec, frame.data()) {
                 Ok(pictures) => pictures,
                 Err(error) => {
-                    if (self.session.is_none() || self.awaiting_idr)
-                        && !rebuilt
-                        && frame.frame_type != FrameType::Idr
-                    {
-                        // Waiting for a keyframe (no session yet, or recovering from a
-                        // PipelineFull drop) and this is not an IDR. (`!rebuilt`: a
-                        // fresh parser that cannot re-parse the retry AU has spent the
-                        // one rebuild — that is the sticky fallback below.)
-                        arm_stall_since(&mut self.stall_since_us, started);
-                        return Ok(DecodeStatus::NeedIdr);
-                    }
-                    self.shared
-                        .counters
-                        .decode_errors
-                        .fetch_add(1, Ordering::Relaxed);
-                    return Err(VkDirectError::Fallback(format!(
-                        "native Vulkan {} could not parse the access unit: {error}",
-                        codec_label(self.codec)
-                    )));
+                    return handle_parse_error(
+                        &self.shared,
+                        &mut self.stall_since_us,
+                        ParseErrorCtx {
+                            started,
+                            waiting_for_idr: self.session.is_none() || self.awaiting_idr,
+                            rebuilt,
+                            frame_type: frame.frame_type,
+                            backend_label: "native Vulkan",
+                            codec: self.codec,
+                        },
+                        error,
+                    )
+                    .map_err(VkDirectError::Fallback);
                 }
             };
             let au_is_keyframe = pictures
@@ -610,7 +610,14 @@ impl VkDirect {
                         _ => "native Vulkan video only decodes 8- or 10-bit 4:2:0 H.264".to_owned(),
                     }));
                 }
-                self.shapes.push((display_w, display_h, coded_w, coded_h, supported_shape, ten_bit));
+                self.shapes.push((
+                    display_w,
+                    display_h,
+                    coded_w,
+                    coded_h,
+                    supported_shape,
+                    ten_bit,
+                ));
             }
             // Whether any picture of this AU was already submitted in this
             // attempt: a parameter-change rebuild below re-parses and
@@ -618,7 +625,8 @@ impl VkDirect {
             // submit (see the `ParameterChange` arm).
             let mut submitted_any = false;
             for (index, parsed) in pictures.iter().enumerate() {
-                let (display_w, display_h, coded_w, coded_h, _supported_shape, ten_bit) = self.shapes[index];
+                let (display_w, display_h, coded_w, coded_h, _supported_shape, ten_bit) =
+                    self.shapes[index];
                 let sei = parsed_sei(parsed);
                 // The picture's parsed transfer rides its `VkMeta`
                 // (`meta_color_trc`): 18 for HLG, which the presenter routes
@@ -651,22 +659,25 @@ impl VkDirect {
                         })?;
                     let session = match (&self.codec, parsed) {
                         (Codec::H264, Parsed::H264(info)) => {
-                            let session =
-                                H264Session::open_on_device(&info.params, capacity, shared)
-                                    .map_err(|error| {
-                                        if matches!(
-                                            error,
-                                            VkDecodeError::Vulkan(ash::vk::Result::ERROR_DEVICE_LOST)
-                                        ) {
-                                            VkDirectError::DeviceLost(format!(
-                                                "native Vulkan video session lost the device: {error}"
-                                            ))
-                                        } else {
-                                            VkDirectError::Fallback(format!(
-                                                "native Vulkan video session refused: {error}"
-                                            ))
-                                        }
-                                    })?;
+                            let session = H264Session::open_on_device(
+                                &info.params,
+                                capacity,
+                                shared,
+                            )
+                            .map_err(|error| {
+                                if matches!(
+                                    error,
+                                    VkDecodeError::Vulkan(ash::vk::Result::ERROR_DEVICE_LOST)
+                                ) {
+                                    VkDirectError::DeviceLost(format!(
+                                        "native Vulkan video session lost the device: {error}"
+                                    ))
+                                } else {
+                                    VkDirectError::Fallback(format!(
+                                        "native Vulkan video session refused: {error}"
+                                    ))
+                                }
+                            })?;
                             eprintln!(
                                 "nightjar: video decoder h264 native vulkan (direct, {})",
                                 session.mode()
@@ -674,24 +685,25 @@ impl VkDirect {
                             NativeSession::H264(Box::new(session))
                         }
                         (Codec::Hevc, Parsed::Hevc(info)) => {
-                            let session =
-                                HevcSession::open_on_device(&info.params, capacity, shared)
-                                    .map_err(|error| {
-                                        if matches!(
-                                            error,
-                                            VkHevcDecodeError::Vulkan(
-                                                ash::vk::Result::ERROR_DEVICE_LOST
-                                            )
-                                        ) {
-                                            VkDirectError::DeviceLost(format!(
-                                                "native Vulkan HEVC session lost the device: {error}"
-                                            ))
-                                        } else {
-                                            VkDirectError::Fallback(format!(
-                                                "native Vulkan video session refused: {error}"
-                                            ))
-                                        }
-                                    })?;
+                            let session = HevcSession::open_on_device(
+                                &info.params,
+                                capacity,
+                                shared,
+                            )
+                            .map_err(|error| {
+                                if matches!(
+                                    error,
+                                    VkHevcDecodeError::Vulkan(ash::vk::Result::ERROR_DEVICE_LOST)
+                                ) {
+                                    VkDirectError::DeviceLost(format!(
+                                        "native Vulkan HEVC session lost the device: {error}"
+                                    ))
+                                } else {
+                                    VkDirectError::Fallback(format!(
+                                        "native Vulkan video session refused: {error}"
+                                    ))
+                                }
+                            })?;
                             eprintln!(
                                 "nightjar: video decoder hevc native vulkan (direct, {})",
                                 session.mode()
@@ -767,15 +779,10 @@ impl VkDirect {
 
                             let setup = self.setup;
                             let pts = frame_pts(frame.number, frame.rtp_timestamp);
-                            let (width, height) = (
-                                i32::try_from(display_w).unwrap_or(setup.width),
-                                i32::try_from(display_h).unwrap_or(setup.height),
-                            );
-                            let (coded_width, coded_height) = (
-                                i32::try_from(coded_w).unwrap_or(width),
-                                i32::try_from(coded_h).unwrap_or(height),
-                            );
-                            let visible = visible_crop(width, height, coded_width, coded_height);
+                            let (width, height, coded_width, coded_height, visible) =
+                                resolve_picture_geometry(
+                                    setup, display_w, display_h, coded_w, coded_h,
+                                );
                             let meta = VkMeta {
                                 width,
                                 height,
@@ -823,24 +830,14 @@ impl VkDirect {
                         submitted_any = true;
                     }
                     Err(DecodeFail::Full) => {
-                        // Every output image stayed leased even after draining queued
-                        // backlog: drop this AU, request an IDR, and skip predicted frames
-                        // until one arrives instead of corrupting references into a fatal
-                        // FFmpeg fallback. A genuinely wedged presenter still hits the
-                        // 1.5 s `SILENT_STALL_US` bound above.
-                        arm_stall_since(&mut self.stall_since_us, started);
-                        self.shared
-                            .counters
-                            .replaced
-                            .fetch_add(1, Ordering::Relaxed);
                         self.awaiting_idr = true;
-                        if !self.said_full {
-                            self.said_full = true;
-                            eprintln!(
-                                "nightjar: native Vulkan video: output ring full after eviction, dropping frame and requesting IDR"
-                            );
-                        }
-                        return Ok(DecodeStatus::NeedIdr);
+                        return Ok(record_pipeline_full_drop(
+                            &self.shared,
+                            &mut self.stall_since_us,
+                            &mut self.said_full,
+                            started,
+                            "nightjar: native Vulkan video: output ring full after eviction, dropping frame and requesting IDR",
+                        ));
                     }
                     Err(DecodeFail::ParameterChange(message)) => {
                         // In-rung rebuild, once: a parameter-identity change on a
@@ -933,7 +930,7 @@ impl VkDirect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::native_decode::{Av1FrameType, Av1Parser, HevcParser, Parser};
+    use crate::native_decode::{Av1Parser, HevcParser};
 
     #[test]
     fn env_override_is_tri_state() {
@@ -1056,56 +1053,6 @@ mod tests {
             !rung_eligible(base.0, base.1, base.2, base.3, base.4, base.5, false),
             "presenter cannot sample yet"
         );
-    }
-
-    #[test]
-    fn stall_clock_arms_once_and_keeps_running() {
-        // Pictureless submits (including the PipelineFull drop) start the clock;
-        // later ones continue it rather than restarting the 1.5 s bound.
-        let mut stall = None;
-        arm_stall_since(&mut stall, 100);
-        assert_eq!(stall, Some(100), "first pictureless submit arms the clock");
-        arm_stall_since(&mut stall, 5_000);
-        assert_eq!(stall, Some(100), "later submits do not restart it");
-        stall = None;
-        arm_stall_since(&mut stall, 9_000);
-        assert_eq!(
-            stall,
-            Some(9_000),
-            "a decoded picture cleared it; next arms fresh"
-        );
-    }
-
-    #[test]
-    fn stall_clears_on_gpu_confirmation_not_on_submit() {
-        // Async regression: `decode_picture` returning (submit acknowledged)
-        // must not advance the shared counter or clear the stall clock —
-        // only the session's confirmed count moving does. Simulated at the
-        // pure-delta level the entry poll applies.
-        let mut applied = 0u64;
-        let mut stall = None;
-        arm_stall_since(&mut stall, 100);
-        // A submit acknowledged with nothing yet confirmed: delta 0.
-        let delta = confirmed_delta(applied, 0);
-        assert_eq!(delta, 0);
-        if delta > 0 {
-            stall = None;
-        }
-        assert_eq!(
-            stall,
-            Some(100),
-            "submit return alone never clears the stall"
-        );
-        // Next entry poll: the GPU confirmed two submits.
-        let delta = confirmed_delta(applied, 2);
-        assert_eq!(delta, 2, "both confirmations sync into the shared counter");
-        applied = 2;
-        if delta > 0 {
-            stall = None;
-        }
-        assert_eq!(stall, None, "confirmation clears the stall clock");
-        // A restarted session's smaller count applies nothing (no underflow).
-        assert_eq!(confirmed_delta(applied, 1), 0);
     }
 
     #[test]
@@ -1237,63 +1184,6 @@ mod tests {
     }
 
     #[test]
-    fn parsed_keyframe_detection_reads_each_codec_shape() {
-        // First AU of each bundled clip is the keyframe carrying the parameter
-        // sets; the host's own IDR marking also counts on its own. (Parsed
-        // field shapes, exercised through the real parsers — no GPU session.)
-        let h264 = crate::mp4::read(crate::latency_bench::H264_CLIP)
-            .expect("bundled H.264 clip")
-            .samples;
-        let mut parser = Parser::new();
-        let idr = parser
-            .parse_access_unit(Codec::H264, &h264[0])
-            .expect("first H.264 AU parses");
-        assert!(idr.is_idr, "the clip opens on an IDR");
-        let parsed = Parsed::H264(Box::new(idr));
-        assert!(
-            parsed_is_keyframe(&parsed, FrameType::P),
-            "parsed IDR counts"
-        );
-        assert!(
-            parsed_is_keyframe(&parsed, FrameType::Idr),
-            "host IDR marking counts too"
-        );
-
-        let hevc = crate::mp4::read(crate::latency_bench::HEVC_CLIP)
-            .expect("bundled HEVC clip")
-            .samples;
-        let mut hevc_parser = HevcParser::new();
-        let idr = hevc_parser
-            .parse_access_unit(&hevc[0])
-            .expect("first HEVC AU parses");
-        assert!(
-            parsed_is_keyframe(&Parsed::Hevc(Box::new(idr)), FrameType::P),
-            "the HEVC clip opens on an IDR"
-        );
-
-        let av1 = crate::mp4::read(crate::latency_bench::AV1_CLIP)
-            .expect("bundled AV1 clip")
-            .samples;
-        let mut av1_parser = Av1Parser::new();
-        let key = av1_parser
-            .parse_access_unit(&av1[0])
-            .expect("first AV1 AU parses");
-        assert_eq!(key.frame.frame_type, Av1FrameType::KeyFrame);
-        let parsed = Parsed::Av1(Box::new(key));
-        assert!(
-            parsed_is_keyframe(&parsed, FrameType::P),
-            "AV1 KeyFrame counts"
-        );
-        let inter = av1_parser
-            .parse_access_unit(&av1[1])
-            .expect("second AV1 AU parses");
-        assert!(
-            !parsed_is_keyframe(&Parsed::Av1(Box::new(inter)), FrameType::P),
-            "an AV1 inter frame is no keyframe (host marking still counts above)"
-        );
-    }
-
-    #[test]
     fn av1_hidden_pictures_are_decoded_but_never_shown() {
         // A coded hidden frame (`show_frame` clear) is a reference only; the
         // show-existing header presenting it and a coded shown frame are
@@ -1322,21 +1212,6 @@ mod tests {
         assert!(
             parsed_picture_is_shown(&Parsed::Av1(Box::new(re_presented))),
             "a show-existing presentation is shown"
-        );
-    }
-
-    #[test]
-    fn meta_color_trc_carries_the_parsed_transfer() {
-        // HLG is accepted on this rung and carried as 18 so the presenter's
-        // HLG plane-shader route fires; PQ/SDR keep their values and an
-        // undescribed transfer reads as 0, exactly as before.
-        assert_eq!(meta_color_trc(Some(18)), 18, "HLG transfer 18");
-        assert_eq!(meta_color_trc(Some(16)), 16, "PQ transfer 16");
-        assert_eq!(meta_color_trc(Some(1)), 1, "BT.709 transfer 1");
-        assert_eq!(
-            meta_color_trc(None),
-            0,
-            "no colour description reads as unspecified, as before"
         );
     }
 

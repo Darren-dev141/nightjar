@@ -17,13 +17,13 @@ use std::time::Instant;
 
 use nightjar_core::http::native_api::workstation::{
     AttachmentTicket, FileEntrySummary, PreparedUpload, WORK_ALPN, WorkRole as WireRole,
-    WorkstationCapabilities,
+    WorkstationCapabilities, rotated_switch_binding, valid_resume_binding,
 };
 use nightjar_core::http::{ClientIdentity, pem_decode_certificate};
-use nightjar_core::video::Frame;
+use nightjar_core::video::{Frame, FrameType};
 use nightjar_core::work_audio::{Block, Direction as AudioDirection, Error as AudioError};
 use nightjar_core::work_clipboard::{
-    Access as ClipboardAccess, Error as ClipboardError, FileEntry, OfferId,
+    Access as ClipboardAccess, Error as ClipboardError, FileEntry,
 };
 use nightjar_core::work_connection::{
     Channels, Error as WireError, Event as ChannelEvent, Route, Service, WorkTlsConfig,
@@ -45,7 +45,9 @@ use nightjar_desktop_media::workstation::{
         WorkClipboardBackend,
     },
     input::{TranslatedKey, TranslatedPen, WorkInputTranslator, is_sdl_pen_proximity_out},
-    video::{NoopVideoSink, WorkVideoAdapter, WorkVideoSink},
+    video::{
+        DecodeOutcomeKind, NoopVideoSink, PresentedSurfaceFrame, WorkVideoAdapter, WorkVideoSink,
+    },
 };
 use nightjar_desktop_ui::ui::work::{PresentationMode, TransferStatus, WorkFileTransfer};
 use nightjar_policy::workstation::{
@@ -80,6 +82,11 @@ use super::windows::{
 /// Maximum automatic retries for transient `work_video` negotiation failures (`Denied`/`Conflict`/`Unavailable`)
 /// before surfacing an explicit terminal video negotiation error without starving other channels (B1).
 const MAX_VIDEO_NEGOTIATION_RETRIES: u8 = 2;
+
+/// Bounded queue of authenticated stream ids whose RWFC cancellation could
+/// not yet be delivered on the current connection. Survives detach/reattach
+/// for the same controller owner and is flushed before new file activity.
+const MAX_PENDING_FILE_CANCELS: usize = 64;
 
 /// Validated TLS 1.3 ALPN `rubylight-work/1` endpoint specification bound to one
 /// [`AttachmentTicket`] and paired host/client certificates.
@@ -168,9 +175,7 @@ impl WorkTlsEndpoint {
         if record.address.trim().is_empty() {
             return Err(en("Paired PC has no address for Work TLS transport.").to_owned());
         }
-        let mut cert_hasher = StreamingSha256::new();
-        cert_hasher.update(&pinned_host_cert_der);
-        let pinned_host_cert_sha256 = cert_hasher.finalize();
+        let pinned_host_cert_sha256 = fingerprint(&pinned_host_cert_der);
         Ok(Self {
             host_address: record.address.clone(),
             work_port: ticket.work_port,
@@ -344,12 +349,24 @@ struct NativePresentBridge<'a, B: NativeWindowBackend, S: WindowedWorkVideoSink>
     windows: &'a mut MultiWindowManager<B>,
 }
 
+struct PendingDecodeTicket {
+    picture: Picture,
+    surface: SurfaceKey,
+    revision: u64,
+    frame_number: u32,
+    frame_type: FrameType,
+}
+
 impl<B: NativeWindowBackend, S: WindowedWorkVideoSink> WorkVideoSink
     for NativePresentBridge<'_, B, S>
 {
     fn present_frame(&mut self, surface: SurfaceKey, track: Track, frame: &Frame) -> bool {
         self.sink
             .present_frame_to_windows(surface, track, frame, self.windows)
+    }
+
+    fn retains_encoded_payload(&self) -> bool {
+        self.sink.retains_encoded_payload()
     }
 
     fn clear_surface(&mut self, surface: SurfaceKey) {
@@ -363,19 +380,114 @@ impl<B: NativeWindowBackend, S: WindowedWorkVideoSink> WorkVideoSink
     }
 }
 
-/// Preserved [`WindowController`] and eligible paused resumable transfers captured
-/// on a clean disconnect or connection loss so a subsequent reconnect on the EXACT
-/// same paired host identity, pinned host certificate, controller role, and
-/// Workstation generation can resume interrupted transfers over `RWBN` kind `8` (B3).
+/// Only local ownership history and paused file handles survive disconnect.
+/// A new ticket, transport and grants are required on reattach; the local
+/// presentation identity stays stable across verified presentation switches.
 pub struct DetachedWorkSession {
     pub host_id: u64,
     pub host_unique_id: String,
     pub pinned_host_cert_sha256: [u8; 32],
+    client_cert_sha256: [u8; 32],
+    retired_token_sha256: [u8; 32],
+    resume_binding: Option<String>,
+    scope: String,
+    presentation: PresentationId,
     pub generation: u64,
     pub role: Role,
     pub controller: WindowController,
     pub transfers: BTreeMap<u64, ManagedFileTransfer>,
     pub next_transfer_id: u64,
+    pending_file_cancels: Vec<[u8; 16]>,
+}
+
+fn fingerprint(bytes: &[u8]) -> [u8; 32] {
+    let mut hash = StreamingSha256::new();
+    hash.update(bytes);
+    hash.finalize()
+}
+
+impl DetachedWorkSession {
+    /// The last device leaving advances the public generation exactly once.
+    /// A controller readmitted while another viewer stayed keeps its generation.
+    pub(super) fn permits_generation(&self, generation: u64) -> bool {
+        generation != 0
+            && (generation == self.generation || self.generation.checked_add(1) == Some(generation))
+    }
+
+    pub(super) fn same_pairing(
+        &self,
+        host_id: u64,
+        record: &HostRecord,
+        identity: &ClientIdentity,
+    ) -> bool {
+        self.host_id == host_id
+            && !self.host_unique_id.is_empty()
+            && self.host_unique_id == record.unique_id
+            && self.client_cert_sha256 == fingerprint(identity.certificate_der())
+            && record
+                .server_certificate
+                .as_deref()
+                .and_then(|cert| pem_decode_certificate(cert).ok())
+                .is_some_and(|cert| fingerprint(&cert) == self.pinned_host_cert_sha256)
+    }
+
+    pub(super) fn matches_owner(&self, ticket: &AttachmentTicket) -> bool {
+        self.role == Role::Control
+            && ticket.role == WireRole::Control
+            && self.scope == ticket.scope
+            && self.controller.session().phase() == Phase::Detached
+            && self.permits_generation(ticket.generation)
+            && match (&self.resume_binding, &ticket.resume_binding) {
+                (Some(previous), Some(current)) => {
+                    valid_resume_binding(previous)
+                        && valid_resume_binding(current)
+                        && previous == current
+                }
+                // Older hosts offer no proof across a generation boundary.
+                (None, None) => self.generation == ticket.generation,
+                _ => false,
+            }
+    }
+
+    pub(super) fn retired_token(&self, ticket: &AttachmentTicket) -> bool {
+        self.retired_token_sha256 == fingerprint(ticket.attachment_token.as_bytes())
+    }
+
+    pub(super) fn retain_granted_files(
+        &mut self,
+        grants: &nightjar_core::http::native_api::workstation::CallerStatus,
+    ) {
+        self.transfers.retain(|_, t| match t.origin {
+            TransferOrigin::DirectDownload => grants.files_read,
+            TransferOrigin::DirectUpload => grants.files_write,
+            TransferOrigin::ClipboardDownload => grants.files_read && grants.clipboard_read,
+            TransferOrigin::ClipboardUpload => grants.files_write && grants.clipboard_write,
+        });
+    }
+
+    /// Cancels a paused/resumable transfer while detached, retaining its exact
+    /// stream id so reconnect can retire the host paused job with RWFC before
+    /// any new file activity starts.
+    pub fn cancel_file_transfer(&mut self, transfer_id: u64) -> bool {
+        let Some(managed) = self.transfers.get_mut(&transfer_id) else {
+            return false;
+        };
+        if managed.status == TransferStatus::Cancelled {
+            return false;
+        }
+        if let Some(stream) = managed
+            .stream_id
+            .or_else(|| managed.transfer.as_ref().and_then(Transfer::paired_stream))
+            && !self.pending_file_cancels.contains(&stream)
+        {
+            if self.pending_file_cancels.len() >= MAX_PENDING_FILE_CANCELS {
+                self.pending_file_cancels.remove(0);
+            }
+            self.pending_file_cancels.push(stream);
+        }
+        managed.cancel();
+        true
+    }
 }
 
 /// Magic prefix for host-to-Nightjar `RWVD` video datagram records carried on the
@@ -448,8 +560,22 @@ pub struct WorkSessionRuntime<B: NativeWindowBackend = SdlWindowBackend> {
     pending_clipboard_bind: Option<(ClipboardAccess, bool)>,
     last_observed_local_clipboard_seq: u64,
     local_outbound_sync_pending: bool,
+    /// Whether automatic OS clipboard text/image sync is locally enabled in each direction.
+    /// Explicit clipboard-file uploads still negotiate the clipboard route while these stay
+    /// false, without reading or publishing the OS clipboard.
+    os_clipboard_sync_read: bool,
+    os_clipboard_sync_write: bool,
+    /// Live directional clipboard grants supplied by `sync_clipboard_grant` for this
+    /// attachment. Kept separate from negotiated `media_clipboard.access()` (which focus
+    /// loss and route teardown wipe) so `sync_file_grants` never cancels preserved clipboard
+    /// transfers before the new attachment's clipboard grant state has arrived.
+    clipboard_grants: Option<ClipboardAccess>,
     pending_service_bind: Option<Service>,
     pending_input_surface: Option<SurfaceKey>,
+    /// Surface whose input bind was refused or whose host input route was
+    /// stopped. Reconcile must not automatically retry it on every presented
+    /// frame; an explicit focus or pointer gesture clears this fence.
+    input_blocked_surface: Option<SurfaceKey>,
     pending_video: Option<PendingVideoNegotiation>,
     video: Option<Video>,
     video_revision: u64,
@@ -460,10 +586,15 @@ pub struct WorkSessionRuntime<B: NativeWindowBackend = SdlWindowBackend> {
     video_workspace: bool,
     has_host_video_tracks: bool,
     authenticated_window_apps: BTreeMap<SurfaceKey, u64>,
+    authenticated_apps_video_revision: Option<u64>,
+    authenticated_apps_track_count: usize,
+    next_decode_job_id: u64,
+    pending_decode_pictures: BTreeMap<u64, PendingDecodeTicket>,
     transfers: BTreeMap<u64, Transfer>,
     next_transfer_id: u64,
     pending_file: Option<PendingFileNegotiation>,
     active_transfer_id: Option<u64>,
+    pending_file_cancels: Vec<[u8; 16]>,
     needs_transport_reset: bool,
     transport_failed: bool,
     pending_download_publishes: Vec<PendingDownloadPublish>,
@@ -490,54 +621,56 @@ pub struct WorkSessionRuntime<B: NativeWindowBackend = SdlWindowBackend> {
 
 #[allow(dead_code)]
 impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
-    /// Opens a live Work session runtime bound to `ticket`, validating the TLS 1.3
-    /// ALPN `rubylight-work/1` endpoint and pinning the [`WindowController`] to the
-    /// exact host-issued generation and role.
-    pub fn open_from_ticket(
-        host_id: u64,
-        ticket: AttachmentTicket,
-        record: &HostRecord,
-        identity: &ClientIdentity,
-        backend: B,
-    ) -> Result<Self, String> {
-        let endpoint = WorkTlsEndpoint::prepare(&ticket, record, identity)?;
-        let presentation_raw = parse_presentation_id(&ticket.scope);
-        let scope = Scope {
-            presentation: PresentationId::new(presentation_raw),
-            role: endpoint.role,
-        };
-        let mut controller = WindowController::new();
-        controller.negotiate(WorkOffer::Compatible);
+    fn attach_local_controller(
+        controller: &mut WindowController,
+        scope: Scope,
+        generation: u64,
+        is_reattach: bool,
+    ) -> Result<FrameStamp, String> {
         let begin = controller.begin_attach(scope).map_err(|refusal| {
-            trf(
-                "Work session attach refused locally: {}",
-                &[&format!("{refusal:?}")],
-            )
+            let reason = format!("{refusal:?}");
+            if is_reattach {
+                trf("Work session reattach refused locally: {}", &[&reason])
+            } else {
+                trf("Work session attach refused locally: {}", &[&reason])
+            }
         })?;
         let accepted = controller
             .receive_attachment(AttachmentResponse {
                 request: begin.request.request,
                 selection_revision: begin.request.selection_revision,
                 result: AttachmentResult::Affirmative {
-                    generation: ticket.generation,
+                    generation,
                     isolation_verified: true,
                     scope,
                 },
             })
             .map_err(|refusal| {
-                trf(
-                    "Work attachment rejected locally: {}",
-                    &[&format!("{refusal:?}")],
-                )
+                let reason = format!("{refusal:?}");
+                if is_reattach {
+                    trf("Work reattachment rejected locally: {}", &[&reason])
+                } else {
+                    trf("Work attachment rejected locally: {}", &[&reason])
+                }
             })?;
-        let stamp = FrameStamp {
+        Ok(FrameStamp {
             generation: accepted.generation,
             selection_revision: accepted.selection_revision,
             presentation: accepted.scope.presentation,
-        };
+        })
+    }
 
+    fn build_from_controller(
+        host_id: u64,
+        ticket: AttachmentTicket,
+        record: &HostRecord,
+        endpoint: WorkTlsEndpoint,
+        controller: WindowController,
+        backend: B,
+        stamp: FrameStamp,
+    ) -> Self {
         let initial_presentation = super::projection::presentation_mode_from_scope(&ticket.scope);
-        Ok(Self {
+        Self {
             host_id,
             host_unique_id: record.unique_id.clone(),
             ticket,
@@ -554,8 +687,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             pending_clipboard_bind: None,
             last_observed_local_clipboard_seq: 0,
             local_outbound_sync_pending: false,
+            os_clipboard_sync_read: true,
+            os_clipboard_sync_write: true,
+            clipboard_grants: None,
             pending_service_bind: None,
             pending_input_surface: None,
+            input_blocked_surface: None,
             pending_video: None,
             video: None,
             video_revision: 0,
@@ -566,10 +703,15 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             video_workspace: false,
             has_host_video_tracks: false,
             authenticated_window_apps: BTreeMap::new(),
+            authenticated_apps_video_revision: None,
+            authenticated_apps_track_count: 0,
+            next_decode_job_id: 1,
+            pending_decode_pictures: BTreeMap::new(),
             transfers: BTreeMap::new(),
             next_transfer_id: 1,
             pending_file: None,
             active_transfer_id: None,
+            pending_file_cancels: Vec::new(),
             needs_transport_reset: false,
             transport_failed: false,
             pending_download_publishes: Vec::new(),
@@ -592,132 +734,88 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             active: true,
             #[cfg(test)]
             drop_trace: None,
-        })
+        }
     }
 
-    /// Re-attaches a previously [`DetachedWorkSession`] (preserving its same
-    /// [`WindowController`] and eligible paused resumable file transfers) ONLY when
-    /// pairing identity, pinned host certificate, controller role, and Workstation
-    /// generation match exactly (B3). Incompatible detached state is discarded
-    /// immediately before connecting fresh.
-    pub fn reattach_from_ticket(
-        mut detached: DetachedWorkSession,
+    /// Opens a live Work session runtime bound to `ticket`, validating the TLS 1.3
+    /// ALPN `rubylight-work/1` endpoint and pinning the [`WindowController`] to the
+    /// exact host-issued generation and role.
+    pub fn open_from_ticket(
+        host_id: u64,
         ticket: AttachmentTicket,
         record: &HostRecord,
         identity: &ClientIdentity,
         backend: B,
     ) -> Result<Self, String> {
         let endpoint = WorkTlsEndpoint::prepare(&ticket, record, identity)?;
-        let compatible = detached.host_unique_id == record.unique_id
-            && detached.pinned_host_cert_sha256 == endpoint.pinned_host_cert_sha256()
-            && detached.generation == ticket.generation
-            && detached.role == Role::Control
-            && endpoint.role == Role::Control;
-        if !compatible {
-            let host_id = detached.host_id;
-            for transfer in detached.transfers.values_mut() {
-                transfer.cancel();
-            }
-            drop(detached);
-            return Self::connect_from_ticket(host_id, ticket, record, identity, backend);
-        }
         let presentation_raw = parse_presentation_id(&ticket.scope);
         let scope = Scope {
             presentation: PresentationId::new(presentation_raw),
             role: endpoint.role,
         };
-        let begin = detached.controller.begin_attach(scope).map_err(|refusal| {
-            trf(
-                "Work session reattach refused locally: {}",
-                &[&format!("{refusal:?}")],
-            )
-        })?;
-        let accepted = detached
-            .controller
-            .receive_attachment(AttachmentResponse {
-                request: begin.request.request,
-                selection_revision: begin.request.selection_revision,
-                result: AttachmentResult::Affirmative {
-                    generation: ticket.generation,
-                    isolation_verified: true,
-                    scope,
-                },
-            })
-            .map_err(|refusal| {
-                trf(
-                    "Work reattachment rejected locally: {}",
-                    &[&format!("{refusal:?}")],
-                )
-            })?;
-        let stamp = FrameStamp {
-            generation: accepted.generation,
-            selection_revision: accepted.selection_revision,
-            presentation: accepted.scope.presentation,
+        let mut controller = WindowController::new();
+        controller.negotiate(WorkOffer::Compatible);
+        let stamp =
+            Self::attach_local_controller(&mut controller, scope, ticket.generation, false)?;
+        Ok(Self::build_from_controller(
+            host_id, ticket, record, endpoint, controller, backend, stamp,
+        ))
+    }
+
+    /// Called only for a ticket correlated with the latest authorized status.
+    /// Report whether local state survived so queued work cannot cross a new pairing.
+    pub fn reattach_from_ticket(
+        host_id: u64,
+        mut detached: DetachedWorkSession,
+        ticket: AttachmentTicket,
+        record: &HostRecord,
+        identity: &ClientIdentity,
+        backend: B,
+    ) -> Result<(Self, bool), String> {
+        let endpoint = WorkTlsEndpoint::prepare(&ticket, record, identity)?;
+        if detached.retired_token(&ticket) {
+            return Err(
+                en("The previous workstation connection expired. Reconnect to continue.")
+                    .to_owned(),
+            );
+        }
+        if !detached.same_pairing(host_id, record, identity) || !detached.matches_owner(&ticket) {
+            for transfer in detached.transfers.values_mut() {
+                transfer.cancel();
+            }
+            drop(detached);
+            return Self::connect_from_ticket(host_id, ticket, record, identity, backend)
+                .map(|runtime| (runtime, false));
+        }
+        let scope = Scope {
+            presentation: detached.presentation,
+            role: endpoint.role,
         };
+        let stamp = Self::attach_local_controller(
+            &mut detached.controller,
+            scope,
+            ticket.generation,
+            true,
+        )?;
         // Retain only eligible resumable transfers carrying a live `Transfer` handle.
         detached.transfers.retain(|_, t| t.transfer.is_some());
-        let initial_presentation = super::projection::presentation_mode_from_scope(&ticket.scope);
-        let mut runtime = Self {
-            host_id: detached.host_id,
-            host_unique_id: record.unique_id.clone(),
+        let mut runtime = Self::build_from_controller(
+            detached.host_id,
             ticket,
+            record,
             endpoint,
-            controller: detached.controller,
-            windows: MultiWindowManager::with_presentation(backend, initial_presentation),
-            channels: None,
-            routes: ActiveRoutes::default(),
-            desired: DesiredChannels::default(),
-            soft_suspended: false,
-            video_keyframe_needed_on_resume: false,
-            has_presented_frame: false,
-            confirmed_clipboard_access: None,
-            pending_clipboard_bind: None,
-            last_observed_local_clipboard_seq: 0,
-            local_outbound_sync_pending: false,
-            pending_service_bind: None,
-            pending_input_surface: None,
-            pending_video: None,
-            video: None,
-            video_revision: 0,
-            video_request_gen: 0,
-            video_retry_attempts: 0,
-            video_terminal_error: None,
-            pending_video_error_notice: None,
-            video_workspace: false,
-            has_host_video_tracks: false,
-            authenticated_window_apps: BTreeMap::new(),
-            transfers: BTreeMap::new(),
-            next_transfer_id: detached.next_transfer_id.max(1),
-            pending_file: None,
-            active_transfer_id: None,
-            needs_transport_reset: false,
-            transport_failed: false,
-            pending_download_publishes: Vec::new(),
-            file_transfers: detached.transfers,
-            capabilities: WorkstationCapabilities::default(),
-            playback_granted: false,
-            mic_granted: false,
-            tablet_granted: false,
-            files_read_granted: false,
-            files_write_granted: false,
-            media_video: WorkVideoAdapter::new(),
-            media_audio: WorkAudioAdapter::new(),
-            media_clipboard: WorkClipboardAdapter::new(),
-            media_input: WorkInputTranslator::new(),
-            webauthn: WorkWebAuthnBridge::new(record.name.clone(), platform_webauthn_backend()),
-            webauthn_granted: false,
-            webauthn_capability: false,
+            detached.controller,
+            backend,
             stamp,
-            started_at: Instant::now(),
-            active: true,
-            #[cfg(test)]
-            drop_trace: None,
-        };
+        );
+        runtime.next_transfer_id = detached.next_transfer_id.max(1);
+        runtime.pending_file_cancels = detached.pending_file_cancels;
+        runtime.file_transfers = detached.transfers;
         if let Err(err) = runtime.dial_and_attach(identity) {
             runtime.shutdown_now();
             return Err(err);
         }
-        Ok(runtime)
+        Ok((runtime, true))
     }
 
     /// Consumes a disconnected/connection-lost controller runtime and extracts its
@@ -733,19 +831,22 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         let mut transfers = std::mem::take(&mut self.file_transfers);
         // Drop completed, failed, or cancelled transfers so stale filenames never leak.
         transfers.retain(|_, t| t.transfer.is_some() && t.requires_fresh_consent);
-        if transfers.is_empty() {
-            return None;
-        }
         let controller = std::mem::replace(&mut self.controller, WindowController::new());
         Some(DetachedWorkSession {
             host_id: self.host_id,
             host_unique_id: self.host_unique_id.clone(),
             pinned_host_cert_sha256: self.endpoint.pinned_host_cert_sha256(),
+            client_cert_sha256: fingerprint(&self.endpoint.client_cert_der),
+            retired_token_sha256: fingerprint(self.ticket.attachment_token.as_bytes()),
+            resume_binding: self.ticket.resume_binding.clone(),
+            scope: self.ticket.scope.clone(),
+            presentation: self.stamp.presentation,
             generation: self.stamp.generation,
             role: self.endpoint.role,
             controller,
             transfers,
             next_transfer_id: self.next_transfer_id,
+            pending_file_cancels: std::mem::take(&mut self.pending_file_cancels),
         })
     }
 
@@ -983,6 +1084,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                     sha256: publish.expected_sha256,
                 },
                 transfer: None,
+                stream_id: None,
                 staging_path: None,
                 staging_reservation: None,
                 download_dest_dir: None,
@@ -1006,10 +1108,186 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     pub fn sync_file_grants(&mut self, files_read: bool, files_write: bool) {
         self.files_read_granted = self.endpoint.role == Role::Control && files_read;
         self.files_write_granted = self.endpoint.role == Role::Control && files_write;
+        self.cancel_grant_revoked_transfers(
+            self.files_read_granted,
+            self.files_write_granted,
+            self.clipboard_grants,
+        );
+    }
+
+    /// Immediately cancels any active or pending file transfer whose live grant was withdrawn
+    /// so revoked uploads/downloads never linger in an in-progress state. Clipboard-transfer
+    /// checks wait until the attachment's live clipboard grants have been synchronized.
+    fn cancel_grant_revoked_transfers(
+        &mut self,
+        files_read: bool,
+        files_write: bool,
+        clipboard: Option<ClipboardAccess>,
+    ) {
+        let revoked: Vec<(u64, &'static str)> = self
+            .file_transfers
+            .iter()
+            .filter_map(|(id, managed)| {
+                let clipboard_allowed = |check: fn(&ClipboardAccess) -> bool| match clipboard {
+                    Some(access) => check(&access),
+                    None => true,
+                };
+                let allowed = match managed.origin {
+                    TransferOrigin::DirectDownload => files_read,
+                    TransferOrigin::DirectUpload => files_write,
+                    TransferOrigin::ClipboardDownload => {
+                        files_read
+                            && clipboard_allowed(|access| access.read && access.files_read)
+                    }
+                    TransferOrigin::ClipboardUpload => {
+                        files_write
+                            && clipboard_allowed(|access| access.write && access.files_write)
+                    }
+                };
+                (!allowed).then_some((*id, match managed.origin {
+                    TransferOrigin::DirectDownload => "Download stopped because the Files read grant was revoked.",
+                    TransferOrigin::DirectUpload => "Upload stopped because the Files write grant was revoked.",
+                    TransferOrigin::ClipboardDownload => "Clipboard download stopped because the Clipboard read or Files read grant was revoked.",
+                    TransferOrigin::ClipboardUpload => "Clipboard upload stopped because the Clipboard write or Files write grant was revoked.",
+                }))
+            })
+            .collect();
+        for (id, detail) in revoked {
+            if self.cancel_file_transfer(id)
+                && let Some(managed) = self.file_transfers.get_mut(&id)
+            {
+                managed.detail = Some(en(detail).to_owned());
+            }
+        }
+    }
+
+    /// True only when this controller attachment currently holds a bound clipboard route that
+    /// negotiated both Clipboard write and Files write, with live host grants.
+    pub fn clipboard_file_upload_ready(&self) -> bool {
+        self.is_active()
+            && self.endpoint.role == Role::Control
+            && self.files_write_granted
+            && self.routes.clipboard.is_some()
+            && self
+                .confirmed_clipboard_access
+                .is_some_and(|access| access.write && access.files_write)
+            && {
+                let access = self.media_clipboard.access();
+                access.write && access.files_write
+            }
+    }
+
+    /// True while this controller still wants a Clipboard write + Files write route that is
+    /// awaiting channel negotiation or rebinding (including soft-suspend until refocus). Once
+    /// the host refuses the live bind, `desired.clipboard` is cleared and this becomes false
+    /// while [`Self::clipboard_file_upload_ready`] is also false, so pending selections are
+    /// never silently read or exported after a route refusal.
+    pub fn clipboard_file_upload_negotiating(&self) -> bool {
+        self.is_active()
+            && self.endpoint.role == Role::Control
+            && self.files_write_granted
+            && self
+                .desired
+                .clipboard
+                .is_some_and(|(access, _)| access.write && access.files_write)
+    }
+
+    /// True only when this controller attachment currently holds a bound clipboard route that
+    /// negotiated both Clipboard read and Files read, with live host grants.
+    pub fn clipboard_file_download_ready(&self) -> bool {
+        let access = self.media_clipboard.access();
+        self.is_active()
+            && self.endpoint.role == Role::Control
+            && self.files_read_granted
+            && self.routes.clipboard.is_some()
+            && self
+                .confirmed_clipboard_access
+                .is_some_and(|a| a.read && a.files_read)
+            && access.read
+            && access.files_read
     }
 
     pub fn capabilities(&self) -> WorkstationCapabilities {
         self.capabilities
+    }
+
+    fn queue_pending_file_cancel(&mut self, stream: [u8; 16]) {
+        if !self.pending_file_cancels.contains(&stream) {
+            if self.pending_file_cancels.len() >= MAX_PENDING_FILE_CANCELS {
+                self.pending_file_cancels.remove(0);
+            }
+            self.pending_file_cancels.push(stream);
+        }
+    }
+
+    /// Sends queued RWFC cancellations over a live, locally owned controller
+    /// connection. Never retires a stream on an unowned/refused attachment.
+    fn flush_pending_file_cancels(&mut self) {
+        if self.pending_file_cancels.is_empty()
+            || !self.capabilities.file_cancel
+            || self.channels.is_none()
+            || !self.is_active()
+            || self.endpoint.role != Role::Control
+        {
+            return;
+        }
+        let streams = std::mem::take(&mut self.pending_file_cancels);
+        let mut remaining = Vec::with_capacity(streams.len());
+        let mut lost = false;
+        for stream in streams {
+            if lost {
+                remaining.push(stream);
+                continue;
+            }
+            let Some(channels) = self.channels.as_mut() else {
+                remaining.push(stream);
+                lost = true;
+                continue;
+            };
+            if channels
+                .cancel_file_stream(&mut self.controller, stream)
+                .is_err()
+            {
+                remaining.push(stream);
+                let closed = self
+                    .channels
+                    .as_mut()
+                    .is_none_or(|channels| channels.transport().binding().is_err())
+                    || self.controller.session().phase() != Phase::Attached;
+                if closed {
+                    lost = true;
+                }
+            }
+        }
+        self.pending_file_cancels = remaining;
+        if lost {
+            self.transport_failed = true;
+        }
+    }
+
+    /// Attempts to retire an exact host stream; queues it for retry and forces
+    /// a transport reset when the cancellation cannot be delivered now.
+    fn retire_stream_or_reset(&mut self, stream: Option<[u8; 16]>) {
+        let Some(stream) = stream else {
+            return;
+        };
+        self.queue_pending_file_cancel(stream);
+        self.flush_pending_file_cancels();
+        if !self.pending_file_cancels.contains(&stream) {
+            return;
+        }
+        if self.file_transport_lost() {
+            self.transport_failed = true;
+        } else if !self.transport_failed {
+            self.needs_transport_reset = true;
+        }
+    }
+
+    fn file_transport_lost(&mut self) -> bool {
+        self.channels
+            .as_mut()
+            .is_some_and(|channels| channels.transport().binding().is_err())
+            || self.controller.session().phase() != Phase::Attached
     }
 
     /// Updates host-advertised [`WorkstationCapabilities`] across `Channels`,
@@ -1031,6 +1309,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         {
             self.desired.clipboard = Some((access, capabilities.clipboard_image));
         }
+        self.flush_pending_file_cancels();
         self.sync_microphone_channel();
         self.reconcile_channels();
     }
@@ -1135,22 +1414,20 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         channels.set_capabilities(self.capabilities);
         if let Some(mut old) = self.channels.replace(channels) {
             old.close(&mut self.controller);
+            for stream in old.into_unconfirmed_file_cancels() {
+                self.queue_pending_file_cancel(stream);
+            }
         }
         self.routes.clear();
         self.confirmed_clipboard_access = None;
         self.pending_clipboard_bind = None;
         self.pending_service_bind = None;
         self.pending_input_surface = None;
+        self.input_blocked_surface = None;
         self.pending_video = None;
-        self.pending_file = None;
+        self.abort_pending_file(en("Connection lost; confirm resume after reattaching."));
         self.transport_failed = false;
-    }
-
-    /// Binds a negotiated `nightjar_core::work_video::Video` receiver into this runtime.
-    #[allow(dead_code)]
-    pub fn attach_video(&mut self, video: Video) {
-        self.video = Some(video);
-        self.has_host_video_tracks = true;
+        self.flush_pending_file_cancels();
     }
 
     /// Returns true if any `RWBN` negotiation or blocking interleaved clipboard
@@ -1263,6 +1540,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 }
                 self.has_host_video_tracks = true;
                 self.authenticated_window_apps.clear();
+                self.authenticated_apps_video_revision = None;
+                self.authenticated_apps_track_count = 0;
+                self.pending_decode_pictures.clear();
                 let _ = self
                     .windows
                     .sync_from_controller_with_hook(&self.controller, before_destroy);
@@ -1280,6 +1560,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                         let live: Vec<SurfaceKey> =
                             applied.surfaces.iter().map(|s| s.key).collect();
                         self.media_video.retain_surfaces(&live, sink);
+                    }
+                    if self
+                        .input_blocked_surface
+                        .is_some_and(|blocked| !applied.surfaces.iter().any(|s| s.key == blocked))
+                    {
+                        self.input_blocked_surface = None;
                     }
                     if self.endpoint.role == Role::Control
                         && self
@@ -1323,6 +1609,18 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         let Some(video) = self.video.as_ref() else {
             return;
         };
+        let Some((track_count, any_unpresented)) = video.track_presentation_state() else {
+            return;
+        };
+        if any_unpresented {
+            return;
+        }
+        let revision = self.video_revision;
+        if self.authenticated_apps_video_revision == Some(revision)
+            && self.authenticated_apps_track_count == track_count
+        {
+            return;
+        }
         let Ok((_, scene)) = video.workspace_scene(&self.controller) else {
             return;
         };
@@ -1336,6 +1634,8 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             for (key, app) in keys.into_iter().zip(scene.applications.iter()) {
                 self.authenticated_window_apps.insert(key, app.id);
             }
+            self.authenticated_apps_video_revision = Some(revision);
+            self.authenticated_apps_track_count = track_count;
         }
     }
 
@@ -1370,9 +1670,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             }
         }
 
-        // 2. Focused-surface input route (controller-only).
+        // 2. Focused-surface input route (controller-only). A refused or
+        // host-stopped surface waits for an explicit focus/pointer gesture so
+        // every presented frame cannot trigger a rebind loop.
         if self.endpoint.role == Role::Control
             && let Some(target) = self.desired.input
+            && self.input_blocked_surface != Some(target)
             && self.routes.input_surface != Some(target)
         {
             if self.routes.input.is_some() {
@@ -1422,12 +1725,6 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         }
     }
 
-    /// Registers an active `nightjar_core::work_files::Transfer` by transfer id.
-    #[allow(dead_code)]
-    pub fn register_transfer(&mut self, transfer_id: u64, transfer: Transfer) {
-        self.transfers.insert(transfer_id, transfer);
-    }
-
     /// Reconciles a new host [`SurfaceSnapshot`] across `WindowController`,
     /// `MultiWindowManager`, and `WorkVideoAdapter`. Empty inventories clear
     /// all previous surfaces and cached video frames cleanly (B1).
@@ -1454,12 +1751,16 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         )?;
         if let Some(applied) = self.controller.snapshot() {
             if applied.surfaces.is_empty() {
+                self.pending_decode_pictures.clear();
                 self.media_video.clear_all(sink);
             } else {
                 let live: Vec<SurfaceKey> = applied.surfaces.iter().map(|s| s.key).collect();
+                self.pending_decode_pictures
+                    .retain(|_, ticket| live.contains(&ticket.surface));
                 self.media_video.retain_surfaces(&live, sink);
             }
         } else {
+            self.pending_decode_pictures.clear();
             self.media_video.clear_all(sink);
         }
         self.sync_channels();
@@ -1517,13 +1818,45 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.windows.set_presentation_mode(mode);
     }
 
-    /// Commits a host-confirmed `SessionAction::SwitchPresentation` reply, synchronizing BOTH
-    /// the cached attachment ticket/endpoint scope AND the multi-window presentation mode (B5).
+    /// Validate the complete transition before changing either the launcher
+    /// model or the runtime. A monitor selection inside Desktop keeps the
+    /// same scope and binding. A real scope change rotates the binding.
+    pub(super) fn accepts_presentation_switch(
+        &self,
+        mode: PresentationMode,
+        ticket: &AttachmentTicket,
+    ) -> bool {
+        let target = match mode {
+            PresentationMode::AppWindows => "apps",
+            PresentationMode::Desktop | PresentationMode::SingleMonitor { .. } => "desktop",
+        };
+        let previous = self.ticket.resume_binding.as_deref();
+        let next = ticket.resume_binding.as_deref();
+        self.is_active()
+            && self.endpoint.role == Role::Control
+            && ticket.role == WireRole::Control
+            && ticket.work_alpn == WORK_ALPN
+            && ticket.work_port == self.endpoint.work_port
+            && ticket.generation == self.ticket.generation
+            && ticket.attachment_token == self.ticket.attachment_token
+            && ticket.scope == target
+            && if self.ticket.scope == target {
+                previous == next && next.is_none_or(valid_resume_binding)
+            } else {
+                rotated_switch_binding(previous, next)
+            }
+    }
+
+    /// Keep the local presentation identity stable for file handles while
+    /// replacing the authenticated scope and continuity proof for reattach.
     pub fn apply_confirmed_presentation_switch(
         &mut self,
         mode: PresentationMode,
         ticket: AttachmentTicket,
     ) {
+        if !self.accepts_presentation_switch(mode, &ticket) {
+            return;
+        }
         self.endpoint.scope_label = ticket.scope.clone();
         self.ticket = ticket;
         self.windows.set_presentation_mode(mode);
@@ -1584,6 +1917,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         channels.begin_input(&mut self.controller, surface)?;
         self.pending_service_bind = Some(Service::Input);
         self.pending_input_surface = Some(surface);
+        if self.input_blocked_surface == Some(surface) {
+            self.input_blocked_surface = None;
+        }
         Ok(())
     }
 
@@ -1728,9 +2064,155 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             self.media_video.mark_idr_needed(surface);
         }
         if let Some(picture) = received.picture {
+            if sink.supports_async_decode() {
+                return self.enqueue_video_picture_async(picture, sink);
+            }
             return self.present_video_picture(picture, sink).is_ok();
         }
         true
+    }
+
+    fn enqueue_video_picture_async<S: WindowedWorkVideoSink>(
+        &mut self,
+        picture: Picture,
+        sink: &mut S,
+    ) -> bool {
+        let surface = picture.surface();
+        let revision = picture.revision();
+        if self.soft_suspended {
+            self.media_video.mark_idr_needed(surface);
+            self.video_keyframe_needed_on_resume = true;
+            return false;
+        }
+        let needs_idr = self.media_video.needs_idr(surface);
+        let Some(video) = self.video.as_mut() else {
+            return false;
+        };
+        let Ok((track, frame, ticket)) = video.begin_present(&self.controller, picture, needs_idr)
+        else {
+            self.media_video.mark_idr_needed(surface);
+            return false;
+        };
+        let job_id = self.next_decode_job_id;
+        self.next_decode_job_id = self.next_decode_job_id.wrapping_add(1).max(1);
+        let is_idr = frame.frame_type == FrameType::Idr;
+        let queued =
+            sink.enqueue_async_frame(job_id, surface, track, frame.number, is_idr, frame.data());
+        if queued {
+            self.pending_decode_pictures.insert(
+                job_id,
+                PendingDecodeTicket {
+                    picture: ticket,
+                    surface,
+                    revision,
+                    frame_number: frame.number,
+                    frame_type: frame.frame_type,
+                },
+            );
+            true
+        } else {
+            video.abort_present(ticket, frame.number);
+            self.media_video.mark_idr_needed(surface);
+            false
+        }
+    }
+
+    /// Pulls any newly completed frames from the async decode worker, uploads or presents
+    /// them to native windows, and records presentation receipts strictly after render.
+    pub fn drain_decoded_video<S: WindowedWorkVideoSink>(&mut self, sink: &mut S) -> usize {
+        if !sink.supports_async_decode() {
+            return 0;
+        }
+        if self.soft_suspended {
+            let pending = std::mem::take(&mut self.pending_decode_pictures);
+            if !pending.is_empty() {
+                for (_, ticket) in pending {
+                    if let Some(video) = self.video.as_mut() {
+                        video.abort_present(ticket.picture, ticket.frame_number);
+                    }
+                    self.media_video.mark_idr_needed(ticket.surface);
+                }
+                self.video_keyframe_needed_on_resume = true;
+            }
+            return 0;
+        }
+        let outcomes = sink.drain_async_frames_to_windows(&mut self.windows);
+        if outcomes.is_empty() {
+            return 0;
+        }
+        let mut presented_any = 0usize;
+        let mut failed_surfaces: Vec<SurfaceKey> = Vec::new();
+        for outcome in outcomes {
+            match outcome.kind {
+                DecodeOutcomeKind::Superseded => {
+                    self.pending_decode_pictures.remove(&outcome.job_id);
+                }
+                DecodeOutcomeKind::Failed => {
+                    if let Some(ticket) = self.pending_decode_pictures.remove(&outcome.job_id) {
+                        if let Some(video) = self.video.as_mut() {
+                            video.abort_present(ticket.picture, ticket.frame_number);
+                        }
+                        self.media_video.mark_idr_needed(ticket.surface);
+                        if !failed_surfaces.contains(&ticket.surface) {
+                            failed_surfaces.push(ticket.surface);
+                        }
+                    }
+                }
+                DecodeOutcomeKind::Ready => {
+                    let Some(ticket) = self.pending_decode_pictures.remove(&outcome.job_id) else {
+                        continue;
+                    };
+                    if outcome.is_idr {
+                        failed_surfaces.retain(|&s| s != ticket.surface);
+                    } else if failed_surfaces.contains(&ticket.surface) {
+                        if let Some(video) = self.video.as_mut() {
+                            video.abort_present(ticket.picture, ticket.frame_number);
+                        }
+                        self.media_video.mark_idr_needed(ticket.surface);
+                        continue;
+                    }
+                    let Some(video) = self.video.as_mut() else {
+                        continue;
+                    };
+                    if video
+                        .complete_present(
+                            &mut self.controller,
+                            ticket.picture,
+                            ticket.frame_number,
+                            ticket.frame_type,
+                        )
+                        .is_ok()
+                    {
+                        self.media_video
+                            .record_presented_frame(PresentedSurfaceFrame {
+                                surface: ticket.surface,
+                                revision: ticket.revision,
+                                width: outcome.width,
+                                height: outcome.height,
+                                format: outcome.format,
+                                hdr: outcome.hdr,
+                                full_range: outcome.full_range,
+                                frame_number: ticket.frame_number,
+                                is_idr: outcome.is_idr,
+                                payload: Vec::new(),
+                            });
+                        self.media_video.clear_idr_needed(ticket.surface);
+                        self.windows
+                            .mark_presented_revision(ticket.surface, ticket.revision);
+                        self.has_presented_frame = true;
+                        self.refresh_authenticated_window_apps();
+                        self.reconcile_channels();
+                        presented_any += 1;
+                    } else {
+                        self.media_video.mark_idr_needed(ticket.surface);
+                        if !failed_surfaces.contains(&ticket.surface) {
+                            failed_surfaces.push(ticket.surface);
+                        }
+                    }
+                }
+            }
+        }
+        presented_any
     }
 
     /// Polls incoming framed records on the live TLS `Channels` non-blockingly and
@@ -1824,12 +2306,16 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                                     self.media_clipboard.set_access(negotiated_access);
                                 }
                             }
-                            Service::Input | Service::WebAuthn => {}
+                            Service::Input => self.input_blocked_surface = None,
+                            Service::WebAuthn => {}
                         }
                     }
                     reconcile_after = true;
                 }
                 ChannelEvent::Stopped(route) => {
+                    let stopped_input_surface = (route.service() == Service::Input)
+                        .then(|| self.routes.input_surface.or(self.pending_input_surface))
+                        .flatten();
                     if self.pending_service_bind == Some(route.service()) {
                         self.pending_service_bind = None;
                     }
@@ -1845,6 +2331,16 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                         Service::Input => {
                             self.pending_input_surface = None;
                             let _ = self.media_input.release_all_held(&mut self.controller);
+                            // A host-initiated stop (or a locally rejected late
+                            // bind for the still-desired surface) must not
+                            // immediately rebind from every presented frame.
+                            if self.endpoint.role == Role::Control
+                                && self.desired.input.is_some()
+                                && stopped_input_surface
+                                    .is_none_or(|stopped| Some(stopped) == self.desired.input)
+                            {
+                                self.input_blocked_surface = self.desired.input;
+                            }
                         }
                         Service::WebAuthn => self.webauthn.on_channel_stopped(),
                     }
@@ -1883,9 +2379,22 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                             }
                         }
                         Service::Input => {
-                            self.pending_input_surface = None;
-                            // Clear desired input on refusal so we do not tight-loop until next focus.
-                            self.desired.input = None;
+                            let refused_surface =
+                                self.pending_input_surface.take().or(self.desired.input);
+                            // A refusal for an older surface after focus already moved
+                            // to a new target is obsolete; keep the new target desired.
+                            let refused_is_obsolete = self.desired.input.is_some()
+                                && refused_surface
+                                    .is_some_and(|surface| Some(surface) != self.desired.input);
+                            if !refused_is_obsolete {
+                                if self.endpoint.role == Role::Control {
+                                    self.input_blocked_surface = refused_surface;
+                                }
+                                // Clear desired input on refusal so we do not tight-loop
+                                // until an explicit focus or pointer gesture retries it.
+                                self.desired.input = None;
+                                let _ = self.media_input.release_all_held(&mut self.controller);
+                            }
                         }
                         Service::WebAuthn => {
                             self.desired.webauthn = false;
@@ -1895,10 +2404,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                     reconcile_after = true;
                 }
                 ChannelEvent::Received(route) if route.service() == Service::Playback => {
-                    let now = Instant::now();
                     let audio = &mut self.media_audio;
-                    let _ = channels.play(&self.controller, route, |pcm| {
-                        audio.push_playback_block(pcm, now, now)
+                    let _ = channels.play_with_started(&self.controller, route, |pcm, started| {
+                        audio.push_playback_block(pcm, started, Instant::now())
                     });
                 }
                 ChannelEvent::Received(route) if route.service() == Service::WebAuthn => {
@@ -1970,6 +2478,8 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                         self.handle_rwft_record(bytes);
                     }
                 }
+                let _ = self.drain_decoded_video(sink);
+                self.flush_pending_file_cancels();
                 self.reconcile_channels();
                 self.pump_file_transfers();
                 if self.transport_failed {
@@ -2064,7 +2574,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             self.media_clipboard.note_local_clipboard_change();
             self.local_outbound_sync_pending = true;
         }
-        if std::mem::take(&mut self.local_outbound_sync_pending)
+        let pending_outbound = std::mem::take(&mut self.local_outbound_sync_pending);
+        if self.os_clipboard_sync_write
+            && pending_outbound
             && self.media_clipboard.access().write
             && self.routes.clipboard.is_some()
             && let Ok(Some(payload)) = self.media_clipboard.read_outbound_from_os(backend)
@@ -2075,8 +2587,44 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             self.flush_interleaved_clipboard();
             return;
         }
-        let _ = self.media_clipboard.publish_inbound_to_os(backend);
+        if self.os_clipboard_sync_read {
+            let _ = self.media_clipboard.publish_inbound_to_os(backend);
+        } else {
+            self.media_clipboard.discard_pending_inbound();
+        }
         self.flush_interleaved_clipboard();
+    }
+
+    /// Sets whether automatic local OS clipboard text/image sync is allowed in each
+    /// direction. Explicit clipboard-file uploads never read or publish the OS clipboard while
+    /// these are false, even when the clipboard route is negotiated with file write access.
+    pub fn set_os_clipboard_sync(&mut self, read: bool, write: bool) {
+        self.os_clipboard_sync_read = read;
+        self.os_clipboard_sync_write = write;
+        if !write {
+            self.local_outbound_sync_pending = false;
+        }
+        if !read {
+            self.media_clipboard.discard_pending_inbound();
+        }
+    }
+
+    /// True while a clipboard file upload is pending negotiation or actively transferring.
+    pub fn has_clipboard_file_upload_activity(&self) -> bool {
+        self.file_transfers.values().any(|managed| {
+            managed.origin == TransferOrigin::ClipboardUpload
+                && matches!(
+                    managed.status,
+                    TransferStatus::AwaitingConsent
+                        | TransferStatus::InProgress
+                        | TransferStatus::PausedResumable
+                        | TransferStatus::VerifyingIntegrity
+                )
+        }) || self.pending_file.as_ref().is_some_and(|pending| {
+            self.file_transfers
+                .get(&pending.transfer_id())
+                .is_some_and(|managed| managed.origin == TransferOrigin::ClipboardUpload)
+        })
     }
 
     /// Tears down clipboard buffers and clears the local OS clipboard ONLY if
@@ -2099,9 +2647,20 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     /// immediately retires and renegotiates the live TLS clipboard route whenever
     /// EITHER read or write (or file offer) permissions change or are reduced (H5).
     pub fn sync_clipboard_grant(&mut self, access: ClipboardAccess) {
+        let access = if self.endpoint.role == Role::Control {
+            access
+        } else {
+            ClipboardAccess::default()
+        };
         let interleaved = self.capabilities.clipboard_image;
         let any_direction = access.read || access.write;
+        self.clipboard_grants = Some(access);
         self.desired.clipboard = any_direction.then_some((access, interleaved));
+        self.cancel_grant_revoked_transfers(
+            self.files_read_granted,
+            self.files_write_granted,
+            Some(access),
+        );
 
         let must_retire = !any_direction
             || (self.routes.clipboard.is_some()
@@ -2136,6 +2695,41 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         id
     }
 
+    /// Drops a pending negotiation (closing its open staging handle first), then
+    /// removes any uncommitted private staging path and releases its reservation.
+    /// A resume's previous stream id is retained for authenticated cancellation.
+    fn abort_pending_file(&mut self, detail: &'static str) {
+        let Some(pending) = self.pending_file.take() else {
+            return;
+        };
+        let transfer_id = pending.transfer_id();
+        let previous_stream = pending.previous_stream();
+        drop(pending);
+        if let Some(managed) = self.file_transfers.get_mut(&transfer_id) {
+            if managed.status == TransferStatus::InProgress {
+                managed.status = TransferStatus::FailedIntegrity;
+                managed.detail = Some(detail.to_owned());
+            }
+            managed.stream_id = None;
+            managed.discard_uncommitted_staging();
+        }
+        if self.active_transfer_id == Some(transfer_id) {
+            self.active_transfer_id = None;
+        }
+        if let Some(stream) = previous_stream {
+            self.queue_pending_file_cancel(stream);
+        }
+    }
+
+    fn cleanup_cancelled_pending(&mut self, transfer_id: u64) {
+        if self.active_transfer_id == Some(transfer_id) {
+            self.active_transfer_id = None;
+        }
+        if let Some(managed) = self.file_transfers.get_mut(&transfer_id) {
+            managed.discard_uncommitted_staging();
+        }
+    }
+
     /// Projects all active, paused/resumable, and completed transfers into UI models.
     pub fn file_transfer_snapshots(&self) -> Vec<WorkFileTransfer> {
         self.file_transfers
@@ -2166,7 +2760,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 en("Could not bind local download consent.").to_owned()
             })?;
         let Some(channels) = self.channels.as_mut() else {
+            drop(pending);
             remove_staging_file(&staging_path);
+            drop(reservation);
             return Err(en("Workstation transport is not connected.").to_owned());
         };
         let pending_direct = channels
@@ -2189,6 +2785,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 origin: TransferOrigin::DirectDownload,
                 wire_file,
                 transfer: None,
+                stream_id: None,
                 staging_path: Some(staging_path),
                 staging_reservation: Some(reservation),
                 download_dest_dir: dest_dir,
@@ -2244,6 +2841,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 origin: TransferOrigin::DirectUpload,
                 wire_file,
                 transfer: None,
+                stream_id: None,
                 staging_path: None,
                 staging_reservation: None,
                 download_dest_dir: None,
@@ -2272,6 +2870,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         dest_dir: Option<PathBuf>,
     ) -> Result<u64, String> {
         self.ensure_file_transfer_slot_available()?;
+        if !self.clipboard_file_download_ready() {
+            return Err(en(
+                "To receive clipboard files, connect with Clipboard read and Files read enabled.",
+            )
+            .to_owned());
+        }
         let entry = FileEntry {
             share: offer.share,
             source: offer.source,
@@ -2290,7 +2894,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 en("Could not bind clipboard download consent.").to_owned()
             })?;
         let Some(channels) = self.channels.as_mut() else {
+            drop(pending);
             remove_staging_file(&staging_path);
+            drop(reservation);
             return Err(en("Workstation transport is not connected.").to_owned());
         };
         let (negotiation, bytes) = pending
@@ -2307,7 +2913,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             })?;
         if channels.transport().send(&bytes).is_err() {
             self.transport_failed = true;
+            drop(negotiation);
             remove_staging_file(&staging_path);
+            drop(reservation);
             let msg = en("Failed sending clipboard download negotiation.").to_owned();
             self.media_clipboard.set_file_offer_state(
                 offer.offer_id,
@@ -2335,6 +2943,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 origin: TransferOrigin::ClipboardDownload,
                 wire_file,
                 transfer: None,
+                stream_id: None,
                 staging_path: Some(staging_path),
                 staging_reservation: Some(reservation),
                 download_dest_dir: dest_dir,
@@ -2354,32 +2963,110 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         Ok(transfer_id)
     }
 
+    /// Announces one explicitly user-selected local file over the active granted clipboard
+    /// route (`RWCB` `Files`) and waits for any interleaved clipboard flush to complete before a
+    /// synchronous `RWBN` negotiation can be written. Never reads the OS clipboard.
+    fn announce_clipboard_file_offer(&mut self, entry: &FileEntry) -> Result<(), String> {
+        if entry.share == 0 || entry.source == 0 || entry.version == 0 || entry.name.is_empty() {
+            return Err(en("Clipboard upload selection failed wire validation.").to_owned());
+        }
+        let offer = PendingFileOffer {
+            offer_id: 0,
+            share: entry.share,
+            source: entry.source,
+            version: entry.version,
+            size: entry.size,
+            sha256: entry.sha256,
+            name: entry.name.clone(),
+            accepted: false,
+            state: FileOfferState::Pending,
+        };
+        self.send_clipboard_copy(DesktopClipboardPayload::FileOffers(vec![offer]))
+            .map_err(|_| en("Could not send the file offer to the PC.").to_owned())?;
+        if self
+            .routes
+            .clipboard
+            .as_ref()
+            .is_some_and(|route| route.interleaved())
+        {
+            let mut completed = false;
+            for _ in 0..256 {
+                let Some(channels) = self.channels.as_mut() else {
+                    return Err(en("Workstation transport is not connected.").to_owned());
+                };
+                let Some(route) = self.routes.clipboard.as_ref() else {
+                    return Err(en(
+                        "The workstation clipboard is unavailable. Reconnect and try again.",
+                    )
+                    .to_owned());
+                };
+                match channels.flush_clipboard(&mut self.controller, route) {
+                    Ok(true) => {
+                        completed = true;
+                        break;
+                    }
+                    Ok(false) => {}
+                    Err(_) => {
+                        return Err(en("Could not send the file offer to the PC.").to_owned());
+                    }
+                }
+            }
+            if !completed {
+                return Err(en("The workstation clipboard is busy. Try again.").to_owned());
+            }
+        }
+        Ok(())
+    }
+
     /// Starts a clipboard file upload over `RWBN` kind `7` using Wave 19A
     /// convention #4 (`destination_id = 1`, private Workstation downloads folder)
-    /// from an already-open local file handle (H4 + H8).
-    #[allow(dead_code)]
+    /// from an already-open, user-selected local file handle (H4 + H8).
     pub fn start_clipboard_upload(
         &mut self,
         entry: &FileEntry,
         handle: FsFile,
     ) -> Result<u64, String> {
         self.ensure_file_transfer_slot_available()?;
+        if !self.clipboard_file_upload_ready() {
+            return Err(en(
+                "To send clipboard files, connect with Clipboard write and Files write enabled.",
+            )
+            .to_owned());
+        }
         let wire_file = clipboard_upload_file(entry)?;
         let transfer_id = self.alloc_transfer_id();
         let pending = PendingFile::new(self.controller.session(), self.stamp, wire_file, handle)
             .map_err(|_| en("Could not bind clipboard upload consent.").to_owned())?;
+        if self.channels.is_none() {
+            return Err(en("Workstation transport is not connected.").to_owned());
+        }
+        if self
+            .channels
+            .as_mut()
+            .is_some_and(|channels| channels.transport().binding().is_err())
+        {
+            return Err(en("Workstation TLS binding is unavailable.").to_owned());
+        }
+        // Announce only after PendingFile validation and before negotiate() takes the RWBN
+        // sequence, so a failed announcement leaves the same transport's next bind usable.
+        self.announce_clipboard_file_offer(entry)?;
+        let (negotiation, bytes) = {
+            let Some(channels) = self.channels.as_mut() else {
+                return Err(en("Workstation transport is not connected.").to_owned());
+            };
+            pending
+                .negotiate(
+                    self.controller.session(),
+                    channels
+                        .transport()
+                        .binding()
+                        .map_err(|_| en("Workstation TLS binding is unavailable.").to_owned())?,
+                )
+                .map_err(|_| en("Clipboard upload negotiation failed.").to_owned())?
+        };
         let Some(channels) = self.channels.as_mut() else {
             return Err(en("Workstation transport is not connected.").to_owned());
         };
-        let (negotiation, bytes) = pending
-            .negotiate(
-                self.controller.session(),
-                channels
-                    .transport()
-                    .binding()
-                    .map_err(|_| en("Workstation TLS binding is unavailable.").to_owned())?,
-            )
-            .map_err(|_| en("Clipboard upload negotiation failed.").to_owned())?;
         if channels.transport().send(&bytes).is_err() {
             self.transport_failed = true;
             return Err(en("Failed sending clipboard upload negotiation.").to_owned());
@@ -2399,6 +3086,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 origin: TransferOrigin::ClipboardUpload,
                 wire_file,
                 transfer: None,
+                stream_id: None,
                 staging_path: None,
                 staging_reservation: None,
                 download_dest_dir: None,
@@ -2424,7 +3112,10 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 en("An active controller attachment is required for file transfers.").to_owned(),
             );
         }
-        if self.needs_transport_reset {
+        self.flush_pending_file_cancels();
+        if self.needs_transport_reset
+            || (self.capabilities.file_cancel && !self.pending_file_cancels.is_empty())
+        {
             return Err(
                 en("Previous file transfer was cancelled mid-flight; reattach before starting another transfer.")
                     .to_owned(),
@@ -2472,16 +3163,20 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 en("An active controller attachment is required to resume transfers.").to_owned(),
             );
         }
-        let (direction, origin, is_local_pause, requires_fresh) = {
+        let (direction, origin, is_local_pause, is_pending_pause, requires_fresh) = {
             let Some(managed) = self.file_transfers.get(&transfer_id) else {
                 return Err(en("Transfer not found.").to_owned());
             };
+            let pending_matches = self
+                .pending_file
+                .as_ref()
+                .is_some_and(|pending| pending.transfer_id() == transfer_id);
+            let pause_clear = managed.user_paused && !managed.requires_fresh_consent;
             (
                 managed.wire_file.direction,
                 managed.origin,
-                managed.user_paused
-                    && !managed.requires_fresh_consent
-                    && managed.transfer.is_some(),
+                pause_clear && managed.transfer.is_some(),
+                pause_clear && pending_matches,
                 managed.requires_fresh_consent,
             )
         };
@@ -2490,57 +3185,130 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 en("Explicit confirmation is required before resuming after reconnect.").to_owned(),
             );
         }
+        // Transfer::resume consumes its handle. A click before the first owner
+        // frame must leave the paused handle available for a later confirmation.
+        if requires_fresh && !self.has_presented_frame {
+            return Err(en("Wait for video to resume before continuing the transfer.").to_owned());
+        }
         match direction {
             FileDirection::Download => {
-                if !self.files_read_granted {
-                    return Err(en("Files read grant is required to resume downloads.").to_owned());
-                }
-                if origin == TransferOrigin::DirectDownload && !self.capabilities.files_download {
-                    return Err(en("Host no longer advertises direct file downloads.").to_owned());
+                if origin == TransferOrigin::ClipboardDownload {
+                    let access = self.media_clipboard.access();
+                    if self.endpoint.role != Role::Control
+                        || !self.files_read_granted
+                        || !access.read
+                        || !access.files_read
+                        || !self.clipboard_file_download_ready()
+                    {
+                        return Err(en(
+                            "To receive clipboard files, connect with Clipboard read and Files read enabled.",
+                        )
+                        .to_owned());
+                    }
+                } else {
+                    if !self.files_read_granted {
+                        return Err(
+                            en("Files read grant is required to resume downloads.").to_owned()
+                        );
+                    }
+                    if origin == TransferOrigin::DirectDownload && !self.capabilities.files_download
+                    {
+                        return Err(
+                            en("Host no longer advertises direct file downloads.").to_owned()
+                        );
+                    }
                 }
             }
             FileDirection::Upload => {
-                if !self.files_write_granted {
+                if origin == TransferOrigin::ClipboardUpload {
+                    let access = self.media_clipboard.access();
+                    if self.endpoint.role != Role::Control
+                        || !self.files_write_granted
+                        || !access.write
+                        || !access.files_write
+                        || !self.clipboard_file_upload_ready()
+                    {
+                        return Err(en(
+                            "To send clipboard files, connect with Clipboard write and Files write enabled.",
+                        )
+                        .to_owned());
+                    }
+                } else if !self.files_write_granted {
                     return Err(en("Files write grant is required to resume uploads.").to_owned());
                 }
             }
         }
 
-        if is_local_pause {
+        if is_local_pause || is_pending_pause {
             if self.active_transfer_id != Some(transfer_id) {
                 return Err(en("Paused transfer is no longer the active wire transfer.").to_owned());
             }
             if let Some(managed) = self.file_transfers.get_mut(&transfer_id) {
                 managed.user_paused = false;
                 managed.status = TransferStatus::InProgress;
-                managed.detail = Some(en("Resumed.").to_owned());
+                managed.detail = Some(
+                    if is_pending_pause {
+                        en("Resuming…")
+                    } else {
+                        en("Resumed.")
+                    }
+                    .to_owned(),
+                );
             }
-            self.pump_file_transfers();
+            if !is_pending_pause {
+                self.pump_file_transfers();
+            }
             return Ok(());
         }
 
-        self.ensure_file_transfer_slot_available()?;
-        let Some(managed) = self.file_transfers.get_mut(&transfer_id) else {
-            return Err(en("Transfer not found.").to_owned());
-        };
-        let Some(transfer) = managed.transfer.take() else {
+        if self
+            .file_transfers
+            .get(&transfer_id)
+            .is_some_and(|managed| managed.transfer.is_none())
+        {
             return Err(en("This transfer can no longer be resumed.").to_owned());
+        }
+        self.ensure_file_transfer_slot_available()?;
+        let (transfer, previous_stream) = {
+            let Some(managed) = self.file_transfers.get_mut(&transfer_id) else {
+                return Err(en("Transfer not found.").to_owned());
+            };
+            let previous_stream = managed
+                .stream_id
+                .or_else(|| managed.transfer.as_ref().and_then(Transfer::paired_stream));
+            let Some(transfer) = managed.transfer.take() else {
+                return Err(en("This transfer can no longer be resumed.").to_owned());
+            };
+            managed.stream_id = previous_stream;
+            (transfer, previous_stream)
         };
         let pending = match transfer.resume(self.controller.session(), self.stamp) {
             Ok(p) => p,
             Err(_) => {
                 let msg = en("Resume consent was refused.").to_owned();
-                managed.status = TransferStatus::FailedIntegrity;
-                managed.detail = Some(msg.clone());
+                self.fail_resumed_transfer(transfer_id, previous_stream, msg.clone());
                 return Err(msg);
             }
         };
-        let Some(channels) = self.channels.as_mut() else {
-            return Err(en("Workstation transport is not connected.").to_owned());
+        let begin_result = match self.channels.as_mut() {
+            Some(channels) => channels
+                .begin_resume_file(&mut self.controller, pending)
+                .map_err(|_| en("Resume negotiation was refused.").to_owned()),
+            None => {
+                drop(pending);
+                Err(en("Workstation transport is not connected.").to_owned())
+            }
         };
-        let pending_direct = channels
-            .begin_resume_file(&mut self.controller, pending)
-            .map_err(|_| en("Resume negotiation was refused.").to_owned())?;
+        let pending_direct = match begin_result {
+            Ok(pending_direct) => pending_direct,
+            Err(msg) => {
+                self.fail_resumed_transfer(transfer_id, previous_stream, msg.clone());
+                return Err(msg);
+            }
+        };
+        let Some(managed) = self.file_transfers.get_mut(&transfer_id) else {
+            return Err(en("Transfer not found.").to_owned());
+        };
         managed.status = TransferStatus::InProgress;
         managed.requires_fresh_consent = false;
         managed.user_paused = false;
@@ -2552,18 +3320,37 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.pending_file = Some(PendingFileNegotiation::Resume {
             transfer_id,
             pending: pending_direct,
+            previous_stream,
             cancelled: false,
         });
         Ok(())
+    }
+
+    /// Fails a resume attempt after its handle was consumed, clearing the active
+    /// wire slot, dropping the reservation, removing any uncommitted staging
+    /// file, and retiring the host's previous paused stream with RWFC when possible
+    /// so a failed transfer is visible and never leaves a stranded host job.
+    fn fail_resumed_transfer(
+        &mut self,
+        transfer_id: u64,
+        previous_stream: Option<[u8; 16]>,
+        detail: String,
+    ) {
+        if let Some(managed) = self.file_transfers.get_mut(&transfer_id) {
+            managed.fail_resume(detail);
+        }
+        if self.active_transfer_id == Some(transfer_id) {
+            self.active_transfer_id = None;
+        }
+        self.retire_stream_or_reset(previous_stream);
     }
 
     /// Cancels a file transfer immediately and removes any uncommitted staging file.
     /// - H4 (pending negotiation): if `RWBN` kind 7/8/11 is STILL in flight on the wire,
     ///   marks it cancelled while KEEPING `pending_file` and `active_transfer_id` reserved
     ///   until the host's `RWBN` reply arrives, preventing an overlapping second transfer!
-    /// - H4 (wire-bound transfer): if the transfer was already bound on the host, marks
-    ///   `needs_transport_reset = true` so the coordinator performs a clean transport reset
-    ///   and advances queued transfers without colliding with host `Error::Conflict`.
+    /// - For an accepted binding, send an ordered cancellation before advancing
+    ///   the queue. An older host needs a transport reset for an active binding.
     pub fn cancel_file_transfer(&mut self, transfer_id: u64) -> bool {
         if let Some(pending) = self.pending_file.as_mut()
             && pending.transfer_id() == transfer_id
@@ -2574,7 +3361,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                     .set_file_offer_state(offer_id, FileOfferState::Pending);
             }
             if let Some(managed) = self.file_transfers.get_mut(&transfer_id) {
-                managed.cancel();
+                managed.mark_pending_cancelled();
                 return true;
             }
             return false;
@@ -2598,11 +3385,18 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         let Some(managed) = self.file_transfers.get_mut(&transfer_id) else {
             return false;
         };
-        let had_live_wire_transfer =
-            was_wire_active && (managed.transfer.is_some() || managed.awaiting_commit);
+        let stream = managed
+            .stream_id
+            .or_else(|| managed.transfer.as_ref().and_then(Transfer::paired_stream));
+        let had_host_job = stream.is_some()
+            || (was_wire_active && (managed.transfer.is_some() || managed.awaiting_commit));
         managed.cancel();
-        if had_live_wire_transfer {
-            self.needs_transport_reset = true;
+        if had_host_job {
+            if stream.is_some() {
+                self.retire_stream_or_reset(stream);
+            } else if !self.transport_failed {
+                self.needs_transport_reset = true;
+            }
         }
         true
     }
@@ -2662,14 +3456,43 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         let transfer_id = pending.transfer_id();
         let was_cancelled = pending.is_cancelled();
         let offer_id = pending.clipboard_offer_id();
-        let result = {
-            let Some(channels) = self.channels.as_mut() else {
-                if self.active_transfer_id == Some(transfer_id) {
-                    self.active_transfer_id = None;
-                }
-                return;
+        let previous_stream = pending.previous_stream();
+        let had_channels = self.channels.is_some();
+
+        if was_cancelled && self.capabilities.file_cancel {
+            let negotiation = match pending {
+                PendingFileNegotiation::Direct { pending, .. }
+                | PendingFileNegotiation::Resume { pending, .. } => pending.into_negotiation(),
+                PendingFileNegotiation::Clipboard { negotiation, .. } => negotiation,
             };
-            match pending {
+            let result = match self.channels.as_mut() {
+                Some(channels) => {
+                    channels.cancel_pending_file(&mut self.controller, negotiation, reply)
+                }
+                None => {
+                    drop(negotiation);
+                    Err(WireError::Unavailable)
+                }
+            };
+            let lost = self.file_transport_lost();
+            if result.is_err() {
+                if had_channels && lost {
+                    self.transport_failed = true;
+                } else {
+                    self.needs_transport_reset = true;
+                }
+            } else if had_channels && lost {
+                self.transport_failed = true;
+            }
+            self.cleanup_cancelled_pending(transfer_id);
+            if let Some(stream) = previous_stream {
+                self.retire_stream_or_reset(Some(stream));
+            }
+            return;
+        }
+
+        let result = match self.channels.as_mut() {
+            Some(channels) => match pending {
                 PendingFileNegotiation::Direct { pending, .. } => {
                     channels.finish_direct_file(&mut self.controller, pending, reply)
                 }
@@ -2677,84 +3500,115 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                     channels.finish_resume_file(&mut self.controller, pending, reply)
                 }
                 PendingFileNegotiation::Clipboard { negotiation, .. } => {
-                    match channels.transport().binding() {
-                        Ok(tls) => negotiation.accept(self.controller.session(), tls, reply),
-                        Err(_) => Err(work_files::Error::Unavailable),
-                    }
+                    channels.finish_clipboard_file(&mut self.controller, negotiation, reply)
                 }
+            },
+            None => {
+                drop(pending);
+                Err(work_files::Error::Unavailable)
             }
         };
+        let lost = self.file_transport_lost();
+        if had_channels && lost {
+            self.transport_failed = true;
+        }
         // H4: If the user cancelled while `RWBN` was in flight, we kept the slot reserved until
         // this reply arrived so no second `RWBN` overlapped. Now release the slot cleanly:
         // - If host also rejected (`Err`), host never bound a transfer -> queue advances immediately!
         // - If host accepted (`Ok`), drop the live transfer and require transport reset so host
         //   and client never desync on a subsequent `RWBN`.
         if was_cancelled {
-            if self.active_transfer_id == Some(transfer_id) {
-                self.active_transfer_id = None;
-            }
             if let Ok(transfer) = result {
                 drop(transfer);
-                self.needs_transport_reset = true;
+                if !self.transport_failed {
+                    self.needs_transport_reset = true;
+                }
+            }
+            self.cleanup_cancelled_pending(transfer_id);
+            if let Some(stream) = previous_stream {
+                self.retire_stream_or_reset(Some(stream));
             }
             return;
         }
-        let Some(managed) = self.file_transfers.get_mut(&transfer_id) else {
-            if self.active_transfer_id == Some(transfer_id) {
-                self.active_transfer_id = None;
-            }
-            return;
-        };
+
+        let mut keep_active = false;
+        let mut retire_old = None;
+        let mut offer_accepted = false;
+        let mut offer_failed = false;
         match result {
             Ok(transfer) => {
-                managed.bytes_done = transfer.offset();
-                managed.transfer = Some(transfer);
-                managed.status = TransferStatus::InProgress;
-                managed.requires_fresh_consent = false;
-                managed.detail = Some(en("Transfer active").to_owned());
-                // H8: Mark inbound clipboard file offer Accepted ONLY after host confirms `RWBN`!
-                if let Some(offer_id) = offer_id {
-                    self.media_clipboard
-                        .set_file_offer_state(offer_id, FileOfferState::Accepted);
+                if let Some(managed) = self.file_transfers.get_mut(&transfer_id) {
+                    managed.bytes_done = transfer.offset();
+                    managed.stream_id = transfer.paired_stream();
+                    managed.transfer = Some(transfer);
+                    managed.requires_fresh_consent = false;
+                    if managed.user_paused {
+                        managed.status = TransferStatus::PausedResumable;
+                        managed.detail = Some(en("Paused locally.").to_owned());
+                    } else {
+                        managed.status = TransferStatus::InProgress;
+                        managed.detail = Some(en("Transfer active").to_owned());
+                    }
+                    keep_active = true;
+                    offer_accepted = offer_id.is_some();
+                } else {
+                    drop(transfer);
                 }
             }
             Err(err) => {
-                if self.active_transfer_id == Some(transfer_id) {
-                    self.active_transfer_id = None;
+                if let Some(managed) = self.file_transfers.get_mut(&transfer_id) {
+                    managed.transfer = None;
+                    managed.stream_id = None;
+                    managed.user_paused = false;
+                    managed.status = TransferStatus::FailedIntegrity;
+                    managed.detail =
+                        Some(en("File channel negotiation was rejected by the host.").to_owned());
+                    let _ = err;
+                    managed.discard_uncommitted_staging();
                 }
-                managed.transfer = None;
-                managed.staging_reservation = None;
-                managed.status = TransferStatus::FailedIntegrity;
-                managed.detail =
-                    Some(en("File channel negotiation was rejected by the host.").to_owned());
-                let _ = err;
-                if let Some(path) = managed.staging_path.take() {
-                    remove_staging_file(&path);
-                }
-                // H8: Revert clipboard file offer to actionable Failed state (Retry & Decline + detail)!
-                if let Some(offer_id) = offer_id {
-                    self.media_clipboard.set_file_offer_state(
-                        offer_id,
-                        FileOfferState::Failed {
-                            detail: en("Host rejected the file offer negotiation.").to_owned(),
-                        },
-                    );
-                }
+                offer_failed = offer_id.is_some();
+                retire_old = previous_stream;
             }
+        }
+        if let Some(offer_id) = offer_id {
+            if offer_accepted {
+                // H8: Mark inbound clipboard file offer Accepted ONLY after host confirms `RWBN`!
+                self.media_clipboard
+                    .set_file_offer_state(offer_id, FileOfferState::Accepted);
+            } else if offer_failed {
+                // H8: Revert clipboard file offer to actionable Failed state (Retry & Decline + detail)!
+                self.media_clipboard.set_file_offer_state(
+                    offer_id,
+                    FileOfferState::Failed {
+                        detail: en("Host rejected the file offer negotiation.").to_owned(),
+                    },
+                );
+            }
+        }
+        if !keep_active && self.active_transfer_id == Some(transfer_id) {
+            self.active_transfer_id = None;
+        }
+        if let Some(stream) = retire_old {
+            self.retire_stream_or_reset(Some(stream));
         }
     }
 
     fn handle_rwft_record(&mut self, record: &[u8]) {
+        if let Some(stream) = self.handle_rwft_record_inner(record) {
+            self.retire_stream_or_reset(Some(stream));
+        }
+    }
+
+    fn handle_rwft_record_inner(&mut self, record: &[u8]) -> Option<[u8; 16]> {
         // H4: Bind incoming RWFT records STRICTLY to the single active transfer identity.
-        let Some(target_id) = self.active_transfer_id else {
-            return;
-        };
-        let Some(channels) = self.channels.as_mut() else {
-            return;
-        };
-        let Some(managed) = self.file_transfers.get_mut(&target_id) else {
-            self.active_transfer_id = None;
-            return;
+        let target_id = self.active_transfer_id?;
+        let channels = self.channels.as_mut()?;
+        let managed = match self.file_transfers.get_mut(&target_id) {
+            Some(managed) => managed,
+            None => {
+                self.active_transfer_id = None;
+                return None;
+            }
         };
         let session = self.controller.session();
 
@@ -2762,11 +3616,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         if managed.awaiting_commit {
             let Some(transfer) = managed.transfer.take() else {
                 self.active_transfer_id = None;
-                return;
+                return None;
             };
             match transfer.commit(session, record) {
                 Ok(maybe_handle) => {
                     managed.awaiting_commit = false;
+                    managed.stream_id = None;
                     self.active_transfer_id = None;
                     if managed.wire_file.direction == FileDirection::Download {
                         match (maybe_handle, managed.staging_path.take()) {
@@ -2807,23 +3662,34 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                         managed.detail = Some(en("Upload verified and committed.").to_owned());
                     }
                 }
-                Err(_) => {
+                Err(error) => {
                     self.active_transfer_id = None;
                     managed.awaiting_commit = false;
-                    managed.staging_reservation = None;
-                    managed.status = TransferStatus::FailedIntegrity;
-                    managed.detail = Some(en("Integrity verification failed.").to_owned());
-                    if let Some(path) = managed.staging_path.take() {
-                        remove_staging_file(&path);
-                    }
+                    managed.stream_id = None;
+                    let (status, detail) = if error == work_files::Error::Publication {
+                        (
+                            TransferStatus::FailedPublication,
+                            en(
+                                "The host could not save this file. Check the destination and send it again.",
+                            ),
+                        )
+                    } else {
+                        (
+                            TransferStatus::FailedIntegrity,
+                            en("Integrity verification failed."),
+                        )
+                    };
+                    managed.status = status;
+                    managed.detail = Some(detail.to_owned());
+                    managed.discard_uncommitted_staging();
                 }
             }
-            return;
+            return None;
         }
 
         let Some(transfer) = managed.transfer.as_mut() else {
             self.active_transfer_id = None;
-            return;
+            return None;
         };
         match managed.wire_file.direction {
             FileDirection::Download => match transfer.download(session, record) {
@@ -2832,15 +3698,16 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                     if managed.user_paused {
                         // H4: Hold sending the next Ack until user resumes so host pauses cleanly.
                         managed.pending_download_ack = Some(ack);
-                        return;
+                        return None;
                     }
                     if channels.transport().send(&ack).is_err() {
                         self.transport_failed = true;
                         managed.mark_disconnected_resumable();
-                        return;
+                        return None;
                     }
                     if managed.bytes_done == managed.bytes_total {
-                        match transfer.finish(session) {
+                        let finish_result = transfer.finish(session);
+                        match finish_result {
                             Ok(fin) => {
                                 managed.awaiting_commit = true;
                                 managed.status = TransferStatus::VerifyingIntegrity;
@@ -2851,28 +3718,31 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                                 }
                             }
                             Err(_) => {
+                                let stream = managed.stream_id.or_else(|| {
+                                    managed.transfer.as_ref().and_then(Transfer::paired_stream)
+                                });
                                 self.active_transfer_id = None;
                                 managed.transfer = None;
-                                managed.staging_reservation = None;
+                                managed.stream_id = None;
                                 managed.status = TransferStatus::FailedIntegrity;
                                 managed.detail = Some(en("Integrity check failed.").to_owned());
-                                if let Some(path) = managed.staging_path.take() {
-                                    remove_staging_file(&path);
-                                }
+                                managed.discard_uncommitted_staging();
+                                return stream;
                             }
                         }
                     }
                 }
                 Err(_) => {
+                    let stream = managed
+                        .stream_id
+                        .or_else(|| managed.transfer.as_ref().and_then(Transfer::paired_stream));
                     self.active_transfer_id = None;
-                    self.needs_transport_reset = true;
                     managed.transfer = None;
-                    managed.staging_reservation = None;
+                    managed.stream_id = None;
                     managed.status = TransferStatus::FailedIntegrity;
                     managed.detail = Some(en("Download chunk was rejected.").to_owned());
-                    if let Some(path) = managed.staging_path.take() {
-                        remove_staging_file(&path);
-                    }
+                    managed.discard_uncommitted_staging();
+                    return stream;
                 }
             },
             FileDirection::Upload => match transfer.acknowledge(session, record) {
@@ -2882,36 +3752,47 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                     managed.bytes_done = transfer.offset();
                 }
                 Err(_) => {
+                    let stream = managed
+                        .stream_id
+                        .or_else(|| managed.transfer.as_ref().and_then(Transfer::paired_stream));
                     self.active_transfer_id = None;
-                    self.needs_transport_reset = true;
                     managed.transfer = None;
+                    managed.stream_id = None;
                     managed.awaiting_ack = false;
                     managed.status = TransferStatus::FailedIntegrity;
                     managed.detail = Some(en("Upload acknowledgement was rejected.").to_owned());
+                    managed.discard_uncommitted_staging();
+                    return stream;
                 }
             },
         }
+        None
     }
 
     /// Advances the single active transfer (queued upload chunk, resumed download ack,
     /// or zero-byte finish) without overlapping multiple transfers on the wire (H4).
     pub fn pump_file_transfers(&mut self) {
-        let Some(target_id) = self.active_transfer_id else {
-            return;
-        };
-        let Some(channels) = self.channels.as_mut() else {
-            return;
-        };
-        let Some(managed) = self.file_transfers.get_mut(&target_id) else {
-            self.active_transfer_id = None;
-            return;
+        if let Some(stream) = self.pump_file_transfers_inner() {
+            self.retire_stream_or_reset(Some(stream));
+        }
+    }
+
+    fn pump_file_transfers_inner(&mut self) -> Option<[u8; 16]> {
+        let target_id = self.active_transfer_id?;
+        let channels = self.channels.as_mut()?;
+        let managed = match self.file_transfers.get_mut(&target_id) {
+            Some(managed) => managed,
+            None => {
+                self.active_transfer_id = None;
+                return None;
+            }
         };
         if managed.user_paused
             || managed.awaiting_ack
             || managed.awaiting_commit
             || managed.status != TransferStatus::InProgress
         {
-            return;
+            return None;
         }
         let session = self.controller.session();
         if let Some(ack) = managed.pending_download_ack.take()
@@ -2919,13 +3800,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         {
             self.transport_failed = true;
             managed.mark_disconnected_resumable();
-            return;
+            return None;
         }
-        let Some(transfer) = managed.transfer.as_mut() else {
-            return;
-        };
+        let transfer = managed.transfer.as_mut()?;
         if managed.bytes_done == managed.bytes_total {
-            match transfer.finish(session) {
+            let finish_result = transfer.finish(session);
+            match finish_result {
                 Ok(fin) => {
                     managed.awaiting_commit = true;
                     managed.status = TransferStatus::VerifyingIntegrity;
@@ -2936,20 +3816,23 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                     }
                 }
                 Err(_) => {
+                    let stream = managed
+                        .stream_id
+                        .or_else(|| managed.transfer.as_ref().and_then(Transfer::paired_stream));
                     self.active_transfer_id = None;
                     managed.transfer = None;
-                    managed.staging_reservation = None;
+                    managed.stream_id = None;
                     managed.status = TransferStatus::FailedIntegrity;
                     managed.detail = Some(en("Transfer finish check failed.").to_owned());
-                    if let Some(path) = managed.staging_path.take() {
-                        remove_staging_file(&path);
-                    }
+                    managed.discard_uncommitted_staging();
+                    return stream;
                 }
             }
-            return;
+            return None;
         }
         if managed.wire_file.direction == FileDirection::Upload {
-            match transfer.upload(session) {
+            let upload_result = transfer.upload(session);
+            match upload_result {
                 Ok(chunk) => {
                     managed.awaiting_ack = true;
                     if channels.transport().send(&chunk).is_err() {
@@ -2958,14 +3841,20 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                     }
                 }
                 Err(_) => {
+                    let stream = managed
+                        .stream_id
+                        .or_else(|| managed.transfer.as_ref().and_then(Transfer::paired_stream));
                     self.active_transfer_id = None;
-                    self.needs_transport_reset = true;
                     managed.transfer = None;
+                    managed.stream_id = None;
                     managed.status = TransferStatus::FailedIntegrity;
                     managed.detail = Some(en("Reading the local upload file failed.").to_owned());
+                    managed.discard_uncommitted_staging();
+                    return stream;
                 }
             }
         }
+        None
     }
 
     /// Sends one captured 5 ms microphone [`Block`] over the live TLS audio route.
@@ -3005,22 +3894,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         }
     }
 
-    /// Reads the latest file offer id bound to the current clipboard revision.
-    #[allow(dead_code)]
-    pub fn active_clipboard_file_offer(&mut self) -> Result<OfferId, ClipboardError> {
-        let (Some(channels), Some(route)) =
-            (self.channels.as_mut(), self.routes.clipboard.as_ref())
-        else {
-            return Err(ClipboardError::Unavailable);
-        };
-        let rev = self.media_clipboard.current_revision();
-        channels.file_offer(&self.controller, route, rev)
-    }
-
     /// Dispatches one queued [`InputId`] over the live TLS input route if bound.
     pub fn dispatch_input(&mut self, id: InputId) -> Result<(), InputError> {
-        let (Some(channels), Some(route)) = (self.channels.as_mut(), self.routes.input.as_ref())
-        else {
+        if self.channels.is_none() {
             // When running locally before the host TLS listener is attached, consume
             // via WindowController so held-input tracking stays accurate.
             self.controller
@@ -3028,6 +3904,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 .map(|_| ())
                 .map_err(|_| InputError::Stale)?;
             return Ok(());
+        }
+        let (Some(channels), Some(route)) = (self.channels.as_mut(), self.routes.input.as_ref())
+        else {
+            // Never record phantom local held input while the TLS input route is
+            // absent or negotiating; that would block the clean next bind.
+            return Err(InputError::Unavailable);
         };
         channels.dispatch(&mut self.controller, route, id)
     }
@@ -3049,6 +3931,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         {
             TranslatedKey::ReleaseInput => Some(self.handle_release_input(sink)),
             TranslatedKey::HidKey { code, down } => {
+                if self.channels.is_some() && self.routes.input.is_none() {
+                    return None;
+                }
                 if let Ok(id) = self.controller.queue_key(u32::from(code), down) {
                     let _ = self.dispatch_input(id);
                 }
@@ -3066,19 +3951,50 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         y: f32,
         action: PointerAction,
     ) {
-        if self.media_input.is_released_locally() {
-            if matches!(action, PointerAction::Down(_)) {
+        let released_locally = self.media_input.is_released_locally();
+        let down = matches!(action, PointerAction::Down(_));
+        if released_locally && !down {
+            return;
+        }
+        let explicit_input_retry = down
+            && self.endpoint.role == Role::Control
+            && (released_locally
+                || self.input_blocked_surface == Some(surface)
+                || (self.channels.is_some() && self.routes.input_surface != Some(surface)));
+        if explicit_input_retry {
+            if released_locally {
                 self.media_input.engage();
-                if self.soft_suspended {
-                    self.resume_from_soft_suspend(surface);
-                    if self.endpoint.role == Role::Control {
-                        self.desired.input = Some(surface);
-                    }
-                    self.reconcile_channels();
-                }
-            } else {
+            }
+            if self.soft_suspended {
+                self.resume_from_soft_suspend(surface);
+            } else if let Some((access, _)) = self.desired.clipboard {
+                self.media_clipboard.set_access(access);
+            }
+            let switched_surface = self
+                .routes
+                .input_surface
+                .is_some_and(|previous| previous != surface);
+            let _ = self.windows.focus_surface(&mut self.controller, surface);
+            let focused = self.controller.focused().unwrap_or(surface);
+            let _ = self.webauthn.set_focused(true);
+            self.input_blocked_surface = None;
+            if self.endpoint.role == Role::Control {
+                self.desired.input = Some(focused);
+            }
+            self.sync_channels();
+            if switched_surface {
+                self.routes.input = None;
+                self.routes.input_surface = None;
+            }
+            self.reconcile_channels();
+            if self.channels.is_some() {
+                // Consume the retry gesture rather than recording a local
+                // event that would conflict with or replay into the new route.
                 return;
             }
+        }
+        if self.channels.is_some() && self.routes.input.is_none() {
+            return;
         }
         if let Ok(id) = self
             .windows
@@ -3268,6 +4184,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     /// previous surface on `A -> B` switches, re-engages local input, updates `desired.input`,
     /// retires the previous surface's input route, and reconciles live TLS channels (H2).
     pub fn handle_window_focus(&mut self, surface: SurfaceKey) {
+        self.input_blocked_surface = None;
         let switched_surface = self
             .routes
             .input_surface
@@ -3393,6 +4310,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     ) -> TeardownReport {
         self.release_active_pen();
         let release = self.media_input.release_all_held(&mut self.controller);
+        self.pending_decode_pictures.clear();
         self.media_video.clear_all(sink);
         self.windows.clear_all_frames();
         self.mark_all_surfaces_idr_needed(None);
@@ -3431,6 +4349,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.confirmed_clipboard_access = None;
         self.pending_clipboard_bind = None;
         self.desired.input = None;
+        self.input_blocked_surface = None;
         self.sync_channels();
         TeardownReport {
             reason,
@@ -3482,7 +4401,11 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             .stop_audio(nightjar_policy::workstation::AudioDirection::Microphone);
         self.controller.stop_clipboard();
         self.controller.stop_webauthn();
-        self.pending_file = None;
+        let preserve_resumable = matches!(
+            reason,
+            TeardownReason::Disconnect | TeardownReason::ConnectionLost
+        ) && self.endpoint.role == Role::Control;
+        self.abort_pending_file(en("Connection lost; confirm resume after reattaching."));
         self.pending_video = None;
         self.pending_service_bind = None;
         self.pending_clipboard_bind = None;
@@ -3490,6 +4413,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.active_transfer_id = None;
         self.needs_transport_reset = false;
         self.desired = DesiredChannels::default();
+        self.clipboard_grants = None;
         self.confirmed_clipboard_access = None;
         self.video_retry_attempts = 0;
         self.video_terminal_error = None;
@@ -3499,10 +4423,6 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             cleanup_verified_staging_handle(Some(job.handle), Some(&job.staging_path));
             drop(job.staging_reservation);
         }
-        let preserve_resumable = matches!(
-            reason,
-            TeardownReason::Disconnect | TeardownReason::ConnectionLost
-        ) && self.endpoint.role == Role::Control;
         if preserve_resumable {
             // Preserve paused FileBindings & staging handles so a subsequent reconnect on
             // the same WindowController can resume over RWBN kind 8 with fresh consent.
@@ -3510,18 +4430,28 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 transfer.mark_disconnected_resumable();
             }
         } else {
+            self.pending_file_cancels.clear();
             self.controller.stop_files();
             self.transfers.clear();
             self.file_transfers.clear();
         }
         self.video = None;
+        self.pending_decode_pictures.clear();
         self.has_host_video_tracks = false;
         self.authenticated_window_apps.clear();
+        self.authenticated_apps_video_revision = None;
+        self.authenticated_apps_track_count = 0;
         if let Some(mut channels) = self.channels.take() {
             channels.close(&mut self.controller);
+            if preserve_resumable {
+                for stream in channels.into_unconfirmed_file_cancels() {
+                    self.queue_pending_file_cancel(stream);
+                }
+            }
         }
         self.routes.clear();
         self.pending_input_surface = None;
+        self.input_blocked_surface = None;
         #[cfg(test)]
         if let Some(trace) = self.drop_trace.as_ref()
             && let Ok(mut guard) = trace.lock()
@@ -3545,14 +4475,18 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         {
             // H2: Escalate fatal transport sync failure into full connection-loss teardown.
             channels.close(&mut self.controller);
-            self.channels = None;
+            if let Some(closed) = self.channels.take() {
+                for stream in closed.into_unconfirmed_file_cancels() {
+                    self.queue_pending_file_cancel(stream);
+                }
+            }
             self.routes.clear();
             self.confirmed_clipboard_access = None;
             self.pending_clipboard_bind = None;
             self.pending_service_bind = None;
             self.pending_input_surface = None;
             self.pending_video = None;
-            self.pending_file = None;
+            self.abort_pending_file(en("Connection lost; confirm resume after reattaching."));
             self.transport_failed = true;
         }
     }
@@ -3621,6 +4555,7 @@ mod tests {
 
     fn test_ticket() -> AttachmentTicket {
         AttachmentTicket {
+            resume_binding: Some("fee1471200c4413891d90e8c64980b17".into()),
             attachment_token: "work_tok_abc123".into(),
             generation: 11,
             role: WireRole::Control,
@@ -3761,6 +4696,21 @@ mod tests {
                     .descriptor(k)
                     .is_some_and(|d| d.presented_revision.is_some())),
             "initial RWVD frames should establish real presentation receipts"
+        );
+    }
+
+    fn settle_loopback_channels(
+        runtime: &mut WorkSessionRuntime<FakeWindowBackend>,
+        sink: &mut NoopVideoSink,
+    ) {
+        let deadline = Instant::now() + std::time::Duration::from_secs(3);
+        while Instant::now() < deadline && runtime.has_in_flight_rwbn() {
+            let _ = runtime.poll_channels_or_teardown(sink);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(
+            !runtime.has_in_flight_rwbn(),
+            "loopback control channels should settle before file negotiation"
         );
     }
 
@@ -3924,14 +4874,15 @@ mod tests {
             let count = total.div_ceil(slice);
             let mut records = Vec::with_capacity(count);
             for i in 0..count {
+                let stream_index = frame_num.saturating_sub(1) * 1024 + i as u32;
                 let mut pkt = vec![0u8; PACKET_SIZE + 16];
-                pkt[16..20].copy_from_slice(&((i as u32) << 8).to_le_bytes());
+                pkt[16..20].copy_from_slice(&(stream_index << 8).to_le_bytes());
                 pkt[24] = 1 | if i == 0 { 4 } else { 0 } | if i == count - 1 { 2 } else { 0 };
                 pkt[26] = 0x10;
                 let chunk = &data[(i * slice).min(data.len())..((i + 1) * slice).min(data.len())];
                 pkt[32..32 + chunk.len()].copy_from_slice(chunk);
                 pkt[0] = 0x90;
-                pkt[2..4].copy_from_slice(&((100 + i) as u16).to_be_bytes());
+                pkt[2..4].copy_from_slice(&((100 + stream_index % 60_000) as u16).to_be_bytes());
                 pkt[4..8].copy_from_slice(&(frame_num * 1500).to_be_bytes());
                 pkt[20..24].copy_from_slice(&frame_num.to_le_bytes());
                 let info = ((i as u32) << 12) | ((count as u32) << 22);
@@ -5089,6 +6040,9 @@ mod tests {
         runtime.switch_presentation(PresentationMode::AppWindows);
         assert_eq!(runtime.windows().surface_count(), 2);
 
+        // Multi-track video install does not guess focus for 2+ windows; the
+        // platform's focus gesture selects window A first.
+        runtime.handle_window_focus(app_a.key);
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline && runtime.input_surface() != Some(app_a.key) {
             let _ = runtime.poll_channels();
@@ -5105,6 +6059,1831 @@ mod tests {
         }
         assert_eq!(runtime.input_surface(), Some(app_b.key));
 
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn host_stopped_input_waits_for_explicit_refocus_and_never_loops_on_presented_frames() {
+        use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
+        use std::time::Duration;
+
+        let server_id = test_identity();
+        let client_id = test_identity();
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+
+        let mut ticket = test_ticket();
+        ticket.work_port = port;
+        let record = test_record(server_id.certificate_pem());
+        let token = ticket.attachment_token.clone();
+        let generation = ticket.generation;
+        let (stopped_tx, stopped_rx) = std::sync::mpsc::channel::<()>();
+        let (checked_tx, checked_rx) = std::sync::mpsc::channel::<()>();
+        let (checked_ok_tx, checked_ok_rx) = std::sync::mpsc::channel::<()>();
+        let (close_tx, close_rx) = std::sync::mpsc::channel::<()>();
+
+        let server_thread = std::thread::spawn(move || {
+            const HEVC_IDR: &[u8] =
+                include_bytes!("../../../desktop-media/tests/fixtures/hevc-420-8.bin");
+            let mut transport = server
+                .accept_transport(&token, generation, Duration::from_secs(5))
+                .expect("accept");
+            let keys = server_accept_video_bind(
+                &mut transport,
+                &token,
+                generation,
+                [0x41; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+
+            // Initial input bind accepted, then one real key is delivered.
+            let raw = transport.receive().expect("initial input bind");
+            assert!(raw.starts_with(b"RWBN") && raw.get(5) == Some(&4));
+            let mut input_ch = None;
+            transport
+                .respond(|srv, raw, send| -> Result<(), WireError> {
+                    let verified = srv.receive(&token, generation, raw)?;
+                    let (ch, reply) = verified.input([0x42; 16])?;
+                    input_ch = Some(ch);
+                    if !send(&reply) {
+                        return Err(WireError::Unavailable);
+                    }
+                    Ok(())
+                })
+                .expect("accept initial input bind");
+            let key_raw = transport.receive().expect("initial input key");
+            assert!(input_ch.unwrap().open(&key_raw).is_ok());
+
+            // Host stops input on its own (for example local focus changed),
+            // then real RWVD pictures keep arriving while the client is blocked.
+            let route = transport
+                .route(Service::Input)
+                .cloned()
+                .expect("active server input route");
+            transport.stop(&route).expect("host stop input");
+            for frame_num in 2..=5 {
+                for rec in test_aes_gcm::build_rwvd_idr_records(
+                    generation, 10, 1, &keys[0], frame_num, HEVC_IDR,
+                ) {
+                    transport.send(&rec).expect("send suppressed RWVD frame");
+                }
+            }
+            stopped_tx.send(()).unwrap();
+
+            // Client presents several frames/reconciles while blocked; no
+            // automatic RWBN input rebind may cross the wire.
+            checked_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+            match transport.receive_if_ready() {
+                Ok(None) => {}
+                Ok(Some(raw)) => panic!("unexpected auto input rebind after host stop: {raw:?}"),
+                Err(err) => panic!("unexpected transport error after host stop: {err:?}"),
+            }
+            checked_ok_tx.send(()).unwrap();
+
+            // Explicit refocus is the reset gesture and binds a fresh route.
+            let raw = transport.receive().expect("explicit refocus input bind");
+            assert!(raw.starts_with(b"RWBN") && raw.get(5) == Some(&4));
+            transport
+                .respond(|srv, raw, send| -> Result<(), WireError> {
+                    let verified = srv.receive(&token, generation, raw)?;
+                    let (_ch, reply) = verified.input([0x43; 16])?;
+                    if !send(&reply) {
+                        return Err(WireError::Unavailable);
+                    }
+                    Ok(())
+                })
+                .expect("accept explicit refocus input bind");
+            let _ = close_rx.recv_timeout(Duration::from_secs(3));
+            transport.close();
+        });
+
+        let mut rt = WorkSessionRuntime::connect_from_ticket(
+            1,
+            ticket,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let mut sink = NoopVideoSink::default();
+        drain_video_bind(&mut rt, &mut sink);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && !rt.has_input_route() {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt.has_input_route());
+        let surface = rt.windows().surface_keys()[0];
+        let key_id = rt.controller_mut().queue_key(0x04, true).unwrap();
+        rt.dispatch_input(key_id).unwrap();
+        assert_eq!(rt.controller().held_inputs().len(), 1);
+
+        let mut saw_stopped = false;
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && !saw_stopped {
+            if let Ok(Some(ChannelEvent::Stopped(route))) = rt.poll_channels()
+                && route.service() == Service::Input
+            {
+                saw_stopped = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        stopped_rx.recv_timeout(Duration::from_secs(1)).ok();
+        assert!(saw_stopped, "client must observe host-input stop");
+        assert!(!rt.has_input_route());
+        assert!(
+            rt.controller().held_inputs().is_empty(),
+            "host stop must release held input without replay"
+        );
+        assert!(rt.media_input().is_released_locally());
+
+        // Every real presented frame re-enters reconcile_channels; none may rebind.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && rt
+                .windows()
+                .descriptor(surface)
+                .and_then(|d| d.presented_revision)
+                .is_none_or(|rev| rev < 6)
+        {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            rt.windows()
+                .descriptor(surface)
+                .and_then(|d| d.presented_revision)
+                .is_some_and(|rev| rev >= 6),
+            "all suppressed host pictures must still present"
+        );
+        for _ in 0..5 {
+            rt.reconcile_channels();
+        }
+        checked_tx.send(()).unwrap();
+        checked_ok_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+
+        rt.handle_window_focus(surface);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && !rt.has_input_route() {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(rt.input_surface(), Some(surface));
+        assert!(
+            rt.controller().held_inputs().is_empty(),
+            "explicit refocus must not replay old held input"
+        );
+
+        let _ = rt.handle_disconnect(&mut sink);
+        let _ = close_tx.send(());
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn host_refused_input_bind_blocks_presented_frame_retries_until_pointer_gesture() {
+        use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
+        use std::time::Duration;
+
+        let server_id = test_identity();
+        let client_id = test_identity();
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+
+        let mut ticket = test_ticket();
+        ticket.work_port = port;
+        let record = test_record(server_id.certificate_pem());
+        let token = ticket.attachment_token.clone();
+        let generation = ticket.generation;
+        let (refused_tx, refused_rx) = std::sync::mpsc::channel::<()>();
+        let (checked_tx, checked_rx) = std::sync::mpsc::channel::<()>();
+        let (checked_ok_tx, checked_ok_rx) = std::sync::mpsc::channel::<()>();
+        let (post_check_tx, post_check_rx) = std::sync::mpsc::channel::<()>();
+        let (post_check_ok_tx, post_check_ok_rx) = std::sync::mpsc::channel::<()>();
+        let (close_tx, close_rx) = std::sync::mpsc::channel::<()>();
+
+        let server_thread = std::thread::spawn(move || {
+            const HEVC_IDR: &[u8] =
+                include_bytes!("../../../desktop-media/tests/fixtures/hevc-420-8.bin");
+            let mut transport = server
+                .accept_transport(&token, generation, Duration::from_secs(5))
+                .expect("accept");
+            let keys = server_accept_video_bind(
+                &mut transport,
+                &token,
+                generation,
+                [0x51; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+
+            // Refuse the first input bind.
+            let raw = transport.receive().expect("initial input bind");
+            assert!(raw.starts_with(b"RWBN") && raw.get(5) == Some(&4));
+            let _ = transport.respond(|srv, raw, _send| -> Result<(), WireError> {
+                let _ = srv.receive(&token, generation, raw)?;
+                Err(WireError::Denied)
+            });
+            for frame_num in 2..=5 {
+                for rec in test_aes_gcm::build_rwvd_idr_records(
+                    generation, 10, 1, &keys[0], frame_num, HEVC_IDR,
+                ) {
+                    transport.send(&rec).expect("send post-refusal RWVD frame");
+                }
+            }
+            refused_tx.send(()).unwrap();
+
+            // Presented frames and reconcile ticks must not retry the refusal.
+            checked_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+            match transport.receive_if_ready() {
+                Ok(None) => {}
+                Ok(Some(raw)) => panic!("unexpected auto input retry after refusal: {raw:?}"),
+                Err(err) => panic!("unexpected transport error after refusal: {err:?}"),
+            }
+            checked_ok_tx.send(()).unwrap();
+
+            // An explicit pointer gesture retries and succeeds.
+            let raw = transport.receive().expect("pointer retry input bind");
+            assert!(raw.starts_with(b"RWBN") && raw.get(5) == Some(&4));
+            transport
+                .respond(|srv, raw, send| -> Result<(), WireError> {
+                    let verified = srv.receive(&token, generation, raw)?;
+                    let (_ch, reply) = verified.input([0x52; 16])?;
+                    if !send(&reply) {
+                        return Err(WireError::Unavailable);
+                    }
+                    Ok(())
+                })
+                .expect("accept pointer retry input bind");
+
+            // The retry gesture itself must not be replayed as an input record.
+            post_check_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+            match transport.receive_if_ready() {
+                Ok(None) => {}
+                Ok(Some(raw)) => panic!("unexpected replayed input after pointer retry: {raw:?}"),
+                Err(err) => panic!("unexpected transport error after pointer retry: {err:?}"),
+            }
+            post_check_ok_tx.send(()).unwrap();
+            let _ = close_rx.recv_timeout(Duration::from_secs(3));
+            transport.close();
+        });
+
+        let mut rt = WorkSessionRuntime::connect_from_ticket(
+            1,
+            ticket,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let mut sink = NoopVideoSink::default();
+        let mut saw_refused = false;
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while Instant::now() < deadline {
+            match rt.poll_channels_or_teardown(&mut sink) {
+                Ok(Some(ChannelEvent::Refused(Service::Input))) => {
+                    saw_refused = true;
+                    break;
+                }
+                _ => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+        refused_rx.recv_timeout(Duration::from_secs(1)).ok();
+        assert!(saw_refused, "client must observe input bind refusal");
+        assert!(!rt.has_input_route());
+        assert!(rt.desired.input.is_none());
+        assert!(rt.media_input().is_released_locally());
+
+        let surface = rt.windows().surface_keys()[0];
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && rt
+                .windows()
+                .descriptor(surface)
+                .and_then(|d| d.presented_revision)
+                .is_none_or(|rev| rev < 6)
+        {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            rt.windows()
+                .descriptor(surface)
+                .and_then(|d| d.presented_revision)
+                .is_some_and(|rev| rev >= 6),
+            "post-refusal pictures must still present"
+        );
+        for _ in 0..5 {
+            rt.reconcile_channels();
+        }
+        checked_tx.send(()).unwrap();
+        checked_ok_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+
+        // A genuine user pointer-down gesture clears the retry fence.
+        rt.handle_sdl_pointer(surface, 100.0, 100.0, PointerAction::Down(1));
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && !rt.has_input_route() {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(rt.input_surface(), Some(surface));
+        assert!(rt.controller().held_inputs().is_empty());
+        post_check_tx.send(()).unwrap();
+        post_check_ok_rx
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap();
+
+        let _ = rt.handle_disconnect(&mut sink);
+        let _ = close_tx.send(());
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn loopback_clipboard_file_upload_announces_offer_then_negotiates_kind7_and_sends_chunks() {
+        use crate::workstation::files::open_and_hash_local_file;
+        use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
+        use nightjar_desktop_ui::ui::work::TransferDirection;
+        use std::io::Write;
+        use std::time::Duration;
+
+        let server_id = test_identity();
+        let client_id = test_identity();
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+
+        let mut ticket = test_ticket();
+        ticket.work_port = port;
+        let record = test_record(server_id.certificate_pem());
+        let token = ticket.attachment_token.clone();
+        let generation = ticket.generation;
+
+        let payload = b"clipboard-upload-payload".to_vec();
+        let payload_len = payload.len() as u64;
+        let mut hasher = StreamingSha256::new();
+        hasher.update(&payload);
+        let digest = hasher.finalize();
+        let expected_entry = FileEntry {
+            share: 1,
+            source: 77,
+            version: 1,
+            size: payload.len() as u64,
+            sha256: digest,
+            name: "clip-up.txt".into(),
+        };
+        let expected_entry_srv = FileEntry {
+            share: 1,
+            source: 77,
+            version: 1,
+            size: payload.len() as u64,
+            sha256: digest,
+            name: "clip-up.txt".into(),
+        };
+
+        let (chunk_tx, chunk_rx) = std::sync::mpsc::channel::<()>();
+        let server_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(&token, generation, Duration::from_secs(5))
+                .expect("accept");
+            let _ = server_accept_video_bind(
+                &mut transport,
+                &token,
+                generation,
+                [0x70; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            let mut clip_ch = None;
+            while clip_ch.is_none() {
+                let raw_bind = transport.receive().expect("clip bind");
+                let kind = raw_bind.get(5).copied();
+                transport
+                    .respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token, generation, raw)?;
+                        match kind {
+                            Some(3 | 9) => {
+                                let (ch, reply) = verified.clipboard(
+                                    [0x71; 16],
+                                    ClipboardAccess {
+                                        read: true,
+                                        write: true,
+                                        files_read: true,
+                                        files_write: true,
+                                    },
+                                )?;
+                                clip_ch = Some(ch);
+                                if !send(&reply) {
+                                    return Err(WireError::Unavailable);
+                                }
+                            }
+                            _ => {
+                                let (_in_ch, reply) = verified.input([0x73; 16])?;
+                                if !send(&reply) {
+                                    return Err(WireError::Unavailable);
+                                }
+                            }
+                        }
+                        Ok(())
+                    })
+                    .expect("reply clipboard bind");
+            }
+            let mut clip_ch = clip_ch.unwrap();
+
+            // Explicit user-chosen clipboard file offer arrives BEFORE RWBN kind 7.
+            let offer_raw = transport.receive().expect("clipboard file offer");
+            let item = clip_ch.open(&offer_raw).expect("open clipboard file offer");
+            assert_eq!(item, Item::Files(vec![expected_entry_srv]));
+
+            let raw = transport.receive().expect("kind 7 upload request");
+            assert!(raw.starts_with(b"RWBN") && raw.get(5) == Some(&7));
+            let expected_file = work_files::File {
+                direction: FileDirection::Upload,
+                share: 1,
+                source: 77,
+                version: 1,
+                destination: 1,
+                size: payload_len,
+                sha256: digest,
+            };
+            let mut file_ch = None;
+            transport
+                .respond(|srv, req_raw, send| -> Result<(), WireError> {
+                    let verified = srv.receive(&token, generation, req_raw)?;
+                    let (_req, ch, reply) = verified.file([0x72; 16], expected_file, false)?;
+                    file_ch = Some(ch);
+                    if !send(&reply) {
+                        return Err(WireError::Unavailable);
+                    }
+                    Ok(())
+                })
+                .expect("verify kind 7 copy upload");
+            let mut file_ch = file_ch.expect("host file channel");
+            let chunk = transport.receive().expect("rwft upload chunk");
+            assert!(chunk.starts_with(b"RWFT"));
+            match file_ch.open(&chunk).expect("open rwft upload chunk") {
+                work_files::Record::Data { offset, bytes } => {
+                    assert_eq!(offset, 0);
+                    assert_eq!(bytes.as_slice(), b"clipboard-upload-payload");
+                }
+                _ => panic!("expected RWFT Data chunk"),
+            }
+            let ack = file_ch
+                .seal(&work_files::Record::Ack {
+                    offset: payload_len,
+                })
+                .expect("seal upload ack");
+            transport.send(&ack).expect("send upload ack");
+            let finish = transport.receive().expect("rwft upload finish");
+            match file_ch.open(&finish).expect("open rwft finish") {
+                work_files::Record::Finish { sha256 } => assert_eq!(sha256, digest),
+                _ => panic!("expected RWFT Finish"),
+            }
+            // Authenticated post-bind publication failure must surface truthfully
+            // and must not tear down the live video/control transport.
+            let failed = file_ch
+                .seal(&work_files::Record::PublicationFailed { sha256: digest })
+                .expect("seal publication failure");
+            transport.send(&failed).expect("send publication failure");
+            let _ = chunk_tx.send(());
+            let _ = transport.receive();
+            transport.close();
+        });
+
+        let mut rt = WorkSessionRuntime::connect_from_ticket(
+            1,
+            ticket,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let mut sink = NoopVideoSink::default();
+        drain_video_bind(&mut rt, &mut sink);
+        rt.sync_file_grants(true, true);
+        let access = ClipboardAccess {
+            read: true,
+            write: true,
+            files_read: true,
+            files_write: true,
+        };
+        rt.sync_clipboard_grant(access);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && !rt.clipboard_file_upload_ready() {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt.clipboard_file_upload_ready());
+        assert_eq!(rt.confirmed_clipboard_access(), Some(access));
+
+        let path = std::env::temp_dir().join(format!(
+            "nightjar-work-clip-upload-{}.bin",
+            std::process::id()
+        ));
+        {
+            let mut file = std::fs::File::create(&path).unwrap();
+            file.write_all(&payload).unwrap();
+        }
+        let cancel = AtomicBool::new(false);
+        let (handle, _hash, _size) = open_and_hash_local_file(&path, &cancel).unwrap();
+        let upload_id = rt.start_clipboard_upload(&expected_entry, handle).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            rt.pump_file_transfers();
+            if chunk_rx.try_recv().is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            rt.file_transfer_snapshots()
+                .iter()
+                .find(|t| t.transfer_id == upload_id)
+                .map(|t| t.direction),
+            Some(TransferDirection::Upload)
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && rt.file_transfers[&upload_id].status != TransferStatus::FailedPublication
+        {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let managed = &rt.file_transfers[&upload_id];
+        assert_eq!(managed.status, TransferStatus::FailedPublication);
+        assert!(!managed.integrity_verified);
+        assert!(managed.transfer.is_none());
+        assert_eq!(
+            managed.detail.as_deref(),
+            Some(en(
+                "The host could not save this file. Check the destination and send it again.",
+            ))
+        );
+        assert!(rt.is_active());
+        assert!(rt.has_live_channels());
+        assert_eq!(rt.active_transfer_id, None);
+        assert!(!rt.needs_transport_reset());
+        assert!(!rt.has_transport_failed());
+        assert!(
+            rt.poll_channels_or_teardown(&mut sink).is_ok(),
+            "publication failure must leave the transport live"
+        );
+        let _ = std::fs::remove_file(&path);
+        let _ = rt.handle_disconnect(&mut sink);
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn desktop_pending_download_cancel_defers_cleanup_and_retires_new_stream_after_reply() {
+        use crate::workstation::files::sha256_to_hex;
+        use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
+        use std::time::Duration;
+
+        let server_id = test_identity();
+        let client_id = test_identity();
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+        let mut ticket = test_ticket();
+        ticket.work_port = port;
+        let record = test_record(server_id.certificate_pem());
+        let token = ticket.attachment_token.clone();
+        let generation = ticket.generation;
+        let payload = b"pending-cancel-payload".to_vec();
+        let mut hasher = StreamingSha256::new();
+        hasher.update(&payload);
+        let digest = hasher.finalize();
+        let expected_file = work_files::File {
+            direction: FileDirection::Download,
+            share: 7,
+            source: 501,
+            version: 4,
+            destination: 501,
+            size: payload.len() as u64,
+            sha256: digest,
+        };
+        let (request_tx, request_rx) = std::sync::mpsc::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let (rwfc_tx, rwfc_rx) = std::sync::mpsc::channel::<[u8; 16]>();
+        let server_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(&token, generation, Duration::from_secs(5))
+                .expect("accept pending cancel transport");
+            let _ = server_accept_video_bind(
+                &mut transport,
+                &token,
+                generation,
+                [0x80; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            while let Ok(raw) = transport.receive() {
+                if raw.starts_with(b"RWBN") && raw.get(5) == Some(&11) {
+                    let _ = request_tx.send(());
+                    let _ = release_rx.recv_timeout(Duration::from_secs(3));
+                    transport
+                        .respond(|srv, req_raw, send| -> Result<(), WireError> {
+                            let verified = srv.receive(&token, generation, req_raw)?;
+                            let (_req, _ch, reply) =
+                                verified.direct_file([0x82; 16], expected_file, 12)?;
+                            if !send(&reply) {
+                                return Err(WireError::Unavailable);
+                            }
+                            Ok(())
+                        })
+                        .expect("reply pending direct download");
+                } else if raw.starts_with(b"RWBN") {
+                    transport
+                        .respond(|srv, raw, send| -> Result<(), WireError> {
+                            let verified = srv.receive(&token, generation, raw)?;
+                            let (_in_ch, reply) = verified.input([0x81; 16])?;
+                            if !send(&reply) {
+                                return Err(WireError::Unavailable);
+                            }
+                            Ok(())
+                        })
+                        .expect("reply input bind");
+                } else if raw.starts_with(b"RWFC") {
+                    transport
+                        .handle_file_cancel(&raw, |stream| {
+                            assert_eq!(stream, [0x82; 16]);
+                            Ok(())
+                        })
+                        .expect("handle pending cancel");
+                    let _ = rwfc_tx.send([0x82; 16]);
+                }
+            }
+            transport.close();
+        });
+
+        let mut rt = WorkSessionRuntime::connect_from_ticket(
+            1,
+            ticket,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let mut sink = NoopVideoSink::default();
+        drain_video_bind(&mut rt, &mut sink);
+        rt.set_capabilities(WorkstationCapabilities {
+            files_download: true,
+            file_cancel: true,
+            ..Default::default()
+        });
+        rt.sync_file_grants(true, true);
+        settle_loopback_channels(&mut rt, &mut sink);
+        let stat = FileEntrySummary {
+            entry_id: 501,
+            name: "pending-cancel.bin".into(),
+            is_dir: false,
+            size: payload.len() as u64,
+            version: 4,
+            modified_unix_ms: 1_766_000_000_000,
+            sha256: Some(sha256_to_hex(&digest)),
+        };
+        let dl_id = rt.start_direct_download(7, &stat, 12, None).unwrap();
+        request_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert!(rt.pending_file.is_some());
+        let staging_path = rt.file_transfers[&dl_id]
+            .staging_path
+            .clone()
+            .expect("staging path while pending");
+        assert!(staging_path.exists());
+        assert!(rt.cancel_file_transfer(dl_id));
+        assert_eq!(rt.file_transfers[&dl_id].status, TransferStatus::Cancelled);
+        assert!(rt.pending_file.is_some(), "slot stays reserved until reply");
+        assert!(
+            staging_path.exists(),
+            "staging handle is still owned by the pending negotiation"
+        );
+        release_tx.send(()).unwrap();
+        let mut seen = None;
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && (rt.pending_file.is_some() || seen.is_none()) {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            if let Ok(stream) = rwfc_rx.try_recv() {
+                seen = Some(stream);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(seen, Some([0x82; 16]));
+        assert!(rt.pending_file.is_none());
+        let managed = &rt.file_transfers[&dl_id];
+        assert_eq!(managed.status, TransferStatus::Cancelled);
+        assert!(managed.transfer.is_none());
+        assert!(managed.staging_path.is_none());
+        assert!(managed.staging_reservation.is_none());
+        assert!(
+            !staging_path.exists(),
+            "staging must unlink only after the negotiation handle drops"
+        );
+        assert_eq!(rt.active_transfer_id, None);
+        assert!(!rt.needs_transport_reset());
+        assert!(!rt.has_transport_failed());
+        assert!(rt.is_active());
+        assert!(rt.has_live_channels());
+        let _ = rt.handle_disconnect(&mut sink);
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn desktop_pending_download_teardown_cleans_staging_after_dropping_negotiation() {
+        use crate::workstation::files::sha256_to_hex;
+        use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
+        use std::time::Duration;
+
+        let server_id = test_identity();
+        let client_id = test_identity();
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+        let mut ticket = test_ticket();
+        ticket.work_port = port;
+        let record = test_record(server_id.certificate_pem());
+        let token = ticket.attachment_token.clone();
+        let generation = ticket.generation;
+        let payload = b"pending-teardown-payload".to_vec();
+        let mut hasher = StreamingSha256::new();
+        hasher.update(&payload);
+        let digest = hasher.finalize();
+        let (request_tx, request_rx) = std::sync::mpsc::channel::<()>();
+        let server_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(&token, generation, Duration::from_secs(5))
+                .expect("accept pending teardown transport");
+            let _ = server_accept_video_bind(
+                &mut transport,
+                &token,
+                generation,
+                [0x88; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            while let Ok(raw) = transport.receive() {
+                if raw.starts_with(b"RWBN") && raw.get(5) == Some(&11) {
+                    let _ = request_tx.send(());
+                } else if raw.starts_with(b"RWBN") {
+                    transport
+                        .respond(|srv, raw, send| -> Result<(), WireError> {
+                            let verified = srv.receive(&token, generation, raw)?;
+                            let (_in_ch, reply) = verified.input([0x89; 16])?;
+                            if !send(&reply) {
+                                return Err(WireError::Unavailable);
+                            }
+                            Ok(())
+                        })
+                        .expect("reply input bind");
+                }
+            }
+            transport.close();
+        });
+
+        let mut rt = WorkSessionRuntime::connect_from_ticket(
+            1,
+            ticket,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let mut sink = NoopVideoSink::default();
+        drain_video_bind(&mut rt, &mut sink);
+        rt.set_capabilities(WorkstationCapabilities {
+            files_download: true,
+            ..Default::default()
+        });
+        rt.sync_file_grants(true, true);
+        settle_loopback_channels(&mut rt, &mut sink);
+        let stat = FileEntrySummary {
+            entry_id: 501,
+            name: "pending-teardown.bin".into(),
+            is_dir: false,
+            size: payload.len() as u64,
+            version: 4,
+            modified_unix_ms: 1_766_000_000_000,
+            sha256: Some(sha256_to_hex(&digest)),
+        };
+        let dl_id = rt.start_direct_download(7, &stat, 12, None).unwrap();
+        request_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        let staging_path = rt.file_transfers[&dl_id]
+            .staging_path
+            .clone()
+            .expect("staging path while pending");
+        assert!(staging_path.exists());
+        let _ = rt.handle_disconnect(&mut sink);
+        assert!(rt.pending_file.is_none());
+        let managed = &rt.file_transfers[&dl_id];
+        assert_eq!(managed.status, TransferStatus::FailedIntegrity);
+        assert_eq!(
+            managed.detail.as_deref(),
+            Some(en("Connection lost; confirm resume after reattaching."))
+        );
+        assert!(managed.transfer.is_none());
+        assert!(managed.staging_path.is_none());
+        assert!(managed.staging_reservation.is_none());
+        assert!(
+            !staging_path.exists(),
+            "teardown must unlink staging only after the negotiation handle drops"
+        );
+        assert_eq!(rt.active_transfer_id, None);
+        if let Some(detached) = rt.into_detached_session() {
+            assert!(detached.transfers.is_empty());
+        }
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn desktop_paused_resume_failure_cancels_old_stream_on_capable_host() {
+        use crate::workstation::files::sha256_to_hex;
+        use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
+        use std::time::Duration;
+
+        let server_id = test_identity();
+        let client_id = test_identity();
+        let server1 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let server2 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port1 = server1.port();
+        let port2 = server2.port();
+        let payload = b"resume-failure-payload".to_vec();
+        let mut hasher = StreamingSha256::new();
+        hasher.update(&payload);
+        let digest = hasher.finalize();
+        let expected_file = work_files::File {
+            direction: FileDirection::Download,
+            share: 7,
+            source: 501,
+            version: 4,
+            destination: 501,
+            size: payload.len() as u64,
+            sha256: digest,
+        };
+        let token1 = "resume_fail_tok_1".to_owned();
+        let token2 = "resume_fail_tok_2".to_owned();
+        let token1_srv = token1.clone();
+        let token2_srv = token2.clone();
+        let generation = 11u64;
+        let (rwfc_tx, rwfc_rx) = std::sync::mpsc::channel::<[u8; 16]>();
+        let server_thread = std::thread::spawn(move || {
+            let mut t1 = server1
+                .accept_transport(&token1_srv, generation, Duration::from_secs(5))
+                .expect("accept resume failure transport 1");
+            let _ = server_accept_video_bind(
+                &mut t1,
+                &token1_srv,
+                generation,
+                [0x80; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            while let Ok(raw) = t1.receive() {
+                if raw.starts_with(b"RWBN") && raw.get(5) == Some(&11) {
+                    t1.respond(|srv, req_raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token1_srv, generation, req_raw)?;
+                        let (_req, _ch, reply) =
+                            verified.direct_file([0x83; 16], expected_file, 12)?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("reply direct download");
+                } else if raw.starts_with(b"RWBN") {
+                    t1.respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token1_srv, generation, raw)?;
+                        let (_in_ch, reply) = verified.input([0x81; 16])?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("reply input bind");
+                }
+            }
+            t1.close();
+
+            let generation2 = generation + 1;
+            let mut t2 = server2
+                .accept_transport(&token2_srv, generation2, Duration::from_secs(5))
+                .expect("accept resume failure transport 2");
+            let _ = server_accept_video_bind(
+                &mut t2,
+                &token2_srv,
+                generation2,
+                [0x89; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            while let Ok(raw) = t2.receive() {
+                if raw.starts_with(b"RWBN") {
+                    t2.respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token2_srv, generation2, raw)?;
+                        let (_in_ch, reply) = verified.input([0x8A; 16])?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("reply input bind");
+                } else if raw.starts_with(b"RWFC") {
+                    t2.handle_file_cancel(&raw, |stream| {
+                        assert_eq!(stream, [0x83; 16]);
+                        Ok(())
+                    })
+                    .expect("handle old paused stream cancel");
+                    let _ = rwfc_tx.send([0x83; 16]);
+                }
+            }
+            t2.close();
+        });
+
+        let record = test_record(server_id.certificate_pem());
+        let mut ticket1 = test_ticket();
+        ticket1.attachment_token = token1;
+        ticket1.work_port = port1;
+        let mut rt1 = WorkSessionRuntime::connect_from_ticket(
+            1,
+            ticket1,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let mut sink = NoopVideoSink::default();
+        drain_video_bind(&mut rt1, &mut sink);
+        rt1.set_capabilities(WorkstationCapabilities {
+            files_download: true,
+            file_cancel: true,
+            ..Default::default()
+        });
+        rt1.sync_file_grants(true, true);
+        settle_loopback_channels(&mut rt1, &mut sink);
+        let stat = FileEntrySummary {
+            entry_id: 501,
+            name: "resume-failure.bin".into(),
+            is_dir: false,
+            size: payload.len() as u64,
+            version: 4,
+            modified_unix_ms: 1_766_000_000_000,
+            sha256: Some(sha256_to_hex(&digest)),
+        };
+        let dl_id = rt1.start_direct_download(7, &stat, 12, None).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && (rt1.pending_file.is_some() || rt1.file_transfers[&dl_id].transfer.is_none())
+        {
+            let _ = rt1.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt1.pending_file.is_none());
+        assert!(rt1.file_transfers[&dl_id].transfer.is_some());
+        let staging_path = rt1.file_transfers[&dl_id]
+            .staging_path
+            .clone()
+            .expect("staging path retained");
+        let _ = rt1.handle_disconnect(&mut sink);
+        let detached = rt1
+            .into_detached_session()
+            .expect("paused transfer detached");
+        assert_eq!(detached.transfers.len(), 1);
+
+        let mut ticket2 = test_ticket();
+        ticket2.attachment_token = token2;
+        ticket2.generation = generation + 1;
+        ticket2.work_port = port2;
+        let (mut rt2, resumed) = WorkSessionRuntime::reattach_from_ticket(
+            1,
+            detached,
+            ticket2,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        assert!(resumed);
+        drain_video_bind(&mut rt2, &mut sink);
+        rt2.set_capabilities(WorkstationCapabilities {
+            files_download: true,
+            file_cancel: true,
+            ..Default::default()
+        });
+        rt2.sync_file_grants(true, true);
+        settle_loopback_channels(&mut rt2, &mut sink);
+        std::fs::write(&staging_path, b"tampered").unwrap();
+        let err = rt2
+            .resume_file_transfer(dl_id, true)
+            .expect_err("tampered staging must fail resume locally");
+        assert_eq!(err, en("Resume consent was refused."));
+        assert_eq!(
+            rwfc_rx.recv_timeout(Duration::from_secs(3)).unwrap(),
+            [0x83; 16]
+        );
+        let managed = &rt2.file_transfers[&dl_id];
+        assert_eq!(managed.status, TransferStatus::FailedIntegrity);
+        assert_eq!(
+            managed.detail.as_deref(),
+            Some(en("Resume consent was refused."))
+        );
+        assert!(managed.transfer.is_none());
+        assert!(managed.stream_id.is_none());
+        assert!(managed.staging_path.is_none());
+        assert!(managed.staging_reservation.is_none());
+        assert!(!staging_path.exists());
+        assert_eq!(rt2.active_transfer_id, None);
+        assert!(rt2.pending_file.is_none());
+        assert!(!rt2.needs_transport_reset());
+        assert!(rt2.pending_file_cancels.is_empty());
+        assert!(rt2.is_active());
+        assert!(rt2.has_live_channels());
+        let _ = rt2.handle_disconnect(&mut sink);
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn desktop_paused_resume_refusal_cancels_old_stream_on_capable_host() {
+        use crate::workstation::files::sha256_to_hex;
+        use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
+        use std::time::Duration;
+
+        let server_id = test_identity();
+        let client_id = test_identity();
+        let server1 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let server2 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port1 = server1.port();
+        let port2 = server2.port();
+        let payload = b"resume-refusal-payload".to_vec();
+        let mut hasher = StreamingSha256::new();
+        hasher.update(&payload);
+        let digest = hasher.finalize();
+        let expected_file = work_files::File {
+            direction: FileDirection::Download,
+            share: 7,
+            source: 501,
+            version: 4,
+            destination: 501,
+            size: payload.len() as u64,
+            sha256: digest,
+        };
+        let token1 = "resume_refuse_tok_1".to_owned();
+        let token2 = "resume_refuse_tok_2".to_owned();
+        let token1_srv = token1.clone();
+        let token2_srv = token2.clone();
+        let generation = 11u64;
+        let (rwfc_tx, rwfc_rx) = std::sync::mpsc::channel::<[u8; 16]>();
+        let server_thread = std::thread::spawn(move || {
+            let mut t1 = server1
+                .accept_transport(&token1_srv, generation, Duration::from_secs(5))
+                .expect("accept resume refusal transport 1");
+            let _ = server_accept_video_bind(
+                &mut t1,
+                &token1_srv,
+                generation,
+                [0x80; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            while let Ok(raw) = t1.receive() {
+                if raw.starts_with(b"RWBN") && raw.get(5) == Some(&11) {
+                    t1.respond(|srv, req_raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token1_srv, generation, req_raw)?;
+                        let (_req, _ch, reply) =
+                            verified.direct_file([0x86; 16], expected_file, 12)?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("reply direct download");
+                } else if raw.starts_with(b"RWBN") {
+                    t1.respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token1_srv, generation, raw)?;
+                        let (_in_ch, reply) = verified.input([0x81; 16])?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("reply input bind");
+                }
+            }
+            t1.close();
+
+            let generation2 = generation + 1;
+            let mut t2 = server2
+                .accept_transport(&token2_srv, generation2, Duration::from_secs(5))
+                .expect("accept resume refusal transport 2");
+            let _ = server_accept_video_bind(
+                &mut t2,
+                &token2_srv,
+                generation2,
+                [0x89; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            while let Ok(raw) = t2.receive() {
+                if raw.starts_with(b"RWBN") && raw.get(5) == Some(&8) {
+                    let refused = t2.respond(|srv, req_raw, _send| -> Result<(), WireError> {
+                        let _ = srv.receive(&token2_srv, generation2, req_raw)?;
+                        Err(WireError::Denied)
+                    });
+                    assert_eq!(refused, Err(WireError::Denied));
+                } else if raw.starts_with(b"RWBN") {
+                    t2.respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token2_srv, generation2, raw)?;
+                        let (_in_ch, reply) = verified.input([0x8A; 16])?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("reply input bind");
+                } else if raw.starts_with(b"RWFC") {
+                    t2.handle_file_cancel(&raw, |stream| {
+                        assert_eq!(stream, [0x86; 16]);
+                        Ok(())
+                    })
+                    .expect("handle old paused stream cancel");
+                    let _ = rwfc_tx.send([0x86; 16]);
+                }
+            }
+            t2.close();
+        });
+
+        let record = test_record(server_id.certificate_pem());
+        let mut ticket1 = test_ticket();
+        ticket1.attachment_token = token1;
+        ticket1.work_port = port1;
+        let mut rt1 = WorkSessionRuntime::connect_from_ticket(
+            1,
+            ticket1,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let mut sink = NoopVideoSink::default();
+        drain_video_bind(&mut rt1, &mut sink);
+        rt1.set_capabilities(WorkstationCapabilities {
+            files_download: true,
+            file_cancel: true,
+            ..Default::default()
+        });
+        rt1.sync_file_grants(true, true);
+        settle_loopback_channels(&mut rt1, &mut sink);
+        let stat = FileEntrySummary {
+            entry_id: 501,
+            name: "resume-refusal.bin".into(),
+            is_dir: false,
+            size: payload.len() as u64,
+            version: 4,
+            modified_unix_ms: 1_766_000_000_000,
+            sha256: Some(sha256_to_hex(&digest)),
+        };
+        let dl_id = rt1.start_direct_download(7, &stat, 12, None).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && (rt1.pending_file.is_some() || rt1.file_transfers[&dl_id].transfer.is_none())
+        {
+            let _ = rt1.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt1.file_transfers[&dl_id].transfer.is_some());
+        let staging_path = rt1.file_transfers[&dl_id]
+            .staging_path
+            .clone()
+            .expect("staging path retained");
+        let _ = rt1.handle_disconnect(&mut sink);
+        let detached = rt1
+            .into_detached_session()
+            .expect("paused transfer detached");
+
+        let mut ticket2 = test_ticket();
+        ticket2.attachment_token = token2;
+        ticket2.generation = generation + 1;
+        ticket2.work_port = port2;
+        let (mut rt2, resumed) = WorkSessionRuntime::reattach_from_ticket(
+            1,
+            detached,
+            ticket2,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        assert!(resumed);
+        drain_video_bind(&mut rt2, &mut sink);
+        rt2.set_capabilities(WorkstationCapabilities {
+            files_download: true,
+            file_cancel: true,
+            ..Default::default()
+        });
+        rt2.sync_file_grants(true, true);
+        settle_loopback_channels(&mut rt2, &mut sink);
+        rt2.resume_file_transfer(dl_id, true).unwrap();
+        let mut seen = None;
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && (rt2.pending_file.is_some() || seen.is_none()) {
+            let _ = rt2.poll_channels_or_teardown(&mut sink);
+            if let Ok(stream) = rwfc_rx.try_recv() {
+                seen = Some(stream);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(seen, Some([0x86; 16]));
+        assert!(rt2.pending_file.is_none());
+        let managed = &rt2.file_transfers[&dl_id];
+        assert_eq!(managed.status, TransferStatus::FailedIntegrity);
+        assert_eq!(
+            managed.detail.as_deref(),
+            Some(en("File channel negotiation was rejected by the host."))
+        );
+        assert!(managed.transfer.is_none());
+        assert!(managed.stream_id.is_none());
+        assert!(managed.staging_path.is_none());
+        assert!(managed.staging_reservation.is_none());
+        assert!(!staging_path.exists());
+        assert_eq!(rt2.active_transfer_id, None);
+        assert!(!rt2.needs_transport_reset());
+        assert!(rt2.pending_file_cancels.is_empty());
+        assert!(rt2.is_active());
+        assert!(rt2.has_live_channels());
+        let _ = rt2.handle_disconnect(&mut sink);
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn desktop_active_download_chunk_error_cancels_current_stream_and_stays_live() {
+        use crate::workstation::files::sha256_to_hex;
+        use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
+        use std::time::Duration;
+
+        let server_id = test_identity();
+        let client_id = test_identity();
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+        let mut ticket = test_ticket();
+        ticket.work_port = port;
+        let record = test_record(server_id.certificate_pem());
+        let token = ticket.attachment_token.clone();
+        let generation = ticket.generation;
+        let payload = b"chunk-error-payload".to_vec();
+        let mut hasher = StreamingSha256::new();
+        hasher.update(&payload);
+        let digest = hasher.finalize();
+        let expected_file = work_files::File {
+            direction: FileDirection::Download,
+            share: 7,
+            source: 501,
+            version: 4,
+            destination: 501,
+            size: payload.len() as u64,
+            sha256: digest,
+        };
+        let (rwfc_tx, rwfc_rx) = std::sync::mpsc::channel::<[u8; 16]>();
+        let server_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(&token, generation, Duration::from_secs(5))
+                .expect("accept chunk error transport");
+            let _ = server_accept_video_bind(
+                &mut transport,
+                &token,
+                generation,
+                [0x80; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            let mut served = false;
+            while let Ok(raw) = transport.receive() {
+                if raw.starts_with(b"RWBN") && raw.get(5) == Some(&11) {
+                    if !served {
+                        served = true;
+                        transport
+                            .respond(|srv, req_raw, send| -> Result<(), WireError> {
+                                let verified = srv.receive(&token, generation, req_raw)?;
+                                let (_req, _ch, reply) =
+                                    verified.direct_file([0x84; 16], expected_file, 12)?;
+                                if !send(&reply) {
+                                    return Err(WireError::Unavailable);
+                                }
+                                Ok(())
+                            })
+                            .expect("reply direct download");
+                        let mut malformed = vec![0u8; 65];
+                        malformed[..4].copy_from_slice(b"RWFT");
+                        malformed[4] = 1;
+                        malformed[5] = 1;
+                        malformed[6] = 1;
+                        malformed[8..16].copy_from_slice(&generation.to_le_bytes());
+                        transport
+                            .send(&malformed)
+                            .expect("send malformed rwft chunk");
+                    } else {
+                        transport
+                            .respond(|srv, req_raw, _send| -> Result<(), WireError> {
+                                let _ = srv.receive(&token, generation, req_raw)?;
+                                Err(WireError::Denied)
+                            })
+                            .ok();
+                    }
+                } else if raw.starts_with(b"RWBN") {
+                    transport
+                        .respond(|srv, raw, send| -> Result<(), WireError> {
+                            let verified = srv.receive(&token, generation, raw)?;
+                            let (_in_ch, reply) = verified.input([0x81; 16])?;
+                            if !send(&reply) {
+                                return Err(WireError::Unavailable);
+                            }
+                            Ok(())
+                        })
+                        .expect("reply input bind");
+                } else if raw.starts_with(b"RWFC") {
+                    transport
+                        .handle_file_cancel(&raw, |stream| {
+                            assert_eq!(stream, [0x84; 16]);
+                            Ok(())
+                        })
+                        .expect("handle active stream cancel");
+                    let _ = rwfc_tx.send([0x84; 16]);
+                }
+            }
+            transport.close();
+        });
+
+        let mut rt = WorkSessionRuntime::connect_from_ticket(
+            1,
+            ticket,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let mut sink = NoopVideoSink::default();
+        drain_video_bind(&mut rt, &mut sink);
+        rt.set_capabilities(WorkstationCapabilities {
+            files_download: true,
+            file_cancel: true,
+            ..Default::default()
+        });
+        rt.sync_file_grants(true, true);
+        settle_loopback_channels(&mut rt, &mut sink);
+        let stat = FileEntrySummary {
+            entry_id: 501,
+            name: "chunk-error.bin".into(),
+            is_dir: false,
+            size: payload.len() as u64,
+            version: 4,
+            modified_unix_ms: 1_766_000_000_000,
+            sha256: Some(sha256_to_hex(&digest)),
+        };
+        let dl_id = rt.start_direct_download(7, &stat, 12, None).unwrap();
+        let mut seen = None;
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && (rt.file_transfers[&dl_id].status == TransferStatus::InProgress || seen.is_none())
+        {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            if let Ok(stream) = rwfc_rx.try_recv() {
+                seen = Some(stream);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(seen, Some([0x84; 16]));
+        let managed = &rt.file_transfers[&dl_id];
+        assert_eq!(managed.status, TransferStatus::FailedIntegrity);
+        assert_eq!(
+            managed.detail.as_deref(),
+            Some(en("Download chunk was rejected."))
+        );
+        assert!(managed.transfer.is_none());
+        assert!(managed.stream_id.is_none());
+        assert!(managed.staging_path.is_none());
+        assert!(managed.staging_reservation.is_none());
+        assert_eq!(rt.active_transfer_id, None);
+        assert!(!rt.needs_transport_reset());
+        assert!(!rt.has_transport_failed());
+        assert!(rt.pending_file_cancels.is_empty());
+        assert!(rt.is_active());
+        assert!(rt.has_live_channels());
+        let stat2 = FileEntrySummary {
+            entry_id: 502,
+            name: "after-error.bin".into(),
+            ..stat
+        };
+        let next_id = rt
+            .start_direct_download(7, &stat2, 12, None)
+            .expect("same live connection must accept another transfer after RWFC");
+        assert_ne!(next_id, dl_id);
+        let _ = rt.handle_disconnect(&mut sink);
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn desktop_detached_cancel_retires_paused_stream_on_reattach_before_new_activity() {
+        verify_detached_cancellation(false);
+    }
+
+    #[test]
+    fn desktop_unacknowledged_cancel_retries_on_authorized_reattach() {
+        verify_detached_cancellation(true);
+    }
+
+    fn verify_detached_cancellation(cancel_before_disconnect: bool) {
+        use crate::workstation::files::sha256_to_hex;
+        use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
+        use std::time::Duration;
+
+        let server_id = test_identity();
+        let client_id = test_identity();
+        let server1 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let server2 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port1 = server1.port();
+        let port2 = server2.port();
+        let payload = b"detached-cancel-payload".to_vec();
+        let mut hasher = StreamingSha256::new();
+        hasher.update(&payload);
+        let digest = hasher.finalize();
+        let expected_file = work_files::File {
+            direction: FileDirection::Download,
+            share: 7,
+            source: 501,
+            version: 4,
+            destination: 501,
+            size: payload.len() as u64,
+            sha256: digest,
+        };
+        let token1 = "detached_cancel_tok_1".to_owned();
+        let token2 = "detached_cancel_tok_2".to_owned();
+        let token1_srv = token1.clone();
+        let token2_srv = token2.clone();
+        let generation = 11u64;
+        let (rwfc_tx, rwfc_rx) = std::sync::mpsc::channel::<[u8; 16]>();
+        let (lost_tx, lost_rx) = std::sync::mpsc::channel();
+        let server_thread = std::thread::spawn(move || {
+            let mut t1 = server1
+                .accept_transport(&token1_srv, generation, Duration::from_secs(5))
+                .expect("accept detached cancel transport 1");
+            let _ = server_accept_video_bind(
+                &mut t1,
+                &token1_srv,
+                generation,
+                [0x80; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            while let Ok(raw) = t1.receive() {
+                if raw.starts_with(b"RWFC") {
+                    // The socket write completed, but the original connection
+                    // disappeared before the host acted or sent its receipt.
+                    assert!(cancel_before_disconnect);
+                    lost_tx.send(()).unwrap();
+                    break;
+                }
+                if raw.starts_with(b"RWBN") && raw.get(5) == Some(&11) {
+                    t1.respond(|srv, req_raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token1_srv, generation, req_raw)?;
+                        let (_req, _ch, reply) =
+                            verified.direct_file([0x85; 16], expected_file, 12)?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("reply direct download");
+                } else if raw.starts_with(b"RWBN") {
+                    t1.respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token1_srv, generation, raw)?;
+                        let (_in_ch, reply) = verified.input([0x81; 16])?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("reply input bind");
+                }
+            }
+            t1.close();
+
+            let generation2 = generation + 1;
+            let mut t2 = server2
+                .accept_transport(&token2_srv, generation2, Duration::from_secs(5))
+                .expect("accept detached cancel transport 2");
+            let _ = server_accept_video_bind(
+                &mut t2,
+                &token2_srv,
+                generation2,
+                [0x89; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            while let Ok(raw) = t2.receive() {
+                if raw.starts_with(b"RWFC") {
+                    t2.handle_file_cancel(&raw, |stream| {
+                        assert_eq!(stream, [0x85; 16]);
+                        Ok(())
+                    })
+                    .expect("handle detached paused stream cancel");
+                    let _ = rwfc_tx.send([0x85; 16]);
+                } else if raw.starts_with(b"RWBN") {
+                    t2.respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token2_srv, generation2, raw)?;
+                        let (_in_ch, reply) = verified.input([0x8A; 16])?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .ok();
+                }
+            }
+            t2.close();
+        });
+
+        let record = test_record(server_id.certificate_pem());
+        let mut ticket1 = test_ticket();
+        ticket1.attachment_token = token1;
+        ticket1.work_port = port1;
+        let mut rt1 = WorkSessionRuntime::connect_from_ticket(
+            1,
+            ticket1,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let mut sink = NoopVideoSink::default();
+        drain_video_bind(&mut rt1, &mut sink);
+        rt1.set_capabilities(WorkstationCapabilities {
+            files_download: true,
+            file_cancel: true,
+            ..Default::default()
+        });
+        rt1.sync_file_grants(true, true);
+        settle_loopback_channels(&mut rt1, &mut sink);
+        let stat = FileEntrySummary {
+            entry_id: 501,
+            name: "detached-cancel.bin".into(),
+            is_dir: false,
+            size: payload.len() as u64,
+            version: 4,
+            modified_unix_ms: 1_766_000_000_000,
+            sha256: Some(sha256_to_hex(&digest)),
+        };
+        let dl_id = rt1.start_direct_download(7, &stat, 12, None).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && (rt1.pending_file.is_some() || rt1.file_transfers[&dl_id].transfer.is_none())
+        {
+            let _ = rt1.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let staging_path = rt1.file_transfers[&dl_id]
+            .staging_path
+            .clone()
+            .expect("staging path retained");
+        if cancel_before_disconnect {
+            assert!(rt1.cancel_file_transfer(dl_id));
+            lost_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+            assert!(rt1.pending_file_cancels.is_empty());
+        }
+        let _ = rt1.handle_disconnect(&mut sink);
+        let mut detached = rt1
+            .into_detached_session()
+            .expect("paused transfer detached");
+        if cancel_before_disconnect {
+            assert!(!detached.transfers.contains_key(&dl_id));
+        } else {
+            assert!(detached.cancel_file_transfer(dl_id));
+            assert_eq!(detached.transfers[&dl_id].status, TransferStatus::Cancelled);
+            assert!(detached.transfers[&dl_id].transfer.is_none());
+            assert!(detached.transfers[&dl_id].staging_path.is_none());
+            assert!(detached.transfers[&dl_id].staging_reservation.is_none());
+        }
+        assert!(!staging_path.exists());
+        assert_eq!(detached.pending_file_cancels, vec![[0x85; 16]]);
+
+        let mut ticket2 = test_ticket();
+        ticket2.attachment_token = token2;
+        ticket2.generation = generation + 1;
+        ticket2.work_port = port2;
+        let (mut rt2, resumed) = WorkSessionRuntime::reattach_from_ticket(
+            1,
+            detached,
+            ticket2,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        assert!(resumed);
+        drain_video_bind(&mut rt2, &mut sink);
+        rt2.set_capabilities(WorkstationCapabilities {
+            files_download: true,
+            file_cancel: true,
+            ..Default::default()
+        });
+        assert_eq!(
+            rwfc_rx.recv_timeout(Duration::from_secs(3)).unwrap(),
+            [0x85; 16]
+        );
+        rt2.sync_file_grants(true, true);
+        settle_loopback_channels(&mut rt2, &mut sink);
+        assert!(rt2.pending_file_cancels.is_empty());
+        assert!(rt2.file_transfers.is_empty());
+        assert!(!rt2.needs_transport_reset());
+        assert!(rt2.is_active());
+        assert!(rt2.has_live_channels());
+        let stat2 = FileEntrySummary {
+            entry_id: 502,
+            name: "after-detached-cancel.bin".into(),
+            ..stat
+        };
+        let next_id = rt2
+            .start_direct_download(7, &stat2, 12, None)
+            .expect("new activity allowed after queued RWFC is delivered");
+        assert_ne!(next_id, dl_id);
+        let _ = rt2.handle_disconnect(&mut sink);
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn desktop_pending_cancel_local_accept_failure_projects_connection_loss_and_cleans_staging() {
+        use crate::workstation::files::sha256_to_hex;
+        use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
+        use std::time::Duration;
+
+        let server_id = test_identity();
+        let client_id = test_identity();
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+        let mut ticket = test_ticket();
+        ticket.work_port = port;
+        let record = test_record(server_id.certificate_pem());
+        let token = ticket.attachment_token.clone();
+        let generation = ticket.generation;
+        let payload = b"pending-loss-payload".to_vec();
+        let mut hasher = StreamingSha256::new();
+        hasher.update(&payload);
+        let digest = hasher.finalize();
+        let expected_file = work_files::File {
+            direction: FileDirection::Download,
+            share: 7,
+            source: 501,
+            version: 4,
+            destination: 501,
+            size: payload.len() as u64,
+            sha256: digest,
+        };
+        let (request_tx, request_rx) = std::sync::mpsc::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let server_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(&token, generation, Duration::from_secs(5))
+                .expect("accept pending loss transport");
+            let _ = server_accept_video_bind(
+                &mut transport,
+                &token,
+                generation,
+                [0x80; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            while let Ok(raw) = transport.receive() {
+                if raw.starts_with(b"RWBN") && raw.get(5) == Some(&11) {
+                    let _ = request_tx.send(());
+                    let _ = release_rx.recv_timeout(Duration::from_secs(3));
+                    transport
+                        .respond(|srv, req_raw, send| -> Result<(), WireError> {
+                            let verified = srv.receive(&token, generation, req_raw)?;
+                            let (_req, _ch, reply) =
+                                verified.direct_file([0x87; 16], expected_file, 12)?;
+                            if !send(&reply) {
+                                return Err(WireError::Unavailable);
+                            }
+                            Ok(())
+                        })
+                        .expect("reply direct download");
+                } else if raw.starts_with(b"RWBN") {
+                    transport
+                        .respond(|srv, raw, send| -> Result<(), WireError> {
+                            let verified = srv.receive(&token, generation, raw)?;
+                            let (_in_ch, reply) = verified.input([0x81; 16])?;
+                            if !send(&reply) {
+                                return Err(WireError::Unavailable);
+                            }
+                            Ok(())
+                        })
+                        .expect("reply input bind");
+                }
+            }
+            transport.close();
+        });
+
+        let mut rt = WorkSessionRuntime::connect_from_ticket(
+            1,
+            ticket,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let mut sink = NoopVideoSink::default();
+        drain_video_bind(&mut rt, &mut sink);
+        rt.set_capabilities(WorkstationCapabilities {
+            files_download: true,
+            ..Default::default()
+        });
+        rt.sync_file_grants(true, true);
+        settle_loopback_channels(&mut rt, &mut sink);
+        let stat = FileEntrySummary {
+            entry_id: 501,
+            name: "pending-loss.bin".into(),
+            is_dir: false,
+            size: payload.len() as u64,
+            version: 4,
+            modified_unix_ms: 1_766_000_000_000,
+            sha256: Some(sha256_to_hex(&digest)),
+        };
+        let dl_id = rt.start_direct_download(7, &stat, 12, None).unwrap();
+        request_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        let staging_path = rt.file_transfers[&dl_id]
+            .staging_path
+            .clone()
+            .expect("staging path while pending");
+        assert!(rt.cancel_file_transfer(dl_id));
+        std::fs::write(&staging_path, b"mutated").unwrap();
+        release_tx.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let report = loop {
+            match rt.poll_channels_or_teardown(&mut sink) {
+                Err(report) => break report,
+                Ok(_) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Ok(_) => panic!("local accept failure must project connection loss"),
+            }
+        };
+        assert_eq!(report.reason, TeardownReason::ConnectionLost);
+        assert!(!rt.is_active());
+        assert!(!rt.has_live_channels());
+        assert_eq!(rt.phase(), Phase::Detached);
+        assert!(rt.pending_file.is_none());
+        assert_eq!(rt.active_transfer_id, None);
+        let managed = &rt.file_transfers[&dl_id];
+        assert_eq!(managed.status, TransferStatus::Cancelled);
+        assert!(managed.transfer.is_none());
+        assert!(managed.staging_path.is_none());
+        assert!(managed.staging_reservation.is_none());
+        assert!(!staging_path.exists());
         server_thread.join().unwrap();
     }
 
@@ -5455,6 +8234,7 @@ mod tests {
             t1.close();
 
             // Connection 2: initial video bind, then RWBN kind 8 resume for the SAME transfer.
+            let generation = generation + 1;
             let mut t2 = server2
                 .accept_transport(&token2_srv, generation, Duration::from_secs(5))
                 .expect("accept 2");
@@ -5582,6 +8362,7 @@ mod tests {
         assert!(rt1.has_active_file_transfer());
 
         // Disconnect preserves WindowController + paused resumable transfer!
+        let old_stamp = rt1.stamp();
         let _ = rt1.handle_disconnect(&mut sink);
         let detached = rt1
             .into_detached_session()
@@ -5592,8 +8373,10 @@ mod tests {
         // Reconnect with fresh ticket2 and verify fresh-consent + single-active-transfer rules!
         let mut ticket2 = test_ticket();
         ticket2.attachment_token = token2;
+        ticket2.generation = generation + 1;
         ticket2.work_port = port2;
-        let mut rt2 = WorkSessionRuntime::reattach_from_ticket(
+        let (mut rt2, resumed) = WorkSessionRuntime::reattach_from_ticket(
+            1,
             detached,
             ticket2,
             &record,
@@ -5601,6 +8384,12 @@ mod tests {
             FakeWindowBackend::default(),
         )
         .unwrap();
+        assert!(resumed);
+        assert_eq!(rt2.stamp().generation, old_stamp.generation + 1);
+        assert!(rt2.stamp().selection_revision > old_stamp.selection_revision);
+        assert!(!rt2.has_input_route() && !rt2.has_presented_frame());
+        assert!(rt2.resume_file_transfer(dl_id, true).is_err());
+        assert!(rt2.file_transfers[&dl_id].transfer.is_some());
         drain_video_bind(&mut rt2, &mut sink);
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline && !rt2.has_input_route() {
@@ -5611,6 +8400,8 @@ mod tests {
             files_download: true,
             ..Default::default()
         });
+        assert!(rt2.resume_file_transfer(dl_id, true).is_err());
+        assert!(rt2.file_transfers[&dl_id].requires_fresh_consent);
         rt2.sync_file_grants(true, true);
 
         // B3: Resume refused without explicit fresh consent!
@@ -5662,6 +8453,7 @@ mod tests {
 
         // Fresh transport 3 starts direct upload cleanly over RWBN kind 11 + sends RWFT chunk!
         let mut ticket3 = test_ticket();
+        ticket3.generation = generation + 1;
         ticket3.attachment_token = token3;
         ticket3.work_port = port3;
         let mut rt3 = WorkSessionRuntime::connect_from_ticket(
@@ -5807,9 +8599,18 @@ mod tests {
         let surface_45_v2 = SurfaceKey::new(WindowId::new(45), Incarnation::new(2));
 
         // ZERO manual reconcile_snapshot, ZERO manual accept_surface_frame!
-        // Poll until video binds, RWVD decodes & renders onto FakeWindowBackend, and input auto-binds.
+        // Poll until video binds and RWVD decodes/renders onto FakeWindowBackend.
         let deadline = Instant::now() + Duration::from_secs(4);
-        while Instant::now() < deadline && !runtime.has_input_route() {
+        while Instant::now() < deadline {
+            let presented = runtime.has_video_receiver()
+                && runtime.windows().surface_count() == 2
+                && runtime
+                    .windows()
+                    .descriptor(surface_44)
+                    .is_some_and(|d| d.presented_revision.is_some());
+            if presented {
+                break;
+            }
             let _ = runtime.poll_channels_or_teardown(&mut sink);
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -5828,8 +8629,20 @@ mod tests {
         let rendered_win = &runtime.windows().backend().windows[&handle];
         assert_eq!(rendered_win.presented_frames.len(), 1);
         assert!(
+            !runtime.has_input_route(),
+            "multi-window video install must wait for an explicit focus gesture"
+        );
+
+        // Explicitly focus the rendered window; only then may Service::Input bind.
+        runtime.handle_window_focus(surface_44);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && !runtime.has_input_route() {
+            let _ = runtime.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
             runtime.has_input_route(),
-            "Service::Input must auto-bind only after real native frame presentation"
+            "Service::Input must bind after real native frame presentation and focus"
         );
 
         // Request renegotiation -> host removes window 44 & resizes window 45 to 640x480!
@@ -5869,6 +8682,1129 @@ mod tests {
 
         let _ = done_tx.send(());
         server_thread.join().unwrap();
+    }
+
+    fn run_direct_download_switch_resume(start_after_switch: bool, pause_before_switch: bool) {
+        use crate::workstation::files::{StreamingSha256, sha256_to_hex};
+        use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
+        use std::time::Duration;
+
+        let server_id = test_identity();
+        let client_id = test_identity();
+        let server1 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let server2 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port1 = server1.port();
+        let port2 = server2.port();
+        let payload = b"wave20-switch-direct-download-payload".to_vec();
+        let mut hasher = StreamingSha256::new();
+        hasher.update(&payload);
+        let sha = hasher.finalize();
+        let expected_file = work_files::File {
+            direction: FileDirection::Download,
+            share: 7,
+            source: 501,
+            version: 4,
+            destination: 501,
+            size: payload.len() as u64,
+            sha256: sha,
+        };
+        let token1 = "switch_direct_tok_1".to_owned();
+        let token2 = "switch_direct_tok_2".to_owned();
+        let token1_srv = token1.clone();
+        let token2_srv = token2.clone();
+        let expected1 = expected_file;
+        let expected2 = expected_file;
+        let generation = 11u64;
+
+        let server_thread = std::thread::spawn(move || {
+            let mut t1 = server1
+                .accept_transport(&token1_srv, generation, Duration::from_secs(5))
+                .expect("accept switch transport 1");
+            let _ = server_accept_video_bind(
+                &mut t1,
+                &token1_srv,
+                generation,
+                [0x68; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            loop {
+                let raw = t1.receive().expect("c1 frame");
+                if raw.starts_with(b"RWBN") && raw.get(5) == Some(&11) {
+                    t1.respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token1_srv, generation, raw)?;
+                        let (_req, _ch, reply) = verified.direct_file([0x69; 16], expected1, 12)?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("verify direct download negotiation");
+                    break;
+                } else if raw.starts_with(b"RWBN") {
+                    t1.respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token1_srv, generation, raw)?;
+                        let (_in_ch, reply) = verified.input([0x6A; 16])?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("accept c1 input");
+                }
+            }
+            let _ = t1.receive();
+            t1.close();
+
+            let generation2 = generation + 1;
+            let mut t2 = server2
+                .accept_transport(&token2_srv, generation2, Duration::from_secs(5))
+                .expect("accept switch transport 2");
+            let _ = server_accept_video_bind(
+                &mut t2,
+                &token2_srv,
+                generation2,
+                [0x6B; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            loop {
+                let raw = t2.receive().expect("c2 frame");
+                if raw.starts_with(b"RWBN") && raw.get(5) == Some(&8) {
+                    t2.respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token2_srv, generation2, raw)?;
+                        let (_req, _ch, reply) = verified.file([0x6C; 16], expected2, true)?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("verify resumed direct download");
+                    break;
+                } else if raw.starts_with(b"RWBN") {
+                    t2.respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token2_srv, generation2, raw)?;
+                        let (_in_ch, reply) = verified.input([0x6D; 16])?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("accept c2 input");
+                }
+            }
+            let _ = t2.receive();
+            t2.close();
+        });
+
+        let record = test_record(server_id.certificate_pem());
+        let mut ticket1 = test_ticket();
+        ticket1.attachment_token = token1;
+        ticket1.work_port = port1;
+        ticket1.scope = "desktop".into();
+        ticket1.resume_binding = Some("11111111111111111111111111111111".into());
+        let rotated_binding = "22222222222222222222222222222222";
+        let mut rt1 = WorkSessionRuntime::connect_from_ticket(
+            1,
+            ticket1.clone(),
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let mut sink = NoopVideoSink::default();
+        drain_video_bind(&mut rt1, &mut sink);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && !rt1.has_input_route() {
+            let _ = rt1.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt1.has_input_route());
+        rt1.set_capabilities(WorkstationCapabilities {
+            files_download: true,
+            ..Default::default()
+        });
+        rt1.sync_file_grants(true, true);
+        let initial_presentation = rt1.stamp().presentation;
+        let mut switched = ticket1.clone();
+        switched.scope = "apps".into();
+        switched.resume_binding = Some(rotated_binding.into());
+        if start_after_switch {
+            rt1.apply_confirmed_presentation_switch(PresentationMode::AppWindows, switched.clone());
+            assert_eq!(rt1.stamp().presentation, initial_presentation);
+        }
+        let stat = FileEntrySummary {
+            entry_id: 501,
+            name: "switch.bin".into(),
+            is_dir: false,
+            size: payload.len() as u64,
+            version: 4,
+            modified_unix_ms: 1_766_000_000_000,
+            sha256: Some(sha256_to_hex(&sha)),
+        };
+        let dl_id = rt1.start_direct_download(7, &stat, 12, None).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && rt1.pending_file.is_some() {
+            let _ = rt1.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt1.pending_file.is_none());
+        let before = rt1.file_transfers[&dl_id].transfer.as_ref();
+        assert!(before.is_some());
+        if pause_before_switch {
+            assert!(rt1.pause_file_transfer(dl_id));
+            assert_eq!(
+                rt1.file_transfers[&dl_id].status,
+                TransferStatus::PausedResumable
+            );
+        }
+        if !start_after_switch {
+            rt1.apply_confirmed_presentation_switch(PresentationMode::AppWindows, switched);
+        }
+        assert_eq!(
+            rt1.stamp().presentation,
+            initial_presentation,
+            "switch must not change the local PresentationId"
+        );
+        assert_eq!(rt1.ticket().scope, "apps");
+        assert_eq!(
+            rt1.ticket().resume_binding.as_deref(),
+            Some(rotated_binding)
+        );
+        assert!(rt1.file_transfers[&dl_id].transfer.is_some());
+        assert!(rt1.has_active_file_transfer());
+
+        let _ = rt1.handle_disconnect(&mut sink);
+        let detached = rt1
+            .into_detached_session()
+            .expect("switching must preserve detached resumable transfer");
+        assert_eq!(detached.transfers.len(), 1);
+        assert_eq!(detached.presentation, initial_presentation);
+        assert_eq!(detached.scope, "apps");
+        assert_eq!(detached.resume_binding.as_deref(), Some(rotated_binding));
+
+        let mut ticket2 = ticket1;
+        ticket2.attachment_token = token2;
+        ticket2.work_port = port2;
+        ticket2.generation = generation + 1;
+        ticket2.scope = "apps".into();
+        ticket2.resume_binding = Some(rotated_binding.into());
+        let (mut rt2, resumed) = WorkSessionRuntime::reattach_from_ticket(
+            1,
+            detached,
+            ticket2,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        assert!(resumed);
+        assert_eq!(rt2.stamp().presentation, initial_presentation);
+        assert!(rt2.resume_file_transfer(dl_id, true).is_err());
+        assert!(rt2.file_transfers[&dl_id].transfer.is_some());
+        drain_video_bind(&mut rt2, &mut sink);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && !rt2.has_input_route() {
+            let _ = rt2.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt2.has_input_route());
+        rt2.set_capabilities(WorkstationCapabilities {
+            files_download: true,
+            ..Default::default()
+        });
+        rt2.sync_file_grants(true, true);
+        assert!(rt2.resume_file_transfer(dl_id, false).is_err());
+        rt2.resume_file_transfer(dl_id, true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && rt2.pending_file.is_some() {
+            let _ = rt2.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt2.pending_file.is_none());
+        assert!(rt2.file_transfers[&dl_id].transfer.is_some());
+        assert_eq!(rt2.active_transfer_id, Some(dl_id));
+        let _ = rt2.handle_disconnect(&mut sink);
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn presentation_switch_preserves_paused_direct_transfer_started_before_switch() {
+        run_direct_download_switch_resume(false, true);
+    }
+
+    #[test]
+    fn presentation_switch_preserves_direct_transfer_started_after_switch() {
+        run_direct_download_switch_resume(true, false);
+    }
+
+    #[test]
+    fn presentation_switch_preserves_clipboard_upload_across_detach_resume_with_auto_sync_off() {
+        use crate::workstation::files::{StreamingSha256, open_and_hash_local_file};
+        use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
+        use std::io::Write;
+        use std::time::Duration;
+
+        let server_id = test_identity();
+        let client_id = test_identity();
+        let server1 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let server2 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port1 = server1.port();
+        let port2 = server2.port();
+        let payload = b"wave20-switch-clipboard-upload".to_vec();
+        let mut hasher = StreamingSha256::new();
+        hasher.update(&payload);
+        let digest = hasher.finalize();
+        let entry = nightjar_core::work_clipboard::FileEntry {
+            share: 1,
+            source: 77,
+            version: 1,
+            size: payload.len() as u64,
+            sha256: digest,
+            name: "switch-clip.txt".into(),
+        };
+        let expected1 = work_files::File {
+            direction: FileDirection::Upload,
+            share: 1,
+            source: 77,
+            version: 1,
+            destination: 1,
+            size: payload.len() as u64,
+            sha256: digest,
+        };
+        let expected2 = expected1;
+        let token1 = "switch_clip_up_tok_1".to_owned();
+        let token2 = "switch_clip_up_tok_2".to_owned();
+        let token1_srv = token1.clone();
+        let token2_srv = token2.clone();
+        let generation = 11u64;
+        let write_access = ClipboardAccess {
+            read: false,
+            write: true,
+            files_read: false,
+            files_write: true,
+        };
+
+        let server_thread = std::thread::spawn(move || {
+            let mut t1 = server1
+                .accept_transport(&token1_srv, generation, Duration::from_secs(5))
+                .expect("accept clip upload transport 1");
+            let _ = server_accept_video_bind(
+                &mut t1,
+                &token1_srv,
+                generation,
+                [0x70; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            loop {
+                let raw = t1.receive().expect("c1 clip frame");
+                if !raw.starts_with(b"RWBN") {
+                    continue;
+                }
+                match raw.get(5).copied() {
+                    Some(3 | 9) => {
+                        t1.respond(|srv, raw, send| -> Result<(), WireError> {
+                            let verified = srv.receive(&token1_srv, generation, raw)?;
+                            let (_ch, reply) = verified.clipboard([0x71; 16], write_access)?;
+                            if !send(&reply) {
+                                return Err(WireError::Unavailable);
+                            }
+                            Ok(())
+                        })
+                        .expect("grant clip upload write route");
+                    }
+                    Some(7) => {
+                        t1.respond(|srv, raw, send| -> Result<(), WireError> {
+                            let verified = srv.receive(&token1_srv, generation, raw)?;
+                            let (_req, _ch, reply) = verified.file([0x72; 16], expected1, false)?;
+                            if !send(&reply) {
+                                return Err(WireError::Unavailable);
+                            }
+                            Ok(())
+                        })
+                        .expect("verify clip upload kind7");
+                        break;
+                    }
+                    _ => {
+                        t1.respond(|srv, raw, send| -> Result<(), WireError> {
+                            let verified = srv.receive(&token1_srv, generation, raw)?;
+                            let (_in_ch, reply) = verified.input([0x73; 16])?;
+                            if !send(&reply) {
+                                return Err(WireError::Unavailable);
+                            }
+                            Ok(())
+                        })
+                        .expect("accept c1 input");
+                    }
+                }
+            }
+            let _ = t1.receive();
+            t1.close();
+
+            let generation2 = generation + 1;
+            let mut t2 = server2
+                .accept_transport(&token2_srv, generation2, Duration::from_secs(5))
+                .expect("accept clip upload transport 2");
+            let _ = server_accept_video_bind(
+                &mut t2,
+                &token2_srv,
+                generation2,
+                [0x74; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            loop {
+                let raw = t2.receive().expect("c2 clip frame");
+                if !raw.starts_with(b"RWBN") {
+                    continue;
+                }
+                match raw.get(5).copied() {
+                    Some(3 | 9) => {
+                        t2.respond(|srv, raw, send| -> Result<(), WireError> {
+                            let verified = srv.receive(&token2_srv, generation2, raw)?;
+                            let (_ch, reply) = verified.clipboard([0x75; 16], write_access)?;
+                            if !send(&reply) {
+                                return Err(WireError::Unavailable);
+                            }
+                            Ok(())
+                        })
+                        .expect("grant reattached clip upload write route");
+                    }
+                    Some(8) => {
+                        t2.respond(|srv, raw, send| -> Result<(), WireError> {
+                            let verified = srv.receive(&token2_srv, generation2, raw)?;
+                            let (_req, _ch, reply) = verified.file([0x76; 16], expected2, true)?;
+                            if !send(&reply) {
+                                return Err(WireError::Unavailable);
+                            }
+                            Ok(())
+                        })
+                        .expect("verify resumed clip upload kind8");
+                        break;
+                    }
+                    _ => {
+                        t2.respond(|srv, raw, send| -> Result<(), WireError> {
+                            let verified = srv.receive(&token2_srv, generation2, raw)?;
+                            let (_in_ch, reply) = verified.input([0x77; 16])?;
+                            if !send(&reply) {
+                                return Err(WireError::Unavailable);
+                            }
+                            Ok(())
+                        })
+                        .expect("accept c2 input");
+                    }
+                }
+            }
+            let _ = t2.receive();
+            t2.close();
+        });
+
+        let path = std::env::temp_dir().join(format!(
+            "nightjar-work-switch-clip-ul-{}.bin",
+            std::process::id()
+        ));
+        {
+            let mut file = std::fs::File::create(&path).unwrap();
+            file.write_all(&payload).unwrap();
+        }
+        let cancel = AtomicBool::new(false);
+        let (handle, _, _) = open_and_hash_local_file(&path, &cancel).unwrap();
+        let record = test_record(server_id.certificate_pem());
+        let mut ticket1 = test_ticket();
+        ticket1.attachment_token = token1;
+        ticket1.work_port = port1;
+        ticket1.scope = "desktop".into();
+        ticket1.resume_binding = Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into());
+        let rotated_binding = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let mut rt1 = WorkSessionRuntime::connect_from_ticket(
+            1,
+            ticket1.clone(),
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let mut sink = NoopVideoSink::default();
+        drain_video_bind(&mut rt1, &mut sink);
+        let initial_presentation = rt1.stamp().presentation;
+        rt1.set_os_clipboard_sync(false, false);
+        rt1.sync_file_grants(true, true);
+        rt1.sync_clipboard_grant(write_access);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && !rt1.clipboard_file_upload_ready() {
+            let _ = rt1.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt1.clipboard_file_upload_ready());
+        let upload_id = rt1.start_clipboard_upload(&entry, handle).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && rt1.pending_file.is_some() {
+            let _ = rt1.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt1.pending_file.is_none());
+        assert!(rt1.file_transfers[&upload_id].transfer.is_some());
+        assert_eq!(rt1.active_transfer_id, Some(upload_id));
+        assert!(!rt1.os_clipboard_sync_read && !rt1.os_clipboard_sync_write);
+
+        let mut switched = ticket1.clone();
+        switched.scope = "apps".into();
+        switched.resume_binding = Some(rotated_binding.into());
+        rt1.apply_confirmed_presentation_switch(PresentationMode::AppWindows, switched);
+        assert_eq!(rt1.stamp().presentation, initial_presentation);
+        assert!(rt1.file_transfers[&upload_id].transfer.is_some());
+        let _ = rt1.handle_disconnect(&mut sink);
+        let detached = rt1
+            .into_detached_session()
+            .expect("clipboard upload must survive detach after switch");
+        assert_eq!(detached.transfers.len(), 1);
+        assert_eq!(detached.presentation, initial_presentation);
+        assert_eq!(detached.scope, "apps");
+        assert_eq!(detached.resume_binding.as_deref(), Some(rotated_binding));
+
+        let mut ticket2 = ticket1;
+        ticket2.attachment_token = token2;
+        ticket2.work_port = port2;
+        ticket2.generation = generation + 1;
+        ticket2.scope = "apps".into();
+        ticket2.resume_binding = Some(rotated_binding.into());
+        let (mut rt2, resumed) = WorkSessionRuntime::reattach_from_ticket(
+            1,
+            detached,
+            ticket2,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        assert!(resumed);
+        assert_eq!(rt2.stamp().presentation, initial_presentation);
+        drain_video_bind(&mut rt2, &mut sink);
+        // Without the explicit write+files_write clipboard route, resume must refuse
+        // with the localized clipboard refusal and leave the resumable handle intact.
+        let refused = rt2
+            .resume_file_transfer(upload_id, true)
+            .expect_err("clipboard route must be ready before consuming transfer");
+        assert!(refused.contains("To send clipboard files"), "{refused}");
+        assert!(rt2.file_transfers[&upload_id].transfer.is_some());
+        assert_eq!(
+            rt2.file_transfers[&upload_id].status,
+            TransferStatus::PausedResumable
+        );
+        rt2.set_os_clipboard_sync(false, false);
+        rt2.sync_file_grants(true, true);
+        rt2.sync_clipboard_grant(write_access);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && !rt2.clipboard_file_upload_ready() {
+            let _ = rt2.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt2.clipboard_file_upload_ready());
+        assert!(!rt2.os_clipboard_sync_read && !rt2.os_clipboard_sync_write);
+        rt2.resume_file_transfer(upload_id, true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && rt2.pending_file.is_some() {
+            let _ = rt2.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt2.pending_file.is_none());
+        assert!(rt2.file_transfers[&upload_id].transfer.is_some());
+        assert_eq!(rt2.active_transfer_id, Some(upload_id));
+        let _ = rt2.handle_disconnect(&mut sink);
+        let _ = std::fs::remove_file(&path);
+        server_thread.join().unwrap();
+    }
+
+    fn run_clipboard_download_switch_resume(start_after_switch: bool, fail_begin_resume: bool) {
+        use crate::workstation::files::StreamingSha256;
+        use nightjar_core::work_clipboard::Item;
+        use nightjar_core::work_connection::{ALPN, Service, loopback::LoopbackWorkServer};
+        use std::time::Duration;
+
+        let server_id = test_identity();
+        let client_id = test_identity();
+        let server1 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let server2 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port1 = server1.port();
+        let port2 = server2.port();
+        let payload = b"wave20-switch-clipboard-download".to_vec();
+        let mut hasher = StreamingSha256::new();
+        hasher.update(&payload);
+        let digest = hasher.finalize();
+        let entry = FileEntry {
+            share: 1,
+            source: 101,
+            version: 2,
+            size: payload.len() as u64,
+            sha256: digest,
+            name: "switch-download.bin".into(),
+        };
+        let expected1 = work_files::File {
+            direction: FileDirection::Download,
+            share: 1,
+            source: 101,
+            version: 2,
+            destination: 101,
+            size: payload.len() as u64,
+            sha256: digest,
+        };
+        let expected2 = expected1;
+        let token1 = "switch_clip_dl_tok_1".to_owned();
+        let token2 = "switch_clip_dl_tok_2".to_owned();
+        let token1_srv = token1.clone();
+        let token2_srv = token2.clone();
+        let generation = 11u64;
+        let read_access = ClipboardAccess {
+            read: true,
+            write: false,
+            files_read: true,
+            files_write: false,
+        };
+        let server2_saw_kind8 = Arc::new(AtomicBool::new(false));
+        let server2_saw_kind8_srv = Arc::clone(&server2_saw_kind8);
+
+        let server_thread = std::thread::spawn(move || {
+            let mut t1 = server1
+                .accept_transport(&token1_srv, generation, Duration::from_secs(5))
+                .expect("accept clip download transport 1");
+            let _ = server_accept_video_bind(
+                &mut t1,
+                &token1_srv,
+                generation,
+                [0x78; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            let mut clip_ch = None;
+            let mut pending_entry = Some(entry);
+            let mut offer_sent = false;
+            loop {
+                let raw = t1.receive().expect("c1 frame");
+                if raw.starts_with(b"RWBN") && raw.get(5) == Some(&7) {
+                    t1.respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token1_srv, generation, raw)?;
+                        let (_req, _ch, reply) = verified.file([0x79; 16], expected1, false)?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("verify clip download kind7");
+                    break;
+                }
+                if raw.starts_with(b"RWBN") && matches!(raw.get(5), Some(3 | 9)) {
+                    t1.respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token1_srv, generation, raw)?;
+                        let (ch, reply) = verified.clipboard([0x7A; 16], read_access)?;
+                        clip_ch = Some(ch);
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("grant clip download read route");
+                } else if raw.starts_with(b"RWBN") {
+                    t1.respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token1_srv, generation, raw)?;
+                        let (_in_ch, reply) = verified.input([0x7B; 16])?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("accept c1 input");
+                }
+                if !offer_sent && let Some(channel) = clip_ch.as_mut() {
+                    offer_sent = true;
+                    let route = t1
+                        .route(Service::Clipboard)
+                        .cloned()
+                        .expect("bound clipboard route");
+                    let record = channel
+                        .seal(&Item::Files(vec![pending_entry.take().unwrap()]))
+                        .expect("seal file offer");
+                    if route.interleaved() {
+                        let ticket = t1.queue_clipboard(&route, record).unwrap();
+                        while !t1.flush_clipboard(&route, &ticket).unwrap() {}
+                    } else {
+                        t1.send(&record).expect("send file offer");
+                    }
+                }
+            }
+            let _ = t1.receive();
+            t1.close();
+
+            let generation2 = generation + 1;
+            let mut t2 = server2
+                .accept_transport(&token2_srv, generation2, Duration::from_secs(5))
+                .expect("accept clip download transport 2");
+            let _ = server_accept_video_bind(
+                &mut t2,
+                &token2_srv,
+                generation2,
+                [0x7C; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            while let Ok(raw) = t2.receive() {
+                if raw.starts_with(b"RWBN") && raw.get(5) == Some(&8) {
+                    server2_saw_kind8_srv.store(true, std::sync::atomic::Ordering::SeqCst);
+                    t2.respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token2_srv, generation2, raw)?;
+                        let (_req, _ch, reply) = verified.file([0x7D; 16], expected2, true)?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("verify clip download kind8");
+                } else if raw.starts_with(b"RWBN") && matches!(raw.get(5), Some(3 | 9)) {
+                    t2.respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token2_srv, generation2, raw)?;
+                        let (_ch, reply) = verified.clipboard([0x7E; 16], read_access)?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("grant reattached clip download read route");
+                } else if raw.starts_with(b"RWBN") {
+                    t2.respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token2_srv, generation2, raw)?;
+                        let (_in_ch, reply) = verified.input([0x7F; 16])?;
+                        if !send(&reply) {
+                            return Err(WireError::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("accept c2 input");
+                }
+            }
+            t2.close();
+        });
+
+        let record = test_record(server_id.certificate_pem());
+        let mut ticket1 = test_ticket();
+        ticket1.attachment_token = token1;
+        ticket1.work_port = port1;
+        ticket1.scope = "desktop".into();
+        ticket1.resume_binding = Some("cccccccccccccccccccccccccccccccc".into());
+        let rotated_binding = "dddddddddddddddddddddddddddddddd";
+        let mut rt1 = WorkSessionRuntime::connect_from_ticket(
+            1,
+            ticket1.clone(),
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let mut sink = NoopVideoSink::default();
+        drain_video_bind(&mut rt1, &mut sink);
+        let initial_presentation = rt1.stamp().presentation;
+        let mut switched = ticket1.clone();
+        switched.scope = "apps".into();
+        switched.resume_binding = Some(rotated_binding.into());
+        if start_after_switch {
+            rt1.apply_confirmed_presentation_switch(PresentationMode::AppWindows, switched.clone());
+        }
+        rt1.set_os_clipboard_sync(false, false);
+        rt1.sync_file_grants(true, true);
+        rt1.sync_clipboard_grant(read_access);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && !(rt1.clipboard_file_download_ready()
+                && !rt1.media_clipboard().pending_file_offers().is_empty())
+        {
+            let _ = rt1.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt1.clipboard_file_download_ready());
+        let offer = rt1.media_clipboard().pending_file_offers()[0].clone();
+        let dl_id = rt1.start_clipboard_download(&offer, None).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && rt1.pending_file.is_some() {
+            let _ = rt1.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt1.pending_file.is_none());
+        assert!(rt1.file_transfers[&dl_id].transfer.is_some());
+        let staging_path = rt1.file_transfers[&dl_id]
+            .staging_path
+            .clone()
+            .expect("download staging path retained");
+        assert!(staging_path.exists());
+        assert!(rt1.file_transfers[&dl_id].staging_reservation.is_some());
+        assert_eq!(rt1.active_transfer_id, Some(dl_id));
+        if !start_after_switch {
+            rt1.apply_confirmed_presentation_switch(PresentationMode::AppWindows, switched);
+        }
+        assert_eq!(rt1.stamp().presentation, initial_presentation);
+        assert!(rt1.file_transfers[&dl_id].transfer.is_some());
+        let _ = rt1.handle_disconnect(&mut sink);
+        let detached = rt1
+            .into_detached_session()
+            .expect("clipboard download must survive detach after switch");
+        assert_eq!(detached.transfers.len(), 1);
+        assert_eq!(detached.presentation, initial_presentation);
+        assert_eq!(detached.scope, "apps");
+        assert_eq!(detached.resume_binding.as_deref(), Some(rotated_binding));
+
+        let mut ticket2 = ticket1;
+        ticket2.attachment_token = token2;
+        ticket2.work_port = port2;
+        ticket2.generation = generation + 1;
+        ticket2.scope = "apps".into();
+        ticket2.resume_binding = Some(rotated_binding.into());
+        let (mut rt2, resumed) = WorkSessionRuntime::reattach_from_ticket(
+            1,
+            detached,
+            ticket2,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        assert!(resumed);
+        assert_eq!(rt2.stamp().presentation, initial_presentation);
+        drain_video_bind(&mut rt2, &mut sink);
+        let refused = rt2
+            .resume_file_transfer(dl_id, true)
+            .expect_err("clipboard route must be ready before consuming transfer");
+        assert!(refused.contains("To receive clipboard files"), "{refused}");
+        assert!(rt2.file_transfers[&dl_id].transfer.is_some());
+        assert_eq!(
+            rt2.file_transfers[&dl_id].status,
+            TransferStatus::PausedResumable
+        );
+        rt2.set_os_clipboard_sync(false, false);
+        rt2.sync_file_grants(true, true);
+        rt2.sync_clipboard_grant(read_access);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && !rt2.clipboard_file_download_ready() {
+            let _ = rt2.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt2.clipboard_file_download_ready());
+        assert!(!rt2.os_clipboard_sync_read && !rt2.os_clipboard_sync_write);
+        if fail_begin_resume {
+            let err = rt2
+                .resume_file_transfer(dl_id, true)
+                .expect_err("begin_resume_file failure must be surfaced");
+            assert_eq!(err, en("Resume negotiation was refused."));
+            let managed = &rt2.file_transfers[&dl_id];
+            assert!(managed.transfer.is_none());
+            assert!(managed.staging_reservation.is_none());
+            assert!(managed.staging_path.is_none());
+            assert_eq!(managed.status, TransferStatus::FailedIntegrity);
+            assert_eq!(
+                managed.detail.as_deref(),
+                Some(en("Resume negotiation was refused."))
+            );
+            assert_eq!(rt2.active_transfer_id, None);
+            assert!(rt2.pending_file.is_none());
+            assert!(
+                !staging_path.exists(),
+                "failed resume must remove staging file"
+            );
+            let retry = rt2
+                .resume_file_transfer(dl_id, true)
+                .expect_err("failed transfer must not remain stuck retryable");
+            assert_eq!(retry, en("This transfer can no longer be resumed."));
+            let _ = rt2.handle_disconnect(&mut sink);
+            server_thread.join().unwrap();
+            assert!(
+                !server2_saw_kind8.load(std::sync::atomic::Ordering::SeqCst),
+                "failed begin_resume_file must not transmit RWBN kind 8"
+            );
+            return;
+        }
+        rt2.set_capabilities(WorkstationCapabilities {
+            files_download: true,
+            ..Default::default()
+        });
+        rt2.resume_file_transfer(dl_id, true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && rt2.pending_file.is_some() {
+            let _ = rt2.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt2.pending_file.is_none());
+        assert!(rt2.file_transfers[&dl_id].transfer.is_some());
+        assert_eq!(rt2.active_transfer_id, Some(dl_id));
+        let _ = rt2.handle_disconnect(&mut sink);
+        server_thread.join().unwrap();
+        assert!(server2_saw_kind8.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn presentation_switch_preserves_clipboard_download_started_after_switch() {
+        run_clipboard_download_switch_resume(true, false);
+    }
+
+    #[test]
+    fn clipboard_download_resume_begin_failure_cleans_staging_reservation_and_slot() {
+        run_clipboard_download_switch_resume(false, true);
+    }
+
+    #[test]
+    fn presentation_switch_keeps_stable_presentation_and_latest_continuity_tuple() {
+        let client = test_identity();
+        let host = test_identity();
+        let record = test_record(host.certificate_pem());
+        let mut ticket = test_ticket();
+        ticket.scope = "desktop".into();
+        ticket.resume_binding = Some("11111111111111111111111111111111".into());
+        let mut runtime = WorkSessionRuntime::open_from_ticket(
+            1,
+            ticket.clone(),
+            &record,
+            &client,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let initial_presentation = runtime.stamp().presentation;
+        assert_eq!(initial_presentation.raw(), parse_presentation_id("desktop"));
+
+        let rotated = "22222222222222222222222222222222";
+        let mut switched = ticket.clone();
+        switched.scope = "apps".into();
+        switched.resume_binding = Some(rotated.into());
+        for invalid in [ticket.resume_binding.clone(), None] {
+            let mut bad = switched.clone();
+            bad.resume_binding = invalid;
+            runtime.apply_confirmed_presentation_switch(PresentationMode::AppWindows, bad);
+            assert_eq!(runtime.ticket(), &ticket);
+        }
+        let mut bad = switched.clone();
+        bad.work_port += 1;
+        runtime.apply_confirmed_presentation_switch(PresentationMode::AppWindows, bad);
+        assert_eq!(runtime.ticket(), &ticket);
+        let mut bad = switched.clone();
+        bad.scope = "released".into();
+        runtime.apply_confirmed_presentation_switch(PresentationMode::Desktop, bad);
+        assert_eq!(runtime.ticket(), &ticket);
+        assert!(runtime.accepts_presentation_switch(
+            PresentationMode::SingleMonitor { display_id: 1 },
+            &ticket,
+        ));
+        // Wrong scope, malformed binding, role, generation and token are rejected before mutation.
+        let mut bad = switched.clone();
+        bad.scope = "desktop".into();
+        runtime.apply_confirmed_presentation_switch(PresentationMode::AppWindows, bad);
+        assert_eq!(runtime.ticket().scope, "desktop");
+        assert_eq!(runtime.windows().presentation(), PresentationMode::Desktop);
+        let mut bad = switched.clone();
+        bad.resume_binding = Some("3333333333333333333333333333333Z".into());
+        runtime.apply_confirmed_presentation_switch(PresentationMode::AppWindows, bad);
+        assert_eq!(runtime.ticket().scope, "desktop");
+        let mut bad = switched.clone();
+        bad.role = WireRole::Viewer;
+        runtime.apply_confirmed_presentation_switch(PresentationMode::AppWindows, bad);
+        assert_eq!(runtime.ticket().scope, "desktop");
+        let mut bad = switched.clone();
+        bad.generation += 1;
+        runtime.apply_confirmed_presentation_switch(PresentationMode::AppWindows, bad);
+        assert_eq!(runtime.ticket().scope, "desktop");
+        let mut bad = switched.clone();
+        bad.attachment_token = "other_tok".into();
+        runtime.apply_confirmed_presentation_switch(PresentationMode::AppWindows, bad);
+        assert_eq!(runtime.ticket().scope, "desktop");
+        assert_eq!(runtime.stamp().presentation, initial_presentation);
+
+        runtime.apply_confirmed_presentation_switch(PresentationMode::AppWindows, switched);
+        assert_eq!(
+            runtime.stamp().presentation,
+            initial_presentation,
+            "local PresentationId stays stable across Apps<->Desktop switch"
+        );
+        assert_eq!(runtime.ticket().scope, "apps");
+        assert_eq!(runtime.ticket().resume_binding.as_deref(), Some(rotated));
+        assert_eq!(runtime.endpoint().scope_label, "apps");
+        assert_eq!(
+            runtime.windows().presentation(),
+            PresentationMode::AppWindows
+        );
+
+        runtime.handle_disconnect(&mut NoopVideoSink::default());
+        let mut saved = runtime
+            .into_detached_session()
+            .expect("controller session detaches cleanly");
+        assert_eq!(saved.presentation, initial_presentation);
+        assert_eq!(saved.scope, "apps");
+        assert_eq!(saved.resume_binding.as_deref(), Some(rotated));
+        assert!(saved.retired_token(&ticket));
+        assert_eq!(saved.generation, 11);
+
+        let mut valid = ticket.clone();
+        valid.attachment_token = "new_ticket_token_after_switch".into();
+        valid.generation = 12;
+        valid.scope = "apps".into();
+        valid.resume_binding = Some(rotated.into());
+        assert!(!saved.retired_token(&valid));
+        assert!(saved.matches_owner(&valid));
+
+        // Latest authenticated scope and rotated binding are required.
+        let mut wrong_scope = valid.clone();
+        wrong_scope.scope = "desktop".into();
+        assert!(!saved.matches_owner(&wrong_scope));
+        let mut stale_binding = valid.clone();
+        stale_binding.resume_binding = ticket.resume_binding.clone();
+        assert!(!saved.matches_owner(&stale_binding));
+        for malformed in [
+            "",
+            "2222",
+            "00000000000000000000000000000000",
+            "2222222222222222222222222222222Z",
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        ] {
+            let mut malformed_next = valid.clone();
+            malformed_next.resume_binding = Some(malformed.into());
+            assert!(!saved.matches_owner(&malformed_next), "{malformed}");
+            let previous = saved.resume_binding.replace(malformed.into());
+            assert!(!saved.matches_owner(&malformed_next), "stored {malformed}");
+            saved.resume_binding = previous;
+        }
+        let mut viewer = valid.clone();
+        viewer.role = WireRole::Viewer;
+        assert!(!saved.matches_owner(&viewer));
+        for generation in [10, 13, u64::MAX] {
+            let mut fenced = valid.clone();
+            fenced.generation = generation;
+            assert!(!saved.matches_owner(&fenced), "generation {generation}");
+        }
+        // A detached session reuses the same local presentation identity on authorized reattach.
+        let mut same_generation = valid.clone();
+        same_generation.generation = 11;
+        assert!(saved.matches_owner(&same_generation));
+
+        // Reused retired attachment token still fails loudly before any transport dial.
+        let mut reused = valid;
+        reused.attachment_token = ticket.attachment_token.clone();
+        let err = WorkSessionRuntime::reattach_from_ticket(
+            1,
+            saved,
+            reused,
+            &record,
+            &client,
+            FakeWindowBackend::default(),
+        )
+        .err()
+        .expect("retired token must be rejected");
+        assert!(
+            err.contains("previous workstation connection expired"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn detached_resume_keeps_selection_history_without_a_transfer_and_rejects_retired_authority() {
+        let client = test_identity();
+        let host = test_identity();
+        let record = test_record(host.certificate_pem());
+        let ticket = test_ticket();
+        let mut runtime = WorkSessionRuntime::open_from_ticket(
+            1,
+            ticket.clone(),
+            &record,
+            &client,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let stamp = runtime.stamp();
+        runtime.handle_disconnect(&mut NoopVideoSink::default());
+        let mut saved = runtime.into_detached_session().unwrap();
+        assert!(saved.transfers.is_empty());
+        let session = saved.controller.session();
+        assert_eq!(session.phase(), Phase::Detached);
+        assert!(session.selection_revision() > stamp.selection_revision);
+        assert!(session.generation().is_none() && session.snapshot().presented.is_none());
+        assert!(saved.controller.snapshot().is_none());
+        assert!(saved.same_pairing(1, &record, &client));
+        assert!(!saved.same_pairing(2, &record, &client));
+        assert!(!saved.same_pairing(1, &record, &host));
+        let mut other = record.clone();
+        other.unique_id.push('2');
+        assert!(!saved.same_pairing(1, &other, &client));
+
+        let mut next = ticket.clone();
+        next.attachment_token = "new_owner_ticket".into();
+        let compatible = |ticket: &AttachmentTicket| saved.matches_owner(ticket);
+        assert!(compatible(&next));
+        next.resume_binding = Some("b59e25a0250d4c6997dc645da1169197".into());
+        assert!(!compatible(&next));
+        next.resume_binding = None;
+        assert!(!compatible(&next));
+        next.resume_binding.clone_from(&ticket.resume_binding);
+        next.generation += 1;
+        assert!(compatible(&next));
+        for generation in [ticket.generation - 1, ticket.generation + 2, u64::MAX] {
+            assert!(!saved.permits_generation(generation));
+        }
+        next.role = WireRole::Viewer;
+        assert!(!compatible(&next));
+        next.role = WireRole::Control;
+        next.scope = "apps".into();
+        assert!(!compatible(&next));
+
+        next.scope.clone_from(&ticket.scope);
+        for invalid in [
+            "",
+            "a",
+            "00000000000000000000000000000000",
+            "FEE1471200C4413891D90E8C64980B17",
+            "fee1471200c4413891d90e8c64980b1z",
+        ] {
+            saved.resume_binding = Some(invalid.into());
+            next.resume_binding.clone_from(&saved.resume_binding);
+            assert!(!saved.matches_owner(&next));
+        }
+        saved.resume_binding = None;
+        next.resume_binding = None;
+        assert!(!saved.matches_owner(&next));
+        next.generation = ticket.generation;
+        assert!(saved.matches_owner(&next));
+        next.resume_binding.clone_from(&ticket.resume_binding);
+        assert!(!saved.matches_owner(&next));
+
+        let result = WorkSessionRuntime::reattach_from_ticket(
+            1,
+            saved,
+            ticket,
+            &record,
+            &client,
+            FakeWindowBackend::default(),
+        );
+        assert_eq!(
+            result.err().as_deref(),
+            Some(en(
+                "The previous workstation connection expired. Reconnect to continue."
+            ))
+        );
     }
 
     #[test]
@@ -6009,7 +9945,8 @@ mod tests {
         let mut ticket_b = test_ticket();
         ticket_b.attachment_token = "tok_b".into();
         ticket_b.work_port = port_b;
-        let mut rt_b = WorkSessionRuntime::reattach_from_ticket(
+        let (mut rt_b, resumed) = WorkSessionRuntime::reattach_from_ticket(
+            1,
             detached,
             ticket_b,
             &rec_b,
@@ -6017,6 +9954,7 @@ mod tests {
             FakeWindowBackend::default(),
         )
         .unwrap();
+        assert!(!resumed);
         drain_video_bind(&mut rt_b, &mut sink);
         assert!(
             rt_b.file_transfer_snapshots().is_empty(),
@@ -7565,5 +11503,606 @@ mod tests {
         assert!(rt.routes.clipboard.is_some());
 
         server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn loopback_failed_clipboard_upload_announcement_preserves_next_bind_sequence() {
+        use crate::workstation::files::open_and_hash_local_file;
+        use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
+        use std::io::Write;
+        use std::time::Duration;
+
+        let server_id = test_identity();
+        let client_id = test_identity();
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+        let mut ticket = test_ticket();
+        ticket.work_port = port;
+        let record = test_record(server_id.certificate_pem());
+        let token = ticket.attachment_token.clone();
+        let generation = ticket.generation;
+        let payload = b"clipboard-announce-failure-payload".to_vec();
+        let mut hasher = StreamingSha256::new();
+        hasher.update(&payload);
+        let digest = hasher.finalize();
+        let good_entry = FileEntry {
+            share: 1,
+            source: 88,
+            version: 1,
+            size: payload.len() as u64,
+            sha256: digest,
+            name: "good.txt".into(),
+        };
+        let good_entry_srv = FileEntry {
+            share: 1,
+            source: 88,
+            version: 1,
+            size: payload.len() as u64,
+            sha256: digest,
+            name: "good.txt".into(),
+        };
+        let expected_file = work_files::File {
+            direction: FileDirection::Upload,
+            share: 1,
+            source: 88,
+            version: 1,
+            destination: 1,
+            size: payload.len() as u64,
+            sha256: digest,
+        };
+        let server_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(&token, generation, Duration::from_secs(5))
+                .expect("accept announce failure transport");
+            let _ = server_accept_video_bind(
+                &mut transport,
+                &token,
+                generation,
+                [0x74; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            let mut clip_ch = None;
+            while clip_ch.is_none() {
+                let raw_bind = transport.receive().expect("clip bind");
+                let kind = raw_bind.get(5).copied();
+                transport
+                    .respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token, generation, raw)?;
+                        match kind {
+                            Some(3 | 9) => {
+                                let (ch, reply) = verified.clipboard(
+                                    [0x75; 16],
+                                    ClipboardAccess {
+                                        read: true,
+                                        write: true,
+                                        files_read: true,
+                                        files_write: true,
+                                    },
+                                )?;
+                                clip_ch = Some(ch);
+                                if !send(&reply) {
+                                    return Err(WireError::Unavailable);
+                                }
+                            }
+                            _ => {
+                                let (_in_ch, reply) = verified.input([0x76; 16])?;
+                                if !send(&reply) {
+                                    return Err(WireError::Unavailable);
+                                }
+                            }
+                        }
+                        Ok(())
+                    })
+                    .expect("reply clipboard bind");
+            }
+            let mut clip_ch = clip_ch.unwrap();
+            // The failed empty-name announcement must not send any offer or skip RWBN sequence.
+            let offer_raw = transport
+                .receive()
+                .expect("valid offer after failed announcement");
+            let item = clip_ch.open(&offer_raw).expect("open valid file offer");
+            assert_eq!(item, Item::Files(vec![good_entry_srv]));
+            let raw = transport.receive().expect("kind 7 upload request");
+            assert!(raw.starts_with(b"RWBN") && raw.get(5) == Some(&7));
+            transport
+                .respond(|srv, req_raw, send| -> Result<(), WireError> {
+                    let verified = srv.receive(&token, generation, req_raw)?;
+                    let (_req, _ch, reply) = verified.file([0x77; 16], expected_file, false)?;
+                    if !send(&reply) {
+                        return Err(WireError::Unavailable);
+                    }
+                    Ok(())
+                })
+                .expect("verify kind 7 upload on same transport");
+            let _ = transport.receive();
+        });
+
+        let mut rt = WorkSessionRuntime::connect_from_ticket(
+            1,
+            ticket,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let mut sink = NoopVideoSink::default();
+        drain_video_bind(&mut rt, &mut sink);
+        rt.sync_file_grants(true, true);
+        let access = ClipboardAccess {
+            read: true,
+            write: true,
+            files_read: true,
+            files_write: true,
+        };
+        rt.sync_clipboard_grant(access);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && !rt.clipboard_file_upload_ready() {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt.clipboard_file_upload_ready());
+
+        let path = std::env::temp_dir().join(format!(
+            "nightjar-work-clip-announce-fail-{}.bin",
+            std::process::id()
+        ));
+        {
+            let mut file = std::fs::File::create(&path).unwrap();
+            file.write_all(&payload).unwrap();
+        }
+        let cancel = AtomicBool::new(false);
+        let (bad_handle, _, _) = open_and_hash_local_file(&path, &cancel).unwrap();
+        let revision_before = rt.media_clipboard().current_revision();
+        let bad_entry = FileEntry {
+            name: String::new(),
+            ..good_entry
+        };
+        let announce_err = rt
+            .start_clipboard_upload(&bad_entry, bad_handle)
+            .expect_err("invalid clipboard upload announcement must fail");
+        assert!(announce_err.contains("wire validation"), "{announce_err}");
+        assert!(rt.pending_file.is_none());
+        assert!(rt.file_transfers.is_empty());
+        assert_eq!(rt.active_transfer_id, None);
+        assert_eq!(
+            rt.media_clipboard().current_revision(),
+            revision_before,
+            "failed announcement must not queue extra clipboard plaintext"
+        );
+        assert!(rt.has_live_channels());
+        assert!(!rt.needs_transport_reset());
+        assert!(!rt.has_transport_failed());
+
+        let (good_handle, _, _) = open_and_hash_local_file(&path, &cancel).unwrap();
+        let upload_id = rt
+            .start_clipboard_upload(
+                &FileEntry {
+                    share: 1,
+                    source: 88,
+                    version: 1,
+                    size: payload.len() as u64,
+                    sha256: digest,
+                    name: "good.txt".into(),
+                },
+                good_handle,
+            )
+            .expect("next clip bind after failed announcement must work");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && rt.pending_file.is_some() {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt.pending_file.is_none());
+        assert!(rt.file_transfers[&upload_id].transfer.is_some());
+        assert_eq!(rt.active_transfer_id, Some(upload_id));
+        let _ = rt.handle_disconnect(&mut sink);
+        server_thread.join().unwrap();
+        let _ = std::fs::remove_file(&path);
+    }
+
+    fn run_direct_upload_pause_before_reply(early_resume: bool) {
+        use crate::workstation::files::open_and_hash_local_file;
+        use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
+        use std::io::Write;
+        use std::time::Duration;
+
+        let server_id = test_identity();
+        let client_id = test_identity();
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+        let mut ticket = test_ticket();
+        ticket.work_port = port;
+        let record = test_record(server_id.certificate_pem());
+        let token = ticket.attachment_token.clone();
+        let generation = ticket.generation;
+        let payload = b"direct-upload-pause-payload".to_vec();
+        let mut hasher = StreamingSha256::new();
+        hasher.update(&payload);
+        let digest = hasher.finalize();
+        let prep = PreparedUpload {
+            share_id: 7,
+            source_id: 801,
+            destination_id: 901,
+            version: 2,
+            policy_revision: 12,
+        };
+        let expected_file = work_files::File {
+            direction: FileDirection::Upload,
+            share: prep.share_id,
+            source: prep.source_id,
+            version: prep.version,
+            destination: prep.destination_id,
+            size: payload.len() as u64,
+            sha256: digest,
+        };
+        let (bind_tx, bind_rx) = std::sync::mpsc::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let (chunk_tx, chunk_rx) = std::sync::mpsc::channel::<()>();
+        let server_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(&token, generation, Duration::from_secs(5))
+                .expect("accept direct upload transport");
+            let _ = server_accept_video_bind(
+                &mut transport,
+                &token,
+                generation,
+                [0x78; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            let mut saw_upload_bind = false;
+            while let Ok(raw) = transport.receive() {
+                if raw.starts_with(b"RWBN") && raw.get(5) == Some(&11) {
+                    assert!(
+                        !saw_upload_bind,
+                        "early resume must not start another upload bind"
+                    );
+                    saw_upload_bind = true;
+                    let _ = bind_tx.send(());
+                    release_rx
+                        .recv_timeout(Duration::from_secs(3))
+                        .expect("release upload reply");
+                    transport
+                        .respond(|srv, req_raw, send| -> Result<(), WireError> {
+                            let verified = srv.receive(&token, generation, req_raw)?;
+                            let (_req, _ch, reply) =
+                                verified.direct_file([0x79; 16], expected_file, 12)?;
+                            if !send(&reply) {
+                                return Err(WireError::Unavailable);
+                            }
+                            Ok(())
+                        })
+                        .expect("accept direct upload");
+                } else if raw.starts_with(b"RWFT") {
+                    assert!(raw.starts_with(b"RWFT"));
+                    let _ = chunk_tx.send(());
+                    break;
+                } else if raw.starts_with(b"RWBN") {
+                    transport
+                        .respond(|srv, raw, send| -> Result<(), WireError> {
+                            let verified = srv.receive(&token, generation, raw)?;
+                            let (_in_ch, reply) = verified.input([0x7A; 16])?;
+                            if !send(&reply) {
+                                return Err(WireError::Unavailable);
+                            }
+                            Ok(())
+                        })
+                        .expect("reply input bind");
+                }
+            }
+            transport.close();
+        });
+
+        let mut rt = WorkSessionRuntime::connect_from_ticket(
+            1,
+            ticket,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let mut sink = NoopVideoSink::default();
+        drain_video_bind(&mut rt, &mut sink);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && !rt.has_input_route() {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt.has_input_route());
+        rt.sync_file_grants(true, true);
+        settle_loopback_channels(&mut rt, &mut sink);
+
+        let path = std::env::temp_dir().join(format!(
+            "nightjar-work-direct-upload-pause-{}-{}.bin",
+            std::process::id(),
+            early_resume
+        ));
+        {
+            let mut file = std::fs::File::create(&path).unwrap();
+            file.write_all(&payload).unwrap();
+        }
+        let cancel = AtomicBool::new(false);
+        let (handle, hash, size) = open_and_hash_local_file(&path, &cancel).unwrap();
+        let upload_id = rt
+            .start_direct_upload(&prep, "pause.txt".into(), handle, size, hash)
+            .unwrap();
+        bind_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert!(rt.pending_file.is_some());
+        assert!(rt.pause_file_transfer(upload_id));
+        assert_eq!(
+            rt.file_transfers[&upload_id].status,
+            TransferStatus::PausedResumable
+        );
+        assert!(rt.file_transfers[&upload_id].user_paused);
+        if early_resume {
+            rt.resume_file_transfer(upload_id, true).unwrap();
+            assert!(
+                rt.pending_file.is_some(),
+                "early resume must not consume the pending bind"
+            );
+            assert_eq!(
+                rt.file_transfers[&upload_id].status,
+                TransferStatus::InProgress
+            );
+            assert!(!rt.file_transfers[&upload_id].user_paused);
+        }
+        release_tx.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && rt.pending_file.is_some() {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt.pending_file.is_none());
+        assert!(rt.file_transfers[&upload_id].transfer.is_some());
+        assert_eq!(rt.active_transfer_id, Some(upload_id));
+        if early_resume {
+            assert_eq!(
+                rt.file_transfers[&upload_id].status,
+                TransferStatus::InProgress
+            );
+            assert!(!rt.file_transfers[&upload_id].user_paused);
+            rt.pump_file_transfers();
+            chunk_rx
+                .recv_timeout(Duration::from_secs(3))
+                .expect("early-resumed upload must send its chunk after acceptance");
+        } else {
+            assert_eq!(
+                rt.file_transfers[&upload_id].status,
+                TransferStatus::PausedResumable
+            );
+            assert!(rt.file_transfers[&upload_id].user_paused);
+            rt.pump_file_transfers();
+            assert!(
+                chunk_rx.recv_timeout(Duration::from_millis(150)).is_err(),
+                "paused accepted upload must not send chunks before explicit resume"
+            );
+            rt.resume_file_transfer(upload_id, true).unwrap();
+            assert_eq!(
+                rt.file_transfers[&upload_id].status,
+                TransferStatus::InProgress
+            );
+            assert!(!rt.file_transfers[&upload_id].user_paused);
+            chunk_rx
+                .recv_timeout(Duration::from_secs(3))
+                .expect("explicit resume must send the upload chunk");
+        }
+        let _ = rt.handle_disconnect(&mut sink);
+        server_thread.join().unwrap();
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn loopback_pause_before_direct_upload_reply_holds_chunks_until_resume() {
+        run_direct_upload_pause_before_reply(false);
+    }
+
+    #[test]
+    fn loopback_early_resume_before_direct_upload_reply_activates_on_acceptance() {
+        run_direct_upload_pause_before_reply(true);
+    }
+
+    #[test]
+    fn loopback_pause_before_clipboard_upload_reply_holds_chunks_until_resume() {
+        use crate::workstation::files::open_and_hash_local_file;
+        use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
+        use std::io::Write;
+        use std::time::Duration;
+
+        let server_id = test_identity();
+        let client_id = test_identity();
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+        let mut ticket = test_ticket();
+        ticket.work_port = port;
+        let record = test_record(server_id.certificate_pem());
+        let token = ticket.attachment_token.clone();
+        let generation = ticket.generation;
+        let payload = b"clipboard-upload-pause-payload".to_vec();
+        let mut hasher = StreamingSha256::new();
+        hasher.update(&payload);
+        let digest = hasher.finalize();
+        let entry = FileEntry {
+            share: 1,
+            source: 91,
+            version: 1,
+            size: payload.len() as u64,
+            sha256: digest,
+            name: "clip-pause.txt".into(),
+        };
+        let entry_srv = FileEntry {
+            share: 1,
+            source: 91,
+            version: 1,
+            size: payload.len() as u64,
+            sha256: digest,
+            name: "clip-pause.txt".into(),
+        };
+        let expected_file = work_files::File {
+            direction: FileDirection::Upload,
+            share: 1,
+            source: 91,
+            version: 1,
+            destination: 1,
+            size: payload.len() as u64,
+            sha256: digest,
+        };
+        let (bind_tx, bind_rx) = std::sync::mpsc::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let (chunk_tx, chunk_rx) = std::sync::mpsc::channel::<()>();
+        let server_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(&token, generation, Duration::from_secs(5))
+                .expect("accept clipboard pause transport");
+            let _ = server_accept_video_bind(
+                &mut transport,
+                &token,
+                generation,
+                [0x7B; 16],
+                &[sample_video_track(10, 1280, 720)],
+            );
+            let mut clip_ch = None;
+            while clip_ch.is_none() {
+                let raw_bind = transport.receive().expect("clip bind");
+                let kind = raw_bind.get(5).copied();
+                transport
+                    .respond(|srv, raw, send| -> Result<(), WireError> {
+                        let verified = srv.receive(&token, generation, raw)?;
+                        match kind {
+                            Some(3 | 9) => {
+                                let (ch, reply) = verified.clipboard(
+                                    [0x7C; 16],
+                                    ClipboardAccess {
+                                        read: true,
+                                        write: true,
+                                        files_read: true,
+                                        files_write: true,
+                                    },
+                                )?;
+                                clip_ch = Some(ch);
+                                if !send(&reply) {
+                                    return Err(WireError::Unavailable);
+                                }
+                            }
+                            _ => {
+                                let (_in_ch, reply) = verified.input([0x7D; 16])?;
+                                if !send(&reply) {
+                                    return Err(WireError::Unavailable);
+                                }
+                            }
+                        }
+                        Ok(())
+                    })
+                    .expect("reply clipboard bind");
+            }
+            let mut clip_ch = clip_ch.unwrap();
+            let offer_raw = transport.receive().expect("clipboard file offer");
+            let item = clip_ch.open(&offer_raw).expect("open clipboard file offer");
+            assert_eq!(item, Item::Files(vec![entry_srv]));
+            let raw = transport.receive().expect("kind 7 clipboard upload");
+            assert!(raw.starts_with(b"RWBN") && raw.get(5) == Some(&7));
+            let _ = bind_tx.send(());
+            release_rx
+                .recv_timeout(Duration::from_secs(3))
+                .expect("release clipboard upload reply");
+            transport
+                .respond(|srv, req_raw, send| -> Result<(), WireError> {
+                    let verified = srv.receive(&token, generation, req_raw)?;
+                    let (_req, _ch, reply) = verified.file([0x7E; 16], expected_file, false)?;
+                    if !send(&reply) {
+                        return Err(WireError::Unavailable);
+                    }
+                    Ok(())
+                })
+                .expect("accept clipboard upload");
+            let chunk = transport.receive().expect("clipboard upload chunk");
+            assert!(chunk.starts_with(b"RWFT"));
+            let _ = chunk_tx.send(());
+            let _ = transport.receive();
+            transport.close();
+        });
+
+        let mut rt = WorkSessionRuntime::connect_from_ticket(
+            1,
+            ticket,
+            &record,
+            &client_id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let mut sink = NoopVideoSink::default();
+        drain_video_bind(&mut rt, &mut sink);
+        rt.sync_file_grants(true, true);
+        let access = ClipboardAccess {
+            read: true,
+            write: true,
+            files_read: true,
+            files_write: true,
+        };
+        rt.sync_clipboard_grant(access);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && !rt.clipboard_file_upload_ready() {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt.clipboard_file_upload_ready());
+
+        let path = std::env::temp_dir().join(format!(
+            "nightjar-work-clip-upload-pause-{}.bin",
+            std::process::id()
+        ));
+        {
+            let mut file = std::fs::File::create(&path).unwrap();
+            file.write_all(&payload).unwrap();
+        }
+        let cancel = AtomicBool::new(false);
+        let (handle, _, _) = open_and_hash_local_file(&path, &cancel).unwrap();
+        let upload_id = rt.start_clipboard_upload(&entry, handle).unwrap();
+        bind_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert!(rt.pending_file.is_some());
+        assert!(rt.pause_file_transfer(upload_id));
+        release_tx.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && rt.pending_file.is_some() {
+            let _ = rt.poll_channels_or_teardown(&mut sink);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt.pending_file.is_none());
+        assert!(rt.file_transfers[&upload_id].transfer.is_some());
+        assert_eq!(
+            rt.file_transfers[&upload_id].status,
+            TransferStatus::PausedResumable
+        );
+        assert!(rt.file_transfers[&upload_id].user_paused);
+        rt.pump_file_transfers();
+        assert!(
+            chunk_rx.recv_timeout(Duration::from_millis(150)).is_err(),
+            "paused clipboard upload must not send chunks before resume"
+        );
+        rt.resume_file_transfer(upload_id, true).unwrap();
+        assert_eq!(
+            rt.file_transfers[&upload_id].status,
+            TransferStatus::InProgress
+        );
+        assert!(!rt.file_transfers[&upload_id].user_paused);
+        chunk_rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("explicit resume must send clipboard upload chunk");
+        let _ = rt.handle_disconnect(&mut sink);
+        server_thread.join().unwrap();
+        let _ = std::fs::remove_file(&path);
     }
 }

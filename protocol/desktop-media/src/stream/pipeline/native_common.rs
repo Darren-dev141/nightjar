@@ -73,6 +73,99 @@ pub(super) fn confirmed_delta(applied: u64, confirmed: u64) -> u64 {
     confirmed.saturating_sub(applied)
 }
 
+/// Syncs a session's GPU-confirmed decode count into `shared.counters.decoded` and clears
+/// the stall clock only when at least one new confirmation arrived.
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
+pub(super) fn sync_confirmed_decoded(
+    applied_confirmed: &mut u64,
+    confirmed: u64,
+    shared: &Shared,
+    stall_since_us: &mut Option<u64>,
+) {
+    let delta = confirmed_delta(*applied_confirmed, confirmed);
+    if delta > 0 {
+        *applied_confirmed += delta;
+        shared.counters.decoded.fetch_add(delta, Ordering::Relaxed);
+        *stall_since_us = None;
+    }
+}
+
+/// Resolves display and coded dimensions (falling back to `setup` / display sizes on
+/// overflow) and returns `(width, height, coded_width, coded_height, visible_crop)`.
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
+pub(super) fn resolve_picture_geometry(
+    setup: VideoSetup,
+    display_w: u32,
+    display_h: u32,
+    coded_w: u32,
+    coded_h: u32,
+) -> (i32, i32, i32, i32, Option<(i32, i32)>) {
+    let width = i32::try_from(display_w).unwrap_or(setup.width);
+    let height = i32::try_from(display_h).unwrap_or(setup.height);
+    let coded_width = i32::try_from(coded_w).unwrap_or(width);
+    let coded_height = i32::try_from(coded_h).unwrap_or(height);
+    let visible = visible_crop(width, height, coded_width, coded_height);
+    (width, height, coded_width, coded_height, visible)
+}
+
+/// Inputs for [`build_dmabuf_meta`].
+#[cfg(target_os = "linux")]
+pub(super) struct DmabufMetaInput<'a> {
+    pub(super) setup: &'a VideoSetup,
+    pub(super) parsed: &'a Parsed,
+    pub(super) width: i32,
+    pub(super) height: i32,
+    pub(super) coded_width: i32,
+    pub(super) coded_height: i32,
+    pub(super) ten_bit: bool,
+    pub(super) pts: i64,
+    pub(super) session_generation: u64,
+}
+
+/// Shared `V4l2Meta` construction for the Linux DMA-BUF native rungs (`vaapi_direct`,
+/// `v4l2_direct`).
+#[cfg(target_os = "linux")]
+pub(super) fn build_dmabuf_meta(input: DmabufMetaInput<'_>) -> crate::media::V4l2Meta {
+    let sei = parsed_sei(input.parsed);
+    let transfer = parsed_transfer_characteristics(input.parsed);
+    crate::media::V4l2Meta {
+        width: input.width,
+        height: input.height,
+        coded_width: input.coded_width,
+        coded_height: input.coded_height,
+        ten_bit: input.ten_bit,
+        pts: input.pts,
+        color_space: meta_color_space_for(input.setup, input.parsed),
+        color_range: meta_color_range_for(input.setup, input.parsed),
+        // The AU's parsed VUI transfer (18 for HLG), so the presenter's
+        // HLG route can fire; undescribed reads as 0.
+        color_trc: meta_color_trc(transfer),
+        centred_chroma: false,
+        hdr10_plus_peak: sei.hdr10_plus_peak,
+        dolby_vision: sei.dolby_vision,
+        session_generation: input.session_generation,
+    }
+}
+
+/// Shared accounting for an unrecoverable `PipelineFull` frame drop: arms the stall clock,
+/// increments `replaced`, logs once per open session, and returns [`DecodeStatus::NeedIdr`].
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
+pub(super) fn record_pipeline_full_drop(
+    shared: &Shared,
+    stall_since_us: &mut Option<u64>,
+    said_full: &mut bool,
+    started: u64,
+    message: &str,
+) -> DecodeStatus {
+    arm_stall_since(stall_since_us, started);
+    shared.counters.replaced.fetch_add(1, Ordering::Relaxed);
+    if !*said_full {
+        *said_full = true;
+        eprintln!("{message}");
+    }
+    pipeline_full_status(false)
+}
+
 /// Records one presented picture's timing sample into `shared.decode_window`.
 pub(super) fn record_decode_window(shared: &Shared, enqueue_us: u64, input_us: u64, ready_us: u64) {
     let fps_millihz = shared.fps_millihz.load(Ordering::Relaxed).max(1);
@@ -483,13 +576,69 @@ pub(super) fn finish_rebuild(
 
 /// Whether dropping an access unit after `PipelineFull` requires requesting an IDR frame
 /// versus proceeding normally when a retry succeeded.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
 pub(super) fn pipeline_full_status(succeeded_on_retry: bool) -> DecodeStatus {
     if succeeded_on_retry {
         DecodeStatus::Ok
     } else {
         DecodeStatus::NeedIdr
     }
+}
+
+/// Context for [`handle_parse_error`].
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
+pub(super) struct ParseErrorCtx<'a> {
+    pub(super) started: u64,
+    pub(super) waiting_for_idr: bool,
+    pub(super) rebuilt: bool,
+    pub(super) frame_type: FrameType,
+    pub(super) backend_label: &'a str,
+    pub(super) codec: Codec,
+}
+
+/// Returns `Ok(DecodeStatus::NeedIdr)` while waiting for an opening/recovery keyframe on a
+/// non-IDR parse error; otherwise records a decode error and returns a formatted failure.
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
+pub(super) fn handle_parse_error(
+    shared: &Shared,
+    stall_since_us: &mut Option<u64>,
+    ctx: ParseErrorCtx<'_>,
+    error: ParseError,
+) -> Result<DecodeStatus, String> {
+    if ctx.waiting_for_idr && !ctx.rebuilt && ctx.frame_type != FrameType::Idr {
+        arm_stall_since(stall_since_us, ctx.started);
+        return Ok(DecodeStatus::NeedIdr);
+    }
+    shared
+        .counters
+        .decode_errors
+        .fetch_add(1, Ordering::Relaxed);
+    Err(format!(
+        "{} {} could not parse the access unit: {error}",
+        ctx.backend_label,
+        codec_label(ctx.codec)
+    ))
+}
+
+/// Validates that a parsed access unit for the Linux DMA-BUF rungs is 8-bit 4:2:0 H.264/HEVC,
+/// recording a decode error and returning a refusal message otherwise.
+#[cfg(target_os = "linux")]
+pub(super) fn require_eight_bit_420_dmabuf(
+    shared: &Shared,
+    parsed: &Parsed,
+    backend_label: &str,
+    detail: &str,
+) -> Result<(), String> {
+    if is_eight_bit_420_h264_hevc(parsed) {
+        return Ok(());
+    }
+    shared
+        .counters
+        .decode_errors
+        .fetch_add(1, Ordering::Relaxed);
+    Err(format!(
+        "{backend_label} only decodes 8-bit 4:2:0 H.264/HEVC ({detail})"
+    ))
 }
 
 /// Shared pure rung gate for the Linux DMA-BUF native rungs (`vaapi_direct` and `v4l2_direct`):
@@ -519,7 +668,10 @@ pub(super) fn dmabuf_rung_eligible(
         && auto_hardware
 }
 
-#[cfg(all(test, not(any(target_os = "macos", target_os = "ios", target_os = "tvos"))))]
+#[cfg(all(
+    test,
+    not(any(target_os = "macos", target_os = "ios", target_os = "tvos"))
+))]
 mod tests {
     use super::*;
     use nightjar_core::sdp::{COLOR_RANGE_LIMITED, COLORSPACE_REC_709};
@@ -626,5 +778,248 @@ mod tests {
         let parsed_range_only = Parsed::H264(Box::new(h264_info));
         assert_eq!(meta_color_range_for(&setup_full_601, &parsed_range_only), 1);
         assert_eq!(meta_color_space_for(&setup_full_601, &parsed_range_only), 5);
+    }
+
+    #[test]
+    fn dmabuf_rung_gate_needs_every_condition() {
+        // (native_on, codec, ten_bit, chroma444, packing, refused, presenter_ready, device_found, auto_hardware)
+        let base = (
+            true,
+            Codec::H264,
+            false,
+            false,
+            0u8,
+            false,
+            true,
+            true,
+            true,
+        );
+        let run = |gate: &dyn Fn(bool, Codec, bool, bool, u8, bool, bool, bool, bool) -> bool| {
+            gate(
+                base.0, base.1, base.2, base.3, base.4, base.5, base.6, base.7, base.8,
+            )
+        };
+        assert!(
+            run(&dmabuf_rung_eligible),
+            "all conditions met opens the rung"
+        );
+        assert!(
+            dmabuf_rung_eligible(
+                base.0,
+                Codec::Hevc,
+                base.2,
+                base.3,
+                base.4,
+                base.5,
+                base.6,
+                base.7,
+                base.8
+            ),
+            "HEVC 8-bit opens the rung like H.264"
+        );
+        assert!(
+            !dmabuf_rung_eligible(
+                false, base.1, base.2, base.3, base.4, base.5, base.6, base.7, base.8
+            ),
+            "native decoders off"
+        );
+        assert!(
+            !dmabuf_rung_eligible(
+                base.0,
+                Codec::Av1,
+                base.2,
+                base.3,
+                base.4,
+                base.5,
+                base.6,
+                base.7,
+                base.8
+            ),
+            "AV1: the DMA-BUF rungs open H.264/HEVC only"
+        );
+        assert!(
+            !dmabuf_rung_eligible(
+                base.0, base.1, true, base.3, base.4, base.5, base.6, base.7, base.8
+            ),
+            "10-bit: the EGL importer takes NV12 layers only"
+        );
+        assert!(
+            !dmabuf_rung_eligible(
+                base.0, base.1, base.2, true, base.4, base.5, base.6, base.7, base.8
+            ),
+            "4:4:4"
+        );
+        assert!(
+            !dmabuf_rung_eligible(
+                base.0, base.1, base.2, base.3, 1, base.5, base.6, base.7, base.8
+            ),
+            "packed"
+        );
+        assert!(
+            !dmabuf_rung_eligible(
+                base.0, base.1, base.2, base.3, base.4, true, base.6, base.7, base.8
+            ),
+            "refused this stream"
+        );
+        assert!(
+            !dmabuf_rung_eligible(
+                base.0, base.1, base.2, base.3, base.4, base.5, false, base.7, base.8
+            ),
+            "presenter cannot import yet"
+        );
+        assert!(
+            !dmabuf_rung_eligible(
+                base.0, base.1, base.2, base.3, base.4, base.5, base.6, false, base.8
+            ),
+            "no probed decoder node"
+        );
+        assert!(
+            !dmabuf_rung_eligible(
+                base.0, base.1, base.2, base.3, base.4, base.5, base.6, base.7, false
+            ),
+            "a specific hardware decoder was requested: the rung must not override the user's selection"
+        );
+    }
+
+    #[test]
+    fn stall_bound_is_the_shared_one_and_a_half_seconds() {
+        assert_eq!(SILENT_STALL_US, 1_500_000);
+    }
+
+    #[test]
+    fn stall_arming_starts_once_and_never_restarts() {
+        assert_eq!(
+            arm_stall(None, 100),
+            Some(100),
+            "first no-output submit arms"
+        );
+        assert_eq!(
+            arm_stall(Some(100), 200),
+            Some(100),
+            "a running stall keeps its start (the 1.5 s bound is not restarted)"
+        );
+        assert_eq!(
+            arm_stall(None, 300),
+            Some(300),
+            "after output cleared it, the next no-output submit arms afresh"
+        );
+        let mut stall = None;
+        arm_stall_since(&mut stall, 100);
+        assert_eq!(stall, Some(100), "first pictureless submit arms the clock");
+        arm_stall_since(&mut stall, 5_000);
+        assert_eq!(stall, Some(100), "later submits do not restart it");
+        stall = None;
+        arm_stall_since(&mut stall, 9_000);
+        assert_eq!(
+            stall,
+            Some(9_000),
+            "a decoded picture cleared it; next arms fresh"
+        );
+    }
+
+    #[test]
+    fn stall_clears_on_gpu_confirmation_not_on_submit() {
+        let mut applied = 0u64;
+        let mut stall = None;
+        arm_stall_since(&mut stall, 100);
+        let delta = confirmed_delta(applied, 0);
+        assert_eq!(delta, 0);
+        if delta > 0 {
+            stall = None;
+        }
+        assert_eq!(
+            stall,
+            Some(100),
+            "submit return alone never clears the stall"
+        );
+        let delta = confirmed_delta(applied, 2);
+        assert_eq!(delta, 2, "both confirmations sync into the shared counter");
+        applied += delta;
+        if delta > 0 {
+            stall = None;
+        }
+        assert_eq!(stall, None, "confirmation clears the stall clock");
+        assert_eq!(confirmed_delta(applied, 1), 0, "no underflow on restart");
+    }
+
+    #[test]
+    fn meta_color_trc_carries_the_parsed_transfer_including_hlg() {
+        assert_eq!(
+            meta_color_trc(Some(18)),
+            18,
+            "ARIB STD-B67 (HLG) transfer 18 is carried into the meta, not refused"
+        );
+        assert_eq!(meta_color_trc(Some(16)), 16, "PQ transfer 16");
+        assert_eq!(meta_color_trc(Some(1)), 1, "BT.709 transfer 1");
+        assert_eq!(
+            meta_color_trc(None),
+            0,
+            "no colour description reads as unspecified, as before"
+        );
+        assert_eq!(
+            meta_color_trc(Some(0)),
+            0,
+            "signalled unspecified reads as 0"
+        );
+    }
+
+    #[test]
+    fn pipeline_full_status_maps_retry_outcome() {
+        assert_eq!(pipeline_full_status(true), DecodeStatus::Ok);
+        assert_eq!(pipeline_full_status(false), DecodeStatus::NeedIdr);
+    }
+
+    #[test]
+    fn parsed_keyframe_detection_reads_each_codec_shape() {
+        let h264 = crate::mp4::read(crate::latency_bench::H264_CLIP)
+            .expect("bundled H.264 clip")
+            .samples;
+        let mut parser = Parser::new();
+        let idr = parser
+            .parse_access_unit(Codec::H264, &h264[0])
+            .expect("first H.264 AU parses");
+        assert!(idr.is_idr, "the clip opens on an IDR");
+        let parsed = Parsed::H264(Box::new(idr));
+        assert!(
+            parsed_is_keyframe(&parsed, FrameType::P),
+            "parsed IDR counts"
+        );
+        assert!(
+            parsed_is_keyframe(&parsed, FrameType::Idr),
+            "host IDR marking counts too"
+        );
+
+        let hevc = crate::mp4::read(crate::latency_bench::HEVC_CLIP)
+            .expect("bundled HEVC clip")
+            .samples;
+        let mut hevc_parser = HevcParser::new();
+        let idr = hevc_parser
+            .parse_access_unit(&hevc[0])
+            .expect("first HEVC AU parses");
+        assert!(
+            parsed_is_keyframe(&Parsed::Hevc(Box::new(idr)), FrameType::P),
+            "the HEVC clip opens on an IDR"
+        );
+
+        let av1 = crate::mp4::read(crate::latency_bench::AV1_CLIP)
+            .expect("bundled AV1 clip")
+            .samples;
+        let mut av1_parser = Av1Parser::new();
+        let key = av1_parser
+            .parse_access_unit(&av1[0])
+            .expect("first AV1 AU parses");
+        assert_eq!(key.frame.frame_type, Av1FrameType::KeyFrame);
+        let parsed = Parsed::Av1(Box::new(key));
+        assert!(
+            parsed_is_keyframe(&parsed, FrameType::P),
+            "AV1 KeyFrame counts"
+        );
+        let inter = av1_parser
+            .parse_access_unit(&av1[1])
+            .expect("second AV1 AU parses");
+        assert!(
+            !parsed_is_keyframe(&Parsed::Av1(Box::new(inter)), FrameType::P),
+            "an AV1 inter frame is no keyframe (host marking still counts above)"
+        );
     }
 }

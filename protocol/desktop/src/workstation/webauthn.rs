@@ -276,11 +276,6 @@ impl WorkWebAuthnBridge {
     }
 
     #[allow(dead_code)]
-    pub fn is_grant_live(&self) -> bool {
-        self.grant_live
-    }
-
-    #[allow(dead_code)]
     pub fn is_focused(&self) -> bool {
         self.focused
     }

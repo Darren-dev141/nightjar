@@ -6,6 +6,7 @@
 
 #![deny(clippy::undocumented_unsafe_blocks)]
 
+mod browser;
 pub mod dispatch;
 pub mod files;
 pub mod present;
@@ -19,13 +20,14 @@ use std::ffi::CStr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use nightjar_core::http::native_api::workstation::{
     AttachmentTicket, ClientDisplay, Displays, FilesOperation, MAX_REAUTHORIZE_VIEWERS,
     PresentationTarget, RefusalReason, SessionAction, SessionReply, SessionRequest,
     ViewersOperation, ViewersRequest, WorkOrientation, WorkRole as WireRole,
 };
+use nightjar_core::work_clipboard::FileEntry as ClipboardFileEntry;
 use nightjar_core::work_connection::{Event as ChannelEvent, Service};
 use nightjar_desktop_config::strings::en;
 #[cfg(test)]
@@ -46,7 +48,11 @@ use nightjar_desktop_ui::ui::work::{
     WorkAttachmentTag, WorkFileOffer, WorkFileOfferState, WorkIntent, WorkRole, WorkSessionPhase,
     WorkToolbar, WorkToolbarState,
 };
-use nightjar_policy::workstation::{LossReason, webauthn::CeremonyState, windows::PointerAction};
+use nightjar_policy::workstation::{
+    LossReason,
+    webauthn::CeremonyState,
+    windows::{PointerAction, SurfaceKey},
+};
 use sdl3_sys::everything::*;
 
 use crate::hosts::{Hosts, WorkstationEvent, device_name};
@@ -57,8 +63,9 @@ use self::dispatch::{
     build_post_attach_fetches, build_validated_files_request, translate_intent,
 };
 use self::files::{
-    ApprovedUploadTarget, AttachmentIdentity, ListDirectoryJob, PrepareUploadJob,
-    PublishDownloadJob, StatForDownloadJob, WorkFilesWorker, WorkFilesWorkerEvent,
+    ApprovedUploadTarget, AttachmentIdentity, ListDirectoryJob, PrepareClipboardUploadJob,
+    PrepareUploadJob, PublishDownloadJob, StatForDownloadJob, WorkFilesWorker,
+    WorkFilesWorkerEvent,
 };
 use self::present::SdlWorkVideoSink;
 use self::projection::{
@@ -72,8 +79,21 @@ use self::windows::{NativeWindowId, SdlWindowBackend};
 const APP_WINDOW_ID_BASE: u64 = 1u64 << 32;
 
 /// Maximum non-blocking framed TLS records drained per launcher tick so 5 ms
-/// audio blocks (200/s) and `RWVD` video datagrams never back up at 60 Hz.
-const MAX_CHANNEL_POLLS_PER_TICK: usize = 32;
+/// audio blocks (200/s) and large `RWVD` keyframes drain cleanly in one tick.
+const MAX_CHANNEL_POLLS_PER_TICK: usize = 256;
+
+/// Soft wall-clock budget for draining TLS records per tick before yielding to UI.
+const MAX_CHANNEL_POLL_BUDGET: Duration = Duration::from_millis(2);
+
+/// Result of one non-blocking media runtime poll step.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WorkMediaPoll {
+    /// Session lifecycle state changed (e.g. teardown, bind/stop/refusal, WebAuthn).
+    pub state_changed: bool,
+    /// Draining stopped at the record/time cap with more work likely queued; avoid
+    /// sleeping `WORK_MEDIA_POLL_MS` so bursts finish promptly without idle spin.
+    pub progressed: bool,
+}
 
 /// Tracks an in-flight `/workstation/session` request so delayed replies for a
 /// replaced host or stale attachment can never touch the live runtime (B3).
@@ -81,7 +101,7 @@ const MAX_CHANNEL_POLLS_PER_TICK: usize = 32;
 struct PendingSessionRequest {
     expected_identity: Option<AttachmentIdentity>,
     expected_epoch: u64,
-    #[cfg(test)]
+    expected_generation: u64,
     expected_revision: u64,
     action: SessionAction,
 }
@@ -114,6 +134,12 @@ enum ExpectedFileOp {
         identity: AttachmentIdentity,
         target: ApprovedUploadTarget,
     },
+    ClipboardFilePicker {
+        identity: AttachmentIdentity,
+    },
+    PrepareClipboardUpload {
+        identity: AttachmentIdentity,
+    },
     PublishDownload {
         identity: AttachmentIdentity,
         transfer_id: u64,
@@ -134,6 +160,10 @@ enum QueuedFileTransferOp {
         identity: AttachmentIdentity,
         share_id: u64,
         parent_entry: Option<u64>,
+        local_path: PathBuf,
+    },
+    ClipboardUpload {
+        identity: AttachmentIdentity,
         local_path: PathBuf,
     },
     ClipboardDownload {
@@ -196,8 +226,15 @@ fn display_geometry_layout(displays: &Displays) -> Vec<DisplayGeometryKey> {
 fn is_attach_action(action: &SessionAction) -> bool {
     matches!(
         action,
-        SessionAction::Start {} | SessionAction::Resume {} | SessionAction::Watch {}
+        SessionAction::Start {}
+            | SessionAction::Resume {}
+            | SessionAction::Watch {}
+            | SessionAction::Handoff {}
     )
+}
+
+fn is_released_handoff_ticket(ticket: &AttachmentTicket) -> bool {
+    ticket.scope == "released" || ticket.attachment_token == "released"
 }
 
 fn is_confirmation_intent(intent: &WorkIntent) -> bool {
@@ -273,6 +310,7 @@ enum FileTransportResetStage {
 struct PendingFileTransportReset {
     host_id: u64,
     generation: u64,
+    revision: u64,
     stage: FileTransportResetStage,
     queued_ops: VecDeque<QueuedFileTransferOp>,
 }
@@ -302,6 +340,10 @@ impl QueuedFileTransferOp {
                 parent_entry,
                 local_path,
             },
+            Self::ClipboardUpload { local_path, .. } => Self::ClipboardUpload {
+                identity,
+                local_path,
+            },
             Self::ClipboardDownload {
                 offer_id, offer, ..
             } => Self::ClipboardDownload {
@@ -317,6 +359,7 @@ impl QueuedFileTransferOp {
         match self {
             Self::DirectDownload { identity, .. }
             | Self::DirectUpload { identity, .. }
+            | Self::ClipboardUpload { identity, .. }
             | Self::ClipboardDownload { identity, .. } => identity,
         }
     }
@@ -328,6 +371,9 @@ struct HostWorkState {
     ticket: Option<AttachmentTicket>,
     extras: WorkExtras,
     pending_session_requests: BTreeMap<u64, PendingSessionRequest>,
+    // Only the most recently requested list on this exact attachment may
+    // replace the controller's private paired-device choices.
+    pending_viewers: Option<(u64, AttachmentIdentity)>,
     last_video_display_layout: Option<Vec<DisplayGeometryKey>>,
     /// B5: Authoritative `(generation, revision)` from the latest `GET /workstation/status`
     /// (`Some((0, rev))` is distinct from `None` = unknown baseline).
@@ -345,6 +391,7 @@ pub struct WorkCoordinator {
     runtime: Option<WorkSessionRuntime<SdlWindowBackend>>,
     attachment_epoch: u64,
     active_identity: Option<AttachmentIdentity>,
+    browser: browser::Invites,
     latest_attach_request: Option<(u64, u64)>,
     active_cancel: Arc<AtomicBool>,
     /// B4: Per-job cancellation flags scoped to `(AttachmentIdentity, operation_id)` storing
@@ -355,6 +402,12 @@ pub struct WorkCoordinator {
     /// `launcher.work_ui.dialog` is closed on the very next sync/dispatch tick BEFORE any
     /// stale dialog action can fire!
     pending_close_launcher_dialog: bool,
+    /// Latches lifecycle/UI `state_changed` emitted during `poll_runtime_media_step()` so the
+    /// next full `poll_runtime()` / `launcher_frame()` never drops it on an early return.
+    pending_ui_state_changed: bool,
+    /// Deferred focused surface keys whose decoded textures were uploaded without presenting
+    /// so `render_surfaces()` presents bare video for any surface that lost focus mid-poll.
+    pending_deferred_surfaces: Vec<SurfaceKey>,
     next_file_op_id: u64,
     pending_file_ops: BTreeMap<u64, ExpectedFileOp>,
     active_browse_op_id: Option<u64>,
@@ -366,7 +419,11 @@ pub struct WorkCoordinator {
     toolbar: WorkToolbar,
     toolbar_dialog_identity: Option<AttachmentIdentity>,
     toolbar_window: Option<NativeWindowId>,
+    toolbar_hovered: bool,
     toolbar_state: WorkToolbarState,
+    surface_render_at: Option<Instant>,
+    video_overlay_pending: bool,
+    overlay_dirty: bool,
     /// H3: Contact-locked ownership for native SDL3 stylus/pen strokes.
     pen_contact: Option<PenContactTarget>,
     pending_toolbar_intents: Vec<(AttachmentIdentity, WorkIntent)>,
@@ -377,6 +434,7 @@ pub struct WorkCoordinator {
     mic_source: Box<dyn WorkMicSource>,
     clipboard_backend: Box<dyn WorkClipboardBackend>,
     local_clipboard_dirty: bool,
+    clipboard_upload_route_held: bool,
     #[cfg(test)]
     drop_trace: Option<Arc<std::sync::Mutex<Vec<&'static str>>>>,
 }
@@ -415,46 +473,28 @@ impl Default for WorkCoordinator {
 
 impl WorkCoordinator {
     pub fn new() -> Self {
-        Self {
-            hosts: BTreeMap::new(),
-            detached_sessions: BTreeMap::new(),
-            toolbar_gui: None,
-            runtime: None,
-            attachment_epoch: 0,
-            active_identity: None,
-            latest_attach_request: None,
-            active_cancel: Arc::new(AtomicBool::new(false)),
-            active_publish_cancels: HashMap::new(),
-            pending_close_launcher_dialog: false,
-            next_file_op_id: 1,
-            pending_file_ops: BTreeMap::new(),
-            active_browse_op_id: None,
-            active_browse_target: None,
-            pending_file_queue: VecDeque::new(),
-            pending_file_transport_reset: None,
-            in_flight_file_prep_op: None,
-            pending_presentation_switch: None,
-            toolbar: WorkToolbar::default(),
-            toolbar_dialog_identity: None,
-            toolbar_window: None,
-            toolbar_state: WorkToolbarState::default(),
-            pen_contact: None,
-            pending_toolbar_intents: Vec::new(),
-            pending_dropped_uploads: Vec::new(),
-            files_worker: WorkFilesWorker::new(),
-            video_sink: SdlWorkVideoSink::new(),
-            audio_sink: Box::new(SdlWorkAudioSink::new()),
-            mic_source: Box::new(SdlWorkMicSource::new()),
-            clipboard_backend: Box::new(SdlWorkClipboard::new()),
-            local_clipboard_dirty: false,
-            #[cfg(test)]
-            drop_trace: None,
-        }
+        Self::with_io(
+            Box::new(SdlWorkAudioSink::new()),
+            Box::new(SdlWorkMicSource::new()),
+            Box::new(SdlWorkClipboard::new()),
+        )
     }
 
     #[cfg(test)]
     pub(crate) fn with_test_io(
         audio_sink: Box<dyn WorkAudioSink>,
+        clipboard_backend: Box<dyn WorkClipboardBackend>,
+    ) -> Self {
+        Self::with_io(
+            audio_sink,
+            Box::new(NoopWorkMicSource::default()),
+            clipboard_backend,
+        )
+    }
+
+    fn with_io(
+        audio_sink: Box<dyn WorkAudioSink>,
+        mic_source: Box<dyn WorkMicSource>,
         clipboard_backend: Box<dyn WorkClipboardBackend>,
     ) -> Self {
         Self {
@@ -464,10 +504,13 @@ impl WorkCoordinator {
             runtime: None,
             attachment_epoch: 0,
             active_identity: None,
+            browser: browser::Invites::default(),
             latest_attach_request: None,
             active_cancel: Arc::new(AtomicBool::new(false)),
             active_publish_cancels: HashMap::new(),
             pending_close_launcher_dialog: false,
+            pending_ui_state_changed: false,
+            pending_deferred_surfaces: Vec::new(),
             next_file_op_id: 1,
             pending_file_ops: BTreeMap::new(),
             active_browse_op_id: None,
@@ -479,16 +522,22 @@ impl WorkCoordinator {
             toolbar: WorkToolbar::default(),
             toolbar_dialog_identity: None,
             toolbar_window: None,
+            toolbar_hovered: false,
             toolbar_state: WorkToolbarState::default(),
+            surface_render_at: None,
+            video_overlay_pending: false,
+            overlay_dirty: false,
             pen_contact: None,
             pending_toolbar_intents: Vec::new(),
             pending_dropped_uploads: Vec::new(),
             files_worker: WorkFilesWorker::new(),
             video_sink: SdlWorkVideoSink::new(),
             audio_sink,
-            mic_source: Box::new(NoopWorkMicSource::default()),
+            mic_source,
             clipboard_backend,
             local_clipboard_dirty: false,
+            clipboard_upload_route_held: false,
+            #[cfg(test)]
             drop_trace: None,
         }
     }
@@ -511,6 +560,11 @@ impl WorkCoordinator {
         if is_attach_action(&action) {
             self.latest_attach_request = Some((host_id, request_id));
         }
+        let (expected_generation, expected_revision) = self
+            .hosts
+            .get(&host_id)
+            .and_then(|entry| entry.latest_status)
+            .unwrap_or_default();
         self.hosts
             .entry(host_id)
             .or_default()
@@ -520,8 +574,8 @@ impl WorkCoordinator {
                 PendingSessionRequest {
                     expected_identity,
                     expected_epoch,
-                    #[cfg(test)]
-                    expected_revision: 0,
+                    expected_generation,
+                    expected_revision,
                     action,
                 },
             );
@@ -534,6 +588,7 @@ impl WorkCoordinator {
     ) {
         self.toolbar.open_dialog(dialog);
         self.toolbar_dialog_identity = self.active_identity.clone();
+        self.overlay_dirty = true;
         self.suppress_remote_pen_for_modal();
     }
 
@@ -578,11 +633,6 @@ impl WorkCoordinator {
         &self.video_sink
     }
 
-    #[allow(dead_code)]
-    pub fn toolbar_mut(&mut self) -> &mut WorkToolbar {
-        &mut self.toolbar
-    }
-
     fn alloc_file_op_id(&mut self) -> u64 {
         let id = self.next_file_op_id.max(1);
         self.next_file_op_id = id.saturating_add(1);
@@ -606,7 +656,9 @@ impl WorkCoordinator {
             gui.release_renderer();
         }
         self.toolbar_window = None;
+        self.toolbar_hovered = false;
         self.pen_contact = None;
+        self.overlay_dirty = true;
     }
 
     fn current_attachment_tag(&self) -> Option<WorkAttachmentTag> {
@@ -640,13 +692,17 @@ impl WorkCoordinator {
             job_cancel.store(true, Ordering::SeqCst);
         }
         self.active_identity = None;
+        self.browser = browser::Invites::default();
         self.latest_attach_request = None;
         for entry in self.hosts.values_mut() {
             entry.pending_session_requests.clear();
+            entry.pending_viewers = None;
         }
         self.pending_close_launcher_dialog = true;
+        self.pending_deferred_surfaces.clear();
         self.toolbar.reset_for_attachment();
         self.toolbar_dialog_identity = None;
+        self.toolbar_hovered = false;
         self.pen_contact = None;
         if let Some(gui) = self.toolbar_gui.as_mut() {
             gui.clear_pending_input();
@@ -658,6 +714,7 @@ impl WorkCoordinator {
         self.active_browse_target = None;
         self.pending_file_queue.clear();
         self.in_flight_file_prep_op = None;
+        self.clipboard_upload_route_held = false;
         self.pending_presentation_switch = None;
         self.attachment_epoch = self.attachment_epoch.saturating_add(1);
     }
@@ -670,9 +727,51 @@ impl WorkCoordinator {
                 .is_some_and(|rt| rt.host_id() == identity.host_id && rt.is_active())
     }
 
+    fn is_live_controller(&self, identity: &AttachmentIdentity) -> bool {
+        identity.role == WorkRole::Control && self.is_current_identity(identity)
+    }
+
+    fn known_status_revision(&self, host_id: u64, hosts: &Hosts) -> Option<(u64, u64)> {
+        self.hosts
+            .get(&host_id)
+            .and_then(|entry| entry.latest_status)
+            .or_else(|| {
+                hosts
+                    .get(host_id)
+                    .and_then(|h| h.native.work.as_ref())
+                    .map(|work| (work.generation, work.revision))
+            })
+    }
+
+    /// Adopts a non-session route reply's authoritative `(generation, revision)` without
+    /// ever letting a stale or wrong-generation reply roll back the monotonic watermark.
+    fn adopt_reply_revision(
+        &mut self,
+        host_id: u64,
+        generation: u64,
+        revision: u64,
+        hosts: &mut Hosts,
+    ) -> bool {
+        if let Some((current_generation, current_revision)) =
+            self.known_status_revision(host_id, hosts)
+            && (generation != current_generation || revision < current_revision)
+        {
+            return false;
+        }
+        self.hosts.entry(host_id).or_default().latest_status = Some((generation, revision));
+        if let Some(work) = hosts.get_mut(host_id).and_then(|h| h.native.work.as_mut())
+            && work.generation == generation
+            && work.revision < revision
+        {
+            work.revision = revision;
+        }
+        true
+    }
+
     fn clear_host_session_ui_snapshots(&self, host_id: u64, hosts: &mut Hosts) {
         if let Some(work) = hosts.get_mut(host_id).and_then(|h| h.native.work.as_mut()) {
             work.file_offers.clear();
+            work.viewer_choices = Default::default();
             work.file_browser = Default::default();
             work.readiness.webauthn_channel_bound = false;
             if let Some(detached) = self.detached_sessions.get(&host_id) {
@@ -771,6 +870,14 @@ impl WorkCoordinator {
         if self.pump_file_transfer_queue(launcher, hosts) {
             changed = true;
         }
+        if let Some(identity) = self.active_identity.clone() {
+            let needed = self.clipboard_file_upload_activity(identity.host_id);
+            if needed != self.clipboard_upload_route_held {
+                self.clipboard_upload_route_held = needed;
+                self.sync_clipboard_access(identity.host_id, hosts);
+                changed = true;
+            }
+        }
         if self.sync_runtime_ui_snapshots(launcher, hosts) {
             changed = true;
         }
@@ -778,6 +885,7 @@ impl WorkCoordinator {
             changed = true;
         }
         self.sync_launcher_attachment(launcher);
+        changed |= self.sync_browser_invite(launcher, hosts);
         changed
     }
 
@@ -913,7 +1021,11 @@ impl WorkCoordinator {
                 launcher.toast(notice);
                 changed = true;
             }
-            self.toolbar_state = WorkToolbarState::from(&*work);
+            let next_toolbar_state = WorkToolbarState::from(&*work);
+            if next_toolbar_state != self.toolbar_state {
+                self.toolbar_state = next_toolbar_state;
+                self.overlay_dirty = true;
+            }
         }
         changed
     }
@@ -932,7 +1044,7 @@ impl WorkCoordinator {
                     result,
                 } => {
                     let expected = self.pending_file_ops.remove(&operation_id);
-                    if !self.is_current_identity(&identity) {
+                    if !self.is_live_controller(&identity) {
                         continue;
                     }
                     if !matches!(expected, Some(ExpectedFileOp::ListShares { identity: exp }) if exp == identity)
@@ -963,7 +1075,7 @@ impl WorkCoordinator {
                     result,
                 } => {
                     let expected = self.pending_file_ops.remove(&operation_id);
-                    if !self.is_current_identity(&identity) {
+                    if !self.is_live_controller(&identity) {
                         continue;
                     }
                     // H7: Strictly bind directory listing responses to the CURRENT active
@@ -1045,7 +1157,7 @@ impl WorkCoordinator {
                         self.in_flight_file_prep_op = None;
                     }
                     let expected = self.pending_file_ops.remove(&operation_id);
-                    if !self.is_current_identity(&identity) {
+                    if !self.is_live_controller(&identity) {
                         continue;
                     }
                     let matches_op = matches!(
@@ -1116,7 +1228,7 @@ impl WorkCoordinator {
                     paths,
                 } => {
                     let expected = self.pending_file_ops.remove(&operation_id);
-                    if !self.is_current_identity(&identity) {
+                    if !self.is_live_controller(&identity) {
                         continue;
                     }
                     let matches_op = matches!(
@@ -1172,7 +1284,7 @@ impl WorkCoordinator {
                         self.in_flight_file_prep_op = None;
                     }
                     let expected = self.pending_file_ops.remove(&operation_id);
-                    if !self.is_current_identity(&identity) {
+                    if !self.is_live_controller(&identity) {
                         drop(local_file);
                         continue;
                     }
@@ -1244,6 +1356,174 @@ impl WorkCoordinator {
                         }
                     }
                 }
+                WorkFilesWorkerEvent::ClipboardFilesPicked {
+                    identity,
+                    operation_id,
+                    paths,
+                } => {
+                    let expected = self.pending_file_ops.remove(&operation_id);
+                    if !self.is_live_controller(&identity) {
+                        continue;
+                    }
+                    let matches_op = matches!(
+                        expected,
+                        Some(ExpectedFileOp::ClipboardFilePicker { identity: exp_id })
+                            if exp_id == identity
+                    );
+                    if !matches_op {
+                        continue;
+                    }
+                    if paths.is_empty() {
+                        continue;
+                    }
+                    let still_allowed = hosts
+                        .get(identity.host_id)
+                        .and_then(|h| h.native.work.as_ref())
+                        .is_some_and(|w| {
+                            w.grants.can_clipboard_write() && w.grants.can_files_write()
+                        });
+                    if !still_allowed {
+                        let msg = if hosts
+                            .get(identity.host_id)
+                            .and_then(|h| h.native.work.as_ref())
+                            .is_some_and(|w| !w.grants.can_clipboard_write())
+                        {
+                            en("Requires Clipboard write grant on the PC.")
+                        } else {
+                            en("Uploading files requires the Files write grant on this PC.")
+                        };
+                        if let Some(work) = hosts
+                            .get_mut(identity.host_id)
+                            .and_then(|h| h.native.work.as_mut())
+                        {
+                            work.status_notice = Some(msg.to_owned());
+                        }
+                        launcher.toast(msg);
+                        continue;
+                    }
+                    // Queue this exact attachment's explicit selection now; `pump_file_transfer_queue`
+                    // waits for the clipboard route to finish negotiating before opening/hashing the
+                    // file, and rejects it if the route is refused or any grant is revoked.
+                    applied_any = true;
+                    for path in paths {
+                        self.pending_file_queue
+                            .push_back(QueuedFileTransferOp::ClipboardUpload {
+                                identity: identity.clone(),
+                                local_path: path,
+                            });
+                    }
+                }
+                WorkFilesWorkerEvent::ClipboardUploadPrepared {
+                    identity,
+                    operation_id,
+                    display_name,
+                    local_file,
+                    size,
+                    sha256,
+                    result,
+                } => {
+                    if self.in_flight_file_prep_op == Some(operation_id) {
+                        self.in_flight_file_prep_op = None;
+                    }
+                    let expected = self.pending_file_ops.remove(&operation_id);
+                    if !self.is_live_controller(&identity) {
+                        drop(local_file);
+                        continue;
+                    }
+                    let matches_op = matches!(
+                        expected,
+                        Some(ExpectedFileOp::PrepareClipboardUpload { identity: exp_id })
+                            if exp_id == identity
+                    );
+                    if !matches_op {
+                        drop(local_file);
+                        continue;
+                    }
+                    applied_any = true;
+                    if let Err(err) = result {
+                        drop(local_file);
+                        if let Some(work) = hosts
+                            .get_mut(identity.host_id)
+                            .and_then(|h| h.native.work.as_mut())
+                        {
+                            work.status_notice = Some(err.clone());
+                        }
+                        launcher.toast(err);
+                        continue;
+                    }
+                    let still_allowed = hosts
+                        .get(identity.host_id)
+                        .and_then(|h| h.native.work.as_ref())
+                        .is_some_and(|w| {
+                            w.grants.can_clipboard_write() && w.grants.can_files_write()
+                        });
+                    if !still_allowed {
+                        drop(local_file);
+                        let msg =
+                            en("Upload cancelled. Permission to send clipboard files was revoked.");
+                        if let Some(work) = hosts
+                            .get_mut(identity.host_id)
+                            .and_then(|h| h.native.work.as_mut())
+                        {
+                            work.status_notice = Some(msg.to_owned());
+                        }
+                        launcher.toast(msg);
+                        continue;
+                    }
+                    if !self.runtime.as_ref().is_some_and(|rt| {
+                        rt.host_id() == identity.host_id && rt.clipboard_file_upload_ready()
+                    }) {
+                        drop(local_file);
+                        let msg = en("Upload cancelled. The workstation clipboard disconnected.");
+                        if let Some(work) = hosts
+                            .get_mut(identity.host_id)
+                            .and_then(|h| h.native.work.as_mut())
+                        {
+                            work.status_notice = Some(msg.to_owned());
+                        }
+                        launcher.toast(msg);
+                        continue;
+                    }
+                    let Some(handle) = local_file else {
+                        launcher.toast(en("Local upload handle was unavailable."));
+                        continue;
+                    };
+                    let entry = ClipboardFileEntry {
+                        share: 1,
+                        source: operation_id.max(1),
+                        version: 1,
+                        size,
+                        sha256,
+                        name: display_name,
+                    };
+                    let started = self
+                        .runtime
+                        .as_mut()
+                        .filter(|r| r.host_id() == identity.host_id)
+                        .map(|rt| rt.start_clipboard_upload(&entry, handle));
+                    match started {
+                        Some(Ok(_)) => {
+                            if let Some(work) = hosts
+                                .get_mut(identity.host_id)
+                                .and_then(|h| h.native.work.as_mut())
+                            {
+                                work.status_notice = None;
+                            }
+                        }
+                        Some(Err(err)) => {
+                            if let Some(work) = hosts
+                                .get_mut(identity.host_id)
+                                .and_then(|h| h.native.work.as_mut())
+                            {
+                                work.status_notice = Some(err.clone());
+                            }
+                            launcher.toast(err);
+                        }
+                        None => {
+                            launcher.toast(en("The previous workstation connection expired. Reconnect to continue."));
+                        }
+                    }
+                }
                 WorkFilesWorkerEvent::DownloadPublished {
                     identity,
                     operation_id,
@@ -1252,7 +1532,7 @@ impl WorkCoordinator {
                 } => {
                     let cancel_key = (identity.clone(), operation_id);
                     let expected = self.pending_file_ops.remove(&operation_id);
-                    if !self.is_current_identity(&identity) {
+                    if !self.is_live_controller(&identity) {
                         self.active_publish_cancels.remove(&cancel_key);
                         if let Ok(published_path) = result {
                             files::remove_staging_file(&published_path);
@@ -1354,7 +1634,7 @@ impl WorkCoordinator {
         // never fabricates a local offer and never blocks unrelated direct file transfers.
         let mut idx = 0usize;
         while idx < self.pending_file_queue.len() {
-            let is_current = self.is_current_identity(self.pending_file_queue[idx].identity());
+            let is_current = self.is_live_controller(self.pending_file_queue[idx].identity());
             if !is_current {
                 self.pending_file_queue.remove(idx);
                 continue;
@@ -1392,6 +1672,83 @@ impl WorkCoordinator {
                         launcher,
                         hosts,
                     ) {
+                        return true;
+                    }
+                }
+                QueuedFileTransferOp::ClipboardUpload { .. } => {
+                    let Some(QueuedFileTransferOp::ClipboardUpload {
+                        identity,
+                        local_path,
+                    }) = self.pending_file_queue.get(idx).cloned()
+                    else {
+                        break;
+                    };
+                    let still_allowed = hosts
+                        .get(identity.host_id)
+                        .and_then(|h| h.native.work.as_ref())
+                        .is_some_and(|w| {
+                            w.grants.can_clipboard_write() && w.grants.can_files_write()
+                        });
+                    if !still_allowed {
+                        self.pending_file_queue.remove(idx);
+                        let msg =
+                            en("Upload cancelled. Permission to send clipboard files was revoked.");
+                        if let Some(work) = hosts
+                            .get_mut(identity.host_id)
+                            .and_then(|h| h.native.work.as_mut())
+                        {
+                            work.status_notice = Some(msg.to_owned());
+                        }
+                        launcher.toast(msg);
+                        continue;
+                    }
+                    let route = self
+                        .runtime
+                        .as_ref()
+                        .filter(|rt| rt.host_id() == identity.host_id)
+                        .map(|rt| {
+                            (
+                                rt.clipboard_file_upload_ready(),
+                                rt.clipboard_file_upload_negotiating(),
+                            )
+                        });
+                    match route {
+                        Some((true, _)) => {}
+                        Some((false, true)) => {
+                            // Wait for the explicit upload clipboard route to finish negotiating
+                            // before reading and hashing the selected local file.
+                            idx += 1;
+                            continue;
+                        }
+                        _ => {
+                            // The live route was refused, closed, or retired while grants still
+                            // looked allowed; drop this attachment's pending selections loudly
+                            // and never read/export the files.
+                            self.pending_file_queue.remove(idx);
+                            self.pending_file_queue.retain(|op| {
+                                !matches!(
+                                    op,
+                                    QueuedFileTransferOp::ClipboardUpload {
+                                        identity: queued,
+                                        ..
+                                    } if queued == &identity
+                                )
+                            });
+                            let msg = en(
+                                "The workstation clipboard is unavailable. Reconnect and try again.",
+                            );
+                            if let Some(work) = hosts
+                                .get_mut(identity.host_id)
+                                .and_then(|h| h.native.work.as_mut())
+                            {
+                                work.status_notice = Some(msg.to_owned());
+                            }
+                            launcher.toast(msg);
+                            continue;
+                        }
+                    }
+                    self.pending_file_queue.remove(idx);
+                    if self.spawn_clipboard_upload_for_path(identity, local_path, launcher, hosts) {
                         return true;
                     }
                 }
@@ -1521,6 +1878,7 @@ impl WorkCoordinator {
             self.pending_file_transport_reset = Some(PendingFileTransportReset {
                 host_id,
                 generation: identity.generation,
+                revision: expected_revision,
                 stage: FileTransportResetStage::Disconnecting {
                     disconnect_request_id: req_id,
                 },
@@ -1668,6 +2026,10 @@ impl WorkCoordinator {
             ));
             return;
         };
+        if !self.is_live_controller(&identity) {
+            launcher.toast(en("Take control of the workstation to transfer files."));
+            return;
+        }
         self.pending_file_queue
             .push_back(QueuedFileTransferOp::DirectUpload {
                 identity,
@@ -1727,6 +2089,53 @@ impl WorkCoordinator {
             parent_entry,
             local_path,
         });
+        if !sent {
+            self.pending_file_ops.remove(&op_id);
+            self.in_flight_file_prep_op = None;
+            launcher.toast(en("File upload worker queue is busy; try again shortly."));
+        }
+        sent
+    }
+
+    fn spawn_clipboard_upload_for_path(
+        &mut self,
+        attachment_identity: AttachmentIdentity,
+        local_path: PathBuf,
+        launcher: &mut Launcher,
+        hosts: &mut Hosts,
+    ) -> bool {
+        let host_id = attachment_identity.host_id;
+        if !self.is_live_controller(&attachment_identity) {
+            return false;
+        }
+        let allowed = hosts
+            .get(host_id)
+            .and_then(|h| h.native.work.as_ref())
+            .is_some_and(|w| w.grants.can_clipboard_write() && w.grants.can_files_write());
+        if !allowed {
+            let msg = en("Upload cancelled. Permission to send clipboard files was revoked.");
+            if let Some(work) = hosts.get_mut(host_id).and_then(|h| h.native.work.as_mut()) {
+                work.status_notice = Some(msg.to_owned());
+            }
+            launcher.toast(msg);
+            return false;
+        }
+        let op_id = self.alloc_file_op_id();
+        self.pending_file_ops.insert(
+            op_id,
+            ExpectedFileOp::PrepareClipboardUpload {
+                identity: attachment_identity.clone(),
+            },
+        );
+        self.in_flight_file_prep_op = Some(op_id);
+        let sent = self
+            .files_worker
+            .spawn_prepare_clipboard_upload(PrepareClipboardUploadJob {
+                attachment_identity,
+                operation_id: op_id,
+                cancel: Arc::clone(&self.active_cancel),
+                local_path,
+            });
         if !sent {
             self.pending_file_ops.remove(&op_id);
             self.in_flight_file_prep_op = None;
@@ -1823,7 +2232,43 @@ impl WorkCoordinator {
             client_display,
         };
 
-        match translate_intent(&mut entry.request_ids, &ctx, intent) {
+        let needs_file_control = matches!(
+            intent,
+            WorkIntent::RefreshSharedFolders
+                | WorkIntent::BrowseSharedFolder { .. }
+                | WorkIntent::BrowseDirectory { .. }
+                | WorkIntent::DownloadSharedFile { .. }
+                | WorkIntent::UploadFilesToShare { .. }
+                | WorkIntent::UploadClipboardFile
+                | WorkIntent::AcceptFileOffer { .. }
+                | WorkIntent::ResumeTransfer { .. }
+        );
+        let needs_viewer_control = matches!(
+            intent,
+            WorkIntent::RefreshViewers
+                | WorkIntent::InviteViewer { .. }
+                | WorkIntent::RemoveViewer { .. }
+        );
+        let mut dispatch = translate_intent(&mut entry.request_ids, &ctx, intent);
+        // The grants in a status response also describe potential permissions
+        // for viewers. Only this live ticket may start a picker or file request.
+        if (needs_file_control || needs_viewer_control)
+            && !matches!(dispatch, DispatchedWorkAction::RefusedLocally(_))
+        {
+            let identity = active_ticket
+                .map(|t| AttachmentIdentity::from_ticket(host_id, self.attachment_epoch, t));
+            if !identity.as_ref().is_some_and(|id| {
+                id.generation == work_snapshot.generation && self.is_live_controller(id)
+            }) {
+                let reason = if needs_viewer_control {
+                    en("Attach to the workstation before performing this action.")
+                } else {
+                    en("Take control of the workstation to transfer files.")
+                };
+                dispatch = DispatchedWorkAction::RefusedLocally(reason.to_owned());
+            }
+        }
+        match dispatch {
             DispatchedWorkAction::Api(api) => {
                 let dispatched = self.send_api_request(host_id, api, hosts);
                 if !dispatched
@@ -1854,7 +2299,7 @@ impl WorkCoordinator {
             WorkApiRequest::RefreshStatus => hosts.refresh_workstation_status(host_id),
             WorkApiRequest::Session(req) => {
                 let req_id = req.request_id;
-                #[cfg(test)]
+                let expected_generation = req.expected_generation;
                 let expected_revision = req.expected_revision;
                 let action = req.action.clone();
                 let sent = hosts.workstation_session_async(host_id, req);
@@ -1879,7 +2324,7 @@ impl WorkCoordinator {
                             PendingSessionRequest {
                                 expected_identity,
                                 expected_epoch,
-                                #[cfg(test)]
+                                expected_generation,
                                 expected_revision,
                                 action,
                             },
@@ -1887,7 +2332,22 @@ impl WorkCoordinator {
                 }
                 sent
             }
-            WorkApiRequest::Viewers(req) => hosts.workstation_viewers_async(host_id, req),
+            WorkApiRequest::Viewers(req) => {
+                let pending = self
+                    .active_identity
+                    .as_ref()
+                    .filter(|id| {
+                        id.host_id == host_id
+                            && id.generation == req.generation
+                            && self.is_live_controller(id)
+                    })
+                    .map(|id| (req.request_id, id.clone()));
+                let sent = hosts.workstation_viewers_async(host_id, req);
+                if sent {
+                    self.hosts.entry(host_id).or_default().pending_viewers = pending;
+                }
+                sent
+            }
             WorkApiRequest::Displays(req) => hosts.workstation_displays_async(host_id, req),
             WorkApiRequest::Apps(req) => hosts.workstation_apps_async(host_id, req),
             WorkApiRequest::Manage(req) => hosts.workstation_manage_async(host_id, req),
@@ -2008,6 +2468,7 @@ impl WorkCoordinator {
         hosts: &mut Hosts,
     ) {
         match action {
+            WorkLocalAction::Browser(action) => self.browser_action(host_id, action, hosts),
             WorkLocalAction::SwitchPresentation(mode) => {
                 self.begin_presentation_switch(host_id, mode, None, launcher, hosts);
             }
@@ -2179,6 +2640,78 @@ impl WorkCoordinator {
                         name,
                     });
                 let _ = self.pump_file_transfer_queue(launcher, hosts);
+            }
+            WorkLocalAction::UploadClipboardFile => {
+                let Some(identity) = self
+                    .active_identity
+                    .clone()
+                    .filter(|id| id.host_id == host_id)
+                else {
+                    let msg = en("Attach to the workstation before uploading files.");
+                    if let Some(work) = hosts.get_mut(host_id).and_then(|h| h.native.work.as_mut())
+                    {
+                        work.status_notice = Some(msg.to_owned());
+                    }
+                    launcher.toast(msg);
+                    return;
+                };
+                let grants = hosts
+                    .get(host_id)
+                    .and_then(|h| h.native.work.as_ref())
+                    .map(|w| (w.grants.can_clipboard_write(), w.grants.can_files_write()));
+                let msg = match grants {
+                    Some((false, _)) => Some(en("Requires Clipboard write grant on the PC.")),
+                    Some((_, false)) => Some(en(
+                        "Uploading files requires the Files write grant on this PC.",
+                    )),
+                    None => Some(en("This PC does not currently offer Work control.")),
+                    Some((true, true)) => None,
+                };
+                if let Some(msg) = msg {
+                    if let Some(work) = hosts.get_mut(host_id).and_then(|h| h.native.work.as_mut())
+                    {
+                        work.status_notice = Some(msg.to_owned());
+                    }
+                    launcher.toast(msg);
+                    return;
+                }
+                if !self
+                    .runtime
+                    .as_ref()
+                    .is_some_and(|rt| rt.host_id() == host_id && rt.is_active())
+                {
+                    let msg = en("Attach to the workstation before uploading files.");
+                    if let Some(work) = hosts.get_mut(host_id).and_then(|h| h.native.work.as_mut())
+                    {
+                        work.status_notice = Some(msg.to_owned());
+                    }
+                    launcher.toast(msg);
+                    return;
+                }
+                let op_id = self.alloc_file_op_id();
+                self.pending_file_ops.insert(
+                    op_id,
+                    ExpectedFileOp::ClipboardFilePicker {
+                        identity: identity.clone(),
+                    },
+                );
+                self.sync_clipboard_access(host_id, hosts);
+                let parent_win = self
+                    .runtime
+                    .as_ref()
+                    .and_then(|rt| {
+                        rt.windows()
+                            .focused_visible_surface()
+                            .and_then(|k| rt.windows().handle_for(k))
+                            .and_then(|h| rt.windows().backend().raw_window(h))
+                    })
+                    .unwrap_or(std::ptr::null_mut());
+                self.files_worker.open_clipboard_file_picker(
+                    identity,
+                    op_id,
+                    Arc::clone(&self.active_cancel),
+                    parent_win,
+                );
             }
             WorkLocalAction::UploadFilesToShare {
                 share_id,
@@ -2367,6 +2900,21 @@ impl WorkCoordinator {
                 }
                 if let Some(rt) = self.runtime.as_mut().filter(|r| r.host_id() == host_id) {
                     let _ = rt.cancel_file_transfer(transfer_id);
+                } else if let Some(detached) = self.detached_sessions.get_mut(&host_id) {
+                    let cancelled = detached.cancel_file_transfer(transfer_id);
+                    if cancelled {
+                        let snapshots: Vec<_> = detached
+                            .transfers
+                            .values()
+                            .map(files::ManagedFileTransfer::to_ui_model)
+                            .collect();
+                        if let Some(work) =
+                            hosts.get_mut(host_id).and_then(|h| h.native.work.as_mut())
+                            && work.transfers != snapshots
+                        {
+                            work.transfers = snapshots;
+                        }
+                    }
                 }
                 // H4: Advance queued transfers cleanly (initiating automatic Disconnect -> Resume
                 // transport reset if a bound wire transfer was cancelled while more remain queued).
@@ -2613,7 +3161,7 @@ impl WorkCoordinator {
                 PendingSessionRequest {
                     expected_identity: Some(identity.clone()),
                     expected_epoch,
-                    #[cfg(test)]
+                    expected_generation: current_gen,
                     expected_revision: current_rev,
                     action: action.clone(),
                 },
@@ -2701,7 +3249,11 @@ impl WorkCoordinator {
             let mic = work.grants.has_peripheral(PeripheralClass::Microphone)
                 && work.microphone_attached();
             let tablet = work.grants.has_peripheral(PeripheralClass::Tablet);
-            rt.sync_file_grants(work.grants.can_files_read(), work.grants.can_files_write());
+            let current = work.generation == rt.stamp().generation && work.grants.can_control();
+            rt.sync_file_grants(
+                current && work.grants.can_files_read(),
+                current && work.grants.can_files_write(),
+            );
             rt.sync_peripheral_grants(playback, mic, tablet);
             let _ = rt.set_microphone_muted(
                 self.mic_source.as_mut(),
@@ -2711,24 +3263,75 @@ impl WorkCoordinator {
         }
     }
 
+    /// True while an explicit clipboard-file upload is picking, hashing, queued, or live on
+    /// the current attachment.
+    fn clipboard_file_upload_activity(&self, host_id: u64) -> bool {
+        if !self
+            .active_identity
+            .as_ref()
+            .is_some_and(|identity| identity.host_id == host_id)
+        {
+            return false;
+        }
+        self.pending_file_ops.values().any(|op| match op {
+            ExpectedFileOp::ClipboardFilePicker { identity }
+            | ExpectedFileOp::PrepareClipboardUpload { identity } => identity.host_id == host_id,
+            _ => false,
+        }) || self.pending_file_queue.iter().any(|op| {
+            matches!(
+                op,
+                QueuedFileTransferOp::ClipboardUpload { identity, .. }
+                    if identity.host_id == host_id
+            )
+        }) || self
+            .runtime
+            .as_ref()
+            .is_some_and(|rt| rt.host_id() == host_id && rt.has_clipboard_file_upload_activity())
+    }
+
     fn sync_clipboard_access(&mut self, host_id: u64, hosts: &Hosts) {
-        let Some(rt) = self.runtime.as_mut().filter(|r| r.host_id() == host_id) else {
+        if !self
+            .runtime
+            .as_ref()
+            .is_some_and(|r| r.host_id() == host_id)
+        {
             return;
-        };
+        }
         let Some(work) = hosts.get(host_id).and_then(|h| h.native.work.as_ref()) else {
-            rt.teardown_os_clipboard(self.clipboard_backend.as_mut());
+            if let Some(rt) = self.runtime.as_mut().filter(|r| r.host_id() == host_id) {
+                rt.teardown_os_clipboard(self.clipboard_backend.as_mut());
+            }
             self.local_clipboard_dirty = false;
             return;
         };
-        let read = work.device_settings.clipboard_read_enabled && work.grants.can_clipboard_read();
-        let write =
+        let auto_read =
+            work.device_settings.clipboard_read_enabled && work.grants.can_clipboard_read();
+        let auto_write =
             work.device_settings.clipboard_write_enabled && work.grants.can_clipboard_write();
+        let file_read_grants = work.grants.can_clipboard_read() && work.grants.can_files_read();
+        let file_write_grants = work.grants.can_clipboard_write() && work.grants.can_files_write();
+        let upload_needed = file_write_grants && self.clipboard_file_upload_activity(host_id);
+        // Clipboard-file offers/downloads need the read+files_read clipboard route without
+        // ever publishing host clipboard text/images to the local OS clipboard when automatic
+        // clipboard sync is off. Explicit uploads similarly negotiate write+files_write while
+        // `set_os_clipboard_sync` keeps automatic OS clipboard export suppressed.
+        let read = auto_read || file_read_grants;
+        let write = auto_write || upload_needed;
         let access = nightjar_core::work_clipboard::Access {
             read,
             write,
-            files_read: read && work.grants.can_files_read(),
-            files_write: write && work.grants.can_files_write(),
+            files_read: read && file_read_grants,
+            files_write: write && file_write_grants,
         };
+        let Some(rt) = self.runtime.as_mut().filter(|r| r.host_id() == host_id) else {
+            return;
+        };
+        // When automatic clipboard sync is off but file grants still negotiate the route, keep
+        // OS clipboard read/publish suppressed. Without file grants (or with the toggle on),
+        // preserve the runtime's normal OS clipboard behavior for direct use/tests.
+        let os_read_allowed = auto_read || !file_read_grants;
+        let os_write_allowed = auto_write || !file_write_grants;
+        rt.set_os_clipboard_sync(os_read_allowed, os_write_allowed);
         rt.sync_clipboard_grant(access);
         if !access.read && !access.write {
             rt.teardown_os_clipboard(self.clipboard_backend.as_mut());
@@ -2749,13 +3352,23 @@ impl WorkCoordinator {
 
         match reply {
             WorkstationEvent::Status(Ok(status)) => {
+                let known_before = self.known_status_revision(host_id, hosts);
+                if let Some((prev_gen, prev_rev)) = known_before
+                    && status.generation == prev_gen
+                    && status.revision < prev_rev
+                {
+                    // A delayed older status for the same generation must never roll back the
+                    // monotonic revision or overwrite a newer route-confirmed snapshot.
+                    return;
+                }
                 let entry = self.hosts.entry(host_id).or_default();
                 entry.extras.capabilities = status.capabilities;
                 // B5: Track authoritative status `(generation, revision)` watermark — using
                 // `Option<(u64, u64)>` so an authoritative zero-generation ended/idle status is
                 // NEVER confused with an unknown baseline — and clear cached detailed viewers
                 // whenever status reports an empty audience or advances past cached Viewers!
-                let status_is_newer = match entry.latest_status {
+                let previous_status = entry.latest_status.or(known_before);
+                let status_is_newer = match previous_status {
                     None => true,
                     Some((prev_gen, prev_rev)) => {
                         status.generation != prev_gen || status.revision >= prev_rev
@@ -2777,6 +3390,40 @@ impl WorkCoordinator {
                 };
                 if let Some(host) = hosts.get_mut(host_id) {
                     host.native.work = next;
+                }
+                // A detached controller has no live runtime to revoke. Do not retain
+                // its handles through a host end, lost isolation or a different owner.
+                if let Some(saved) = self.detached_sessions.get_mut(&host_id) {
+                    // The host increments its revision when it prunes the visit.
+                    // A generation step with a reset revision can be a new host run.
+                    let continuous = previous_status.is_none_or(|(generation, revision)| {
+                        if status.generation == generation {
+                            status.revision >= revision
+                        } else {
+                            status.generation > generation && status.revision > revision
+                        }
+                    });
+                    if offered
+                        && continuous
+                        && status.caller.control
+                        && status.controller.is_none()
+                        && matches!(
+                            status.phase,
+                            nightjar_core::http::native_api::workstation::WorkPhase::Detached
+                                | nightjar_core::http::native_api::workstation::WorkPhase::Active
+                        )
+                        && saved.permits_generation(status.generation)
+                        && hosts.get(host_id).zip(hosts.identity()).is_some_and(
+                            |(host, identity)| {
+                                saved.same_pairing(host_id, &host.connect_record(), identity)
+                            },
+                        )
+                    {
+                        saved.retain_granted_files(&status.caller);
+                    } else {
+                        self.detached_sessions.remove(&host_id);
+                    }
+                    self.clear_host_session_ui_snapshots(host_id, hosts);
                 }
                 // If the host ended or blocked the workstation while we had a live runtime, tear down immediately.
                 let live_phase = hosts
@@ -2849,18 +3496,33 @@ impl WorkCoordinator {
                     r.host_id == host_id
                         && matches!(r.stage, FileTransportResetStage::RefreshingStatus)
                 }) {
-                    let can_resume = status.generation != 0
-                        && status.generation == reset.generation
-                        && matches!(
-                            status.phase,
-                            nightjar_core::http::native_api::workstation::WorkPhase::Detached
-                                | nightjar_core::http::native_api::workstation::WorkPhase::Active
-                        );
+                    // Resume only from the post-disconnect status. The host refuses
+                    // Resume while another controller or viewer keeps it active.
+                    let can_resume = status_is_newer
+                        && status.revision > reset.revision
+                        && status.phase
+                            == nightjar_core::http::native_api::workstation::WorkPhase::Detached
+                        && self.detached_sessions.get(&host_id).is_some_and(|session| {
+                            session.generation == reset.generation
+                                && session.permits_generation(status.generation)
+                        });
+                    reset.queued_ops.retain(|op| match op {
+                        QueuedFileTransferOp::DirectDownload { .. } => {
+                            status.caller.files_read && status.capabilities.files_download
+                        }
+                        QueuedFileTransferOp::DirectUpload { .. } => status.caller.files_write,
+                        QueuedFileTransferOp::ClipboardUpload { .. } => {
+                            status.caller.files_write && status.caller.clipboard_write
+                        }
+                        QueuedFileTransferOp::ClipboardDownload { .. } => {
+                            status.caller.files_read && status.caller.clipboard_read
+                        }
+                    });
                     if !can_resume || reset.queued_ops.is_empty() {
                         self.pending_file_transport_reset = Some(reset);
                         self.abort_file_transport_reset(launcher, !can_resume);
                     } else {
-                        let expected_generation = reset.generation;
+                        let expected_generation = status.generation;
                         let expected_revision = status.revision;
                         let resume_req_id = self
                             .hosts
@@ -2885,6 +3547,7 @@ impl WorkCoordinator {
                                 reset.stage = FileTransportResetStage::Resuming {
                                     resume_request_id: req_id,
                                 };
+                                reset.generation = expected_generation;
                                 self.pending_file_transport_reset = Some(reset);
                                 true
                             } else {
@@ -3113,6 +3776,14 @@ impl WorkCoordinator {
                 }
             },
             WorkstationEvent::Displays(Ok(displays)) => {
+                if !self.adopt_reply_revision(
+                    host_id,
+                    displays.generation,
+                    displays.revision,
+                    hosts,
+                ) {
+                    return;
+                }
                 let next_layout = display_geometry_layout(&displays);
                 let prev_layout = self
                     .hosts
@@ -3154,6 +3825,9 @@ impl WorkCoordinator {
                 }
             }
             WorkstationEvent::Apps(Ok(apps)) => {
+                if !self.adopt_reply_revision(host_id, apps.generation, apps.revision, hosts) {
+                    return;
+                }
                 let prev_running: BTreeSet<u64> = self
                     .hosts
                     .get(&host_id)
@@ -3195,35 +3869,73 @@ impl WorkCoordinator {
                     apply_error(work, &err);
                 }
             }
-            WorkstationEvent::Viewers(Ok(viewers)) => {
+            WorkstationEvent::Viewers(Ok(mut viewers)) => {
+                let matching_controller = self
+                    .hosts
+                    .get_mut(&host_id)
+                    .and_then(|entry| {
+                        entry
+                            .pending_viewers
+                            .take_if(|(id, _)| *id == viewers.request_id)
+                    })
+                    .is_some_and(|(_, id)| {
+                        id.generation == viewers.generation && self.is_live_controller(&id)
+                    });
+                let viewers_generation = viewers.generation;
+                let viewers_revision = viewers.revision;
+                let invitees = viewers.invitees.take();
                 let (work_gen, work_rev) = hosts
                     .get(host_id)
                     .and_then(|h| h.native.work.as_ref())
                     .map_or((0, 0), |w| (w.generation, w.revision));
-                let entry = self.hosts.entry(host_id).or_default();
+                let known_status = self.hosts.get(&host_id).and_then(|e| e.latest_status);
+                let rev_fresh_vs_prev = self
+                    .hosts
+                    .get(&host_id)
+                    .and_then(|e| e.extras.viewers.as_ref())
+                    .is_none_or(|prev| {
+                        prev.generation != viewers_generation || viewers_revision >= prev.revision
+                    });
                 // B5: Guard detailed Viewers replies strictly against authoritative Status
                 // (`Some((status_gen, status_rev))`, INCLUDING zero-generation ended/idle status!)
                 // AND last cached Viewers so an older delayed reply can NEVER repopulate an empty
                 // ended session or overwrite a newer audience!
-                let fresh_vs_status = match entry.latest_status {
+                let fresh_vs_status = match known_status {
                     Some((status_gen, status_rev)) => {
                         let effective_rev = if work_gen == status_gen {
                             work_rev.max(status_rev)
                         } else {
                             status_rev
                         };
-                        viewers.generation == status_gen && viewers.revision >= effective_rev
+                        viewers_generation == status_gen && viewers_revision >= effective_rev
                     }
                     None => {
                         work_gen == 0
-                            || (viewers.generation == work_gen && viewers.revision >= work_rev)
+                            || (viewers_generation == work_gen && viewers_revision >= work_rev)
                     }
                 };
-                let rev_fresh_vs_prev = entry.extras.viewers.as_ref().is_none_or(|prev| {
-                    prev.generation != viewers.generation || viewers.revision >= prev.revision
-                });
-                if fresh_vs_status && rev_fresh_vs_prev {
-                    entry.extras.viewers = Some(viewers);
+                if fresh_vs_status
+                    && rev_fresh_vs_prev
+                    && self.adopt_reply_revision(
+                        host_id,
+                        viewers_generation,
+                        viewers_revision,
+                        hosts,
+                    )
+                {
+                    if matching_controller
+                        && let Some(work) =
+                            hosts.get_mut(host_id).and_then(|h| h.native.work.as_mut())
+                    {
+                        use nightjar_desktop_ui::ui::work::ViewerChoices;
+                        work.viewer_choices = match invitees {
+                            Some(devices) => ViewerChoices::Devices(devices),
+                            None => ViewerChoices::Manual,
+                        };
+                    }
+                    if let Some(entry) = self.hosts.get_mut(&host_id) {
+                        entry.extras.viewers = Some(viewers);
+                    }
                     self.reproject_from_extras(host_id, hosts);
                 }
             }
@@ -3233,6 +3945,9 @@ impl WorkCoordinator {
                 }
             }
             WorkstationEvent::Manage(Ok(manage)) => {
+                if !self.adopt_reply_revision(host_id, manage.generation, manage.revision, hosts) {
+                    return;
+                }
                 let entry = self.hosts.entry(host_id).or_default();
                 entry.extras.manage = Some(manage);
                 self.reproject_from_extras(host_id, hosts);
@@ -3243,13 +3958,8 @@ impl WorkCoordinator {
                     apply_error(work, &err);
                 }
             }
-            WorkstationEvent::Browser(Ok(_)) => {
-                let _ = hosts.refresh_workstation_status(host_id);
-            }
-            WorkstationEvent::Browser(Err(err)) => {
-                if let Some(work) = hosts.get_mut(host_id).and_then(|h| h.native.work.as_mut()) {
-                    apply_error(work, &err);
-                }
+            WorkstationEvent::Browser { request_id, result } => {
+                self.browser_reply(host_id, request_id, result, hosts);
             }
         }
     }
@@ -3349,16 +4059,16 @@ impl WorkCoordinator {
         launcher: &mut Launcher,
         hosts: &mut Hosts,
     ) {
-        // Disconnect / Handoff / Restart / End tear down ONLY if correlated to an exact
-        // pending request & live attachment identity (B3). A delayed or uncorrelated reply
-        // MUST NEVER touch a newer live runtime or clear its ticket/snapshots!
+        // Disconnect / caller-release Handoff / Restart / End tear down ONLY if
+        // correlated to an exact pending request & live attachment identity (B3).
+        // A handoff that returns a fresh controller ticket is an attach below.
         if matches!(
             action,
             SessionAction::Disconnect {}
-                | SessionAction::Handoff {}
                 | SessionAction::Restart { .. }
                 | SessionAction::End { .. }
-        ) {
+        ) || (matches!(action, SessionAction::Handoff {}) && is_released_handoff_ticket(&ticket))
+        {
             let Some(pending) = pending.filter(|p| p.action == action) else {
                 return;
             };
@@ -3474,6 +4184,10 @@ impl WorkCoordinator {
                     && ticket.role == WireRole::Control
                     && ticket_identity == ps.identity
                     && ticket.scope == ps.expected_scope
+                    && self
+                        .runtime
+                        .as_ref()
+                        .is_some_and(|rt| rt.accepts_presentation_switch(ps.target, &ticket))
                 {
                     let disconnect_viewers = matches!(
                         ps.action,
@@ -3503,9 +4217,10 @@ impl WorkCoordinator {
             return;
         }
 
-        // B3: Start / Resume / Watch MUST match an exact live pending request, current epoch,
-        // exact expected_identity, AND be the latest un-superseded attach request! Discard any
-        // stale/uncorrelated/superseded ticket cleanly WITHOUT displacing the newer live session!
+        // B3: Start / Resume / Watch / Continue here handoff MUST match an exact live
+        // pending request, current epoch, exact expected_identity, AND be the latest
+        // un-superseded attach request! Discard any stale/uncorrelated/superseded ticket
+        // cleanly WITHOUT displacing the newer live session!
         let Some(pending) = pending.filter(|p| p.action == action) else {
             return;
         };
@@ -3516,6 +4231,43 @@ impl WorkCoordinator {
             return;
         }
         self.latest_attach_request = None;
+
+        let resume = matches!(action, SessionAction::Resume {});
+        if (resume
+            && (ticket.generation != pending.expected_generation
+                || ticket.role != WireRole::Control))
+            || self
+                .detached_sessions
+                .get(&host_id)
+                .is_some_and(|saved| saved.retired_token(&ticket))
+        {
+            self.abort_file_transport_reset(launcher, true);
+            return;
+        }
+        // A Start after the last device left can also resume an existing
+        // workstation. A fresh Start (generation zero) never inherits state.
+        let retained = self.detached_sessions.get(&host_id).is_some_and(|saved| {
+            ticket.role == WireRole::Control
+                && matches!(action, SessionAction::Start {} | SessionAction::Resume {})
+                && ticket.generation == pending.expected_generation
+                && saved.matches_owner(&ticket)
+                && self
+                    .hosts
+                    .get(&host_id)
+                    .and_then(|entry| entry.latest_status)
+                    == Some((pending.expected_generation, pending.expected_revision))
+                && hosts
+                    .get(host_id)
+                    .and_then(|h| h.native.work.as_ref())
+                    .is_some_and(|work| {
+                        work.grants.can_control()
+                            && work.generation == ticket.generation
+                            && (work.phase == WorkSessionPhase::Detached
+                                || (!resume
+                                    && work.phase == WorkSessionPhase::Active
+                                    && saved.generation == ticket.generation))
+                    })
+        });
 
         // H4: Check whether this Resume ticket completes an automatic file transport reset.
         let completed_reset = self.pending_file_transport_reset.take_if(|r| {
@@ -3552,25 +4304,28 @@ impl WorkCoordinator {
             return;
         };
         let record = host.connect_record();
-        let connect_result = if let Some(detached) = self.detached_sessions.remove(&host_id) {
-            WorkSessionRuntime::reattach_from_ticket(
-                detached,
-                ticket.clone(),
-                &record,
-                &identity,
-                SdlWindowBackend::new(),
-            )
-        } else {
-            WorkSessionRuntime::connect_from_ticket(
-                host_id,
-                ticket.clone(),
-                &record,
-                &identity,
-                SdlWindowBackend::new(),
-            )
-        };
+        let connect_result =
+            if let Some(detached) = self.detached_sessions.remove(&host_id).filter(|_| retained) {
+                WorkSessionRuntime::reattach_from_ticket(
+                    host_id,
+                    detached,
+                    ticket.clone(),
+                    &record,
+                    &identity,
+                    SdlWindowBackend::new(),
+                )
+            } else {
+                WorkSessionRuntime::connect_from_ticket(
+                    host_id,
+                    ticket.clone(),
+                    &record,
+                    &identity,
+                    SdlWindowBackend::new(),
+                )
+                .map(|runtime| (runtime, false))
+            };
         match connect_result {
-            Ok(mut rt) => {
+            Ok((mut rt, resumed)) => {
                 if let Some(entry) = self.hosts.get(&host_id) {
                     rt.set_capabilities(entry.extras.capabilities);
                 }
@@ -3583,6 +4338,7 @@ impl WorkCoordinator {
                     .is_some_and(|w| w.grants.can_files_read() || w.grants.can_files_write());
                 let entry = self.hosts.entry(host_id).or_default();
                 entry.ticket = Some(ticket.clone());
+                entry.pending_viewers = None;
                 entry.extras.local_role = Some(role);
                 entry.extras.ticket_scope = Some(ticket.scope.clone());
                 entry.extras.status_notice = None;
@@ -3617,6 +4373,8 @@ impl WorkCoordinator {
                     // B5: Initialize presentation directly from the authoritative ticket scope
                     // ("apps" -> AppWindows, "desktop" -> Desktop), never hardcoding Desktop!
                     work.presentation = initial_presentation;
+                    work.local_role = role;
+                    work.viewer_choices = Default::default();
                     work.status_notice = None;
                 }
                 // H4: Rebind queued transfers onto the fresh attachment. Direct shared-folder
@@ -3624,6 +4382,7 @@ impl WorkCoordinator {
                 // host sends a fresh matching clipboard offer on the new clipboard route (never
                 // fabricating a local offer snapshot!).
                 if let Some(reset) = completed_reset
+                    && resumed
                     && new_identity.host_id == reset.host_id
                     && new_identity.generation == reset.generation
                     && new_identity.role == WorkRole::Control
@@ -3657,6 +4416,14 @@ impl WorkCoordinator {
         };
         let Some(work) = hosts.get_mut(host_id).and_then(|h| h.native.work.as_mut()) else {
             return;
+        };
+        work.local_role = if matches!(
+            work.phase,
+            WorkSessionPhase::Active | WorkSessionPhase::Detached
+        ) {
+            entry.extras.local_role.unwrap_or(WorkRole::None)
+        } else {
+            WorkRole::None
         };
         if let Some(displays) = &entry.extras.displays {
             let single_panel = !work.capabilities.multi_display && displays.displays.len() == 1;
@@ -3727,7 +4494,6 @@ impl WorkCoordinator {
                 }
             }
         {
-            let local_name = device_name();
             work.viewers = viewers
                 .viewers
                 .iter()
@@ -3735,9 +4501,9 @@ impl WorkCoordinator {
                     visit_id: v.visit,
                     device: v.device.clone(),
                     role: projection::map_role(v.role),
-                    is_self: entry.extras.local_role == Some(WorkRole::Viewer)
-                        && !local_name.is_empty()
-                        && v.device == local_name,
+                    // Display labels are neither unique nor stable; the ticket role is the
+                    // only authoritative local participant identity.
+                    is_self: false,
                     since_label: if v.since_unix_ms == 0 {
                         String::new()
                     } else {
@@ -3828,6 +4594,7 @@ impl WorkCoordinator {
             entry.extras.ticket_scope = None;
             entry.last_video_display_layout = None;
             entry.pending_session_requests.clear();
+            entry.pending_viewers = None;
         }
         if self
             .latest_attach_request
@@ -3853,6 +4620,16 @@ impl WorkCoordinator {
         changed
     }
 
+    /// Synchronizes Work UI readiness snapshots and the WebAuthn banner even after
+    /// runtime teardown so unfocused launcher windows never show stale session state.
+    pub fn sync_post_teardown_ui(&mut self, launcher: &mut Launcher, hosts: &mut Hosts) -> bool {
+        let mut changed = self.sync_runtime_ui_snapshots(launcher, hosts);
+        if self.sync_webauthn_banner(launcher) {
+            changed = true;
+        }
+        changed
+    }
+
     /// Pumps the live TLS `Channels` non-blockingly each launcher frame when attached:
     /// drains up to `MAX_CHANNEL_POLLS_PER_TICK` records (including `RWVD` video datagrams),
     /// delivers fresh 5 ms playback PCM to the dedicated SDL3 audio stream, synchronizes
@@ -3864,12 +4641,35 @@ impl WorkCoordinator {
     ///
     /// Returns `true` when session lifecycle state changed (e.g. connection lost teardown).
     pub fn poll_runtime(&mut self) -> bool {
+        self.poll_runtime_mode(false).state_changed
+    }
+
+    /// Media-only runtime pump for the launcher event loop between UI frames:
+    /// drains Work TLS records, playback/microphone audio and decoded video
+    /// without re-running slower UI/clipboard/file housekeeping on every tick,
+    /// additionally reporting whether record draining stopped at the tick cap
+    /// (`progressed`) so the event loop only sleeps when the socket drained empty.
+    pub fn poll_runtime_media_step(&mut self) -> WorkMediaPoll {
+        self.poll_runtime_mode(true)
+    }
+
+    fn poll_runtime_mode(&mut self, media_fast: bool) -> WorkMediaPoll {
         let Some(rt) = self.runtime.as_mut() else {
-            return false;
+            return WorkMediaPoll {
+                state_changed: if media_fast {
+                    self.pending_ui_state_changed
+                } else {
+                    std::mem::take(&mut self.pending_ui_state_changed)
+                },
+                progressed: false,
+            };
         };
+        let has_overlay = self.active_identity.is_some();
         let video_sink = &mut self.video_sink;
+        video_sink.set_defer_focused_present(has_overlay);
         let toolbar_gui = &mut self.toolbar_gui;
         let toolbar_window = &mut self.toolbar_window;
+        let toolbar_hovered = &mut self.toolbar_hovered;
         let mut release_if_destroyed = |destroying: &[NativeWindowId]| {
             if let Some(tb) = *toolbar_window
                 && destroying.contains(&tb)
@@ -3878,13 +4678,22 @@ impl WorkCoordinator {
                     gui.release_renderer();
                 }
                 *toolbar_window = None;
+                *toolbar_hovered = false;
             }
         };
         let mut state_changed = false;
         let mut torn_down = false;
-        for _ in 0..MAX_CHANNEL_POLLS_PER_TICK {
+        let mut polled_records = 0usize;
+        let mut hit_drain_cap = false;
+        let drain_started = Instant::now();
+        for idx in 0..MAX_CHANNEL_POLLS_PER_TICK {
+            if polled_records > 0 && drain_started.elapsed() >= MAX_CHANNEL_POLL_BUDGET {
+                hit_drain_cap = true;
+                break;
+            }
             match rt.poll_channels_or_teardown_with_hook(video_sink, &mut release_if_destroyed) {
                 Ok(Some(ev)) => {
+                    polled_records += 1;
                     if matches!(
                         ev,
                         ChannelEvent::Bound(_)
@@ -3896,6 +4705,9 @@ impl WorkCoordinator {
                     ) {
                         state_changed = true;
                     }
+                    if idx + 1 == MAX_CHANNEL_POLLS_PER_TICK {
+                        hit_drain_cap = true;
+                    }
                 }
                 Ok(None) => break,
                 Err(_) => {
@@ -3905,6 +4717,11 @@ impl WorkCoordinator {
             }
         }
         if torn_down {
+            self.video_sink.set_defer_focused_present(false);
+            let _ = self.video_sink.take_deferred_surfaces();
+            let _ = self.video_sink.take_presented_bare_video();
+            let _ = self.video_sink.take_cleared_any();
+            self.pending_deferred_surfaces.clear();
             // H1: Toolbar GUI textures were already released BEFORE SDL renderer destruction
             // inside `poll_channels_or_teardown_with_hook`; ensure handle is cleared idempotently.
             self.release_toolbar_gui_renderer();
@@ -3922,7 +4739,11 @@ impl WorkCoordinator {
                 }
             }
             self.flush_local_media_teardown();
-            return true;
+            self.pending_ui_state_changed = media_fast;
+            return WorkMediaPoll {
+                state_changed: true,
+                progressed: false,
+            };
         }
 
         // H1: If a video renegotiation closed the toolbar window, clear stale toolbar handle!
@@ -3933,23 +4754,102 @@ impl WorkCoordinator {
                 .is_none_or(|rt| rt.windows().backend().raw_window(tb_handle).is_none())
         {
             self.toolbar_window = None;
+            self.toolbar_hovered = false;
+            self.overlay_dirty = true;
         }
 
         if let Some(rt) = self.runtime.as_mut() {
-            if rt.poll_webauthn() {
+            if !media_fast && rt.poll_webauthn() {
                 state_changed = true;
             }
             let _ = rt.drain_audio_to_sink(Instant::now(), self.audio_sink.as_mut());
             let _ = rt.pump_microphone_from_source(self.mic_source.as_mut());
-            rt.pump_file_transfers();
-            let local_clip = std::mem::take(&mut self.local_clipboard_dirty);
-            rt.sync_clipboard_with_os(self.clipboard_backend.as_mut(), local_clip);
+            if !media_fast {
+                rt.pump_file_transfers();
+                let local_clip = std::mem::take(&mut self.local_clipboard_dirty);
+                rt.sync_clipboard_with_os(self.clipboard_backend.as_mut(), local_clip);
+            }
+            let _ = rt.drain_decoded_video(&mut self.video_sink);
             let _ = self.video_sink.flush_to_windows(rt.windows_mut());
         }
-        if self.dispatch_pending_download_publishes() {
+        self.video_sink.set_defer_focused_present(false);
+        let deferred = self.video_sink.take_deferred_surfaces();
+        let has_deferred = !deferred.is_empty();
+        for surface in deferred {
+            if !self.pending_deferred_surfaces.contains(&surface) {
+                self.pending_deferred_surfaces.push(surface);
+            }
+        }
+        let bare_video = self.video_sink.take_presented_bare_video();
+        if self.video_sink.take_cleared_any() {
+            self.overlay_dirty = true;
+        }
+        if has_deferred || bare_video {
+            self.video_overlay_pending = true;
+            if media_fast {
+                // Composite the newly uploaded video frame and Work toolbar overlay
+                // in a single `SDL_RenderPresent` pass.
+                self.render_surfaces();
+            }
+        }
+        if !media_fast && self.dispatch_pending_download_publishes() {
             state_changed = true;
         }
-        state_changed
+        let combined_state_changed = if media_fast {
+            if state_changed {
+                self.pending_ui_state_changed = true;
+            }
+            state_changed
+        } else {
+            state_changed | std::mem::take(&mut self.pending_ui_state_changed)
+        };
+        WorkMediaPoll {
+            state_changed: combined_state_changed,
+            progressed: hit_drain_cap,
+        }
+    }
+
+    /// Whether `render_surfaces` painted recently; launcher frames use this to
+    /// avoid double-compositing the toolbar right after a fast media present.
+    #[allow(dead_code)]
+    pub fn rendered_surfaces_within(&self, age: Duration) -> bool {
+        self.surface_render_at.is_some_and(|at| at.elapsed() < age)
+    }
+
+    /// Whether the Work surface/toolbar overlay genuinely needs a composite pass
+    /// (avoiding unconditional 62–125 Hz idle redraws on static Work sessions).
+    pub fn needs_surface_render(&self) -> bool {
+        if self.video_overlay_pending || self.overlay_dirty || self.surface_render_at.is_none() {
+            return true;
+        }
+        if let Some(rt) = self.runtime.as_ref() {
+            let target = rt
+                .windows()
+                .focused_visible_surface()
+                .and_then(|key| rt.windows().handle_for(key));
+            if target.is_some() && target != self.toolbar_window {
+                return true;
+            }
+        }
+        if let Some(gui) = self.toolbar_gui.as_ref() {
+            if gui.input_pending()
+                || gui
+                    .repaint_in(Duration::from_millis(16))
+                    .is_some_and(|delay| delay.is_zero())
+            {
+                return true;
+            }
+            // Keep a slow 2 Hz fallback only while the unpinned toolbar is expanded so
+            // its auto-hide timer still closes cleanly on a completely static desktop.
+            if self.toolbar_window.is_some()
+                && !self.toolbar.has_open_dialog()
+                && self.toolbar.is_expanded(gui.ctx.input(|i| i.time))
+                && !self.rendered_surfaces_within(Duration::from_millis(500))
+            {
+                return true;
+            }
+        }
+        false
     }
 
     /// Flushes any dirty decoded Work frames or pending opaque-black clears onto
@@ -3960,31 +4860,98 @@ impl WorkCoordinator {
         let Some(rt) = self.runtime.as_mut() else {
             return 0;
         };
+        let focused_key = rt.windows().focused_visible_surface();
+        let handle = focused_key.and_then(|key| rt.windows().handle_for(key));
+        let has_overlay = handle.is_some() && self.active_identity.is_some();
+        self.video_sink.set_defer_focused_present(has_overlay);
         let mut presented = self.video_sink.flush_to_windows(rt.windows_mut());
+        self.video_sink.set_defer_focused_present(false);
+        let mut deferred = std::mem::take(&mut self.pending_deferred_surfaces);
+        for surface in self.video_sink.take_deferred_surfaces() {
+            if !deferred.contains(&surface) {
+                deferred.push(surface);
+            }
+        }
+        let _ = self.video_sink.take_presented_bare_video();
+        let _ = self.video_sink.take_cleared_any();
+        // Present any previously deferred surface whose focus changed before this pass
+        // (or all deferred surfaces when no window is focused / no overlay is active)
+        // as bare video so no uploaded frame is ever left unpresented.
+        let mut presented_handles: Vec<NativeWindowId> = Vec::new();
+        for surface in deferred {
+            if (Some(surface) != focused_key || !has_overlay)
+                && let Some(deferred_handle) = rt.windows().handle_for(surface)
+                && rt
+                    .windows_mut()
+                    .backend_mut()
+                    .render_overlay_pass(deferred_handle, |_, _| {})
+            {
+                presented += 1;
+                presented_handles.push(deferred_handle);
+            }
+        }
         if rt.windows().backend().open_count() == 0 {
+            self.video_overlay_pending = false;
+            self.overlay_dirty = false;
+            self.surface_render_at = Some(Instant::now());
             return presented;
         }
-        let Some(focused_key) = rt.windows().focused_visible_surface() else {
-            return presented;
-        };
-        let Some(handle) = rt.windows().handle_for(focused_key) else {
+        let Some(handle) = handle else {
+            if let Some(prev) = self.toolbar_window.take() {
+                let prev_alive = rt.windows().backend().raw_window(prev).is_some();
+                if prev_alive
+                    && !presented_handles.contains(&prev)
+                    && rt
+                        .windows_mut()
+                        .backend_mut()
+                        .render_overlay_pass(prev, |_, _| {})
+                {
+                    presented += 1;
+                }
+                if let Some(gui) = self.toolbar_gui.as_mut() {
+                    if prev_alive {
+                        gui.release_renderer();
+                    }
+                    gui.renderer_changed();
+                }
+                self.toolbar_hovered = false;
+            }
+            self.video_overlay_pending = false;
+            self.overlay_dirty = false;
+            self.surface_render_at = Some(Instant::now());
             return presented;
         };
         let Some(identity) = self.active_identity.clone() else {
+            self.video_overlay_pending = false;
+            self.overlay_dirty = false;
+            self.surface_render_at = Some(Instant::now());
             return presented;
         };
         if self.toolbar_window != Some(handle) {
+            let prev_window = self.toolbar_window.take();
+            let prev_alive =
+                prev_window.is_some_and(|prev| rt.windows().backend().raw_window(prev).is_some());
+            // Re-blit bare video onto the previous window so no toolbar or dialog stays
+            // frozen on it after focus switches to `handle`.
+            if let Some(prev) = prev_window
+                && prev_alive
+                && !presented_handles.contains(&prev)
+                && rt
+                    .windows_mut()
+                    .backend_mut()
+                    .render_overlay_pass(prev, |_, _| {})
+            {
+                presented += 1;
+            }
             if let Some(gui) = self.toolbar_gui.as_mut() {
                 // H1: Release old renderer textures (if previous window is still alive) AND
                 // call `renderer_changed()` so egui rebuilds the font atlas on the new renderer!
-                if self
-                    .toolbar_window
-                    .is_some_and(|prev| rt.windows().backend().raw_window(prev).is_some())
-                {
+                if prev_alive {
                     gui.release_renderer();
                 }
                 gui.renderer_changed();
             }
+            self.toolbar_hovered = false;
             self.toolbar_window = Some(handle);
         }
         let gui = self.toolbar_gui.get_or_insert_with(|| {
@@ -4043,6 +5010,9 @@ impl WorkCoordinator {
         if drew {
             presented = presented.max(1);
         }
+        self.surface_render_at = Some(Instant::now());
+        self.video_overlay_pending = false;
+        self.overlay_dirty = false;
         presented
     }
 
@@ -4123,6 +5093,7 @@ impl WorkCoordinator {
                 self.toolbar.close_dialog();
                 self.toolbar_dialog_identity = None;
                 self.pen_contact = None;
+                self.overlay_dirty = true;
                 let _ = rt.handle_release_input(&mut self.video_sink);
                 let _ = self.video_sink.flush_to_windows(rt.windows_mut());
                 self.flush_local_media_teardown();
@@ -4182,43 +5153,78 @@ impl WorkCoordinator {
                     SDL_EVENT_MOUSE_BUTTON_DOWN | SDL_EVENT_MOUSE_BUTTON_UP => {
                         event.button.windowID.0 == tb_sdl_id
                     }
+                    SDL_EVENT_MOUSE_WHEEL => event.wheel.windowID.0 == tb_sdl_id,
                     SDL_EVENT_KEY_DOWN | SDL_EVENT_KEY_UP => event.key.windowID.0 == tb_sdl_id,
+                    SDL_EVENT_TEXT_INPUT => event.text.windowID.0 == tb_sdl_id,
+                    SDL_EVENT_TEXT_EDITING => event.edit.windowID.0 == tb_sdl_id,
+                    SDL_EVENT_WINDOW_MOUSE_LEAVE => event.window.windowID.0 == tb_sdl_id,
                     _ => false,
                 }
             };
             if targets_tb_window {
                 let scale = crate::gui::Scale::of(tb_win);
-                let wants_input = self.toolbar.has_open_dialog()
-                    || match kind {
-                        SDL_EVENT_MOUSE_MOTION => {
-                            // SAFETY: `event.motion` is the active union member for `SDL_EVENT_MOUSE_MOTION`.
-                            let (x, y) = unsafe { (event.motion.x, event.motion.y) };
-                            let pos = gui.sdl_point_to_egui(x, y, scale);
-                            self.toolbar.hit_test_point(pos) || gui.ctx.egui_wants_pointer_input()
+                if kind == SDL_EVENT_WINDOW_MOUSE_LEAVE {
+                    if self.toolbar_hovered || self.toolbar.has_open_dialog() {
+                        let _ = gui.handle(event, scale);
+                        self.toolbar_hovered = false;
+                        self.overlay_dirty = true;
+                    }
+                } else {
+                    let wants_input = self.toolbar.has_open_dialog()
+                        || match kind {
+                            SDL_EVENT_MOUSE_MOTION => {
+                                // SAFETY: `event.motion` is the active union member for `SDL_EVENT_MOUSE_MOTION`.
+                                let (x, y) = unsafe { (event.motion.x, event.motion.y) };
+                                let pos = gui.sdl_point_to_egui(x, y, scale);
+                                self.toolbar.hit_test_point(pos)
+                                    || gui.ctx.egui_wants_pointer_input()
+                            }
+                            SDL_EVENT_MOUSE_BUTTON_DOWN | SDL_EVENT_MOUSE_BUTTON_UP => {
+                                // SAFETY: `event.button` is the active union member for mouse button events.
+                                let (x, y) = unsafe { (event.button.x, event.button.y) };
+                                let pos = gui.sdl_point_to_egui(x, y, scale);
+                                self.toolbar.hit_test_point(pos)
+                                    || gui.ctx.egui_wants_pointer_input()
+                            }
+                            SDL_EVENT_MOUSE_WHEEL => {
+                                // SAFETY: `event.wheel` is the active union member for `SDL_EVENT_MOUSE_WHEEL`.
+                                let (x, y) = unsafe { (event.wheel.mouse_x, event.wheel.mouse_y) };
+                                let pos = gui.sdl_point_to_egui(x, y, scale);
+                                self.toolbar.hit_test_point(pos)
+                                    || gui.ctx.egui_wants_pointer_input()
+                            }
+                            SDL_EVENT_KEY_DOWN
+                            | SDL_EVENT_KEY_UP
+                            | SDL_EVENT_TEXT_INPUT
+                            | SDL_EVENT_TEXT_EDITING => gui.ctx.egui_wants_keyboard_input(),
+                            _ => false,
+                        };
+                    if wants_input {
+                        if kind == SDL_EVENT_MOUSE_MOTION {
+                            self.toolbar_hovered = true;
                         }
-                        SDL_EVENT_MOUSE_BUTTON_DOWN | SDL_EVENT_MOUSE_BUTTON_UP => {
-                            // SAFETY: `event.button` is the active union member for mouse button events.
-                            let (x, y) = unsafe { (event.button.x, event.button.y) };
-                            let pos = gui.sdl_point_to_egui(x, y, scale);
-                            self.toolbar.hit_test_point(pos) || gui.ctx.egui_wants_pointer_input()
+                        let _ = gui.handle(event, scale);
+                        self.overlay_dirty = true;
+                        if self.toolbar.has_open_dialog()
+                            || matches!(
+                                kind,
+                                SDL_EVENT_MOUSE_BUTTON_DOWN
+                                    | SDL_EVENT_MOUSE_BUTTON_UP
+                                    | SDL_EVENT_MOUSE_WHEEL
+                                    | SDL_EVENT_KEY_DOWN
+                                    | SDL_EVENT_KEY_UP
+                                    | SDL_EVENT_TEXT_INPUT
+                                    | SDL_EVENT_TEXT_EDITING
+                            )
+                        {
+                            return true;
                         }
-                        SDL_EVENT_KEY_DOWN | SDL_EVENT_KEY_UP => {
-                            gui.ctx.egui_wants_keyboard_input()
-                        }
-                        _ => false,
-                    };
-                if wants_input {
-                    let _ = gui.handle(event, scale);
-                    if self.toolbar.has_open_dialog()
-                        || matches!(
-                            kind,
-                            SDL_EVENT_MOUSE_BUTTON_DOWN
-                                | SDL_EVENT_MOUSE_BUTTON_UP
-                                | SDL_EVENT_KEY_DOWN
-                                | SDL_EVENT_KEY_UP
-                        )
-                    {
-                        return true;
+                    } else if kind == SDL_EVENT_MOUSE_MOTION && self.toolbar_hovered {
+                        // Pointer left the top-edge/toolbar into remote content: forward the
+                        // motion so egui clears hover state and auto-hide fires cleanly.
+                        self.toolbar_hovered = false;
+                        let _ = gui.handle(event, scale);
+                        self.overlay_dirty = true;
                     }
                 }
             }
@@ -4273,8 +5279,12 @@ impl WorkCoordinator {
             match kind {
                 SDL_EVENT_WINDOW_MOVED
                 | SDL_EVENT_WINDOW_RESIZED
+                | SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED
+                | SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED
+                | SDL_EVENT_WINDOW_DISPLAY_CHANGED
                 | SDL_EVENT_WINDOW_MINIMIZED
                 | SDL_EVENT_WINDOW_RESTORED
+                | SDL_EVENT_WINDOW_EXPOSED
                 | SDL_EVENT_WINDOW_CLOSE_REQUESTED
                 | SDL_EVENT_WINDOW_FOCUS_GAINED
                 | SDL_EVENT_WINDOW_FOCUS_LOST => {
@@ -4286,6 +5296,7 @@ impl WorkCoordinator {
                     let Some(surface) = rt.windows().surface_for_handle(handle) else {
                         return true;
                     };
+                    self.overlay_dirty = true;
                     match kind {
                         SDL_EVENT_WINDOW_MOVED => {
                             rt.handle_window_move(surface, event.window.data1, event.window.data2);
@@ -4294,6 +5305,17 @@ impl WorkCoordinator {
                             let w = event.window.data1.max(1) as u32;
                             let h = event.window.data2.max(1) as u32;
                             rt.handle_window_resize(surface, w, h);
+                        }
+                        SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED
+                        | SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED
+                        | SDL_EVENT_WINDOW_DISPLAY_CHANGED => {
+                            if let Some(raw_win) = rt.windows().backend().raw_window(handle) {
+                                let (mut w, mut h) = (0, 0);
+                                let _ = SDL_GetWindowSize(raw_win, &mut w, &mut h);
+                                if w > 0 && h > 0 {
+                                    rt.handle_window_resize(surface, w as u32, h as u32);
+                                }
+                            }
                         }
                         SDL_EVENT_WINDOW_MINIMIZED => {
                             rt.handle_window_minimize(surface);
@@ -4309,6 +5331,7 @@ impl WorkCoordinator {
                             rt.handle_window_focus(surface);
                         }
                         SDL_EVENT_WINDOW_FOCUS_LOST => {
+                            self.toolbar_hovered = false;
                             self.pen_contact = None;
                             let _ = rt.handle_focus_loss(&mut self.video_sink);
                             let _ = self.video_sink.flush_to_windows(rt.windows_mut());
@@ -4525,6 +5548,7 @@ impl WorkCoordinator {
                 && let (Some(scale), Some(gui)) = (scale, self.toolbar_gui.as_mut())
             {
                 let _ = gui.handle_pen_as_pointer(event, scale);
+                self.overlay_dirty = true;
             }
             return true;
         }
@@ -4898,6 +5922,7 @@ mod tests {
             listener.local_addr().unwrap().port()
         };
         let unreachable_ticket = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "unreachable_work_token".into(),
             generation: 7,
             role: WireRole::Control,
@@ -4952,6 +5977,7 @@ mod tests {
         });
 
         let ticket = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "live_work_token_1".into(),
             generation: 7,
             role: WireRole::Control,
@@ -5086,6 +6112,7 @@ mod tests {
         });
 
         let ticket = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "handoff_live_tok".into(),
             generation: 7,
             role: WireRole::Control,
@@ -5112,6 +6139,7 @@ mod tests {
         // Host answers Handoff with the retired visit as a 'released' ticket ack;
         // coordinator must tear down locally and NEVER attempt to dial it.
         let released_ack = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "released".into(),
             generation: 7,
             role: WireRole::Control,
@@ -5146,6 +6174,82 @@ mod tests {
                 .status_notice
                 .is_none(),
             "handoff teardown must not produce a dial error notice"
+        );
+
+        let _ = done_tx.send(());
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn coordinator_incoming_handoff_ticket_attaches_fresh_controller() {
+        let (mut hosts, id, identity) = setup_host(true);
+        let mut coord = WorkCoordinator::new();
+        let mut launcher = test_launcher();
+
+        coord.handle_event(
+            id,
+            WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+            &mut launcher,
+            &mut hosts,
+        );
+
+        let server = nightjar_core::work_connection::loopback::LoopbackWorkServer::bind(
+            &identity,
+            identity.certificate_der().to_vec(),
+            vec![nightjar_core::work_connection::ALPN.to_vec()],
+        )
+        .unwrap();
+        let live_port = server.port();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let server_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport("incoming_handoff_tok", 7, std::time::Duration::from_secs(5))
+                .expect("loopback TLS 1.3 accept");
+            let _ = done_rx.recv();
+            transport.close();
+        });
+
+        let ticket = AttachmentTicket {
+            resume_binding: None,
+            attachment_token: "incoming_handoff_tok".into(),
+            generation: 7,
+            role: WireRole::Control,
+            scope: "apps".into(),
+            work_alpn: WORK_ALPN.into(),
+            work_port: live_port,
+        };
+        coord.register_pending_session_request_for_test(id, 1, SessionAction::Handoff {});
+        coord.handle_event(
+            id,
+            WorkstationEvent::Session {
+                request_id: 1,
+                action: SessionAction::Handoff {},
+                result: Ok(SessionReply::Ticket {
+                    request_id: 1,
+                    ticket,
+                }),
+            },
+            &mut launcher,
+            &mut hosts,
+        );
+
+        assert!(coord.has_active_session());
+        let entry = coord.hosts.get(&id).unwrap();
+        assert_eq!(
+            entry.ticket.as_ref().map(|t| t.attachment_token.as_str()),
+            Some("incoming_handoff_tok")
+        );
+        assert_eq!(entry.extras.ticket_scope.as_deref(), Some("apps"));
+        assert_eq!(
+            hosts
+                .get(id)
+                .unwrap()
+                .native
+                .work
+                .as_ref()
+                .unwrap()
+                .status_notice,
+            None
         );
 
         let _ = done_tx.send(());
@@ -5250,6 +6354,7 @@ mod tests {
         });
 
         let ticket = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "persistent_sink_tok".into(),
             generation: 7,
             role: WireRole::Control,
@@ -5492,6 +6597,7 @@ mod tests {
         });
 
         let ticket = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "coord_webauthn_tok".into(),
             generation: 7,
             role: WireRole::Control,
@@ -5705,6 +6811,7 @@ mod tests {
 
         // Attach Host A and record its immutable identity + a queued toolbar intent & drop.
         let ticket_a = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "tok_host_a".into(),
             generation: 7,
             role: WireRole::Control,
@@ -5748,6 +6855,7 @@ mod tests {
                 transfer_id: 99,
                 name: "stale.pdf".into(),
                 direction: TransferDirection::Download,
+                origin: nightjar_desktop_ui::ui::work::TransferOrigin::Direct,
                 bytes_done: 5,
                 bytes_total: 10,
                 status: TransferStatus::InProgress,
@@ -5759,6 +6867,7 @@ mod tests {
 
         // Replace active session with Host B.
         let ticket_b = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "tok_host_b".into(),
             generation: 9,
             role: WireRole::Control,
@@ -5853,6 +6962,7 @@ mod tests {
         });
         // B5: Attach with a real `"apps"` ticket — NO manual `work.presentation = AppWindows` override!
         let ticket = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "b5_tok".into(),
             generation: 7,
             role: WireRole::Control,
@@ -6308,6 +7418,106 @@ mod tests {
     }
 
     #[test]
+    fn clipboard_file_upload_refuses_without_both_grants_or_attachment() {
+        let (mut hosts, id, _) = setup_host(true);
+        let mut coord = WorkCoordinator::new();
+        let mut launcher = test_launcher();
+        let client_display = ClientDisplay {
+            width: 1920,
+            height: 1080,
+            refresh_millihz: 60_000,
+            hdr: false,
+        };
+
+        let mut status = work_status(WorkPhase::Active, true);
+        status.caller.clipboard_write = false;
+        status.caller.files_write = true;
+        coord.handle_event(
+            id,
+            WorkstationEvent::Status(Ok(status)),
+            &mut launcher,
+            &mut hosts,
+        );
+        coord.dispatch_intent(
+            id,
+            WorkIntent::UploadClipboardFile,
+            &mut launcher,
+            &mut hosts,
+            client_display,
+        );
+        assert!(
+            hosts
+                .get(id)
+                .unwrap()
+                .native
+                .work
+                .as_ref()
+                .unwrap()
+                .status_notice
+                .as_deref()
+                .is_some_and(|notice| notice.contains("Clipboard write"))
+        );
+
+        let mut status = work_status(WorkPhase::Active, true);
+        status.caller.clipboard_write = true;
+        status.caller.files_write = false;
+        coord.handle_event(
+            id,
+            WorkstationEvent::Status(Ok(status)),
+            &mut launcher,
+            &mut hosts,
+        );
+        coord.dispatch_intent(
+            id,
+            WorkIntent::UploadClipboardFile,
+            &mut launcher,
+            &mut hosts,
+            client_display,
+        );
+        assert!(
+            hosts
+                .get(id)
+                .unwrap()
+                .native
+                .work
+                .as_ref()
+                .unwrap()
+                .status_notice
+                .as_deref()
+                .is_some_and(|notice| notice.contains("Files write"))
+        );
+
+        let mut status = work_status(WorkPhase::Active, true);
+        status.caller.clipboard_write = true;
+        status.caller.files_write = true;
+        coord.handle_event(
+            id,
+            WorkstationEvent::Status(Ok(status)),
+            &mut launcher,
+            &mut hosts,
+        );
+        coord.dispatch_intent(
+            id,
+            WorkIntent::UploadClipboardFile,
+            &mut launcher,
+            &mut hosts,
+            client_display,
+        );
+        assert!(
+            hosts
+                .get(id)
+                .unwrap()
+                .native
+                .work
+                .as_ref()
+                .unwrap()
+                .status_notice
+                .as_deref()
+                .is_some_and(|notice| notice.contains("Attach to the workstation"))
+        );
+    }
+
+    #[test]
     fn h7_read_only_active_share_refuses_drop_without_redirecting() {
         use nightjar_desktop_ui::ui::work::WorkSharedFolder;
 
@@ -6345,6 +7555,7 @@ mod tests {
             work.file_browser.active_share_read_only = true;
         }
         let dummy_ticket = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "h7_tok".into(),
             generation: 7,
             role: WireRole::Control,
@@ -6469,6 +7680,7 @@ mod tests {
 
         // 1. Attach Host A (generation 7, revision 3).
         let ticket_a = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "b2_tok_a".into(),
             generation: 7,
             role: WireRole::Control,
@@ -6513,6 +7725,7 @@ mod tests {
         // 2. B3: Uncorrelated `Start` / `Resume` / `Watch` reply (NO pending request!) MUST be
         //    discarded WITHOUT displacing Host A or resetting its state!
         let ticket_b = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "b2_tok_b".into(),
             generation: 7, // Intentionally identical generation & revision as Host A!
             role: WireRole::Control,
@@ -6675,6 +7888,7 @@ mod tests {
 
         // Initial `"apps"` attachment initializes BOTH WorkHostState and Runtime windows to AppWindows!
         let ticket = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "b5_sync_tok".into(),
             generation: 7,
             role: WireRole::Control,
@@ -6773,6 +7987,7 @@ mod tests {
         coord.handle_event(
             id,
             WorkstationEvent::Viewers(Ok(Viewers {
+                invitees: None,
                 request_id: 99,
                 revision: 3,
                 generation: 7,
@@ -6966,6 +8181,7 @@ mod tests {
         });
 
         let ticket = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "b1_geom_tok".into(),
             generation: 7,
             role: WireRole::Control,
@@ -7137,6 +8353,55 @@ mod tests {
         };
         use std::time::Duration;
 
+        fn offer_files(
+            transport: &mut nightjar_core::work_connection::ServerTransport,
+            token: &str,
+            generation: u64,
+            count: u8,
+            after_bind: impl FnOnce(),
+        ) {
+            let granted = ClipboardAccess {
+                read: true,
+                write: false,
+                files_read: true,
+                files_write: false,
+            };
+            let mut channel = transport
+                .respond(|srv, raw, send| -> Result<_, WireError> {
+                    let verified = srv.receive(token, generation, raw)?;
+                    let (channel, reply) = verified.clipboard([0xC0 + count; 16], granted)?;
+                    if !send(&reply) {
+                        return Err(WireError::Unavailable);
+                    }
+                    Ok(channel)
+                })
+                .expect("bind the authenticated clipboard");
+            after_bind();
+            let entries = (1..=count)
+                .map(|idx| FileEntry {
+                    share: 1,
+                    source: 100 + u64::from(idx),
+                    version: 1,
+                    size: 64,
+                    sha256: [idx; 32],
+                    name: format!("offer-{idx}.bin"),
+                })
+                .collect();
+            let record = channel
+                .seal(&Item::Files(entries))
+                .expect("seal file offers");
+            let route = transport
+                .route(Service::Clipboard)
+                .cloned()
+                .expect("clipboard route");
+            if route.interleaved() {
+                let ticket = transport.queue_clipboard(&route, record).unwrap();
+                while !transport.flush_clipboard(&route, &ticket).unwrap() {}
+            } else {
+                transport.send(&record).unwrap();
+            }
+        }
+
         let (mut hosts, id, identity) = setup_host(true);
         let mut coord = WorkCoordinator::new();
         let mut launcher = test_launcher();
@@ -7201,6 +8466,10 @@ mod tests {
                 if raw.starts_with(b"RWST") {
                     continue;
                 }
+                if raw.starts_with(b"RWBN") && matches!(raw.get(5), Some(3 | 9)) {
+                    offer_files(&mut transport, "h4_tok_1", 7, 3, || {});
+                    continue;
+                }
                 if raw.starts_with(b"RWBN") && raw.get(5) == Some(&7) {
                     file_reqs += 1;
                     if file_reqs == 2 {
@@ -7249,9 +8518,8 @@ mod tests {
         //  3. Transmits a fresh matching `Item::Files` offer (`offer-1.bin`) over the live
         //     TLS clipboard route, then VALIDATES and ACCEPTS the client's `RWBN` kind 7!
         let th2 = std::thread::spawn(move || {
-            use nightjar_core::work_connection::Service;
             let mut transport = srv2
-                .accept_transport("h4_tok_2", 7, Duration::from_secs(5))
+                .accept_transport("h4_tok_2", 8, Duration::from_secs(5))
                 .expect("accept srv2");
             let mut fresh_offer_sent = false;
             let mut accepted_kind7 = false;
@@ -7261,58 +8529,18 @@ mod tests {
                     continue;
                 }
                 if raw.starts_with(b"RWBN") && matches!(raw.get(5), Some(3 | 9)) {
-                    let granted = ClipboardAccess {
-                        read: true,
-                        write: false,
-                        files_read: true,
-                        files_write: false,
-                    };
-                    if let Ok(mut ch) =
-                        transport.respond(|srv, req_raw, send| -> Result<_, WireError> {
-                            let verified = srv.receive("h4_tok_2", 7, req_raw)?;
-                            let (ch, reply) = verified.clipboard([0xC2; 16], granted)?;
-                            if !send(&reply) {
-                                return Err(WireError::Unavailable);
-                            }
-                            Ok(ch)
-                        })
-                    {
-                        let _ = srv2_clip_bound_tx.send(());
-                        if srv2_send_offer_rx
+                    offer_files(&mut transport, "h4_tok_2", 8, 1, || {
+                        srv2_clip_bound_tx.send(()).unwrap();
+                        srv2_send_offer_rx
                             .recv_timeout(Duration::from_secs(5))
-                            .is_ok()
-                        {
-                            let item = Item::Files(vec![FileEntry {
-                                share: 1,
-                                source: 101,
-                                version: 1,
-                                size: 64,
-                                sha256: [1u8; 32],
-                                name: "offer-1.bin".into(),
-                            }]);
-                            let record = ch.seal(&item).expect("seal fresh clipboard file offer");
-                            if let Some(route) = transport.route(Service::Clipboard).cloned() {
-                                if route.interleaved() {
-                                    let ticket = transport
-                                        .queue_clipboard(&route, record)
-                                        .expect("queue fresh clipboard offer");
-                                    while !transport
-                                        .flush_clipboard(&route, &ticket)
-                                        .expect("flush fresh clipboard offer")
-                                    {
-                                    }
-                                } else {
-                                    transport.send(&record).expect("send fresh clipboard offer");
-                                }
-                                fresh_offer_sent = true;
-                            }
-                        }
-                    }
+                            .unwrap();
+                    });
+                    fresh_offer_sent = true;
                 } else if raw.starts_with(b"RWBN") && raw.get(5) == Some(&7) {
                     if !fresh_offer_sent {
                         srv2_premature_srv.store(true, Ordering::SeqCst);
                         let _ = transport.respond(|srv, req_raw, _send| -> Result<(), WireError> {
-                            let _ = srv.receive("h4_tok_2", 7, req_raw)?;
+                            let _ = srv.receive("h4_tok_2", 8, req_raw)?;
                             Err(WireError::Denied)
                         });
                         break;
@@ -7328,7 +8556,7 @@ mod tests {
                     };
                     if let Ok(ch) =
                         transport.respond(|srv, req_raw, send| -> Result<_, WireError> {
-                            let verified = srv.receive("h4_tok_2", 7, req_raw)?;
+                            let verified = srv.receive("h4_tok_2", 8, req_raw)?;
                             let (_req, ch, reply) =
                                 verified.file([0xB9; 16], expected_file, false)?;
                             if !send(&reply) {
@@ -7343,7 +8571,7 @@ mod tests {
                     }
                 } else if raw.starts_with(b"RWBN") {
                     let _ = transport.respond(|srv, req_raw, _send| -> Result<(), WireError> {
-                        let _ = srv.receive("h4_tok_2", 7, req_raw)?;
+                        let _ = srv.receive("h4_tok_2", 8, req_raw)?;
                         Err(WireError::Denied)
                     });
                 }
@@ -7354,6 +8582,7 @@ mod tests {
         });
 
         let ticket1 = AttachmentTicket {
+            resume_binding: Some("fee1471200c4413891d90e8c64980b17".into()),
             attachment_token: "h4_tok_1".into(),
             generation: 7,
             role: WireRole::Control,
@@ -7447,35 +8676,22 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
 
-        // Seed all 3 inbound clipboard file offers (`1`, `2`, `3`) in one `Item::Files` batch!
-        let offer_ids: Vec<u64> = {
-            let rt = coord.runtime.as_mut().unwrap();
-            rt.media_clipboard_mut().set_access(ClipboardAccess {
-                read: true,
-                write: false,
-                files_read: true,
-                files_write: false,
-            });
-            let rev = rt.media_clipboard().current_revision();
-            let entries: Vec<FileEntry> = (1..=3u64)
-                .map(|idx| FileEntry {
-                    share: 1,
-                    source: 100 + idx,
-                    version: 1,
-                    size: 64,
-                    sha256: [idx as u8; 32],
-                    name: format!("offer-{idx}.bin"),
-                })
-                .collect();
-            let (_, _) = rt
-                .media_clipboard_mut()
-                .accept_remote_item(rev, Item::Files(entries))
-                .unwrap();
-            rt.media_clipboard()
-                .pending_file_offers()
-                .into_iter()
-                .map(|o| o.offer_id)
-                .collect()
+        // A local grant alone is insufficient. Wait for all three authenticated offers.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let offer_ids: Vec<u64> = loop {
+            let _ = coord.poll_runtime();
+            let _ = coord.drain_intents(&mut launcher, &mut hosts, client_display);
+            let rt = coord.runtime.as_ref().unwrap();
+            let offers = rt.media_clipboard().pending_file_offers();
+            if !offers.is_empty() {
+                assert!(rt.clipboard_file_download_ready());
+                break offers.into_iter().map(|o| o.offer_id).collect();
+            }
+            assert!(
+                Instant::now() < deadline,
+                "initial clipboard offers did not arrive"
+            );
+            std::thread::sleep(Duration::from_millis(5));
         };
         assert_eq!(offer_ids.len(), 3);
         let (o1, o2, o3) = (offer_ids[0], offer_ids[1], offer_ids[2]);
@@ -7716,6 +8932,7 @@ mod tests {
                 result: Ok(SessionReply::Ticket {
                     request_id: disconnect_req_id,
                     ticket: AttachmentTicket {
+                        resume_binding: None,
                         attachment_token: "released".into(),
                         generation: 7,
                         role: WireRole::Control,
@@ -7739,9 +8956,9 @@ mod tests {
             "H4: Disconnect must refresh authoritative status before sending Resume"
         );
 
-        // Deliver authoritative post-disconnect Status with incremented host revision 11!
-        let mut post_disconnect_status = work_status(WorkPhase::Detached, true);
-        post_disconnect_status.generation = 7;
+        // Last-device detach advances both the host generation and revision.
+        let mut post_disconnect_status = work_status(WorkPhase::Detached, false);
+        post_disconnect_status.generation = 8;
         post_disconnect_status.revision = 11;
         post_disconnect_status.caller.clipboard_read = true;
         post_disconnect_status.caller.files_read = true;
@@ -7761,24 +8978,25 @@ mod tests {
             Some(FileTransportResetStage::Resuming { resume_request_id }) => *resume_request_id,
             other => panic!("expected automatic Resume after Status refresh, got {other:?}"),
         };
-        let sent_resume_rev = coord
+        let pending_resume = coord
             .hosts
             .get(&id)
             .unwrap()
             .pending_session_requests
             .get(&resume_req_id)
-            .expect("pending Resume request")
-            .expected_revision;
+            .expect("pending Resume request");
+        assert_eq!(pending_resume.expected_generation, 8);
         assert_eq!(
-            sent_resume_rev, 11,
+            pending_resume.expected_revision, 11,
             "H4: Resume must send the refreshed post-disconnect host revision (11), not stale pre-disconnect revision"
         );
 
         // Host answers Resume with fresh ticket pointing to Server #2 -> rebinds queued offer #1
         // WITHOUT fabricating a local offer snapshot on the fresh clipboard adapter!
         let ticket2 = AttachmentTicket {
+            resume_binding: Some("fee1471200c4413891d90e8c64980b17".into()),
             attachment_token: "h4_tok_2".into(),
-            generation: 7,
+            generation: 8,
             role: WireRole::Control,
             scope: "desktop".into(),
             work_alpn: WORK_ALPN.into(),
@@ -7934,6 +9152,7 @@ mod tests {
             tr.close();
         });
         let ticket = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "h7_page_tok".into(),
             generation: 7,
             role: WireRole::Control,
@@ -8121,6 +9340,7 @@ mod tests {
             tr.close();
         });
         let ticket = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "m3_sat_tok".into(),
             generation: 7,
             role: WireRole::Control,
@@ -8316,6 +9536,7 @@ mod tests {
         });
 
         let ticket = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "b1_desk_tok".into(),
             generation: 7,
             role: WireRole::Control,
@@ -8508,6 +9729,7 @@ mod tests {
         });
 
         let ticket_b = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "b1_apps_tok".into(),
             generation: 7,
             role: WireRole::Control,
@@ -8642,6 +9864,7 @@ mod tests {
                 result: Ok(SessionReply::Ticket {
                     request_id: 1,
                     ticket: AttachmentTicket {
+                        resume_binding: None,
                         attachment_token: "b2_tok_1".into(),
                         generation: 7,
                         role: WireRole::Control,
@@ -8691,6 +9914,7 @@ mod tests {
                 result: Ok(SessionReply::Ticket {
                     request_id: 2,
                     ticket: AttachmentTicket {
+                        resume_binding: None,
                         attachment_token: "b2_tok_2".into(),
                         generation: 7,
                         role: WireRole::Control,
@@ -8763,6 +9987,7 @@ mod tests {
                 result: Ok(SessionReply::Ticket {
                     request_id: 3,
                     ticket: AttachmentTicket {
+                        resume_binding: None,
                         attachment_token: "b2_tok_3".into(),
                         generation: 7,
                         role: WireRole::Control,
@@ -8844,6 +10069,7 @@ mod tests {
                 result: Ok(SessionReply::Ticket {
                     request_id: 10,
                     ticket: AttachmentTicket {
+                        resume_binding: None,
                         attachment_token: "b3_tok_1".into(),
                         generation: 7,
                         role: WireRole::Control,
@@ -8936,6 +10162,7 @@ mod tests {
                 result: Ok(SessionReply::Ticket {
                     request_id: 11,
                     ticket: AttachmentTicket {
+                        resume_binding: None,
                         attachment_token: "b3_stale_tok".into(),
                         generation: 7,
                         role: WireRole::Control,
@@ -8982,6 +10209,7 @@ mod tests {
                 result: Ok(SessionReply::Ticket {
                     request_id: 21,
                     ticket: AttachmentTicket {
+                        resume_binding: None,
                         attachment_token: "b3_tok_2".into(),
                         generation: 7,
                         role: WireRole::Control,
@@ -9098,6 +10326,7 @@ mod tests {
                 result: Ok(SessionReply::Ticket {
                     request_id: 1,
                     ticket: AttachmentTicket {
+                        resume_binding: None,
                         attachment_token: "b4_cancel_tok".into(),
                         generation: 7,
                         role: WireRole::Control,
@@ -9279,6 +10508,7 @@ mod tests {
             &mut hosts,
         );
         let viewers_rev3 = Viewers {
+            invitees: None,
             revision: 3,
             generation: 7,
             request_id: 1,
@@ -9355,6 +10585,7 @@ mod tests {
         coord.handle_event(
             id,
             WorkstationEvent::Viewers(Ok(Viewers {
+                invitees: None,
                 revision: 99,
                 generation: 6,
                 request_id: 3,
@@ -9391,6 +10622,7 @@ mod tests {
         coord.handle_event(
             id,
             WorkstationEvent::Viewers(Ok(Viewers {
+                invitees: None,
                 revision: 99,
                 generation: 7,
                 request_id: 4,
@@ -9407,6 +10639,7 @@ mod tests {
         coord.handle_event(
             id,
             WorkstationEvent::Viewers(Ok(Viewers {
+                invitees: None,
                 revision: 4,
                 generation: 0,
                 request_id: 5,
@@ -9471,6 +10704,7 @@ mod tests {
                 result: Ok(SessionReply::Ticket {
                     request_id: 1,
                     ticket: AttachmentTicket {
+                        resume_binding: None,
                         attachment_token: "h1_drop_tok".into(),
                         generation: 7,
                         role: WireRole::Control,
@@ -9613,6 +10847,7 @@ mod tests {
                 result: Ok(SessionReply::Ticket {
                     request_id: 1,
                     ticket: AttachmentTicket {
+                        resume_binding: None,
                         attachment_token: "h3_pen_tok".into(),
                         generation: 7,
                         role: WireRole::Control,
@@ -9969,7 +11204,6 @@ mod tests {
             &mut hosts,
         );
 
-        // 1. Generation mismatch during RefreshingStatus MUST abort the reset cleanly!
         let old_identity = AttachmentIdentity {
             host_id: id,
             attachment_epoch: 1,
@@ -9995,35 +11229,64 @@ mod tests {
             offer: old_offer.clone(),
             requires_fresh_host_offer: false,
         });
-        coord.pending_file_transport_reset = Some(PendingFileTransportReset {
-            host_id: id,
-            generation: 7,
-            stage: FileTransportResetStage::RefreshingStatus,
-            queued_ops,
-        });
-        let mut mismatched_status = work_status(WorkPhase::Detached, true);
-        mismatched_status.generation = 8;
-        mismatched_status.revision = 1;
-        coord.handle_event(
-            id,
-            WorkstationEvent::Status(Ok(mismatched_status)),
-            &mut launcher,
-            &mut hosts,
-        );
-        assert!(
-            coord.pending_file_transport_reset.is_none(),
-            "H4: generation mismatch during RefreshingStatus must abort transport reset"
-        );
-        assert!(
+        // A reset revision, a generation gap, or withdrawn control each retire
+        // saved state even when the pending operation still has a file grant.
+        for (generation, revision, control) in [(8, 1, true), (9, 11, true), (8, 11, false)] {
+            coord.hosts.get_mut(&id).unwrap().latest_status = Some((7, 10));
+            let mut rt = WorkSessionRuntime::open_from_ticket(
+                id,
+                AttachmentTicket {
+                    resume_binding: None,
+                    attachment_token: "before_reset".into(),
+                    generation: 7,
+                    role: WireRole::Control,
+                    scope: "desktop".into(),
+                    work_alpn: WORK_ALPN.into(),
+                    work_port: 47991,
+                },
+                &hosts.get(id).unwrap().connect_record(),
+                &identity,
+                SdlWindowBackend::new(),
+            )
+            .unwrap();
+            rt.handle_disconnect(&mut coord.video_sink);
             coord
-                .hosts
-                .get(&id)
-                .is_none_or(|e| e.pending_session_requests.is_empty()),
-            "H4: generation mismatch must NOT dispatch Resume for a different generation"
-        );
+                .detached_sessions
+                .insert(id, rt.into_detached_session().unwrap());
+            coord.pending_file_transport_reset = Some(PendingFileTransportReset {
+                host_id: id,
+                generation: 7,
+                revision: 10,
+                stage: FileTransportResetStage::RefreshingStatus,
+                queued_ops: queued_ops.clone(),
+            });
+            let mut status = work_status(WorkPhase::Detached, false);
+            status.generation = generation;
+            status.revision = revision;
+            status.caller.control = control;
+            status.caller.files_read = true;
+            coord.handle_event(
+                id,
+                WorkstationEvent::Status(Ok(status)),
+                &mut launcher,
+                &mut hosts,
+            );
+            assert!(coord.pending_file_transport_reset.is_none());
+            assert!(!coord.detached_sessions.contains_key(&id));
+            assert!(coord.hosts[&id].pending_session_requests.is_empty());
+        }
 
         // 2. Reused numeric offer_id == 1 on a reattached adapter must NEVER collide with a
         //    rebound queued ClipboardDownload (`requires_fresh_host_offer: true`) of another file!
+        let mut status = work_status(WorkPhase::Detached, false);
+        status.caller.files_read = true;
+        status.capabilities.files_download = true;
+        coord.handle_event(
+            id,
+            WorkstationEvent::Status(Ok(status)),
+            &mut launcher,
+            &mut hosts,
+        );
         let srv = LoopbackWorkServer::bind(
             &identity,
             identity.certificate_der().to_vec(),
@@ -10040,6 +11303,7 @@ mod tests {
             transport.close();
         });
         let ticket = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "h4_reuse_tok".into(),
             generation: 7,
             role: WireRole::Control,
@@ -10134,5 +11398,550 @@ mod tests {
         let _ = done_tx.send(());
         coord.shutdown();
         th.join().unwrap();
+    }
+
+    #[test]
+    fn non_session_reply_revisions_advance_monotonically_and_authorize_next_session_action() {
+        use nightjar_core::http::native_api::workstation::{
+            Apps, Displays, Manage, MemberSummary, ViewerEntry, Viewers, WorkDisplay,
+        };
+
+        let (mut hosts, id, _) = setup_host(true);
+        let mut coord = WorkCoordinator::new();
+        let mut launcher = test_launcher();
+        let client_display = ClientDisplay {
+            width: 1920,
+            height: 1080,
+            refresh_millihz: 60_000,
+            hdr: false,
+        };
+        let mut status = work_status(WorkPhase::Active, true);
+        status.generation = 7;
+        status.revision = 3;
+        status.viewers = vec![MemberSummary {
+            role: WireRole::Viewer,
+            device: "Tablet".into(),
+            since_unix_ms: 1_700_000_000_000,
+        }];
+        coord.handle_event(
+            id,
+            WorkstationEvent::Status(Ok(status)),
+            &mut launcher,
+            &mut hosts,
+        );
+        assert_eq!(
+            hosts
+                .get(id)
+                .unwrap()
+                .native
+                .work
+                .as_ref()
+                .unwrap()
+                .revision,
+            3
+        );
+        assert_eq!(coord.hosts[&id].latest_status, Some((7, 3)));
+
+        // Invite/Remove answer with the host's updated Book revision.
+        let viewers_rev5 = Viewers {
+            revision: 5,
+            generation: 7,
+            request_id: 1,
+            viewers: vec![ViewerEntry {
+                visit: 42,
+                role: WireRole::Viewer,
+                device: "Tablet".into(),
+                since_unix_ms: 1_700_000_000_000,
+            }],
+            invitees: None,
+        };
+        coord.handle_event(
+            id,
+            WorkstationEvent::Viewers(Ok(viewers_rev5.clone())),
+            &mut launcher,
+            &mut hosts,
+        );
+        {
+            let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+            assert_eq!(work.revision, 5);
+            assert_eq!(work.viewers.len(), 1);
+            assert_eq!(work.viewers[0].visit_id, 42);
+        }
+        assert_eq!(coord.hosts[&id].latest_status, Some((7, 5)));
+
+        coord.handle_event(
+            id,
+            WorkstationEvent::Displays(Ok(Displays {
+                revision: 6,
+                generation: 7,
+                request_id: 2,
+                displays: vec![WorkDisplay {
+                    id: 1,
+                    x: 0,
+                    y: 0,
+                    width: 2560,
+                    height: 1440,
+                    scale_pct: 100,
+                    orientation: WorkOrientation::Landscape,
+                    primary: true,
+                }],
+            })),
+            &mut launcher,
+            &mut hosts,
+        );
+        {
+            let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+            assert_eq!(work.revision, 6);
+            assert_eq!(work.displays.len(), 1);
+            assert_eq!(work.displays[0].width, 2560);
+        }
+        coord.handle_event(
+            id,
+            WorkstationEvent::Apps(Ok(Apps {
+                revision: 7,
+                generation: 7,
+                request_id: 3,
+                apps: vec![],
+            })),
+            &mut launcher,
+            &mut hosts,
+        );
+        assert_eq!(
+            hosts
+                .get(id)
+                .unwrap()
+                .native
+                .work
+                .as_ref()
+                .unwrap()
+                .revision,
+            7
+        );
+        coord.handle_event(
+            id,
+            WorkstationEvent::Manage(Ok(Manage {
+                revision: 8,
+                generation: 7,
+                request_id: 4,
+                processes: vec![],
+                peripherals: vec![],
+                terminal: None,
+            })),
+            &mut launcher,
+            &mut hosts,
+        );
+        assert_eq!(
+            hosts
+                .get(id)
+                .unwrap()
+                .native
+                .work
+                .as_ref()
+                .unwrap()
+                .revision,
+            8
+        );
+        assert_eq!(coord.hosts[&id].latest_status, Some((7, 8)));
+
+        // Delayed stale same-generation route replies/status and wrong-generation replies are
+        // ignored without lowering the monotonic revision or overwriting newer snapshots.
+        coord.handle_event(
+            id,
+            WorkstationEvent::Viewers(Ok(Viewers {
+                revision: 4,
+                generation: 7,
+                request_id: 5,
+                viewers: vec![ViewerEntry {
+                    visit: 99,
+                    role: WireRole::Viewer,
+                    device: "StaleViewer".into(),
+                    since_unix_ms: 1_700_000_000_000,
+                }],
+                invitees: None,
+            })),
+            &mut launcher,
+            &mut hosts,
+        );
+        coord.handle_event(
+            id,
+            WorkstationEvent::Displays(Ok(Displays {
+                revision: 7,
+                generation: 7,
+                request_id: 6,
+                displays: vec![],
+            })),
+            &mut launcher,
+            &mut hosts,
+        );
+        coord.handle_event(
+            id,
+            WorkstationEvent::Apps(Ok(Apps {
+                revision: 99,
+                generation: 8,
+                request_id: 7,
+                apps: vec![],
+            })),
+            &mut launcher,
+            &mut hosts,
+        );
+        let mut stale_status = work_status(WorkPhase::Active, true);
+        stale_status.generation = 7;
+        stale_status.revision = 7;
+        stale_status.ready = false;
+        coord.handle_event(
+            id,
+            WorkstationEvent::Status(Ok(stale_status)),
+            &mut launcher,
+            &mut hosts,
+        );
+        {
+            let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+            assert_eq!(work.revision, 8);
+            assert_eq!(work.viewers.len(), 1);
+            assert_eq!(work.viewers[0].visit_id, 42);
+            assert_eq!(work.displays.len(), 1);
+            assert_eq!(work.displays[0].width, 2560);
+        }
+        assert_eq!(coord.hosts[&id].latest_status, Some((7, 8)));
+
+        // The very next session action uses the adopted revision with no manual status refresh.
+        coord.dispatch_intent(
+            id,
+            WorkIntent::Start,
+            &mut launcher,
+            &mut hosts,
+            client_display,
+        );
+        let pending = coord.hosts[&id]
+            .pending_session_requests
+            .values()
+            .find(|pending| matches!(pending.action, SessionAction::Start {}))
+            .expect("Start session request queued");
+        assert_eq!(pending.expected_generation, 7);
+        assert_eq!(pending.expected_revision, 8);
+        coord.shutdown();
+    }
+
+    #[test]
+    fn clipboard_files_picked_queue_until_route_ready_and_honor_revocation_and_refusal() {
+        use nightjar_core::work_clipboard::Access as ClipboardAccess;
+        use nightjar_core::work_connection::{
+            ALPN, Error as WireError, loopback::LoopbackWorkServer,
+        };
+        use nightjar_core::work_video::Track;
+        use std::time::Duration;
+
+        let (mut hosts, id, identity) = setup_host(true);
+        let mut coord = WorkCoordinator::new();
+        let mut launcher = test_launcher();
+        let client_display = ClientDisplay {
+            width: 1920,
+            height: 1080,
+            refresh_millihz: 60_000,
+            hdr: false,
+        };
+        let status = |revision: u64, clipboard_write: bool, files_write: bool| {
+            let mut status = work_status(WorkPhase::Active, true);
+            status.generation = 7;
+            status.revision = revision;
+            status.caller.clipboard_write = clipboard_write;
+            status.caller.files_write = files_write;
+            status.caller.clipboard_read = true;
+            status.caller.files_read = true;
+            status
+        };
+        coord.handle_event(
+            id,
+            WorkstationEvent::Status(Ok(status(3, true, true))),
+            &mut launcher,
+            &mut hosts,
+        );
+        let server = LoopbackWorkServer::bind(
+            &identity,
+            identity.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let server_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport("clip_queue_tok", 7, Duration::from_secs(5))
+                .expect("accept");
+            let raw = transport.receive().expect("initial video request");
+            assert!(raw.starts_with(b"RWBN") && matches!(raw.get(5), Some(5 | 6)));
+            transport
+                .respond(|srv, req_raw, send| -> Result<(), WireError> {
+                    let verified = srv.receive("clip_queue_tok", 7, req_raw)?;
+                    let track = Track {
+                        window: 1,
+                        incarnation: 1,
+                        base: 1,
+                        x: 0,
+                        y: 0,
+                        width: 1280,
+                        height: 720,
+                        scale_pct: 100,
+                        video_width: 1280,
+                        video_height: 720,
+                        format: 0x0100,
+                        colorspace: 1,
+                        hdr: false,
+                        packing: 0,
+                        full_range: false,
+                    };
+                    let (_streams, reply) = verified.video([0xC4; 16], &[track], &[], None)?;
+                    if !send(&reply) {
+                        return Err(WireError::Unavailable);
+                    }
+                    Ok(())
+                })
+                .expect("initial video bind");
+            let _ = done_rx.recv_timeout(Duration::from_secs(3));
+            transport.close();
+        });
+        let ticket = AttachmentTicket {
+            resume_binding: None,
+            attachment_token: "clip_queue_tok".into(),
+            generation: 7,
+            role: WireRole::Control,
+            scope: "desktop".into(),
+            work_alpn: WORK_ALPN.into(),
+            work_port: port,
+        };
+        coord.register_pending_session_request_for_test(id, 1, SessionAction::Start {});
+        coord.handle_event(
+            id,
+            WorkstationEvent::Session {
+                request_id: 1,
+                action: SessionAction::Start {},
+                result: Ok(SessionReply::Ticket {
+                    request_id: 1,
+                    ticket,
+                }),
+            },
+            &mut launcher,
+            &mut hosts,
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && !coord
+                .runtime
+                .as_ref()
+                .is_some_and(|rt| rt.has_host_video_tracks() && !rt.pending_video_negotiation())
+        {
+            let _ = coord.poll_runtime();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Keep the runtime soft-suspended so the clipboard bind stays pending without an in-flight
+        // RWBN packet, letting the queue pump exercise revocation/refusal deterministically.
+        {
+            let rt = coord.runtime.as_mut().unwrap();
+            rt.handle_focus_loss(&mut coord.video_sink);
+        }
+        let active = coord.active_identity.clone().expect("attached");
+
+        // Stale attachment epoch cannot queue a picker result onto the live attachment.
+        let mut stale = active.clone();
+        stale.attachment_epoch = stale.attachment_epoch.saturating_add(1);
+        coord
+            .files_worker
+            .inject_event_for_test(WorkFilesWorkerEvent::ClipboardFilesPicked {
+                identity: stale,
+                operation_id: 699,
+                paths: vec![PathBuf::from("/tmp/stale-clipboard-upload.bin")],
+            });
+        let _ = coord.drain_intents(&mut launcher, &mut hosts, client_display);
+        assert!(coord.pending_file_queue.is_empty());
+
+        // An explicit selection queues while the upload route is still negotiating; the file is
+        // never hashed or exported before `clipboard_file_upload_ready()`.
+        let op_id = coord.alloc_file_op_id();
+        coord.pending_file_ops.insert(
+            op_id,
+            ExpectedFileOp::ClipboardFilePicker {
+                identity: active.clone(),
+            },
+        );
+        coord.sync_clipboard_access(id, &hosts);
+        coord
+            .files_worker
+            .inject_event_for_test(WorkFilesWorkerEvent::ClipboardFilesPicked {
+                identity: active.clone(),
+                operation_id: op_id,
+                paths: vec![PathBuf::from("/definitely/not/a/real/clipboard-upload.bin")],
+            });
+        let _ = coord.drain_intents(&mut launcher, &mut hosts, client_display);
+        assert!(
+            coord
+                .runtime
+                .as_ref()
+                .unwrap()
+                .clipboard_file_upload_negotiating()
+        );
+        assert!(
+            !coord
+                .runtime
+                .as_ref()
+                .unwrap()
+                .clipboard_file_upload_ready()
+        );
+        assert_eq!(coord.pending_file_queue.len(), 1);
+        assert!(matches!(
+            coord.pending_file_queue.front(),
+            Some(QueuedFileTransferOp::ClipboardUpload { identity, .. }) if identity == &active
+        ));
+        assert!(!coord.pending_file_ops.values().any(|op| matches!(
+            op,
+            ExpectedFileOp::ClipboardFilePicker { .. }
+                | ExpectedFileOp::PrepareClipboardUpload { .. }
+        )));
+        assert!(coord.in_flight_file_prep_op.is_none());
+
+        // Revoking either live grant cancels the queued selection loudly without reading it.
+        coord.handle_event(
+            id,
+            WorkstationEvent::Status(Ok(status(4, false, true))),
+            &mut launcher,
+            &mut hosts,
+        );
+        let _ = coord.pump_file_transfer_queue(&mut launcher, &mut hosts);
+        assert!(coord.pending_file_queue.is_empty());
+        assert!(!coord.pending_file_ops.values().any(|op| matches!(
+            op,
+            ExpectedFileOp::ClipboardFilePicker { .. }
+                | ExpectedFileOp::PrepareClipboardUpload { .. }
+        )));
+        assert!(coord.in_flight_file_prep_op.is_none());
+        let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+        assert!(
+            work.status_notice
+                .as_deref()
+                .is_some_and(|notice| notice.contains("revoked"))
+        );
+
+        // Restore grants, queue again, then emulate a host clipboard-route refusal clearing
+        // `desired.clipboard`: the queued selection is dropped loudly, never silently exported.
+        coord.handle_event(
+            id,
+            WorkstationEvent::Status(Ok(status(5, true, true))),
+            &mut launcher,
+            &mut hosts,
+        );
+        let op_id = coord.alloc_file_op_id();
+        coord.pending_file_ops.insert(
+            op_id,
+            ExpectedFileOp::ClipboardFilePicker {
+                identity: active.clone(),
+            },
+        );
+        coord.sync_clipboard_access(id, &hosts);
+        coord
+            .files_worker
+            .inject_event_for_test(WorkFilesWorkerEvent::ClipboardFilesPicked {
+                identity: active.clone(),
+                operation_id: op_id,
+                paths: vec![PathBuf::from("/definitely/not/a/real/refused-upload.bin")],
+            });
+        let _ = coord.drain_intents(&mut launcher, &mut hosts, client_display);
+        assert_eq!(coord.pending_file_queue.len(), 1);
+        assert!(
+            coord
+                .runtime
+                .as_ref()
+                .unwrap()
+                .clipboard_file_upload_negotiating()
+        );
+        coord
+            .runtime
+            .as_mut()
+            .unwrap()
+            .sync_clipboard_grant(ClipboardAccess::default());
+        assert!(
+            !coord
+                .runtime
+                .as_ref()
+                .unwrap()
+                .clipboard_file_upload_negotiating()
+        );
+        let _ = coord.drain_intents(&mut launcher, &mut hosts, client_display);
+        assert!(coord.pending_file_queue.is_empty());
+        assert!(!coord.pending_file_ops.values().any(|op| matches!(
+            op,
+            ExpectedFileOp::ClipboardFilePicker { .. }
+                | ExpectedFileOp::PrepareClipboardUpload { .. }
+        )));
+        assert!(coord.in_flight_file_prep_op.is_none());
+        let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+        assert!(
+            work.status_notice
+                .as_deref()
+                .is_some_and(|notice| notice.contains("unavailable"))
+        );
+
+        let _ = done_tx.send(());
+        coord.shutdown();
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn viewer_list_updates_use_local_ticket_role_not_device_labels() {
+        use nightjar_core::http::native_api::workstation::{ViewerEntry, Viewers};
+
+        let (mut hosts, id, _) = setup_host(true);
+        let mut coord = WorkCoordinator::new();
+        let mut launcher = test_launcher();
+        let mut status = work_status(WorkPhase::Active, true);
+        status.generation = 7;
+        status.revision = 3;
+        coord.handle_event(
+            id,
+            WorkstationEvent::Status(Ok(status)),
+            &mut launcher,
+            &mut hosts,
+        );
+        if let Some(entry) = coord.hosts.get_mut(&id) {
+            entry.extras.local_role = Some(WorkRole::Viewer);
+        }
+        if let Some(work) = hosts.get_mut(id).and_then(|h| h.native.work.as_mut()) {
+            work.local_role = WorkRole::Viewer;
+        }
+        coord.handle_event(
+            id,
+            WorkstationEvent::Viewers(Ok(Viewers {
+                revision: 3,
+                generation: 7,
+                request_id: 1,
+                invitees: None,
+                viewers: vec![
+                    ViewerEntry {
+                        visit: 41,
+                        role: WireRole::Viewer,
+                        device: "Shared label".into(),
+                        since_unix_ms: 1_700_000_000_000,
+                    },
+                    ViewerEntry {
+                        visit: 42,
+                        role: WireRole::Viewer,
+                        device: "Shared label".into(),
+                        since_unix_ms: 1_700_000_005_000,
+                    },
+                ],
+            })),
+            &mut launcher,
+            &mut hosts,
+        );
+        let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+        assert_eq!(work.local_role, WorkRole::Viewer);
+        assert!(work.self_is_viewer());
+        assert_eq!(work.viewers.len(), 2);
+        assert!(work.viewers.iter().all(|viewer| !viewer.is_self));
+
+        // Clearing the ticket role removes viewer identity even before the next status reply.
+        coord.hosts.get_mut(&id).unwrap().extras.local_role = None;
+        coord.reproject_from_extras(id, &mut hosts);
+        let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+        assert!(!work.self_is_viewer());
+        assert!(work.viewers.iter().all(|viewer| !viewer.is_self));
     }
 }
