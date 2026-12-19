@@ -203,7 +203,7 @@ The **Error correction** setting and host-side automatic bitrate also work with 
 | Platform | Requirement |
 | --- | --- |
 | Android, Android TV, Fire TV | Android 7.1 or newer. PyroWave needs 64-bit Android 10 or newer with Vulkan 1.1. Vulkan requests uncompressed front buffers where the driver supports `VK_EXT_image_compression_control_swapchain`. Audio passthrough needs Android 10 or newer. 7.1.4 needs Android 12L or newer and a 12-channel output. |
-| macOS | macOS 13 or later, on Apple Silicon or Intel. PyroWave defaults to CPU decoding; an optional native Metal GPU decoder is available via `--pyrowave-metal` builds on Apple Silicon ([PyroWave decode](docs/pyrowave-decode.md)). |
+| macOS | macOS 13 or later, on Apple Silicon or Intel. PyroWave defaults to CPU decoding. On Apple silicon, choose **GPU** in Settings to use native Metal ([PyroWave decode](docs/pyrowave-decode.md)). |
 | iOS, iPadOS | iOS or iPadOS 16 or later, on iPhone or iPad (arm64). Built with the iOS 27.1 SDK for iPhone Duo full-screen and half-open layouts while keeping iOS 16+ support. |
 | Windows | Windows 10 or 11, x86-64 or ARM64 (a native build for each). HDR needs an HDR display with HDR turned on in Windows. PyroWave GPU decoding needs Vulkan 1.3. |
 | Linux | x86-64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later). Choose aarch64 packages for ARM handhelds and boards. Hardware decoding through VA-API (including the native VA-API decoder for 8-bit H.264/HEVC), Vulkan video, V4L2 M2M or NVDEC. |

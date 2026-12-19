@@ -5,10 +5,9 @@
 //! loads the SDK's library, and on Windows and Linux `gpu` never falls back to `cpu`, so a missing
 //! piece is reported with its reason instead of being papered over.
 //!
-//! On macOS the default is CPU. The GPU option requires Apple silicon. Standard packages
-//! use the bundled Vulkan loader and KosmicKrisp on macOS 26 or later. A `--pyrowave-metal`
-//! build uses the SDK's native Metal decoder. If the probe fails or the decoder cannot start,
-//! the stream uses the CPU and says why.
+//! On macOS the default is CPU. Choosing GPU on Apple silicon uses the SDK's native Metal
+//! decoder in release builds. A Vulkan build uses KosmicKrisp and requires macOS 26 or later.
+//! If the probe fails or the decoder cannot start, the stream uses the CPU and says why.
 
 use crate::config::PyroWaveDecoder;
 

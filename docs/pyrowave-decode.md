@@ -9,11 +9,10 @@ error text, "Switch the PyroWave decoder to CPU ..."); with `Cpu` the DLL is nev
 The default is `Gpu` on Windows (every leg of the ABBA below keeps, on this PC and on the 780M
 laptop, and on the NUC under Linux, [below](#linux-brief-g3)). A settings file that says `Cpu` keeps it.
 
-On macOS the default is CPU. If the GPU probe or decoder startup fails, Nightjar uses
-the CPU and shows the reason. The standard Apple silicon package offers GPU decoding
-through KosmicKrisp on macOS 26 or later. A build with
-[`--pyrowave-metal`](../protocol/desktop/README.md#connect-to-a-pc) uses the SDK's native
-Metal decoder and checks device support directly.
+On macOS the default is **CPU**. On Apple silicon, choosing **GPU** uses the SDK's
+[native Metal decoder](../protocol/desktop/README.md#connect-to-a-pc) in the release app.
+This also applies to a saved **GPU** selection. If the GPU probe or decoder startup fails,
+Nightjar uses the CPU and shows the reason.
 
 ## Apple silicon with native Metal
 
