@@ -24,6 +24,7 @@ pub mod cursor_shape;
 pub mod direct_input;
 pub mod fec_gf16;
 pub mod fec_report;
+pub mod filename_safety;
 pub mod frame_warp;
 pub mod frame_warp_v2;
 pub mod gamepad_override;

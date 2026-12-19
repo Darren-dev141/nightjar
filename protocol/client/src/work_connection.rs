@@ -472,12 +472,70 @@ pub struct PendingDirectFile {
 }
 
 impl PendingDirectFile {
+    pub fn into_negotiation(self) -> files::Negotiation {
+        self.negotiation
+    }
+
     pub fn request(&self) -> files::Request {
         self.request
     }
 
     pub fn policy_revision(&self) -> u64 {
         self.policy_revision
+    }
+}
+
+/// Active paired Work service routes tracked by a client session.
+#[derive(Default)]
+pub struct ActiveRoutes {
+    pub playback: Option<Route>,
+    pub microphone: Option<Route>,
+    pub clipboard: Option<Route>,
+    pub input: Option<Route>,
+    pub input_surface: Option<SurfaceKey>,
+    pub webauthn: Option<Route>,
+}
+
+impl ActiveRoutes {
+    pub fn clear(&mut self) {
+        self.playback = None;
+        self.microphone = None;
+        self.clipboard = None;
+        self.input = None;
+        self.input_surface = None;
+        self.webauthn = None;
+    }
+
+    pub fn set(&mut self, route: Route, input_surface: Option<SurfaceKey>) {
+        match route.service() {
+            Service::Playback => self.playback = Some(route),
+            Service::Microphone => self.microphone = Some(route),
+            Service::Clipboard => self.clipboard = Some(route),
+            Service::Input => {
+                self.input = Some(route);
+                self.input_surface = input_surface;
+            }
+            Service::WebAuthn => self.webauthn = Some(route),
+        }
+    }
+
+    pub fn clear_matching(&mut self, route: &Route) {
+        let slot = match route.service() {
+            Service::Playback => &mut self.playback,
+            Service::Microphone => &mut self.microphone,
+            Service::Clipboard => &mut self.clipboard,
+            Service::Input => {
+                if self.input.as_ref() == Some(route) {
+                    self.input = None;
+                    self.input_surface = None;
+                }
+                return;
+            }
+            Service::WebAuthn => &mut self.webauthn,
+        };
+        if slot.as_ref() == Some(route) {
+            *slot = None;
+        }
     }
 }
 
@@ -562,6 +620,12 @@ impl Channels {
     /// Borrow this connection for the existing file or video adapter.
     pub fn transport(&mut self) -> &mut ClientTransport {
         &mut self.socket
+    }
+
+    /// A successful write can still be lost before the host processes it.
+    /// Only transfer these targets across a verified same-owner reattach.
+    pub fn into_unconfirmed_file_cancels(self) -> Vec<[u8; 16]> {
+        self.socket.into_unconfirmed_file_cancels()
     }
 
     pub fn close(&mut self, windows: &mut WindowController) {
@@ -781,58 +845,74 @@ impl Channels {
         apply: impl FnOnce(Revision, Item) -> Result<Revision, clipboard::Error>,
         wait: bool,
     ) -> Result<Option<Event>, Error> {
-        self.sync(windows)?;
-        let result = self.socket.delivery_at(wait, expected);
-        let Some(record) = self.checked_io(windows, result)? else {
-            return Ok(None);
-        };
-        let expected = record.clipboard;
-        let started = record.started;
-        let event = match record.data {
-            Delivery::Binding(service, reply) => {
-                let pending = self.pending.take().ok_or(Error::Stale)?;
-                if let Some(route) = self.socket.route(service).cloned() {
-                    if let Some(active) = pending.accept(windows, self.socket.binding()?, &reply) {
-                        self.active.insert(service, (route.clone(), active));
-                        Event::Bound(route)
+        let mut wait = wait;
+        loop {
+            self.sync(windows)?;
+            let result = self.socket.delivery_at(wait, expected);
+            let Some(record) = self.checked_io(windows, result)? else {
+                return Ok(None);
+            };
+            // A late playback record is authenticated and discarded without
+            // reporting a delivery or draining another queued block. Keep
+            // reading already-buffered records without blocking again.
+            wait = false;
+            let clipboard_expected = record.clipboard;
+            let started = record.started;
+            let event = match record.data {
+                Delivery::Binding(service, reply) => {
+                    let pending = self.pending.take().ok_or(Error::Stale)?;
+                    if let Some(route) = self.socket.route(service).cloned() {
+                        if let Some(active) =
+                            pending.accept(windows, self.socket.binding()?, &reply)
+                        {
+                            self.active.insert(service, (route.clone(), active));
+                            Event::Bound(route)
+                        } else {
+                            // The peer already opened a route. Local consent can
+                            // disappear before its authenticated answer arrives.
+                            let result = self.socket.stop(&route);
+                            self.checked_io(windows, result)?;
+                            Event::Stopped(route)
+                        }
                     } else {
-                        // The peer already opened a route. Local consent can
-                        // disappear before its authenticated answer arrives.
-                        let result = self.socket.stop(&route);
-                        self.checked_io(windows, result)?;
-                        Event::Stopped(route)
+                        pending.cancel(windows);
+                        Event::Refused(service)
                     }
-                } else {
-                    pending.cancel(windows);
-                    Event::Refused(service)
                 }
-            }
-            Delivery::Stopped(route) => {
-                self.retire(windows, &route)?;
-                Event::Stopped(route)
-            }
-            Delivery::Data(route, record) => {
-                let delivered = match self.active(&route)? {
-                    Active::Audio(a) => a
-                        .receive_playback_since(windows.session(), &record, started, Instant::now())
-                        .is_ok(),
-                    Active::Clipboard(c) => expected.is_some_and(|revision| {
-                        c.paste(windows.session(), revision, &record, apply).is_ok()
-                    }),
-                    Active::Input(_) => false,
-                    Active::WebAuthn(w) => w.receive(windows.session(), &record).is_ok(),
-                };
-                if delivered {
-                    Event::Received(route)
-                } else {
-                    self.stop(windows, &route)?;
+                Delivery::Stopped(route) => {
+                    self.retire(windows, &route)?;
                     Event::Stopped(route)
                 }
-            }
-            Delivery::Superseded => Event::Superseded,
-            Delivery::Other(bytes) => Event::Other(bytes),
-        };
-        Ok(Some(event))
+                Delivery::Data(route, record) => {
+                    let delivered = match self.active(&route)? {
+                        Active::Audio(a) => match a.receive_playback_since(
+                            windows.session(),
+                            &record,
+                            started,
+                            Instant::now(),
+                        ) {
+                            Ok(audio::PlaybackReceipt::Queued) => true,
+                            Ok(audio::PlaybackReceipt::Expired) => continue,
+                            Err(_) => false,
+                        },
+                        Active::Clipboard(c) => clipboard_expected.is_some_and(|revision| {
+                            c.paste(windows.session(), revision, &record, apply).is_ok()
+                        }),
+                        Active::Input(_) => false,
+                        Active::WebAuthn(w) => w.receive(windows.session(), &record).is_ok(),
+                    };
+                    if delivered {
+                        Event::Received(route)
+                    } else {
+                        self.stop(windows, &route)?;
+                        Event::Stopped(route)
+                    }
+                }
+                Delivery::Superseded => Event::Superseded,
+                Delivery::Other(bytes) => Event::Other(bytes),
+            };
+            return Ok(Some(event));
+        }
     }
 
     pub fn play(
@@ -841,11 +921,22 @@ impl Channels {
         route: &Route,
         deliver: impl FnOnce(&[i16]) -> Result<(), audio::Error>,
     ) -> Result<(), audio::Error> {
+        self.play_with_started(windows, route, |samples, _started| deliver(samples))
+    }
+
+    /// Deliver one fresh playback block together with its local first-byte
+    /// observation time so callers can propagate freshness to their sink.
+    pub fn play_with_started(
+        &mut self,
+        windows: &WindowController,
+        route: &Route,
+        deliver: impl FnOnce(&[i16], Instant) -> Result<(), audio::Error>,
+    ) -> Result<(), audio::Error> {
         self.socket.check_deadline()?;
         let Active::Audio(audio) = self.active(route)? else {
             return Err(audio::Error::Invalid);
         };
-        audio.play(windows.session(), Instant::now(), deliver)
+        audio.play_with_started(windows.session(), Instant::now(), deliver)
     }
 
     pub fn microphone(
@@ -1040,6 +1131,65 @@ impl Channels {
             .map_err(|_| Error::Denied)
     }
 
+    /// Retire an exact paused or active binding. The host checks ownership,
+    /// current directional grants and continuity before releasing storage.
+    pub fn cancel_file(
+        &mut self,
+        windows: &mut WindowController,
+        transfer: &files::Transfer,
+    ) -> Result<(), Error> {
+        self.cancel_file_stream(windows, transfer.paired_stream().ok_or(Error::Stale)?)
+    }
+
+    /// Releasing storage needs the exact attached controller and TLS pin, but
+    /// no presented frame. It can precede the first picture after reattach.
+    fn check_file_owner(&mut self, windows: &mut WindowController) -> Result<(), Error> {
+        self.check(windows)?;
+        if !windows.session().scope().is_some_and(|s| s.owns_input()) {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
+
+    /// Retire the last authenticated stream of a discarded file. The id
+    /// alone grants no access. The host checks ownership and continuity.
+    pub fn cancel_file_stream(
+        &mut self,
+        windows: &mut WindowController,
+        stream: [u8; 16],
+    ) -> Result<(), Error> {
+        if !self.capabilities.file_cancel {
+            return Err(Error::Denied);
+        }
+        self.check_file_owner(windows)?;
+        let result = self.socket.cancel_file(stream);
+        self.checked_io(windows, result)
+    }
+
+    /// A locally cancelled file may still receive a successful bind reply.
+    /// Consume that reply and release the new pin before advancing the queue.
+    pub fn cancel_pending_file(
+        &mut self,
+        windows: &mut WindowController,
+        negotiation: files::Negotiation,
+        reply: &[u8],
+    ) -> Result<(), Error> {
+        if !self.capabilities.file_cancel {
+            return Err(Error::Denied);
+        }
+        self.check_file_owner(windows)?;
+        let stream = match negotiation.cancelled_stream(self.socket.binding()?, reply) {
+            Ok(Some(stream)) => stream,
+            Ok(None) => return Ok(()),
+            Err(error) => {
+                self.close(windows);
+                return Err(error);
+            }
+        };
+        let result = self.socket.cancel_file(stream);
+        self.checked_io(windows, result)
+    }
+
     /// Start a direct shared-folder `RWFT` file transfer without a prior
     /// clipboard offer using `RWBN` kind `11` (`DIRECT_FILE_KIND`), committing
     /// `(share_id, source_id, version, destination_id, size, sha256, direction,
@@ -1088,10 +1238,47 @@ impl Channels {
         pending: PendingDirectFile,
         reply: &[u8],
     ) -> Result<files::Transfer, files::Error> {
-        self.check_controller(windows)?;
-        pending
-            .negotiation
-            .accept(windows.session(), self.socket.binding()?, reply)
+        self.finish_file(windows, pending.negotiation, reply)
+    }
+
+    /// Complete a clipboard offer with the same local publication and
+    /// cancellation guarantees as a direct or resumed transfer.
+    pub fn finish_clipboard_file(
+        &mut self,
+        windows: &mut WindowController,
+        negotiation: files::Negotiation,
+        reply: &[u8],
+    ) -> Result<files::Transfer, files::Error> {
+        self.finish_file(windows, negotiation, reply)
+    }
+
+    fn finish_file(
+        &mut self,
+        windows: &mut WindowController,
+        negotiation: files::Negotiation,
+        reply: &[u8],
+    ) -> Result<files::Transfer, files::Error> {
+        if let Err(error) = self.check_file_owner(windows) {
+            self.close(windows);
+            return Err(error.into());
+        }
+        let (pending, invitation) = match negotiation.authenticate(self.socket.binding()?, reply) {
+            Ok(bound) => bound,
+            Err(Error::Denied) => return Err(files::Error::Denied),
+            Err(error) => {
+                self.close(windows);
+                return Err(error.into());
+            }
+        };
+        let stream = invitation.stream_id();
+        // The host can have approved the request while local staging, consent
+        // or the presented frame changed. Never install a stale channel.
+        let installed =
+            pending.install_paired(windows.session(), self.socket.binding()?, invitation);
+        if installed.is_err() && self.cancel_file_stream(windows, stream).is_err() {
+            self.close(windows);
+        }
+        installed
     }
 
     /// Resume a previously paired [`files::Transfer`] (started via clipboard
@@ -1135,10 +1322,7 @@ impl Channels {
         pending: PendingDirectFile,
         reply: &[u8],
     ) -> Result<files::Transfer, files::Error> {
-        self.check_controller(windows)?;
-        pending
-            .negotiation
-            .accept(windows.session(), self.socket.binding()?, reply)
+        self.finish_file(windows, pending.negotiation, reply)
     }
 
     /// Pop the next authenticated incoming host `RWWA` record for this route.
@@ -2082,6 +2266,199 @@ mod tests {
     }
 
     #[test]
+    fn only_a_pinned_controller_can_cancel_a_paused_file_before_its_first_frame() {
+        let server_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        for role in [Role::Control, Role::Viewer] {
+            let server = LoopbackWorkServer::bind(
+                &server_id,
+                client_id.certificate_der().to_vec(),
+                vec![ALPN.to_vec()],
+            )
+            .unwrap();
+            let token = "work_resume_before_first_frame";
+            let generation = 51;
+            let port = server.port();
+            let peer = std::thread::spawn(move || {
+                let mut socket = server
+                    .accept_transport(token, generation, Duration::from_secs(5))
+                    .unwrap();
+                if role == Role::Viewer {
+                    assert!(socket.receive().is_err(), "viewer sent a record");
+                    return;
+                }
+                let cancel = socket.receive().unwrap();
+                socket
+                    .handle_file_cancel(&cancel, |stream| {
+                        assert_eq!(stream, [9; 16]);
+                        Ok(())
+                    })
+                    .unwrap();
+            });
+            let config = WorkTlsConfig::new(
+                "127.0.0.1",
+                port,
+                server_id.certificate_der().to_vec(),
+                client_id.clone(),
+                token,
+                generation,
+                role,
+            );
+            let (mut windows, stamp) = attached_controller(generation, role, false);
+            let mut channels = connect(&config, &windows, stamp).unwrap();
+            assert!(channels.cancel_file_stream(&mut windows, [9; 16]).is_err());
+            channels.set_capabilities(WorkstationCapabilities {
+                file_cancel: true,
+                ..Default::default()
+            });
+            assert!(channels.check_controller(&mut windows).is_err());
+            let result = channels.cancel_file_stream(&mut windows, [9; 16]);
+            if role == Role::Control {
+                result.unwrap();
+                assert!(matches!(
+                    channels
+                        .receive(&mut windows, None, |rev, _| Ok(rev), true)
+                        .unwrap(),
+                    Some(Event::Superseded)
+                ));
+            } else {
+                assert_eq!(result, Err(Error::Denied));
+            }
+            channels.close(&mut windows);
+            assert!(channels.into_unconfirmed_file_cancels().is_empty());
+            peer.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn cancellation_during_binding_and_after_acceptance_keeps_other_channels_live() {
+        let server_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let token = "work_file_cancel_test";
+        let generation = 31;
+        let config = WorkTlsConfig::new(
+            "127.0.0.1",
+            server.port(),
+            server_id.certificate_der().to_vec(),
+            client_id,
+            token,
+            generation,
+            Role::Control,
+        );
+        let file = files::File {
+            direction: files::Direction::Download,
+            share: 7,
+            source: 3,
+            version: 1,
+            destination: 12,
+            size: 5,
+            sha256: [0x11; 32],
+        };
+        let peer = std::thread::spawn(move || {
+            let mut socket = server
+                .accept_transport(token, generation, Duration::from_secs(5))
+                .unwrap();
+            for id in [[1; 16], [2; 16], [3; 16]] {
+                let request = socket.receive().unwrap();
+                assert_eq!(&request[..4], b"RWBN");
+                let mut channel = socket
+                    .respond(|srv, raw, send| -> Result<_, Error> {
+                        let (_, channel, reply) = srv
+                            .receive(token, generation, raw)?
+                            .direct_file(id, file, 1)?;
+                        assert!(send(&reply));
+                        Ok(channel)
+                    })
+                    .unwrap();
+                socket
+                    .send(
+                        &channel
+                            .seal(&files::Record::data(0, b"hello").unwrap())
+                            .unwrap(),
+                    )
+                    .unwrap();
+                let cancel = socket.receive().unwrap();
+                socket
+                    .handle_file_cancel(&cancel, |stream| {
+                        assert_eq!(stream, id);
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+        });
+        let (mut windows, stamp) = attached_controller(generation, Role::Control, true);
+        let mut channels = connect(&config, &windows, stamp).unwrap();
+        channels.set_capabilities(WorkstationCapabilities {
+            files_download: true,
+            file_cancel: true,
+            ..Default::default()
+        });
+        for case in ["cancel_pending", "staging_changed", "cancel_active"] {
+            let path = std::env::temp_dir().join(format!(
+                "nightjar-cancel-{}-{case}.part",
+                std::process::id()
+            ));
+            let handle = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .unwrap();
+            let observer = handle.try_clone().unwrap();
+            let local = files::Pending::new(windows.session(), stamp, file, handle).unwrap();
+            let request = channels.begin_direct_file(&mut windows, local, 1).unwrap();
+            let Some(Event::Other(reply)) = channels
+                .receive(&mut windows, None, |rev, _| Ok(rev), true)
+                .unwrap()
+            else {
+                panic!("expected bind reply")
+            };
+            if case == "cancel_pending" {
+                // A cancelled negotiation must neither install a channel nor
+                // inspect the staging file after local ownership is withdrawn.
+                observer.set_len(1).unwrap();
+                channels
+                    .cancel_pending_file(&mut windows, request.into_negotiation(), &reply)
+                    .unwrap();
+            } else if case == "staging_changed" {
+                // The authenticated acceptance still allocated a host job.
+                // Refuse the changed file and automatically release that job.
+                observer.set_len(1).unwrap();
+                assert!(matches!(
+                    channels.finish_direct_file(&mut windows, request, &reply),
+                    Err(files::Error::Conflict)
+                ));
+            } else {
+                let transfer = channels
+                    .finish_direct_file(&mut windows, request, &reply)
+                    .unwrap();
+                channels.cancel_file(&mut windows, &transfer).unwrap();
+            }
+            for _ in 0..2 {
+                assert!(matches!(
+                    channels
+                        .receive(&mut windows, None, |rev, _| Ok(rev), true)
+                        .unwrap(),
+                    Some(Event::Superseded)
+                ));
+            }
+            assert_eq!(
+                observer.metadata().unwrap().len(),
+                u64::from(case != "cancel_active")
+            );
+            drop(observer);
+            std::fs::remove_file(path).unwrap();
+        }
+        peer.join().unwrap();
+    }
+
+    #[test]
     fn loopback_channels_direct_file_kind_11_binds_policy_revision_and_supports_kind_8_resume() {
         use ring::digest::{SHA256, digest};
         use rubylight_wire::work_files::Record as WireFileRecord;
@@ -2434,5 +2811,110 @@ mod tests {
 
         server_thread.join().unwrap();
         let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn active_routes_set_clear_matching_and_clear() {
+        let server_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+        let token = "tok-active-routes-01";
+        let generation = 77u64;
+
+        let server_token = token.to_owned();
+        let server_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(&server_token, generation, Duration::from_secs(5))
+                .expect("server accept");
+            for (stream_byte, is_playback) in [(0x11u8, false), (0x22u8, true)] {
+                let _ = transport.delivery(true).unwrap().expect("bind delivery");
+                transport
+                    .respond(|srv, raw, send| -> Result<(), Error> {
+                        let verified = srv.receive(&server_token, generation, raw)?;
+                        let reply = if is_playback {
+                            verified.audio([stream_byte; 16])?.1
+                        } else {
+                            verified.input([stream_byte; 16])?.1
+                        };
+                        if !send(&reply) {
+                            return Err(Error::Unavailable);
+                        }
+                        Ok(())
+                    })
+                    .expect("server respond");
+            }
+            transport.close();
+        });
+
+        let (mut windows, stamp) = attached_controller(generation, Role::Control, true);
+        let focused = windows.focused().unwrap();
+        let config = WorkTlsConfig::new(
+            "127.0.0.1",
+            port,
+            server_id.certificate_der().to_vec(),
+            client_id,
+            token,
+            generation,
+            Role::Control,
+        );
+        let mut channels = connect(&config, &windows, stamp).expect("client connect");
+
+        channels.begin_input(&mut windows, focused).unwrap();
+        let Event::Bound(input_route) = channels
+            .receive(&mut windows, None, |rev, _| Ok(rev), true)
+            .unwrap()
+            .expect("input bound")
+        else {
+            panic!("expected Bound(Input)");
+        };
+
+        channels
+            .begin_audio(&mut windows, audio::Direction::Playback)
+            .unwrap();
+        let Event::Bound(playback_route) = channels
+            .receive(&mut windows, None, |rev, _| Ok(rev), true)
+            .unwrap()
+            .expect("playback bound")
+        else {
+            panic!("expected Bound(Playback)");
+        };
+
+        let mut routes = ActiveRoutes::default();
+        routes.set(input_route.clone(), Some(focused));
+        routes.set(playback_route.clone(), None);
+        assert!(routes.input.as_ref() == Some(&input_route));
+        assert_eq!(routes.input_surface, Some(focused));
+        assert!(routes.playback.as_ref() == Some(&playback_route));
+
+        // Clearing a route of another service leaves unrelated slots intact.
+        routes.clear_matching(&playback_route);
+        assert!(routes.playback.is_none());
+        assert!(routes.input.as_ref() == Some(&input_route));
+        assert_eq!(routes.input_surface, Some(focused));
+
+        // Re-set playback, clear matching input, ensure input_surface clears too.
+        routes.set(playback_route.clone(), None);
+        routes.clear_matching(&input_route);
+        assert!(routes.input.is_none());
+        assert_eq!(routes.input_surface, None);
+        assert!(routes.playback.as_ref() == Some(&playback_route));
+
+        // Clearing all drops every remaining slot.
+        routes.set(input_route, Some(focused));
+        routes.clear();
+        assert!(routes.playback.is_none());
+        assert!(routes.microphone.is_none());
+        assert!(routes.clipboard.is_none());
+        assert!(routes.input.is_none());
+        assert_eq!(routes.input_surface, None);
+        assert!(routes.webauthn.is_none());
+
+        server_thread.join().unwrap();
     }
 }

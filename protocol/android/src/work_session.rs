@@ -13,23 +13,28 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use jni::JNIEnv;
-use jni::objects::{JByteArray, JClass, JShortArray, JString};
+use jni::objects::{JByteArray, JClass, JLongArray, JShortArray, JString};
 use jni::sys::{JNI_FALSE, jboolean, jfloat, jint, jlong, jstring};
-use nightjar_core::http::native_api::workstation::WorkstationCapabilities;
+use nightjar_core::http::native_api::workstation::{
+    WorkstationCapabilities, rotated_switch_binding, valid_resume_binding,
+};
 use nightjar_core::http::{
     ClientIdentity, Evidence, HostCapabilities, HostClient, pem_decode_certificate,
 };
 use nightjar_core::video::{BufferType, Frame as EncodedFrame, FrameType};
-use nightjar_core::work_audio::{Block as AudioBlock, Direction as AudioDirection};
+use nightjar_core::work_audio::{
+    Block as AudioBlock, Direction as AudioDirection, PLAYBACK_EXPIRY,
+};
 use nightjar_core::work_clipboard::{
     Access as ClipboardAccess, Error as ClipboardError, FileEntry as ClipboardFileEntry,
     Format as ClipboardFormat, Item as ClipboardItem, Revision as ClipboardRevision,
 };
 use nightjar_core::work_connection::{
-    Channels, Event as ChannelEvent, PendingDirectFile, Route, Service, WorkTlsConfig,
-    connect as connect_work_channels,
+    ActiveRoutes, Channels, Event as ChannelEvent, PendingDirectFile, Route, Service,
+    WorkTlsConfig, connect as connect_work_channels,
 };
 use nightjar_core::work_files::{
     Direction as FileDirection, Error as FileError, File as WorkFile,
@@ -76,6 +81,9 @@ const MAX_CLIPBOARD_FILE_OFFERS: usize = 16;
 const CLIPBOARD_UPLOAD_DESTINATION_ID: u64 = 1;
 const MAX_WEBAUTHN_RECORDS_PER_POLL: usize = 8;
 const WEBAUTHN_VERSION_V1: u32 = 1;
+const MAX_FILE_PREPARATIONS: usize = 64;
+const MAX_CANCELLED_FILE_PREPARATIONS: usize = 64;
+const MAX_PENDING_FILE_CANCELS: usize = 64;
 
 fn wipe_bytes(bytes: &mut [u8]) {
     for byte in bytes.iter_mut() {
@@ -109,12 +117,16 @@ impl Drop for QueuedVideoFrame {
     }
 }
 
-/// One 5 ms stereo playback block queued for Android's `AudioTrack` drain.
-struct QueuedAudioBlock(Vec<i16>);
+/// One 5 ms stereo playback block queued for Android's `AudioTrack` drain,
+/// retaining the local first-byte observation time for freshness checks.
+struct QueuedAudioBlock {
+    received_at: Instant,
+    samples: Vec<i16>,
+}
 
 impl Drop for QueuedAudioBlock {
     fn drop(&mut self) {
-        wipe_audio(&mut self.0);
+        wipe_audio(&mut self.samples);
     }
 }
 
@@ -133,7 +145,7 @@ impl Drop for QueuedClipboardImage {
 }
 
 /// Non-secret echo fingerprint of an image this device copied to the host.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ClipboardImageEcho {
     width: u32,
     height: u32,
@@ -230,9 +242,15 @@ struct ManagedFile {
     direction: FileDirection,
     file: WorkFile,
     transfer: Option<FileTransfer>,
+    stream: Option<[u8; 16]>,
     committed_file: Option<std::fs::File>,
     phase: ManagedFilePhase,
     bytes_done: u64,
+}
+
+#[derive(Default)]
+struct FilePreparation {
+    prepared_upload: Option<(WorkFile, PreparedStagingFile)>,
 }
 
 impl ManagedFile {
@@ -265,6 +283,8 @@ enum PendingFileKind {
 struct PendingFileReply {
     id: u64,
     kind: PendingFileKind,
+    cancelled: bool,
+    old_stream: Option<[u8; 16]>,
 }
 
 struct PendingVideoReply {
@@ -284,48 +304,6 @@ struct ReconnectBase {
     pinned_host_cert_der: Vec<u8>,
     identity: ClientIdentity,
     workspaces_offered: bool,
-}
-
-#[derive(Default)]
-struct ActiveRoutes {
-    playback: Option<Route>,
-    microphone: Option<Route>,
-    clipboard: Option<Route>,
-    input: Option<Route>,
-    webauthn: Option<Route>,
-}
-
-impl ActiveRoutes {
-    fn clear(&mut self) {
-        self.playback = None;
-        self.microphone = None;
-        self.clipboard = None;
-        self.input = None;
-        self.webauthn = None;
-    }
-
-    fn set(&mut self, route: Route) {
-        match route.service() {
-            Service::Playback => self.playback = Some(route),
-            Service::Microphone => self.microphone = Some(route),
-            Service::Clipboard => self.clipboard = Some(route),
-            Service::Input => self.input = Some(route),
-            Service::WebAuthn => self.webauthn = Some(route),
-        }
-    }
-
-    fn clear_matching(&mut self, route: &Route) {
-        let slot = match route.service() {
-            Service::Playback => &mut self.playback,
-            Service::Microphone => &mut self.microphone,
-            Service::Clipboard => &mut self.clipboard,
-            Service::Input => &mut self.input,
-            Service::WebAuthn => &mut self.webauthn,
-        };
-        if slot.as_ref() == Some(route) {
-            *slot = None;
-        }
-    }
 }
 
 /// One pending host WebAuthn ceremony (sanitized CTAP2 bytes only).
@@ -423,6 +401,9 @@ struct WorkSessionState {
     controller: Arc<Mutex<WindowController>>,
     stamp: FrameStamp,
     role: Role,
+    resume_binding: Option<String>,
+    scope_raw: String,
+    ticket_token: String,
     clock_origin: std::time::Instant,
     channels: Option<Channels>,
     routes: ActiveRoutes,
@@ -447,6 +428,10 @@ struct WorkSessionState {
     audio_blocks: VecDeque<QueuedAudioBlock>,
     keyframe_requested: bool,
     file_transfers: BTreeMap<u64, ManagedFile>,
+    file_preparations: BTreeMap<u64, FilePreparation>,
+    cancelled_file_preparations: VecDeque<u64>,
+    pending_file_cancels: VecDeque<[u8; 16]>,
+    queued_connection_lost: Option<PollProjection>,
     file_events: VecDeque<FileEventDto>,
     pending_file_reply: Option<PendingFileReply>,
     capabilities: WorkstationCapabilities,
@@ -489,16 +474,35 @@ impl WorkSessionState {
         self.audio_blocks.clear();
     }
 
-    fn enqueue_audio_block(&mut self, samples: Vec<i16>) {
-        if samples.is_empty() {
+    fn purge_stale_audio_blocks(&mut self, now: Instant) {
+        self.audio_blocks
+            .retain(|block| now.saturating_duration_since(block.received_at) < PLAYBACK_EXPIRY);
+    }
+
+    fn enqueue_audio_block_at(&mut self, samples: Vec<i16>, received_at: Instant) {
+        let block = QueuedAudioBlock {
+            received_at,
+            samples,
+        };
+        if block.samples.is_empty() {
             return;
         }
+        let now = Instant::now();
+        if received_at > now || now.saturating_duration_since(received_at) >= PLAYBACK_EXPIRY {
+            return;
+        }
+        self.purge_stale_audio_blocks(now);
         while self.audio_blocks.len() >= MAX_AUDIO_QUEUE_BLOCKS {
             if self.audio_blocks.pop_front().is_none() {
                 break;
             }
         }
-        self.audio_blocks.push_back(QueuedAudioBlock(samples));
+        self.audio_blocks.push_back(block);
+    }
+
+    #[cfg(test)]
+    fn enqueue_audio_block(&mut self, samples: Vec<i16>) {
+        self.enqueue_audio_block_at(samples, Instant::now());
     }
 
     fn clear_media_and_workspace(&mut self) {
@@ -511,6 +515,10 @@ impl WorkSessionState {
         self.clear_media_queues();
         self.clear_video_presentation();
         self.file_transfers.clear();
+        self.file_preparations.clear();
+        self.cancelled_file_preparations.clear();
+        self.pending_file_cancels.clear();
+        self.queued_connection_lost = None;
         self.file_events.clear();
         self.pending_file_reply = None;
         self.pending_video_reply = None;
@@ -933,6 +941,13 @@ pub struct VideoFrameMetaDto {
     pub length: usize,
 }
 
+/// Sample count and conservative remaining playout budget for one drained playback block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioDrainDto {
+    pub samples: usize,
+    pub remaining_ns: u64,
+}
+
 /// One incoming clipboard text item granted by the host; never logged.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClipboardTextDto {
@@ -1163,6 +1178,15 @@ fn try_register_workspace(
 /// `rubylight-work/1`, pins it into [`SESSIONS`], and automatically registers
 /// a [`WorkspaceRegistration`] when attached as controller with workspace support.
 pub fn open_session(params: OpenParams) -> Result<OpenReply, String> {
+    open_session_with_binding(params, None)
+}
+
+/// Opens a session while retaining the ticket's optional private resume binding as a local
+/// equality hint only. The binding is never serialized, logged or treated as a credential.
+pub fn open_session_with_binding(
+    params: OpenParams,
+    resume_binding: Option<&str>,
+) -> Result<OpenReply, String> {
     if params.work_port == 0 {
         return Err("Work TLS port must be nonzero".to_owned());
     }
@@ -1232,10 +1256,16 @@ pub fn open_session(params: OpenParams) -> Result<OpenReply, String> {
         .map_or(0, WorkspaceRegistration::handle);
     let phase = phase_str(lock(&controller).session().phase()).to_owned();
 
+    let scope_raw = params.scope.clone();
+    let ticket_token = params.attachment_token.clone();
+    let resume_binding = resume_binding.map(str::to_owned);
     let state = WorkSessionState {
         controller,
         stamp,
         role: params.role,
+        resume_binding,
+        scope_raw,
+        ticket_token,
         clock_origin: std::time::Instant::now(),
         channels: Some(channels),
         routes: ActiveRoutes::default(),
@@ -1260,6 +1290,10 @@ pub fn open_session(params: OpenParams) -> Result<OpenReply, String> {
         audio_blocks: VecDeque::new(),
         keyframe_requested: false,
         file_transfers: BTreeMap::new(),
+        file_preparations: BTreeMap::new(),
+        cancelled_file_preparations: VecDeque::new(),
+        pending_file_cancels: VecDeque::new(),
+        queued_connection_lost: None,
         file_events: VecDeque::new(),
         pending_file_reply: None,
         capabilities: WorkstationCapabilities::default(),
@@ -1386,7 +1420,7 @@ pub fn apply_snapshot_json(handle: i64, snapshot_json: &str) -> Result<SessionSn
                 false
             };
             if sync_failed {
-                state.channels = None;
+                retire_transport_for_resume(state);
                 state.abort_web_authn_local(WebAuthnCancelReason::Disconnected);
                 state.routes.clear();
                 state.workspace_registration = None;
@@ -1514,7 +1548,7 @@ pub fn release_input(handle: i64) -> Result<ReleaseProjection, String> {
                 false
             };
             if sync_failed {
-                state.channels = None;
+                retire_transport_for_resume(state);
                 state.abort_web_authn_local(WebAuthnCancelReason::Disconnected);
                 state.routes.clear();
                 state.workspace_registration = None;
@@ -1744,6 +1778,7 @@ fn file_error_message(error: FileError) -> String {
         FileError::Unavailable => "file transfer storage is unavailable".to_owned(),
         FileError::Conflict => "file transfer is already in progress".to_owned(),
         FileError::Integrity => "file transfer integrity check failed".to_owned(),
+        FileError::Publication => "upload_publication_failed".to_owned(),
     }
 }
 
@@ -1790,6 +1825,130 @@ fn negotiation_busy(state: &mut WorkSessionState) -> bool {
     };
     let transport = channels.transport();
     transport.awaiting_reply() || transport.clipboard_write_pending()
+}
+
+fn channels_transport_live(state: &mut WorkSessionState) -> bool {
+    let Some(channels) = state.channels.as_mut() else {
+        return false;
+    };
+    channels.transport().connection_id().strong_count() > 0
+}
+
+fn queue_pending_file_cancel(state: &mut WorkSessionState, stream: [u8; 16]) {
+    if stream == [0; 16] || state.pending_file_cancels.contains(&stream) {
+        return;
+    }
+    if state.pending_file_cancels.len() >= MAX_PENDING_FILE_CANCELS {
+        state.pending_file_cancels.pop_front();
+    }
+    state.pending_file_cancels.push_back(stream);
+}
+
+fn remember_cancelled_file_preparation(state: &mut WorkSessionState, id: u64) {
+    if state.cancelled_file_preparations.contains(&id) {
+        return;
+    }
+    if state.cancelled_file_preparations.len() >= MAX_CANCELLED_FILE_PREPARATIONS {
+        state.cancelled_file_preparations.pop_front();
+    }
+    state.cancelled_file_preparations.push_back(id);
+}
+
+fn consume_cancelled_file_preparation(state: &mut WorkSessionState, id: u64) -> bool {
+    let Some(index) = state
+        .cancelled_file_preparations
+        .iter()
+        .position(|candidate| *candidate == id)
+    else {
+        return false;
+    };
+    state.cancelled_file_preparations.remove(index);
+    true
+}
+
+fn reserve_file_preparation(
+    state: &mut WorkSessionState,
+    id: u64,
+    reuse_prepared: bool,
+) -> Result<bool, String> {
+    if state.file_transfers.contains_key(&id) {
+        return Err("a file transfer with this id already exists".to_owned());
+    }
+    if consume_cancelled_file_preparation(state, id) {
+        return Err("file transfer was cancelled".to_owned());
+    }
+    if let Some(existing) = state.file_preparations.get(&id) {
+        if reuse_prepared && existing.prepared_upload.is_some() {
+            return Ok(true);
+        }
+        return Err("a file transfer with this id already exists".to_owned());
+    }
+    if state.file_preparations.len() >= MAX_FILE_PREPARATIONS {
+        return Err("too many file preparations are in progress".to_owned());
+    }
+    state
+        .file_preparations
+        .insert(id, FilePreparation::default());
+    Ok(false)
+}
+
+fn preparation_was_cancelled(state: &WorkSessionState, id: u64) -> bool {
+    state.cancelled_file_preparations.contains(&id) || !state.file_preparations.contains_key(&id)
+}
+
+fn retire_failed_file_stream(state: &mut WorkSessionState, stream: Option<[u8; 16]>) -> bool {
+    let Some(stream) = stream.filter(|stream| *stream != [0; 16]) else {
+        return false;
+    };
+    if !state.capabilities.file_cancel {
+        return state.channels.is_some();
+    }
+    if state.channels.is_none() {
+        queue_pending_file_cancel(state, stream);
+        return false;
+    }
+    if !channels_transport_live(state) {
+        queue_pending_file_cancel(state, stream);
+        return true;
+    }
+    let result = {
+        let channels = state.channels.as_mut().expect("checked channels");
+        channels.cancel_file_stream(&mut lock(&state.controller), stream)
+    };
+    match result {
+        Ok(()) => false,
+        Err(_) => {
+            queue_pending_file_cancel(state, stream);
+            true
+        }
+    }
+}
+
+fn drain_pending_file_cancels(state: &mut WorkSessionState) -> bool {
+    if state.pending_file_cancels.is_empty()
+        || !state.capabilities.file_cancel
+        || state.channels.is_none()
+    {
+        return false;
+    }
+    loop {
+        let Some(stream) = state.pending_file_cancels.front().copied() else {
+            return false;
+        };
+        if !channels_transport_live(state) {
+            return true;
+        }
+        let result = {
+            let channels = state.channels.as_mut().expect("checked channels");
+            channels.cancel_file_stream(&mut lock(&state.controller), stream)
+        };
+        match result {
+            Ok(()) => {
+                state.pending_file_cancels.pop_front();
+            }
+            Err(_) => return true,
+        }
+    }
 }
 
 fn channel_negotiation_pending(state: &mut WorkSessionState) -> bool {
@@ -1971,13 +2130,42 @@ fn maybe_send_keyframe_request(state: &mut WorkSessionState) -> bool {
     begin_video_locked(state, state.video_workspace).is_ok()
 }
 
-fn fail_file(state: &mut WorkSessionState, id: u64, message: String) {
-    if let Some(entry) = state.file_transfers.get_mut(&id) {
-        entry.transfer = None;
-        entry.committed_file = None;
-        entry.phase = ManagedFilePhase::Failed;
-        let event = entry.event("failed", Some(message));
-        emit_file_event(state, event);
+fn mark_file_failed(state: &mut WorkSessionState, id: u64, message: String) -> Option<[u8; 16]> {
+    let entry = state.file_transfers.get_mut(&id)?;
+    let stream = entry
+        .transfer
+        .as_ref()
+        .and_then(FileTransfer::paired_stream)
+        .or(entry.stream);
+    entry.transfer = None;
+    entry.stream = None;
+    entry.committed_file = None;
+    entry.phase = ManagedFilePhase::Failed;
+    let event = entry.event("failed", Some(message));
+    emit_file_event(state, event);
+    stream
+}
+
+fn fail_file(state: &mut WorkSessionState, id: u64, message: String) -> Option<PollProjection> {
+    let stream = mark_file_failed(state, id, message);
+    if retire_failed_file_stream(state, stream) && state.channels.is_some() {
+        return Some(handle_connection_lost(state));
+    }
+    None
+}
+
+fn fail_resume_locked(state: &mut WorkSessionState, transfer_id: u64, message: String) {
+    let stream = state.file_transfers.get(&transfer_id).and_then(|entry| {
+        entry
+            .transfer
+            .as_ref()
+            .and_then(FileTransfer::paired_stream)
+            .or(entry.stream)
+    });
+    let _ = mark_file_failed(state, transfer_id, message);
+    if retire_failed_file_stream(state, stream) && state.channels.is_some() {
+        let projection = handle_connection_lost(state);
+        state.queued_connection_lost = Some(projection);
     }
 }
 
@@ -1985,6 +2173,12 @@ fn fail_file(state: &mut WorkSessionState, id: u64, message: String) {
 enum FileStep {
     Event(FileEventDto),
     Done(FileEventDto),
+}
+
+enum PendingFileReplyOutcome {
+    Unmatched,
+    Handled,
+    ConnectionLost(PollProjection),
 }
 
 fn pump_upload_next(state: &mut WorkSessionState, id: u64) -> Result<(), String> {
@@ -2025,9 +2219,12 @@ fn pump_upload_next(state: &mut WorkSessionState, id: u64) -> Result<(), String>
     Ok(())
 }
 
-fn finish_pending_file_reply(state: &mut WorkSessionState, reply: &[u8]) -> bool {
+fn finish_pending_file_reply(
+    state: &mut WorkSessionState,
+    reply: &[u8],
+) -> PendingFileReplyOutcome {
     let Some(pending) = state.pending_file_reply.as_ref() else {
-        return false;
+        return PendingFileReplyOutcome::Unmatched;
     };
     let expected_kind = match pending.kind {
         PendingFileKind::Clipboard(_) => 7,
@@ -2035,17 +2232,36 @@ fn finish_pending_file_reply(state: &mut WorkSessionState, reply: &[u8]) -> bool
         PendingFileKind::Direct(_) => 11,
     };
     if reply.get(5) != Some(&expected_kind) {
-        return false;
+        return PendingFileReplyOutcome::Unmatched;
     }
     let Some(pending) = state.pending_file_reply.take() else {
-        return false;
+        return PendingFileReplyOutcome::Unmatched;
     };
     let id = pending.id;
-    let accepted = {
-        let Some(channels) = state.channels.as_mut() else {
-            fail_file(state, id, "Work TLS channels are not connected".to_owned());
-            return true;
+    let old_stream = pending.old_stream;
+    if pending.cancelled {
+        let negotiation = match pending.kind {
+            PendingFileKind::Direct(request) | PendingFileKind::Resume(request) => {
+                request.into_negotiation()
+            }
+            PendingFileKind::Clipboard(negotiation) => negotiation,
         };
+        let cancelled = state.channels.as_mut().is_some_and(|channels| {
+            channels
+                .cancel_pending_file(&mut lock(&state.controller), negotiation, reply)
+                .is_ok()
+        });
+        let live = state.channels.is_some() && channels_transport_live(state);
+        if !cancelled || !live {
+            return PendingFileReplyOutcome::ConnectionLost(handle_connection_lost(state));
+        }
+        return PendingFileReplyOutcome::Handled;
+    }
+    let Some(channels) = state.channels.as_mut() else {
+        let _ = mark_file_failed(state, id, "Work TLS channels are not connected".to_owned());
+        return PendingFileReplyOutcome::ConnectionLost(handle_connection_lost(state));
+    };
+    let accepted = {
         let mut controller = lock(&state.controller);
         match pending.kind {
             PendingFileKind::Direct(direct) => {
@@ -2054,16 +2270,15 @@ fn finish_pending_file_reply(state: &mut WorkSessionState, reply: &[u8]) -> bool
             PendingFileKind::Resume(resumed) => {
                 channels.finish_resume_file(&mut controller, resumed, reply)
             }
-            PendingFileKind::Clipboard(negotiation) => channels
-                .transport()
-                .binding()
-                .map_err(|_| FileError::Unavailable)
-                .and_then(|tls| negotiation.accept(controller.session(), tls, reply)),
+            PendingFileKind::Clipboard(negotiation) => {
+                channels.finish_clipboard_file(&mut controller, negotiation, reply)
+            }
         }
     };
     match accepted {
         Ok(transfer) => {
             let offset = transfer.offset();
+            let stream = transfer.paired_stream();
             let (is_upload, already_at_eof) = state
                 .file_transfers
                 .get(&id)
@@ -2076,6 +2291,7 @@ fn finish_pending_file_reply(state: &mut WorkSessionState, reply: &[u8]) -> bool
                 .unwrap_or((false, false));
             if let Some(entry) = state.file_transfers.get_mut(&id) {
                 entry.transfer = Some(transfer);
+                entry.stream = stream;
                 entry.bytes_done = offset;
                 entry.phase = match entry.direction {
                     FileDirection::Download => ManagedFilePhase::Downloading,
@@ -2085,8 +2301,10 @@ fn finish_pending_file_reply(state: &mut WorkSessionState, reply: &[u8]) -> bool
                 emit_file_event(state, event);
             }
             if is_upload {
-                if let Err(message) = pump_upload_next(state, id) {
-                    fail_file(state, id, message);
+                if let Err(message) = pump_upload_next(state, id)
+                    && let Some(projection) = fail_file(state, id, message)
+                {
+                    return PendingFileReplyOutcome::ConnectionLost(projection);
                 }
             } else if already_at_eof {
                 // Empty downloads and resumed downloads already at EOF must immediately send
@@ -2115,14 +2333,33 @@ fn finish_pending_file_reply(state: &mut WorkSessionState, reply: &[u8]) -> bool
                     entry.phase = ManagedFilePhase::AwaitingCommit;
                     Ok(())
                 })();
-                if let Err(message) = finish_res {
-                    fail_file(state, id, message);
+                if let Err(message) = finish_res
+                    && let Some(projection) = fail_file(state, id, message)
+                {
+                    return PendingFileReplyOutcome::ConnectionLost(projection);
                 }
             }
+            PendingFileReplyOutcome::Handled
         }
-        Err(error) => fail_file(state, id, file_error_message(error)),
+        Err(error) => {
+            let mut lost = false;
+            if old_stream.is_some()
+                && retire_failed_file_stream(state, old_stream)
+                && state.channels.is_some()
+            {
+                lost = true;
+            }
+            if state.channels.is_some() && !channels_transport_live(state) {
+                lost = true;
+            }
+            let _ = mark_file_failed(state, id, file_error_message(error));
+            if lost {
+                PendingFileReplyOutcome::ConnectionLost(handle_connection_lost(state))
+            } else {
+                PendingFileReplyOutcome::Handled
+            }
+        }
     }
-    true
 }
 
 fn step_active_file(
@@ -2200,15 +2437,16 @@ fn step_active_file(
             }
             entry.phase = ManagedFilePhase::Done;
             entry.bytes_done = entry.file.size;
+            entry.stream = None;
             Ok(FileStep::Done(entry.event("done", None)))
         }
         _ => Err("file transfer is not awaiting data".to_owned()),
     }
 }
 
-fn handle_file_data_record(state: &mut WorkSessionState, bytes: &[u8]) -> bool {
+fn handle_file_data_record(state: &mut WorkSessionState, bytes: &[u8]) -> PendingFileReplyOutcome {
     if !bytes.starts_with(b"RWFT") {
-        return false;
+        return PendingFileReplyOutcome::Unmatched;
     }
     let next_id = state
         .file_transfers
@@ -2224,7 +2462,7 @@ fn handle_file_data_record(state: &mut WorkSessionState, bytes: &[u8]) -> bool {
         })
         .map(|(id, _)| *id);
     let Some(id) = next_id else {
-        return false;
+        return PendingFileReplyOutcome::Unmatched;
     };
     match step_active_file(state, id, bytes) {
         Ok(FileStep::Event(event)) => {
@@ -2233,50 +2471,34 @@ fn handle_file_data_record(state: &mut WorkSessionState, bytes: &[u8]) -> bool {
                 .get(&id)
                 .is_some_and(|entry| entry.phase == ManagedFilePhase::Uploading);
             emit_file_event(state, event);
-            if pump && let Err(message) = pump_upload_next(state, id) {
-                fail_file(state, id, message);
+            if pump
+                && let Err(message) = pump_upload_next(state, id)
+                && let Some(projection) = fail_file(state, id, message)
+            {
+                return PendingFileReplyOutcome::ConnectionLost(projection);
             }
+            PendingFileReplyOutcome::Handled
         }
-        Ok(FileStep::Done(event)) => emit_file_event(state, event),
-        Err(message) => fail_file(state, id, message),
+        Ok(FileStep::Done(event)) => {
+            emit_file_event(state, event);
+            PendingFileReplyOutcome::Handled
+        }
+        Err(message) => match fail_file(state, id, message) {
+            Some(projection) => PendingFileReplyOutcome::ConnectionLost(projection),
+            None => PendingFileReplyOutcome::Handled,
+        },
     }
-    true
 }
 
-/// Closes the live TLS channels after a transient disconnect while keeping the session handle
-/// and paused file bindings available for an explicit reconnect and resume.
-fn handle_connection_lost(state: &mut WorkSessionState) -> PollProjection {
-    // Drop the dead transport without attempting to send a pen-lift or stop record on it.
-    drop(state.channels.take());
-    {
-        let mut controller = lock(&state.controller);
-        let _ = controller.connection_lost();
-    }
-    state.workspace_registration = None;
-    state.video = None;
-    state.video_workspace = false;
-    state.pending_video_reply = None;
-    state.clear_video_presentation();
-    state.audio_playback_enabled = false;
-    state.audio_mic_enabled = false;
-    state.clipboard_access = ClipboardAccess::default();
-    state.last_clipboard_text = None;
-    state.last_clipboard_image = None;
-    state.clear_media_queues();
-    state.pending_file_reply = None;
-    state.web_authn_pending = None;
-    state.web_authn_cancel = None;
-    state.routes.clear();
+fn mark_transfers_resumable(state: &mut WorkSessionState, failure: &str) {
     let mut resumable = Vec::new();
     for entry in state.file_transfers.values_mut() {
         match entry.phase {
             ManagedFilePhase::Negotiating => {
                 entry.transfer = None;
+                entry.stream = None;
                 entry.phase = ManagedFilePhase::Failed;
-                resumable.push(entry.event(
-                    "failed",
-                    Some("Connection lost before the transfer started".to_owned()),
-                ));
+                resumable.push(entry.event("failed", Some(failure.to_owned())));
             }
             ManagedFilePhase::Resumable
             | ManagedFilePhase::Done
@@ -2294,9 +2516,68 @@ fn handle_connection_lost(state: &mut WorkSessionState) -> PollProjection {
     for event in resumable {
         emit_file_event(state, event);
     }
+}
+
+// A successful write is not a receipt. Keep only the opaque stream IDs until
+// reconnect has checked that the new ticket continues this controller's work.
+fn retire_transport_for_resume(state: &mut WorkSessionState) {
+    if let Some(channels) = state.channels.take()
+        && state.capabilities.file_cancel
+        && state.role == Role::Control
+    {
+        for stream in channels.into_unconfirmed_file_cancels() {
+            queue_pending_file_cancel(state, stream);
+        }
+    }
+}
+
+fn pause_for_resume(state: &mut WorkSessionState, deliberate: bool) -> PollProjection {
+    retire_transport_for_resume(state);
+    {
+        let mut controller = lock(&state.controller);
+        if deliberate {
+            let _ = controller.disconnect();
+        } else {
+            let _ = controller.connection_lost();
+        }
+    }
+    state.workspace_registration = None;
+    state.video = None;
+    state.video_workspace = false;
+    state.pending_video_reply = None;
+    state.clear_video_presentation();
+    state.audio_playback_enabled = false;
+    state.audio_mic_enabled = false;
+    state.clipboard_access = ClipboardAccess::default();
+    state.last_clipboard_text = None;
+    state.last_clipboard_image = None;
+    state.clear_media_queues();
+    if let Some(pending) = state.pending_file_reply.take()
+        && state.capabilities.file_cancel
+        && let Some(old_stream) = pending.old_stream
+    {
+        queue_pending_file_cancel(state, old_stream);
+    }
+    state.file_preparations.clear();
+    state.queued_connection_lost = None;
+    state.web_authn_pending = None;
+    state.web_authn_cancel = None;
+    state.routes.clear();
+    mark_transfers_resumable(
+        state,
+        if deliberate {
+            "Disconnected before the transfer started"
+        } else {
+            "Connection lost before the transfer started"
+        },
+    );
     let phase = phase_str(lock(&state.controller).session().phase()).to_owned();
     PollProjection {
-        event: "connection_lost".to_owned(),
+        event: if deliberate {
+            "disconnected".to_owned()
+        } else {
+            "connection_lost".to_owned()
+        },
         service: None,
         phase,
         workspace_handle: 0,
@@ -2304,6 +2585,25 @@ fn handle_connection_lost(state: &mut WorkSessionState) -> PollProjection {
         video_workspace: false,
         negotiation_pending: false,
     }
+}
+
+/// Closes the live TLS channels after a transient disconnect while keeping the session handle
+/// and paused file bindings available for an explicit reconnect and resume.
+fn handle_connection_lost(state: &mut WorkSessionState) -> PollProjection {
+    pause_for_resume(state, false)
+}
+
+/// Deliberate disconnect keeps the controller history and paused file handles until a later
+/// explicit ticket resumes the same continuity. Revoked/ended/handoff sessions still close.
+pub fn suspend_session(handle: i64) -> Result<SessionSnapshotDto, String> {
+    SESSIONS
+        .with(handle, |state| {
+            if state.channels.is_some() {
+                let _ = pause_for_resume(state, true);
+            }
+            Ok(state.project_snapshot())
+        })
+        .ok_or_else(|| "unknown or closed Work session handle".to_owned())?
 }
 
 /// Non-blockingly polls the live TLS 1.3 `Channels`. Playback blocks are
@@ -2316,6 +2616,9 @@ pub fn poll_session(handle: i64) -> Result<PollProjection, String> {
     SESSIONS
         .with(handle, |state| {
             if state.channels.is_none() {
+                if let Some(projection) = state.queued_connection_lost.take() {
+                    return Ok(projection);
+                }
                 let phase = phase_str(lock(&state.controller).session().phase()).to_owned();
                 return Ok(PollProjection {
                     event: "none".to_owned(),
@@ -2459,7 +2762,7 @@ pub fn poll_session(handle: i64) -> Result<PollProjection, String> {
                     let (event, service) = match ev {
                         ChannelEvent::Bound(route) => {
                             let svc = route.service();
-                            state.routes.set(route);
+                            state.routes.set(route, None);
                             match svc {
                                 Service::Playback => state.audio_playback_enabled = true,
                                 Service::Microphone => state.audio_mic_enabled = true,
@@ -2532,19 +2835,23 @@ pub fn poll_session(handle: i64) -> Result<PollProjection, String> {
                         }
                         ChannelEvent::Received(route) => {
                             let svc = route.service();
-                            let mut playback: Option<Vec<i16>> = None;
+                            let mut playback: Option<(Vec<i16>, Instant)> = None;
                             if svc == Service::Playback
                                 && state.audio_playback_enabled
                                 && let Some(channels) = state.channels.as_mut()
                             {
                                 let controller = lock(&state.controller);
-                                let _ = channels.play(&controller, &route, |pcm| {
-                                    playback = Some(pcm.to_vec());
-                                    Ok(())
-                                });
+                                let _ = channels.play_with_started(
+                                    &controller,
+                                    &route,
+                                    |pcm, started| {
+                                        playback = Some((pcm.to_vec(), started));
+                                        Ok(())
+                                    },
+                                );
                             }
-                            if let Some(pcm) = playback {
-                                state.enqueue_audio_block(pcm);
+                            if let Some((pcm, started)) = playback {
+                                state.enqueue_audio_block_at(pcm, started);
                             }
                             if svc == Service::WebAuthn {
                                 drain_web_authn_records(state, &route);
@@ -2579,19 +2886,21 @@ pub fn poll_session(handle: i64) -> Result<PollProjection, String> {
                                 finish_pending_video_reply(state, &bytes)
                             }
                             (Some(b"RWBN"), Some(7 | 8 | 11)) => {
-                                if finish_pending_file_reply(state, &bytes) {
-                                    ("file", None)
-                                } else {
-                                    ("other", None)
+                                match finish_pending_file_reply(state, &bytes) {
+                                    PendingFileReplyOutcome::Handled => ("file", None),
+                                    PendingFileReplyOutcome::Unmatched => ("other", None),
+                                    PendingFileReplyOutcome::ConnectionLost(projection) => {
+                                        return Ok(projection);
+                                    }
                                 }
                             }
-                            (Some(b"RWFT"), _) => {
-                                if handle_file_data_record(state, &bytes) {
-                                    ("file", None)
-                                } else {
-                                    ("other", None)
+                            (Some(b"RWFT"), _) => match handle_file_data_record(state, &bytes) {
+                                PendingFileReplyOutcome::Handled => ("file", None),
+                                PendingFileReplyOutcome::Unmatched => ("other", None),
+                                PendingFileReplyOutcome::ConnectionLost(projection) => {
+                                    return Ok(projection);
                                 }
-                            }
+                            },
                             _ => ("other", None),
                         },
                     };
@@ -3067,26 +3376,58 @@ pub fn drain_video_frame(handle: i64, out: &mut [u8]) -> Result<Option<VideoFram
         .ok_or_else(|| "unknown or closed Work session handle".to_owned())?
 }
 
-/// Copies the oldest queued 5 ms stereo playback block into `out` and returns
-/// its sample count, or 0 when no block is queued.
-pub fn drain_audio_block(handle: i64, out: &mut [i16]) -> Result<usize, String> {
-    let result = SESSIONS
+fn playback_remaining_ns(now: Instant, received_at: Instant) -> u64 {
+    let elapsed = now.saturating_duration_since(received_at);
+    PLAYBACK_EXPIRY
+        .saturating_sub(elapsed)
+        .as_nanos()
+        .min(u128::from(u64::MAX)) as u64
+}
+
+/// Copies the oldest queued 5 ms stereo playback block into the caller's
+/// destination and reports its conservative remaining playout budget. Expired
+/// blocks are dropped and wiped without invoking `copy`.
+fn drain_audio_block_with(
+    handle: i64,
+    capacity: usize,
+    copy: impl FnOnce(&[i16]) -> Result<(), String>,
+) -> Result<(usize, u64), String> {
+    SESSIONS
         .with(handle, |state| {
+            let now = Instant::now();
+            state.purge_stale_audio_blocks(now);
             let Some(front) = state.audio_blocks.front() else {
-                return Ok(0);
+                return Ok((0, 0));
             };
-            if out.len() < front.0.len() {
+            if capacity < front.samples.len() {
                 return Err("audio drain buffer too small".to_owned());
             }
+            let remaining_ns = playback_remaining_ns(now, front.received_at);
+            if remaining_ns == 0 {
+                // Defensive: never emit a block whose budget is already spent.
+                state.audio_blocks.pop_front();
+                return Ok((0, 0));
+            }
+            copy(&front.samples)?;
             let block = state
                 .audio_blocks
                 .pop_front()
                 .ok_or_else(|| "no queued audio block".to_owned())?;
-            let count = block.0.len();
-            out[..count].copy_from_slice(&block.0);
-            Ok(count)
+            let count = block.samples.len();
+            // `block` is dropped here, wiping its private native samples.
+            Ok((count, remaining_ns))
         })
-        .ok_or_else(|| "unknown or closed Work session handle".to_owned())?;
+        .ok_or_else(|| "unknown or closed Work session handle".to_owned())?
+}
+
+/// Copies the oldest queued 5 ms stereo playback block into `out` and returns
+/// its sample count, or 0 when no block is queued or all queued blocks expired.
+pub fn drain_audio_block(handle: i64, out: &mut [i16]) -> Result<usize, String> {
+    let result = drain_audio_block_with(handle, out.len(), |samples| {
+        out[..samples.len()].copy_from_slice(samples);
+        Ok(())
+    })
+    .map(|(count, _remaining_ns)| count);
     let Ok(count) = result else {
         return result;
     };
@@ -3094,6 +3435,23 @@ pub fn drain_audio_block(handle: i64, out: &mut [i16]) -> Result<usize, String> 
         wipe_audio(out);
     }
     result
+}
+
+/// Notes a deliberate local clipboard change that did not travel to the host (for
+/// example copying a one-use browser invitation code). Discards older queued inbound
+/// text and RGBA images while preserving explicit clipboard file offers and echo
+/// markers, and advances the local clipboard ordering revision so later inbound
+/// items are accepted while already-polled older revisions remain stale. Never sends
+/// clipboard content or reads the local clipboard.
+pub fn note_local_clipboard_change(handle: i64) -> Result<u64, String> {
+    SESSIONS
+        .with(handle, |state| {
+            state.incoming_clipboard = None;
+            state.incoming_clipboard_image = None;
+            state.clipboard_revision = state.clipboard_revision.saturating_add(1);
+            Ok(state.clipboard_revision)
+        })
+        .ok_or_else(|| "unknown or closed Work session handle".to_owned())?
 }
 
 /// Takes the most recent granted incoming clipboard text item, if any.
@@ -3198,6 +3556,7 @@ pub fn copy_clipboard_files(
             name: dto.name,
         });
     }
+    let offered_sources: Vec<u64> = entries.iter().map(|entry| entry.source).collect();
     let item = ClipboardItem::Files(entries);
     item.validate()
         .map_err(|_| "clipboard file offer entries are invalid".to_owned())?;
@@ -3205,6 +3564,12 @@ pub fn copy_clipboard_files(
         .with(handle, |state| {
             if !state.clipboard_access.files_write {
                 return Err("Work clipboard file write access is not granted".to_owned());
+            }
+            if offered_sources
+                .iter()
+                .any(|source| state.cancelled_file_preparations.contains(source))
+            {
+                return Err("file transfer was cancelled".to_owned());
             }
             let (Some(channels), Some(route)) =
                 (state.channels.as_mut(), state.routes.clipboard.as_ref())
@@ -3272,26 +3637,102 @@ fn cancel_file_locked(state: &mut WorkSessionState, transfer_id: u64) {
         .pending_file_reply
         .as_ref()
         .is_some_and(|pending| pending.id == transfer_id);
-    let was_host_active = pending_matches
-        || state
-            .file_transfers
-            .get(&transfer_id)
-            .is_some_and(|entry| entry.phase.is_active());
+    // Cancel any reservation made before upload hashing/announcement/binding.
+    // Unknown ids still get a bounded tombstone so queued Java workers cannot
+    // announce or bind after an earlier user cancellation.
+    let had_preparation = state.file_preparations.remove(&transfer_id).is_some();
+    if had_preparation || (!state.file_transfers.contains_key(&transfer_id) && !pending_matches) {
+        remember_cancelled_file_preparation(state, transfer_id);
+    }
+    let entry_snapshot = state.file_transfers.get(&transfer_id).map(|entry| {
+        let stream = entry
+            .transfer
+            .as_ref()
+            .and_then(FileTransfer::paired_stream)
+            .or(entry.stream);
+        (entry.phase, entry.transfer.is_some(), stream)
+    });
+    let entry_was_active = entry_snapshot.is_some_and(|(phase, _, _)| phase.is_active());
+    let entry_resumable_with_binding = entry_snapshot.is_some_and(|(phase, paired, stream)| {
+        phase == ManagedFilePhase::Resumable && (paired || stream.is_some())
+    });
+    let host_job = pending_matches || entry_was_active || entry_resumable_with_binding;
+    let mut cancelled_remote = false;
+    let mut transport_lost = false;
+    if !pending_matches && host_job {
+        let stream = entry_snapshot.and_then(|(_, _, stream)| stream);
+        if state.capabilities.file_cancel
+            && let Some(stream) = stream
+        {
+            if state.channels.is_none() {
+                queue_pending_file_cancel(state, stream);
+            } else if channels_transport_live(state) {
+                let result = {
+                    let channels = state.channels.as_mut().expect("checked channels");
+                    channels.cancel_file_stream(&mut lock(&state.controller), stream)
+                };
+                match result {
+                    Ok(()) => cancelled_remote = true,
+                    Err(_) => {
+                        queue_pending_file_cancel(state, stream);
+                        transport_lost = true;
+                    }
+                }
+            } else {
+                queue_pending_file_cancel(state, stream);
+                transport_lost = true;
+            }
+        }
+    }
     if let Some(entry) = state.file_transfers.get_mut(&transfer_id) {
         entry.transfer = None;
+        entry.stream = None;
         entry.committed_file = None;
         entry.phase = ManagedFilePhase::Cancelled;
         let event = entry.event("cancelled", None);
         emit_file_event(state, event);
     }
+    let mut pending_waiting = false;
     if pending_matches {
-        state.pending_file_reply = None;
+        let old_stream = state
+            .pending_file_reply
+            .as_ref()
+            .and_then(|pending| pending.old_stream);
+        let mut reset = false;
+        if old_stream.is_some()
+            && retire_failed_file_stream(state, old_stream)
+            && state.channels.is_some()
+        {
+            reset = true;
+        }
+        if !reset
+            && state.capabilities.file_cancel
+            && state.channels.is_some()
+            && channels_transport_live(state)
+        {
+            if let Some(pending) = state.pending_file_reply.as_mut() {
+                // Keep the negotiation slot reserved until its authenticated
+                // reply arrives. No file I/O may follow a local cancellation.
+                pending.cancelled = true;
+            }
+            pending_waiting = true;
+        } else {
+            state.pending_file_reply = None;
+            if reset || (host_job && state.channels.is_some()) {
+                transport_lost = true;
+            }
+        }
+    } else if host_job && !cancelled_remote && state.channels.is_some() {
+        // A legacy host cannot retire an individual route. Avoid issuing
+        // a second transfer on a connection that may still have one.
+        transport_lost = true;
     }
-    if was_host_active && state.channels.is_some() {
-        // The host holds one active transfer per controller transport until commit or disconnect.
-        // Closing the transport retires the host-side transfer cleanly so subsequent transfers can
-        // proceed after reattaching with the live ticket.
-        let _ = handle_connection_lost(state);
+    if pending_waiting {
+        return;
+    }
+    if transport_lost && state.channels.is_some() {
+        let projection = handle_connection_lost(state);
+        state.queued_connection_lost = Some(projection);
         return;
     }
     let keep_files = state.file_transfers.values().any(|entry| {
@@ -3341,6 +3782,10 @@ pub fn set_capabilities(
                     let _ = channels.stop(&mut controller, &mic_route);
                 }
                 let _ = channels.sync(&mut controller);
+            }
+            if state.capabilities.file_cancel && drain_pending_file_cancels(state) {
+                let projection = handle_connection_lost(state);
+                state.queued_connection_lost = Some(projection);
             }
             Ok(state.project_snapshot())
         })
@@ -3750,11 +4195,11 @@ fn begin_direct_file_spec(
         sha256,
     };
     file.validate().map_err(file_error_message)?;
-    // Fast O(1) session pre-check under the lock before opening or hashing any upload file.
+    // Fast O(1) session pre-check and reservation under the lock before opening or hashing.
     SESSIONS
         .with(handle, |state| {
-            if state.file_transfers.contains_key(&spec.id) {
-                return Err("a file transfer with this id already exists".to_owned());
+            if !state.pending_file_cancels.is_empty() {
+                return Err("pending file cancellations must be delivered first".to_owned());
             }
             if negotiation_busy(state)
                 || state
@@ -3770,28 +4215,49 @@ fn begin_direct_file_spec(
             if state.channels.is_none() {
                 return Err("Work TLS channels are not connected".to_owned());
             }
+            reserve_file_preparation(state, spec.id, false)?;
             Ok(())
         })
         .ok_or_else(|| "unknown or closed Work session handle".to_owned())??;
     // Open and compute/verify full-file SHA-256 OUTSIDE SESSIONS.with so concurrent JNI calls
     // (video, input, clipboard, cancel, poll) are never blocked during large-file hashing.
-    let prepared = prepare_staging_file(direction, file, spec.staging_path)?;
+    let prepared = match prepare_staging_file(direction, file, spec.staging_path) {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            let _ = SESSIONS.with(handle, |state| {
+                state.file_preparations.remove(&spec.id);
+            });
+            return Err(error);
+        }
+    };
     SESSIONS
         .with(handle, |state| {
-            if state.file_transfers.contains_key(&spec.id) {
-                return Err("a file transfer with this id already exists".to_owned());
+            if preparation_was_cancelled(state, spec.id) {
+                state.file_preparations.remove(&spec.id);
+                return Err("file transfer was cancelled".to_owned());
             }
-            if negotiation_busy(state)
-                || state
-                    .file_transfers
-                    .values()
-                    .any(|entry| entry.phase.is_active())
-            {
-                return Err("finish or cancel the active file transfer first".to_owned());
+            let checked = (|| -> Result<(), String> {
+                if !state.pending_file_cancels.is_empty() {
+                    return Err("pending file cancellations must be delivered first".to_owned());
+                }
+                if negotiation_busy(state)
+                    || state
+                        .file_transfers
+                        .values()
+                        .any(|entry| entry.phase.is_active())
+                {
+                    return Err("finish or cancel the active file transfer first".to_owned());
+                }
+                if direction == FileDirection::Download && !state.capabilities.files_download {
+                    return Err("host does not advertise file download support".to_owned());
+                }
+                Ok(())
+            })();
+            if let Err(error) = checked {
+                state.file_preparations.remove(&spec.id);
+                return Err(error);
             }
-            if direction == FileDirection::Download && !state.capabilities.files_download {
-                return Err("host does not advertise file download support".to_owned());
-            }
+            state.file_preparations.remove(&spec.id);
             let pending = {
                 let channels = state
                     .channels
@@ -3819,6 +4285,7 @@ fn begin_direct_file_spec(
                 direction,
                 file,
                 transfer: None,
+                stream: None,
                 committed_file: None,
                 phase: ManagedFilePhase::Negotiating,
                 bytes_done: 0,
@@ -3828,6 +4295,8 @@ fn begin_direct_file_spec(
             emit_file_event(state, event);
             state.pending_file_reply = Some(PendingFileReply {
                 id: spec.id,
+                cancelled: false,
+                old_stream: None,
                 kind: PendingFileKind::Direct(pending),
             });
             Ok(state.project_snapshot())
@@ -3885,11 +4354,10 @@ pub fn begin_clipboard_file(
         sha256,
     };
     file.validate().map_err(file_error_message)?;
-    // Fast O(1) session pre-check under the lock before opening or hashing any upload file.
-    SESSIONS
+    let has_prepared = SESSIONS
         .with(handle, |state| {
-            if state.file_transfers.contains_key(&id) {
-                return Err("a file transfer with this id already exists".to_owned());
+            if !state.pending_file_cancels.is_empty() {
+                return Err("pending file cancellations must be delivered first".to_owned());
             }
             if negotiation_busy(state)
                 || state
@@ -3914,37 +4382,74 @@ pub fn begin_clipboard_file(
             if state.channels.is_none() {
                 return Err("Work TLS channels are not connected".to_owned());
             }
-            Ok(())
+            reserve_file_preparation(state, id, true)
         })
         .ok_or_else(|| "unknown or closed Work session handle".to_owned())??;
     // Open and compute/verify full-file SHA-256 OUTSIDE SESSIONS.with so concurrent JNI calls
-    // are never blocked during large-file hashing.
-    let prepared = prepare_staging_file(direction, file, staging_path)?;
+    // (video, input, clipboard, cancel, poll) are never blocked during large-file hashing.
+    let prepared = if has_prepared {
+        None
+    } else {
+        match prepare_staging_file(direction, file, staging_path) {
+            Ok(prepared) => Some(prepared),
+            Err(error) => {
+                let _ = SESSIONS.with(handle, |state| {
+                    state.file_preparations.remove(&id);
+                });
+                return Err(error);
+            }
+        }
+    };
     SESSIONS
         .with(handle, |state| {
-            if state.file_transfers.contains_key(&id) {
-                return Err("a file transfer with this id already exists".to_owned());
+            if preparation_was_cancelled(state, id) {
+                state.file_preparations.remove(&id);
+                return Err("file transfer was cancelled".to_owned());
             }
-            if negotiation_busy(state)
-                || state
-                    .file_transfers
-                    .values()
-                    .any(|entry| entry.phase.is_active())
-            {
-                return Err("finish or cancel the active file transfer first".to_owned());
-            }
-            if state.routes.clipboard.is_none() {
-                return Err("Work clipboard route is not active".to_owned());
-            }
-            match direction {
-                FileDirection::Download if !state.clipboard_access.files_read => {
-                    return Err("Work clipboard file read access is not granted".to_owned());
+            let checked = (|| -> Result<(), String> {
+                if !state.pending_file_cancels.is_empty() {
+                    return Err("pending file cancellations must be delivered first".to_owned());
                 }
-                FileDirection::Upload if !state.clipboard_access.files_write => {
-                    return Err("Work clipboard file write access is not granted".to_owned());
+                if negotiation_busy(state)
+                    || state
+                        .file_transfers
+                        .values()
+                        .any(|entry| entry.phase.is_active())
+                {
+                    return Err("finish or cancel the active file transfer first".to_owned());
                 }
-                _ => {}
+                if state.routes.clipboard.is_none() {
+                    return Err("Work clipboard route is not active".to_owned());
+                }
+                match direction {
+                    FileDirection::Download if !state.clipboard_access.files_read => {
+                        return Err("Work clipboard file read access is not granted".to_owned());
+                    }
+                    FileDirection::Upload if !state.clipboard_access.files_write => {
+                        return Err("Work clipboard file write access is not granted".to_owned());
+                    }
+                    _ => {}
+                }
+                Ok(())
+            })();
+            if let Err(error) = checked {
+                state.file_preparations.remove(&id);
+                return Err(error);
             }
+            let preparation = match state.file_preparations.remove(&id) {
+                Some(preparation) => preparation,
+                None => return Err("file transfer was cancelled".to_owned()),
+            };
+            let prepared = match (prepared, preparation.prepared_upload) {
+                (Some(local), _) => local,
+                (None, Some((prepared_file, prepared_upload))) => {
+                    if prepared_file != file {
+                        return Err("file transfer preparation no longer matches".to_owned());
+                    }
+                    prepared_upload
+                }
+                (None, None) => return Err("file transfer is not prepared".to_owned()),
+            };
             let negotiation = {
                 let channels = state
                     .channels
@@ -3981,6 +4486,7 @@ pub fn begin_clipboard_file(
                 direction,
                 file,
                 transfer: None,
+                stream: None,
                 committed_file: None,
                 phase: ManagedFilePhase::Negotiating,
                 bytes_done: 0,
@@ -3990,8 +4496,122 @@ pub fn begin_clipboard_file(
             emit_file_event(state, event);
             state.pending_file_reply = Some(PendingFileReply {
                 id,
+                cancelled: false,
+                old_stream: None,
                 kind: PendingFileKind::Clipboard(negotiation),
             });
+            Ok(state.project_snapshot())
+        })
+        .ok_or_else(|| "unknown or closed Work session handle".to_owned())?
+}
+
+/// Opens and hashes one clipboard upload staging file off-lock under the same
+/// cancellation reservation used by `begin_clipboard_file`, so Java can check
+/// for cancellation before announcing the `RWCB` file offer.
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_clipboard_upload(
+    handle: i64,
+    id: u64,
+    share: u64,
+    source: u64,
+    version: u64,
+    destination: u64,
+    size: u64,
+    sha256_hex: &str,
+    staging_path: &str,
+    name: &str,
+) -> Result<SessionSnapshotDto, String> {
+    if id == 0 || staging_path.is_empty() {
+        return Err("clipboard file transfer id or staging path is missing".to_owned());
+    }
+    if destination != CLIPBOARD_UPLOAD_DESTINATION_ID {
+        return Err("clipboard upload destination must be 1".to_owned());
+    }
+    let sha256 = parse_sha256_hex(sha256_hex)?;
+    let _ = name;
+    let file = WorkFile {
+        direction: FileDirection::Upload,
+        share,
+        source,
+        version,
+        destination,
+        size,
+        sha256,
+    };
+    file.validate().map_err(file_error_message)?;
+    SESSIONS
+        .with(handle, |state| {
+            if !state.pending_file_cancels.is_empty() {
+                return Err("pending file cancellations must be delivered first".to_owned());
+            }
+            if negotiation_busy(state)
+                || state
+                    .file_transfers
+                    .values()
+                    .any(|entry| entry.phase.is_active())
+            {
+                return Err("finish or cancel the active file transfer first".to_owned());
+            }
+            if state.routes.clipboard.is_none() {
+                return Err("Work clipboard route is not active".to_owned());
+            }
+            if !state.clipboard_access.files_write {
+                return Err("Work clipboard file write access is not granted".to_owned());
+            }
+            if state.channels.is_none() {
+                return Err("Work TLS channels are not connected".to_owned());
+            }
+            reserve_file_preparation(state, id, false)?;
+            Ok(())
+        })
+        .ok_or_else(|| "unknown or closed Work session handle".to_owned())??;
+    let prepared = match prepare_staging_file(FileDirection::Upload, file, staging_path) {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            let _ = SESSIONS.with(handle, |state| {
+                state.file_preparations.remove(&id);
+            });
+            return Err(error);
+        }
+    };
+    SESSIONS
+        .with(handle, |state| {
+            if preparation_was_cancelled(state, id) {
+                state.file_preparations.remove(&id);
+                return Err("file transfer was cancelled".to_owned());
+            }
+            let checked = (|| -> Result<(), String> {
+                if !state.pending_file_cancels.is_empty() {
+                    return Err("pending file cancellations must be delivered first".to_owned());
+                }
+                if negotiation_busy(state)
+                    || state
+                        .file_transfers
+                        .values()
+                        .any(|entry| entry.phase.is_active())
+                {
+                    return Err("finish or cancel the active file transfer first".to_owned());
+                }
+                if state.routes.clipboard.is_none() {
+                    return Err("Work clipboard route is not active".to_owned());
+                }
+                if !state.clipboard_access.files_write {
+                    return Err("Work clipboard file write access is not granted".to_owned());
+                }
+                Ok(())
+            })();
+            if let Err(error) = checked {
+                state.file_preparations.remove(&id);
+                return Err(error);
+            }
+            let PreparedStagingFile::Upload(verified) = prepared else {
+                state.file_preparations.remove(&id);
+                return Err("clipboard upload preparation is invalid".to_owned());
+            };
+            let Some(preparation) = state.file_preparations.get_mut(&id) else {
+                return Err("file transfer was cancelled".to_owned());
+            };
+            preparation.prepared_upload = Some((file, PreparedStagingFile::Upload(verified)));
             Ok(state.project_snapshot())
         })
         .ok_or_else(|| "unknown or closed Work session handle".to_owned())?
@@ -4011,10 +4631,14 @@ pub fn finish_direct_file(
             if !matches {
                 return Err("no matching direct file negotiation is pending".to_owned());
             }
-            if !finish_pending_file_reply(state, reply) {
-                return Err("no matching direct file negotiation is pending".to_owned());
+            match finish_pending_file_reply(state, reply) {
+                PendingFileReplyOutcome::Unmatched => {
+                    Err("no matching direct file negotiation is pending".to_owned())
+                }
+                PendingFileReplyOutcome::Handled | PendingFileReplyOutcome::ConnectionLost(_) => {
+                    Ok(state.project_snapshot())
+                }
             }
-            Ok(state.project_snapshot())
         })
         .ok_or_else(|| "unknown or closed Work session handle".to_owned())?
 }
@@ -4025,42 +4649,70 @@ pub fn finish_direct_file(
 pub fn begin_resume_file(handle: i64, transfer_id: u64) -> Result<SessionSnapshotDto, String> {
     // Phase 1 (O(1) under lock): validate resumable state and clone upload handle if needed.
     let probe = SESSIONS
-        .with(handle, |state| {
-            if state.channels.is_none() {
-                return Err("Work TLS channels are not connected".to_owned());
-            }
-            if negotiation_busy(state)
-                || state
-                    .file_transfers
-                    .values()
-                    .any(|entry| entry.phase.is_active())
-            {
-                return Err("finish or cancel the active file transfer first".to_owned());
-            }
-            let entry = state
-                .file_transfers
-                .get(&transfer_id)
-                .ok_or_else(|| "unknown file transfer".to_owned())?;
-            if entry.phase != ManagedFilePhase::Resumable {
-                return Err("file transfer is not resumable".to_owned());
-            }
-            let transfer = entry
-                .transfer
-                .as_ref()
-                .ok_or_else(|| "file transfer binding is no longer available".to_owned())?;
-            transfer.prepare_resume_upload().map_err(file_error_message)
-        })
+        .with(
+            handle,
+            |state| -> Result<Option<nightjar_core::work_files::ResumeUploadProbe>, String> {
+                if state.channels.is_none() {
+                    return Err("Work TLS channels are not connected".to_owned());
+                }
+                if !state.pending_file_cancels.is_empty() {
+                    return Err("pending file cancellations must be delivered first".to_owned());
+                }
+                if negotiation_busy(state)
+                    || state
+                        .file_transfers
+                        .values()
+                        .any(|entry| entry.phase.is_active())
+                {
+                    return Err("finish or cancel the active file transfer first".to_owned());
+                }
+                let prepared = {
+                    let entry = state
+                        .file_transfers
+                        .get(&transfer_id)
+                        .ok_or_else(|| "unknown file transfer".to_owned())?;
+                    if entry.phase != ManagedFilePhase::Resumable {
+                        return Err("file transfer is not resumable".to_owned());
+                    }
+                    let transfer = entry
+                        .transfer
+                        .as_ref()
+                        .ok_or_else(|| "file transfer binding is no longer available".to_owned())?;
+                    transfer.prepare_resume_upload()
+                };
+                match prepared {
+                    Ok(probe) => Ok(probe),
+                    Err(error) => {
+                        let message = file_error_message(error);
+                        fail_resume_locked(state, transfer_id, message.clone());
+                        Err(message)
+                    }
+                }
+            },
+        )
         .ok_or_else(|| "unknown or closed Work session handle".to_owned())??;
 
     // Phase 2 (off-lock): hash and verify the full upload file without holding the session mutex.
     let verified_upload = match probe {
-        Some(probe) => Some(probe.verify_off_lock().map_err(file_error_message)?),
+        Some(probe) => match probe.verify_off_lock() {
+            Ok(verified) => Some(verified),
+            Err(error) => {
+                let message = file_error_message(error);
+                let _ = SESSIONS.with(handle, |state| {
+                    fail_resume_locked(state, transfer_id, message.clone());
+                });
+                return Err(message);
+            }
+        },
         None => None,
     };
 
     // Phase 3 (O(1) under lock): re-verify session state and initiate RWBN kind 8 negotiation.
     SESSIONS
         .with(handle, |state| {
+            if !state.pending_file_cancels.is_empty() {
+                return Err("pending file cancellations must be delivered first".to_owned());
+            }
             if negotiation_busy(state)
                 || state
                     .file_transfers
@@ -4077,6 +4729,13 @@ pub fn begin_resume_file(handle: i64, transfer_id: u64) -> Result<SessionSnapsho
             if phase != ManagedFilePhase::Resumable {
                 return Err("file transfer is not resumable".to_owned());
             }
+            let old_stream = state.file_transfers.get(&transfer_id).and_then(|entry| {
+                entry
+                    .transfer
+                    .as_ref()
+                    .and_then(FileTransfer::paired_stream)
+                    .or(entry.stream)
+            });
             let outcome: Result<PendingDirectFile, String> = (|| {
                 let channels = state
                     .channels
@@ -4100,13 +4759,7 @@ pub fn begin_resume_file(handle: i64, transfer_id: u64) -> Result<SessionSnapsho
             let pending = match outcome {
                 Ok(pending) => pending,
                 Err(message) => {
-                    if let Some(entry) = state.file_transfers.get_mut(&transfer_id)
-                        && entry.transfer.is_none()
-                    {
-                        entry.phase = ManagedFilePhase::Failed;
-                        let event = entry.event("failed", Some(message.clone()));
-                        emit_file_event(state, event);
-                    }
+                    fail_resume_locked(state, transfer_id, message.clone());
                     return Err(message);
                 }
             };
@@ -4117,6 +4770,8 @@ pub fn begin_resume_file(handle: i64, transfer_id: u64) -> Result<SessionSnapsho
             }
             state.pending_file_reply = Some(PendingFileReply {
                 id: transfer_id,
+                cancelled: false,
+                old_stream,
                 kind: PendingFileKind::Resume(pending),
             });
             Ok(state.project_snapshot())
@@ -4138,10 +4793,14 @@ pub fn finish_resume_file(
             if !matches {
                 return Err("no matching resumed file negotiation is pending".to_owned());
             }
-            if !finish_pending_file_reply(state, reply) {
-                return Err("no matching resumed file negotiation is pending".to_owned());
+            match finish_pending_file_reply(state, reply) {
+                PendingFileReplyOutcome::Unmatched => {
+                    Err("no matching resumed file negotiation is pending".to_owned())
+                }
+                PendingFileReplyOutcome::Handled | PendingFileReplyOutcome::ConnectionLost(_) => {
+                    Ok(state.project_snapshot())
+                }
             }
-            Ok(state.project_snapshot())
         })
         .ok_or_else(|| "unknown or closed Work session handle".to_owned())?
 }
@@ -4169,7 +4828,9 @@ pub fn pump_file(handle: i64) -> Result<bool, String> {
                 return Ok(false);
             };
             if let Err(message) = pump_upload_next(state, id) {
-                fail_file(state, id, message);
+                if let Some(projection) = fail_file(state, id, message) {
+                    state.queued_connection_lost = Some(projection);
+                }
                 return Err("file upload pump failed".to_owned());
             }
             Ok(true)
@@ -4226,6 +4887,81 @@ pub fn take_committed_download_fd(_handle: i64, _transfer_id: u64) -> Result<i32
     Err("committed download fd handoff requires a Unix/Android target".to_owned())
 }
 
+fn continuation_generation(previous: u64, next: u64) -> bool {
+    next != 0 && (next == previous || previous.checked_add(1) == Some(next))
+}
+
+fn continuity_matches(
+    state: &WorkSessionState,
+    generation: u64,
+    role: Role,
+    scope_raw: &str,
+    resume_binding: Option<&str>,
+    attachment_token: &str,
+) -> bool {
+    let phase = lock(&state.controller).session().phase();
+    if state.role != Role::Control
+        || role != Role::Control
+        || phase != Phase::Detached
+        || state.scope_raw != scope_raw
+        || !continuation_generation(state.stamp.generation, generation)
+        || state.ticket_token == attachment_token
+    {
+        return false;
+    }
+    match (state.resume_binding.as_deref(), resume_binding) {
+        (Some(previous), Some(current)) => {
+            valid_resume_binding(previous) && valid_resume_binding(current) && previous == current
+        }
+        // Older hosts offer no proof across a generation boundary.
+        (None, None) => state.stamp.generation == generation,
+        _ => false,
+    }
+}
+
+/// Applies one host-confirmed real Apps/Desktop presentation switch to the live session.
+/// The host keeps the same attachment token and generation while changing the authoritative
+/// scope and rotating the private resume binding. The local `PresentationId` stays stable so
+/// paused file bindings and authorized reattachments continue across the switch.
+pub fn apply_confirmed_presentation_switch(
+    handle: i64,
+    attachment_token: &str,
+    generation: u64,
+    role_raw: &str,
+    scope_raw: &str,
+    resume_binding: Option<&str>,
+) -> Result<SessionSnapshotDto, String> {
+    let role = parse_role(role_raw)?;
+    SESSIONS
+        .with(handle, |state| {
+            let live_phase = lock(&state.controller).session().phase();
+            if attachment_token.is_empty()
+                || generation == 0
+                || generation != state.stamp.generation
+                || role != Role::Control
+                || state.role != Role::Control
+                || state.ticket_token != attachment_token
+                || !matches!(scope_raw, "apps" | "desktop")
+                || scope_raw == state.scope_raw
+                || state.channels.is_none()
+                || live_phase != Phase::Attached
+                || !rotated_switch_binding(state.resume_binding.as_deref(), resume_binding)
+            {
+                return Err(
+                    "work presentation switch does not match the authorized live attachment"
+                        .to_owned(),
+                );
+            }
+            // Keep state.stamp.presentation stable: the local presentation identity is not
+            // derived from the host scope label and must survive the switch and reattach.
+            state.scope_raw = scope_raw.to_owned();
+            state.resume_binding = resume_binding.map(str::to_owned);
+            state.ticket_token = attachment_token.to_owned();
+            Ok(state.project_snapshot())
+        })
+        .ok_or_else(|| "unknown or closed Work session handle".to_owned())?
+}
+
 /// Reattaches a previously opened session handle to a fresh host attachment ticket after a
 /// transient network loss, preserving only explicitly resumable file bindings and requiring fresh
 /// video presentation before input or services resume.
@@ -4237,6 +4973,28 @@ pub fn reconnect_session(
     generation: u64,
     role_raw: &str,
     scope_raw: &str,
+) -> Result<OpenReply, String> {
+    reconnect_session_with_binding(
+        handle,
+        work_port,
+        attachment_token,
+        generation,
+        role_raw,
+        scope_raw,
+        None,
+    )
+}
+
+/// Reattaches with the optional private resume binding from the fresh authenticated ticket.
+#[allow(clippy::too_many_arguments)]
+pub fn reconnect_session_with_binding(
+    handle: i64,
+    work_port: u16,
+    attachment_token: &str,
+    generation: u64,
+    role_raw: &str,
+    scope_raw: &str,
+    resume_binding: Option<&str>,
 ) -> Result<OpenReply, String> {
     if work_port == 0 || generation == 0 || attachment_token.is_empty() {
         return Err("invalid Work reconnect ticket".to_owned());
@@ -4251,10 +5009,35 @@ pub fn reconnect_session(
                 .reconnect_base
                 .clone()
                 .ok_or_else(|| "Work reconnect parameters are unavailable".to_owned())?;
-            let scope = Scope {
-                presentation: PresentationId::new(parse_presentation_id(scope_raw)),
+            let continuous = continuity_matches(
+                state,
+                generation,
                 role,
+                scope_raw,
+                resume_binding,
+                attachment_token,
+            );
+            if !continuous {
+                // Discard retained controller history and paused file bindings on any
+                // continuity mismatch; staged files are purged by the Java state layer.
+                state.workspace_registration = None;
+                state.file_transfers.clear();
+                state.file_preparations.clear();
+                state.cancelled_file_preparations.clear();
+                state.pending_file_cancels.clear();
+                state.queued_connection_lost = None;
+                state.file_events.clear();
+                state.pending_file_reply = None;
+                let mut fresh = WindowController::new();
+                fresh.negotiate(WorkOffer::Compatible);
+                state.controller = Arc::new(Mutex::new(fresh));
+            }
+            let presentation = if continuous {
+                state.stamp.presentation
+            } else {
+                PresentationId::new(parse_presentation_id(scope_raw))
             };
+            let scope = Scope { presentation, role };
             let (stamp, channels) = {
                 let mut controller = lock(&state.controller);
                 let begin = controller
@@ -4274,7 +5057,7 @@ pub fn reconnect_session(
                 let stamp = FrameStamp {
                     generation: accepted.generation,
                     selection_revision: accepted.selection_revision,
-                    presentation: scope.presentation,
+                    presentation: accepted.scope.presentation,
                 };
                 drop(controller);
                 let config = WorkTlsConfig::new(
@@ -4314,9 +5097,11 @@ pub fn reconnect_session(
                 Arc::new(base.identity),
                 &base.pinned_host_cert_der,
             );
-            let same_generation = stamp.generation == state.stamp.generation;
             state.stamp = stamp;
             state.role = role;
+            state.resume_binding = resume_binding.map(str::to_owned);
+            state.scope_raw = scope_raw.to_owned();
+            state.ticket_token = attachment_token.to_owned();
             state.channels = Some(channels);
             state.workspace_registration = workspace_registration;
             state.video = None;
@@ -4330,12 +5115,21 @@ pub fn reconnect_session(
             state.last_clipboard_image = None;
             state.clear_media_queues();
             state.pending_file_reply = None;
-            if same_generation {
+            state.file_preparations.clear();
+            state.queued_connection_lost = None;
+            if continuous {
                 state.file_transfers.retain(|_, entry| {
                     entry.phase == ManagedFilePhase::Resumable && entry.transfer.is_some()
                 });
+                // Deliver retained offline cancellations before new file activity.
+                if drain_pending_file_cancels(state) {
+                    let _ = handle_connection_lost(state);
+                    return Err("Work file cancellation failed after reconnect".to_owned());
+                }
             } else {
                 state.file_transfers.clear();
+                state.cancelled_file_preparations.clear();
+                state.pending_file_cancels.clear();
             }
             state.web_authn_pending = None;
             state.web_authn_cancel = None;
@@ -4498,6 +5292,65 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
 }
 
 #[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSessionOpenWithBinding(
+    mut env: JNIEnv,
+    _: JClass,
+    address: JString,
+    http_port: jint,
+    https_port: jint,
+    work_port: jint,
+    server_certificate_pem: JString,
+    unique_id: JString,
+    client_certificate_der: JByteArray,
+    client_private_key_pkcs8: JByteArray,
+    attachment_token: JString,
+    generation: jlong,
+    role: JString,
+    scope: JString,
+    workspaces_offered: jboolean,
+    resume_binding: JString,
+) -> jstring {
+    let result = (|| {
+        let role_raw =
+            native_api::string(&mut env, &role).ok_or_else(|| "missing Work role".to_owned())?;
+        let params = OpenParams {
+            address: native_api::string(&mut env, &address)
+                .ok_or_else(|| "missing host address".to_owned())?,
+            http_port: u16::try_from(http_port).unwrap_or(0),
+            https_port: u16::try_from(https_port).unwrap_or(0),
+            work_port: u16::try_from(work_port).map_err(|_| "invalid Work TLS port".to_owned())?,
+            server_certificate_pem: native_api::string(&mut env, &server_certificate_pem)
+                .ok_or_else(|| "missing pinned host certificate".to_owned())?,
+            unique_id: native_api::string(&mut env, &unique_id)
+                .ok_or_else(|| "missing client unique ID".to_owned())?,
+            client_certificate_der: native_api::bytes(&mut env, &client_certificate_der)
+                .ok_or_else(|| "missing client certificate DER".to_owned())?,
+            client_private_key_pkcs8: native_api::bytes(&mut env, &client_private_key_pkcs8)
+                .ok_or_else(|| "missing client private key".to_owned())?,
+            attachment_token: native_api::string(&mut env, &attachment_token)
+                .ok_or_else(|| "missing attachment token".to_owned())?,
+            generation: jlong_id_u64(generation, "generation")?,
+            role: parse_role(&role_raw)?,
+            scope: native_api::string(&mut env, &scope).unwrap_or_else(|| "1".to_owned()),
+            workspaces_offered: workspaces_offered != JNI_FALSE,
+        };
+        let binding = native_api::string(&mut env, &resume_binding);
+        open_session_with_binding(params, binding.as_deref())
+    })();
+    return_jstring(&env, &ok_json(result))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSessionSuspend(
+    env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+) -> jstring {
+    return_jstring(&env, &ok_json(suspend_session(handle)))
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSessionClose(
     mut env: JNIEnv,
     _: JClass,
@@ -4552,23 +5405,23 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSessionSendKey(
-    env: JNIEnv,
+    _env: JNIEnv,
     _: JClass,
     handle: jlong,
     hid_code: jint,
     down: jboolean,
-) -> jstring {
-    let reply = match u32::try_from(hid_code) {
-        Ok(code) => ok_json(send_key(handle, code, down != JNI_FALSE)),
-        Err(_) => ok_json::<bool>(Err("invalid HID key code".to_owned())),
-    };
-    return_jstring(&env, &reply)
+) -> jboolean {
+    let ok = u32::try_from(hid_code)
+        .ok()
+        .and_then(|code| send_key(handle, code, down != JNI_FALSE).ok())
+        .unwrap_or(false);
+    crate::bridge::jbool(ok)
 }
 
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSessionSendPointer(
-    env: JNIEnv,
+    _env: JNIEnv,
     _: JClass,
     handle: jlong,
     window_id: jlong,
@@ -4579,7 +5432,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
     y: jfloat,
     action_code: jint,
     button: jint,
-) -> jstring {
+) -> jboolean {
     let result = (|| {
         let window_id = jlong_id_u64(window_id, "window id")?;
         let incarnation = jlong_id_u64(incarnation, "incarnation")?;
@@ -4606,7 +5459,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
             },
         )
     })();
-    return_jstring(&env, &ok_json(result))
+    crate::bridge::jbool(result.unwrap_or(false))
 }
 
 #[unsafe(no_mangle)]
@@ -4641,72 +5494,110 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
     return_jstring(&env, &reply)
 }
 
+const VIDEO_META_LEN: usize = 10;
+const VIDEO_DRAIN_ERROR: jint = -1;
+const VIDEO_DRAIN_EMPTY: jint = 0;
+const VIDEO_DRAIN_OK: jint = 1;
+const VIDEO_DRAIN_NEED_BUFFER: jint = 2;
+
+fn video_meta_array(frame: &QueuedVideoFrame) -> [i64; VIDEO_META_LEN] {
+    [
+        frame.surface.window as i64,
+        frame.surface.incarnation as i64,
+        i64::from(frame.codec),
+        i64::from(frame.width),
+        i64::from(frame.height),
+        frame.timestamp_us as i64,
+        i64::from(u8::from(frame.idr)),
+        frame.revision as i64,
+        i64::from(frame.frame_number),
+        frame.bytes.len() as i64,
+    ]
+}
+
 fn drain_video_frame_to_java(
     env: &JNIEnv,
     handle: i64,
     out: &JByteArray,
-) -> Result<Option<VideoFrameMetaDto>, String> {
-    let capacity = crate::bridge::array_len(env, out)
-        .ok_or_else(|| "missing video drain buffer".to_owned())?;
+    meta_out: &JLongArray,
+) -> jint {
+    if crate::bridge::array_len(env, meta_out).is_none_or(|len| len < VIDEO_META_LEN) {
+        return VIDEO_DRAIN_ERROR;
+    }
+    let capacity = if out.is_null() {
+        0
+    } else {
+        let Some(len) = crate::bridge::array_len(env, out) else {
+            return VIDEO_DRAIN_ERROR;
+        };
+        len
+    };
     SESSIONS
         .with(handle, |state| {
             let Some(front) = state.video_frames.front() else {
-                return Ok(None);
+                return VIDEO_DRAIN_EMPTY;
             };
-            if capacity < front.bytes.len() {
-                return Err("video drain buffer too small".to_owned());
+            let len = front.bytes.len();
+            if len == 0 || len > MAX_SINGLE_VIDEO_FRAME_BYTES {
+                return VIDEO_DRAIN_ERROR;
+            }
+            let meta = video_meta_array(front);
+            if capacity < len {
+                return if crate::bridge::write_longs(env, meta_out, &meta) {
+                    VIDEO_DRAIN_NEED_BUFFER
+                } else {
+                    VIDEO_DRAIN_ERROR
+                };
             }
             if !crate::bridge::write_bytes(env, out, &front.bytes) {
-                return Err("could not copy video frame into buffer".to_owned());
+                return VIDEO_DRAIN_ERROR;
             }
-            let frame = state
-                .video_frames
-                .pop_front()
-                .ok_or_else(|| "no queued video frame".to_owned())?;
-            state.video_bytes = state.video_bytes.saturating_sub(frame.bytes.len());
-            let meta = frame_meta(&frame);
-            // `frame` is dropped here, wiping its private native bytes.
-            Ok(Some(meta))
-        })
-        .ok_or_else(|| "unknown or closed Work session handle".to_owned())?
-}
-
-fn drain_audio_block_to_java(
-    env: &JNIEnv,
-    handle: i64,
-    out: &JShortArray,
-) -> Result<usize, String> {
-    let capacity = crate::bridge::array_len(env, out)
-        .ok_or_else(|| "missing audio drain buffer".to_owned())?;
-    SESSIONS
-        .with(handle, |state| {
-            let Some(front) = state.audio_blocks.front() else {
-                return Ok(0);
+            if !crate::bridge::write_longs(env, meta_out, &meta) {
+                return VIDEO_DRAIN_ERROR;
+            }
+            let Some(frame) = state.video_frames.pop_front() else {
+                return VIDEO_DRAIN_ERROR;
             };
-            if capacity < front.0.len() {
-                return Err("audio drain buffer too small".to_owned());
-            }
-            if !crate::bridge::write_shorts(env, out, &front.0) {
-                return Err("could not copy audio block into buffer".to_owned());
-            }
-            let block = state
-                .audio_blocks
-                .pop_front()
-                .ok_or_else(|| "no queued audio block".to_owned())?;
-            let count = block.0.len();
-            // `block` is dropped here, wiping its private native samples.
-            Ok(count)
+            state.video_bytes = state.video_bytes.saturating_sub(frame.bytes.len());
+            // `frame` is dropped here, wiping its private native bytes.
+            VIDEO_DRAIN_OK
         })
-        .ok_or_else(|| "unknown or closed Work session handle".to_owned())?
+        .unwrap_or(VIDEO_DRAIN_ERROR)
 }
 
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSessionPeekVideoFrame(
-    env: JNIEnv,
-    _: JClass,
-    handle: jlong,
-) -> jstring {
-    return_jstring(&env, &ok_json(peek_video_frame(handle)))
+/// Packs a drained audio block count (low 16 bits) and remaining playout budget
+/// in nanoseconds (upper 47 bits, always non-negative) into one `jlong`.
+/// Returns `0` when empty, or `-1` when rejected or overflowing.
+fn pack_audio_drain(samples: usize, remaining_ns: u64) -> jlong {
+    if samples == 0 {
+        return 0;
+    }
+    let Ok(count) = u16::try_from(samples) else {
+        return -1;
+    };
+    if remaining_ns > (i64::MAX as u64 >> 16) {
+        return -1;
+    }
+    ((remaining_ns as i64) << 16) | i64::from(count)
+}
+
+fn drain_audio_block_to_java(env: &JNIEnv, handle: i64, out: &JShortArray) -> jlong {
+    let Some(capacity) = crate::bridge::array_len(env, out) else {
+        return -1;
+    };
+    match drain_audio_block_with(handle, capacity, |samples| {
+        if samples.len() > usize::from(u16::MAX) {
+            return Err("audio block sample count overflow".to_owned());
+        }
+        if crate::bridge::write_shorts(env, out, samples) {
+            Ok(())
+        } else {
+            Err("could not copy audio block into buffer".to_owned())
+        }
+    }) {
+        Ok((samples, remaining_ns)) => pack_audio_drain(samples, remaining_ns),
+        Err(_) => -1,
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -4715,9 +5606,9 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
     _: JClass,
     handle: jlong,
     out: JByteArray,
-) -> jstring {
-    let reply = ok_json(drain_video_frame_to_java(&env, handle, &out));
-    return_jstring(&env, &reply)
+    meta_out: JLongArray,
+) -> jint {
+    drain_video_frame_to_java(&env, handle, &out, &meta_out)
 }
 
 #[unsafe(no_mangle)]
@@ -4726,9 +5617,8 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
     _: JClass,
     handle: jlong,
     out: JShortArray,
-) -> jstring {
-    let reply = ok_json(drain_audio_block_to_java(&env, handle, &out));
-    return_jstring(&env, &reply)
+) -> jlong {
+    drain_audio_block_to_java(&env, handle, &out)
 }
 
 #[unsafe(no_mangle)]
@@ -4752,6 +5642,15 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
         None => ok_json::<SessionSnapshotDto>(Err("missing clipboard text".to_owned())),
     };
     return_jstring(&env, &reply)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSessionNoteLocalClipboardChange(
+    env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+) -> jstring {
+    return_jstring(&env, &ok_json(note_local_clipboard_change(handle)))
 }
 
 #[unsafe(no_mangle)]
@@ -4811,6 +5710,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
     pen_input: jboolean,
     clipboard_image: jboolean,
     files_download: jboolean,
+    file_cancel: jboolean,
     multi_app: jboolean,
     microphone: jboolean,
     desktop_presentation: jboolean,
@@ -4822,6 +5722,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
         pen_input: pen_input != JNI_FALSE,
         clipboard_image: clipboard_image != JNI_FALSE,
         files_download: files_download != JNI_FALSE,
+        file_cancel: file_cancel != JNI_FALSE,
         multi_app: multi_app != JNI_FALSE,
         microphone: microphone != JNI_FALSE,
         desktop_presentation: desktop_presentation != JNI_FALSE,
@@ -4837,7 +5738,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSessionSendWheel(
-    env: JNIEnv,
+    _env: JNIEnv,
     _: JClass,
     handle: jlong,
     window_id: jlong,
@@ -4846,23 +5747,23 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
     y: jint,
     dx: jint,
     dy: jint,
-) -> jstring {
-    let reply = match (
+) -> jboolean {
+    let ok = match (
         jlong_id_u64(window_id, "window id"),
         jlong_id_u64(incarnation, "incarnation"),
     ) {
         (Ok(window_id), Ok(incarnation)) => {
-            ok_json(send_wheel(handle, window_id, incarnation, x, y, dx, dy))
+            send_wheel(handle, window_id, incarnation, x, y, dx, dy).unwrap_or(false)
         }
-        _ => ok_json::<bool>(Err("invalid wheel target surface".to_owned())),
+        _ => false,
     };
-    return_jstring(&env, &reply)
+    crate::bridge::jbool(ok)
 }
 
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSessionSendPen(
-    env: JNIEnv,
+    _env: JNIEnv,
     _: JClass,
     handle: jlong,
     window_id: jlong,
@@ -4874,8 +5775,8 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
     tilt_y: jint,
     buttons: jint,
     flags: jint,
-) -> jstring {
-    let reply = match (
+) -> jboolean {
+    let ok = match (
         jlong_id_u64(window_id, "window id"),
         jlong_id_u64(incarnation, "incarnation"),
         u32::try_from(x),
@@ -4896,7 +5797,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
             Ok(tilt_y),
             Ok(buttons),
             Ok(flags),
-        ) => ok_json(send_pen(
+        ) => send_pen(
             handle,
             window_id,
             incarnation,
@@ -4909,10 +5810,11 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
                 buttons,
                 flags,
             },
-        )),
-        _ => ok_json::<bool>(Err("invalid pen sample".to_owned())),
+        )
+        .unwrap_or(false),
+        _ => false,
     };
-    return_jstring(&env, &reply)
+    crate::bridge::jbool(ok)
 }
 
 #[unsafe(no_mangle)]
@@ -5056,6 +5958,60 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
             &name,
         )),
         _ => ok_json::<SessionSnapshotDto>(Err("invalid clipboard file request".to_owned())),
+    };
+    return_jstring(&env, &reply)
+}
+
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSessionPrepareClipboardUpload(
+    mut env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    transfer_id: jlong,
+    share: jlong,
+    source: jlong,
+    version: jlong,
+    destination: jlong,
+    size: jlong,
+    sha256: JString,
+    staging_path: JString,
+    name: JString,
+) -> jstring {
+    let reply = match (
+        jlong_id_u64(transfer_id, "transfer id"),
+        jlong_id_u64(share, "share id"),
+        jlong_id_u64(source, "source id"),
+        jlong_id_u64(version, "version"),
+        jlong_id_u64(destination, "destination id"),
+        u64::try_from(size),
+        native_api::string(&mut env, &sha256),
+        native_api::string(&mut env, &staging_path),
+        native_api::string(&mut env, &name),
+    ) {
+        (
+            Ok(transfer_id),
+            Ok(share),
+            Ok(source),
+            Ok(version),
+            Ok(destination),
+            Ok(size),
+            Some(sha256),
+            Some(staging_path),
+            Some(name),
+        ) => ok_json(prepare_clipboard_upload(
+            handle,
+            transfer_id,
+            share,
+            source,
+            version,
+            destination,
+            size,
+            &sha256,
+            &staging_path,
+            &name,
+        )),
+        _ => ok_json::<SessionSnapshotDto>(Err("invalid clipboard upload preparation".to_owned())),
     };
     return_jstring(&env, &reply)
 }
@@ -5267,6 +6223,76 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
     return_jstring(&env, &reply)
 }
 
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSessionReconnectWithBinding(
+    mut env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    work_port: jint,
+    attachment_token: JString,
+    generation: jlong,
+    role: JString,
+    scope: JString,
+    resume_binding: JString,
+) -> jstring {
+    let reply = match (
+        u16::try_from(work_port),
+        native_api::string(&mut env, &attachment_token),
+        jlong_id_u64(generation, "generation"),
+        native_api::string(&mut env, &role),
+        native_api::string(&mut env, &scope),
+    ) {
+        (Ok(work_port), Some(token), Ok(generation), Some(role), Some(scope)) => {
+            let binding = native_api::string(&mut env, &resume_binding);
+            ok_json(reconnect_session_with_binding(
+                handle,
+                work_port,
+                &token,
+                generation,
+                &role,
+                &scope,
+                binding.as_deref(),
+            ))
+        }
+        _ => ok_json::<OpenReply>(Err("invalid Work reconnect ticket".to_owned())),
+    };
+    return_jstring(&env, &reply)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSessionApplyPresentationSwitch(
+    mut env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    attachment_token: JString,
+    generation: jlong,
+    role: JString,
+    scope: JString,
+    resume_binding: JString,
+) -> jstring {
+    let reply = match (
+        native_api::string(&mut env, &attachment_token),
+        jlong_id_u64(generation, "generation"),
+        native_api::string(&mut env, &role),
+        native_api::string(&mut env, &scope),
+    ) {
+        (Some(token), Ok(generation), Some(role), Some(scope)) => {
+            let binding = native_api::string(&mut env, &resume_binding);
+            ok_json(apply_confirmed_presentation_switch(
+                handle,
+                &token,
+                generation,
+                &role,
+                &scope,
+                binding.as_deref(),
+            ))
+        }
+        _ => ok_json::<SessionSnapshotDto>(Err("invalid Work presentation switch".to_owned())),
+    };
+    return_jstring(&env, &reply)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5345,6 +6371,30 @@ mod tests {
             if let Some(handle) = self.thread.take() {
                 handle.join().unwrap();
             }
+        }
+    }
+
+    fn apply_presented_snapshot(handle: i64) {
+        apply_snapshot_json(
+            handle,
+            r#"{"revision":1,"focused":{"window":1,"incarnation":1},"present_frame_revision":1,"surfaces":[{"window":1,"incarnation":1,"kind":"application","x":0,"y":0,"width":1280,"height":720}]}"#,
+        )
+        .expect("presented surface snapshot");
+    }
+
+    fn wait_for_file_event(handle: i64, id: u64, wanted: &str) -> FileEventDto {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let _ = poll_session(handle);
+            while let Some(event) = poll_file_event(handle).unwrap() {
+                if event.id == id && event.state == wanted {
+                    return event;
+                }
+            }
+            if Instant::now() >= deadline {
+                panic!("timed out waiting for file event {id} {wanted}");
+            }
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 
@@ -5482,6 +6532,252 @@ mod tests {
         assert!(peek_video_frame(opened.handle).is_err());
         assert!(drain_audio_block(opened.handle, &mut pcm).is_err());
         fixture.stop();
+    }
+
+    #[test]
+    fn local_browser_copy_fences_queued_clipboard_text_and_image_but_keeps_files_and_markers() {
+        let token = "android_work_clipboard_fence_tok";
+        let fixture = LoopbackFixture::start(token, 43);
+        let opened = open_session(fixture.open_params(token, 43, Role::Control, true)).unwrap();
+
+        SESSIONS
+            .with(opened.handle, |state| {
+                state.capabilities.clipboard_image = true;
+                state.clipboard_access = ClipboardAccess {
+                    read: true,
+                    write: false,
+                    files_read: true,
+                    files_write: false,
+                };
+                state.clipboard_revision = 7;
+                state.last_clipboard_text = Some("sent earlier".to_owned());
+                state.last_clipboard_image = Some(ClipboardImageEcho {
+                    width: 1,
+                    height: 1,
+                    hash: 99,
+                });
+                state.incoming_clipboard = Some(ClipboardTextDto {
+                    revision: 7,
+                    text: "older remote text".to_owned(),
+                });
+                state.incoming_clipboard_image = Some(QueuedClipboardImage {
+                    revision: 7,
+                    width: 1,
+                    height: 1,
+                    rgba: vec![1, 2, 3, 4],
+                });
+                state
+                    .incoming_clipboard_files
+                    .push_back(ClipboardFileOfferDto {
+                        revision: 7,
+                        entries: vec![ClipboardFileEntryDto {
+                            share: 3,
+                            source: 44,
+                            version: 2,
+                            size: 128,
+                            sha256: "a".repeat(64),
+                            name: "keep-me.txt".to_owned(),
+                        }],
+                    });
+            })
+            .unwrap();
+
+        let fence = note_local_clipboard_change(opened.handle).unwrap();
+        assert_eq!(fence, 8);
+        SESSIONS
+            .with(opened.handle, |state| {
+                assert_eq!(state.clipboard_revision, 8);
+                assert!(state.incoming_clipboard.is_none());
+                assert!(state.incoming_clipboard_image.is_none());
+                assert_eq!(state.last_clipboard_text.as_deref(), Some("sent earlier"));
+                assert_eq!(
+                    state.last_clipboard_image,
+                    Some(ClipboardImageEcho {
+                        width: 1,
+                        height: 1,
+                        hash: 99,
+                    })
+                );
+                assert!(state.clipboard_access.read);
+                assert!(state.clipboard_access.files_read);
+                assert_eq!(state.incoming_clipboard_files.len(), 1);
+                assert!(!state.clipboard_copy_pending);
+            })
+            .unwrap();
+        assert!(poll_clipboard(opened.handle).unwrap().is_none());
+        assert!(peek_clipboard_image(opened.handle).unwrap().is_none());
+        let offer = poll_clipboard_file_offer(opened.handle).unwrap().unwrap();
+        assert_eq!(offer.revision, 7);
+        assert_eq!(offer.entries[0].name, "keep-me.txt");
+
+        // Newer remote content arriving after the local copy is still accepted.
+        SESSIONS
+            .with(opened.handle, |state| {
+                state.incoming_clipboard = Some(ClipboardTextDto {
+                    revision: fence + 1,
+                    text: "newer remote text".to_owned(),
+                });
+                state.incoming_clipboard_image = Some(QueuedClipboardImage {
+                    revision: fence + 1,
+                    width: 1,
+                    height: 1,
+                    rgba: vec![9, 8, 7, 6],
+                });
+            })
+            .unwrap();
+        let newer = poll_clipboard(opened.handle).unwrap().unwrap();
+        assert_eq!(newer.revision, 9);
+        assert_eq!(newer.text, "newer remote text");
+        let image = peek_clipboard_image(opened.handle).unwrap().unwrap();
+        assert_eq!(image.revision, 9);
+        assert_eq!(image.length, 4);
+        let mut out = [0u8; 4];
+        assert_eq!(
+            drain_clipboard_image(opened.handle, &mut out)
+                .unwrap()
+                .unwrap()
+                .revision,
+            9
+        );
+        assert_eq!(out, [9, 8, 7, 6]);
+
+        assert!(note_local_clipboard_change(i64::MAX).is_err());
+        close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        fixture.stop();
+    }
+
+    #[test]
+    fn playback_queue_retains_receive_time_and_drops_stale_at_drain() {
+        let token = "android_work_audio_fresh_tok";
+        let fixture = LoopbackFixture::start(token, 37);
+        let opened = open_session(fixture.open_params(token, 37, Role::Control, true)).unwrap();
+
+        SESSIONS
+            .with(opened.handle, |state| {
+                // Overflow keeps the newest MAX_AUDIO_QUEUE_BLOCKS (8) blocks.
+                for marker in 1..=(MAX_AUDIO_QUEUE_BLOCKS + 2) {
+                    state.enqueue_audio_block_at(vec![marker as i16; 4], Instant::now());
+                }
+                assert_eq!(state.audio_blocks.len(), MAX_AUDIO_QUEUE_BLOCKS);
+                assert_eq!(state.audio_blocks.front().unwrap().samples[0], 3);
+
+                state.clear_audio_queue();
+                // Fresh block and an already-expired block: only fresh survives.
+                state.enqueue_audio_block_at(vec![9, 9, 9, 9], Instant::now());
+                state.enqueue_audio_block_at(
+                    vec![7, 7, 7, 7],
+                    Instant::now() - (PLAYBACK_EXPIRY + Duration::from_millis(1)),
+                );
+            })
+            .unwrap();
+        let mut out = [0i16; 4];
+        assert_eq!(drain_audio_block(opened.handle, &mut out).unwrap(), 4);
+        assert_eq!(out, [9, 9, 9, 9]);
+        assert_eq!(drain_audio_block(opened.handle, &mut out).unwrap(), 0);
+        assert_eq!(out, [0, 0, 0, 0]);
+
+        // A block that was fresh on receipt expires before the JNI drain.
+        SESSIONS
+            .with(opened.handle, |state| {
+                state.enqueue_audio_block(vec![5, 5, 5, 5]);
+                state.audio_blocks.back_mut().unwrap().received_at =
+                    Instant::now() - PLAYBACK_EXPIRY;
+            })
+            .unwrap();
+        assert_eq!(drain_audio_block(opened.handle, &mut out).unwrap(), 0);
+        assert_eq!(out, [0, 0, 0, 0]);
+
+        fixture.stop();
+    }
+
+    #[test]
+    fn playback_drain_reports_conservative_remaining_budget_and_drops_expired() {
+        let token = "android_work_audio_budget_tok";
+        let fixture = LoopbackFixture::start(token, 38);
+        let opened = open_session(fixture.open_params(token, 38, Role::Control, true)).unwrap();
+
+        let base = Instant::now();
+        assert_eq!(
+            playback_remaining_ns(base, base),
+            PLAYBACK_EXPIRY.as_nanos() as u64
+        );
+        assert_eq!(
+            playback_remaining_ns(base + Duration::from_millis(20), base),
+            Duration::from_millis(30).as_nanos() as u64
+        );
+        assert_eq!(playback_remaining_ns(base + PLAYBACK_EXPIRY, base), 0);
+        assert_eq!(playback_remaining_ns(base + PLAYBACK_EXPIRY * 2, base), 0);
+        assert_eq!(
+            playback_remaining_ns(base, base + Duration::from_millis(1)),
+            PLAYBACK_EXPIRY.as_nanos() as u64
+        );
+
+        SESSIONS
+            .with(opened.handle, |state| {
+                state.enqueue_audio_block(vec![4, 3, 2, 1]);
+            })
+            .unwrap();
+        let mut out = [0i16; 4];
+        let (count, remaining_ns) = drain_audio_block_with(opened.handle, out.len(), |samples| {
+            out[..samples.len()].copy_from_slice(samples);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(count, 4);
+        assert_eq!(out, [4, 3, 2, 1]);
+        assert!(remaining_ns > 0);
+        assert!(remaining_ns <= PLAYBACK_EXPIRY.as_nanos() as u64);
+        assert_eq!(
+            drain_audio_block_with(opened.handle, out.len(), |_| panicked_drain_copy()).unwrap(),
+            (0, 0)
+        );
+
+        SESSIONS
+            .with(opened.handle, |state| {
+                state.enqueue_audio_block(vec![7, 7, 7, 7]);
+                state.audio_blocks.back_mut().unwrap().received_at =
+                    Instant::now() - PLAYBACK_EXPIRY;
+            })
+            .unwrap();
+        let mut called = false;
+        let result = drain_audio_block_with(opened.handle, out.len(), |_| {
+            called = true;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(result, (0, 0));
+        assert!(!called, "expired block must be dropped before copy");
+
+        SESSIONS
+            .with(opened.handle, |state| {
+                state.enqueue_audio_block(vec![8, 8, 8, 8]);
+                state.audio_blocks.back_mut().unwrap().received_at =
+                    Instant::now() - PLAYBACK_EXPIRY;
+            })
+            .unwrap();
+        let mut pcm = [9i16; 4];
+        assert_eq!(drain_audio_block(opened.handle, &mut pcm).unwrap(), 0);
+        assert_eq!(pcm, [0, 0, 0, 0]);
+        assert_eq!(
+            ok_json(Ok(AudioDrainDto {
+                samples: 4,
+                remaining_ns: 30,
+            })),
+            r#"{"ok":{"remaining_ns":30,"samples":4}}"#
+        );
+        assert_eq!(pack_audio_drain(0, 0), 0);
+        assert_eq!(pack_audio_drain(0, 1_000), 0);
+        let packed = pack_audio_drain(480, PLAYBACK_EXPIRY.as_nanos() as u64);
+        assert!(packed > 0);
+        assert_eq!((packed & 0xFFFF) as usize, 480);
+        assert_eq!((packed as u64) >> 16, PLAYBACK_EXPIRY.as_nanos() as u64);
+        assert_eq!(pack_audio_drain(usize::from(u16::MAX) + 1, 1_000), -1);
+        assert_eq!(pack_audio_drain(4, (i64::MAX as u64 >> 16) + 1), -1);
+        fixture.stop();
+    }
+
+    fn panicked_drain_copy() -> Result<(), String> {
+        panic!("empty queue must not copy audio");
     }
 
     #[test]
@@ -6977,6 +8273,7 @@ mod tests {
                         direction: FileDirection::Download,
                         file,
                         transfer: None,
+                        stream: None,
                         committed_file: None,
                         phase: ManagedFilePhase::Resumable,
                         bytes_done: 50,
@@ -7001,6 +8298,7 @@ mod tests {
                         direction: FileDirection::Download,
                         file,
                         transfer: None,
+                        stream: None,
                         committed_file: None,
                         phase: ManagedFilePhase::Downloading,
                         bytes_done: 50,
@@ -7712,6 +9010,7 @@ mod tests {
                         direction: FileDirection::Download,
                         file: dl_file,
                         transfer: None,
+                        stream: None,
                         committed_file: None,
                         phase: ManagedFilePhase::Resumable,
                         bytes_done: 128,
@@ -7947,6 +9246,1657 @@ mod tests {
         });
         close_session(handle, CloseReason::Disconnect).unwrap();
         srv_thread.join().expect("h9 server");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn deliberate_suspend_keeps_detached_handle_for_explicit_resume() {
+        let token = "android_work_suspend_tok";
+        let fixture = LoopbackFixture::start(token, 41);
+        let opened = open_session(fixture.open_params(token, 41, Role::Control, false)).unwrap();
+        assert_eq!(opened.phase, "attached");
+
+        let snapshot = suspend_session(opened.handle).expect("suspend session");
+        assert_eq!(snapshot.phase, "detached");
+        assert!(!snapshot.channels_live);
+        assert!(!snapshot.video_live);
+        assert!(surface_snapshot(opened.handle).is_ok());
+        assert!(poll_session(opened.handle).unwrap().phase == "detached");
+        close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        fixture.stop();
+    }
+
+    #[test]
+    fn resume_continuity_requires_exact_binding_generation_scope_role_and_new_token() {
+        assert!(valid_resume_binding("fee1471200c4413891d90e8c64980b17"));
+        assert!(valid_resume_binding("00000000000000000000000000000001"));
+        for invalid in [
+            "",
+            "00000000000000000000000000000000",
+            "FEE1471200C4413891D90E8C64980B17",
+            "{fee1471200c4413891d90e8c64980b17}",
+            "fee1471200c4413891d90e8c64980b1",
+            "fee1471200c4413891d90e8c64980b170",
+            "fee1471200c4413891d90e8c64980b1g",
+        ] {
+            assert!(!valid_resume_binding(invalid), "{invalid}");
+        }
+        assert!(continuation_generation(41, 41));
+        assert!(continuation_generation(41, 42));
+        assert!(!continuation_generation(41, 43));
+        assert!(!continuation_generation(41, 40));
+        assert!(!continuation_generation(u64::MAX, 0));
+        assert!(continuation_generation(u64::MAX, u64::MAX));
+
+        let binding = "fee1471200c4413891d90e8c64980b17";
+        let other = "b59e25a0250d4c6997dc645da1169197";
+        let token = "android_work_binding_tok";
+        let fixture = LoopbackFixture::start(token, 41);
+        let opened = open_session_with_binding(
+            fixture.open_params(token, 41, Role::Control, false),
+            Some(binding),
+        )
+        .unwrap();
+        suspend_session(opened.handle).unwrap();
+
+        SESSIONS
+            .with(opened.handle, |state| {
+                assert!(continuity_matches(
+                    state,
+                    41,
+                    Role::Control,
+                    "1",
+                    Some(binding),
+                    "new-token"
+                ));
+                assert!(continuity_matches(
+                    state,
+                    42,
+                    Role::Control,
+                    "1",
+                    Some(binding),
+                    "new-token"
+                ));
+                for (generation, binding_now, token_now) in [
+                    (41, Some(other), "new-token"),
+                    (42, Some(other), "new-token"),
+                    (41, None, "new-token"),
+                    (42, None, "new-token"),
+                    (41, Some(binding), token),
+                    (42, Some(binding), token),
+                    (40, Some(binding), "new-token"),
+                    (43, Some(binding), "new-token"),
+                ] {
+                    assert!(!continuity_matches(
+                        state,
+                        generation,
+                        Role::Control,
+                        "1",
+                        binding_now,
+                        token_now,
+                    ));
+                }
+                assert!(!continuity_matches(
+                    state,
+                    42,
+                    Role::Viewer,
+                    "1",
+                    Some(binding),
+                    "new-token"
+                ));
+                assert!(!continuity_matches(
+                    state,
+                    42,
+                    Role::Control,
+                    "2",
+                    Some(binding),
+                    "new-token"
+                ));
+                for malformed in [
+                    "FEE1471200C4413891D90E8C64980B17",
+                    "00000000000000000000000000000000",
+                    "{fee1471200c4413891d90e8c64980b17}",
+                ] {
+                    assert!(!continuity_matches(
+                        state,
+                        42,
+                        Role::Control,
+                        "1",
+                        Some(malformed),
+                        "new-token"
+                    ));
+                }
+
+                // Legacy hosts omit the binding and may only continue on the same generation.
+                state.resume_binding = None;
+                assert!(continuity_matches(
+                    state,
+                    41,
+                    Role::Control,
+                    "1",
+                    None,
+                    "new-token"
+                ));
+                assert!(!continuity_matches(
+                    state,
+                    42,
+                    Role::Control,
+                    "1",
+                    None,
+                    "new-token"
+                ));
+                assert!(!continuity_matches(
+                    state,
+                    41,
+                    Role::Control,
+                    "1",
+                    Some(binding),
+                    "new-token"
+                ));
+            })
+            .unwrap();
+        close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        fixture.stop();
+    }
+
+    #[test]
+    fn bound_exact_plus_one_reconnect_reattaches_detached_handle() {
+        use nightjar_core::work_connection::loopback::LoopbackWorkServer;
+
+        let binding = "fee1471200c4413891d90e8c64980b17";
+        let token1 = "android_work_bound_plus_one_1";
+        let token2 = "android_work_bound_plus_one_2";
+        let generation = 71u64;
+        let fixture = LoopbackFixture::start(token1, generation);
+        // Reconnect on a second listener bound to the same paired identity and certificate.
+        let params = fixture.open_params(token1, generation, Role::Control, false);
+        let server2 = LoopbackWorkServer::bind(
+            &fixture.server_id,
+            fixture.client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port2 = server2.port();
+        let tok2 = token2.to_owned();
+        let srv2 = std::thread::spawn(move || {
+            let transport = server2
+                .accept_transport(&tok2, generation + 1, Duration::from_secs(5))
+                .expect("accept plus-one reconnect");
+            std::thread::sleep(Duration::from_millis(40));
+            drop(transport);
+        });
+
+        let opened = open_session_with_binding(params, Some(binding)).unwrap();
+        suspend_session(opened.handle).unwrap();
+        let reply = reconnect_session_with_binding(
+            opened.handle,
+            port2,
+            token2,
+            generation + 1,
+            "control",
+            "1",
+            Some(binding),
+        )
+        .expect("bound +1 reconnect");
+        assert_eq!(reply.generation, generation + 1);
+        assert_eq!(reply.role, "control");
+        assert_eq!(reply.phase, "attached");
+        close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        srv2.join().expect("plus-one server");
+        fixture.stop();
+    }
+
+    #[test]
+    fn presentation_switch_rotates_binding_preserves_local_presentation_and_continuity() {
+        use nightjar_core::work_connection::loopback::LoopbackWorkServer;
+
+        let binding1 = "fee1471200c4413891d90e8c64980b17";
+        let binding2 = "b59e25a0250d4c6997dc645da1169197";
+        assert!(rotated_switch_binding(Some(binding1), Some(binding2)));
+        assert!(rotated_switch_binding(None, None));
+        assert!(rotated_switch_binding(None, Some(binding2)));
+        for rejected in [
+            (Some(binding1), Some(binding1)),
+            (Some(binding1), None),
+            (Some(binding1), Some("FEE1471200C4413891D90E8C64980B17")),
+            (Some(binding1), Some("00000000000000000000000000000000")),
+            (None, Some("00000000000000000000000000000000")),
+        ] {
+            assert!(
+                !rotated_switch_binding(rejected.0, rejected.1),
+                "{rejected:?}"
+            );
+        }
+
+        let token1 = "android_work_switch_1";
+        let token2 = "android_work_switch_2";
+        let generation = 81u64;
+        let fixture = LoopbackFixture::start(token1, generation);
+        let mut params = fixture.open_params(token1, generation, Role::Control, false);
+        params.scope = "apps".into();
+        let opened = open_session_with_binding(params, Some(binding1)).unwrap();
+        let presentation = SESSIONS
+            .with(opened.handle, |state| {
+                assert_eq!(state.scope_raw, "apps");
+                state.stamp.presentation
+            })
+            .unwrap();
+
+        // Stale, wrong-role, same-scope, unrotated and malformed updates never mutate live state.
+        for (label, token, switch_generation, role, scope, binding) in [
+            (
+                "stale token",
+                "other-token",
+                generation,
+                "control",
+                "desktop",
+                Some(binding2),
+            ),
+            (
+                "wrong role",
+                token1,
+                generation,
+                "viewer",
+                "desktop",
+                Some(binding2),
+            ),
+            (
+                "stale generation",
+                token1,
+                generation + 1,
+                "control",
+                "desktop",
+                Some(binding2),
+            ),
+            (
+                "same scope",
+                token1,
+                generation,
+                "control",
+                "apps",
+                Some(binding2),
+            ),
+            (
+                "missing binding",
+                token1,
+                generation,
+                "control",
+                "desktop",
+                None,
+            ),
+            (
+                "unrotated binding",
+                token1,
+                generation,
+                "control",
+                "desktop",
+                Some(binding1),
+            ),
+            (
+                "malformed binding",
+                token1,
+                generation,
+                "control",
+                "desktop",
+                Some("bad"),
+            ),
+            (
+                "empty scope",
+                token1,
+                generation,
+                "control",
+                "",
+                Some(binding2),
+            ),
+            (
+                "released ticket",
+                token1,
+                generation,
+                "control",
+                "released",
+                Some(binding2),
+            ),
+        ] {
+            assert!(
+                apply_confirmed_presentation_switch(
+                    opened.handle,
+                    token,
+                    switch_generation,
+                    role,
+                    scope,
+                    binding
+                )
+                .is_err(),
+                "{label} must be rejected"
+            );
+        }
+        SESSIONS
+            .with(opened.handle, |state| {
+                assert_eq!(state.scope_raw, "apps");
+                assert_eq!(state.resume_binding.as_deref(), Some(binding1));
+                assert_eq!(state.ticket_token, token1);
+                assert_eq!(state.stamp.presentation, presentation);
+                assert_eq!(lock(&state.controller).session().phase(), Phase::Attached);
+            })
+            .unwrap();
+
+        SESSIONS
+            .with(opened.handle, |state| {
+                state.file_transfers.insert(
+                    17,
+                    ManagedFile {
+                        id: 17,
+                        name: "paused.bin".to_owned(),
+                        direction: FileDirection::Download,
+                        file: WorkFile {
+                            direction: FileDirection::Download,
+                            share: 10,
+                            source: 20,
+                            version: 1,
+                            destination: 20,
+                            size: 100,
+                            sha256: [0x11; 32],
+                        },
+                        transfer: None,
+                        stream: None,
+                        committed_file: None,
+                        phase: ManagedFilePhase::Resumable,
+                        bytes_done: 40,
+                    },
+                );
+            })
+            .unwrap();
+        let switched = apply_confirmed_presentation_switch(
+            opened.handle,
+            token1,
+            generation,
+            "control",
+            "desktop",
+            Some(binding2),
+        )
+        .expect("confirmed switch");
+        assert_eq!(switched.generation, generation);
+        assert_eq!(switched.role, "control");
+        assert_eq!(switched.phase, "attached");
+        SESSIONS
+            .with(opened.handle, |state| {
+                assert_eq!(state.scope_raw, "desktop");
+                assert_eq!(state.resume_binding.as_deref(), Some(binding2));
+                assert_eq!(state.ticket_token, token1);
+                assert_eq!(
+                    state.stamp.presentation, presentation,
+                    "local PresentationId must stay stable across the scope switch"
+                );
+                assert_eq!(
+                    lock(&state.controller)
+                        .session()
+                        .scope()
+                        .unwrap()
+                        .presentation,
+                    presentation
+                );
+                let paused = state
+                    .file_transfers
+                    .get(&17)
+                    .expect("paused transfer survives switch");
+                assert_eq!(paused.phase, ManagedFilePhase::Resumable);
+                assert_eq!(paused.bytes_done, 40);
+            })
+            .unwrap();
+
+        // Authorized reattach with the post-switch scope and same rotated binding stays continuous
+        // and keeps the same stable local PresentationId.
+        let server2 = LoopbackWorkServer::bind(
+            &fixture.server_id,
+            fixture.client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port2 = server2.port();
+        let tok2 = token2.to_owned();
+        let srv2 = std::thread::spawn(move || {
+            let transport = server2
+                .accept_transport(&tok2, generation + 1, Duration::from_secs(5))
+                .expect("accept post-switch reconnect");
+            std::thread::sleep(Duration::from_millis(40));
+            drop(transport);
+        });
+        suspend_session(opened.handle).unwrap();
+        let reattached = reconnect_session_with_binding(
+            opened.handle,
+            port2,
+            token2,
+            generation + 1,
+            "control",
+            "desktop",
+            Some(binding2),
+        )
+        .expect("post-switch reconnect");
+        assert_eq!(reattached.generation, generation + 1);
+        assert_eq!(reattached.phase, "attached");
+        SESSIONS
+            .with(opened.handle, |state| {
+                assert_eq!(state.scope_raw, "desktop");
+                assert_eq!(state.resume_binding.as_deref(), Some(binding2));
+                assert_eq!(state.ticket_token, token2);
+                assert_eq!(
+                    state.stamp.presentation, presentation,
+                    "authorized reattach keeps the stable local PresentationId"
+                );
+                assert_eq!(lock(&state.controller).session().phase(), Phase::Attached);
+            })
+            .unwrap();
+        close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        srv2.join().expect("post-switch reconnect server");
+        fixture.stop();
+    }
+    #[test]
+    fn cancel_during_direct_upload_hash_prevents_rwbn_and_clears_reservation() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let token = "android_work_cancel_upload_hash";
+        let generation = 91u64;
+        let server_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+        let server_pem = server_id.certificate_pem().to_owned();
+        let srv_tok = token.to_owned();
+        let srv_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(&srv_tok, generation, Duration::from_secs(5))
+                .expect("accept cancelled upload");
+            if transport.receive().is_ok() {
+                panic!("cancelled direct upload must never send RWBN");
+            }
+        });
+        // Open session after server spawn; connection handshake completes synchronously.
+        let opened = open_session(OpenParams {
+            address: "127.0.0.1".into(),
+            http_port: 47989,
+            https_port: 47984,
+            work_port: port,
+            server_certificate_pem: server_pem,
+            unique_id: client_id.unique_id().to_owned(),
+            client_certificate_der: client_id.certificate_der().to_vec(),
+            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
+            attachment_token: token.into(),
+            generation,
+            role: Role::Control,
+            scope: "1".into(),
+            workspaces_offered: false,
+        })
+        .expect("open session");
+        apply_presented_snapshot(opened.handle);
+        set_capabilities(
+            opened.handle,
+            WorkstationCapabilities {
+                file_cancel: true,
+                ..Default::default()
+            },
+            false,
+        )
+        .unwrap();
+
+        let tmp = std::env::temp_dir().join(format!("nightjar-cancel-hash-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let upload_path = tmp.join("large.bin");
+        let payload = vec![0x5Au8; 256 * 1024];
+        std::fs::write(&upload_path, &payload).unwrap();
+        let sha_hex = "81d0141af58569f91edf2d036b67a6b82c062d1829fd93aec50ed96b4773d225";
+        let handle = opened.handle;
+        let hook_calls = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&hook_calls);
+        TEST_UPLOAD_HASH_HOOK.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                let snapshot = cancel_file(handle, 201).expect("cancel during hash");
+                assert!(!snapshot.pending_file);
+                assert_eq!(snapshot.active_transfers, 0);
+                counter.fetch_add(1, Ordering::SeqCst);
+            }));
+        });
+        let err = begin_direct_file(
+            handle,
+            201,
+            "upload",
+            3,
+            11,
+            1,
+            12,
+            payload.len() as u64,
+            sha_hex,
+            9,
+            upload_path.to_str().unwrap(),
+            "large.bin",
+        )
+        .unwrap_err();
+        assert!(err.contains("cancelled"));
+        assert_eq!(hook_calls.load(Ordering::SeqCst), 1);
+        TEST_UPLOAD_HASH_HOOK.with(|slot| {
+            *slot.borrow_mut() = None;
+        });
+        let snapshot = surface_snapshot(handle).unwrap();
+        assert!(!snapshot.pending_file);
+        assert_eq!(snapshot.active_transfers, 0);
+        SESSIONS
+            .with(handle, |state| {
+                assert!(state.file_transfers.is_empty());
+                assert!(state.file_preparations.is_empty());
+                assert!(state.pending_file_reply.is_none());
+                assert!(state.pending_file_cancels.is_empty());
+            })
+            .unwrap();
+        close_session(handle, CloseReason::Disconnect).unwrap();
+        srv_thread.join().expect("cancelled upload server");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn cancel_during_clipboard_upload_preparation_blocks_offer_and_wire_bind() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let token = "android_work_cancel_clip_prep";
+        let generation = 92u64;
+        let server_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+        let server_pem = server_id.certificate_pem().to_owned();
+        let srv_tok = token.to_owned();
+        let srv_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(&srv_tok, generation, Duration::from_secs(5))
+                .expect("accept clipboard preparation");
+            let clipboard_raw = transport.receive().expect("clipboard bind request");
+            assert_eq!(&clipboard_raw[..4], b"RWBN");
+            let _clip = transport
+                .respond(|srv, raw, send| -> Result<_, WorkChannelError> {
+                    let verified = srv.receive(&srv_tok, generation, raw)?;
+                    let access = ClipboardAccess {
+                        read: false,
+                        write: true,
+                        files_read: false,
+                        files_write: true,
+                    };
+                    let (channel, reply) = verified.clipboard([0x42; 16], access)?;
+                    if !send(&reply) {
+                        return Err(WorkChannelError::Unavailable);
+                    }
+                    Ok(channel)
+                })
+                .expect("bind clipboard");
+            if transport.receive().is_ok() {
+                panic!("cancelled clipboard preparation must not announce or negotiate");
+            }
+        });
+        let opened = open_session(OpenParams {
+            address: "127.0.0.1".into(),
+            http_port: 47989,
+            https_port: 47984,
+            work_port: port,
+            server_certificate_pem: server_pem,
+            unique_id: client_id.unique_id().to_owned(),
+            client_certificate_der: client_id.certificate_der().to_vec(),
+            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
+            attachment_token: token.into(),
+            generation,
+            role: Role::Control,
+            scope: "1".into(),
+            workspaces_offered: false,
+        })
+        .expect("open session");
+        apply_presented_snapshot(opened.handle);
+        set_capabilities(
+            opened.handle,
+            WorkstationCapabilities {
+                file_cancel: true,
+                ..Default::default()
+            },
+            false,
+        )
+        .unwrap();
+        control_channel(
+            opened.handle,
+            r#"{"op":"begin_clipboard","read":false,"write":true,"files_read":false,"files_write":true,"interleaved":true}"#,
+        )
+        .expect("begin clipboard");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut clipboard_bound = false;
+        while Instant::now() < deadline {
+            let poll = poll_session(opened.handle).unwrap();
+            if poll.event == "bound" && poll.service.as_deref() == Some("clipboard") {
+                clipboard_bound = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(clipboard_bound);
+
+        let tmp = std::env::temp_dir().join(format!("nightjar-cancel-clip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let upload_path = tmp.join("clip.bin");
+        let payload = vec![0x5Au8; 256 * 1024];
+        std::fs::write(&upload_path, &payload).unwrap();
+        let sha_hex = "81d0141af58569f91edf2d036b67a6b82c062d1829fd93aec50ed96b4773d225";
+        let handle = opened.handle;
+        let hook_calls = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&hook_calls);
+        TEST_UPLOAD_HASH_HOOK.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                let snapshot = cancel_file(handle, 301).expect("cancel clipboard preparation");
+                assert_eq!(snapshot.active_transfers, 0);
+                counter.fetch_add(1, Ordering::SeqCst);
+            }));
+        });
+        let err = prepare_clipboard_upload(
+            handle,
+            301,
+            1,
+            301,
+            1,
+            1,
+            payload.len() as u64,
+            sha_hex,
+            upload_path.to_str().unwrap(),
+            "clip.bin",
+        )
+        .unwrap_err();
+        assert!(err.contains("cancelled"));
+        assert_eq!(hook_calls.load(Ordering::SeqCst), 1);
+        TEST_UPLOAD_HASH_HOOK.with(|slot| {
+            *slot.borrow_mut() = None;
+        });
+        let copy_err = copy_clipboard_files(
+            handle,
+            vec![ClipboardFileEntryDto {
+                share: 1,
+                source: 301,
+                version: 1,
+                size: payload.len() as u64,
+                sha256: sha_hex.to_owned(),
+                name: "clip.bin".to_owned(),
+            }],
+        )
+        .unwrap_err();
+        assert!(copy_err.contains("cancelled"));
+        let begin_err = begin_clipboard_file(
+            handle,
+            301,
+            "upload",
+            1,
+            301,
+            1,
+            1,
+            payload.len() as u64,
+            sha_hex,
+            upload_path.to_str().unwrap(),
+            "clip.bin",
+        )
+        .unwrap_err();
+        assert!(begin_err.contains("cancelled"));
+        SESSIONS
+            .with(handle, |state| {
+                assert!(state.file_transfers.is_empty());
+                assert!(state.pending_file_reply.is_none());
+            })
+            .unwrap();
+        close_session(handle, CloseReason::Disconnect).unwrap();
+        srv_thread.join().expect("clipboard preparation server");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn cancel_after_clipboard_upload_preparation_releases_reservation_and_blocks_wire_bind() {
+        let token = "android_work_cancel_prepared_clip";
+        let generation = 95u64;
+        let server_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+        let server_pem = server_id.certificate_pem().to_owned();
+        let srv_tok = token.to_owned();
+        let srv_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(&srv_tok, generation, Duration::from_secs(5))
+                .expect("accept prepared clipboard cancellation");
+            let clipboard_raw = transport.receive().expect("clipboard bind request");
+            assert_eq!(&clipboard_raw[..4], b"RWBN");
+            let _clip = transport
+                .respond(|srv, raw, send| -> Result<_, WorkChannelError> {
+                    let verified = srv.receive(&srv_tok, generation, raw)?;
+                    let access = ClipboardAccess {
+                        read: false,
+                        write: true,
+                        files_read: false,
+                        files_write: true,
+                    };
+                    let (channel, reply) = verified.clipboard([0x43; 16], access)?;
+                    if !send(&reply) {
+                        return Err(WorkChannelError::Unavailable);
+                    }
+                    Ok(channel)
+                })
+                .expect("bind clipboard");
+            if transport.receive().is_ok() {
+                panic!("cancelled prepared clipboard upload must not announce or negotiate");
+            }
+        });
+        let opened = open_session(OpenParams {
+            address: "127.0.0.1".into(),
+            http_port: 47989,
+            https_port: 47984,
+            work_port: port,
+            server_certificate_pem: server_pem,
+            unique_id: client_id.unique_id().to_owned(),
+            client_certificate_der: client_id.certificate_der().to_vec(),
+            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
+            attachment_token: token.into(),
+            generation,
+            role: Role::Control,
+            scope: "1".into(),
+            workspaces_offered: false,
+        })
+        .expect("open session");
+        apply_presented_snapshot(opened.handle);
+        set_capabilities(
+            opened.handle,
+            WorkstationCapabilities {
+                file_cancel: true,
+                ..Default::default()
+            },
+            false,
+        )
+        .unwrap();
+        control_channel(
+            opened.handle,
+            r#"{"op":"begin_clipboard","read":false,"write":true,"files_read":false,"files_write":true,"interleaved":true}"#,
+        )
+        .expect("begin clipboard");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut clipboard_bound = false;
+        while Instant::now() < deadline {
+            let poll = poll_session(opened.handle).unwrap();
+            if poll.event == "bound" && poll.service.as_deref() == Some("clipboard") {
+                clipboard_bound = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(clipboard_bound);
+
+        let tmp =
+            std::env::temp_dir().join(format!("nightjar-cancel-prepared-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let upload_path = tmp.join("clip.bin");
+        let payload = vec![0x5Au8; 256 * 1024];
+        std::fs::write(&upload_path, &payload).unwrap();
+        let sha_hex = "81d0141af58569f91edf2d036b67a6b82c062d1829fd93aec50ed96b4773d225";
+        let handle = opened.handle;
+        prepare_clipboard_upload(
+            handle,
+            401,
+            1,
+            401,
+            1,
+            1,
+            payload.len() as u64,
+            sha_hex,
+            upload_path.to_str().unwrap(),
+            "clip.bin",
+        )
+        .expect("prepare clipboard upload");
+        SESSIONS
+            .with(handle, |state| {
+                let preparation = state
+                    .file_preparations
+                    .get(&401)
+                    .expect("prepared reservation retained");
+                assert!(preparation.prepared_upload.is_some());
+            })
+            .unwrap();
+
+        cancel_file(handle, 401).expect("cancel prepared upload");
+        SESSIONS
+            .with(handle, |state| {
+                assert!(
+                    state.file_preparations.is_empty(),
+                    "preparation must not leak"
+                );
+                assert!(state.file_transfers.is_empty());
+                assert!(state.pending_file_reply.is_none());
+                assert!(state.cancelled_file_preparations.contains(&401));
+            })
+            .unwrap();
+        let copy_err = copy_clipboard_files(
+            handle,
+            vec![ClipboardFileEntryDto {
+                share: 1,
+                source: 401,
+                version: 1,
+                size: payload.len() as u64,
+                sha256: sha_hex.to_owned(),
+                name: "clip.bin".to_owned(),
+            }],
+        )
+        .unwrap_err();
+        assert!(copy_err.contains("cancelled"));
+        let begin_err = begin_clipboard_file(
+            handle,
+            401,
+            "upload",
+            1,
+            401,
+            1,
+            1,
+            payload.len() as u64,
+            sha_hex,
+            upload_path.to_str().unwrap(),
+            "clip.bin",
+        )
+        .unwrap_err();
+        assert!(begin_err.contains("cancelled"));
+        SESSIONS
+            .with(handle, |state| {
+                assert!(state.file_preparations.is_empty());
+                assert!(state.file_transfers.is_empty());
+                assert!(state.pending_file_reply.is_none());
+            })
+            .unwrap();
+        close_session(handle, CloseReason::Disconnect).unwrap();
+        srv_thread
+            .join()
+            .expect("prepared clipboard cancellation server");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn local_download_failure_cancels_exact_stream_and_keeps_connection_live() {
+        use nightjar_core::work_files::Record as WireFileRecord;
+
+        let token = "android_work_local_file_failure";
+        let generation = 93u64;
+        let file = WorkFile {
+            direction: FileDirection::Download,
+            share: 10,
+            source: 20,
+            version: 1,
+            destination: 20,
+            size: 6,
+            sha256: [0x33; 32],
+        };
+        let policy_revision = 7;
+        let server_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+        let server_pem = server_id.certificate_pem().to_owned();
+        let srv_tok = token.to_owned();
+        let srv_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(&srv_tok, generation, Duration::from_secs(5))
+                .expect("accept local failure server");
+            let first = transport.receive().expect("first direct download");
+            assert_eq!(&first[..4], b"RWBN");
+            assert_eq!(first[5], 11);
+            let mut channel = transport
+                .respond(|srv, raw, send| -> Result<_, WorkChannelError> {
+                    let verified = srv.receive(&srv_tok, generation, raw)?;
+                    let (_, channel, reply) =
+                        verified.direct_file([0x91; 16], file, policy_revision)?;
+                    if !send(&reply) {
+                        return Err(WorkChannelError::Unavailable);
+                    }
+                    Ok(channel)
+                })
+                .expect("accept first direct download");
+            let wrong_offset = WireFileRecord::data(1, b"abcde").unwrap();
+            let sealed = channel.seal(&wrong_offset).unwrap();
+            transport.send(&sealed).expect("send wrong-offset chunk");
+            let cancel = transport.receive().expect("RWFC after local failure");
+            transport
+                .handle_file_cancel(&cancel, |stream| {
+                    assert_eq!(stream, [0x91; 16]);
+                    Ok(())
+                })
+                .expect("host handles cancel");
+            let second = transport.receive().expect("second direct download");
+            assert_eq!(&second[..4], b"RWBN");
+            assert_eq!(second[5], 11);
+            let _channel = transport
+                .respond(|srv, raw, send| -> Result<_, WorkChannelError> {
+                    let verified = srv.receive(&srv_tok, generation, raw)?;
+                    let (_, channel, reply) =
+                        verified.direct_file([0x92; 16], file, policy_revision)?;
+                    if !send(&reply) {
+                        return Err(WorkChannelError::Unavailable);
+                    }
+                    Ok(channel)
+                })
+                .expect("accept second direct download");
+            let _ = transport.receive();
+        });
+        let opened = open_session(OpenParams {
+            address: "127.0.0.1".into(),
+            http_port: 47989,
+            https_port: 47984,
+            work_port: port,
+            server_certificate_pem: server_pem,
+            unique_id: client_id.unique_id().to_owned(),
+            client_certificate_der: client_id.certificate_der().to_vec(),
+            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
+            attachment_token: token.into(),
+            generation,
+            role: Role::Control,
+            scope: "1".into(),
+            workspaces_offered: false,
+        })
+        .expect("open session");
+        apply_presented_snapshot(opened.handle);
+        set_capabilities(
+            opened.handle,
+            WorkstationCapabilities {
+                files_download: true,
+                file_cancel: true,
+                ..Default::default()
+            },
+            false,
+        )
+        .unwrap();
+        let tmp = std::env::temp_dir().join(format!("nightjar-local-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let stage = tmp.join("first.part");
+        std::fs::File::create(&stage).unwrap();
+        begin_direct_file(
+            opened.handle,
+            401,
+            "download",
+            10,
+            20,
+            1,
+            20,
+            6,
+            &format_sha256_hex(&file.sha256),
+            policy_revision,
+            stage.to_str().unwrap(),
+            "first.bin",
+        )
+        .expect("begin first download");
+        let failed = wait_for_file_event(opened.handle, 401, "failed");
+        assert!(!failed.message.unwrap_or_default().is_empty());
+        assert!(
+            surface_snapshot(opened.handle).unwrap().channels_live,
+            "a successful RWFC keeps the live connection"
+        );
+        let stage2 = tmp.join("second.part");
+        std::fs::File::create(&stage2).unwrap();
+        begin_direct_file(
+            opened.handle,
+            402,
+            "download",
+            10,
+            20,
+            1,
+            20,
+            6,
+            &format_sha256_hex(&file.sha256),
+            policy_revision,
+            stage2.to_str().unwrap(),
+            "second.bin",
+        )
+        .expect("begin second download");
+        wait_for_file_event(opened.handle, 402, "active");
+        close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        srv_thread.join().expect("local failure server");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn offline_cancel_replays_on_same_continuity_reconnect_before_new_transfer() {
+        verify_cancel_replay(false);
+    }
+
+    #[test]
+    fn unacknowledged_cancel_replays_only_on_verified_reconnect() {
+        verify_cancel_replay(true);
+    }
+
+    fn verify_cancel_replay(cancel_before_disconnect: bool) {
+        let token1 = "android_work_offline_cancel_1";
+        let token2 = "android_work_offline_cancel_2";
+        let token3 = "android_work_offline_cancel_3";
+        let generation = 94u64;
+        let file = WorkFile {
+            direction: FileDirection::Download,
+            share: 10,
+            source: 20,
+            version: 1,
+            destination: 20,
+            size: 5,
+            sha256: [0x33; 32],
+        };
+        let policy_revision = 7;
+        let server_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        let server1 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let server2 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let server3 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port1 = server1.port();
+        let port2 = server2.port();
+        let port3 = server3.port();
+        let server_pem = server_id.certificate_pem().to_owned();
+        let tok1 = token1.to_owned();
+        let srv1_thread = std::thread::spawn(move || {
+            let mut transport = server1
+                .accept_transport(&tok1, generation, Duration::from_secs(5))
+                .expect("accept offline cancel 1");
+            let raw = transport.receive().expect("initial download");
+            assert_eq!(&raw[..4], b"RWBN");
+            assert_eq!(raw[5], 11);
+            let _channel = transport
+                .respond(|srv, raw, send| -> Result<_, WorkChannelError> {
+                    let verified = srv.receive(&tok1, generation, raw)?;
+                    let (_, channel, reply) =
+                        verified.direct_file([0x71; 16], file, policy_revision)?;
+                    if !send(&reply) {
+                        return Err(WorkChannelError::Unavailable);
+                    }
+                    Ok(channel)
+                })
+                .expect("accept initial download");
+            let result = transport.receive();
+            if cancel_before_disconnect {
+                let raw = result.expect("cancel was written before disconnect");
+                assert_eq!(&raw[..4], b"RWFC");
+                // Drop before processing the request or sending a receipt.
+            }
+        });
+        let tok2 = token2.to_owned();
+        let srv2_thread = std::thread::spawn(move || {
+            let mut transport = server2
+                .accept_transport(&tok2, generation, Duration::from_secs(5))
+                .expect("accept offline cancel 2");
+            let cancel = transport
+                .receive()
+                .expect("reconnect delivers offline RWFC");
+            transport
+                .handle_file_cancel(&cancel, |stream| {
+                    assert_eq!(stream, [0x71; 16]);
+                    Ok(())
+                })
+                .expect("host cancels old paused job");
+            let next = transport
+                .receive()
+                .expect("new transfer after cancel replay");
+            assert_eq!(&next[..4], b"RWBN");
+            assert_eq!(next[5], 11);
+            let _channel = transport
+                .respond(|srv, raw, send| -> Result<_, WorkChannelError> {
+                    let verified = srv.receive(&tok2, generation, raw)?;
+                    let (_, channel, reply) =
+                        verified.direct_file([0x72; 16], file, policy_revision)?;
+                    if !send(&reply) {
+                        return Err(WorkChannelError::Unavailable);
+                    }
+                    Ok(channel)
+                })
+                .expect("accept new download");
+            let _ = transport.receive();
+        });
+        let tok3 = token3.to_owned();
+        let srv3_thread = std::thread::spawn(move || {
+            let mut transport = server3
+                .accept_transport(&tok3, generation + 1, Duration::from_secs(5))
+                .expect("accept wrong identity reconnect");
+            if transport.receive().is_ok() {
+                panic!("a cancel must never be forwarded across a different continuity");
+            }
+        });
+        let opened = open_session(OpenParams {
+            address: "127.0.0.1".into(),
+            http_port: 47989,
+            https_port: 47984,
+            work_port: port1,
+            server_certificate_pem: server_pem,
+            unique_id: client_id.unique_id().to_owned(),
+            client_certificate_der: client_id.certificate_der().to_vec(),
+            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
+            attachment_token: token1.into(),
+            generation,
+            role: Role::Control,
+            scope: "1".into(),
+            workspaces_offered: false,
+        })
+        .expect("open session");
+        apply_presented_snapshot(opened.handle);
+        set_capabilities(
+            opened.handle,
+            WorkstationCapabilities {
+                files_download: true,
+                file_cancel: true,
+                ..Default::default()
+            },
+            false,
+        )
+        .unwrap();
+        let tmp = std::env::temp_dir().join(format!(
+            "nightjar-offline-cancel-{cancel_before_disconnect}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let stage = tmp.join("one.part");
+        std::fs::File::create(&stage).unwrap();
+        begin_direct_file(
+            opened.handle,
+            501,
+            "download",
+            10,
+            20,
+            1,
+            20,
+            5,
+            &format_sha256_hex(&file.sha256),
+            policy_revision,
+            stage.to_str().unwrap(),
+            "one.bin",
+        )
+        .expect("begin first download");
+        wait_for_file_event(opened.handle, 501, "active");
+        if cancel_before_disconnect {
+            cancel_file(opened.handle, 501).unwrap();
+        }
+        suspend_session(opened.handle).unwrap();
+        if !cancel_before_disconnect {
+            cancel_file(opened.handle, 501).unwrap();
+        }
+        SESSIONS
+            .with(opened.handle, |state| {
+                assert_eq!(state.pending_file_cancels.len(), 1);
+            })
+            .unwrap();
+        srv1_thread.join().expect("server 1");
+        reconnect_session(opened.handle, port2, token2, generation, "control", "1")
+            .expect("same continuity reconnect");
+        SESSIONS
+            .with(opened.handle, |state| {
+                assert!(state.pending_file_cancels.is_empty());
+                assert!(state.file_transfers.is_empty());
+            })
+            .unwrap();
+        apply_presented_snapshot(opened.handle);
+        let stage2 = tmp.join("two.part");
+        std::fs::File::create(&stage2).unwrap();
+        begin_direct_file(
+            opened.handle,
+            502,
+            "download",
+            10,
+            20,
+            1,
+            20,
+            5,
+            &format_sha256_hex(&file.sha256),
+            policy_revision,
+            stage2.to_str().unwrap(),
+            "two.bin",
+        )
+        .expect("begin second download");
+        wait_for_file_event(opened.handle, 502, "active");
+        suspend_session(opened.handle).unwrap();
+        cancel_file(opened.handle, 502).unwrap();
+        SESSIONS
+            .with(opened.handle, |state| {
+                assert_eq!(state.pending_file_cancels.len(), 1);
+            })
+            .unwrap();
+        srv2_thread.join().expect("server 2");
+        reconnect_session(opened.handle, port3, token3, generation + 1, "control", "1")
+            .expect("non-continuous reconnect clears pending cancellations");
+        SESSIONS
+            .with(opened.handle, |state| {
+                assert!(state.pending_file_cancels.is_empty());
+                assert!(state.file_transfers.is_empty());
+            })
+            .unwrap();
+        close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        srv3_thread.join().expect("server 3");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn cancel_resumable_after_reconnect_before_first_frame_sends_rwfc_and_stays_live() {
+        let token1 = "android_work_cancel_preframe_1";
+        let token2 = "android_work_cancel_preframe_2";
+        let generation = 95u64;
+        let file = WorkFile {
+            direction: FileDirection::Download,
+            share: 10,
+            source: 20,
+            version: 1,
+            destination: 20,
+            size: 5,
+            sha256: [0x33; 32],
+        };
+        let policy_revision = 7;
+        let server_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        let server1 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let server2 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port1 = server1.port();
+        let port2 = server2.port();
+        let server_pem = server_id.certificate_pem().to_owned();
+        let tok1 = token1.to_owned();
+        let srv1_thread = std::thread::spawn(move || {
+            let mut transport = server1
+                .accept_transport(&tok1, generation, Duration::from_secs(5))
+                .expect("accept preframe 1");
+            let raw = transport.receive().expect("initial preframe download");
+            assert_eq!(&raw[..4], b"RWBN");
+            let _channel = transport
+                .respond(|srv, raw, send| -> Result<_, WorkChannelError> {
+                    let verified = srv.receive(&tok1, generation, raw)?;
+                    let (_, channel, reply) =
+                        verified.direct_file([0x81; 16], file, policy_revision)?;
+                    if !send(&reply) {
+                        return Err(WorkChannelError::Unavailable);
+                    }
+                    Ok(channel)
+                })
+                .expect("accept initial preframe download");
+            let _ = transport.receive();
+        });
+        let tok2 = token2.to_owned();
+        let (cancel_ack_tx, cancel_ack_rx) = mpsc::channel::<()>();
+        let srv2_thread = std::thread::spawn(move || {
+            let mut transport = server2
+                .accept_transport(&tok2, generation, Duration::from_secs(5))
+                .expect("accept preframe 2");
+            let cancel = transport.receive().expect("RWFC before first frame");
+            transport
+                .handle_file_cancel(&cancel, |stream| {
+                    assert_eq!(stream, [0x81; 16]);
+                    Ok(())
+                })
+                .expect("host cancels resumable before frame");
+            let _ = cancel_ack_tx.send(());
+            let _ = transport.receive();
+        });
+        let opened = open_session(OpenParams {
+            address: "127.0.0.1".into(),
+            http_port: 47989,
+            https_port: 47984,
+            work_port: port1,
+            server_certificate_pem: server_pem,
+            unique_id: client_id.unique_id().to_owned(),
+            client_certificate_der: client_id.certificate_der().to_vec(),
+            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
+            attachment_token: token1.into(),
+            generation,
+            role: Role::Control,
+            scope: "1".into(),
+            workspaces_offered: false,
+        })
+        .expect("open session");
+        apply_presented_snapshot(opened.handle);
+        set_capabilities(
+            opened.handle,
+            WorkstationCapabilities {
+                files_download: true,
+                file_cancel: true,
+                ..Default::default()
+            },
+            false,
+        )
+        .unwrap();
+        let tmp =
+            std::env::temp_dir().join(format!("nightjar-preframe-cancel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let stage = tmp.join("paused.part");
+        std::fs::File::create(&stage).unwrap();
+        begin_direct_file(
+            opened.handle,
+            601,
+            "download",
+            10,
+            20,
+            1,
+            20,
+            5,
+            &format_sha256_hex(&file.sha256),
+            policy_revision,
+            stage.to_str().unwrap(),
+            "paused.bin",
+        )
+        .expect("begin paused download");
+        wait_for_file_event(opened.handle, 601, "active");
+        suspend_session(opened.handle).unwrap();
+        srv1_thread.join().expect("preframe server 1");
+        reconnect_session(opened.handle, port2, token2, generation, "control", "1")
+            .expect("reattach before first frame");
+        assert!(!surface_snapshot(opened.handle).unwrap().video_live);
+        let snapshot = cancel_file(opened.handle, 601).unwrap();
+        assert!(
+            snapshot.channels_live,
+            "cancelling a pre-frame resumable transfer keeps channels live"
+        );
+        wait_for_file_event(opened.handle, 601, "cancelled");
+        cancel_ack_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("host acknowledged pre-frame cancel");
+        close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        srv2_thread.join().expect("preframe server 2");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn refused_resume_cancels_prior_paused_stream() {
+        let token1 = "android_work_resume_refusal_1";
+        let token2 = "android_work_resume_refusal_2";
+        let generation = 96u64;
+        let file = WorkFile {
+            direction: FileDirection::Download,
+            share: 10,
+            source: 20,
+            version: 1,
+            destination: 20,
+            size: 5,
+            sha256: [0x33; 32],
+        };
+        let policy_revision = 7;
+        let server_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        let server1 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let server2 = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port1 = server1.port();
+        let port2 = server2.port();
+        let server_pem = server_id.certificate_pem().to_owned();
+        let tok1 = token1.to_owned();
+        let srv1_thread = std::thread::spawn(move || {
+            let mut transport = server1
+                .accept_transport(&tok1, generation, Duration::from_secs(5))
+                .expect("accept resume refusal 1");
+            let raw = transport.receive().expect("initial resume download");
+            assert_eq!(&raw[..4], b"RWBN");
+            let _channel = transport
+                .respond(|srv, raw, send| -> Result<_, WorkChannelError> {
+                    let verified = srv.receive(&tok1, generation, raw)?;
+                    let (_, channel, reply) =
+                        verified.direct_file([0x82; 16], file, policy_revision)?;
+                    if !send(&reply) {
+                        return Err(WorkChannelError::Unavailable);
+                    }
+                    Ok(channel)
+                })
+                .expect("accept initial resume download");
+            let _ = transport.receive();
+        });
+        let tok2 = token2.to_owned();
+        let (cancel_ack_tx, cancel_ack_rx) = mpsc::channel::<()>();
+        let srv2_thread = std::thread::spawn(move || {
+            let mut transport = server2
+                .accept_transport(&tok2, generation, Duration::from_secs(5))
+                .expect("accept resume refusal 2");
+            let resume = transport.receive().expect("RWBN kind 8 resume");
+            assert_eq!(&resume[..4], b"RWBN");
+            assert_eq!(resume[5], 8);
+            let refused = transport.respond(|srv, raw, _send| -> Result<(), WorkChannelError> {
+                let _verified = srv.receive(&tok2, generation, raw)?;
+                Err(WorkChannelError::Denied)
+            });
+            assert!(refused.is_err());
+            let cancel = transport
+                .receive()
+                .expect("RWFC prior paused stream after refusal");
+            transport
+                .handle_file_cancel(&cancel, |stream| {
+                    assert_eq!(stream, [0x82; 16]);
+                    Ok(())
+                })
+                .expect("host cancels prior paused stream");
+            let _ = cancel_ack_tx.send(());
+            let _ = transport.receive();
+        });
+        let opened = open_session(OpenParams {
+            address: "127.0.0.1".into(),
+            http_port: 47989,
+            https_port: 47984,
+            work_port: port1,
+            server_certificate_pem: server_pem,
+            unique_id: client_id.unique_id().to_owned(),
+            client_certificate_der: client_id.certificate_der().to_vec(),
+            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
+            attachment_token: token1.into(),
+            generation,
+            role: Role::Control,
+            scope: "1".into(),
+            workspaces_offered: false,
+        })
+        .expect("open session");
+        apply_presented_snapshot(opened.handle);
+        set_capabilities(
+            opened.handle,
+            WorkstationCapabilities {
+                files_download: true,
+                file_cancel: true,
+                ..Default::default()
+            },
+            false,
+        )
+        .unwrap();
+        let tmp =
+            std::env::temp_dir().join(format!("nightjar-resume-refusal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let stage = tmp.join("paused.part");
+        std::fs::File::create(&stage).unwrap();
+        begin_direct_file(
+            opened.handle,
+            701,
+            "download",
+            10,
+            20,
+            1,
+            20,
+            5,
+            &format_sha256_hex(&file.sha256),
+            policy_revision,
+            stage.to_str().unwrap(),
+            "paused.bin",
+        )
+        .expect("begin download before refusal");
+        wait_for_file_event(opened.handle, 701, "active");
+        suspend_session(opened.handle).unwrap();
+        srv1_thread.join().expect("resume refusal server 1");
+        reconnect_session(opened.handle, port2, token2, generation, "control", "1")
+            .expect("reattach for resume refusal");
+        apply_presented_snapshot(opened.handle);
+        begin_resume_file(opened.handle, 701).expect("begin resume");
+        let failed = wait_for_file_event(opened.handle, 701, "failed");
+        assert!(failed.message.unwrap_or_default().contains("denied"));
+        assert!(
+            surface_snapshot(opened.handle).unwrap().channels_live,
+            "cancelling the prior paused stream keeps the live connection"
+        );
+        cancel_ack_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("host acknowledged prior paused stream cancel");
+        close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        srv2_thread.join().expect("resume refusal server 2");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn cancelled_pending_reply_cancel_failure_surfaces_connection_lost() {
+        let token = "android_work_cancelled_reply_loss";
+        let generation = 97u64;
+        let server_id = ClientIdentity::generate().unwrap();
+        let client_id = ClientIdentity::generate().unwrap();
+        let server = LoopbackWorkServer::bind(
+            &server_id,
+            client_id.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = server.port();
+        let server_pem = server_id.certificate_pem().to_owned();
+        let srv_tok = token.to_owned();
+        let srv_thread = std::thread::spawn(move || {
+            let mut transport = server
+                .accept_transport(&srv_tok, generation, Duration::from_secs(5))
+                .expect("accept cancelled reply loss");
+            let raw = transport.receive().expect("RWBN kind 11");
+            assert_eq!(&raw[..4], b"RWBN");
+            let refused = transport.respond(|srv, raw, _send| -> Result<(), WorkChannelError> {
+                let _verified = srv.receive(&srv_tok, generation, raw)?;
+                Err(WorkChannelError::Denied)
+            });
+            assert!(refused.is_err());
+            let _ = transport.receive();
+        });
+        let opened = open_session(OpenParams {
+            address: "127.0.0.1".into(),
+            http_port: 47989,
+            https_port: 47984,
+            work_port: port,
+            server_certificate_pem: server_pem,
+            unique_id: client_id.unique_id().to_owned(),
+            client_certificate_der: client_id.certificate_der().to_vec(),
+            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
+            attachment_token: token.into(),
+            generation,
+            role: Role::Control,
+            scope: "1".into(),
+            workspaces_offered: false,
+        })
+        .expect("open session");
+        apply_presented_snapshot(opened.handle);
+        let capabilities = WorkstationCapabilities {
+            files_download: true,
+            file_cancel: true,
+            ..Default::default()
+        };
+        set_capabilities(opened.handle, capabilities, false).unwrap();
+        let tmp =
+            std::env::temp_dir().join(format!("nightjar-cancel-reply-loss-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let stage = tmp.join("pending.part");
+        std::fs::File::create(&stage).unwrap();
+        let file = WorkFile {
+            direction: FileDirection::Download,
+            share: 10,
+            source: 20,
+            version: 1,
+            destination: 20,
+            size: 5,
+            sha256: [0x33; 32],
+        };
+        begin_direct_file(
+            opened.handle,
+            801,
+            "download",
+            10,
+            20,
+            1,
+            20,
+            5,
+            &format_sha256_hex(&file.sha256),
+            7,
+            stage.to_str().unwrap(),
+            "pending.bin",
+        )
+        .expect("begin pending download");
+        cancel_file(opened.handle, 801).expect("cancel pending download");
+        // Simulate capability withdrawal while the cancelled negotiation is waiting for its reply.
+        set_capabilities(
+            opened.handle,
+            WorkstationCapabilities {
+                files_download: true,
+                file_cancel: false,
+                ..Default::default()
+            },
+            false,
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut lost = false;
+        while Instant::now() < deadline {
+            let poll = poll_session(opened.handle).unwrap();
+            if poll.event == "connection_lost" {
+                lost = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            lost,
+            "failed cancellation of a pending reply must surface connection_lost"
+        );
+        let snapshot = surface_snapshot(opened.handle).unwrap();
+        assert!(!snapshot.channels_live);
+        assert_eq!(snapshot.phase, "detached");
+        close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        srv_thread.join().expect("cancelled reply loss server");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }
