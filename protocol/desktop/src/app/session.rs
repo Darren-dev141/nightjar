@@ -1404,6 +1404,26 @@ impl App {
             streaming.raise_all_keys();
             streaming.needs_redraw = true;
         }
+        if let Some(action) = self.overlay.pending_agent_action.take() {
+            match action {
+                ui::stream_hud::AgentBannerAction::PauseAgent => {
+                    if let Some(held) = bridge.pause_for_human() {
+                        streaming.release_agent_held(&held);
+                    }
+                    streaming.raise_all_keys();
+                    streaming.needs_redraw = true;
+                }
+                ui::stream_hud::AgentBannerAction::TakeOver => {
+                    let held = bridge.trigger_panic_kill_switch();
+                    streaming.release_agent_held(&held);
+                    streaming.raise_all_keys();
+                    streaming.needs_redraw = true;
+                }
+                ui::stream_hud::AgentBannerAction::ToggleFeed => {
+                    streaming.needs_redraw = true;
+                }
+            }
+        }
         if let Some(held) = bridge.sync_human_input_epoch(streaming.human_input_epoch()) {
             streaming.release_agent_held(&held);
             streaming.raise_all_keys();

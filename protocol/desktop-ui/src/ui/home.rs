@@ -242,7 +242,22 @@ impl Launcher {
                                 || !entries[*idx].copies.iter().any(|c| is_hero(c.host, c.app_id))
                         })?;
                         if this.settings.home_layout == HomeLayout::Rows && grid_up_to(width, this.cover_widest()).0 == 1 {
-                            return None;
+                            let whole = rows.len() == 1 && group == HomeGroup::Store;
+                            let filtered_len = row
+                                .game_indices
+                                .iter()
+                                .filter(|&&i| {
+                                    !entries[i].copies.iter().any(|c| is_hero(c.host, c.app_id))
+                                })
+                                .count();
+                            let effective_len = if row.game_indices.len() > 1 && filtered_len > 0 {
+                                filtered_len
+                            } else {
+                                row.game_indices.len()
+                            };
+                            if !whole && console::fit_row(effective_len, 1).1 {
+                                return Some(format!("all:{}", row.key));
+                            }
                         }
                         Some(format!("{}:game:{}", row.key, entries[idx].key))
                     });

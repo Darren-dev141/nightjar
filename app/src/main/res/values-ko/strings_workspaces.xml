@@ -39,4 +39,12 @@
     <string name="work_shortcut_mode_smart">스마트</string>
     <string name="work_shortcut_mode_local">로컬</string>
     <string name="work_shortcut_mode_remote">원격</string>
+    <string name="ws_toolbar_agent_active">AI 에이전트 활성</string>
+    <string name="ws_toolbar_agent_active_hotkey">AI 에이전트 활성 · %1$s</string>
+    <string name="ws_toolbar_agent_paused">AI 에이전트 일시중지</string>
+    <string name="ws_toolbar_agent_take_over">제어 가져오기</string>
+    <string name="ws_toolbar_agent_take_over_desc">AI 에이전트를 일시중지하고 입력을 가져옵니다</string>
+    <string name="ws_toolbar_agent_actions">작업</string>
+    <string name="ws_toolbar_agent_actions_desc">최근 AI 에이전트 작업 표시 또는 숨기기</string>
+    <string name="ws_toolbar_agent_feed_empty">최근 에이전트 작업 없음</string>
 </resources>

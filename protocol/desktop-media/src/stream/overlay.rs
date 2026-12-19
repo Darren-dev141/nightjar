@@ -31,6 +31,16 @@ pub struct Measures {
     pub render_ms: Option<f32>,
     /// Frames dropped because the decode queue overflowed: this device's, never in `loss_percent`.
     pub decoder_drops: Option<u64>,
+    /// Negotiated video codec short label (e.g. `"HEVC"`, `"AV1"`, `"H.264"`, `"PyroWave"`).
+    pub codec: Option<&'static str>,
+    /// Chroma subsampling label (e.g. `"4:2:0"`, `"4:4:4"`).
+    pub chroma: Option<&'static str>,
+    /// Video bit depth (e.g. `8`, `10`).
+    pub bit_depth: Option<u8>,
+    /// Host capture stage time in milliseconds, when reported.
+    pub capture_ms: Option<f32>,
+    /// True when the active decoder is software, false when hardware, `None` when unknown.
+    pub decoder_sw: Option<bool>,
 }
 
 /// The Compact line: the mark's health and the values after it, empty until one is measured.
@@ -198,10 +208,20 @@ fn value(value: Option<f32>, decimals: usize) -> String {
 /// the wire once measured), the network, the host (and its present to sent once reported, under
 /// its own label) and this device.
 pub fn statistics(stream: &str, m: &Measures) -> Vec<(String, String)> {
-    let stream = match m.received_fps.filter(|fps| fps.is_finite() && *fps > 0.0) {
-        Some(fps) => format!("{stream} · {fps:.2} FPS"),
-        None => stream.to_owned(),
-    };
+    let mut stream_parts = vec![stream.to_owned()];
+    if let Some(chroma) = m.chroma.filter(|c| !c.is_empty()) {
+        stream_parts.push(chroma.to_owned());
+    }
+    if let Some(depth) = m.bit_depth.filter(|&d| d > 0) {
+        stream_parts.push(format!("{depth}-bit"));
+    }
+    if let Some(hz) = m.refresh_hz.filter(|hz| hz.is_finite() && *hz > 0.0) {
+        stream_parts.push(format!("{hz:.0} Hz"));
+    }
+    if let Some(fps) = m.received_fps.filter(|fps| fps.is_finite() && *fps > 0.0) {
+        stream_parts.push(format!("{fps:.2} FPS"));
+    }
+    let stream = stream_parts.join(" · ");
     let mut lines = vec![
         ("Stream".into(), stream),
         ("Frames".into(), format!("{} rendered · {} received FPS", value(m.rendered_fps, 1), value(m.received_fps, 1))),
@@ -226,7 +246,20 @@ pub fn statistics(stream: &str, m: &Measures) -> Vec<(String, String)> {
     if m.host_to_network_ms.is_some() {
         lines.push(("Host incl. send".into(), format!("{} ms", value(m.host_to_network_ms, 1))));
     }
-    lines.push(("Client".into(), format!("{} ms decode · {} ms render", value(m.decode_ms, 2), value(m.render_ms, 2))));
+    if let Some(capture_ms) = m.capture_ms.filter(|ms| ms.is_finite() && *ms >= 0.0) {
+        lines.push(("Capture".into(), format!("{capture_ms:.1} ms")));
+    }
+    let mut client = format!(
+        "{} ms decode · {} ms render",
+        value(m.decode_ms, 2),
+        value(m.render_ms, 2)
+    );
+    match m.decoder_sw {
+        Some(true) => client.push_str(" · SW"),
+        Some(false) => client.push_str(" · HW"),
+        None => {}
+    }
+    lines.push(("Client".into(), client));
     if let Some(drops) = m.decoder_drops {
         lines.push(("Decoder drops".into(), decoder_drops_line(drops)));
     }
@@ -346,7 +379,57 @@ mod tests {
             decode_ms: Some(1.234),
             render_ms: Some(0.5),
             decoder_drops: None,
+            codec: None,
+            chroma: None,
+            bit_depth: None,
+            capture_ms: None,
+            decoder_sw: None,
         }
+    }
+
+    #[test]
+    fn statistics_surfaces_structured_chroma_depth_hz_capture_and_hw_sw_decoder() {
+        let pro = Measures {
+            codec: Some("HEVC"),
+            chroma: Some("4:4:4"),
+            bit_depth: Some(10),
+            refresh_hz: Some(144.0),
+            capture_ms: Some(2.4),
+            decoder_sw: Some(true),
+            ..measured()
+        };
+        let lines = statistics("2560x1440 120 fps, HEVC", &pro);
+        assert_eq!(
+            lines[0],
+            (
+                "Stream".to_owned(),
+                "2560x1440 120 fps, HEVC · 4:4:4 · 10-bit · 144 Hz · 120.00 FPS".to_owned()
+            )
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|(k, v)| k == "Capture" && v == "2.4 ms"),
+            "{lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|(k, v)| k == "Client" && v.ends_with(" · SW")),
+            "{lines:?}"
+        );
+        let hw = statistics(
+            "2560x1440 120 fps, HEVC",
+            &Measures {
+                decoder_sw: Some(false),
+                ..pro
+            },
+        );
+        assert!(
+            hw.iter()
+                .any(|(k, v)| k == "Client" && v.ends_with(" · HW")),
+            "{hw:?}"
+        );
     }
 
     #[test]

@@ -426,6 +426,10 @@ pub struct Streaming {
     /// The overlay as last kept in the settings; see `take_overlay_change`.
     overlay_kept: (bool, OverlayMode, OverlayCorner),
     pub overlay: Overlay,
+    /// Structured measurements from the most recent overlay window.
+    pub last_measures: overlay::Measures,
+    /// Persistent software-decode fallback notice retained for the lifetime of this stream.
+    decoder_fallback_notice: Option<String>,
     /// When to ask the host for its hardware readings, and the last sample while it may show.
     hardware_poll: HardwarePoll,
     hardware: Option<HardwareMetrics>,

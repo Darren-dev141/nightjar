@@ -39,4 +39,12 @@
     <string name="work_shortcut_mode_smart">Inteligentny</string>
     <string name="work_shortcut_mode_local">Lokalny</string>
     <string name="work_shortcut_mode_remote">Zdalny</string>
+    <string name="ws_toolbar_agent_active">AGENT AI AKTYWNY</string>
+    <string name="ws_toolbar_agent_active_hotkey">AGENT AI AKTYWNY · %1$s</string>
+    <string name="ws_toolbar_agent_paused">AGENT AI WSTRZYMANY</string>
+    <string name="ws_toolbar_agent_take_over">Przejmij</string>
+    <string name="ws_toolbar_agent_take_over_desc">Wstrzymaj agenta AI i przejmij sterowanie</string>
+    <string name="ws_toolbar_agent_actions">Działania</string>
+    <string name="ws_toolbar_agent_actions_desc">Pokaż lub ukryj ostatnie działania agenta AI</string>
+    <string name="ws_toolbar_agent_feed_empty">Brak ostatnich działań agenta</string>
 </resources>

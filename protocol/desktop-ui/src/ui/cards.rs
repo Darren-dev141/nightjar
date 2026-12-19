@@ -197,7 +197,7 @@ pub(super) fn hint_said(ctx: &egui::Context) -> Option<&'static str> {
 }
 
 /// A PC's card on Home: as compact as Home's game cards, its state and what it knows of the games on
-/// one line.
+/// one line, plus an explicit trailing quick-action affordance (`Resume`, `Work`, or `Pair`).
 pub(super) fn host_card(ui: &mut Ui, host: &Host, line: &str, width: f32) -> Response {
     let checking = pcs::card_checking(host);
     let sense = if checking { Sense::focusable_noninteractive() } else { Sense::click() };
@@ -205,7 +205,14 @@ pub(super) fn host_card(ui: &mut Ui, host: &Host, line: &str, width: f32) -> Res
     let painter = ui.painter_at(rect.expand(6.0));
     card_fill(&painter, rect, &response);
     let (status, color, ring) = host_status(host);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !checking, format!("{}, {status}", host.display_name())));
+    let action_pill = host_quick_action(host);
+    response.widget_info(|| {
+        let accessible = match &action_pill {
+            Some((label, _, _)) => format!("{}, {status}, {label}", host.display_name()),
+            None => format!("{}, {status}", host.display_name()),
+        };
+        egui::WidgetInfo::labeled(egui::Role::Button, !checking, accessible)
+    });
     // The status dot: full and green when the PC is up and paired, a ring otherwise. Amber stays the
     // action's colour, so it never stands for a state.
     let top = 28.0;
@@ -215,9 +222,29 @@ pub(super) fn host_card(ui: &mut Ui, host: &Host, line: &str, width: f32) -> Res
     } else {
         painter.circle_stroke(dot, 6.0, Stroke::new(2.0, ring));
     }
-    // A long name ends in "\u{2026}" before the three dots.
+    let trailing_reserve = if let Some((label, pill_fill, pill_ink)) = action_pill {
+        let galley = painter.layout_no_wrap(label, semibold(text::CAPTION), pill_ink);
+        let pill_w = (galley.size().x + 18.0).min((rect.width() * 0.42).max(52.0));
+        let pill_h = 24.0;
+        let pill_rect = Rect::from_min_size(
+            Pos2::new(rect.right() - CARD_PAD - pill_w, rect.top() + top - pill_h / 2.0),
+            vec2(pill_w, pill_h),
+        );
+        let (fill, ink, stroke) = if high_contrast() {
+            (*SURFACE_LOWEST, *ON_SURFACE, Stroke::new(1.5, *ON_SURFACE))
+        } else {
+            (pill_fill, pill_ink, Stroke::new(1.0, pill_ink.gamma_multiply(0.35)))
+        };
+        painter.rect_filled(pill_rect, pill_h / 2.0, fill);
+        painter.rect_stroke(pill_rect, pill_h / 2.0, stroke, egui::StrokeKind::Inside);
+        painter.galley(pill_rect.center() - galley.size() / 2.0, galley, ink);
+        pill_w + 10.0 + CARD_PAD
+    } else {
+        46.0
+    };
+    // A long name ends in "\u{2026}" before the trailing quick-action pill or edge.
     let mut name = egui::text::LayoutJob::simple_singleline(host.display_name().to_owned(), semibold(text::CARD_TITLE), *ON_SURFACE);
-    name.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 44.0 - 46.0);
+    name.wrap = egui::text::TextWrapping::truncate_at_width((rect.width() - 44.0 - trailing_reserve).max(24.0));
     let name = painter.layout_job(name);
     painter.galley(Pos2::new(rect.left() + 44.0, rect.top() + top - name.size().y / 2.0), name, *ON_SURFACE);
     // "Offline" twice said nothing more.
@@ -242,6 +269,35 @@ pub(super) fn host_card(ui: &mut Ui, host: &Host, line: &str, width: f32) -> Res
     }
 }
 
+/// Optional trailing quick-action affordance shown on a PC's Home card.
+fn host_quick_action(host: &Host) -> Option<(String, Color32, Color32)> {
+    if host.reach != Reach::Online {
+        return None;
+    }
+    if !host.paired() {
+        return Some((
+            tr("Pair").to_owned(),
+            *SURFACE_HIGH,
+            *ON_SURFACE,
+        ));
+    }
+    if host.running_app().is_some() {
+        return Some((
+            format!("{} \u{25b8}", tr("Resume")),
+            crate::theme::obsidian_ruby::RUBY_SOFT,
+            crate::theme::obsidian_ruby::RUBY_TEXT,
+        ));
+    }
+    if host.work_available() {
+        return Some((
+            tr("Work").to_owned(),
+            crate::theme::obsidian_ruby::AGENT_ACTIVE_FILL,
+            crate::theme::obsidian_ruby::AGENT_ACTIVE_INK,
+        ));
+    }
+    None
+}
+
 /// A card's surface: one step lighter while pointed at or focused, two while pressed, the outline
 /// high contrast gives every control.
 pub(super) fn card_fill(painter: &egui::Painter, rect: Rect, response: &Response) {
@@ -264,9 +320,27 @@ pub(super) fn card_line(painter: &egui::Painter, card: Rect, y: f32, text: &str,
 }
 
 /// What a PC's card says of it: the words, their colour, and the colour of the dot's ring. The words
-/// are the PCs page's own ([`super::pcs::pc_line_of`]), so a PC reads the same on Home.
+/// are the PCs page's own ([`super::pcs::pc_line_of`]), so a PC reads the same on Home, with
+/// explicit `Waiting to pair` and `Work active` labels where applicable.
 pub(super) fn host_status(host: &Host) -> (String, Role, Role) {
-    let words = super::pcs::pc_line_of(host).words().to_owned();
+    let words = if host.reach == Reach::Online
+        && !host.paired()
+        && !host.native.pairing_requests.is_empty()
+    {
+        tr("Waiting to pair").to_owned()
+    } else if host.reach == Reach::Online
+        && host.paired()
+        && host.running_app().is_none()
+        && host
+            .native
+            .work
+            .as_ref()
+            .is_some_and(|w| w.phase == crate::ui::work::WorkSessionPhase::Active)
+    {
+        tr("Work active").to_owned()
+    } else {
+        super::pcs::pc_line_of(host).words().to_owned()
+    };
     match (host.reach, host.paired()) {
         (Reach::Offline, _) => (words, OUTLINE, OUTLINE),
         (Reach::Unknown, _) => (words, ON_SURFACE_VARIANT, ON_SURFACE_VARIANT),
@@ -891,5 +965,63 @@ pub(super) fn request_cover_unseen(ui: &Ui, view: &View<'_>, host: u64, app: u32
     }
     if let Some(version) = pc.cover_request(app as i32) {
         commands.push(Command::RequestArt { host, app: app as i32, version: version.to_owned() });
+    }
+}
+
+#[cfg(test)]
+mod host_card_tests {
+    use super::*;
+
+    #[test]
+    fn host_quick_action_and_status_reflect_running_work_and_pairing() {
+        let mut host = crate::hosts::Host::new(
+            1,
+            crate::config::HostRecord {
+                name: "Desk".into(),
+                unique_id: "desk-1".into(),
+                address: "192.0.2.10".into(),
+                http_port: 47989,
+                ..Default::default()
+            },
+        );
+        host.reach = Reach::Online;
+        assert_eq!(host_status(&host).0, tr("Not paired"));
+        assert_eq!(
+            host_quick_action(&host).map(|a| a.0),
+            Some(tr("Pair").to_owned())
+        );
+
+        host.native
+            .pairing_requests
+            .push(nightjar_policy::http::PairingRequest {
+                id: "req-1".into(),
+                name: "Deck".into(),
+                address: "192.0.2.20".into(),
+                age_seconds: 1,
+            });
+        assert_eq!(host_status(&host).0, tr("Waiting to pair"));
+
+        host.native.pairing_requests.clear();
+        host.record.server_certificate = Some("cert".into());
+        let native: nightjar_policy::http::NativeCapabilities = serde_json::from_str(
+            r#"{"api_version":1,"host":{"name":"Desk","version":"8","unique_id":"desk-1"},"features":["workstation.control.v1"],"permissions":{"list":true,"view":true,"launch":true,"host_control":true}}"#,
+        )
+        .unwrap();
+        let xml = include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml");
+        let mut info = nightjar_policy::http::ServerInfo::parse(xml, 47989).unwrap();
+        info.capabilities = nightjar_policy::http::HostCapabilities::from_server_info_xml(xml)
+            .unwrap()
+            .with_native(&native);
+        host.info = Some(info);
+        host.native.work_offered = true;
+        host.native.capabilities = Some(native);
+        let mut work = crate::ui::work::WorkHostState::default();
+        work.phase = crate::ui::work::WorkSessionPhase::Active;
+        host.native.work = Some(work);
+        assert_eq!(host_status(&host).0, tr("Work active"));
+        assert_eq!(
+            host_quick_action(&host).map(|a| a.0),
+            Some(tr("Work").to_owned())
+        );
     }
 }

@@ -279,46 +279,126 @@ pub fn line(ui: &mut Ui, text_: &str) {
     );
 }
 
-/// Baseline unmistakable `AI AGENT ACTIVE` perimeter border and top-center pill badge.
+/// Action emitted by the interactive `AI AGENT ACTIVE` / `AI AGENT PAUSED` HUD banner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgentBannerAction {
+    PauseAgent,
+    TakeOver,
+    ToggleFeed,
+}
+
+/// Colors `(border, fill, rim, ink)` for the zero-blur AI agent perimeter border, badge, and feed.
+fn agent_hud_palette(paused: bool) -> (Color32, Color32, Color32, Color32) {
+    if crate::theme::high_contrast() {
+        if paused {
+            (
+                ob::HC_AGENT_PAUSED_BORDER,
+                ob::HC_AGENT_PAUSED_FILL,
+                ob::HC_AGENT_PAUSED_RIM,
+                ob::HC_AGENT_PAUSED_INK,
+            )
+        } else {
+            (
+                ob::HC_AGENT_ACTIVE_BORDER,
+                ob::HC_AGENT_ACTIVE_FILL,
+                ob::HC_AGENT_ACTIVE_RIM,
+                ob::HC_AGENT_ACTIVE_INK,
+            )
+        }
+    } else if paused {
+        (
+            ob::AGENT_PAUSED_BORDER,
+            ob::AGENT_PAUSED_FILL,
+            ob::AGENT_PAUSED_RIM,
+            ob::AGENT_PAUSED_INK,
+        )
+    } else {
+        (
+            ob::AGENT_ACTIVE_BORDER,
+            ob::AGENT_ACTIVE_FILL,
+            ob::AGENT_ACTIVE_RIM,
+            ob::AGENT_ACTIVE_INK,
+        )
+    }
+}
+
+/// Persistent zero-blur badge shown when decoding fell back to software during this stream.
+pub fn sw_decode_badge(ctx: &Context, notice: &str) -> Rect {
+    let (_, fill, rim, ink) = agent_hud_palette(true);
+    let label = if notice.is_empty() {
+        tr("Software decoding active").to_owned()
+    } else {
+        notice.to_owned()
+    };
+    egui::Area::new(Id::unique("sw-decode-badge"))
+        .order(Order::Foreground)
+        .interactable(false)
+        .fade_in(false)
+        .anchor(Align2::LEFT_BOTTOM, egui::vec2(16.0, -16.0))
+        .show(ctx, |ui| {
+            ui.set_max_width((ctx.content_rect().width() - 32.0).clamp(160.0, 560.0));
+            let place = ui.painter().add(Shape::Noop);
+            let frame = egui::Frame::new()
+                .inner_margin(Margin::symmetric(12, 6))
+                .show(ui, |ui| {
+                    ui.label(RichText::new(label).font(semibold(text::CAPTION)).color(ink));
+                });
+            let stroke_w = if crate::theme::high_contrast() { 2.0 } else { 1.0 };
+            ui.painter().set(
+                place,
+                Shape::Vec(vec![
+                    Shape::rect_filled(frame.response.rect, MICRO_RADIUS, fill),
+                    Shape::rect_stroke(
+                        frame.response.rect,
+                        MICRO_RADIUS,
+                        Stroke::new(stroke_w, rim),
+                        StrokeKind::Inside,
+                    ),
+                ]),
+            );
+            frame.response.rect
+        })
+        .response
+        .rect
+}
+
+/// Interactive zero-blur `AI AGENT ACTIVE` / `AI AGENT PAUSED` perimeter border, top-center
+/// badge with one-click **Pause** / **Take over** controls, and toggleable last-5 actions feed.
 ///
-/// Renders zero-blur, non-interactable shapes at `Order::Foreground` whenever the agent
-/// is actively controlling the session or paused after human takeover preemption.
+/// The 2 px perimeter border is strictly `interactable(false)`; only the badge and open mini-feed
+/// receive pointer events. Returns the clicked [`AgentBannerAction`], if any.
 pub fn agent_banner(
     ctx: &Context,
     hud: &rubylight_native_api::mcp_ipc::AgentHudSnapshot,
-) -> Option<Rect> {
+    feed_open: &mut bool,
+) -> Option<AgentBannerAction> {
+    agent_banner_with_rect(ctx, hud, feed_open, 12.0).0
+}
+
+/// Renders [`agent_banner`] at `y_offset` logical points from the top edge and returns both the
+/// emitted action and the clickable badge/feed bounding rect (excluding the 2 px perimeter border).
+pub(crate) fn agent_banner_with_rect(
+    ctx: &Context,
+    hud: &rubylight_native_api::mcp_ipc::AgentHudSnapshot,
+    feed_open: &mut bool,
+    y_offset: f32,
+) -> (Option<AgentBannerAction>, Option<Rect>) {
     if !hud.active && !hud.paused {
-        return None;
+        return (None, None);
     }
     let screen = ctx.content_rect();
+    let (border_color, badge_fill, badge_rim, badge_ink) = agent_hud_palette(hud.paused);
     let label = if hud.paused {
-        format!(
-            "AI AGENT PAUSED — Human override active ({:.1}s)",
-            hud.cooldown_remaining_ms as f32 / 1000.0
-        )
+        let secs = format!("{:.1}", hud.cooldown_remaining_ms as f32 / 1000.0);
+        crate::strings::trf("AI AGENT PAUSED — Human override active ({}s)", &[&secs])
     } else {
-        format!(
+        crate::strings::trf(
             "AI AGENT ACTIVE — Press {} to take over",
-            hud.takeover_hotkey
-        )
-    };
-    let (border_color, badge_fill, badge_ink) = if crate::theme::high_contrast() {
-        (Color32::WHITE, ob::GLASS_SOLID_FILL, Color32::WHITE)
-    } else if hud.paused {
-        (
-            Color32::from_rgb(0xF5, 0x9E, 0x0B),
-            Color32::from_rgba_unmultiplied(0x2D, 0x1E, 0x06, 0xE6),
-            Color32::from_rgb(0xFD, 0xE6, 0x8A),
-        )
-    } else {
-        (
-            Color32::from_rgb(0xE1, 0x1D, 0x48),
-            Color32::from_rgba_unmultiplied(0x2A, 0x08, 0x12, 0xE6),
-            Color32::from_rgb(0xFF, 0xE4, 0xE6),
+            &[&hud.takeover_hotkey],
         )
     };
 
-    // Unmistakable zero-blur 2 px perimeter border, non-interactable, foreground order.
+    // Unmistakable zero-blur 2 px inset perimeter border, non-interactable, foreground order.
     let painter = ctx.layer_painter(egui::LayerId::new(
         Order::Foreground,
         Id::unique("agent-perimeter-border"),
@@ -330,28 +410,109 @@ pub fn agent_banner(
         StrokeKind::Inside,
     );
 
+    let mut action = None;
+    let stroke_w = if crate::theme::high_contrast() { 2.0 } else { 1.5 };
     let rect = egui::Area::new(Id::unique("agent-banner"))
         .order(Order::Foreground)
-        .interactable(false)
+        .interactable(true)
         .fade_in(false)
-        .anchor(Align2::CENTER_TOP, egui::vec2(0.0, 12.0))
+        .anchor(Align2::CENTER_TOP, egui::vec2(0.0, y_offset))
         .show(ctx, |ui| {
+            ui.set_max_width((screen.width() - 32.0).clamp(260.0, 760.0));
             let place = ui.painter().add(Shape::Noop);
             let frame = egui::Frame::new()
-                .inner_margin(Margin::symmetric(16, 7))
+                .inner_margin(Margin::symmetric(14, 7))
                 .show(ui, |ui| {
-                    ui.label(
-                        RichText::new(label)
-                            .font(semibold(text::LABEL))
-                            .color(badge_ink),
-                    );
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            ui.label(
+                                RichText::new(label)
+                                    .font(semibold(text::LABEL))
+                                    .color(badge_ink),
+                            );
+                            if hud.active
+                                && agent_pill_button(
+                                    ui,
+                                    Id::unique("agent-banner-pause"),
+                                    tr("Pause"),
+                                    badge_ink,
+                                    badge_rim,
+                                )
+                                .clicked()
+                            {
+                                action = Some(AgentBannerAction::PauseAgent);
+                            }
+                            if agent_pill_button(
+                                ui,
+                                Id::unique("agent-banner-takeover"),
+                                tr("Take over"),
+                                badge_ink,
+                                border_color,
+                            )
+                            .clicked()
+                            {
+                                action = Some(AgentBannerAction::TakeOver);
+                            }
+                            let toggle_label = if *feed_open {
+                                tr("Hide actions ▴")
+                            } else {
+                                tr("Actions ▾")
+                            };
+                            if agent_pill_button(
+                                ui,
+                                Id::unique("agent-banner-feed-toggle"),
+                                toggle_label,
+                                badge_ink,
+                                badge_rim,
+                            )
+                            .clicked()
+                            {
+                                *feed_open = !*feed_open;
+                                action = Some(AgentBannerAction::ToggleFeed);
+                            }
+                        });
+                        if *feed_open {
+                            ui.separator();
+                            let recent = &hud.recent_actions;
+                            if recent.is_empty() {
+                                ui.label(
+                                    RichText::new(tr("No recent agent actions."))
+                                        .font(regular(text::CAPTION))
+                                        .color(badge_ink),
+                                );
+                            } else {
+                                let start = recent.len().saturating_sub(5);
+                                for entry in recent[start..].iter().rev() {
+                                    let secs = entry.timestamp_ms / 1000;
+                                    let outcome = match entry.outcome {
+                                        rubylight_native_api::mcp_ipc::AgentActionOutcome::Allowed => tr("ok"),
+                                        rubylight_native_api::mcp_ipc::AgentActionOutcome::Denied => tr("denied"),
+                                        rubylight_native_api::mcp_ipc::AgentActionOutcome::Preempted => tr("preempted"),
+                                        rubylight_native_api::mcp_ipc::AgentActionOutcome::RateLimited => tr("rate-limited"),
+                                        rubylight_native_api::mcp_ipc::AgentActionOutcome::Error => tr("error"),
+                                    };
+                                    let line = format!(
+                                        "{secs}s · {} — {} [{outcome}]",
+                                        entry.tool, entry.summary
+                                    );
+                                    ui.label(
+                                        RichText::new(line)
+                                            .font(regular(text::CAPTION))
+                                            .color(badge_ink),
+                                    );
+                                }
+                            }
+                        }
+                    });
                 });
             let bg = Shape::Vec(vec![
                 Shape::rect_filled(frame.response.rect, TOAST_RADIUS, badge_fill),
                 Shape::rect_stroke(
                     frame.response.rect,
                     TOAST_RADIUS,
-                    Stroke::new(2.0, border_color),
+                    Stroke::new(stroke_w, badge_rim),
                     StrokeKind::Inside,
                 ),
             ]);
@@ -360,7 +521,37 @@ pub fn agent_banner(
         })
         .response
         .rect;
-    Some(rect)
+    (action, Some(rect))
+}
+
+fn agent_pill_button(
+    ui: &mut Ui,
+    id: Id,
+    label: &str,
+    ink: Color32,
+    rim: Color32,
+) -> egui::Response {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), semibold(text::CAPTION), ink);
+    let size = egui::vec2(galley.size().x + 16.0, (galley.size().y + 8.0).max(24.0));
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let response = ui.interact(rect, id, egui::Sense::click());
+    let fill = if response.is_pointer_button_down_on() {
+        rim.gamma_multiply(0.32)
+    } else if response.hovered() {
+        rim.gamma_multiply(0.18)
+    } else {
+        Color32::TRANSPARENT
+    };
+    let r = rect.height() / 2.0;
+    ui.painter().rect_filled(rect, r, fill);
+    ui.painter()
+        .rect_stroke(rect, r, Stroke::new(1.0, rim), StrokeKind::Inside);
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, ink);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    response
 }
 
 /// Diameter of the optional floating Control Center ruby orb, in egui points.
@@ -1539,7 +1730,10 @@ mod tests {
 
     #[test]
     fn agent_banner_renders_only_when_active_or_paused_with_zero_blur() {
-        use rubylight_native_api::mcp_ipc::{AgentHudSnapshot, AgentState, DEFAULT_PANIC_HOTKEY};
+        use rubylight_native_api::mcp_ipc::{
+            AgentActionEntry, AgentActionOutcome, AgentHudSnapshot, AgentState,
+            DEFAULT_PANIC_HOTKEY,
+        };
 
         let ctx = Context::default();
         theme::own_look(Look::Night);
@@ -1555,6 +1749,7 @@ mod tests {
             cooldown_remaining_ms: 0,
             recent_actions: Vec::new(),
         };
+        let mut feed_open = false;
         let mut shown = None;
         let mut out_idle = ctx.run_ui(
             egui::RawInput {
@@ -1565,7 +1760,7 @@ mod tests {
                 ..Default::default()
             },
             |ui| {
-                shown = agent_banner(ui.ctx(), &idle);
+                shown = agent_banner_with_rect(ui.ctx(), &idle, &mut feed_open, 12.0).1;
             },
         );
         out_idle.textures_delta.clear();
@@ -1574,6 +1769,14 @@ mod tests {
         let active = AgentHudSnapshot {
             active: true,
             state: AgentState::Active,
+            recent_actions: (0..6)
+                .map(|i| AgentActionEntry {
+                    timestamp_ms: (i + 1) * 1000,
+                    tool: format!("tool_{i}"),
+                    summary: format!("step {i}"),
+                    outcome: AgentActionOutcome::Allowed,
+                })
+                .collect(),
             ..idle.clone()
         };
         let mut active_shapes = Vec::new();
@@ -1587,7 +1790,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    shown = agent_banner(ui.ctx(), &active);
+                    shown = agent_banner_with_rect(ui.ctx(), &active, &mut feed_open, 12.0).1;
                 },
             );
             out.textures_delta.clear();
@@ -1597,11 +1800,18 @@ mod tests {
         let mut saw_border = false;
         let mut saw_label = false;
         let mut saw_blur = false;
-        fn walk(shape: &Shape, saw_border: &mut bool, saw_label: &mut bool, saw_blur: &mut bool) {
+        let mut saw_ruby_border = false;
+        fn walk(
+            shape: &Shape,
+            saw_border: &mut bool,
+            saw_label: &mut bool,
+            saw_blur: &mut bool,
+            saw_ruby_border: &mut bool,
+        ) {
             match shape {
-                Shape::Vec(v) => v
-                    .iter()
-                    .for_each(|s| walk(s, saw_border, saw_label, saw_blur)),
+                Shape::Vec(v) => v.iter().for_each(|s| {
+                    walk(s, saw_border, saw_label, saw_blur, saw_ruby_border)
+                }),
                 Shape::Rect(r) => {
                     if r.blur_width > 0.0 {
                         *saw_blur = true;
@@ -1609,6 +1819,9 @@ mod tests {
                     if r.rect.width() >= 1279.0 && r.rect.height() >= 719.0 && r.stroke.width == 2.0
                     {
                         *saw_border = true;
+                        if r.stroke.color == ob::RUBY_FILL {
+                            *saw_ruby_border = true;
+                        }
                     }
                 }
                 Shape::Text(t) if t.galley.text().contains("AI AGENT ACTIVE") => {
@@ -1617,12 +1830,95 @@ mod tests {
                 _ => {}
             }
         }
-        active_shapes
-            .iter()
-            .for_each(|c| walk(&c.shape, &mut saw_border, &mut saw_label, &mut saw_blur));
+        active_shapes.iter().for_each(|c| {
+            walk(
+                &c.shape,
+                &mut saw_border,
+                &mut saw_label,
+                &mut saw_blur,
+                &mut saw_ruby_border,
+            )
+        });
         assert!(saw_border, "must draw 2 px perimeter border");
+        assert!(!saw_ruby_border, "agent border must use distinct teal hue, never Ruby Play");
         assert!(saw_label, "must draw AI AGENT ACTIVE badge");
         assert!(!saw_blur, "banner and border must be zero-blur");
+
+        // Clicking Pause emits PauseAgent; clicking Take over emits TakeOver.
+        let pause_pos = ctx.read_response(Id::unique("agent-banner-pause")).unwrap().rect.center();
+        let mut action = None;
+        for events in [
+            vec![egui::Event::PointerMoved(pause_pos), egui::Event::PointerButton { pos: pause_pos, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() }],
+            vec![egui::Event::PointerButton { pos: pause_pos, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }],
+        ] {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    action = agent_banner(ui.ctx(), &active, &mut feed_open);
+                },
+            );
+            out.textures_delta.clear();
+        }
+        assert_eq!(action, Some(AgentBannerAction::PauseAgent));
+
+        let takeover_pos = ctx.read_response(Id::unique("agent-banner-takeover")).unwrap().rect.center();
+        action = None;
+        for events in [
+            vec![egui::Event::PointerMoved(takeover_pos), egui::Event::PointerButton { pos: takeover_pos, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() }],
+            vec![egui::Event::PointerButton { pos: takeover_pos, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }],
+        ] {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    action = agent_banner(ui.ctx(), &active, &mut feed_open);
+                },
+            );
+            out.textures_delta.clear();
+        }
+        assert_eq!(action, Some(AgentBannerAction::TakeOver));
+
+        // Toggling the mini-feed opens it and caps display to the last 5 actions.
+        let toggle_pos = ctx.read_response(Id::unique("agent-banner-feed-toggle")).unwrap().rect.center();
+        let mut feed_shapes = Vec::new();
+        for events in [
+            vec![egui::Event::PointerMoved(toggle_pos), egui::Event::PointerButton { pos: toggle_pos, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() }],
+            vec![egui::Event::PointerButton { pos: toggle_pos, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }],
+        ] {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    action = agent_banner(ui.ctx(), &active, &mut feed_open);
+                },
+            );
+            out.textures_delta.clear();
+            feed_shapes = out.shapes;
+        }
+        assert_eq!(action, Some(AgentBannerAction::ToggleFeed));
+        assert!(feed_open, "toggle must open mini-feed");
+        let mut texts = Vec::new();
+        fn collect_texts(shape: &Shape, out: &mut Vec<String>) {
+            match shape {
+                Shape::Vec(v) => v.iter().for_each(|s| collect_texts(s, out)),
+                Shape::Text(t) => out.push(t.galley.text().to_owned()),
+                _ => {}
+            }
+        }
+        feed_shapes.iter().for_each(|c| collect_texts(&c.shape, &mut texts));
+        assert!(texts.iter().any(|t| t.contains("tool_5")), "newest action visible");
+        assert!(texts.iter().any(|t| t.contains("tool_1")), "5th newest action visible");
+        assert!(!texts.iter().any(|t| t.contains("tool_0")), "6th oldest action truncated");
 
         let paused = AgentHudSnapshot {
             active: false,
@@ -1642,7 +1938,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    shown = agent_banner(ui.ctx(), &paused);
+                    shown = agent_banner_with_rect(ui.ctx(), &paused, &mut feed_open, 12.0).1;
                 },
             );
             out_paused.textures_delta.clear();
@@ -1652,35 +1948,24 @@ mod tests {
         let mut saw_paused_border = false;
         let mut saw_paused_label = false;
         let mut saw_paused_blur = false;
-        fn walk_paused(shape: &Shape, b: &mut bool, l: &mut bool, blur: &mut bool) {
-            match shape {
-                Shape::Vec(v) => v.iter().for_each(|s| walk_paused(s, b, l, blur)),
-                Shape::Rect(r) => {
-                    if r.blur_width > 0.0 {
-                        *blur = true;
-                    }
-                    if r.rect.width() >= 1279.0 && r.rect.height() >= 719.0 && r.stroke.width == 2.0
-                    {
-                        *b = true;
-                    }
-                }
-                Shape::Text(t) if t.galley.text().contains("AI AGENT PAUSED") => {
-                    *l = true;
-                }
-                _ => {}
-            }
-        }
+        let mut saw_paused_ruby = false;
         paused_shapes.iter().for_each(|c| {
-            walk_paused(
+            walk(
                 &c.shape,
                 &mut saw_paused_border,
                 &mut saw_paused_label,
                 &mut saw_paused_blur,
+                &mut saw_paused_ruby,
             )
         });
         assert!(saw_paused_border, "paused state must keep 2 px border");
+        assert!(!saw_paused_ruby, "paused border must use amber hue, never Ruby Play");
         assert!(
-            saw_paused_label,
+            paused_shapes.iter().any(|c| {
+                let mut found = Vec::new();
+                collect_texts(&c.shape, &mut found);
+                found.iter().any(|t| t.contains("AI AGENT PAUSED"))
+            }),
             "paused state must draw AI AGENT PAUSED badge"
         );
         assert!(!saw_paused_blur, "paused state must remain zero-blur");

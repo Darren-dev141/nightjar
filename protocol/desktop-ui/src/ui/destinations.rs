@@ -281,7 +281,31 @@ impl Launcher {
     }
 
     fn work_offer(&mut self, ui: &mut Ui, pc: &Host, roomy: bool, commands: &mut Vec<Command>) {
-        let title = tr("No active Work session");
+        let offers_control = pc
+            .native
+            .capabilities
+            .as_ref()
+            .is_some_and(nightjar_policy::http::NativeCapabilities::offers_workstation_control)
+            && pc.info.as_ref().is_some_and(|info| {
+                info.capabilities
+                    .has(nightjar_policy::http::Feature::WorkstationControl)
+            });
+        let (title, body) = if pc.native.loading {
+            (
+                tr("Checking Work availability…"),
+                tr("Waiting for this PC to report its Work capabilities and active session."),
+            )
+        } else if pc.work_available() && offers_control {
+            (
+                tr("No active Work session"),
+                tr("Work is available on this PC, but no controller is attached yet. Check again to refresh."),
+            )
+        } else {
+            (
+                tr("No active Work session"),
+                tr("This version of Nightjar can’t start a Work session."),
+            )
+        };
         let title_size = if roomy {
             design_tokens::TYPE_HERO_SIZE
         } else {
@@ -295,7 +319,7 @@ impl Launcher {
                 .color(ON_SURFACE),
         );
         ui.label(
-            RichText::new(tr("This version of Nightjar can’t start a Work session."))
+            RichText::new(body)
                 .font(regular(text::BODY))
                 .color(ON_SURFACE_VARIANT),
         );

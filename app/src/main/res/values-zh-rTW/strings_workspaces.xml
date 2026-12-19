@@ -39,4 +39,12 @@
     <string name="work_shortcut_mode_smart">智慧</string>
     <string name="work_shortcut_mode_local">本機</string>
     <string name="work_shortcut_mode_remote">遠端</string>
+    <string name="ws_toolbar_agent_active">AI 代理執行中</string>
+    <string name="ws_toolbar_agent_active_hotkey">AI 代理執行中 · %1$s</string>
+    <string name="ws_toolbar_agent_paused">AI 代理已暫停</string>
+    <string name="ws_toolbar_agent_take_over">接管</string>
+    <string name="ws_toolbar_agent_take_over_desc">暫停 AI 代理並接管輸入</string>
+    <string name="ws_toolbar_agent_actions">操作</string>
+    <string name="ws_toolbar_agent_actions_desc">顯示或隱藏最近的 AI 代理操作</string>
+    <string name="ws_toolbar_agent_feed_empty">尚無近期代理操作</string>
 </resources>

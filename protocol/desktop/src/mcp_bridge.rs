@@ -536,6 +536,12 @@ impl McpBridge {
         self.shared.lock_guard().trigger_panic_kill_switch(now_ms())
     }
 
+    /// Pauses active agent control for human override cooldown without modifying the physical
+    /// input epoch, returning any held agent inputs that must be released immediately.
+    pub fn pause_for_human(&self) -> Option<HeldRelease> {
+        self.shared.lock_guard().note_human_input(now_ms())
+    }
+
     /// Sweeps the stuck-key/button watchdog and returns any expired held inputs to release.
     pub fn sweep_watchdog(&self) -> HeldRelease {
         self.shared.lock_guard().sweep_watchdog(now_ms())

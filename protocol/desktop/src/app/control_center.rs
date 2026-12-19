@@ -6,10 +6,10 @@
 //! the stream nothing. Open, it stands on the baked panel (solid black in high contrast): no
 //! presenter hands its frame to a blur pass, so the video is never sampled.
 
+use super::*;
 use nightjar_desktop_ui::ui::control_center as center;
 use nightjar_policy::control_center::{Dock, Gates, Live, Surface};
 use nightjar_policy::stream_menu::Hotkey;
-use super::*;
 use stream_menu::{Leave, Page};
 
 mod pages;
@@ -45,7 +45,9 @@ impl Navigation {
     }
 
     pub(crate) fn button(&mut self, button: SDL_GamepadButton) -> bool {
-        if let Some(key) = stream_menu::offered_hotkey(hotkey_sdl::menu_nav_button(button), &self.hotkeys) {
+        if let Some(key) =
+            stream_menu::offered_hotkey(hotkey_sdl::menu_nav_button(button), &self.hotkeys)
+        {
             self.hotkey = Some(key);
             return true;
         }
@@ -54,7 +56,8 @@ impl Navigation {
 
     pub(crate) fn trigger(&mut self, right: bool, value: i16, covered: bool) -> bool {
         if let Some(forward) = self.triggers.pull(right, value)
-            && !covered && self.page == Page::Grid
+            && !covered
+            && self.page == Page::Grid
         {
             self.center.request_step(forward);
             return true;
@@ -71,7 +74,11 @@ impl Navigation {
         self.page = next;
     }
 
-    pub(crate) fn back_from_page(&mut self, ctx: &egui::Context, pending_command: &mut Option<usize>) {
+    pub(crate) fn back_from_page(
+        &mut self,
+        ctx: &egui::Context,
+        pending_command: &mut Option<usize>,
+    ) {
         if let Some(previous) = self.before_exit.take() {
             self.change(ctx, *previous);
         } else if let Some(next) = back(&self.page, pending_command) {
@@ -117,8 +124,10 @@ impl Triggers {
                 for &id in std::slice::from_raw_parts(ids, usize::try_from(count).unwrap_or(0)) {
                     let pad = SDL_GetGamepadFromID(id);
                     if !pad.is_null() {
-                        held[0] |= SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > Self::RELEASED;
-                        held[1] |= SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > Self::RELEASED;
+                        held[0] |=
+                            SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > Self::RELEASED;
+                        held[1] |= SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)
+                            > Self::RELEASED;
                     }
                 }
                 SDL_free(ids.cast());
@@ -142,7 +151,12 @@ fn surface(ctx: &egui::Context) -> Surface {
 }
 
 /// The modules and cards the stream offers now, with `saved` shortcuts of the user's own.
-fn dock_now(s: &Streaming, overlay: &StreamOverlay, pads: &Gamepads, saved: usize) -> nightjar_policy::control_center::Dock {
+fn dock_now(
+    s: &Streaming,
+    overlay: &StreamOverlay,
+    pads: &Gamepads,
+    saved: usize,
+) -> nightjar_policy::control_center::Dock {
     // The touch screen's own tiles: iPhone and iPad, not an Apple TV.
     let is_ios = cfg!(target_os = "ios");
     let available = stream_menu::Available {
@@ -154,7 +168,9 @@ fn dock_now(s: &Streaming, overlay: &StreamOverlay, pads: &Gamepads, saved: usiz
         controls_layout: is_ios,
         flip_screen: is_ios.then_some(s.settings.flip_screen),
         audio_haptics: is_ios.then_some(s.settings.audio_haptics),
-        mouse: s.controller_mouse_offered(pads).then(|| pads.mouse_active()),
+        mouse: s
+            .controller_mouse_offered(pads)
+            .then(|| pads.mouse_active()),
         overlay: s.overlay_visible,
         shortcuts: s.facts.role != nightjar_core::http::AppRole::RemoteMonitor,
         microphone: (nightjar_desktop_ui::device::HAS_MICROPHONE && s.microphone_available())
@@ -174,49 +190,98 @@ fn dock_now(s: &Streaming, overlay: &StreamOverlay, pads: &Gamepads, saved: usiz
         controller_settings: !s.closes_app,
         guests: s.guests.shown(),
         suspend: s.quick_suspend.tile(),
-        dvr: s.dvr_menu().map(|[_, record]| record.op == rubylight_protocol::stream_dvr::Op::StopRecord),
+        dvr: s
+            .dvr_menu()
+            .map(|[_, record]| record.op == rubylight_protocol::stream_dvr::Op::StopRecord),
         party_audio: s.party_audio_available(),
         color_lut: s.color_lut_toggle_available().map(|(_, enabled)| enabled),
         exits: page_hosts::game_exits(s, overlay.hints),
     };
     // Instant Replay's cards on Clips and Party Audio on Audio: gated by host capabilities.
-    let gates = Gates { stream_dvr: available.dvr.is_some(), party_audio: available.party_audio, ..Gates::default() };
+    let gates = Gates {
+        stream_dvr: available.dvr.is_some(),
+        party_audio: available.party_audio,
+        ..Gates::default()
+    };
     stream_menu::dock(&available, saved, pads.menu_buttons(), &gates)
 }
 
-/// Builds the compact live telemetry line (`FPS · ms · codec/HDR`) and optional health dot color.
+/// Builds the compact live telemetry line from structured `Measures` fields and optional health dot.
 fn telemetry_header(s: &Streaming, mode_line: &str) -> (String, Option<[u8; 3]>) {
     let compact = s.overlay.compact.text.trim();
     if compact.is_empty() {
         return (mode_line.to_owned(), None);
     }
     let dot = Some(stream::overlay::health_rgb(s.overlay.compact.health));
-    // Extract the codec/HDR suffix from `mode_line` (e.g. "2560×1440 · 120 FPS · HEVC HDR" -> "HEVC HDR").
-    let suffix = mode_line.rsplit(" · ").next().map(str::trim).filter(|part| !part.is_empty() && !compact.contains(part));
-    let line = match suffix {
-        Some(codec) => format!("{compact} · {codec}"),
-        None => compact.to_owned(),
-    };
-    (line, dot)
+    let m = &s.last_measures;
+    let mut parts = vec![compact.to_owned()];
+    if let Some(codec) = m.codec {
+        let mut tag = codec.to_owned();
+        if let Some(depth) = m.bit_depth.filter(|&d| d > 8) {
+            tag.push_str(&format!(" {depth}-bit"));
+        }
+        if !compact.contains(&tag) {
+            parts.push(tag);
+        }
+    }
+    if let Some(chroma) = m.chroma.filter(|c| !c.is_empty() && *c != "4:2:0") {
+        parts.push(chroma.to_owned());
+    }
+    if s.decoder_fallback_notice().is_some() || m.decoder_sw == Some(true) {
+        parts.push(tr("SW decode").to_owned());
+    }
+    (parts.join(" · "), dot)
 }
 
 /// A page of the Control Center that no module draws (Session and graphics, Shortcuts & help):
 /// it stands in the dock's frame with the tab bar at rest, as a page a card opened does, and brings
 /// its own ways back, so no footer is pinned under it.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn show_page(ctx: &egui::Context, s: &Streaming, overlay: &mut StreamOverlay, pads: &Gamepads, saved: usize, title: &str, line: &str, page: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn show_page(
+    ctx: &egui::Context,
+    s: &Streaming,
+    overlay: &mut StreamOverlay,
+    pads: &Gamepads,
+    saved: usize,
+    title: &str,
+    line: &str,
+    page: impl FnOnce(&mut egui::Ui),
+) {
     let dock = dock_now(s, overlay, pads, saved);
-    let frame = center::Frame { title, line, telemetry_dot: None, surface: surface(ctx), input: overlay.input, sub_page: true };
+    let frame = center::Frame {
+        title,
+        line,
+        telemetry_dot: None,
+        surface: surface(ctx),
+        input: overlay.input,
+        sub_page: true,
+    };
     let menu_focus = &mut overlay.menu.focus;
-    center::show(ctx, &mut overlay.menu.center, &dock, &frame, |ui, _| {
-        gui::follow_focus(ui, menu_focus);
-        page(ui);
-    }, |_| {});
+    center::show(
+        ctx,
+        &mut overlay.menu.center,
+        &dock,
+        &frame,
+        |ui, _| {
+            gui::follow_focus(ui, menu_focus);
+            page(ui);
+        },
+        |_| {},
+    );
 }
 
 /// One frame of the open Control Center. True when a shortcut was saved or deleted in it.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn show(ctx: &egui::Context, window: *mut SDL_Window, renderer_name: &str, s: &mut Streaming, overlay: &mut StreamOverlay, pads: &mut Gamepads, shortcuts: &mut shortcuts::Shortcuts, title: &str) -> bool {
+pub(crate) fn show(
+    ctx: &egui::Context,
+    window: *mut SDL_Window,
+    renderer_name: &str,
+    s: &mut Streaming,
+    overlay: &mut StreamOverlay,
+    pads: &mut Gamepads,
+    shortcuts: &mut shortcuts::Shortcuts,
+    title: &str,
+) -> bool {
     if !overlay.menu.center.is_open() {
         overlay.menu.triggers.prime();
     }
@@ -227,10 +292,18 @@ pub(crate) fn show(ctx: &egui::Context, window: *mut SDL_Window, renderer_name: 
         let (telemetry, dot) = telemetry_header(s, &mode_line);
         (h, telemetry, dot)
     } else {
-        (overlay.menu.title(overlay.disconnect_quits).to_owned(), title.to_owned(), None)
+        (
+            overlay.menu.title(overlay.disconnect_quits).to_owned(),
+            title.to_owned(),
+            None,
+        )
     };
     let frame = center::Frame {
-        title: &heading, line: &line, telemetry_dot, surface: surface(ctx), input: overlay.input,
+        title: &heading,
+        line: &line,
+        telemetry_dot,
+        surface: surface(ctx),
+        input: overlay.input,
         sub_page: overlay.menu.page != stream_menu::Page::Grid,
     };
     let swap = pads.swap_face_buttons;
@@ -256,21 +329,31 @@ pub(crate) fn show(ctx: &egui::Context, window: *mut SDL_Window, renderer_name: 
         audio_fold_drawn: false,
     };
     let leave = drawer(
-        ctx, &dock, &frame, &mut overlay.menu, swap, overlay.disconnect_quits,
+        ctx,
+        &dock,
+        &frame,
+        &mut overlay.menu,
+        swap,
+        overlay.disconnect_quits,
         |ui, input| {
             host.page(ui, input);
             host.next.take()
         },
     );
     let (select, shortcuts_changed, slider_drawn, audio_fold_drawn) = (
-        host.select, host.shortcuts_changed, host.slider_drawn, host.audio_fold_drawn,
+        host.select,
+        host.shortcuts_changed,
+        host.slider_drawn,
+        host.audio_fold_drawn,
     );
     if !audio_fold_drawn {
         overlay.controller_audio.on_fold_closed();
     }
     if !slider_drawn {
         // The slider left the screen with a change still waiting: it goes out now.
-        s.settle_bitrate_slider(nightjar_desktop_ui::stream_overlay_widgets::take_pending_bitrate_slider(ctx));
+        s.settle_bitrate_slider(
+            nightjar_desktop_ui::stream_overlay_widgets::take_pending_bitrate_slider(ctx),
+        );
     }
     match leave {
         Some(stream_menu::Leave::Close) => s.toggle_menu(window, pads),
@@ -325,12 +408,16 @@ fn drawer(
     let page = &mut menu.page;
 
     let on_module = *page == Page::Grid;
-    let question = matches!(page, Page::Confirm(_) | Page::ConfirmDisconnect | Page::ConfirmUpdateHost { .. });
+    let question = matches!(
+        page,
+        Page::Confirm(_) | Page::ConfirmDisconnect | Page::ConfirmUpdateHost { .. }
+    );
     let pressed = menu.hotkey.take().filter(|_| on_module);
     let button = pressed.and_then(|key| stream_menu::dock_button_leave(dock, key));
     if let Some((module, index)) = pressed.and_then(|key| dock.hotkey(key)) {
         menu.center.select(ctx, module);
-        if let Some(nightjar_policy::stream_menu::Cell::Tile { id, .. }) = dock.page(module).and_then(|page| page.cards.get(index))
+        if let Some(nightjar_policy::stream_menu::Cell::Tile { id, .. }) =
+            dock.page(module).and_then(|page| page.cards.get(index))
             && *id != stream_menu::SLIDER
         {
             ctx.memory_mut(|m| m.request_focus(stream_menu::card_id(id)));
@@ -350,10 +437,24 @@ fn drawer(
             gui::follow_focus(ui, &mut menu.focus);
             let focus_first = ctx.memory(|m| m.focused().is_none());
             let answer = match page {
-                Page::Confirm(exit) => stream_menu::confirm(ui, *exit, focus_first).map(|yes| (yes, Leave::Exit(*exit))),
-                Page::ConfirmDisconnect => stream_menu::confirm_disconnect(ui, disconnect_quits, focus_first).map(|yes| (yes, Leave::Disconnect)),
+                Page::Confirm(exit) => stream_menu::confirm(ui, *exit, focus_first)
+                    .map(|yes| (yes, Leave::Exit(*exit))),
+                Page::ConfirmDisconnect => {
+                    stream_menu::confirm_disconnect(ui, disconnect_quits, focus_first)
+                        .map(|yes| (yes, Leave::Disconnect))
+                }
                 _ => {
-                    next = body(ui, pages::Input { dock, tab, page, pressed, focus_first, back });
+                    next = body(
+                        ui,
+                        pages::Input {
+                            dock,
+                            tab,
+                            page,
+                            pressed,
+                            focus_first,
+                            back,
+                        },
+                    );
                     None
                 }
             };
@@ -364,23 +465,34 @@ fn drawer(
         },
         |ui| {
             clicked = if question {
-                menu_style::primary(ui, tr("Return to stream"), None).clicked().then_some(Leave::Close)
+                menu_style::primary(ui, tr("Return to stream"), None)
+                    .clicked()
+                    .then_some(Leave::Close)
             } else {
-                stream_menu::dock_footer_with_policy(ui, dock, back.filter(|_| on_module), disconnect_quits)
+                stream_menu::dock_footer_with_policy(
+                    ui,
+                    dock,
+                    back.filter(|_| on_module),
+                    disconnect_quits,
+                )
             };
         },
     );
     let clicked = clicked.or(shown.scrim_clicked.then_some(Leave::Close));
     // Controller shortcuts always ask, as does any disconnect that would quit the game.
     match clicked.or(button) {
-        Some(Leave::Disconnect) if disconnect_quits || clicked.is_none() => next = Some(Page::ConfirmDisconnect),
+        Some(Leave::Disconnect) if disconnect_quits || clicked.is_none() => {
+            next = Some(Page::ConfirmDisconnect)
+        }
         Some(Leave::Exit(exit)) => next = Some(Page::Confirm(exit)),
         Some(way) => confirmed = Some(way),
         None => {}
     }
     if let Some(mut next) = next {
         if question {
-            if let Some(previous) = menu.before_exit.take() && confirmed.is_none() {
+            if let Some(previous) = menu.before_exit.take()
+                && confirmed.is_none()
+            {
                 next = *previous;
             }
         } else if !on_module && matches!(next, Page::Confirm(_) | Page::ConfirmDisconnect) {
@@ -408,9 +520,17 @@ mod tests {
         assert_eq!(triggers.pull(true, 32767), None, "held");
         assert_eq!(triggers.pull(true, 12000), None, "not let go yet");
         assert_eq!(triggers.pull(true, 30000), None, "the same pull");
-        assert_eq!(triggers.pull(false, 32767), Some(false), "LT steps back while RT is held");
+        assert_eq!(
+            triggers.pull(false, 32767),
+            Some(false),
+            "LT steps back while RT is held"
+        );
         assert_eq!(triggers.pull(true, 0), None, "let go");
-        assert_eq!(triggers.pull(true, 32767), Some(true), "a digital trigger's next pull");
+        assert_eq!(
+            triggers.pull(true, 32767),
+            Some(true),
+            "a digital trigger's next pull"
+        );
         assert_eq!(triggers.pull(false, 0), None);
         assert_eq!(triggers.pull(false, 17000), Some(false));
     }

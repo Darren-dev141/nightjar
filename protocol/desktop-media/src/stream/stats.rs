@@ -148,6 +148,30 @@ pub(super) fn hardware_answer(result: &Result<HardwareMetrics, HostApiError>) ->
     }
 }
 
+/// Heuristic classifying a decoder description string as software decoding.
+fn is_software_decoder_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    if lower.contains("software") || lower.contains("dav1d") || lower.contains("libaom") {
+        return true;
+    }
+    lower.contains("ffmpeg")
+        && ![
+            "d3d",
+            "dxva",
+            "vaapi",
+            "nvdec",
+            "cuda",
+            "vulkan",
+            "videotoolbox",
+            "qsv",
+            "v4l2",
+            "hw",
+            "hardware",
+        ]
+        .iter()
+        .any(|hw| lower.contains(hw))
+}
+
 /// Local enqueue-to-input wait is useful decoder telemetry. Desktop has
 /// no measurement of network queueing above a recent minimum.
 fn decoder_stats(timing: &pipeline::DecodeWindow, decode_ms: Option<f32>) -> Stats {
@@ -385,6 +409,25 @@ impl Streaming {
         }
         let video_bytes = c.video_bytes.load(Ordering::Relaxed);
         let wire_bytes = self.session.wire_bytes();
+        let decoder_name = lock(&self.shared.decoder_name).clone();
+        let decoder_sw = (!decoder_name.is_empty()).then(|| {
+            self.decoder_fallback_notice.is_some() || is_software_decoder_name(&decoder_name)
+        });
+        let capture_ms = self
+            .doctor_v2
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.host_stages.as_ref())
+            .filter(|stages| stages.pictures > 0 && stages.lost_us.capture > 0)
+            .map(|stages| (stages.lost_us.capture as f64 / stages.pictures as f64 / 1000.0) as f32);
+        let chroma = (f.format & nightjar_core::sdp::VIDEO_FORMAT_MASK_YUV444 != 0)
+            .then_some("4:4:4")
+            .or(Some("4:2:0"));
+        let bit_depth = Some(if f.format & nightjar_core::sdp::VIDEO_FORMAT_MASK_10BIT != 0 {
+            10
+        } else {
+            8
+        });
         let measures = overlay::Measures {
             rendered_fps: (w.shown > 0 || received > 0).then(|| (f64::from(w.shown) / secs) as f32),
             received_fps: (received > 0).then(|| (received as f64 / secs) as f32),
@@ -401,7 +444,13 @@ impl Streaming {
             decode_ms: (decode_samples > 0).then_some(decode_ms as f32),
             render_ms: (w.shown > 0).then(|| (avg(w.render_us as f64, w.shown) / 1000.0) as f32),
             decoder_drops: (decoder_drops > 0).then_some(decoder_drops),
+            codec: Some(codec_name(f.format)),
+            chroma,
+            bit_depth,
+            capture_ms,
+            decoder_sw,
         };
+        self.last_measures = measures;
         self.last_video_bytes = video_bytes;
         self.last_wire_bytes = wire_bytes;
         lines.extend(overlay::wire(&measures));

@@ -39,4 +39,12 @@
     <string name="work_shortcut_mode_smart">Intelligent</string>
     <string name="work_shortcut_mode_local">Lokal</string>
     <string name="work_shortcut_mode_remote">Fernzugriff</string>
+    <string name="ws_toolbar_agent_active">KI-AGENT AKTIV</string>
+    <string name="ws_toolbar_agent_active_hotkey">KI-AGENT AKTIV · %1$s</string>
+    <string name="ws_toolbar_agent_paused">KI-AGENT PAUSIERT</string>
+    <string name="ws_toolbar_agent_take_over">Übernehmen</string>
+    <string name="ws_toolbar_agent_take_over_desc">KI-Agent pausieren und Eingabe übernehmen</string>
+    <string name="ws_toolbar_agent_actions">Aktionen</string>
+    <string name="ws_toolbar_agent_actions_desc">Letzte Aktionen des KI-Agents ein- oder ausblenden</string>
+    <string name="ws_toolbar_agent_feed_empty">Keine aktuellen Agent-Aktionen</string>
 </resources>

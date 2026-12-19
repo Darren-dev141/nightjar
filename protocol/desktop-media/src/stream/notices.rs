@@ -24,7 +24,10 @@ impl Streaming {
                 Notice::Terminated(code) => {
                     self.exit.get_or_insert(Exit::Terminated(code));
                 }
-                Notice::DecoderFallback(text) => self.show_toast(text),
+                Notice::DecoderFallback(text) => {
+                    self.decoder_fallback_notice = Some(text.clone());
+                    self.show_toast(text);
+                }
                 Notice::HistogramFailed(text) => self.show_toast(text),
                 Notice::EchoCancelOff(text) => self.show_toast(text),
                 Notice::PassthroughOpus => self.show_toast(tr("The PC did not offer PCM audio. This stream plays Opus.")),
@@ -491,6 +494,11 @@ impl Streaming {
     /// same words as its toast, for as long as the stream runs.
     pub fn launch_notice(&self) -> Option<&str> {
         self.launch_notice.as_deref()
+    }
+
+    /// Persistent notice when decoding fell back to software during this stream.
+    pub fn decoder_fallback_notice(&self) -> Option<&str> {
+        self.decoder_fallback_notice.as_deref()
     }
 
     /// The load of the PC's video encoder as last read, for the Control Center's Picture page;

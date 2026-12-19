@@ -39,4 +39,12 @@
     <string name="work_shortcut_mode_smart">Inteligente</string>
     <string name="work_shortcut_mode_local">Local (dispositivo)</string>
     <string name="work_shortcut_mode_remote">Remoto</string>
+    <string name="ws_toolbar_agent_active">AGENTE IA ATIVO</string>
+    <string name="ws_toolbar_agent_active_hotkey">AGENTE IA ATIVO · %1$s</string>
+    <string name="ws_toolbar_agent_paused">AGENTE IA PAUSADO</string>
+    <string name="ws_toolbar_agent_take_over">Assumir</string>
+    <string name="ws_toolbar_agent_take_over_desc">Pausar o agente IA e assumir a entrada</string>
+    <string name="ws_toolbar_agent_actions">Ações</string>
+    <string name="ws_toolbar_agent_actions_desc">Mostrar ou ocultar ações recentes do agente IA</string>
+    <string name="ws_toolbar_agent_feed_empty">Nenhuma ação recente do agente</string>
 </resources>

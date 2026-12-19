@@ -5,13 +5,13 @@
 //! times, including an always-usable local input release action.
 
 use egui::{
-    Align2, Area, Color32, Context, Frame, Id, Key, Margin, Order, RichText, Sense, Shape, Stroke,
-    StrokeKind, Ui, vec2,
+    Align, Align2, Area, Color32, Context, Frame, Id, Key, Label, Layout, Margin, Order, RichText,
+    Sense, Shape, Stroke, StrokeKind, Ui, vec2,
 };
 
 use crate::strings::{tr, trf};
 use crate::theme::{
-    self, ERROR, ERROR_CONTAINER, MOON, ON_ERROR_CONTAINER, ON_MOON, ON_SURFACE,
+    self, ACCENT_TEXT, ERROR, ERROR_CONTAINER, MOON, ON_ERROR_CONTAINER, ON_MOON, ON_SURFACE,
     ON_SURFACE_VARIANT, OUTLINE, OUTLINE_VARIANT, SURFACE_HIGH, SURFACE_LOW, SURFACE_LOWEST, WARN,
     high_contrast, regular, semibold, space, text,
 };
@@ -21,7 +21,8 @@ use crate::ui::widgets::{Size, Tone, button_with, focus_ring};
 
 use super::dialogs::{WorkDialog, WorkDialogState};
 use super::model::{
-    PresentationMode, WorkDisplayEntry, WorkHostState, WorkIntent, WorkMember, WorkRole, WorkTab,
+    PresentationMode, WorkDisplayEntry, WorkHostState, WorkIntent, WorkMember, WorkRole,
+    WorkSessionPhase, WorkTab,
 };
 
 pub const TOOLBAR_AREA_ID: &str = "work-stream-toolbar";
@@ -34,6 +35,9 @@ pub const TOOLBAR_FILES_ID: &str = "work-toolbar-files";
 pub const TOOLBAR_CLIPBOARD_ID: &str = "work-toolbar-clipboard";
 pub const TOOLBAR_VIEWERS_ID: &str = "work-toolbar-viewers";
 pub const TOOLBAR_HANDOFF_ID: &str = "work-toolbar-handoff";
+pub const TOOLBAR_HANDOFF_MODAL_ID: &str = "work-toolbar-handoff-modal";
+pub const TOOLBAR_HANDOFF_CANCEL_ID: &str = "work-toolbar-handoff-cancel";
+pub const TOOLBAR_HANDOFF_CONFIRM_ID: &str = "work-toolbar-handoff-confirm";
 pub const TOOLBAR_DISCONNECT_ID: &str = "work-toolbar-disconnect";
 pub const TOOLBAR_RESTART_ID: &str = "work-toolbar-restart";
 pub const TOOLBAR_END_ID: &str = "work-toolbar-end";
@@ -65,6 +69,8 @@ pub struct WorkToolbarState {
     pub mic_muted: bool,
     pub clipboard_active: bool,
     pub active_transfers: usize,
+    pub agent_hud: Option<rubylight_native_api::mcp_ipc::AgentHudSnapshot>,
+    pub agent_feed_open: bool,
 }
 
 impl Default for WorkToolbarState {
@@ -90,6 +96,8 @@ impl Default for WorkToolbarState {
             mic_muted: false,
             clipboard_active: false,
             active_transfers: 0,
+            agent_hud: None,
+            agent_feed_open: false,
         }
     }
 }
@@ -112,7 +120,8 @@ impl From<&WorkHostState> for WorkToolbarState {
             role,
             can_control: work.grants.can_control() && role == WorkRole::Control,
             can_handoff: work.grants.can_control()
-                && (work.another_device_controls() || work.self_is_controller()),
+                && role != WorkRole::Viewer
+                && work.phase == WorkSessionPhase::Active,
             desktop_presentation: work.capabilities.desktop_presentation,
             multi_app: work.capabilities.multi_app,
             presentation: work.presentation,
@@ -128,6 +137,8 @@ impl From<&WorkHostState> for WorkToolbarState {
             mic_muted: work.device_settings.mic_muted,
             clipboard_active,
             active_transfers: work.active_transfer_count(),
+            agent_hud: None,
+            agent_feed_open: false,
         }
     }
 }
@@ -141,7 +152,12 @@ pub struct WorkToolbar {
     viewers_open: bool,
     focus_first: bool,
     last_area_rect: Option<egui::Rect>,
+    last_agent_banner_rect: Option<egui::Rect>,
+    agent_feed_open: bool,
+    last_agent_action: Option<crate::ui::stream_hud::AgentBannerAction>,
     dialog: WorkDialogState,
+    handoff_confirm_open: bool,
+    focus_handoff_cancel: bool,
 }
 
 impl Default for WorkToolbar {
@@ -153,7 +169,12 @@ impl Default for WorkToolbar {
             viewers_open: false,
             focus_first: false,
             last_area_rect: None,
+            last_agent_banner_rect: None,
+            agent_feed_open: false,
+            last_agent_action: None,
             dialog: WorkDialogState::default(),
+            handoff_confirm_open: false,
+            focus_handoff_cancel: false,
         }
     }
 }
@@ -173,7 +194,7 @@ impl WorkToolbar {
 
     /// Returns whether the expanded toolbar is currently visible at `now_secs`.
     pub fn is_expanded(&self, now_secs: f64) -> bool {
-        if self.pinned || self.viewers_open || self.dialog.is_open() {
+        if self.pinned || self.viewers_open || self.dialog.is_open() || self.handoff_confirm_open {
             return true;
         }
         self.last_activity_secs
@@ -181,7 +202,7 @@ impl WorkToolbar {
     }
 
     pub fn has_open_dialog(&self) -> bool {
-        self.dialog.is_open()
+        self.dialog.is_open() || self.handoff_confirm_open
     }
 
     pub fn active_dialog(&self) -> Option<&WorkDialog> {
@@ -190,19 +211,38 @@ impl WorkToolbar {
 
     pub fn close_dialog(&mut self) {
         self.dialog.close();
+        self.handoff_confirm_open = false;
+        self.focus_handoff_cancel = false;
     }
 
     /// Opens a confirmation dialog explicitly (used by coordinator tests and callers).
     pub fn open_dialog(&mut self, dialog: WorkDialog) {
+        self.handoff_confirm_open = false;
+        self.focus_handoff_cancel = false;
         self.dialog.open(dialog);
     }
 
     /// Resets transient confirmation dialogs and popovers when an attachment is invalidated (B2).
     pub fn reset_for_attachment(&mut self) {
         self.dialog.close();
+        self.handoff_confirm_open = false;
+        self.focus_handoff_cancel = false;
         self.viewers_open = false;
         self.focus_first = false;
         self.last_area_rect = None;
+        self.last_agent_banner_rect = None;
+        self.agent_feed_open = false;
+        self.last_agent_action = None;
+    }
+
+    /// Consumes the latest action clicked on the non-auto-hiding AI agent HUD banner.
+    pub fn take_agent_action(&mut self) -> Option<crate::ui::stream_hud::AgentBannerAction> {
+        self.last_agent_action.take()
+    }
+
+    /// Returns whether the AI agent banner's last-5 actions mini-feed is currently expanded.
+    pub fn agent_feed_open(&self) -> bool {
+        self.agent_feed_open
     }
 
     /// Returns the exact egui logical point rect of the rendered toolbar / popover area from
@@ -218,15 +258,19 @@ impl WorkToolbar {
 
     /// Deterministic hit-test in egui logical points (H3): returns true if `pos` targets an
     /// open confirmation modal, the last rendered toolbar/popover rect (collapsed or expanded),
-    /// or the scaled top-edge reveal hotzone. Never relies on previous-frame egui pointer state!
+    /// the clickable AI agent badge/feed (never the 2 px perimeter border), or the scaled
+    /// top-edge reveal hotzone. Never relies on previous-frame egui pointer state!
     pub fn hit_test_point(&self, pos: egui::Pos2) -> bool {
-        if self.dialog.is_open() {
+        if self.dialog.is_open() || self.handoff_confirm_open {
             return true;
         }
         if pos.y <= TOP_EDGE_HOTZONE_PX {
             return true;
         }
         self.last_area_rect.is_some_and(|rect| rect.contains(pos))
+            || self
+                .last_agent_banner_rect
+                .is_some_and(|rect| rect.contains(pos))
     }
 
     /// Draws the opaque Work toolbar (and any open lifecycle confirmation dialog) and returns all
@@ -250,6 +294,7 @@ impl WorkToolbar {
 
         // Escape collapses viewer strip or auto-hides the unpinned toolbar (when no modal is open).
         if !self.dialog.is_open()
+            && !self.handoff_confirm_open
             && ctx.input(|i| i.key_pressed(Key::Escape))
             && (self.viewers_open || (toolbar_focused && !self.pinned))
         {
@@ -280,10 +325,165 @@ impl WorkToolbar {
             self.last_activity_secs = Some(now);
         }
 
+        // Non-auto-hiding AI agent safety HUD sits OUTSIDE `show_expanded` so auto-hide never
+        // suppresses the perimeter border, pinned badge, or Pause/Take over controls.
+        let mut feed_open = self.agent_feed_open || state.agent_feed_open;
+        if let Some(hud) = state.agent_hud.as_ref().filter(|h| h.active || h.paused) {
+            let y_offset = (area_resp.response.rect.bottom() + 8.0).max(12.0);
+            let (action, rect) =
+                crate::ui::stream_hud::agent_banner_with_rect(ctx, hud, &mut feed_open, y_offset);
+            self.last_agent_banner_rect = rect;
+            self.agent_feed_open = feed_open;
+            if let Some(action) = action {
+                self.last_agent_action = Some(action);
+            }
+        } else {
+            self.last_agent_banner_rect = None;
+        }
+
         // Lifecycle confirmation dialogs render above everything with Cancel focused by default.
         self.dialog.show(ctx, &mut intents);
+        if !self.dialog.is_open() && self.handoff_confirm_open {
+            self.show_handoff_confirm(ctx, state, &mut intents);
+        }
 
         intents
+    }
+
+    fn show_handoff_confirm(
+        &mut self,
+        ctx: &Context,
+        state: &WorkToolbarState,
+        intents: &mut Vec<WorkIntent>,
+    ) {
+        if !state.can_handoff {
+            self.handoff_confirm_open = false;
+            self.focus_handoff_cancel = false;
+            return;
+        }
+        let focus_cancel = std::mem::take(&mut self.focus_handoff_cancel);
+        let screen = ctx.content_rect();
+        let margin = crate::ui::DIALOG_MARGIN;
+        let inner_width = (screen.width() - 2.0 * (margin + space::M)).clamp(240.0, 480.0);
+        let (title, body, confirm_label) = if state.role == WorkRole::Control {
+            (
+                tr("Hand off control"),
+                tr(
+                    "Release control of this workstation? Another permitted device can then resume control. Your apps keep running on the PC.",
+                ),
+                tr("Hand off control"),
+            )
+        } else {
+            (
+                tr("Continue here"),
+                tr(
+                    "Take control of this workstation on this device? Input from the previous controller will stop.",
+                ),
+                tr("Continue here"),
+            )
+        };
+        let mut cancelled = false;
+        let mut confirmed = false;
+
+        let modal = egui::Modal::new(Id::unique(TOOLBAR_HANDOFF_MODAL_ID))
+            .backdrop_color(t::COLOR_PAGE_DIM)
+            .frame(Frame::new().inner_margin(Margin::ZERO))
+            .show(ctx, |ui| {
+                let place = ui.painter().add(Shape::Noop);
+                let rect = Frame::new()
+                    .inner_margin(Margin::same(margin as i8))
+                    .show(ui, |ui| {
+                        ui.set_width(inner_width);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = space::S;
+                            let (area, _) =
+                                ui.allocate_exact_size(egui::Vec2::splat(text::TITLE), Sense::hover());
+                            crate::ui::icons::paint(ui.painter(), Icon::Link, area, *ACCENT_TEXT);
+                            ui.add(
+                                Label::new(
+                                    RichText::new(title)
+                                        .font(theme::bold(text::TITLE))
+                                        .color(*ON_SURFACE),
+                                )
+                                .wrap(),
+                            );
+                        });
+                        ui.add_space(space::S);
+                        ui.add(
+                            Label::new(
+                                RichText::new(body)
+                                    .font(regular(text::BODY))
+                                    .color(*ON_SURFACE),
+                            )
+                            .wrap(),
+                        );
+                        ui.add_space(space::L);
+                        ui.separator();
+                        ui.add_space(space::M);
+                        let size = Size {
+                            height: t::SIZE_TOUCH_MIN,
+                            radius: theme::radius::CONTROL,
+                            ..Size::CONTROL
+                        };
+                        ui.allocate_ui_with_layout(
+                            vec2(ui.available_width(), size.height),
+                            Layout::right_to_left(Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.x = space::S;
+                                let confirm = button_with(
+                                    ui,
+                                    Some(Id::unique(TOOLBAR_HANDOFF_CONFIRM_ID)),
+                                    None,
+                                    confirm_label,
+                                    None,
+                                    Tone::Primary,
+                                    size,
+                                );
+                                confirmed = confirm.clicked();
+                                let cancel = button_with(
+                                    ui,
+                                    Some(Id::unique(TOOLBAR_HANDOFF_CANCEL_ID)),
+                                    None,
+                                    tr("Cancel"),
+                                    None,
+                                    Tone::Quiet,
+                                    size,
+                                );
+                                cancelled = cancel.clicked();
+                                if focus_cancel {
+                                    cancel.request_focus();
+                                    cancel.scroll_to_me(None);
+                                }
+                            },
+                        );
+                    })
+                    .response
+                    .rect;
+                let (fill, rim, stroke_w) = if high_contrast() {
+                    (*SURFACE_LOWEST, *OUTLINE, 2.0)
+                } else {
+                    (*SURFACE_LOW, *OUTLINE_VARIANT, 1.0)
+                };
+                ui.painter().set(
+                    place,
+                    Shape::Vec(vec![
+                        Shape::rect_filled(rect, t::RADIUS_PANEL, fill),
+                        Shape::rect_stroke(
+                            rect,
+                            t::RADIUS_PANEL,
+                            Stroke::new(stroke_w, rim),
+                            StrokeKind::Inside,
+                        ),
+                    ]),
+                );
+            });
+
+        if confirmed {
+            self.handoff_confirm_open = false;
+            intents.push(WorkIntent::Handoff);
+        } else if cancelled || modal.should_close() {
+            self.handoff_confirm_open = false;
+        }
     }
 
     fn show_collapsed_handle(
@@ -486,9 +686,9 @@ impl WorkToolbar {
                 }
                 if state.mic_active && state.can_control {
                     let mic_label = if state.mic_muted {
-                        tr("Unmute")
+                        tr("Unmute mic")
                     } else {
-                        tr("Mute")
+                        tr("Mute mic")
                     };
                     let mic_btn = compact_button(
                         ui,
@@ -577,12 +777,17 @@ impl WorkToolbar {
                         ui,
                         Id::unique(TOOLBAR_HANDOFF_ID),
                         Some(Icon::Link),
-                        tr("Continue here"),
+                        if state.role == WorkRole::Control {
+                            tr("Hand off control")
+                        } else {
+                            tr("Continue here")
+                        },
                         Tone::Quiet,
                     );
                     if handoff.clicked() {
                         self.last_activity_secs = Some(now);
-                        intents.push(WorkIntent::Handoff);
+                        self.handoff_confirm_open = true;
+                        self.focus_handoff_cancel = true;
                     }
                 }
 
@@ -879,4 +1084,139 @@ fn status_dot(ui: &mut Ui, color: Color32, accessible_label: &str) {
     let (rect, resp) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, accessible_label));
     ui.painter().circle_filled(rect.center(), 4.5, color);
+}
+
+#[cfg(test)]
+mod agent_hud_tests {
+    use super::*;
+    use rubylight_native_api::mcp_ipc::{
+        AgentActionEntry, AgentActionOutcome, AgentHudSnapshot, AgentState, DEFAULT_PANIC_HOTKEY,
+    };
+
+    #[test]
+    fn agent_banner_stays_visible_when_toolbar_auto_hides_and_hit_tests_only_badge() {
+        let ctx = Context::default();
+        theme::own_look(theme::Look::Night);
+        theme::apply(&ctx);
+        theme::set_over_video(&ctx, true);
+
+        let mut toolbar = WorkToolbar::default();
+        toolbar.reveal(0.0);
+        let state = WorkToolbarState {
+            agent_hud: Some(AgentHudSnapshot {
+                enabled: true,
+                active: true,
+                paused: false,
+                state: AgentState::Active,
+                takeover_hotkey: DEFAULT_PANIC_HOTKEY.to_owned(),
+                cooldown_remaining_ms: 0,
+                recent_actions: vec![AgentActionEntry {
+                    timestamp_ms: 1000,
+                    tool: "mouse_click".to_owned(),
+                    summary: "left click".to_owned(),
+                    outcome: AgentActionOutcome::Allowed,
+                }],
+            }),
+            ..WorkToolbarState::default()
+        };
+
+        // Run past DEFAULT_AUTO_HIDE_SECS without focus on the toolbar so it collapses.
+        let mut out_shapes = Vec::new();
+        for time in [0.0, 10.0, 10.1] {
+            if time == 10.0 {
+                ctx.memory_mut(|m| m.surrender_focus(Id::unique(TOOLBAR_RELEASE_INPUT_ID)));
+            }
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        vec2(1280.0, 720.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    let _ = toolbar.show(ui.ctx(), &state);
+                },
+            );
+            out.textures_delta.clear();
+            out_shapes = out.shapes;
+        }
+        assert!(
+            !toolbar.is_expanded(10.1),
+            "toolbar must collapse after auto-hide timeout"
+        );
+        let badge_rect = toolbar
+            .last_agent_banner_rect
+            .expect("agent badge must remain rendered while collapsed");
+        assert!(
+            toolbar.hit_test_point(badge_rect.center()),
+            "clickable badge must hit-test true"
+        );
+        assert!(
+            !toolbar.hit_test_point(egui::pos2(1.0, 360.0)),
+            "2 px perimeter border must NOT intercept stream pointer input"
+        );
+
+        let mut saw_blur = false;
+        let mut saw_label = false;
+        fn walk(shape: &Shape, saw_blur: &mut bool, saw_label: &mut bool) {
+            match shape {
+                Shape::Vec(v) => v.iter().for_each(|s| walk(s, saw_blur, saw_label)),
+                Shape::Rect(r) if r.blur_width > 0.0 => *saw_blur = true,
+                Shape::Text(t) if t.galley.text().contains("AI AGENT ACTIVE") => *saw_label = true,
+                _ => {}
+            }
+        }
+        out_shapes
+            .iter()
+            .for_each(|c| walk(&c.shape, &mut saw_blur, &mut saw_label));
+        assert!(saw_label, "AI AGENT ACTIVE badge must stay visible");
+        assert!(!saw_blur, "Work toolbar agent HUD must be zero-blur");
+
+        // Clicking Pause through WorkToolbar records PauseAgent on take_agent_action().
+        let pause_pos = ctx
+            .read_response(Id::unique("agent-banner-pause"))
+            .unwrap()
+            .rect
+            .center();
+        for events in [
+            vec![
+                egui::Event::PointerMoved(pause_pos),
+                egui::Event::PointerButton {
+                    pos: pause_pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Default::default(),
+                },
+            ],
+            vec![egui::Event::PointerButton {
+                pos: pause_pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            }],
+        ] {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(10.2),
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        vec2(1280.0, 720.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let _ = toolbar.show(ui.ctx(), &state);
+                },
+            );
+            out.textures_delta.clear();
+        }
+        assert_eq!(
+            toolbar.take_agent_action(),
+            Some(crate::ui::stream_hud::AgentBannerAction::PauseAgent)
+        );
+        theme::own_palette();
+    }
 }

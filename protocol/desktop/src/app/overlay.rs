@@ -181,6 +181,10 @@ pub(crate) struct StreamOverlay {
     mobile_context_set: Option<ui::safe_area::MobileContext>,
     /// Latest agent safety HUD snapshot published by `McpBridge` (None when disabled).
     pub(crate) agent_hud: Option<nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
+    /// Whether the AI agent banner's last-5 actions mini-feed is currently expanded.
+    pub(crate) agent_feed_open: bool,
+    /// Pending action clicked on the AI agent HUD banner, consumed by `poll_mcp_bridge_streaming`.
+    pub(crate) pending_agent_action: Option<ui::stream_hud::AgentBannerAction>,
 }
 
 impl StreamOverlay {
@@ -385,8 +389,10 @@ pub(crate) fn draw_overlay(
         .agent_hud
         .as_ref()
         .is_some_and(|hud| hud.active || hud.paused);
+    let has_sw_fallback = s.decoder_fallback_notice().is_some();
     if !s.overlay_visible
         && toast.is_none()
+        && !has_sw_fallback
         && !input_only
         && !s.menu_visible
         && curtain.is_none()
@@ -479,7 +485,8 @@ pub(crate) fn draw_overlay(
         || curtain.is_some()
         || overlay.floating_orb.dragging
         || overlay.osc_editor.active
-        || overlay.pc_keyboard.visible;
+        || overlay.pc_keyboard.visible
+        || agent_banner_shown;
     let compact_device_line = (s.overlay_visible
         && mode == config::OverlayMode::Compact
         && s.compact_overlay_device_info()
@@ -497,6 +504,7 @@ pub(crate) fn draw_overlay(
         (overlay.floating_orb.norm_x, overlay.floating_orb.norm_y),
         osc_visible,
         overlay.agent_hud.as_ref(),
+        overlay.agent_feed_open,
     );
     if !gui::overlay_must_run(
         gui.overlay_shown(),
@@ -707,8 +715,16 @@ pub(crate) fn draw_overlay(
         if let Some(text) = &toast {
             ui::stream_hud::toast(&ctx, text);
         }
-        if let Some(hud) = &overlay.agent_hud {
-            ui::stream_hud::agent_banner(&ctx, hud);
+        if !s.menu_visible
+            && let Some(notice) = s.decoder_fallback_notice()
+        {
+            ui::stream_hud::sw_decode_badge(&ctx, notice);
+        }
+        if let Some(hud) = &overlay.agent_hud
+            && let Some(action) =
+                ui::stream_hud::agent_banner(&ctx, hud, &mut overlay.agent_feed_open)
+        {
+            overlay.pending_agent_action = Some(action);
         }
         if osc_visible || overlay.osc_editor.active {
             let screen = ctx.content_rect();
@@ -850,6 +866,7 @@ fn overlay_digest(
     floating_orb_pos: (f32, f32),
     osc_visible: bool,
     agent_hud: Option<&nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
+    agent_feed_open: bool,
 ) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -893,12 +910,19 @@ fn overlay_digest(
     std::mem::discriminant(&s.overlay.micro.health).hash(&mut hasher);
     s.overlay_opacity.hash(&mut hasher);
     s.overlay.notice.hash(&mut hasher);
+    s.decoder_fallback_notice().hash(&mut hasher);
+    agent_feed_open.hash(&mut hasher);
     if let Some(hud) = agent_hud {
         hud.active.hash(&mut hasher);
         hud.paused.hash(&mut hasher);
         std::mem::discriminant(&hud.state).hash(&mut hasher);
         hud.takeover_hotkey.hash(&mut hasher);
         (hud.cooldown_remaining_ms / 100).hash(&mut hasher);
+        hud.recent_actions.len().hash(&mut hasher);
+        if let Some(last) = hud.recent_actions.last() {
+            last.timestamp_ms.hash(&mut hasher);
+            std::mem::discriminant(&last.outcome).hash(&mut hasher);
+        }
     }
     hasher.finish()
 }

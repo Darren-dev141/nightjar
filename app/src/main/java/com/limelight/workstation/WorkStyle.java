@@ -25,6 +25,17 @@ import com.limelight.ui.AppTheme;
 
 /** Neutral opaque surfaces, fine dividers, ruby accent and visible focus; never uses blur. */
 final class WorkStyle {
+    // Zero-blur opaque autonomous-agent tokens (Obsidian Ruby: teal active, amber paused; never Ruby Play #CE1E49).
+    static final int AGENT_ACTIVE_BORDER = 0xFF14B8A6;
+    static final int AGENT_ACTIVE_FILL = 0xFF0A2422;
+    static final int AGENT_ACTIVE_RIM = 0xFF0F766E;
+    static final int AGENT_ACTIVE_INK = 0xFF99F6E4;
+
+    static final int AGENT_PAUSED_BORDER = 0xFFF59E0B;
+    static final int AGENT_PAUSED_FILL = 0xFF2D1E06;
+    static final int AGENT_PAUSED_RIM = 0xFFB45309;
+    static final int AGENT_PAUSED_INK = 0xFFFDE68A;
+
     private WorkStyle() {
     }
 
@@ -61,6 +72,9 @@ final class WorkStyle {
     }
 
     static int separator(Context context) {
+        if (AppTheme.isHighContrast(context)) {
+            return ContextCompat.getColor(context, R.color.nj_hc_color_rim);
+        }
         return color(context, R.attr.glassSeparator, 0xFF3A404C);
     }
 
@@ -74,6 +88,34 @@ final class WorkStyle {
         boolean highContrast = AppTheme.isHighContrast(context);
         return ContextCompat.getColor(context,
                 highContrast ? R.color.nj_hc_color_on_moon : R.color.nj_color_on_moon);
+    }
+
+    static int agentBorder(Context context, boolean paused) {
+        if (AppTheme.isHighContrast(context)) {
+            return Color.WHITE;
+        }
+        return paused ? AGENT_PAUSED_BORDER : AGENT_ACTIVE_BORDER;
+    }
+
+    static int agentFill(Context context, boolean paused) {
+        if (AppTheme.isHighContrast(context)) {
+            return Color.BLACK;
+        }
+        return paused ? AGENT_PAUSED_FILL : AGENT_ACTIVE_FILL;
+    }
+
+    static int agentRim(Context context, boolean paused) {
+        if (AppTheme.isHighContrast(context)) {
+            return ContextCompat.getColor(context, R.color.nj_hc_color_rim);
+        }
+        return paused ? AGENT_PAUSED_RIM : AGENT_ACTIVE_RIM;
+    }
+
+    static int agentInk(Context context, boolean paused) {
+        if (AppTheme.isHighContrast(context)) {
+            return Color.WHITE;
+        }
+        return paused ? AGENT_PAUSED_INK : AGENT_ACTIVE_INK;
     }
 
     static GradientDrawable rounded(Context context, int fill, int stroke, int radiusDp, int strokeDp) {
@@ -141,8 +183,6 @@ final class WorkStyle {
         MaterialButton button = new MaterialButton(context, null, R.attr.nightjarButtonTonalStyle);
         configure(button, context, label, primary);
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        button.setMinHeight(dp(context, 48));
-        button.setMinimumHeight(dp(context, 48));
         button.setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6));
         return button;
     }
@@ -210,7 +250,7 @@ final class WorkStyle {
                 new int[]{
                         ring,
                         separator(context),
-                        primary ? accent : separator(context)
+                        primary ? accent : color(context, R.attr.glassControlRim, separator(context))
                 }));
         button.setStrokeWidth(dp(context, 1));
     }

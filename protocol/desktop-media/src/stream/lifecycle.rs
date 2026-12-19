@@ -395,6 +395,8 @@ impl Streaming {
             overlay_opacity_kept: settings.overlay_opacity,
             overlay_kept: (settings.overlay, settings.overlay_mode, settings.overlay_position),
             overlay: Overlay::default(),
+            last_measures: overlay::Measures::default(),
+            decoder_fallback_notice: None,
             hardware_poll: HardwarePoll::default(),
             hardware: None,
             link_notice: None,
