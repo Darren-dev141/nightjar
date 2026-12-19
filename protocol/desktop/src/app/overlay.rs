@@ -61,7 +61,11 @@ impl ControllerAudioCache {
 
 /// Resets cached host covers and launcher textures (`hosts` covers/ambients and `launcher`
 /// logo/backdrop) after the GUI released or changed renderers.
-pub(crate) fn reset_launcher_textures(hosts: &mut Hosts, launcher: &mut Launcher, ctx: &egui::Context) {
+pub(crate) fn reset_launcher_textures(
+    hosts: &mut Hosts,
+    launcher: &mut Launcher,
+    ctx: &egui::Context,
+) {
     hosts.renderer_changed();
     launcher.renderer_changed(ctx);
     #[cfg(feature = "demo-library")]
@@ -81,7 +85,11 @@ pub(crate) fn switch_overlay_target(
     gui: &mut Gui,
     overlay: &mut StreamOverlay,
 ) -> bool {
-    let target = if renderer == main_renderer { std::ptr::null_mut() } else { renderer };
+    let target = if renderer == main_renderer {
+        std::ptr::null_mut()
+    } else {
+        renderer
+    };
     if target == *gui_overlay {
         return false;
     }
@@ -171,6 +179,8 @@ pub(crate) struct StreamOverlay {
     cached_zoom_factor: Option<f32>,
     /// Last `MobileContext` stored in `egui::Context`, avoiding redundant non-iOS write locks.
     mobile_context_set: Option<ui::safe_area::MobileContext>,
+    /// Latest agent safety HUD snapshot published by `McpBridge` (None when disabled).
+    pub(crate) agent_hud: Option<nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
 }
 
 impl StreamOverlay {
@@ -187,7 +197,9 @@ impl StreamOverlay {
     }
 
     fn cached_title_str(&self) -> &str {
-        self.cached_title.as_ref().map_or("", |(_, _, title)| title.as_str())
+        self.cached_title
+            .as_ref()
+            .map_or("", |(_, _, title)| title.as_str())
     }
 
     /// Ensures overlay fallback fonts for `lang` and the session's `app_name`/`host_name` without
@@ -209,7 +221,10 @@ impl StreamOverlay {
                 scripts
             }
         };
-        if self.fonts_settled.is_some_and(|(settled_lang, _)| settled_lang == lang) {
+        if self
+            .fonts_settled
+            .is_some_and(|(settled_lang, _)| settled_lang == lang)
+        {
             return;
         }
         self.fonts_settled = None;
@@ -225,7 +240,11 @@ impl StreamOverlay {
     }
 
     pub(crate) fn close_session_page(&mut self, streaming: &mut Streaming) {
-        if self.session_page.as_ref().is_some_and(session_page::Page::busy) {
+        if self
+            .session_page
+            .as_ref()
+            .is_some_and(session_page::Page::busy)
+        {
             return;
         }
         self.session_page = None;
@@ -247,7 +266,10 @@ impl StreamOverlay {
             self.menu.closed();
         }
         streaming.session_page_open = self.session_page.is_some();
-        streaming.session_page_busy = self.session_page.as_ref().is_some_and(session_page::Page::busy);
+        streaming.session_page_busy = self
+            .session_page
+            .as_ref()
+            .is_some_and(session_page::Page::busy);
     }
 }
 
@@ -284,24 +306,43 @@ pub(crate) fn kms_display_hdr(_window: *mut SDL_Window) -> bool {
 /// `ctx` (from the launcher) and unioning any scripts present in `app_name` / `host_name` so
 /// entering or leaving a stream never wipes fallback fonts or rebuilds the font atlas.
 #[cfg(test)]
-pub(crate) fn ensure_overlay_fonts(ctx: &egui::Context, lang: strings::Lang, app_name: &str, host_name: &str) {
+pub(crate) fn ensure_overlay_fonts(
+    ctx: &egui::Context,
+    lang: strings::Lang,
+    app_name: &str,
+    host_name: &str,
+) {
     let mut scripts = theme::ScriptSet::current(ctx);
     scripts.merge(theme::ScriptSet::from_text(app_name));
     scripts.merge(theme::ScriptSet::from_text(host_name));
     theme::fonts_for_scripts(ctx, lang, scripts);
 }
 
-pub(crate) fn draw_overlay(gui: &mut Gui, window: *mut SDL_Window, renderer: *mut SDL_Renderer, s: &mut Streaming, overlay: &mut StreamOverlay, pads: &mut Gamepads, shortcuts: &mut shortcuts::Shortcuts) -> bool {
+pub(crate) fn draw_overlay(
+    gui: &mut Gui,
+    window: *mut SDL_Window,
+    renderer: *mut SDL_Renderer,
+    s: &mut Streaming,
+    overlay: &mut StreamOverlay,
+    pads: &mut Gamepads,
+    shortcuts: &mut shortcuts::Shortcuts,
+) -> bool {
     // Glass holds nothing while a stream plays, and draws no live blur over its video.
     gui.set_over_video(true);
     let mut shortcuts_changed = false;
     // While the game is paused on the PC, its line shows where a toast does.
-    let toast = s.toast.as_ref().map(|(t, _)| t.clone()).or_else(|| s.quick_suspend.banner().map(str::to_owned));
+    let toast = s
+        .toast
+        .as_ref()
+        .map(|(t, _)| t.clone())
+        .or_else(|| s.quick_suspend.banner().map(str::to_owned));
     let input_only = s.facts.role == nightjar_core::http::AppRole::InputOnly;
     let small_stream = s.small_stream_input_only();
     let mic_only = s.mic_only();
     if !s.menu_visible && overlay.menu_was_visible {
-        s.settle_bitrate_slider(nightjar_desktop_ui::stream_overlay_widgets::take_pending_bitrate_slider(&gui.ctx));
+        s.settle_bitrate_slider(
+            nightjar_desktop_ui::stream_overlay_widgets::take_pending_bitrate_slider(&gui.ctx),
+        );
     }
     if s.menu_visible || !s.is_focused() {
         let mut released = Vec::new();
@@ -340,13 +381,21 @@ pub(crate) fn draw_overlay(gui: &mut Gui, window: *mut SDL_Window, renderer: *mu
         overlay.floating_orb.last_rect = None;
         overlay.floating_orb_finger = None;
     }
-    if !s.overlay_visible && toast.is_none() && !input_only && !s.menu_visible
+    let agent_banner_shown = overlay
+        .agent_hud
+        .as_ref()
+        .is_some_and(|hud| hud.active || hud.paused);
+    if !s.overlay_visible
+        && toast.is_none()
+        && !input_only
+        && !s.menu_visible
         && curtain.is_none()
         && !mic_only
         && !floating_orb_shown
         && !osc_visible
         && !overlay.osc_editor.active
         && !overlay.pc_keyboard.visible
+        && !agent_banner_shown
     {
         if std::mem::take(&mut overlay.menu_was_visible) {
             gui.platform(window, &egui::PlatformOutput::default());
@@ -368,8 +417,17 @@ pub(crate) fn draw_overlay(gui: &mut Gui, window: *mut SDL_Window, renderer: *mu
         );
     }
     // A stream started from the command line never drew the launcher, which loads these too.
-    overlay.ensure_fonts(&gui.ctx, strings::current(), &s.facts.app_name, &s.facts.host_name);
-    let zoom_key = (s.menu_visible, overlay.ui_zoom, overlay.control_center_scale);
+    overlay.ensure_fonts(
+        &gui.ctx,
+        strings::current(),
+        &s.facts.app_name,
+        &s.facts.host_name,
+    );
+    let zoom_key = (
+        s.menu_visible,
+        overlay.ui_zoom,
+        overlay.control_center_scale,
+    );
     if std::mem::take(&mut overlay.zoom_dirty) || overlay.zoom_key != Some(zoom_key) {
         let zoom = gui.follow_overlay_zoom(
             window,
@@ -384,7 +442,9 @@ pub(crate) fn draw_overlay(gui: &mut Gui, window: *mut SDL_Window, renderer: *mu
         s.mobile.ui_zoom_factor = zoom.max(0.1);
     }
     let mobile_ctx = if cfg!(any(target_os = "ios", target_os = "tvos")) {
-        let zoom = overlay.cached_zoom_factor.unwrap_or_else(|| gui.ctx.zoom_factor());
+        let zoom = overlay
+            .cached_zoom_factor
+            .unwrap_or_else(|| gui.ctx.zoom_factor());
         startup::mobile_context_with_info(window, zoom, overlay.cached_ios_info)
     } else {
         ui::safe_area::MobileContext::default()
@@ -401,7 +461,11 @@ pub(crate) fn draw_overlay(gui: &mut Gui, window: *mut SDL_Window, renderer: *mu
     }
     let mode = s.overlay_mode;
     // iPhone Duo's outer screen has its camera in a corner; other devices keep the overlay's place.
-    let clear_of = if ios_bridge::known_foldable() { mobile_ctx.safe } else { ui::safe_area::SafeAreaInsets::ZERO };
+    let clear_of = if ios_bridge::known_foldable() {
+        mobile_ctx.safe
+    } else {
+        ui::safe_area::SafeAreaInsets::ZERO
+    };
     let (anchor, offset) = overlay_anchor(s.overlay_corner, clear_of);
     let visible = s.overlay_visible;
     let _ = overlay.formatted_title(&s.facts.app_name, &s.facts.host_name);
@@ -432,8 +496,15 @@ pub(crate) fn draw_overlay(gui: &mut Gui, window: *mut SDL_Window, renderer: *mu
         floating_orb_shown,
         (overlay.floating_orb.norm_x, overlay.floating_orb.norm_y),
         osc_visible,
+        overlay.agent_hud.as_ref(),
     );
-    if !gui::overlay_must_run(gui.overlay_shown(), digest, live || duo_moved, gui.input_pending(), gui.animating()) {
+    if !gui::overlay_must_run(
+        gui.overlay_shown(),
+        digest,
+        live || duo_moved,
+        gui.input_pending(),
+        gui.animating(),
+    ) {
         if std::mem::take(&mut overlay.menu_was_visible) {
             gui.platform(window, &egui::PlatformOutput::default());
         }
@@ -470,11 +541,22 @@ pub(crate) fn draw_overlay(gui: &mut Gui, window: *mut SDL_Window, renderer: *mu
         // The prompts of a stream without a picture stand on the HUD's surface, as the statistics do.
         if mic_only {
             ui::stream_hud::prompt(&ctx, "mic-only", |ui| {
-                ui::stream_hud::heading(ui, tr(mic_only_title(s.microphone_muted, s.microphone_unavailable, s.microphone_busy())));
+                ui::stream_hud::heading(
+                    ui,
+                    tr(mic_only_title(
+                        s.microphone_muted,
+                        s.microphone_unavailable,
+                        s.microphone_busy(),
+                    )),
+                );
                 ui::stream_hud::line(ui, &s.facts.host_name);
                 ui.horizontal(|ui| {
                     // Unmuting also tries an unavailable microphone again.
-                    let mute = if s.microphone_muted { tr("Unmute") } else { tr("Mute") };
+                    let mute = if s.microphone_muted {
+                        tr("Unmute")
+                    } else {
+                        tr("Mute")
+                    };
                     if ui.button(mute).clicked() {
                         let muted = !s.microphone_muted;
                         s.mute_microphone(muted, pads);
@@ -494,8 +576,17 @@ pub(crate) fn draw_overlay(gui: &mut Gui, window: *mut SDL_Window, renderer: *mu
                     ui::stream_hud::line(ui, &trf("{} disconnects", &[&keys.text()]));
                 }
                 if small_stream {
-                    let mbps = format!("{:.1}", f64::from(nightjar_policy::launch::estimated_kbps()) / 1000.0);
-                    ui::stream_hud::line(ui, &trf("The PC still streams small video (about {} Mbit/s); it isn’t shown.", &[&mbps]));
+                    let mbps = format!(
+                        "{:.1}",
+                        f64::from(nightjar_policy::launch::estimated_kbps()) / 1000.0
+                    );
+                    ui::stream_hud::line(
+                        ui,
+                        &trf(
+                            "The PC still streams small video (about {} Mbit/s); it isn’t shown.",
+                            &[&mbps],
+                        ),
+                    );
                 }
             });
         }
@@ -505,9 +596,18 @@ pub(crate) fn draw_overlay(gui: &mut Gui, window: *mut SDL_Window, renderer: *mu
             let hints = overlay.hints;
             let mut outcome = session_ui::Outcome::Stay;
             if let Some(mut page) = overlay.session_page.take() {
-                control_center::show_page(&ctx, s, overlay, pads, shortcuts.data.len(), tr("Session and graphics"), &title, |ui| {
-                    outcome = session_ui::show(ui, &mut page, &lines, hints);
-                });
+                control_center::show_page(
+                    &ctx,
+                    s,
+                    overlay,
+                    pads,
+                    shortcuts.data.len(),
+                    tr("Session and graphics"),
+                    &title,
+                    |ui| {
+                        outcome = session_ui::show(ui, &mut page, &lines, hints);
+                    },
+                );
                 overlay.session_page = Some(page);
             }
             match outcome {
@@ -519,18 +619,30 @@ pub(crate) fn draw_overlay(gui: &mut Gui, window: *mut SDL_Window, renderer: *mu
                     // Back on the module's page, the card that opened this one has the focus again.
                     overlay.menu.center.restore_focus(&ctx);
                 }
-                session_ui::Outcome::Disconnect | session_ui::Outcome::Leave => s.exit = Some(Exit::User),
+                session_ui::Outcome::Disconnect | session_ui::Outcome::Leave => {
+                    s.exit = Some(Exit::User)
+                }
             }
         }
         if s.menu_visible && overlay.session_page.is_none() && s.shortcut_sheet.is_some() {
             let from_menu = s.shortcut_sheet == Some(stream::Sheet::FromMenu);
             let style = glyphs::Style::of_brands(pads.pads.iter().map(gamepad::Pad::brand));
             let offered = s.controller_mouse_offered(pads);
-            let (quit, menu, back_opens) = (pads.quit_combo(), pads.menu_combo(), pads.back_opens_menu());
+            let (quit, menu, back_opens) =
+                (pads.quit_combo(), pads.menu_combo(), pads.back_opens_menu());
             let mut back = false;
-            control_center::show_page(&ctx, s, overlay, pads, shortcuts.data.len(), tr("Shortcuts & help"), &title, |ui| {
-                back = menu_style::sheet(ui, style, quit, menu, back_opens, offered, from_menu);
-            });
+            control_center::show_page(
+                &ctx,
+                s,
+                overlay,
+                pads,
+                shortcuts.data.len(),
+                tr("Shortcuts & help"),
+                &title,
+                |ui| {
+                    back = menu_style::sheet(ui, style, quit, menu, back_opens, offered, from_menu);
+                },
+            );
             if back {
                 s.close_shortcut_sheet(window, pads);
                 if from_menu {
@@ -539,31 +651,64 @@ pub(crate) fn draw_overlay(gui: &mut Gui, window: *mut SDL_Window, renderer: *mu
             }
         } else if s.menu_visible && overlay.session_page.is_none() {
             let renderer_name = sdl::renderer_name(renderer);
-            shortcuts_changed |= control_center::show(&ctx, window, &renderer_name, s, overlay, pads, shortcuts, &title);
+            shortcuts_changed |= control_center::show(
+                &ctx,
+                window,
+                &renderer_name,
+                s,
+                overlay,
+                pads,
+                shortcuts,
+                &title,
+            );
         } else if overlay.menu_was_visible {
-            s.settle_bitrate_slider(nightjar_desktop_ui::stream_overlay_widgets::take_pending_bitrate_slider(&ctx));
+            s.settle_bitrate_slider(
+                nightjar_desktop_ui::stream_overlay_widgets::take_pending_bitrate_slider(&ctx),
+            );
         }
         // The HUD: shapes on `SURFACE_HUD_*`, no blur and no shadow, under the Control Center.
         if visible {
             let stats = if mode == config::OverlayMode::Micro {
                 let line = &s.overlay.micro;
-                ui::stream_hud::Stats::Micro { mark: line.health.glyph(), health: stream::overlay::health_rgb(line.health), text: &line.text, notice: s.overlay.notice.as_deref() }
+                ui::stream_hud::Stats::Micro {
+                    mark: line.health.glyph(),
+                    health: stream::overlay::health_rgb(line.health),
+                    text: &line.text,
+                    notice: s.overlay.notice.as_deref(),
+                }
             } else if mode == config::OverlayMode::Compact {
                 let line = compact_device_line.as_ref().unwrap_or(&s.overlay.compact);
-                ui::stream_hud::Stats::Compact { mark: line.health.glyph(), health: stream::overlay::health_rgb(line.health), text: &line.text, notice: s.overlay.notice.as_deref() }
+                ui::stream_hud::Stats::Compact {
+                    mark: line.health.glyph(),
+                    health: stream::overlay::health_rgb(line.health),
+                    text: &line.text,
+                    notice: s.overlay.notice.as_deref(),
+                }
             } else {
-                ui::stream_hud::Stats::Lines { title: &title, lines: s.overlay.lines(mode) }
+                ui::stream_hud::Stats::Lines {
+                    title: &title,
+                    lines: s.overlay.lines(mode),
+                }
             };
-            let (panel, text) = (nightjar_policy::overlay::panel_alpha(s.overlay_opacity), nightjar_policy::overlay::text_alpha(s.overlay_opacity));
+            let (panel, text) = (
+                nightjar_policy::overlay::panel_alpha(s.overlay_opacity),
+                nightjar_policy::overlay::text_alpha(s.overlay_opacity),
+            );
             // iPhone Duo standing half open: off the picture too, in the middle under the menu button.
             let pane = ui::safe_area::duo(&ctx).and_then(|duo| duo.lower_pane(ctx.content_rect()));
             let (anchor, offset) = pane.map_or((anchor, offset), |pane| {
-                (egui::Align2::CENTER_TOP, egui::vec2(0.0, pane.top() + ui::stream_hud::LOWER_PANE_STATS))
+                (
+                    egui::Align2::CENTER_TOP,
+                    egui::vec2(0.0, pane.top() + ui::stream_hud::LOWER_PANE_STATS),
+                )
             });
             ui::stream_hud::stats_at(&ctx, anchor, offset, stats, panel, text);
         }
         if let Some(text) = &toast {
             ui::stream_hud::toast(&ctx, text);
+        }
+        if let Some(hud) = &overlay.agent_hud {
+            ui::stream_hud::agent_banner(&ctx, hud);
         }
         if osc_visible || overlay.osc_editor.active {
             let screen = ctx.content_rect();
@@ -668,7 +813,9 @@ pub(crate) fn draw_overlay(gui: &mut Gui, window: *mut SDL_Window, renderer: *mu
         // egui ran (input, layout and the pointer stay live), but the software canvas repaints
         // only when the shapes changed: an open, untouched menu keeps the plane's buffer.
         let keeps = s.kms_overlay_keeps_frame();
-        if gui.overlay_paint_unchanged(renderer, output, digest, keeps, || s.kms_clear_overlay_canvas()) {
+        if gui.overlay_paint_unchanged(renderer, output, digest, keeps, || {
+            s.kms_clear_overlay_canvas()
+        }) {
             s.kms_overlay_drawn(gui.overlay_bounds());
         }
     } else {
@@ -702,6 +849,7 @@ fn overlay_digest(
     floating_orb_shown: bool,
     floating_orb_pos: (f32, f32),
     osc_visible: bool,
+    agent_hud: Option<&nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
 ) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -745,12 +893,22 @@ fn overlay_digest(
     std::mem::discriminant(&s.overlay.micro.health).hash(&mut hasher);
     s.overlay_opacity.hash(&mut hasher);
     s.overlay.notice.hash(&mut hasher);
+    if let Some(hud) = agent_hud {
+        hud.active.hash(&mut hasher);
+        hud.paused.hash(&mut hasher);
+        std::mem::discriminant(&hud.state).hash(&mut hasher);
+        hud.takeover_hotkey.hash(&mut hasher);
+        (hud.cooldown_remaining_ms / 100).hash(&mut hasher);
+    }
     hasher.finish()
 }
 
 /// Where the overlay sits: its corner, 16 points in from both edges and clear of a notch or a
 /// corner camera (`safe`).
-pub(crate) fn overlay_anchor(corner: config::OverlayCorner, safe: ui::safe_area::SafeAreaInsets) -> (egui::Align2, egui::Vec2) {
+pub(crate) fn overlay_anchor(
+    corner: config::OverlayCorner,
+    safe: ui::safe_area::SafeAreaInsets,
+) -> (egui::Align2, egui::Vec2) {
     use config::OverlayCorner;
     let (left, right) = (16.0 + safe.left, -16.0 - safe.right);
     let (top, bottom) = (16.0 + safe.top, -16.0 - safe.bottom);
@@ -784,7 +942,11 @@ pub(super) fn menu_back(event: &SDL_Event, swap: bool) -> bool {
         match SDL_EventType(event.r#type) {
             SDL_EVENT_KEY_DOWN => event.key.scancode == SDL_SCANCODE_ESCAPE,
             SDL_EVENT_GAMEPAD_BUTTON_DOWN => {
-                let back = if swap { SDL_GAMEPAD_BUTTON_SOUTH } else { SDL_GAMEPAD_BUTTON_EAST };
+                let back = if swap {
+                    SDL_GAMEPAD_BUTTON_SOUTH
+                } else {
+                    SDL_GAMEPAD_BUTTON_EAST
+                };
                 let button = SDL_GamepadButton(i32::from(event.gbutton.button));
                 button == back || button == SDL_GAMEPAD_BUTTON_BACK
             }
@@ -796,7 +958,14 @@ pub(super) fn menu_back(event: &SDL_Event, swap: bool) -> bool {
 /// The step for a stream chord (`action`), Escape or B (`back`), with the menu's pages. Back acts
 /// on what is drawn: the Session page first (the sheet never draws over it), then the sheet, then
 /// a page a tile opened (`page`).
-pub(crate) fn menu_step(action: Option<Action>, back: bool, repeat: bool, sheet: bool, session_page: bool, page: bool) -> MenuStep {
+pub(crate) fn menu_step(
+    action: Option<Action>,
+    back: bool,
+    repeat: bool,
+    sheet: bool,
+    session_page: bool,
+    page: bool,
+) -> MenuStep {
     let controls = action == Some(Action::StreamControls);
     if action != Some(Action::StreamShortcuts) && !back && !controls {
         return MenuStep::Pass;
@@ -891,6 +1060,9 @@ mod overlay_font_tests {
         assert_eq!(overlay.formatted_title("Doom", "DeskPC"), "Doom · DeskPC");
         assert_eq!(overlay.formatted_title("Doom", "DeskPC"), "Doom · DeskPC");
         assert_eq!(overlay.formatted_title("Hades", "DeskPC"), "Hades · DeskPC");
-        assert_eq!(overlay.formatted_title("Hades", "CouchPC"), "Hades · CouchPC");
+        assert_eq!(
+            overlay.formatted_title("Hades", "CouchPC"),
+            "Hades · CouchPC"
+        );
     }
 }

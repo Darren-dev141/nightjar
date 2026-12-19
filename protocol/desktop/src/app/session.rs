@@ -658,7 +658,9 @@ impl App {
         let closes_app = streaming.closes_app;
         self.overlay.floating_orb_finger = None;
         let mut released_pc_mods = Vec::new();
-        self.overlay.pc_keyboard.release_modifiers(&mut released_pc_mods);
+        self.overlay
+            .pc_keyboard
+            .release_modifiers(&mut released_pc_mods);
         if !released_pc_mods.is_empty() {
             let keys: Vec<(u16, bool, u8, u8)> = released_pc_mods
                 .iter()
@@ -667,6 +669,11 @@ impl App {
             streaming.send_pc_keys(&keys);
         }
         self.overlay.pc_keyboard.visible = false;
+        if let Some(bridge) = self.mcp_bridge.as_mut() {
+            let held = bridge.on_stream_end();
+            streaming.release_agent_held(&held);
+        }
+        self.overlay.agent_hud = None;
         let (stop, teardown) = streaming.finish(self.window, &mut self.pads);
         self.ui_feedback.resume_after_stream();
         #[cfg(any(target_os = "ios", target_os = "tvos"))]
@@ -806,10 +813,19 @@ impl App {
                 .flatten();
             if ios_bridge::known_foldable()
                 && let Some(free) = streaming.mobile.turn_lock.for_stream(
-                    streaming.settings.stream_orientation, half_open.is_some(), turn_start,
+                    streaming.settings.stream_orientation,
+                    half_open.is_some(),
+                    turn_start,
                 )
             {
-                eprintln!("nightjar: the stream {}", if free { "may turn upright" } else { "stays sideways" });
+                eprintln!(
+                    "nightjar: the stream {}",
+                    if free {
+                        "may turn upright"
+                    } else {
+                        "stays sideways"
+                    }
+                );
                 ios_bridge::allow_turning(ios_bridge::uikit_window(window), free);
             }
             let fold = half_open.filter(|fold| fold.w > fold.h);
@@ -820,7 +836,8 @@ impl App {
                     unsafe { SDL_GetWindowSize(window, &mut w, &mut h) };
                     let size = (w as f32, h as f32);
                     (
-                        nightjar_policy::panel_follow::pane_above_fold(size, safe, fold).unwrap_or(safe),
+                        nightjar_policy::panel_follow::pane_above_fold(size, safe, fold)
+                            .unwrap_or(safe),
                         nightjar_policy::panel_follow::pane_below_fold(size, safe, fold),
                     )
                 }
@@ -938,10 +955,18 @@ impl App {
             self.window,
             self.launcher.settings.background_controllers,
         );
+        self.poll_mcp_bridge_streaming();
+        let Some((streaming, _)) = self.streaming.as_mut() else {
+            return;
+        };
         let direct_pad_us = streaming.direct_motion.last_pad_activity_us();
         // The launch curtain's ring turns as the menu animates.
         let menu_visible = streaming.menu_visible || streaming.curtain_down();
-        let wait = if renderer_lost || streaming.exit.is_some() {
+        let mcp_capture_waiting = self
+            .mcp_bridge
+            .as_ref()
+            .is_some_and(mcp_bridge::McpBridge::has_pending_capture);
+        let wait = if renderer_lost || streaming.exit.is_some() || mcp_capture_waiting {
             stream::Wait::Now
         } else {
             streaming.wait()
@@ -1118,7 +1143,11 @@ impl App {
         // macOS asks for the password for a USB device or to remove Nightjar's USB helper, and
         // its prompt may not say why: the stream does, again and again for as long as the
         // prompt is up.
-        if let Some(why) = streaming.usb.as_mut().and_then(crate::usb::Panel::take_notice) {
+        if let Some(why) = streaming
+            .usb
+            .as_mut()
+            .and_then(crate::usb::Panel::take_notice)
+        {
             streaming.add_toast(why);
         }
         // Background screenshot encodes finishing: surface them here instead of blocking the
@@ -1148,13 +1177,18 @@ impl App {
         self.overlay.control_center_scale = self.launcher.settings.control_center_scale;
         let mut shortcuts_changed = false;
         let screenshot = std::mem::take(&mut self.screenshot_requested);
-        sdl::read_back_frames(renderer, screenshot);
+        let agent_capture = self
+            .mcp_bridge
+            .as_ref()
+            .is_some_and(mcp_bridge::McpBridge::has_pending_capture);
+        sdl::read_back_frames(renderer, screenshot || agent_capture);
         let dir = self.screenshot_dir.clone();
         let waker = self.waker.clone();
         let main_renderer = self.renderer;
         let gui_overlay = &mut self.gui_overlay;
         let mut released_textures = false;
         let overlay = &mut self.overlay;
+        let mcp_bridge_opt = &mut self.mcp_bridge;
         let before_present = Instant::now();
         streaming.present(renderer, |s, renderer| {
             // The overlay draws into a display plane's own renderer while the planes show the
@@ -1173,6 +1207,15 @@ impl App {
                 shortcuts,
             );
             gui.set_window_state(std::ptr::null_mut());
+            if agent_capture {
+                let frame = sdl::capture_frame_rgba(renderer);
+                // Immediately disarm readback after a single frame so idle cost stays zero.
+                sdl::read_back_frames(renderer, false);
+                let geom = s.display_geometry(window);
+                if let Some(bridge) = mcp_bridge_opt.as_mut() {
+                    bridge.fulfill_captures(frame, geom);
+                }
+            }
             if screenshot {
                 let stamp = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -1245,6 +1288,281 @@ impl App {
         }
         if let Some(exit) = streaming.exit.take() {
             self.finish_stream_exit(exit);
+        }
+    }
+
+    pub(crate) fn poll_mcp_bridge_idle(&mut self) {
+        let Some(bridge) = self.mcp_bridge.as_mut() else {
+            return;
+        };
+        let _ = bridge.sweep_watchdog();
+        let commands = bridge.drain_commands();
+        for cmd in commands {
+            use mcp_bridge::BridgeCommand;
+            use nightjar_core::http::native_api::mcp_ipc::{
+                McpErrorCode, McpIpcResponse, McpResult,
+            };
+            match cmd {
+                BridgeCommand::ReleaseHeld(_) => {}
+                BridgeCommand::SessionStatus { id, reply } => {
+                    let status = bridge.build_session_status(
+                        false,
+                        "idle",
+                        None,
+                        mcp_bridge::McpBridge::idle_geometry(),
+                        (0, 0),
+                    );
+                    let _ = reply.send(McpIpcResponse::ok(id, McpResult::SessionStatus(status)));
+                }
+                BridgeCommand::CaptureFrame(cap) => {
+                    let _ = cap.reply.send(McpIpcResponse::err(
+                        cap.id,
+                        McpErrorCode::NoSession,
+                        "no active streaming session",
+                    ));
+                }
+                BridgeCommand::MouseAction { id, reply, .. }
+                | BridgeCommand::KeyboardType { id, reply, .. }
+                | BridgeCommand::KeyboardHotkey { id, reply, .. } => {
+                    let _ = reply.send(McpIpcResponse::err(
+                        id,
+                        McpErrorCode::NoSession,
+                        "no active streaming session",
+                    ));
+                }
+                BridgeCommand::ClipboardGet {
+                    id,
+                    expected_epoch,
+                    reply,
+                } => {
+                    let resp = match bridge.check_action_epoch(expected_epoch) {
+                        Ok(()) => match read_local_clipboard_text() {
+                            Ok(text) => McpIpcResponse::ok(id, McpResult::Clipboard { text }),
+                            Err(e) => McpIpcResponse::err(id, McpErrorCode::Internal, e),
+                        },
+                        Err((code, msg)) => McpIpcResponse::err(id, code, msg),
+                    };
+                    let _ = reply.send(resp);
+                }
+                BridgeCommand::ClipboardSet {
+                    id,
+                    expected_epoch,
+                    text,
+                    reply,
+                } => {
+                    let resp = match bridge.check_action_epoch(expected_epoch) {
+                        Ok(()) => match write_local_clipboard_text(&text) {
+                            Ok(()) => McpIpcResponse::ok(id, McpResult::Ack { detail: None }),
+                            Err(e) => McpIpcResponse::err(id, McpErrorCode::Internal, e),
+                        },
+                        Err((code, msg)) => McpIpcResponse::err(id, code, msg),
+                    };
+                    let _ = reply.send(resp);
+                }
+                BridgeCommand::DevTelemetry { id, reply } => {
+                    let _ = reply.send(mcp_bridge::McpBridge::no_session_telemetry(id));
+                }
+                BridgeCommand::DevLogs {
+                    id,
+                    level,
+                    target,
+                    limit,
+                    reply,
+                } => {
+                    let resp = match mcp_bridge::McpBridge::read_dev_logs(
+                        level.as_deref(),
+                        target.as_deref(),
+                        limit,
+                    ) {
+                        Ok(entries) => McpIpcResponse::ok(id, McpResult::DevLogs { entries }),
+                        Err(e) => McpIpcResponse::err(id, McpErrorCode::Internal, e),
+                    };
+                    let _ = reply.send(resp);
+                }
+                BridgeCommand::DevWatchdogs { id, reply } => {
+                    let report = bridge.build_watchdog_report((0, 0));
+                    let _ = reply.send(McpIpcResponse::ok(id, McpResult::DevWatchdogs(report)));
+                }
+            }
+        }
+        self.overlay.agent_hud = None;
+    }
+
+    fn poll_mcp_bridge_streaming(&mut self) {
+        let Some(bridge) = self.mcp_bridge.as_mut() else {
+            return;
+        };
+        let poll_start = Instant::now();
+        let Some((streaming, _)) = self.streaming.as_mut() else {
+            return;
+        };
+        let window = self.window;
+
+        if streaming.take_panic_kill_triggered() {
+            let held = bridge.trigger_panic_kill_switch();
+            streaming.release_agent_held(&held);
+            streaming.raise_all_keys();
+            streaming.needs_redraw = true;
+        }
+        if let Some(held) = bridge.sync_human_input_epoch(streaming.human_input_epoch()) {
+            streaming.release_agent_held(&held);
+            streaming.raise_all_keys();
+            streaming.needs_redraw = true;
+        }
+        let swept = bridge.sweep_watchdog();
+        if !swept.is_empty() {
+            streaming.release_agent_held(&swept);
+            streaming.raise_all_keys();
+            streaming.needs_redraw = true;
+        }
+
+        let commands = bridge.drain_commands();
+        let idle_poll = commands.is_empty();
+        for cmd in commands {
+            use mcp_bridge::BridgeCommand;
+            use nightjar_core::http::native_api::mcp_ipc::{
+                McpErrorCode, McpIpcResponse, McpResult,
+            };
+            match cmd {
+                BridgeCommand::ReleaseHeld(held) => {
+                    streaming.release_agent_held(&held);
+                    streaming.raise_all_keys();
+                    streaming.needs_redraw = true;
+                }
+                BridgeCommand::SessionStatus { id, reply } => {
+                    let geom = streaming.display_geometry(window);
+                    let status = bridge.build_session_status(
+                        true,
+                        "stream",
+                        Some(streaming.facts.app_name.clone()),
+                        geom,
+                        streaming.mcp_held_counts(),
+                    );
+                    let _ = reply.send(McpIpcResponse::ok(id, McpResult::SessionStatus(status)));
+                }
+                BridgeCommand::CaptureFrame(cap) => {
+                    bridge.queue_capture(cap);
+                    streaming.needs_redraw = true;
+                }
+                BridgeCommand::MouseAction {
+                    id,
+                    expected_epoch,
+                    req,
+                    reply,
+                } => {
+                    let resp = match bridge.check_action_epoch(expected_epoch) {
+                        Ok(()) => {
+                            let geom = streaming.display_geometry(window);
+                            match streaming.apply_agent_mouse(&req, &geom) {
+                                Ok(()) => McpIpcResponse::ok(id, McpResult::Ack { detail: None }),
+                                Err(e) => McpIpcResponse::err(id, McpErrorCode::Invalid, e),
+                            }
+                        }
+                        Err((code, msg)) => McpIpcResponse::err(id, code, msg),
+                    };
+                    let _ = reply.send(resp);
+                }
+                BridgeCommand::KeyboardType {
+                    id,
+                    expected_epoch,
+                    text,
+                    reply,
+                } => {
+                    let resp = match bridge.check_action_epoch(expected_epoch) {
+                        Ok(()) => match streaming.apply_agent_text(&text) {
+                            Ok(()) => McpIpcResponse::ok(id, McpResult::Ack { detail: None }),
+                            Err(e) => McpIpcResponse::err(id, McpErrorCode::Internal, e),
+                        },
+                        Err((code, msg)) => McpIpcResponse::err(id, code, msg),
+                    };
+                    let _ = reply.send(resp);
+                }
+                BridgeCommand::KeyboardHotkey {
+                    id,
+                    expected_epoch,
+                    keys,
+                    reply,
+                } => {
+                    let resp = match bridge.check_action_epoch(expected_epoch) {
+                        Ok(()) => match streaming.apply_agent_hotkey(&keys) {
+                            Ok(()) => McpIpcResponse::ok(id, McpResult::Ack { detail: None }),
+                            Err(e) => McpIpcResponse::err(id, McpErrorCode::Invalid, e),
+                        },
+                        Err((code, msg)) => McpIpcResponse::err(id, code, msg),
+                    };
+                    let _ = reply.send(resp);
+                }
+                BridgeCommand::ClipboardGet {
+                    id,
+                    expected_epoch,
+                    reply,
+                } => {
+                    let resp = match bridge.check_action_epoch(expected_epoch) {
+                        Ok(()) => match read_local_clipboard_text() {
+                            Ok(text) => McpIpcResponse::ok(id, McpResult::Clipboard { text }),
+                            Err(e) => McpIpcResponse::err(id, McpErrorCode::Internal, e),
+                        },
+                        Err((code, msg)) => McpIpcResponse::err(id, code, msg),
+                    };
+                    let _ = reply.send(resp);
+                }
+                BridgeCommand::ClipboardSet {
+                    id,
+                    expected_epoch,
+                    text,
+                    reply,
+                } => {
+                    let resp = match bridge.check_action_epoch(expected_epoch) {
+                        Ok(()) => match write_local_clipboard_text(&text) {
+                            Ok(()) => McpIpcResponse::ok(id, McpResult::Ack { detail: None }),
+                            Err(e) => McpIpcResponse::err(id, McpErrorCode::Internal, e),
+                        },
+                        Err((code, msg)) => McpIpcResponse::err(id, code, msg),
+                    };
+                    let _ = reply.send(resp);
+                }
+                BridgeCommand::DevTelemetry { id, reply } => {
+                    let snap = streaming.mcp_telemetry(bridge.idle_overhead_us());
+                    let _ = reply.send(mcp_bridge::McpBridge::ok_telemetry(id, snap));
+                }
+                BridgeCommand::DevLogs {
+                    id,
+                    level,
+                    target,
+                    limit,
+                    reply,
+                } => {
+                    let resp = match mcp_bridge::McpBridge::read_dev_logs(
+                        level.as_deref(),
+                        target.as_deref(),
+                        limit,
+                    ) {
+                        Ok(entries) => McpIpcResponse::ok(id, McpResult::DevLogs { entries }),
+                        Err(e) => McpIpcResponse::err(id, McpErrorCode::Internal, e),
+                    };
+                    let _ = reply.send(resp);
+                }
+                BridgeCommand::DevWatchdogs { id, reply } => {
+                    let report = bridge.build_watchdog_report(streaming.mcp_held_counts());
+                    let _ = reply.send(McpIpcResponse::ok(id, McpResult::DevWatchdogs(report)));
+                }
+            }
+        }
+
+        let snap = bridge.hud_snapshot();
+        let prev = self.overlay.agent_hud.as_ref();
+        let hud_changed = prev.is_none_or(|p| {
+            p.active != snap.active
+                || p.paused != snap.paused
+                || p.state != snap.state
+                || (p.cooldown_remaining_ms / 100) != (snap.cooldown_remaining_ms / 100)
+        });
+        if hud_changed {
+            streaming.needs_redraw = true;
+        }
+        self.overlay.agent_hud = Some(snap);
+        if idle_poll {
+            bridge.set_idle_overhead_us(poll_start.elapsed().as_micros().min(u64::MAX as u128) as u64);
         }
     }
 
@@ -1377,8 +1695,10 @@ impl App {
         // stream then follows the new screen as it follows a display change: its size, rate,
         // HDR headroom and display link (`startup::ios_phone_panel`).
         #[cfg(target_os = "ios")]
-        if matches!(kind, SDL_EVENT_WINDOW_RESIZED | SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
-            && let Some(size) = startup::ios_phone_panel(self.window)
+        if matches!(
+            kind,
+            SDL_EVENT_WINDOW_RESIZED | SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED
+        ) && let Some(size) = startup::ios_phone_panel(self.window)
             && streaming.panel_resized(size)
         {
             // Settings shows the screen's size once the stream ends.
@@ -1395,6 +1715,24 @@ impl App {
         }
         if kind == SDL_EVENT_WINDOW_FOCUS_LOST {
             self.gui.clear_touch_state();
+        }
+        if kind == SDL_EVENT_KEY_DOWN
+            && !repeat
+            // SAFETY: `kind == SDL_EVENT_KEY_DOWN` guarantees `event.key` is active.
+            && unsafe {
+                stream::direct_motion::is_panic_kill_chord(
+                    event.key.scancode,
+                    event.key.r#mod,
+                    true,
+                )
+            }
+        {
+            streaming.trigger_panic_kill();
+            if let Some(bridge) = self.mcp_bridge.as_ref() {
+                let held = bridge.trigger_panic_kill_switch();
+                streaming.release_agent_held(&held);
+            }
+            return;
         }
         if streaming.menu_visible && self.dispatch_stream_menu(event, kind, key_action, repeat) {
             return;
@@ -1460,7 +1798,8 @@ impl App {
             // SAFETY: union member matches the touch finger event checked above.
             let f = unsafe { event.tfinger };
             // SAFETY: querying SDL touch device type on the main thread.
-            let direct_touch = unsafe { SDL_GetTouchDeviceType(f.touchID) == SDL_TOUCH_DEVICE_DIRECT };
+            let direct_touch =
+                unsafe { SDL_GetTouchDeviceType(f.touchID) == SDL_TOUCH_DEVICE_DIRECT };
             let orb_owns_finger = match kind {
                 SDL_EVENT_FINGER_DOWN => direct_touch && self.overlay.floating_orb_finger.is_none(),
                 _ => direct_touch && self.overlay.floating_orb_finger == Some(f.fingerID),
@@ -1478,18 +1817,14 @@ impl App {
                 let p = scale.point(f.x * scale.size.x, f.y * scale.size.y);
                 let pos = egui::Pos2::new(p.x / zoom, p.y / zoom);
                 let orb_event = match kind {
-                    SDL_EVENT_FINGER_DOWN => ui::stream_hud::OrbMouseEvent::ButtonDown {
-                        pos,
-                        primary: true,
-                    },
+                    SDL_EVENT_FINGER_DOWN => {
+                        ui::stream_hud::OrbMouseEvent::ButtonDown { pos, primary: true }
+                    }
                     SDL_EVENT_FINGER_MOTION => ui::stream_hud::OrbMouseEvent::Motion {
                         pos,
                         buttons_down: true,
                     },
-                    _ => ui::stream_hud::OrbMouseEvent::ButtonUp {
-                        pos,
-                        primary: true,
-                    },
+                    _ => ui::stream_hud::OrbMouseEvent::ButtonUp { pos, primary: true },
                 };
                 match self.overlay.floating_orb.route_mouse_event(orb_event) {
                     ui::stream_hud::OrbPointerRouting::ConsumeInOrb => {
@@ -1612,6 +1947,33 @@ impl App {
         {
             self.overlay.input = source;
         }
+    }
+}
+
+fn read_local_clipboard_text() -> Result<String, String> {
+    // SAFETY: SDL clipboard calls run on the main thread; returned buffer is freed with SDL_free.
+    unsafe {
+        if !SDL_HasClipboardText() {
+            return Ok(String::new());
+        }
+        let ptr = SDL_GetClipboardText();
+        if ptr.is_null() {
+            return Err(sdl::error());
+        }
+        let text = std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned();
+        SDL_free(ptr.cast());
+        Ok(text)
+    }
+}
+
+fn write_local_clipboard_text(text: &str) -> Result<(), String> {
+    let cstr =
+        std::ffi::CString::new(text).map_err(|_| "clipboard text contains NUL byte".to_owned())?;
+    // SAFETY: SDL clipboard call on the main thread with a valid NUL-terminated string.
+    if unsafe { SDL_SetClipboardText(cstr.as_ptr()) } {
+        Ok(())
+    } else {
+        Err(sdl::error())
     }
 }
 

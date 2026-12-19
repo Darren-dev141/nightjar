@@ -1,7 +1,7 @@
 //! Small helpers over sdl3-sys.
 
 use std::collections::VecDeque;
-use std::ffi::{c_char, CStr};
+use std::ffi::{CStr, c_char};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
@@ -18,10 +18,10 @@ pub use hdr::*;
 pub use latency::*;
 pub use renderer::*;
 
-#[cfg(test)]
-use gpu_present::{PQ_FRAGMENT_SPIRV, PQ_VERTEX_SPIRV, SCANOUT_FRAGMENT_SPIRV};
 #[cfg(all(test, target_os = "linux"))]
 use gpu_present::set_pq_present;
+#[cfg(test)]
+use gpu_present::{PQ_FRAGMENT_SPIRV, PQ_VERTEX_SPIRV, SCANOUT_FRAGMENT_SPIRV};
 
 /// A wheel turn as the launcher and the PC take it. SDL 3.4 already applies the system's natural
 /// scrolling to `x` and `y` on macOS and Wayland, where the compositor adjusts the values, and
@@ -41,9 +41,14 @@ pub static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[cfg(test)]
 pub fn skip_without_display() -> bool {
     let unset = |name: &str| std::env::var_os(name).is_none_or(|v| v.is_empty());
-    let none = cfg!(target_os = "linux") && unset("XDG_RUNTIME_DIR") && unset("DISPLAY") && unset("SDL_VIDEO_DRIVER");
+    let none = cfg!(target_os = "linux")
+        && unset("XDG_RUNTIME_DIR")
+        && unset("DISPLAY")
+        && unset("SDL_VIDEO_DRIVER");
     if none {
-        eprintln!("skipped: no display here (XDG_RUNTIME_DIR, DISPLAY and SDL_VIDEO_DRIVER are all unset); run it in a desktop session");
+        eprintln!(
+            "skipped: no display here (XDG_RUNTIME_DIR, DISPLAY and SDL_VIDEO_DRIVER are all unset); run it in a desktop session"
+        );
     }
     none
 }
@@ -123,9 +128,17 @@ pub type FileChoice = std::sync::mpsc::Receiver<Result<Option<std::path::PathBuf
 
 /// What a file dialog's callback was given: an error, nothing chosen, or the first path.
 unsafe fn chosen_path(files: *const *const c_char) -> Result<Option<std::path::PathBuf>, String> {
-    if files.is_null() { Err(error()) }
-    else if unsafe { (*files).is_null() } { Ok(None) }
-    else { Ok(Some(std::path::PathBuf::from(unsafe { CStr::from_ptr(*files) }.to_string_lossy().into_owned()))) }
+    if files.is_null() {
+        Err(error())
+    } else if unsafe { (*files).is_null() } {
+        Ok(None)
+    } else {
+        Ok(Some(std::path::PathBuf::from(
+            unsafe { CStr::from_ptr(*files) }
+                .to_string_lossy()
+                .into_owned(),
+        )))
+    }
 }
 
 pub fn choose_json_file(window: *mut SDL_Window, save: bool) -> FileChoice {
@@ -133,7 +146,11 @@ pub fn choose_json_file(window: *mut SDL_Window, save: bool) -> FileChoice {
         sender: std::sync::mpsc::Sender<Result<Option<std::path::PathBuf>, String>>,
         filter: SDL_DialogFileFilter,
     }
-    unsafe extern "C" fn chosen(userdata: *mut std::ffi::c_void, files: *const *const c_char, _: i32) {
+    unsafe extern "C" fn chosen(
+        userdata: *mut std::ffi::c_void,
+        files: *const *const c_char,
+        _: i32,
+    ) {
         // SDL calls once; the request keeps the filter alive until this callback.
         let request = unsafe { Box::from_raw(userdata.cast::<Request>()) };
         let _ = request.sender.send(unsafe { chosen_path(files) });
@@ -141,14 +158,32 @@ pub fn choose_json_file(window: *mut SDL_Window, save: bool) -> FileChoice {
     let (sender, receiver) = std::sync::mpsc::channel();
     let request = Box::into_raw(Box::new(Request {
         sender,
-        filter: SDL_DialogFileFilter { name: c"JSON files".as_ptr(), pattern: c"json".as_ptr() },
+        filter: SDL_DialogFileFilter {
+            name: c"JSON files".as_ptr(),
+            pattern: c"json".as_ptr(),
+        },
     }));
     // SAFETY: invoked on the UI thread; SDL owns the callback's lifetime.
     unsafe {
         if save {
-            SDL_ShowSaveFileDialog(Some(chosen), request.cast(), window, &(*request).filter, 1, c"nightjar-shortcuts.json".as_ptr());
+            SDL_ShowSaveFileDialog(
+                Some(chosen),
+                request.cast(),
+                window,
+                &(*request).filter,
+                1,
+                c"nightjar-shortcuts.json".as_ptr(),
+            );
         } else {
-            SDL_ShowOpenFileDialog(Some(chosen), request.cast(), window, &(*request).filter, 1, std::ptr::null(), false);
+            SDL_ShowOpenFileDialog(
+                Some(chosen),
+                request.cast(),
+                window,
+                &(*request).filter,
+                1,
+                std::ptr::null(),
+                false,
+            );
         }
     }
     receiver
@@ -161,7 +196,11 @@ pub fn choose_csv_file(window: *mut SDL_Window) -> FileChoice {
         sender: std::sync::mpsc::Sender<Result<Option<std::path::PathBuf>, String>>,
         filter: SDL_DialogFileFilter,
     }
-    unsafe extern "C" fn chosen(userdata: *mut std::ffi::c_void, files: *const *const c_char, _: i32) {
+    unsafe extern "C" fn chosen(
+        userdata: *mut std::ffi::c_void,
+        files: *const *const c_char,
+        _: i32,
+    ) {
         // SDL calls once; the request keeps the filter alive until this callback.
         let request = unsafe { Box::from_raw(userdata.cast::<Request>()) };
         let _ = request.sender.send(unsafe { chosen_path(files) });
@@ -169,11 +208,21 @@ pub fn choose_csv_file(window: *mut SDL_Window) -> FileChoice {
     let (sender, receiver) = std::sync::mpsc::channel();
     let request = Box::into_raw(Box::new(Request {
         sender,
-        filter: SDL_DialogFileFilter { name: c"CSV files".as_ptr(), pattern: c"csv".as_ptr() },
+        filter: SDL_DialogFileFilter {
+            name: c"CSV files".as_ptr(),
+            pattern: c"csv".as_ptr(),
+        },
     }));
     // SAFETY: invoked on the UI thread; SDL owns the callback's lifetime.
     unsafe {
-        SDL_ShowSaveFileDialog(Some(chosen), request.cast(), window, &(*request).filter, 1, c"nightjar-latency.csv".as_ptr());
+        SDL_ShowSaveFileDialog(
+            Some(chosen),
+            request.cast(),
+            window,
+            &(*request).filter,
+            1,
+            c"nightjar-latency.csv".as_ptr(),
+        );
     }
     receiver
 }
@@ -185,7 +234,11 @@ pub fn choose_cube_file(window: *mut SDL_Window) -> FileChoice {
         sender: std::sync::mpsc::Sender<Result<Option<std::path::PathBuf>, String>>,
         filter: SDL_DialogFileFilter,
     }
-    unsafe extern "C" fn chosen(userdata: *mut std::ffi::c_void, files: *const *const c_char, _: i32) {
+    unsafe extern "C" fn chosen(
+        userdata: *mut std::ffi::c_void,
+        files: *const *const c_char,
+        _: i32,
+    ) {
         // SDL calls once; the request keeps the filter alive until this callback.
         let request = unsafe { Box::from_raw(userdata.cast::<Request>()) };
         let _ = request.sender.send(unsafe { chosen_path(files) });
@@ -193,11 +246,22 @@ pub fn choose_cube_file(window: *mut SDL_Window) -> FileChoice {
     let (sender, receiver) = std::sync::mpsc::channel();
     let request = Box::into_raw(Box::new(Request {
         sender,
-        filter: SDL_DialogFileFilter { name: c"3D LUT files".as_ptr(), pattern: c"cube".as_ptr() },
+        filter: SDL_DialogFileFilter {
+            name: c"3D LUT files".as_ptr(),
+            pattern: c"cube".as_ptr(),
+        },
     }));
     // SAFETY: invoked on the UI thread; SDL owns the callback's lifetime.
     unsafe {
-        SDL_ShowOpenFileDialog(Some(chosen), request.cast(), window, &(*request).filter, 1, std::ptr::null(), false);
+        SDL_ShowOpenFileDialog(
+            Some(chosen),
+            request.cast(),
+            window,
+            &(*request).filter,
+            1,
+            std::ptr::null(),
+            false,
+        );
     }
     receiver
 }
@@ -205,7 +269,11 @@ pub fn choose_cube_file(window: *mut SDL_Window) -> FileChoice {
 /// A folder (`folder`) or a file of any type, to open.
 pub fn choose_path(window: *mut SDL_Window, folder: bool) -> FileChoice {
     type Sender = std::sync::mpsc::Sender<Result<Option<std::path::PathBuf>, String>>;
-    unsafe extern "C" fn chosen(userdata: *mut std::ffi::c_void, files: *const *const c_char, _: i32) {
+    unsafe extern "C" fn chosen(
+        userdata: *mut std::ffi::c_void,
+        files: *const *const c_char,
+        _: i32,
+    ) {
         // SDL calls once.
         let sender = unsafe { Box::from_raw(userdata.cast::<Sender>()) };
         let _ = sender.send(unsafe { chosen_path(files) });
@@ -215,9 +283,23 @@ pub fn choose_path(window: *mut SDL_Window, folder: bool) -> FileChoice {
     // SAFETY: invoked on the UI thread; SDL owns the callback's lifetime.
     unsafe {
         if folder {
-            SDL_ShowOpenFolderDialog(Some(chosen), request.cast(), window, std::ptr::null(), false);
+            SDL_ShowOpenFolderDialog(
+                Some(chosen),
+                request.cast(),
+                window,
+                std::ptr::null(),
+                false,
+            );
         } else {
-            SDL_ShowOpenFileDialog(Some(chosen), request.cast(), window, std::ptr::null(), 0, std::ptr::null(), false);
+            SDL_ShowOpenFileDialog(
+                Some(chosen),
+                request.cast(),
+                window,
+                std::ptr::null(),
+                0,
+                std::ptr::null(),
+                false,
+            );
         }
     }
     receiver
@@ -229,7 +311,11 @@ pub type FilesChosen = Box<dyn FnOnce(Result<Vec<std::path::PathBuf>, String>) +
 /// Shows the system's dialog to open any number of files of any type. `done` gets them, on
 /// whatever thread SDL calls back on.
 pub fn choose_files(window: *mut SDL_Window, done: FilesChosen) {
-    unsafe extern "C" fn chosen(userdata: *mut std::ffi::c_void, files: *const *const c_char, _: i32) {
+    unsafe extern "C" fn chosen(
+        userdata: *mut std::ffi::c_void,
+        files: *const *const c_char,
+        _: i32,
+    ) {
         // SDL calls once: NULL on an error, else a NULL-terminated list (empty when closed).
         let done = unsafe { Box::from_raw(userdata.cast::<FilesChosen>()) };
         let result = if files.is_null() {
@@ -239,7 +325,11 @@ pub fn choose_files(window: *mut SDL_Window, done: FilesChosen) {
             let mut at = files;
             // SAFETY: SDL's list ends with NULL and lives until this callback returns.
             while let Some(file) = unsafe { (*at).as_ref() } {
-                paths.push(std::path::PathBuf::from(unsafe { CStr::from_ptr(file) }.to_string_lossy().into_owned()));
+                paths.push(std::path::PathBuf::from(
+                    unsafe { CStr::from_ptr(file) }
+                        .to_string_lossy()
+                        .into_owned(),
+                ));
                 at = unsafe { at.add(1) };
             }
             Ok(paths)
@@ -248,7 +338,17 @@ pub fn choose_files(window: *mut SDL_Window, done: FilesChosen) {
     }
     let request = Box::into_raw(Box::new(done));
     // SAFETY: invoked on the UI thread; SDL owns the callback's lifetime.
-    unsafe { SDL_ShowOpenFileDialog(Some(chosen), request.cast(), window, std::ptr::null(), 0, std::ptr::null(), true) };
+    unsafe {
+        SDL_ShowOpenFileDialog(
+            Some(chosen),
+            request.cast(),
+            window,
+            std::ptr::null(),
+            0,
+            std::ptr::null(),
+            true,
+        )
+    };
 }
 
 pub fn set_hint(name: *const c_char, value: &CStr) {
@@ -336,7 +436,9 @@ fn compatible_fullscreen_geometry(
     if candidate.2.is_finite() && candidate.2 > 1.0 {
         return false;
     }
-    let Some((_, _, scale)) = current else { return true };
+    let Some((_, _, scale)) = current else {
+        return true;
+    };
     !scale.is_finite() || scale <= 1.0
 }
 
@@ -452,7 +554,14 @@ pub fn pick_exclusive_fullscreen_mode(
                 None => ((density - 1.0).abs() * 100.0).round() as i64,
             };
             Some((
-                (exact_px, excess_px, below_target_hz, hz_delta_chz, density_delta, idx),
+                (
+                    exact_px,
+                    excess_px,
+                    below_target_hz,
+                    hz_delta_chz,
+                    density_delta,
+                    idx,
+                ),
                 idx,
             ))
         })
@@ -509,12 +618,14 @@ pub unsafe fn enter_exclusive_fullscreen(
     // SAFETY: caller guarantees `window` is live on the main thread.
     unsafe {
         let id = SDL_GetDisplayForWindow(window);
-        let current = SDL_GetCurrentDisplayMode(id).as_ref().map(|m| FullscreenModeCandidate {
-            w: m.w,
-            h: m.h,
-            pixel_density: m.pixel_density,
-            refresh_rate: m.refresh_rate,
-        });
+        let current = SDL_GetCurrentDisplayMode(id)
+            .as_ref()
+            .map(|m| FullscreenModeCandidate {
+                w: m.w,
+                h: m.h,
+                pixel_density: m.pixel_density,
+                refresh_rate: m.refresh_rate,
+            });
         let current_geom = current.map(|m| (m.w, m.h, m.pixel_density));
         let preferred_density = current.map(|m| m.pixel_density);
         let skip_macos_scaled = cfg!(target_os = "macos")
@@ -525,7 +636,8 @@ pub unsafe fn enter_exclusive_fullscreen(
             let list = SDL_GetFullscreenDisplayModes(id, &mut count);
             if !list.is_null() && count > 0 {
                 let mut mode_ptrs: Vec<*const SDL_DisplayMode> = Vec::with_capacity(count as usize);
-                let mut candidates: Vec<FullscreenModeCandidate> = Vec::with_capacity(count as usize);
+                let mut candidates: Vec<FullscreenModeCandidate> =
+                    Vec::with_capacity(count as usize);
                 for i in 0..count as usize {
                     let ptr = *list.add(i);
                     if let Some(m) = ptr.as_ref() {
@@ -597,7 +709,9 @@ pub unsafe fn enter_exclusive_fullscreen(
         // A Wayland compositor need not expose the window's screen position.
         let misplaced = cfg!(target_os = "macos") && window_covers_display(window) == Some(false);
         if !entered || !synced || !is_fullscreen || misplaced {
-            eprintln!("nightjar: exclusive fullscreen did not cover the display; retrying borderless fullscreen");
+            eprintln!(
+                "nightjar: exclusive fullscreen did not cover the display; retrying borderless fullscreen"
+            );
             if !SDL_SetWindowFullscreenMode(window, std::ptr::null()) {
                 eprintln!(
                     "nightjar: SDL_SetWindowFullscreenMode(borderless) failed: {}",
@@ -669,7 +783,10 @@ pub unsafe fn sync_window(window: *mut SDL_Window) {
 /// While streaming, Alt+F4 goes to the PC's game instead of closing Nightjar, as in Moonlight
 /// (and V+): the stream's own quit shortcut and the window's close button still end it.
 pub fn alt_f4_to_host(streaming: bool) {
-    set_hint(SDL_HINT_WINDOWS_CLOSE_ON_ALT_F4, if streaming { c"0" } else { c"1" });
+    set_hint(
+        SDL_HINT_WINDOWS_CLOSE_ON_ALT_F4,
+        if streaming { c"0" } else { c"1" },
+    );
 }
 
 /// Before SDL starts: SDL would keep the screen awake for as long as a window exists ("Playing a
@@ -677,7 +794,10 @@ pub fn alt_f4_to_host(streaming: bool) {
 /// [`keep_screen_awake`] holds it only while a stream runs.
 pub fn screen_sleeps_outside_streams() {
     set_hint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, c"1");
-    set_hint(SDL_HINT_SCREENSAVER_INHIBIT_ACTIVITY_NAME, c"Streaming a game");
+    set_hint(
+        SDL_HINT_SCREENSAVER_INHIBIT_ACTIVITY_NAME,
+        c"Streaming a game",
+    );
 }
 
 /// While streaming the screen stays awake: the desktop counts no controller input as activity.
@@ -740,9 +860,13 @@ pub fn preferred_languages() -> Vec<String> {
         for i in 0..usize::try_from(count).unwrap_or(0) {
             let locale = *list.add(i);
             if !locale.is_null() && !(*locale).language.is_null() {
-                let mut code = CStr::from_ptr((*locale).language).to_string_lossy().to_ascii_lowercase();
+                let mut code = CStr::from_ptr((*locale).language)
+                    .to_string_lossy()
+                    .to_ascii_lowercase();
                 if !(*locale).country.is_null() {
-                    let country = CStr::from_ptr((*locale).country).to_string_lossy().to_ascii_lowercase();
+                    let country = CStr::from_ptr((*locale).country)
+                        .to_string_lossy()
+                        .to_ascii_lowercase();
                     if !country.is_empty() {
                         code = format!("{code}-{country}");
                     }
@@ -762,14 +886,23 @@ pub fn exclude_from_capture_if_asked(window: *mut SDL_Window) {
     #[cfg(windows)]
     {
         use windows::Win32::Foundation::HWND;
-        use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE,
+        };
         if !std::env::var_os("NIGHTJAR_EXCLUDE_FROM_CAPTURE").is_some_and(|v| v == "1") {
             return;
         }
         // SAFETY: a live window; the property is its HWND.
-        let hwnd = unsafe { SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, std::ptr::null_mut()) };
+        let hwnd = unsafe {
+            SDL_GetPointerProperty(
+                SDL_GetWindowProperties(window),
+                SDL_PROP_WINDOW_WIN32_HWND_POINTER,
+                std::ptr::null_mut(),
+            )
+        };
         // SAFETY: the window belongs to this process, which is what the call requires.
-        if let Err(error) = unsafe { SetWindowDisplayAffinity(HWND(hwnd), WDA_EXCLUDEFROMCAPTURE) } {
+        if let Err(error) = unsafe { SetWindowDisplayAffinity(HWND(hwnd), WDA_EXCLUDEFROMCAPTURE) }
+        {
             eprintln!("nightjar: could not keep the window out of screen capture: {error}");
         }
     }
@@ -785,7 +918,12 @@ pub fn exclude_from_capture_if_asked(window: *mut SDL_Window) {
 fn title_bar_attributes(background: [u8; 3], text: [u8; 3]) -> [(i32, u32); 4] {
     let colorref = |c: [u8; 3]| u32::from(c[0]) | u32::from(c[1]) << 8 | u32::from(c[2]) << 16;
     // DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR.
-    [(20, 1), (34, colorref(background)), (35, colorref(background)), (36, colorref(text))]
+    [
+        (20, 1),
+        (34, colorref(background)),
+        (35, colorref(background)),
+        (36, colorref(text)),
+    ]
 }
 
 /// The number an older Windows knows a refused title bar attribute by: Windows 10 1809 to 1909
@@ -798,7 +936,11 @@ fn title_bar_fallback(attribute: i32) -> Option<i32> {
 /// What a refused title bar attribute needs, for the log.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn title_bar_needs(attribute: i32) -> &'static str {
-    if attribute == 20 { "Windows 10 1809 or later" } else { "Windows 11" }
+    if attribute == 20 {
+        "Windows 10 1809 or later"
+    } else {
+        "Windows 11"
+    }
 }
 
 /// Gives the Windows title bar the launcher's colours: dark mode and the page's background as the
@@ -810,22 +952,39 @@ pub fn blend_title_bar(window: *mut SDL_Window, background: [u8; 3], text: [u8; 
     #[cfg(windows)]
     {
         use windows::Win32::Foundation::HWND;
-        use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWINDOWATTRIBUTE};
+        use windows::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
         // SAFETY: a live window; the property is its HWND.
-        let hwnd = unsafe { SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, std::ptr::null_mut()) };
+        let hwnd = unsafe {
+            SDL_GetPointerProperty(
+                SDL_GetWindowProperties(window),
+                SDL_PROP_WINDOW_WIN32_HWND_POINTER,
+                std::ptr::null_mut(),
+            )
+        };
         if hwnd.is_null() {
             eprintln!("nightjar: title bar colours: the window has no HWND");
             return;
         }
         // SAFETY: the window belongs to this process; the value is a 4-byte BOOL or COLORREF.
-        let apply = |attribute: i32, value: u32| unsafe { DwmSetWindowAttribute(HWND(hwnd), DWMWINDOWATTRIBUTE(attribute), (&raw const value).cast(), 4) };
+        let apply = |attribute: i32, value: u32| unsafe {
+            DwmSetWindowAttribute(
+                HWND(hwnd),
+                DWMWINDOWATTRIBUTE(attribute),
+                (&raw const value).cast(),
+                4,
+            )
+        };
         for (attribute, value) in title_bar_attributes(background, text) {
-            let set = apply(attribute, value).or_else(|error| match title_bar_fallback(attribute) {
-                Some(older) => apply(older, value).map_err(|_| error),
-                None => Err(error),
-            });
+            let set =
+                apply(attribute, value).or_else(|error| match title_bar_fallback(attribute) {
+                    Some(older) => apply(older, value).map_err(|_| error),
+                    None => Err(error),
+                });
             if let Err(error) = set {
-                eprintln!("nightjar: title bar attribute {attribute} not set (needs {}): {error}", title_bar_needs(attribute));
+                eprintln!(
+                    "nightjar: title bar attribute {attribute} not set (needs {}): {error}",
+                    title_bar_needs(attribute)
+                );
             }
         }
     }
@@ -890,6 +1049,17 @@ pub fn capture_screenshot(renderer: *mut SDL_Renderer) -> Result<CapturedScreens
     }
 }
 
+/// Copies the renderer's current back buffer into a tight RGBA8888 buffer in memory
+/// without encoding PNG or writing to disk. Call before presenting on the render thread.
+pub fn capture_frame_rgba(renderer: *mut SDL_Renderer) -> Result<(u32, u32, Vec<u8>), String> {
+    let CapturedScreenshot {
+        pixels,
+        width,
+        height,
+    } = capture_screenshot(renderer)?;
+    Ok((width, height, pixels))
+}
+
 /// Encodes captured pixels as a PNG at `path`. Scripted demo exports can be
 /// arbitrary filenames, and never trigger cleanup in their destination.
 fn encode_screenshot(captured: CapturedScreenshot, path: &Path) -> Result<PathBuf, String> {
@@ -906,7 +1076,9 @@ fn encode_screenshot(captured: CapturedScreenshot, path: &Path) -> Result<PathBu
     }
     image::save_buffer(path, &pixels, width, height, image::ColorType::Rgba8)
         .map_err(|e| e.to_string())?;
-    if managed_screenshot(path) && let Some(dir) = path.parent() {
+    if managed_screenshot(path)
+        && let Some(dir) = path.parent()
+    {
         trim_screenshots(dir);
     }
     Ok(path.to_path_buf())

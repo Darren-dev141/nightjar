@@ -7,7 +7,10 @@
 //! The capsule and the toast take no pointer and sit under the Control Center; the app decides
 //! when each shows and what it says.
 
-use egui::{Align2, Color32, Context, Id, Margin, Order, Rect, RichText, Shape, Stroke, StrokeKind, Ui, Vec2};
+use egui::{
+    Align2, Color32, Context, Id, Margin, Order, Rect, RichText, Shape, Stroke, StrokeKind, Ui,
+    Vec2,
+};
 
 use crate::strings::tr;
 use crate::theme::{obsidian_ruby as ob, regular, semibold, text};
@@ -41,7 +44,11 @@ pub fn surface_at(rect: Rect, radius: f32, alpha: f32) -> Shape {
     let (fill, rim, width) = if crate::theme::high_contrast() {
         (ob::GLASS_SOLID_FILL, ob::GLASS_SOLID_RIM, 2.0)
     } else {
-        (ob::SURFACE_HUD_FILL.gamma_multiply(alpha), ob::SURFACE_HUD_RIM.gamma_multiply(alpha), 1.0)
+        (
+            ob::SURFACE_HUD_FILL.gamma_multiply(alpha),
+            ob::SURFACE_HUD_RIM.gamma_multiply(alpha),
+            1.0,
+        )
     };
     Shape::Vec(vec![
         Shape::rect_filled(rect, radius, fill),
@@ -55,10 +62,17 @@ pub fn capsule<R>(ui: &mut Ui, margin: Margin, radius: f32, add: impl FnOnce(&mu
 }
 
 /// [`capsule`] on a surface at `alpha` of its own.
-fn capsule_at<R>(ui: &mut Ui, margin: Margin, radius: f32, alpha: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+fn capsule_at<R>(
+    ui: &mut Ui,
+    margin: Margin,
+    radius: f32,
+    alpha: f32,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
     let place = ui.painter().add(Shape::Noop);
     let frame = egui::Frame::new().inner_margin(margin).show(ui, add);
-    ui.painter().set(place, surface_at(frame.response.rect, radius, alpha));
+    ui.painter()
+        .set(place, surface_at(frame.response.rect, radius, alpha));
     frame.inner
 }
 
@@ -66,11 +80,24 @@ fn capsule_at<R>(ui: &mut Ui, margin: Margin, radius: f32, alpha: f32, add: impl
 #[derive(Clone, Copy, Debug)]
 pub enum Stats<'a> {
     /// One line: the health mark in its colour, the line, and a notice under it.
-    Compact { mark: &'a str, health: [u8; 3], text: &'a str, notice: Option<&'a str> },
+    Compact {
+        mark: &'a str,
+        health: [u8; 3],
+        text: &'a str,
+        notice: Option<&'a str>,
+    },
     /// Compact's numbers without their labels: smaller, monospaced so the width holds as digits change.
-    Micro { mark: &'a str, health: [u8; 3], text: &'a str, notice: Option<&'a str> },
+    Micro {
+        mark: &'a str,
+        health: [u8; 3],
+        text: &'a str,
+        notice: Option<&'a str>,
+    },
     /// The stream's name over a grid of what is measured.
-    Lines { title: &'a str, lines: &'a [(String, String)] },
+    Lines {
+        title: &'a str,
+        lines: &'a [(String, String)],
+    },
 }
 
 /// The statistics capsule in its corner. It takes no pointer and sits under the Control Center.
@@ -81,16 +108,30 @@ pub fn stats(ctx: &Context, anchor: Align2, offset: Vec2, stats: Stats<'_>) -> R
 /// [`stats`] at the overlay's opacity: the surface at `panel_alpha` of its own, the inks at
 /// `text_alpha` (`nightjar_policy::overlay::{panel_alpha, text_alpha}`). High contrast keeps full
 /// opacity on both panel and text so its >= 7:1 contrast floor holds even at minimum overlay opacity.
-pub fn stats_at(ctx: &Context, anchor: Align2, offset: Vec2, stats: Stats<'_>, panel_alpha: f32, text_alpha: f32) -> Rect {
+pub fn stats_at(
+    ctx: &Context,
+    anchor: Align2,
+    offset: Vec2,
+    stats: Stats<'_>,
+    panel_alpha: f32,
+    text_alpha: f32,
+) -> Rect {
     let (panel_alpha, text_alpha) = if crate::theme::high_contrast() {
         (1.0, 1.0)
     } else {
         (panel_alpha, text_alpha)
     };
     let (ink, quiet) = inks();
-    let (ink, quiet) = (ink.gamma_multiply(text_alpha), quiet.gamma_multiply(text_alpha));
+    let (ink, quiet) = (
+        ink.gamma_multiply(text_alpha),
+        quiet.gamma_multiply(text_alpha),
+    );
     let micro = matches!(stats, Stats::Micro { .. });
-    let (margin, radius) = if micro { (Margin::symmetric(7, 3), MICRO_RADIUS) } else { (Margin::symmetric(14, 10), CAPSULE_RADIUS) };
+    let (margin, radius) = if micro {
+        (Margin::symmetric(7, 3), MICRO_RADIUS)
+    } else {
+        (Margin::symmetric(14, 10), CAPSULE_RADIUS)
+    };
     egui::Area::new(Id::unique("overlay"))
         .order(Order::Background)
         .interactable(false)
@@ -98,44 +139,85 @@ pub fn stats_at(ctx: &Context, anchor: Align2, offset: Vec2, stats: Stats<'_>, p
         .anchor(anchor, offset)
         .show(ctx, |ui| {
             capsule_at(ui, margin, radius, panel_alpha, |ui| match stats {
-                Stats::Micro { mark, health: [r, g, b], text: line, notice } => {
+                Stats::Micro {
+                    mark,
+                    health: [r, g, b],
+                    text: line,
+                    notice,
+                } => {
                     let mono = egui::FontId::monospace(text::CAPTION - 1.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         let mark_ink = Color32::from_rgb(r, g, b).gamma_multiply(text_alpha);
                         ui.label(RichText::new(mark).font(mono.clone()).color(mark_ink));
-                        let line = if line.is_empty() { tr("Waiting for video") } else { line };
+                        let line = if line.is_empty() {
+                            tr("Waiting for video")
+                        } else {
+                            line
+                        };
                         ui.label(RichText::new(line).font(mono).color(ink));
                     });
                     if let Some(notice) = notice {
-                        ui.label(RichText::new(notice).font(regular(text::CAPTION)).color(quiet));
+                        ui.label(
+                            RichText::new(notice)
+                                .font(regular(text::CAPTION))
+                                .color(quiet),
+                        );
                     }
                 }
-                Stats::Compact { mark, health: [r, g, b], text: line, notice } => {
+                Stats::Compact {
+                    mark,
+                    health: [r, g, b],
+                    text: line,
+                    notice,
+                } => {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(mark).font(semibold(text::LABEL)).color(Color32::from_rgb(r, g, b).gamma_multiply(text_alpha)));
-                        let line = if line.is_empty() { tr("Waiting for video") } else { line };
+                        ui.label(
+                            RichText::new(mark)
+                                .font(semibold(text::LABEL))
+                                .color(Color32::from_rgb(r, g, b).gamma_multiply(text_alpha)),
+                        );
+                        let line = if line.is_empty() {
+                            tr("Waiting for video")
+                        } else {
+                            line
+                        };
                         ui.label(RichText::new(line).font(regular(text::LABEL)).color(ink));
                     });
                     if let Some(notice) = notice {
-                        ui.label(RichText::new(notice).font(regular(text::CAPTION)).color(quiet));
+                        ui.label(
+                            RichText::new(notice)
+                                .font(regular(text::CAPTION))
+                                .color(quiet),
+                        );
                     }
                 }
                 Stats::Lines { title, lines } => {
-                    ui.label(RichText::new(title).font(semibold(text::LABEL)).color(*crate::theme::ACCENT_TEXT));
+                    ui.label(
+                        RichText::new(title)
+                            .font(semibold(text::LABEL))
+                            .color(*crate::theme::ACCENT_TEXT),
+                    );
                     ui.add_space(2.0);
                     ui.spacing_mut().interact_size.y = 16.0;
-                    egui::Grid::new("stats").num_columns(2).spacing([14.0, 3.0]).show(ui, |ui| {
-                        if lines.is_empty() {
-                            ui.label(RichText::new(tr("Measuring…")).color(quiet));
-                            ui.end_row();
-                        }
-                        for (key, value) in lines {
-                            ui.label(RichText::new(key).font(regular(text::CAPTION)).color(quiet));
-                            ui.label(RichText::new(value).font(regular(text::CAPTION)).color(ink));
-                            ui.end_row();
-                        }
-                    });
+                    egui::Grid::new("stats")
+                        .num_columns(2)
+                        .spacing([14.0, 3.0])
+                        .show(ui, |ui| {
+                            if lines.is_empty() {
+                                ui.label(RichText::new(tr("Measuring…")).color(quiet));
+                                ui.end_row();
+                            }
+                            for (key, value) in lines {
+                                ui.label(
+                                    RichText::new(key).font(regular(text::CAPTION)).color(quiet),
+                                );
+                                ui.label(
+                                    RichText::new(value).font(regular(text::CAPTION)).color(ink),
+                                );
+                                ui.end_row();
+                            }
+                        });
                 }
             });
         })
@@ -153,7 +235,11 @@ pub fn toast(ctx: &Context, text_: &str) -> Rect {
         .show(ctx, |ui| {
             ui.set_max_width((ctx.content_rect().width() - 64.0).clamp(160.0, 720.0));
             capsule(ui, Margin::symmetric(18, 10), TOAST_RADIUS, |ui| {
-                ui.label(RichText::new(text_).font(regular(text::LABEL)).color(inks().0));
+                ui.label(
+                    RichText::new(text_)
+                        .font(regular(text::LABEL))
+                        .color(inks().0),
+                );
             });
         })
         .response
@@ -177,12 +263,104 @@ pub fn prompt<R>(ctx: &Context, id: &'static str, add: impl FnOnce(&mut Ui) -> R
 
 /// A prompt's heading, in ruby text accent.
 pub fn heading(ui: &mut Ui, text_: &str) {
-    ui.label(RichText::new(text_).font(semibold(text::TITLE)).color(*crate::theme::ACCENT_TEXT));
+    ui.label(
+        RichText::new(text_)
+            .font(semibold(text::TITLE))
+            .color(*crate::theme::ACCENT_TEXT),
+    );
 }
 
 /// A line of a prompt.
 pub fn line(ui: &mut Ui, text_: &str) {
-    ui.label(RichText::new(text_).font(regular(text::BODY)).color(inks().0));
+    ui.label(
+        RichText::new(text_)
+            .font(regular(text::BODY))
+            .color(inks().0),
+    );
+}
+
+/// Baseline unmistakable `AI AGENT ACTIVE` perimeter border and top-center pill badge.
+///
+/// Renders zero-blur, non-interactable shapes at `Order::Foreground` whenever the agent
+/// is actively controlling the session or paused after human takeover preemption.
+pub fn agent_banner(
+    ctx: &Context,
+    hud: &rubylight_native_api::mcp_ipc::AgentHudSnapshot,
+) -> Option<Rect> {
+    if !hud.active && !hud.paused {
+        return None;
+    }
+    let screen = ctx.content_rect();
+    let label = if hud.paused {
+        format!(
+            "AI AGENT PAUSED — Human override active ({:.1}s)",
+            hud.cooldown_remaining_ms as f32 / 1000.0
+        )
+    } else {
+        format!(
+            "AI AGENT ACTIVE — Press {} to take over",
+            hud.takeover_hotkey
+        )
+    };
+    let (border_color, badge_fill, badge_ink) = if crate::theme::high_contrast() {
+        (Color32::WHITE, ob::GLASS_SOLID_FILL, Color32::WHITE)
+    } else if hud.paused {
+        (
+            Color32::from_rgb(0xF5, 0x9E, 0x0B),
+            Color32::from_rgba_unmultiplied(0x2D, 0x1E, 0x06, 0xE6),
+            Color32::from_rgb(0xFD, 0xE6, 0x8A),
+        )
+    } else {
+        (
+            Color32::from_rgb(0xE1, 0x1D, 0x48),
+            Color32::from_rgba_unmultiplied(0x2A, 0x08, 0x12, 0xE6),
+            Color32::from_rgb(0xFF, 0xE4, 0xE6),
+        )
+    };
+
+    // Unmistakable zero-blur 2 px perimeter border, non-interactable, foreground order.
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        Order::Foreground,
+        Id::unique("agent-perimeter-border"),
+    ));
+    painter.rect_stroke(
+        screen,
+        0.0,
+        Stroke::new(2.0, border_color),
+        StrokeKind::Inside,
+    );
+
+    let rect = egui::Area::new(Id::unique("agent-banner"))
+        .order(Order::Foreground)
+        .interactable(false)
+        .fade_in(false)
+        .anchor(Align2::CENTER_TOP, egui::vec2(0.0, 12.0))
+        .show(ctx, |ui| {
+            let place = ui.painter().add(Shape::Noop);
+            let frame = egui::Frame::new()
+                .inner_margin(Margin::symmetric(16, 7))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(label)
+                            .font(semibold(text::LABEL))
+                            .color(badge_ink),
+                    );
+                });
+            let bg = Shape::Vec(vec![
+                Shape::rect_filled(frame.response.rect, TOAST_RADIUS, badge_fill),
+                Shape::rect_stroke(
+                    frame.response.rect,
+                    TOAST_RADIUS,
+                    Stroke::new(2.0, border_color),
+                    StrokeKind::Inside,
+                ),
+            ]);
+            ui.painter().set(place, bg);
+            frame.response.rect
+        })
+        .response
+        .rect;
+    Some(rect)
 }
 
 /// Diameter of the optional floating Control Center ruby orb, in egui points.
@@ -273,8 +451,10 @@ impl FloatingOrbState {
 
     /// Updates normalized coordinates by a pointer delta in `viewport`.
     pub fn drag_by(&mut self, delta: Vec2, viewport: Rect) {
-        let usable_w = (viewport.width() - 2.0 * FLOATING_ORB_MARGIN - FLOATING_ORB_DIAMETER).max(1.0);
-        let usable_h = (viewport.height() - 2.0 * FLOATING_ORB_MARGIN - FLOATING_ORB_DIAMETER).max(1.0);
+        let usable_w =
+            (viewport.width() - 2.0 * FLOATING_ORB_MARGIN - FLOATING_ORB_DIAMETER).max(1.0);
+        let usable_h =
+            (viewport.height() - 2.0 * FLOATING_ORB_MARGIN - FLOATING_ORB_DIAMETER).max(1.0);
         self.norm_x = (self.norm_x + delta.x / usable_w).clamp(0.0, 1.0);
         self.norm_y = (self.norm_y + delta.y / usable_h).clamp(0.0, 1.0);
         self.drag_distance += delta.length();
@@ -302,7 +482,8 @@ impl FloatingOrbState {
 
     /// Returns whether `point` (in egui points) lies over the orb with a small tolerance pad.
     pub fn over_orb(&self, point: egui::Pos2) -> bool {
-        self.last_rect.is_some_and(|r| r.expand(4.0).contains(point))
+        self.last_rect
+            .is_some_and(|r| r.expand(4.0).contains(point))
     }
 
     /// Whether the orb is on screen with no place to hit: it was hidden, and painted again since
@@ -447,8 +628,14 @@ fn duo_orb_place(screen: Rect, below_fold: bool) -> (f32, f32) {
 
 /// The orb's `rect`, moved up or down out of the `camera`'s corner.
 fn clear_of_camera(rect: Rect, camera: Option<Rect>) -> Rect {
-    let Some(camera) = camera.filter(|camera| camera.intersects(rect)) else { return rect };
-    let y = if camera.top() > 0.0 { camera.top() - rect.height() } else { camera.bottom() };
+    let Some(camera) = camera.filter(|camera| camera.intersects(rect)) else {
+        return rect;
+    };
+    let y = if camera.top() > 0.0 {
+        camera.top() - rect.height()
+    } else {
+        camera.bottom()
+    };
     Rect::from_min_size(egui::pos2(rect.left(), y), rect.size())
 }
 
@@ -466,7 +653,9 @@ pub fn floating_orb(ctx: &Context, state: &mut FloatingOrbState) -> FloatingButt
         // Where the player dragged it, it stays; otherwise it follows the phone's posture.
         let usual = FloatingOrbState::default();
         let at = (state.norm_x, state.norm_y);
-        if !state.dragging && [(usual.norm_x, usual.norm_y), LOWER_PANE_ORB, SIDEWAYS_ORB].contains(&at) {
+        if !state.dragging
+            && [(usual.norm_x, usual.norm_y), LOWER_PANE_ORB, SIDEWAYS_ORB].contains(&at)
+        {
             (state.norm_x, state.norm_y) = duo_orb_place(screen, pane.is_some());
         }
     }
@@ -568,23 +757,44 @@ mod tests {
     use crate::theme::{self, Look};
 
     /// The stream's HUD over a white frame, as the app draws it: the capsule, a toast and a prompt.
-    fn frame(look: Look, compact: bool) -> (Vec<(String, Color32)>, crate::shot::Canvas, [Rect; 3]) {
+    fn frame(
+        look: Look,
+        compact: bool,
+    ) -> (Vec<(String, Color32)>, crate::shot::Canvas, [Rect; 3]) {
         theme::own_look(look);
         let ctx = Context::default();
         theme::apply(&ctx);
         theme::set_over_video(&ctx, true);
-        let lines = vec![("Video".to_owned(), "2560x1440 · 120 FPS · HEVC".to_owned()), ("Video encoder".to_owned(), "62%".to_owned())];
+        let lines = vec![
+            ("Video".to_owned(), "2560x1440 · 120 FPS · HEVC".to_owned()),
+            ("Video encoder".to_owned(), "62%".to_owned()),
+        ];
         let mut rects = [Rect::NOTHING; 3];
         let (mut shapes, mut textures) = (Vec::new(), egui::TexturesDelta::default());
         for _ in 0..3 {
-            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))), ..Default::default() };
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                ..Default::default()
+            };
             let output = ctx.run_ui(input, |ui| {
                 let ctx = ui.ctx().clone();
-                ui.painter().rect_filled(ctx.content_rect(), 0, Color32::WHITE);
+                ui.painter()
+                    .rect_filled(ctx.content_rect(), 0, Color32::WHITE);
                 let what = if compact {
-                    Stats::Compact { mark: "●", health: [0x69, 0xdb, 0x7c], text: "120 FPS · 4 ms", notice: Some("The PC lowered the bitrate") }
+                    Stats::Compact {
+                        mark: "●",
+                        health: [0x69, 0xdb, 0x7c],
+                        text: "120 FPS · 4 ms",
+                        notice: Some("The PC lowered the bitrate"),
+                    }
                 } else {
-                    Stats::Lines { title: "Open World · Living Room PC", lines: &lines }
+                    Stats::Lines {
+                        title: "Open World · Living Room PC",
+                        lines: &lines,
+                    }
                 };
                 rects[0] = stats(&ctx, Align2::LEFT_TOP, egui::vec2(16.0, 16.0), what);
                 rects[1] = toast(&ctx, "The game started at 1920×1080.");
@@ -603,13 +813,24 @@ mod tests {
             match shape {
                 Shape::Vec(list) => list.iter().for_each(|shape| walk(shape, out)),
                 Shape::Text(text) => {
-                    let ink = text.override_text_color.or_else(|| text.galley.job.sections.first().map(|section| section.format.color)).unwrap_or(text.fallback_color);
+                    let ink = text
+                        .override_text_color
+                        .or_else(|| {
+                            text.galley
+                                .job
+                                .sections
+                                .first()
+                                .map(|section| section.format.color)
+                        })
+                        .unwrap_or(text.fallback_color);
                     out.push((text.galley.text().to_owned(), ink));
                 }
                 _ => {}
             }
         }
-        shapes.iter().for_each(|clipped| walk(&clipped.shape, &mut inks));
+        shapes
+            .iter()
+            .for_each(|clipped| walk(&clipped.shape, &mut inks));
         let primitives = ctx.tessellate(shapes, 1.0);
         let mut canvas = crate::shot::Canvas::new(1280, 800);
         canvas.update_textures(&textures);
@@ -625,7 +846,8 @@ mod tests {
     }
 
     fn luminance(ink: Color32) -> f32 {
-        (0.2126 * f32::from(ink.r()) + 0.7152 * f32::from(ink.g()) + 0.0722 * f32::from(ink.b())) / 255.0
+        (0.2126 * f32::from(ink.r()) + 0.7152 * f32::from(ink.g()) + 0.0722 * f32::from(ink.b()))
+            / 255.0
     }
 
     /// The capsule, the toast and the prompt: dark with light text over a white frame in the
@@ -634,20 +856,32 @@ mod tests {
     fn every_hud_surface_is_night_in_every_theme() {
         for compact in [false, true] {
             let (night, night_canvas, rects) = frame(Look::Night, compact);
-            assert!(night.len() >= 5, "the capsule, the toast and the prompt all drew: {night:?}");
+            assert!(
+                night.len() >= 5,
+                "the capsule, the toast and the prompt all drew: {night:?}"
+            );
             for (text, ink) in &night {
-                assert!(luminance(*ink) > 0.45, "‘{text}’ is light on the dark HUD: {ink:?}");
+                assert!(
+                    luminance(*ink) > 0.45,
+                    "‘{text}’ is light on the dark HUD: {ink:?}"
+                );
             }
             for (name, rect) in ["capsule", "toast", "prompt"].into_iter().zip(rects) {
                 let seen = fill(&night_canvas, rect);
-                assert!(seen[..3].iter().all(|c| *c < 0.3), "the {name} is dark over a white frame: {seen:?}");
+                assert!(
+                    seen[..3].iter().all(|c| *c < 0.3),
+                    "the {name} is dark over a white frame: {seen:?}"
+                );
             }
             for look in [Look::Day, Look::Oled] {
                 let (inks, canvas, same) = frame(look, compact);
                 assert_eq!(inks, night, "{look:?}: the HUD keeps its night inks");
                 for (name, rect) in ["capsule", "toast", "prompt"].into_iter().zip(same) {
                     let (a, b) = (fill(&canvas, rect), fill(&night_canvas, rect));
-                    assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.004), "{look:?}: the {name} is night's: {a:?} / {b:?}");
+                    assert!(
+                        a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.004),
+                        "{look:?}: the {name} is night's: {a:?} / {b:?}"
+                    );
                 }
             }
         }
@@ -657,18 +891,34 @@ mod tests {
     #[test]
     fn every_hud_surface_is_solid_black_with_a_rim_in_high_contrast() {
         let (inks, canvas, rects) = frame(Look::HighContrast, false);
-        assert!(inks.iter().filter(|(text, _)| text != "Open World · Living Room PC" && text != "Remote Input connected").all(|(_, ink)| *ink == Color32::WHITE), "{inks:?}");
+        assert!(
+            inks.iter()
+                .filter(|(text, _)| text != "Open World · Living Room PC"
+                    && text != "Remote Input connected")
+                .all(|(_, ink)| *ink == Color32::WHITE),
+            "{inks:?}"
+        );
         for (name, rect) in ["capsule", "toast", "prompt"].into_iter().zip(rects) {
             let inside = fill(&canvas, rect);
-            assert!(inside[..3].iter().all(|c| *c < 0.004), "the {name} is solid black: {inside:?}");
+            assert!(
+                inside[..3].iter().all(|c| *c < 0.004),
+                "the {name} is solid black: {inside:?}"
+            );
             let rim = canvas.pixel(rect.center().x as usize, rect.top() as usize + 1);
-            assert!(rim[..3].iter().all(|c| *c > 0.5), "the {name} has its rim: {rim:?}");
+            assert!(
+                rim[..3].iter().all(|c| *c > 0.5),
+                "the {name} has its rim: {rim:?}"
+            );
         }
     }
 
     fn contrast_ratio(fg: Color32, bg: [f32; 4]) -> f32 {
         fn linear(c: f32) -> f32 {
-            if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+            if c <= 0.03928 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
         }
         let l1 = 0.2126 * linear(f32::from(fg.r()) / 255.0)
             + 0.7152 * linear(f32::from(fg.g()) / 255.0)
@@ -682,23 +932,46 @@ mod tests {
     /// floor over a white frame even when overlay opacity is turned down to 20%.
     #[test]
     fn high_contrast_hud_preserves_contrast_floor_at_minimum_opacity() {
-        let min_panel = nightjar_policy::overlay::panel_alpha(*nightjar_policy::overlay::OPACITY.start());
-        let min_text = nightjar_policy::overlay::text_alpha(*nightjar_policy::overlay::OPACITY.start());
+        let min_panel =
+            nightjar_policy::overlay::panel_alpha(*nightjar_policy::overlay::OPACITY.start());
+        let min_text =
+            nightjar_policy::overlay::text_alpha(*nightjar_policy::overlay::OPACITY.start());
 
         // Non-high-contrast does fade when overlay opacity is lowered.
         theme::own_look(Look::Night);
         let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(120.0, 32.0));
-        let Shape::Vec(night_shapes) = surface_at(rect, CAPSULE_RADIUS, min_panel) else { panic!("fill and rim") };
-        let Shape::Rect(night_fill) = &night_shapes[0] else { panic!("rect fill") };
-        assert!(night_fill.fill.a() < ob::SURFACE_HUD_FILL.a(), "Night HUD fades at minimum opacity");
+        let Shape::Vec(night_shapes) = surface_at(rect, CAPSULE_RADIUS, min_panel) else {
+            panic!("fill and rim")
+        };
+        let Shape::Rect(night_fill) = &night_shapes[0] else {
+            panic!("rect fill")
+        };
+        assert!(
+            night_fill.fill.a() < ob::SURFACE_HUD_FILL.a(),
+            "Night HUD fades at minimum opacity"
+        );
 
         // High contrast stays opaque on surface_at directly and through stats_at for Micro/Compact/Lines.
         theme::own_look(Look::HighContrast);
-        let Shape::Vec(hc_shapes) = surface_at(rect, CAPSULE_RADIUS, min_panel) else { panic!("fill and rim") };
-        let Shape::Rect(hc_fill) = &hc_shapes[0] else { panic!("rect fill") };
-        let Shape::Rect(hc_rim) = &hc_shapes[1] else { panic!("rect rim") };
-        assert_eq!(hc_fill.fill, ob::GLASS_SOLID_FILL, "High Contrast fill ignores opacity reduction");
-        assert_eq!(hc_rim.stroke.color, ob::GLASS_SOLID_RIM, "High Contrast rim ignores opacity reduction");
+        let Shape::Vec(hc_shapes) = surface_at(rect, CAPSULE_RADIUS, min_panel) else {
+            panic!("fill and rim")
+        };
+        let Shape::Rect(hc_fill) = &hc_shapes[0] else {
+            panic!("rect fill")
+        };
+        let Shape::Rect(hc_rim) = &hc_shapes[1] else {
+            panic!("rect rim")
+        };
+        assert_eq!(
+            hc_fill.fill,
+            ob::GLASS_SOLID_FILL,
+            "High Contrast fill ignores opacity reduction"
+        );
+        assert_eq!(
+            hc_rim.stroke.color,
+            ob::GLASS_SOLID_RIM,
+            "High Contrast rim ignores opacity reduction"
+        );
 
         let lines = vec![("Video".to_owned(), "2560x1440 · 120 FPS".to_owned())];
         for kind in 0..3 {
@@ -708,16 +981,43 @@ mod tests {
             let mut capsule_rect = Rect::NOTHING;
             let (mut shapes, mut textures) = (Vec::new(), egui::TexturesDelta::default());
             for _ in 0..3 {
-                let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 200.0))), ..Default::default() };
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(640.0, 200.0),
+                    )),
+                    ..Default::default()
+                };
                 let output = ctx.run_ui(input, |ui| {
                     let ctx = ui.ctx().clone();
-                    ui.painter().rect_filled(ctx.content_rect(), 0, Color32::WHITE);
+                    ui.painter()
+                        .rect_filled(ctx.content_rect(), 0, Color32::WHITE);
                     let what = match kind {
-                        0 => Stats::Micro { mark: "●", health: [0x69, 0xdb, 0x7c], text: "120 · 8ms · 0%", notice: None },
-                        1 => Stats::Compact { mark: "●", health: [0x69, 0xdb, 0x7c], text: "120 FPS · 8 ms RTT · 0% loss", notice: None },
-                        _ => Stats::Lines { title: "Stream", lines: &lines },
+                        0 => Stats::Micro {
+                            mark: "●",
+                            health: [0x69, 0xdb, 0x7c],
+                            text: "120 · 8ms · 0%",
+                            notice: None,
+                        },
+                        1 => Stats::Compact {
+                            mark: "●",
+                            health: [0x69, 0xdb, 0x7c],
+                            text: "120 FPS · 8 ms RTT · 0% loss",
+                            notice: None,
+                        },
+                        _ => Stats::Lines {
+                            title: "Stream",
+                            lines: &lines,
+                        },
                     };
-                    capsule_rect = stats_at(&ctx, Align2::LEFT_TOP, egui::vec2(16.0, 16.0), what, min_panel, min_text);
+                    capsule_rect = stats_at(
+                        &ctx,
+                        Align2::LEFT_TOP,
+                        egui::vec2(16.0, 16.0),
+                        what,
+                        min_panel,
+                        min_text,
+                    );
                 });
                 textures.append(output.textures_delta);
                 shapes = output.shapes;
@@ -727,13 +1027,24 @@ mod tests {
                 match shape {
                     Shape::Vec(list) => list.iter().for_each(|shape| walk(shape, out)),
                     Shape::Text(text) => {
-                        let ink = text.override_text_color.or_else(|| text.galley.job.sections.first().map(|section| section.format.color)).unwrap_or(text.fallback_color);
+                        let ink = text
+                            .override_text_color
+                            .or_else(|| {
+                                text.galley
+                                    .job
+                                    .sections
+                                    .first()
+                                    .map(|section| section.format.color)
+                            })
+                            .unwrap_or(text.fallback_color);
                         out.push((text.galley.text().to_owned(), ink));
                     }
                     _ => {}
                 }
             }
-            shapes.iter().for_each(|clipped| walk(&clipped.shape, &mut inks));
+            shapes
+                .iter()
+                .for_each(|clipped| walk(&clipped.shape, &mut inks));
             let primitives = ctx.tessellate(shapes, 1.0);
             let mut canvas = crate::shot::Canvas::new(640, 200);
             canvas.update_textures(&textures);
@@ -741,16 +1052,35 @@ mod tests {
             textures.clear();
 
             // Sample inside the capsule's left padding (past the 2 px rim) over the white background.
-            let inside = canvas.pixel(capsule_rect.left() as usize + 3, capsule_rect.center().y as usize);
-            assert!(inside[..3].iter().all(|c| *c < 0.004), "mode {kind} stays solid black over white frame: {inside:?}");
-            let rim = canvas.pixel(capsule_rect.center().x as usize, capsule_rect.top() as usize + 1);
-            assert!(rim[..3].iter().all(|c| *c > 0.5), "mode {kind} keeps its 2 px rim: {rim:?}");
+            let inside = canvas.pixel(
+                capsule_rect.left() as usize + 3,
+                capsule_rect.center().y as usize,
+            );
+            assert!(
+                inside[..3].iter().all(|c| *c < 0.004),
+                "mode {kind} stays solid black over white frame: {inside:?}"
+            );
+            let rim = canvas.pixel(
+                capsule_rect.center().x as usize,
+                capsule_rect.top() as usize + 1,
+            );
+            assert!(
+                rim[..3].iter().all(|c| *c > 0.5),
+                "mode {kind} keeps its 2 px rim: {rim:?}"
+            );
             for (text, ink) in &inks {
                 if text == "●" || text == "Stream" {
                     continue;
                 }
-                assert_eq!(*ink, Color32::WHITE, "mode {kind} ‘{text}’ keeps full-opacity white ink");
-                assert!(contrast_ratio(*ink, inside) >= 7.0, "mode {kind} ‘{text}’ preserves >= 7:1 contrast");
+                assert_eq!(
+                    *ink,
+                    Color32::WHITE,
+                    "mode {kind} ‘{text}’ keeps full-opacity white ink"
+                );
+                assert!(
+                    contrast_ratio(*ink, inside) >= 7.0,
+                    "mode {kind} ‘{text}’ preserves >= 7:1 contrast"
+                );
             }
         }
         theme::own_palette();
@@ -760,21 +1090,49 @@ mod tests {
     #[test]
     fn the_hud_has_no_blur_and_no_shadow() {
         use crate::ui::design_tokens as tokens;
-        assert_eq!((tokens::SURFACE_HUD_BLUR, tokens::SURFACE_HUD_SHADOW_BLUR), (0.0, 0.0));
-        let Shape::Vec(shapes) = surface(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, 40.0)), CAPSULE_RADIUS) else { panic!("a fill and a rim") };
+        assert_eq!(
+            (tokens::SURFACE_HUD_BLUR, tokens::SURFACE_HUD_SHADOW_BLUR),
+            (0.0, 0.0)
+        );
+        let Shape::Vec(shapes) = surface(
+            Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, 40.0)),
+            CAPSULE_RADIUS,
+        ) else {
+            panic!("a fill and a rim")
+        };
         assert_eq!(shapes.len(), 2);
         assert!(shapes.iter().all(|shape| matches!(shape, Shape::Rect(rect) if rect.blur_width == 0.0 && rect.brush.is_none())));
     }
 
     #[test]
     fn floating_button_visibility_hides_in_captured_mode_and_unfocused() {
-        assert!(floating_button_visible(true, false, true, false, false, false));
-        assert!(!floating_button_visible(false, false, true, false, false, false), "disabled");
-        assert!(!floating_button_visible(true, true, true, false, false, false), "captured relative mouse");
-        assert!(!floating_button_visible(true, false, false, false, false, false), "unfocused");
-        assert!(!floating_button_visible(true, false, true, true, false, false), "Control Center open");
-        assert!(!floating_button_visible(true, false, true, false, true, false), "launch curtain down");
-        assert!(!floating_button_visible(true, false, true, false, false, true), "mic only");
+        assert!(floating_button_visible(
+            true, false, true, false, false, false
+        ));
+        assert!(
+            !floating_button_visible(false, false, true, false, false, false),
+            "disabled"
+        );
+        assert!(
+            !floating_button_visible(true, true, true, false, false, false),
+            "captured relative mouse"
+        );
+        assert!(
+            !floating_button_visible(true, false, false, false, false, false),
+            "unfocused"
+        );
+        assert!(
+            !floating_button_visible(true, false, true, true, false, false),
+            "Control Center open"
+        );
+        assert!(
+            !floating_button_visible(true, false, true, false, true, false),
+            "launch curtain down"
+        );
+        assert!(
+            !floating_button_visible(true, false, true, false, false, true),
+            "mic only"
+        );
     }
 
     /// Held sideways, open or folded, the orb clears the on-screen controller's right bumper above
@@ -786,8 +1144,18 @@ mod tests {
         for size in [egui::vec2(951.0, 669.0), egui::vec2(678.0, 466.0)] {
             let screen = Rect::from_min_size(egui::Pos2::ZERO, size);
             let (norm_x, norm_y) = duo_orb_place(screen, false);
-            let orb = FloatingOrbState { norm_x, norm_y, ..Default::default() }.rect_in(screen);
-            let bounds = PadBounds { x: 0.0, y: 0.0, w: size.x, h: size.y };
+            let orb = FloatingOrbState {
+                norm_x,
+                norm_y,
+                ..Default::default()
+            }
+            .rect_in(screen);
+            let bounds = PadBounds {
+                x: 0.0,
+                y: 0.0,
+                w: size.x,
+                h: size.y,
+            };
             let rect = |id| {
                 let (x, y, w, h) = bounds.control_rect(id, layout.controls[&id], 1.0);
                 Rect::from_center_size(egui::pos2(x, y), egui::vec2(w, h))
@@ -795,10 +1163,19 @@ mod tests {
             assert!(!orb.intersects(rect(ControlId::Rb)), "{size:?}: {orb:?}");
             // B is the right third of the face buttons' middle row.
             let face = rect(ControlId::FaceCluster);
-            let b = Rect::from_min_max(face.min + face.size() * egui::vec2(0.66, 0.33), face.max - face.size() * egui::vec2(0.0, 0.33));
+            let b = Rect::from_min_max(
+                face.min + face.size() * egui::vec2(0.66, 0.33),
+                face.max - face.size() * egui::vec2(0.0, 0.33),
+            );
             assert!(!orb.intersects(b), "{size:?}: {orb:?} {b:?}");
         }
-        assert_eq!(duo_orb_place(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(669.0, 951.0)), true), LOWER_PANE_ORB);
+        assert_eq!(
+            duo_orb_place(
+                Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(669.0, 951.0)),
+                true
+            ),
+            LOWER_PANE_ORB
+        );
     }
 
     #[test]
@@ -874,28 +1251,43 @@ mod tests {
 
         // 1. Hover enter consumes motion; hover leave clears hover once and passes to stream.
         assert_eq!(
-            orb.route_mouse_event(OrbMouseEvent::Motion { pos: inside, buttons_down: false }),
+            orb.route_mouse_event(OrbMouseEvent::Motion {
+                pos: inside,
+                buttons_down: false
+            }),
             OrbPointerRouting::ConsumeInOrb
         );
         assert!(orb.hovered);
         assert_eq!(
-            orb.route_mouse_event(OrbMouseEvent::Motion { pos: outside, buttons_down: false }),
+            orb.route_mouse_event(OrbMouseEvent::Motion {
+                pos: outside,
+                buttons_down: false
+            }),
             OrbPointerRouting::PassToStreamAndClearHover
         );
         assert!(!orb.hovered);
         assert_eq!(
-            orb.route_mouse_event(OrbMouseEvent::Motion { pos: outside, buttons_down: false }),
+            orb.route_mouse_event(OrbMouseEvent::Motion {
+                pos: outside,
+                buttons_down: false
+            }),
             OrbPointerRouting::PassToStream
         );
 
         // 2. External drag crossing over the orb and releasing on top of it NEVER swallows
         // mouse-up or hijacks motion.
         assert_eq!(
-            orb.route_mouse_event(OrbMouseEvent::Motion { pos: inside, buttons_down: true }),
+            orb.route_mouse_event(OrbMouseEvent::Motion {
+                pos: inside,
+                buttons_down: true
+            }),
             OrbPointerRouting::PassToStream
         );
         assert_eq!(
-            orb.route_mouse_event(OrbMouseEvent::ButtonUp { pos: inside, primary: true }),
+            orb.route_mouse_event(OrbMouseEvent::ButtonUp {
+                pos: inside,
+                primary: true
+            }),
             OrbPointerRouting::PassToStream
         );
         assert!(!orb.pointer_down && !orb.dragging);
@@ -903,26 +1295,44 @@ mod tests {
         // 3. Non-primary (right) click over orb passes through idle AND does not corrupt
         // pointer_down during an active orb drag.
         assert_eq!(
-            orb.route_mouse_event(OrbMouseEvent::ButtonDown { pos: inside, primary: false }),
+            orb.route_mouse_event(OrbMouseEvent::ButtonDown {
+                pos: inside,
+                primary: false
+            }),
             OrbPointerRouting::PassToStream
         );
         assert!(!orb.pointer_down);
         assert_eq!(
-            orb.route_mouse_event(OrbMouseEvent::ButtonDown { pos: inside, primary: true }),
+            orb.route_mouse_event(OrbMouseEvent::ButtonDown {
+                pos: inside,
+                primary: true
+            }),
             OrbPointerRouting::ConsumeInOrb
         );
         assert!(orb.pointer_down);
         assert_eq!(
-            orb.route_mouse_event(OrbMouseEvent::ButtonDown { pos: inside, primary: false }),
+            orb.route_mouse_event(OrbMouseEvent::ButtonDown {
+                pos: inside,
+                primary: false
+            }),
             OrbPointerRouting::PassToStream
         );
         assert_eq!(
-            orb.route_mouse_event(OrbMouseEvent::ButtonUp { pos: inside, primary: false }),
+            orb.route_mouse_event(OrbMouseEvent::ButtonUp {
+                pos: inside,
+                primary: false
+            }),
             OrbPointerRouting::PassToStream
         );
-        assert!(orb.pointer_down, "right-click must not clear active primary orb drag");
+        assert!(
+            orb.pointer_down,
+            "right-click must not clear active primary orb drag"
+        );
         assert_eq!(
-            orb.route_mouse_event(OrbMouseEvent::Motion { pos: outside, buttons_down: true }),
+            orb.route_mouse_event(OrbMouseEvent::Motion {
+                pos: outside,
+                buttons_down: true
+            }),
             OrbPointerRouting::ConsumeInOrb
         );
 
@@ -978,8 +1388,14 @@ mod tests {
         }
         assert!(!orb.dragging);
         assert!(!orb.hovered);
-        assert!(orb.clear_hover_after_snap, "snapping away from cursor must schedule PointerGone");
-        assert!(!orb.over_orb(mid), "last_rect must reflect snapped position immediately");
+        assert!(
+            orb.clear_hover_after_snap,
+            "snapping away from cursor must schedule PointerGone"
+        );
+        assert!(
+            !orb.over_orb(mid),
+            "last_rect must reflect snapped position immediately"
+        );
     }
 
     /// Hidden (the focus went for a moment, as folding does) and shown again, the orb takes no tap
@@ -990,7 +1406,10 @@ mod tests {
         let ctx = Context::default();
         let mut orb = FloatingOrbState::default();
         let lay_out = |orb: &mut FloatingOrbState| {
-            let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
             let mut out = ctx.run_ui(input, |ui| {
                 floating_orb(ui.ctx(), orb);
             });
@@ -1012,7 +1431,7 @@ mod tests {
     /// and never stands on the camera.
     #[test]
     fn on_the_outer_screen_the_orb_reaches_the_cameras_side() {
-        use crate::ui::safe_area::{set_mobile_context, Duo, MobileContext, SafeAreaInsets};
+        use crate::ui::safe_area::{Duo, MobileContext, SafeAreaInsets, set_mobile_context};
         let sideways = egui::vec2(678.0, 466.0);
         for (size, left, right, camera) in [
             (sideways, 84.0, 0.0, egui::pos2(42.0, 42.0)),
@@ -1020,22 +1439,58 @@ mod tests {
             (egui::vec2(466.0, 678.0), 0.0, 84.0, egui::pos2(424.0, 42.0)),
         ] {
             let screen = Rect::from_min_size(egui::pos2(0.0, 0.0), size);
-            let safe = SafeAreaInsets { left, right, bottom: 34.0, ..SafeAreaInsets::ZERO };
-            for (x, y) in [(0.0, 0.0), (0.0, 0.5), (0.0, 1.0), (1.0, 0.0), (1.0, 0.5), (1.0, 1.0)] {
+            let safe = SafeAreaInsets {
+                left,
+                right,
+                bottom: 34.0,
+                ..SafeAreaInsets::ZERO
+            };
+            for (x, y) in [
+                (0.0, 0.0),
+                (0.0, 0.5),
+                (0.0, 1.0),
+                (1.0, 0.0),
+                (1.0, 0.5),
+                (1.0, 1.0),
+            ] {
                 let ctx = Context::default();
-                set_mobile_context(&ctx, MobileContext { safe, duo: Some(Duo::default()), ..MobileContext::default() });
-                let mut orb = FloatingOrbState { norm_x: x, norm_y: y, ..FloatingOrbState::default() };
+                set_mobile_context(
+                    &ctx,
+                    MobileContext {
+                        safe,
+                        duo: Some(Duo::default()),
+                        ..MobileContext::default()
+                    },
+                );
+                let mut orb = FloatingOrbState {
+                    norm_x: x,
+                    norm_y: y,
+                    ..FloatingOrbState::default()
+                };
                 for _ in 0..2 {
-                    let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+                    let input = egui::RawInput {
+                        screen_rect: Some(screen),
+                        ..Default::default()
+                    };
                     let mut out = ctx.run_ui(input, |ui| {
                         floating_orb(ui.ctx(), &mut orb);
                     });
                     out.textures_delta.clear();
                 }
                 let at = orb.last_rect.expect("drawn");
-                let gap = if x == 0.0 { at.left() } else { size.x - at.right() };
-                assert!((gap - FLOATING_ORB_MARGIN).abs() < 1.0, "{size:?} {x} {y}: {at:?}");
-                assert!(!Rect::from_center_size(camera, Vec2::splat(80.0)).intersects(at), "{size:?} {x} {y}: {at:?}");
+                let gap = if x == 0.0 {
+                    at.left()
+                } else {
+                    size.x - at.right()
+                };
+                assert!(
+                    (gap - FLOATING_ORB_MARGIN).abs() < 1.0,
+                    "{size:?} {x} {y}: {at:?}"
+                );
+                assert!(
+                    !Rect::from_center_size(camera, Vec2::splat(80.0)).intersects(at),
+                    "{size:?} {x} {y}: {at:?}"
+                );
                 assert!(screen.contains_rect(at), "{at:?}");
             }
         }
@@ -1044,16 +1499,28 @@ mod tests {
     /// iPhone Duo: half open the orb stands below the fold, between the triggers; flat, it returns.
     #[test]
     fn on_a_half_open_duo_the_orb_stands_below_the_fold() {
-        use crate::ui::safe_area::{set_mobile_context, Duo, MobileContext};
+        use crate::ui::safe_area::{Duo, MobileContext, set_mobile_context};
         let screen = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(669.0, 951.0));
         let fold = Rect::from_min_size(egui::pos2(0.0, 455.5), egui::vec2(669.0, 40.0));
         let ctx = Context::default();
         let mut orb = FloatingOrbState::default();
         let mut place = |fold: Option<Rect>| {
-            set_mobile_context(&ctx, MobileContext { duo: Some(Duo { fold, ..Duo::default() }), ..MobileContext::default() });
+            set_mobile_context(
+                &ctx,
+                MobileContext {
+                    duo: Some(Duo {
+                        fold,
+                        ..Duo::default()
+                    }),
+                    ..MobileContext::default()
+                },
+            );
             // egui learns a new area's size in its first frame and places it right from the second.
             for _ in 0..2 {
-                let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                };
                 let mut out = ctx.run_ui(input, |ui| {
                     floating_orb(ui.ctx(), &mut orb);
                 });
@@ -1062,8 +1529,161 @@ mod tests {
             orb.last_rect.expect("drawn")
         };
         let half = place(Some(fold));
-        assert!(half.top() > fold.bottom() && (half.center().x - 334.5).abs() < 2.0, "{half:?}");
+        assert!(
+            half.top() > fold.bottom() && (half.center().x - 334.5).abs() < 2.0,
+            "{half:?}"
+        );
         let flat = place(None);
         assert!(flat.top() < fold.top() && flat.right() > 600.0, "{flat:?}");
+    }
+
+    #[test]
+    fn agent_banner_renders_only_when_active_or_paused_with_zero_blur() {
+        use rubylight_native_api::mcp_ipc::{AgentHudSnapshot, AgentState, DEFAULT_PANIC_HOTKEY};
+
+        let ctx = Context::default();
+        theme::own_look(Look::Night);
+        theme::apply(&ctx);
+        theme::set_over_video(&ctx, true);
+
+        let idle = AgentHudSnapshot {
+            enabled: true,
+            active: false,
+            paused: false,
+            state: AgentState::Idle,
+            takeover_hotkey: DEFAULT_PANIC_HOTKEY.to_owned(),
+            cooldown_remaining_ms: 0,
+            recent_actions: Vec::new(),
+        };
+        let mut shown = None;
+        let mut out_idle = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 720.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                shown = agent_banner(ui.ctx(), &idle);
+            },
+        );
+        out_idle.textures_delta.clear();
+        assert!(shown.is_none(), "idle agent must not draw banner");
+
+        let active = AgentHudSnapshot {
+            active: true,
+            state: AgentState::Active,
+            ..idle.clone()
+        };
+        let mut active_shapes = Vec::new();
+        for _ in 0..2 {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 720.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    shown = agent_banner(ui.ctx(), &active);
+                },
+            );
+            out.textures_delta.clear();
+            active_shapes = out.shapes;
+        }
+        assert!(shown.is_some(), "active agent must draw banner");
+        let mut saw_border = false;
+        let mut saw_label = false;
+        let mut saw_blur = false;
+        fn walk(shape: &Shape, saw_border: &mut bool, saw_label: &mut bool, saw_blur: &mut bool) {
+            match shape {
+                Shape::Vec(v) => v
+                    .iter()
+                    .for_each(|s| walk(s, saw_border, saw_label, saw_blur)),
+                Shape::Rect(r) => {
+                    if r.blur_width > 0.0 {
+                        *saw_blur = true;
+                    }
+                    if r.rect.width() >= 1279.0 && r.rect.height() >= 719.0 && r.stroke.width == 2.0
+                    {
+                        *saw_border = true;
+                    }
+                }
+                Shape::Text(t) if t.galley.text().contains("AI AGENT ACTIVE") => {
+                    *saw_label = true;
+                }
+                _ => {}
+            }
+        }
+        active_shapes
+            .iter()
+            .for_each(|c| walk(&c.shape, &mut saw_border, &mut saw_label, &mut saw_blur));
+        assert!(saw_border, "must draw 2 px perimeter border");
+        assert!(saw_label, "must draw AI AGENT ACTIVE badge");
+        assert!(!saw_blur, "banner and border must be zero-blur");
+
+        let paused = AgentHudSnapshot {
+            active: false,
+            paused: true,
+            state: AgentState::HumanPaused,
+            cooldown_remaining_ms: 2_500,
+            ..idle
+        };
+        let mut paused_shapes = Vec::new();
+        for _ in 0..2 {
+            let mut out_paused = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 720.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    shown = agent_banner(ui.ctx(), &paused);
+                },
+            );
+            out_paused.textures_delta.clear();
+            paused_shapes = out_paused.shapes;
+        }
+        assert!(shown.is_some(), "paused agent must draw banner");
+        let mut saw_paused_border = false;
+        let mut saw_paused_label = false;
+        let mut saw_paused_blur = false;
+        fn walk_paused(shape: &Shape, b: &mut bool, l: &mut bool, blur: &mut bool) {
+            match shape {
+                Shape::Vec(v) => v.iter().for_each(|s| walk_paused(s, b, l, blur)),
+                Shape::Rect(r) => {
+                    if r.blur_width > 0.0 {
+                        *blur = true;
+                    }
+                    if r.rect.width() >= 1279.0 && r.rect.height() >= 719.0 && r.stroke.width == 2.0
+                    {
+                        *b = true;
+                    }
+                }
+                Shape::Text(t) if t.galley.text().contains("AI AGENT PAUSED") => {
+                    *l = true;
+                }
+                _ => {}
+            }
+        }
+        paused_shapes.iter().for_each(|c| {
+            walk_paused(
+                &c.shape,
+                &mut saw_paused_border,
+                &mut saw_paused_label,
+                &mut saw_paused_blur,
+            )
+        });
+        assert!(saw_paused_border, "paused state must keep 2 px border");
+        assert!(
+            saw_paused_label,
+            "paused state must draw AI AGENT PAUSED badge"
+        );
+        assert!(!saw_paused_blur, "paused state must remain zero-blur");
+        theme::own_palette();
     }
 }

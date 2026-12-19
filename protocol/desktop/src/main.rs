@@ -29,6 +29,7 @@ mod link_channel;
 mod live_glass;
 mod logfile;
 mod logpipe;
+mod mcp_bridge;
 mod move_watch;
 mod network_test;
 mod open_play;
@@ -137,7 +138,12 @@ struct App {
     /// Where Export latency CSV saves the last stream's measurements, being chosen.
     latency_csv_file: Option<sdl::FileChoice>,
     /// Active `.cube` file picker request for importing a 3D LUT into `(kind, display_id, display_name)`.
-    color_lut_file: Option<(nightjar_policy::color_lut::LutKind, String, String, sdl::FileChoice)>,
+    color_lut_file: Option<(
+        nightjar_policy::color_lut::LutKind,
+        String,
+        String,
+        sdl::FileChoice,
+    )>,
     /// A folder to download into, or a file to upload, being chosen for the shared folder browser.
     folder_pick: Option<(FolderPick, sdl::FileChoice)>,
     /// The network read for a start, which waits for it.
@@ -262,6 +268,8 @@ struct App {
     hdr_probed_for_settings: bool,
     /// A save failed this run and the player was told: the one notice a run gives for it.
     save_failed_told: bool,
+    /// Optional localhost MCP IPC bridge (None unless `--enable-mcp-bridge` is passed).
+    mcp_bridge: Option<mcp_bridge::McpBridge>,
     /// Events queued by iOS's `SDL_AppEvent` callback for the next `SDL_AppIterate` pass.
     #[cfg(any(target_os = "ios", target_os = "tvos"))]
     pending_ios_events: Vec<SDL_Event>,
@@ -289,7 +297,12 @@ mod ios_main {
         nightjar_core::http::set_app_version(VERSION);
         // SAFETY: SDL_RunApp hands control to UIKit's UIApplicationMain and invokes `sdl_main`.
         let code = unsafe {
-            SDL_RunApp(0, std::ptr::null_mut(), Some(sdl_main), std::ptr::null_mut())
+            SDL_RunApp(
+                0,
+                std::ptr::null_mut(),
+                Some(sdl_main),
+                std::ptr::null_mut(),
+            )
         };
         if code != 0 {
             std::process::exit(code);
@@ -328,6 +341,7 @@ mod ios_main {
             },
             None,
             false,
+            cli::McpBridgeCli::default(),
         ) {
             Ok(app) => {
                 let state = Box::new(IosState {
@@ -355,10 +369,7 @@ mod ios_main {
         }
     }
 
-    unsafe extern "C" fn app_event(
-        appstate: *mut c_void,
-        event: *mut SDL_Event,
-    ) -> SDL_AppResult {
+    unsafe extern "C" fn app_event(appstate: *mut c_void, event: *mut SDL_Event) -> SDL_AppResult {
         if appstate.is_null() || event.is_null() {
             return SDL_APP_CONTINUE;
         }
@@ -556,6 +567,13 @@ fn main() {
     let (args, kms_flag) = kms::split_flag(args);
     kms::set_flag(kms_flag);
     let (args, disable_ui_gamepad) = cli::split_disable_ui_gamepad(args);
+    let (args, mcp_bridge_cli) = match cli::split_mcp_bridge(args) {
+        Ok(res) => res,
+        Err(e) => {
+            eprintln!("nightjar: {e}");
+            std::process::exit(64);
+        }
+    };
     let (args, second_screen_join) = second_screen::split_join(args);
     let usage_box = cli::shows_usage_box(cli::HAS_CONSOLE, &args);
     let (mut launch, link) = match cli::parse(args) {
@@ -663,6 +681,7 @@ fn main() {
         },
         link,
         disable_ui_gamepad,
+        mcp_bridge_cli,
     ) {
         eprintln!("nightjar: {e}");
         if error_box {
@@ -690,8 +709,16 @@ fn run(
     started: open_play::Started,
     link: Option<String>,
     cli_disable_ui_gamepad: bool,
+    mcp_bridge_cli: cli::McpBridgeCli,
 ) -> Result<(), String> {
-    let Some(mut app) = init_app_or_restart(launch, started, link, cli_disable_ui_gamepad)? else {
+    let Some(mut app) = init_app_or_restart(
+        launch,
+        started,
+        link,
+        cli_disable_ui_gamepad,
+        mcp_bridge_cli,
+    )?
+    else {
         return Ok(());
     };
     while app.running {
@@ -706,8 +733,15 @@ fn init_app_or_restart(
     started: open_play::Started,
     link: Option<String>,
     cli_disable_ui_gamepad: bool,
+    mcp_bridge_cli: cli::McpBridgeCli,
 ) -> Result<Option<Box<App>>, String> {
-    init_app_inner(launch, started, link, cli_disable_ui_gamepad)
+    init_app_inner(
+        launch,
+        started,
+        link,
+        cli_disable_ui_gamepad,
+        mcp_bridge_cli,
+    )
 }
 
 #[cfg(any(target_os = "ios", target_os = "tvos"))]
@@ -716,9 +750,16 @@ fn init_app(
     started: open_play::Started,
     link: Option<String>,
     cli_disable_ui_gamepad: bool,
+    mcp_bridge_cli: cli::McpBridgeCli,
 ) -> Result<Box<App>, String> {
-    init_app_inner(launch, started, link, cli_disable_ui_gamepad)?
-        .ok_or_else(|| "unexpected restart request on iOS".to_owned())
+    init_app_inner(
+        launch,
+        started,
+        link,
+        cli_disable_ui_gamepad,
+        mcp_bridge_cli,
+    )?
+    .ok_or_else(|| "unexpected restart request on iOS".to_owned())
 }
 
 fn init_app_inner(
@@ -726,6 +767,7 @@ fn init_app_inner(
     started: open_play::Started,
     link: Option<String>,
     cli_disable_ui_gamepad: bool,
+    mcp_bridge_cli: cli::McpBridgeCli,
 ) -> Result<Option<Box<App>>, String> {
     startup::register_hooks();
     startup::init_sdl()?;
@@ -972,7 +1014,11 @@ fn init_app_inner(
                         crate::strings::tr(crate::strings::PAIRING_KEY_UNREADABLE)
                     );
                     // The first-run screen keeps saying this (identity_error); a toast now, no modal over startup.
-                    launcher.toast(format!("{}: {}", crate::strings::tr("No pairing key"), reason));
+                    launcher.toast(format!(
+                        "{}: {}",
+                        crate::strings::tr("No pairing key"),
+                        reason
+                    ));
                     launcher.identity_error = Some(reason);
                     identity_unreadable = true;
                     None
@@ -985,7 +1031,11 @@ fn init_app_inner(
                     "{} ({e})",
                     crate::strings::tr(crate::strings::PAIRING_KEY_UNREADABLE)
                 );
-                launcher.toast(format!("{}: {}", crate::strings::tr("No pairing key"), reason));
+                launcher.toast(format!(
+                    "{}: {}",
+                    crate::strings::tr("No pairing key"),
+                    reason
+                ));
                 launcher.identity_error = Some(reason);
                 identity_unreadable = true;
                 None
@@ -1088,7 +1138,7 @@ fn init_app_inner(
         trigger_nav: app::TriggerNav::default(),
         nav_repeat: nav_repeat::NavRepeat::default(),
         cli_disable_ui_gamepad,
-        tray: tray::SystemTray::new(waker),
+        tray: tray::SystemTray::new(waker.clone()),
         ui_feedback: ui_feedback::UiFeedbackPlayer::new(),
         quit_requested: false,
         pointer: handheld::Pointer::new(handheld::gamescope()),
@@ -1146,6 +1196,11 @@ fn init_app_inner(
         window_changed: true,
         hdr_probed_for_settings: false,
         save_failed_told,
+        mcp_bridge: if mcp_bridge_cli.enabled {
+            Some(mcp_bridge::McpBridge::start(&mcp_bridge_cli, waker)?)
+        } else {
+            None
+        },
         #[cfg(any(target_os = "ios", target_os = "tvos"))]
         pending_ios_events: Vec::new(),
     };
@@ -1179,13 +1234,15 @@ impl App {
         if !self.running {
             return;
         }
-        self.updates.hold(self.streaming.is_some() || self.launch_pending());
+        self.updates
+            .hold(self.streaming.is_some() || self.launch_pending());
         if self.streaming.is_some() {
             // The stream watches the network itself (`RoamWatch`), and the launcher's pages are
             // not on screen to show it.
             self.network_watch.pace(network::Pace::Paused);
             self.stream_frame();
         } else {
+            self.poll_mcp_bridge_idle();
             self.launcher_frame();
         }
         self.open_play_step();

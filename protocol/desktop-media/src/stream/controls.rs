@@ -733,6 +733,364 @@ impl Streaming {
         });
     }
 
+    /// Current lock-free physical human-input preemption epoch.
+    pub fn human_input_epoch(&self) -> u64 {
+        self.direct_motion.human_input_epoch()
+    }
+
+    /// Returns whether the physical `Ctrl+Alt+Esc` panic kill-switch was triggered (without clearing).
+    pub fn panic_kill_triggered(&self) -> bool {
+        self.direct_motion.panic_kill_triggered()
+    }
+
+    /// Atomically reads and clears the physical `Ctrl+Alt+Esc` panic kill-switch latch.
+    pub fn take_panic_kill_triggered(&self) -> bool {
+        self.direct_motion.take_panic_kill()
+    }
+
+    /// Immediately releases all locally held keys/buttons and latches the panic kill-switch flag.
+    pub fn trigger_panic_kill(&mut self) {
+        self.raise_all_keys();
+        self.direct_motion.trigger_panic_kill();
+    }
+
+    /// Returns the active display geometry mapping logical window units to stream pixels.
+    pub fn display_geometry(
+        &self,
+        window: *mut SDL_Window,
+    ) -> rubylight_native_api::mcp_ipc::DisplayGeometry {
+        let stream_w = self.facts.width.max(1) as u32;
+        let stream_h = self.facts.height.max(1) as u32;
+        let (mut logical_w, mut logical_h, mut dpi_scale) = (stream_w, stream_h, 1.0_f32);
+        if !window.is_null() {
+            let (mut ww, mut wh) = (0_i32, 0_i32);
+            // SAFETY: `window` is a live SDL window on the main thread.
+            unsafe {
+                SDL_GetWindowSize(window, &mut ww, &mut wh);
+                let scale = SDL_GetWindowDisplayScale(window);
+                if scale.is_finite() && scale > 0.0 {
+                    dpi_scale = scale;
+                }
+            }
+            if ww > 0 && wh > 0 {
+                logical_w = ww as u32;
+                logical_h = wh as u32;
+            }
+        }
+        rubylight_native_api::mcp_ipc::DisplayGeometry {
+            stream_width: stream_w,
+            stream_height: stream_h,
+            logical_width: logical_w,
+            logical_height: logical_h,
+            dpi_scale,
+            display_id: None,
+            spectator_isolated: false,
+        }
+    }
+
+    /// Returns `(held_keys, held_buttons)` currently tracked by the stream.
+    pub fn mcp_held_counts(&self) -> (usize, usize) {
+        (self.keys_down.len(), self.mouse_down.len())
+    }
+
+    /// Builds a lightweight telemetry snapshot for `DevTelemetry`.
+    pub fn mcp_telemetry(
+        &self,
+        mcp_idle_overhead_us: u64,
+    ) -> rubylight_native_api::mcp_ipc::TelemetrySnapshot {
+        let stats = self.session.stats();
+        let (network_ms, jitter_buffer_ms) = stats
+            .rtt
+            .map(|(rtt, var)| (rtt.as_secs_f64() * 1000.0, var.as_secs_f64() * 1000.0))
+            .unwrap_or((0.0, 0.0));
+        let bytes = stats
+            .video
+            .packets_received
+            .saturating_mul(self.facts.packet_size.max(0) as u64);
+        let chroma_444 = self.facts.format & nightjar_core::sdp::VIDEO_FORMAT_MASK_YUV444 != 0;
+        let hdr = present::hdr_negotiated(self.settings.hdr, self.facts.format);
+        rubylight_native_api::mcp_ipc::TelemetrySnapshot {
+            frames: stats.video.frames_completed,
+            packets: stats.video.packets_received,
+            bytes,
+            idr_requests: stats.frames_need_idr,
+            frames_lost_on_send: stats.video.frame_drops,
+            frames_replaced: self.replaced_pictures(),
+            fps: self.facts.fps.max(0) as f64,
+            capture_ms: 0.0,
+            encode_ms: 0.0,
+            network_ms,
+            decode_ms: 0.0,
+            present_ms: 0.0,
+            pacing_variance_ms: jitter_buffer_ms,
+            jitter_buffer_ms,
+            packet_loss_pct: if stats.video.frames_completed > 0 {
+                (stats.video.frame_drops as f64
+                    / (stats.video.frames_completed + stats.video.frame_drops) as f64)
+                    * 100.0
+            } else {
+                0.0
+            },
+            bitrate_kbps: self.bitrate_kbps.max(self.facts.bitrate_kbps.max(0) as u32),
+            codec: codec_name(self.facts.format).to_ascii_lowercase(),
+            chroma_444,
+            hdr,
+            mcp_idle_overhead_us,
+        }
+    }
+
+    /// Injects an authorized agent mouse action through `self.session.input(...)`.
+    /// Never bumps the physical human-input preemption epoch.
+    pub fn apply_agent_mouse(
+        &mut self,
+        req: &rubylight_native_api::mcp_ipc::MouseActionReq,
+        geom: &rubylight_native_api::mcp_ipc::DisplayGeometry,
+    ) -> Result<(), String> {
+        use rubylight_native_api::mcp_ipc::{MouseActionKind, MouseButton};
+        let ref_w = geom.stream_width.clamp(1, i16::MAX as u32) as i16;
+        let ref_h = geom.stream_height.clamp(1, i16::MAX as u32) as i16;
+        let map_pt = |x: f64, y: f64| -> Result<(i16, i16), String> {
+            let (px, py) = geom.logical_to_stream(x, y).map_err(str::to_owned)?;
+            let sx = ((px as u64 * ref_w as u64) / geom.stream_width.max(1) as u64)
+                .min((ref_w - 1) as u64) as i16;
+            let sy = ((py as u64 * ref_h as u64) / geom.stream_height.max(1) as u64)
+                .min((ref_h - 1) as u64) as i16;
+            Ok((sx, sy))
+        };
+        let start_pt = match (req.x, req.y) {
+            (Some(x), Some(y)) => Some(map_pt(x, y)?),
+            (None, None) => None,
+            _ => return Err("both x and y must be provided together".to_owned()),
+        };
+        let btn = agent_mouse_button(req.button.unwrap_or(MouseButton::Left));
+        let mut send_err: Option<String> = None;
+
+        match req.kind {
+            MouseActionKind::Move => {
+                let (x, y) = start_pt.ok_or_else(|| "move requires x and y".to_owned())?;
+                self.session.input(|q| {
+                    if let Err(e) = q.send_mouse_position(x, y, ref_w, ref_h) {
+                        send_err = Some(e.to_string());
+                    }
+                });
+            }
+            MouseActionKind::Click => {
+                self.session.input(|q| {
+                    if let Some((x, y)) = start_pt
+                        && let Err(e) = q.send_mouse_position(x, y, ref_w, ref_h)
+                    {
+                        send_err = Some(e.to_string());
+                        return;
+                    }
+                    if let Err(e) = q
+                        .send_mouse_button(btn, true)
+                        .and_then(|()| q.send_mouse_button(btn, false))
+                    {
+                        send_err = Some(e.to_string());
+                    }
+                });
+            }
+            MouseActionKind::DoubleClick => {
+                self.session.input(|q| {
+                    if let Some((x, y)) = start_pt
+                        && let Err(e) = q.send_mouse_position(x, y, ref_w, ref_h)
+                    {
+                        send_err = Some(e.to_string());
+                        return;
+                    }
+                    for _ in 0..2 {
+                        if let Err(e) = q
+                            .send_mouse_button(btn, true)
+                            .and_then(|()| q.send_mouse_button(btn, false))
+                        {
+                            send_err = Some(e.to_string());
+                            return;
+                        }
+                    }
+                });
+            }
+            MouseActionKind::RightClick => {
+                let right = agent_mouse_button(MouseButton::Right);
+                self.session.input(|q| {
+                    if let Some((x, y)) = start_pt
+                        && let Err(e) = q.send_mouse_position(x, y, ref_w, ref_h)
+                    {
+                        send_err = Some(e.to_string());
+                        return;
+                    }
+                    if let Err(e) = q
+                        .send_mouse_button(right, true)
+                        .and_then(|()| q.send_mouse_button(right, false))
+                    {
+                        send_err = Some(e.to_string());
+                    }
+                });
+            }
+            MouseActionKind::Down => {
+                self.mouse_down.insert(btn);
+                self.session.input(|q| {
+                    if let Some((x, y)) = start_pt
+                        && let Err(e) = q.send_mouse_position(x, y, ref_w, ref_h)
+                    {
+                        send_err = Some(e.to_string());
+                        return;
+                    }
+                    if let Err(e) = q.send_mouse_button(btn, true) {
+                        send_err = Some(e.to_string());
+                    }
+                });
+            }
+            MouseActionKind::Up => {
+                self.mouse_down.remove(&btn);
+                self.session.input(|q| {
+                    if let Some((x, y)) = start_pt
+                        && let Err(e) = q.send_mouse_position(x, y, ref_w, ref_h)
+                    {
+                        send_err = Some(e.to_string());
+                        return;
+                    }
+                    if let Err(e) = q.send_mouse_button(btn, false) {
+                        send_err = Some(e.to_string());
+                    }
+                });
+            }
+            MouseActionKind::Drag => {
+                let (x, y) = start_pt.ok_or_else(|| "drag requires x and y".to_owned())?;
+                let (to_x, to_y) = match (req.to_x, req.to_y) {
+                    (Some(tx), Some(ty)) => map_pt(tx, ty)?,
+                    _ => return Err("drag requires to_x and to_y".to_owned()),
+                };
+                self.session.input(|q| {
+                    if let Err(e) = q
+                        .send_mouse_position(x, y, ref_w, ref_h)
+                        .and_then(|()| q.send_mouse_button(btn, true))
+                        .and_then(|()| q.send_mouse_position(to_x, to_y, ref_w, ref_h))
+                        .and_then(|()| q.send_mouse_button(btn, false))
+                    {
+                        send_err = Some(e.to_string());
+                    }
+                });
+            }
+            MouseActionKind::Scroll => {
+                self.session.input(|q| {
+                    if let Some((x, y)) = start_pt
+                        && let Err(e) = q.send_mouse_position(x, y, ref_w, ref_h)
+                    {
+                        send_err = Some(e.to_string());
+                        return;
+                    }
+                    if let Err(e) =
+                        q.send_wheel_turn(f64::from(req.scroll_x), f64::from(req.scroll_y))
+                    {
+                        send_err = Some(e.to_string());
+                    }
+                });
+            }
+        }
+        match send_err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    /// Injects authorized agent UTF-8 text through `self.session.input(...)`.
+    /// Never bumps the physical human-input preemption epoch.
+    pub fn apply_agent_text(&mut self, text: &str) -> Result<(), String> {
+        if text.is_empty() {
+            return Ok(());
+        }
+        let mut send_err: Option<String> = None;
+        self.session.input(|q| {
+            if let Err(e) = q.send_text(text) {
+                send_err = Some(e.to_string());
+            }
+        });
+        match send_err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    /// Injects an authorized agent hotkey chord (press in order, release in reverse order)
+    /// through `self.session.input(...)`. Never bumps the physical human-input preemption epoch.
+    pub fn apply_agent_hotkey(&mut self, keys: &[String]) -> Result<(), String> {
+        if keys.is_empty() {
+            return Err("hotkey requires at least one key".to_owned());
+        }
+        let mut resolved = Vec::with_capacity(keys.len());
+        let mut combined_mods = 0u8;
+        let mut has_esc = false;
+        for name in keys {
+            let (vk, mod_bit, flags) =
+                agent_vk_for_name(name).ok_or_else(|| format!("unknown hotkey key: {name}"))?;
+            if mod_bit == modifier::META && !self.system_keys() {
+                return Err(tr(MSG_SHORTCUT_NEEDS_SYSTEM_KEYS).to_owned());
+            }
+            if vk == 0x1B {
+                has_esc = true;
+            }
+            combined_mods |= mod_bit;
+            resolved.push((vk, mod_bit, flags));
+        }
+        if has_esc && (combined_mods & modifier::CTRL) != 0 && (combined_mods & modifier::ALT) != 0
+        {
+            return Err("agent cannot invoke the panic kill-switch chord".to_owned());
+        }
+        let mut send_err: Option<String> = None;
+        self.session.input(|q| {
+            let mut active_mods = 0u8;
+            let mut pressed: Vec<(u16, u8, u8)> = Vec::with_capacity(resolved.len());
+            for &(vk, mod_bit, flags) in &resolved {
+                active_mods |= mod_bit;
+                if let Err(e) = q.send_keyboard(0x8000 | vk, true, active_mods, flags) {
+                    send_err = Some(e.to_string());
+                    break;
+                }
+                pressed.push((vk, active_mods, flags));
+            }
+            for (vk, mods, flags) in pressed.into_iter().rev() {
+                let _ = q.send_keyboard(0x8000 | vk, false, mods & !modifier_bit_for_vk(vk), flags);
+            }
+        });
+        match send_err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    /// Releases any agent-held keyboard keys and mouse buttons reported by `AgentGuard`.
+    /// Never bumps the physical human-input preemption epoch.
+    pub fn release_agent_held(&mut self, release: &rubylight_native_api::mcp_ipc::HeldRelease) {
+        if release.is_empty() {
+            return;
+        }
+        let vks: Vec<u16> = release
+            .keys
+            .iter()
+            .filter_map(|name| agent_vk_for_name(name).map(|(vk, _, _)| vk))
+            .collect();
+        let btns: Vec<u8> = release
+            .buttons
+            .iter()
+            .copied()
+            .map(agent_mouse_button)
+            .collect();
+        for vk in &vks {
+            self.keys_down.remove(vk);
+        }
+        for btn in &btns {
+            self.mouse_down.remove(btn);
+        }
+        self.session.input(|q| {
+            for vk in vks {
+                let _ = q.send_keyboard(0x8000 | vk, false, 0, 0);
+            }
+            for btn in btns {
+                let _ = q.send_mouse_button(btn, false);
+            }
+        });
+    }
+
     pub fn clipboard(&mut self, send: bool) {
         if !self.facts.clipboard || self.clipboard_busy {
             return;
@@ -1185,6 +1543,94 @@ fn non_empty_clipboard_text(read: Result<String, ()>) -> Result<String, &'static
     }
 }
 
+fn modifier_bit_for_vk(vk: u16) -> u8 {
+    match vk {
+        0xA0 | 0xA1 => modifier::SHIFT,
+        0xA2 | 0xA3 => modifier::CTRL,
+        0xA4 | 0xA5 => modifier::ALT,
+        0x5B | 0x5C => modifier::META,
+        _ => 0,
+    }
+}
+
+fn agent_mouse_button(btn: rubylight_native_api::mcp_ipc::MouseButton) -> u8 {
+    use rubylight_native_api::mcp_ipc::MouseButton;
+    match btn {
+        MouseButton::Left => mouse_button::LEFT,
+        MouseButton::Right => mouse_button::RIGHT,
+        MouseButton::Middle => mouse_button::MIDDLE,
+        MouseButton::X1 => mouse_button::X1,
+        MouseButton::X2 => mouse_button::X2,
+    }
+}
+
+fn agent_vk_for_name(name: &str) -> Option<(u16, u8, u8)> {
+    let lower = name.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return None;
+    }
+    let hit = match lower.as_str() {
+        "ctrl" | "control" | "lctrl" => (0xA2, modifier::CTRL, 0),
+        "rctrl" => (0xA3, modifier::CTRL, 0),
+        "shift" | "lshift" => (0xA0, modifier::SHIFT, 0),
+        "rshift" => (0xA1, modifier::SHIFT, 0),
+        "alt" | "option" | "lalt" => (0xA4, modifier::ALT, 0),
+        "ralt" | "altgr" => (0xA5, modifier::ALT, 0),
+        "win" | "meta" | "super" | "cmd" | "command" | "lwin" => (0x5B, modifier::META, 0),
+        "rwin" => (0x5C, modifier::META, 0),
+        "esc" | "escape" => (0x1B, 0, 0),
+        "enter" | "return" => (0x0D, 0, 0),
+        "tab" => (0x09, 0, 0),
+        "space" => (0x20, 0, 0),
+        "backspace" | "bs" => (0x08, 0, 0),
+        "delete" | "del" => (0x2E, 0, 0),
+        "insert" | "ins" => (0x2D, 0, 0),
+        "home" => (0x24, 0, 0),
+        "end" => (0x23, 0, 0),
+        "pageup" | "pgup" => (0x21, 0, 0),
+        "pagedown" | "pgdn" => (0x22, 0, 0),
+        "up" | "arrowup" => (0x26, 0, 0),
+        "down" | "arrowdown" => (0x28, 0, 0),
+        "left" | "arrowleft" => (0x25, 0, 0),
+        "right" | "arrowright" => (0x27, 0, 0),
+        "capslock" => (0x14, 0, 0),
+        "printscreen" | "prtsc" => (0x2C, 0, 0),
+        "pause" => (0x13, 0, 0),
+        ";" | "semicolon" => (0xBA, 0, 0),
+        "=" | "equals" | "plus" => (0xBB, 0, 0),
+        "," | "comma" => (0xBC, 0, 0),
+        "-" | "minus" => (0xBD, 0, 0),
+        "." | "period" => (0xBE, 0, 0),
+        "/" | "slash" => (0xBF, 0, 0),
+        "`" | "grave" | "backtick" => (0xC0, 0, 0),
+        "[" | "leftbracket" => (0xDB, 0, 0),
+        "\\" | "backslash" => (0xDC, 0, 0),
+        "]" | "rightbracket" => (0xDD, 0, 0),
+        "'" | "apostrophe" | "quote" => (0xDE, 0, 0),
+        s if s.starts_with('f') && s.len() <= 3 => {
+            let n: u16 = s[1..].parse().ok()?;
+            if !(1..=24).contains(&n) {
+                return None;
+            }
+            (0x70 + (n - 1), 0, 0)
+        }
+        s if s.len() == 1 => {
+            let b = s.as_bytes()[0];
+            if b.is_ascii_lowercase() {
+                (u16::from(b.to_ascii_uppercase()), 0, 0)
+            } else if b.is_ascii_digit() {
+                (u16::from(b), 0, 0)
+            } else if b == b' ' {
+                (0x20, 0, 0)
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    Some(hit)
+}
+
 const VK_LWIN: u16 = 0x5B;
 const VK_RWIN: u16 = 0x5C;
 
@@ -1246,8 +1692,8 @@ struct CursorRequest {
 mod direct_motion_raise_keys_tests {
     use super::*;
     use nightjar_core::control::HostCapabilities;
-    use nightjar_core::input::packets::magic;
     use nightjar_core::input::InputQueue;
+    use nightjar_core::input::packets::magic;
 
     #[test]
     fn raise_all_keys_releases_direct_motion_sent_key_and_mouse_before_sdl_poll() {

@@ -19,6 +19,7 @@ pub mod folders;
 pub mod guests;
 pub mod hub;
 pub mod library;
+pub mod mcp_ipc;
 pub mod neural;
 pub mod pairing;
 pub mod party_audio;
