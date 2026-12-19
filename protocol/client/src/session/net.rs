@@ -559,8 +559,13 @@ impl NextSocket {
             .wake
             .get()
             .expect("prepared before starting the reader");
+        let deadline = Instant::now() + timeout;
         loop {
-            let (media, wake) = wait_media(socket, reader, timeout)?;
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(0);
+            }
+            let (media, wake) = wait_media(socket, reader, left)?;
             if wake {
                 // A move taken between batches can leave its signal queued.
                 let _ = reader.recv(&mut [0]);
@@ -652,6 +657,8 @@ struct PingState {
     next: Option<UdpSocket>,
     /// Ping without waiting out the interval ([`PingHandle::ping_now`]).
     now: bool,
+    /// Optional client-to-host Wi-Fi keep-awake interval (`b"RLKA"` on the video UDP socket).
+    keepawake: Option<Duration>,
 }
 
 #[derive(Default)]
@@ -660,8 +667,9 @@ struct PingControl {
     wake: Condvar,
 }
 
-/// Pings `target` from `socket` every 500 ms until stopped. Send errors are ignored: the
-/// receive side handles socket failures.
+/// Pings `target` from `socket` every 500 ms until stopped (and optionally emits tiny 4-byte
+/// `RLKA` Wi-Fi keep-awake datagrams in between). Send errors are ignored: the receive side
+/// handles socket failures.
 pub struct Pinger {
     control: Arc<PingControl>,
     thread: Option<JoinHandle<()>>,
@@ -683,6 +691,16 @@ impl PingHandle {
         self.0.state.lock().unwrap_or_else(|p| p.into_inner()).now = true;
         self.0.wake.notify_all();
     }
+
+    /// Enables or disables uplink `RLKA` Wi-Fi keep-awake datagrams on this socket.
+    pub fn set_keepawake(&self, keepawake: Option<Duration>) {
+        self.0
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .keepawake = keepawake;
+        self.0.wake.notify_all();
+    }
 }
 
 impl Pinger {
@@ -692,36 +710,82 @@ impl Pinger {
         target: SocketAddr,
         payload: Option<[u8; 16]>,
     ) -> io::Result<Self> {
+        Self::start_with_keepawake(name, socket, target, payload, None)
+    }
+
+    pub fn start_with_keepawake(
+        name: &str,
+        socket: &UdpSocket,
+        target: SocketAddr,
+        payload: Option<[u8; 16]>,
+        keepawake: Option<Duration>,
+    ) -> io::Result<Self> {
         let mut socket = socket.try_clone()?;
-        let control = Arc::new(PingControl::default());
+        let control = Arc::new(PingControl {
+            state: Mutex::new(PingState {
+                keepawake,
+                ..Default::default()
+            }),
+            wake: Condvar::new(),
+        });
         let signal = control.clone();
         let thread = std::thread::Builder::new()
             .name(name.into())
             .spawn(move || {
                 let mut count = 0u32;
                 let mut connected = socket.peer_addr().is_ok();
-                loop {
-                    count = count.wrapping_add(1);
-                    let datagram = ping_datagram(payload, count);
+                let mut next_ping = Instant::now();
+                let mut active_keepawake = keepawake;
+                let send = |sock: &UdpSocket, connected: bool, bytes: &[u8]| {
                     let _ = if connected {
-                        socket.send(&datagram)
+                        sock.send(bytes)
                     } else {
-                        socket.send_to(&datagram, target)
+                        sock.send_to(bytes, target)
                     };
+                };
+                loop {
+                    let now = Instant::now();
+                    let next_wake = if now >= next_ping {
+                        count = count.wrapping_add(1);
+                        let datagram = ping_datagram(payload, count);
+                        send(&socket, connected, &datagram);
+                        next_ping = now + PING_INTERVAL;
+                        active_keepawake
+                            .map(|iv| (now + iv).min(next_ping))
+                            .unwrap_or(next_ping)
+                    } else if let Some(iv) = active_keepawake {
+                        send(
+                            &socket,
+                            connected,
+                            &rubylight_protocol::wifi_keepawake::DATAGRAM,
+                        );
+                        (now + iv).min(next_ping)
+                    } else {
+                        next_ping
+                    };
+                    let wait = next_wake.saturating_duration_since(Instant::now());
                     let state = signal.state.lock().unwrap_or_else(|p| p.into_inner());
                     let (mut state, _) = signal
                         .wake
-                        .wait_timeout_while(state, PING_INTERVAL, |s| {
-                            !s.stopped && s.next.is_none() && !s.now
+                        .wait_timeout_while(state, wait, |s| {
+                            !s.stopped
+                                && s.next.is_none()
+                                && !s.now
+                                && s.keepawake == active_keepawake
                         })
                         .unwrap_or_else(|p| p.into_inner());
                     if state.stopped {
                         break;
                     }
-                    state.now = false;
+                    active_keepawake = state.keepawake;
+                    if state.now {
+                        state.now = false;
+                        next_ping = Instant::now();
+                    }
                     if let Some(next) = state.next.take() {
                         connected = next.peer_addr().is_ok();
                         socket = next;
+                        next_ping = Instant::now();
                     }
                 }
             })?;
@@ -759,3 +823,30 @@ mod receive_bench;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod deadline_tests {
+    use super::*;
+
+    #[test]
+    fn next_socket_receive_returns_timeout_despite_spurious_wake_bytes() {
+        let next = NextSocket::default();
+        let media = UdpSocket::bind("127.0.0.1:0").unwrap();
+        next.prepare(&media).unwrap();
+        let (_, writer) = next.wake.get().unwrap();
+        // Queue spurious wake bytes without setting `pending`.
+        let _ = writer.send(&[1]);
+        let _ = writer.send(&[1]);
+        let mut batch = BatchReceiver::new(&media, 1_500, false);
+        let start = Instant::now();
+        let count = next
+            .receive(&mut batch, &media, Duration::from_millis(60))
+            .unwrap();
+        let elapsed = start.elapsed();
+        assert_eq!(count, 0);
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "spurious wakes must not extend receive deadline: {elapsed:?}"
+        );
+    }
+}

@@ -672,13 +672,16 @@ impl HostService {
             return;
         };
         let punch_session = wire::punch_session(datagram);
-        let dispatch = {
+        let existing = {
             let mut cache = self.shared.receive_cache.lock().unwrap();
             cache.refresh(&self.shared);
-            cache.find(&tag).map(|(session, tunnel)| {
-                Self::classify_existing(session, tunnel, punch_session, datagram, from)
-            })
+            cache
+                .find(&tag)
+                .map(|(session, tunnel)| (*session, tunnel.clone()))
         };
+        let dispatch = existing.as_ref().map(|(session, tunnel)| {
+            Self::classify_existing(session, tunnel, punch_session, datagram, from)
+        });
         match dispatch {
             Some(ExistingDispatch::Handled) => {}
             Some(ExistingDispatch::MarkEnded { session, epoch }) => {

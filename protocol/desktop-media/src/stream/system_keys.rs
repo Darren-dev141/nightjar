@@ -613,22 +613,64 @@ pub fn alive() {
     macos::alive();
 }
 
+/// Clears stale [`Key::Kept`] entries back to [`Key::Up`] when returning from focus loss or the
+/// secure desktop (`Ctrl+Alt+Del`), leaving [`Key::Passed`] and [`Key::Up`] unchanged.
+#[cfg(any(windows, test))]
+pub fn reset_kept_keys(keys: &mut [Key; 256]) -> usize {
+    let mut cleared = 0;
+    for slot in keys.iter_mut() {
+        if *slot == Key::Kept {
+            *slot = Key::Up;
+            cleared += 1;
+        }
+    }
+    cleared
+}
+
+/// Resolves a [`Key::Kept`] slot during a non-fresh reseed (`seed(false)`): clears it to
+/// [`Key::Up`] when the key is no longer physically pressed so returning from `Ctrl+Alt+Del` /
+/// secure desktop within [`REPEAT_MS`] never drops the first `Ctrl`/`Alt` chord.
+#[cfg(any(windows, test))]
+pub fn clear_kept_on_reseed(key: Key, physically_down: bool) -> Key {
+    if key == Key::Kept && !physically_down {
+        Key::Up
+    } else {
+        key
+    }
+}
+
 /// Sets each key from Windows' state when the hook starts: a key already down is Windows' until
-/// its release. `fresh`: a new stream, where no press is kept; a reinstall keeps the kept ones
-/// (Windows' state never saw them).
+/// its release. `fresh`: a new stream, where no press is kept; a reinstall clears any kept key
+/// that is no longer physically pressed (such as after `Ctrl+Alt+Del` / secure desktop).
 #[cfg(windows)]
 fn seed(fresh: bool) {
     use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
     if fresh {
         ALTGR_CTRL_KEY.store(Key::Up as u8, Ordering::Relaxed);
         LAST_PRESSED.store(u32::MAX, Ordering::Relaxed);
+    } else if Key::from_u8(ALTGR_CTRL_KEY.load(Ordering::Relaxed)) == Key::Kept {
+        // SAFETY: any virtual key.
+        let lctrl_down = unsafe { GetAsyncKeyState(0xA2) } < 0;
+        // SAFETY: any virtual key.
+        let ralt_down = unsafe { GetAsyncKeyState(0xA5) } < 0;
+        if !lctrl_down && !ralt_down {
+            ALTGR_CTRL_KEY.store(Key::Up as u8, Ordering::Relaxed);
+        }
     }
     for (vk, key) in KEYS.iter().enumerate() {
-        if !fresh && Key::from_u8(key.load(Ordering::Relaxed)) == Key::Kept {
-            continue;
-        }
         // SAFETY: any virtual key.
         let down = unsafe { GetAsyncKeyState(vk as i32) } < 0;
+        let current = Key::from_u8(key.load(Ordering::Relaxed));
+        if !fresh && current == Key::Kept {
+            let next = clear_kept_on_reseed(current, down);
+            if next != current {
+                key.store(next as u8, Ordering::Relaxed);
+                if LAST_PRESSED.load(Ordering::Relaxed) == vk as u32 {
+                    LAST_PRESSED.store(u32::MAX, Ordering::Relaxed);
+                }
+            }
+            continue;
+        }
         key.store(if down { Key::Passed } else { Key::Up } as u8, Ordering::Relaxed);
     }
 }
@@ -864,6 +906,21 @@ impl ShellKeyHook {
         }
     }
 
+    /// Clears stale `Key::Kept` entries back to `Key::Up` (for example on focus regained or
+    /// after returning from `Ctrl+Alt+Del` / secure desktop) so the first `Ctrl`/`Alt` chord
+    /// within [`REPEAT_MS`] is never dropped as an auto-repeat.
+    pub fn reset_kept(&mut self) {
+        for key in &KEYS {
+            if Key::from_u8(key.load(Ordering::Relaxed)) == Key::Kept {
+                key.store(Key::Up as u8, Ordering::Relaxed);
+            }
+        }
+        if Key::from_u8(ALTGR_CTRL_KEY.load(Ordering::Relaxed)) == Key::Kept {
+            ALTGR_CTRL_KEY.store(Key::Up as u8, Ordering::Relaxed);
+        }
+        LAST_PRESSED.store(u32::MAX, Ordering::Relaxed);
+    }
+
     /// Whether the hook keeps the chord's Tab without the grab, from which window; call it when
     /// that changes ([`tab_guard`]).
     pub fn guard(&mut self, on: bool, hwnd: isize, window_id: sdl3_sys::everything::SDL_WindowID) {
@@ -926,6 +983,42 @@ pub mod macos;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod reset_kept_tests {
+    use super::*;
+
+    #[test]
+    fn reset_kept_and_reseed_clear_stale_kept_keys_after_secure_desktop() {
+        const LCTRL: usize = 0xA2;
+        const LALT: usize = 0xA4;
+        const LWIN: usize = 0x5B;
+
+        // Re-seeding clears Kept entries that are no longer physically down while preserving
+        // physically held Kept keys and Passed/Up entries.
+        assert_eq!(clear_kept_on_reseed(Key::Kept, false), Key::Up);
+        assert_eq!(clear_kept_on_reseed(Key::Kept, true), Key::Kept);
+        assert_eq!(clear_kept_on_reseed(Key::Passed, false), Key::Passed);
+        assert_eq!(clear_kept_on_reseed(Key::Up, true), Key::Up);
+
+        let mut keys = [Key::Up; 256];
+        keys[LCTRL] = Key::Kept;
+        keys[LALT] = Key::Kept;
+        keys[LWIN] = Key::Passed;
+
+        assert_eq!(reset_kept_keys(&mut keys), 2);
+        assert_eq!(keys[LCTRL], Key::Up);
+        assert_eq!(keys[LALT], Key::Up);
+        assert_eq!(keys[LWIN], Key::Passed);
+
+        // Returning from Ctrl+Alt+Del within REPEAT_MS (e.g. 50 ms) must accept the fresh
+        // Ctrl press as a brand-new press, never dropping it as an auto-repeat.
+        assert!(!repeats(keys[LCTRL], true, 50, true));
+        assert_eq!(step(true, LCTRL as u32, true, keys[LCTRL]), (true, Key::Kept));
+        assert!(!repeats(keys[LALT], true, 50, true));
+        assert_eq!(step(true, LALT as u32, true, keys[LALT]), (true, Key::Kept));
+    }
+}
 
 #[cfg(all(test, windows))]
 mod queue_tests {

@@ -294,11 +294,17 @@ impl ClientTunnel {
         // session, replaces it.
         let known = match config.known.as_ref().and_then(Target::known) {
             Some(target) => {
+                if self.stopped() {
+                    return Ok(());
+                }
                 Some(self.open_path_retrying(&node, &keys, client_session, local, target)?)
             }
             None => None,
         };
 
+        if self.stopped() {
+            return Ok(());
+        }
         let answers = node.stun(&config.stun_servers);
         let mut own: Vec<SocketAddr> = Vec::new();
         for answer in &answers {
@@ -381,6 +387,9 @@ impl ClientTunnel {
                 )?
             }
         };
+        if self.stopped() {
+            return Ok(());
+        }
         let mut publication = self.publish(&node, &keys, &path, client_session, nat, &own, 0);
 
         let mut closed_reason = None;

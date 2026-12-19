@@ -497,22 +497,19 @@ fn pending_text_does_not_block_unrelated_channels_while_preserving_keyboard_orde
     let mut q = queue(&sunshine());
     let t0 = Instant::now();
     q.send_text("hi").unwrap();
-    q.send_mouse_button(1, true).unwrap();
     q.send_controller(0, 1, button::A, 0, 0, (0, 0), (0, 0)).unwrap();
+    q.send_mouse_button(1, true).unwrap();
     q.send_keyboard(0x41, true, 0, 0).unwrap();
     q.send_mouse_button(1, false).unwrap();
 
-    // Mouse press and controller before the keyboard event bypass the waiting text;
-    // the keyboard event and the click queued behind it wait for text to settle.
+    // Unrelated controller input bypasses waiting text; mouse clicks and keyboard events
+    // wait behind settling text so a click cannot overtake typed characters and change focus.
     let mut out = Vec::new();
     assert_eq!(q.poll(t0, false, &mut out), Some(t0 + TEXT_SETTLE));
     let first: Vec<Input> = out.iter().map(|p| decode(&p.data).unwrap()).collect();
     assert!(matches!(
         first.as_slice(),
-        [
-            Input::MouseButton { button: 1, down: true },
-            Input::Controller { buttons: button::A, .. },
-        ]
+        [Input::Controller { buttons: button::A, .. }]
     ), "{first:?}");
 
     let rest = take(&mut q, t0 + TEXT_SETTLE);
@@ -521,6 +518,10 @@ fn pending_text_does_not_block_unrelated_channels_while_preserving_keyboard_orde
         [
             Input::Text("h".into()),
             Input::Text("i".into()),
+            Input::MouseButton {
+                button: 1,
+                down: true,
+            },
             Input::Keyboard {
                 key: 0x41,
                 modifiers: 0,

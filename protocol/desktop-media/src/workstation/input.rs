@@ -19,6 +19,8 @@ use nightjar_policy::workstation::{
 };
 use sdl3_sys::everything::*;
 
+use std::collections::BTreeSet;
+
 /// Maximum discrete wheel key taps emitted per single SDL mouse wheel event per axis
 /// (legacy fallback helper).
 const MAX_WHEEL_STEPS_PER_EVENT: usize = 3;
@@ -38,6 +40,19 @@ pub enum WorkShortcutDecision {
     ForwardToWorkstation,
 }
 
+/// OS shortcut routing mode for Workstation Mode windows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WorkShortcutMode {
+    /// Keep OS chords (`Alt+Tab`, `Win`/`Cmd`, `Win+Tab`, `Ctrl+Alt+Del`) local.
+    Local,
+    /// Forward all chords (except `Ctrl+Alt+Shift+R` and local volume/mute) to the Workstation.
+    #[default]
+    Remote,
+    /// Forward app chords (e.g. `Win+Arrow`, `Win+E`, `Win+R`) to the Workstation while keeping
+    /// OS switcher/security chords (`Alt+Tab`, `Win+Tab`, `Ctrl+Alt+Del`) and bare `Win` taps local.
+    Smart,
+}
+
 /// Keyboard shortcut routing policy for Workstation Mode windows.
 ///
 /// Guarantees `Ctrl+Alt+Shift+R` ALWAYS resolves to [`WorkShortcutDecision::ReleaseInput`]
@@ -45,14 +60,29 @@ pub enum WorkShortcutDecision {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorkShortcutPolicy {
     /// Whether OS system shortcuts (Alt+Tab, Meta/Super) forward when a Work window is focused.
+    ///
+    /// Setting this to `false` forces [`WorkShortcutMode::Local`] in [`Self::effective_mode`]
+    /// for backward compatibility with callers that toggle the boolean field directly.
     pub forward_system_shortcuts: bool,
+    /// Fine-grained routing mode used when [`Self::forward_system_shortcuts`] is `true`.
+    pub mode: WorkShortcutMode,
 }
 
 impl Default for WorkShortcutPolicy {
     fn default() -> Self {
-        Self {
-            forward_system_shortcuts: true,
-        }
+        Self::with_mode(WorkShortcutMode::Remote)
+    }
+}
+
+impl From<bool> for WorkShortcutPolicy {
+    fn from(forward_system_shortcuts: bool) -> Self {
+        Self::new(forward_system_shortcuts)
+    }
+}
+
+impl From<WorkShortcutMode> for WorkShortcutPolicy {
+    fn from(mode: WorkShortcutMode) -> Self {
+        Self::with_mode(mode)
     }
 }
 
@@ -60,7 +90,32 @@ impl WorkShortcutPolicy {
     pub const fn new(forward_system_shortcuts: bool) -> Self {
         Self {
             forward_system_shortcuts,
+            mode: if forward_system_shortcuts {
+                WorkShortcutMode::Remote
+            } else {
+                WorkShortcutMode::Local
+            },
         }
+    }
+
+    pub const fn with_mode(mode: WorkShortcutMode) -> Self {
+        Self {
+            forward_system_shortcuts: !matches!(mode, WorkShortcutMode::Local),
+            mode,
+        }
+    }
+
+    pub const fn effective_mode(&self) -> WorkShortcutMode {
+        if !self.forward_system_shortcuts {
+            WorkShortcutMode::Local
+        } else {
+            self.mode
+        }
+    }
+
+    pub fn set_mode(&mut self, mode: WorkShortcutMode) {
+        self.mode = mode;
+        self.forward_system_shortcuts = !matches!(mode, WorkShortcutMode::Local);
     }
 
     /// Evaluates an SDL3 keyboard event before any HID translation or remote dispatch.
@@ -72,6 +127,21 @@ impl WorkShortcutPolicy {
         repeat: bool,
         released_locally: bool,
     ) -> WorkShortcutDecision {
+        self.evaluate_with_held(scancode, modifiers, down, repeat, released_locally, false)
+    }
+
+    /// Evaluates an SDL3 keyboard event while honoring whether this key is already held on the
+    /// remote Workstation. Key-up events for held remote keys are always forwarded so out-of-order
+    /// releases or mid-chord policy changes never leave a key stuck down.
+    pub fn evaluate_with_held(
+        &self,
+        scancode: SDL_Scancode,
+        modifiers: SDL_Keymod,
+        down: bool,
+        repeat: bool,
+        released_locally: bool,
+        key_held_remote: bool,
+    ) -> WorkShortcutDecision {
         // Hard safety invariant: Ctrl+Alt+Shift+R ALWAYS releases input locally.
         if down && !repeat && is_release_input_chord(scancode, modifiers) {
             return WorkShortcutDecision::ReleaseInput;
@@ -79,25 +149,76 @@ impl WorkShortcutPolicy {
         if released_locally {
             return WorkShortcutDecision::LocalOnly;
         }
+        // Never drop a key-up for a key already forwarded to the remote Workstation.
+        if !down && key_held_remote {
+            return WorkShortcutDecision::ForwardToWorkstation;
+        }
         if matches!(
             scancode,
             SDL_SCANCODE_MUTE | SDL_SCANCODE_VOLUMEUP | SDL_SCANCODE_VOLUMEDOWN
         ) {
             return WorkShortcutDecision::LocalOnly;
         }
-        if !self.forward_system_shortcuts && is_system_shortcut(scancode, modifiers) {
-            return WorkShortcutDecision::LocalOnly;
+        match self.effective_mode() {
+            WorkShortcutMode::Remote => WorkShortcutDecision::ForwardToWorkstation,
+            WorkShortcutMode::Local => {
+                if is_system_shortcut(scancode, modifiers) {
+                    WorkShortcutDecision::LocalOnly
+                } else {
+                    WorkShortcutDecision::ForwardToWorkstation
+                }
+            }
+            WorkShortcutMode::Smart => {
+                if is_smart_local_shortcut(scancode, modifiers) {
+                    WorkShortcutDecision::LocalOnly
+                } else {
+                    WorkShortcutDecision::ForwardToWorkstation
+                }
+            }
         }
-        WorkShortcutDecision::ForwardToWorkstation
+    }
+
+    fn intercepts_local_os_shortcut(&self, scancode: SDL_Scancode, modifiers: SDL_Keymod) -> bool {
+        match self.effective_mode() {
+            WorkShortcutMode::Remote => false,
+            WorkShortcutMode::Local => is_system_shortcut(scancode, modifiers),
+            WorkShortcutMode::Smart => is_smart_local_shortcut(scancode, modifiers),
+        }
     }
 }
 
-fn is_system_shortcut(scancode: SDL_Scancode, modifiers: SDL_Keymod) -> bool {
+fn is_bare_gui(scancode: SDL_Scancode) -> bool {
+    matches!(scancode, SDL_SCANCODE_LGUI | SDL_SCANCODE_RGUI)
+}
+
+fn is_local_os_chord(scancode: SDL_Scancode, modifiers: SDL_Keymod) -> bool {
+    let has_ctrl = (modifiers & SDL_KMOD_CTRL) != 0;
     let has_alt = (modifiers & SDL_KMOD_ALT) != 0;
     let has_gui = (modifiers & SDL_KMOD_GUI) != 0;
-    matches!(scancode, SDL_SCANCODE_LGUI | SDL_SCANCODE_RGUI)
-        || has_gui
-        || (has_alt && scancode == SDL_SCANCODE_TAB)
+    (has_alt && scancode == SDL_SCANCODE_TAB)
+        || (has_gui && scancode == SDL_SCANCODE_TAB)
+        || (has_ctrl && has_alt && scancode == SDL_SCANCODE_DELETE)
+}
+
+fn is_smart_local_shortcut(scancode: SDL_Scancode, modifiers: SDL_Keymod) -> bool {
+    is_bare_gui(scancode) || is_local_os_chord(scancode, modifiers)
+}
+
+fn is_system_shortcut(scancode: SDL_Scancode, modifiers: SDL_Keymod) -> bool {
+    let has_gui = (modifiers & SDL_KMOD_GUI) != 0;
+    is_bare_gui(scancode) || has_gui || is_local_os_chord(scancode, modifiers)
+}
+
+fn is_hid_modifier(code: u16) -> bool {
+    (0xE0..=0xE7).contains(&code)
+}
+
+/// Stateful dispatch result from [`WorkInputTranslator::translate_key_stateful`], carrying any
+/// held remote modifier releases that must be sent before a local OS shortcut takes over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkKeyDispatch {
+    pub modifier_releases: Vec<u16>,
+    pub key: TranslatedKey,
 }
 
 /// Result of translating one local keyboard event for Workstation Mode.
@@ -183,6 +304,7 @@ pub struct WorkInputTranslator {
     /// (`Ctrl+Alt+Shift+R` or toolbar button) and remote input is suppressed until re-engaged.
     released_locally: bool,
     shortcut_policy: WorkShortcutPolicy,
+    held_remote_keys: BTreeSet<u16>,
     pen: WorkPenState,
 }
 
@@ -236,11 +358,17 @@ impl WorkInputTranslator {
     }
 
     /// Immediately releases all locally held/queued inputs on `controller`, resets local pen
-    /// state, and marks input as locally released.
+    /// and tracked remote key state, and marks input as locally released.
     pub fn release_all_held(&mut self, controller: &mut WindowController) -> ReleaseReport {
         self.released_locally = true;
+        self.held_remote_keys.clear();
         self.pen.clear();
         controller.emergency_release()
+    }
+
+    /// Returns the HID key codes currently tracked as pressed on the remote Workstation.
+    pub fn held_remote_keys(&self) -> &BTreeSet<u16> {
+        &self.held_remote_keys
     }
 
     /// Translates an SDL3 keyboard event through [`WorkShortcutPolicy`] into either
@@ -253,19 +381,95 @@ impl WorkInputTranslator {
         down: bool,
         repeat: bool,
     ) -> TranslatedKey {
-        match self.shortcut_policy.evaluate(
+        let code = sdl_scancode_to_hid(scancode);
+        let held_remote = code.is_some_and(|c| self.held_remote_keys.contains(&c));
+        match self.shortcut_policy.evaluate_with_held(
             scancode,
             modifiers,
             down,
             repeat,
             self.released_locally,
+            held_remote,
         ) {
             WorkShortcutDecision::ReleaseInput => TranslatedKey::ReleaseInput,
             WorkShortcutDecision::LocalOnly => TranslatedKey::Ignored,
-            WorkShortcutDecision::ForwardToWorkstation => match sdl_scancode_to_hid(scancode) {
+            WorkShortcutDecision::ForwardToWorkstation => match code {
                 Some(code) => TranslatedKey::HidKey { code, down },
                 None => TranslatedKey::Ignored,
             },
+        }
+    }
+
+    /// Stateful variant of [`Self::translate_key`] that tracks held remote keys so key-up
+    /// events are never dropped across out-of-order releases or policy changes, and emits
+    /// releases for held remote modifiers whenever a local OS shortcut intercepts.
+    pub fn translate_key_stateful(
+        &mut self,
+        scancode: SDL_Scancode,
+        modifiers: SDL_Keymod,
+        down: bool,
+        repeat: bool,
+    ) -> WorkKeyDispatch {
+        let code = sdl_scancode_to_hid(scancode);
+        let held_remote = code.is_some_and(|c| self.held_remote_keys.contains(&c));
+        match self.shortcut_policy.evaluate_with_held(
+            scancode,
+            modifiers,
+            down,
+            repeat,
+            self.released_locally,
+            held_remote,
+        ) {
+            WorkShortcutDecision::ReleaseInput => {
+                self.held_remote_keys.clear();
+                WorkKeyDispatch {
+                    modifier_releases: Vec::new(),
+                    key: TranslatedKey::ReleaseInput,
+                }
+            }
+            WorkShortcutDecision::LocalOnly => {
+                let modifier_releases = if down
+                    && !repeat
+                    && !self.released_locally
+                    && self
+                        .shortcut_policy
+                        .intercepts_local_os_shortcut(scancode, modifiers)
+                {
+                    let to_release: Vec<u16> = self
+                        .held_remote_keys
+                        .iter()
+                        .copied()
+                        .filter(|c| is_hid_modifier(*c))
+                        .collect();
+                    for c in &to_release {
+                        self.held_remote_keys.remove(c);
+                    }
+                    to_release
+                } else {
+                    Vec::new()
+                };
+                WorkKeyDispatch {
+                    modifier_releases,
+                    key: TranslatedKey::Ignored,
+                }
+            }
+            WorkShortcutDecision::ForwardToWorkstation => {
+                let key = match code {
+                    Some(c) => {
+                        if down {
+                            self.held_remote_keys.insert(c);
+                        } else {
+                            self.held_remote_keys.remove(&c);
+                        }
+                        TranslatedKey::HidKey { code: c, down }
+                    }
+                    None => TranslatedKey::Ignored,
+                };
+                WorkKeyDispatch {
+                    modifier_releases: Vec::new(),
+                    key,
+                }
+            }
         }
     }
 
@@ -514,7 +718,11 @@ impl WorkInputTranslator {
         down: bool,
         repeat: bool,
     ) -> Result<Option<InputId>, WindowError> {
-        match self.translate_key(scancode, modifiers, down, repeat) {
+        let dispatch = self.translate_key_stateful(scancode, modifiers, down, repeat);
+        for code in dispatch.modifier_releases {
+            let _ = controller.queue_key(u32::from(code), false);
+        }
+        match dispatch.key {
             TranslatedKey::ReleaseInput => {
                 let _ = self.release_all_held(controller);
                 Ok(None)
@@ -1099,5 +1307,182 @@ mod tests {
         assert_eq!(lift.buttons, 0);
         assert_eq!(lift.flags & PEN_FLAG_IN_RANGE, 0);
         assert!(!translator.has_active_pen());
+    }
+
+    #[test]
+    fn shortcut_modes_route_local_remote_and_smart_chords_cleanly() {
+        let release_mods = SDL_KMOD_LCTRL | SDL_KMOD_LALT | SDL_KMOD_LSHIFT;
+
+        // Remote forwards all chords (except Ctrl+Alt+Shift+R and volume).
+        let remote = WorkShortcutPolicy::with_mode(WorkShortcutMode::Remote);
+        assert_eq!(remote.effective_mode(), WorkShortcutMode::Remote);
+        assert_eq!(
+            remote.evaluate(SDL_SCANCODE_TAB, SDL_KMOD_LALT, true, false, false),
+            WorkShortcutDecision::ForwardToWorkstation
+        );
+        assert_eq!(
+            remote.evaluate(SDL_SCANCODE_TAB, SDL_KMOD_LGUI, true, false, false),
+            WorkShortcutDecision::ForwardToWorkstation
+        );
+        assert_eq!(
+            remote.evaluate(SDL_SCANCODE_LGUI, SDL_KMOD_NONE, true, false, false),
+            WorkShortcutDecision::ForwardToWorkstation
+        );
+        assert_eq!(
+            remote.evaluate(SDL_SCANCODE_R, release_mods, true, false, false),
+            WorkShortcutDecision::ReleaseInput
+        );
+
+        // Local keeps Alt+Tab, Win+Tab, Ctrl+Alt+Del, bare Win, and Win+E local.
+        let local = WorkShortcutPolicy::with_mode(WorkShortcutMode::Local);
+        assert_eq!(local.effective_mode(), WorkShortcutMode::Local);
+        assert!(!local.forward_system_shortcuts);
+        for (sc, mods) in [
+            (SDL_SCANCODE_TAB, SDL_KMOD_LALT),
+            (SDL_SCANCODE_TAB, SDL_KMOD_LGUI),
+            (SDL_SCANCODE_DELETE, SDL_KMOD_LCTRL | SDL_KMOD_LALT),
+            (SDL_SCANCODE_LGUI, SDL_KMOD_NONE),
+            (SDL_SCANCODE_E, SDL_KMOD_LGUI),
+        ] {
+            assert_eq!(
+                local.evaluate(sc, mods, true, false, false),
+                WorkShortcutDecision::LocalOnly
+            );
+        }
+
+        // Smart forwards Win+Arrow / Win+E / Win+R, while keeping Alt+Tab, Win+Tab,
+        // Ctrl+Alt+Del, and bare Win local.
+        let smart = WorkShortcutPolicy::with_mode(WorkShortcutMode::Smart);
+        assert_eq!(smart.effective_mode(), WorkShortcutMode::Smart);
+        assert!(smart.forward_system_shortcuts);
+        for (sc, mods) in [
+            (SDL_SCANCODE_LEFT, SDL_KMOD_LGUI),
+            (SDL_SCANCODE_RIGHT, SDL_KMOD_LGUI),
+            (SDL_SCANCODE_E, SDL_KMOD_LGUI),
+            (SDL_SCANCODE_R, SDL_KMOD_LGUI),
+        ] {
+            assert_eq!(
+                smart.evaluate(sc, mods, true, false, false),
+                WorkShortcutDecision::ForwardToWorkstation
+            );
+        }
+        for (sc, mods) in [
+            (SDL_SCANCODE_TAB, SDL_KMOD_LALT),
+            (SDL_SCANCODE_TAB, SDL_KMOD_LGUI),
+            (SDL_SCANCODE_DELETE, SDL_KMOD_LCTRL | SDL_KMOD_LALT),
+            (SDL_SCANCODE_LGUI, SDL_KMOD_NONE),
+            (SDL_SCANCODE_RGUI, SDL_KMOD_NONE),
+        ] {
+            assert_eq!(
+                smart.evaluate(sc, mods, true, false, false),
+                WorkShortcutDecision::LocalOnly
+            );
+        }
+
+        // Backward compat: setting forward_system_shortcuts = false overrides mode to Local.
+        let mut policy = WorkShortcutPolicy::with_mode(WorkShortcutMode::Smart);
+        policy.forward_system_shortcuts = false;
+        assert_eq!(policy.effective_mode(), WorkShortcutMode::Local);
+        assert_eq!(
+            policy.evaluate(SDL_SCANCODE_E, SDL_KMOD_LGUI, true, false, false),
+            WorkShortcutDecision::LocalOnly
+        );
+    }
+
+    #[test]
+    fn held_remote_keys_release_out_of_order_and_across_policy_toggle_without_sticking() {
+        let mut translator = WorkInputTranslator::new();
+        translator
+            .shortcut_policy_mut()
+            .set_mode(WorkShortcutMode::Remote);
+
+        // Press Win+E remotely.
+        let lgui_down =
+            translator.translate_key_stateful(SDL_SCANCODE_LGUI, SDL_KMOD_NONE, true, false);
+        assert_eq!(
+            lgui_down.key,
+            TranslatedKey::HidKey {
+                code: 0xE3,
+                down: true
+            }
+        );
+        let e_down = translator.translate_key_stateful(SDL_SCANCODE_E, SDL_KMOD_LGUI, true, false);
+        assert_eq!(
+            e_down.key,
+            TranslatedKey::HidKey {
+                code: 0x08,
+                down: true
+            }
+        );
+        assert_eq!(translator.held_remote_keys().len(), 2);
+
+        // Policy switches to Local mid-chord, then Win is released before E.
+        translator
+            .shortcut_policy_mut()
+            .set_mode(WorkShortcutMode::Local);
+        let lgui_up =
+            translator.translate_key_stateful(SDL_SCANCODE_LGUI, SDL_KMOD_LGUI, false, false);
+        assert_eq!(
+            lgui_up.key,
+            TranslatedKey::HidKey {
+                code: 0xE3,
+                down: false
+            }
+        );
+        let e_up = translator.translate_key_stateful(SDL_SCANCODE_E, SDL_KMOD_LGUI, false, false);
+        assert_eq!(
+            e_up.key,
+            TranslatedKey::HidKey {
+                code: 0x08,
+                down: false
+            }
+        );
+        assert!(translator.held_remote_keys().is_empty());
+
+        // Hold Alt remotely, switch to Smart, and press Alt+Tab: local intercept must emit
+        // release for the held Alt modifier so it never stays stuck remotely.
+        translator
+            .shortcut_policy_mut()
+            .set_mode(WorkShortcutMode::Smart);
+        let alt_down =
+            translator.translate_key_stateful(SDL_SCANCODE_LALT, SDL_KMOD_NONE, true, false);
+        assert_eq!(
+            alt_down.key,
+            TranslatedKey::HidKey {
+                code: 0xE2,
+                down: true
+            }
+        );
+        let tab_intercept =
+            translator.translate_key_stateful(SDL_SCANCODE_TAB, SDL_KMOD_LALT, true, false);
+        assert_eq!(tab_intercept.key, TranslatedKey::Ignored);
+        assert_eq!(tab_intercept.modifier_releases, vec![0xE2]);
+        assert!(translator.held_remote_keys().is_empty());
+
+        // Also verify queue_sdl_key queues the held modifier release onto WindowController.
+        let (mut controller, _) = ready_controller();
+        let alt_id = translator
+            .queue_sdl_key(
+                &mut controller,
+                SDL_SCANCODE_LALT,
+                SDL_KMOD_NONE,
+                true,
+                false,
+            )
+            .unwrap()
+            .expect("Alt queued");
+        controller.dispatch(alt_id).unwrap();
+        assert_eq!(controller.held_inputs().len(), 1);
+        let tab_queued = translator
+            .queue_sdl_key(
+                &mut controller,
+                SDL_SCANCODE_TAB,
+                SDL_KMOD_LALT,
+                true,
+                false,
+            )
+            .unwrap();
+        assert!(tab_queued.is_none());
+        assert!(translator.held_remote_keys().is_empty());
     }
 }

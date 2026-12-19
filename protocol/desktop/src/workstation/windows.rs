@@ -73,6 +73,17 @@ pub trait NativeWindowBackend {
     ) -> bool {
         true
     }
+    /// Uploads decoded pixels to the window texture without clearing or presenting,
+    /// so an overlay pass can composite video and toolbar in a single `SDL_RenderPresent`.
+    fn upload_window_frame(
+        &mut self,
+        handle: NativeWindowId,
+        frame: &DecodedWorkFrame,
+        view_size: ViewSize,
+        layout: Option<ViewLayout>,
+    ) -> bool {
+        self.present_window_frame(handle, frame, view_size, layout)
+    }
     fn clear_window_frame(&mut self, handle: NativeWindowId);
     fn destroy_window(&mut self, handle: NativeWindowId);
 }
@@ -232,6 +243,159 @@ fn create_sdl_surface_texture(
     }
 }
 
+impl SdlWindowBackend {
+    fn update_window_frame(
+        &mut self,
+        handle: NativeWindowId,
+        frame: &DecodedWorkFrame,
+        view_size: ViewSize,
+        layout: Option<ViewLayout>,
+        present: bool,
+    ) -> bool {
+        let Some(managed) = self.windows.get_mut(&handle) else {
+            return false;
+        };
+        if managed.renderer.is_null() || frame.width == 0 || frame.height == 0 {
+            return false;
+        }
+        let (pixel_format, colorspace) = match &frame.pixels {
+            DecodedWorkPixels::Yuv420p {
+                full_range,
+                colorspace,
+                ..
+            } => (
+                SDL_PIXELFORMAT_IYUV,
+                sdl_colorspace_for_yuv(*colorspace, *full_range),
+            ),
+            DecodedWorkPixels::Nv12 {
+                full_range,
+                colorspace,
+                ..
+            } => (
+                SDL_PIXELFORMAT_NV12,
+                sdl_colorspace_for_yuv(*colorspace, *full_range),
+            ),
+            DecodedWorkPixels::Rgba32 { .. } => (SDL_PIXELFORMAT_RGBA32, SDL_COLORSPACE_SRGB),
+        };
+
+        let needs_new = managed.texture.as_ref().is_none_or(|t| {
+            t.width != frame.width
+                || t.height != frame.height
+                || t.pixel_format != pixel_format
+                || t.colorspace != colorspace
+        });
+        if needs_new {
+            if let Some(old) = managed.texture.take() {
+                // SAFETY: `old.raw` was created on `managed.renderer`.
+                unsafe { SDL_DestroyTexture(old.raw) };
+            }
+            let raw = create_sdl_surface_texture(
+                managed.renderer,
+                frame.width,
+                frame.height,
+                pixel_format,
+                colorspace,
+            );
+            if raw.is_null() {
+                return false;
+            }
+            managed.texture = Some(SdlWindowTexture {
+                raw,
+                width: frame.width,
+                height: frame.height,
+                pixel_format,
+                colorspace,
+            });
+        }
+
+        let Some(tex) = managed.texture.as_ref() else {
+            return false;
+        };
+
+        // SAFETY: `tex.raw` matches the exact pixel format and dimensions of `frame.pixels`.
+        let uploaded = unsafe {
+            match &frame.pixels {
+                DecodedWorkPixels::Yuv420p {
+                    y,
+                    u,
+                    v,
+                    y_pitch,
+                    uv_pitch,
+                    ..
+                } => SDL_UpdateYUVTexture(
+                    tex.raw,
+                    std::ptr::null(),
+                    y.as_ptr(),
+                    *y_pitch as i32,
+                    u.as_ptr(),
+                    *uv_pitch as i32,
+                    v.as_ptr(),
+                    *uv_pitch as i32,
+                ),
+                DecodedWorkPixels::Nv12 {
+                    y,
+                    uv,
+                    y_pitch,
+                    uv_pitch,
+                    ..
+                } => SDL_UpdateNVTexture(
+                    tex.raw,
+                    std::ptr::null(),
+                    y.as_ptr(),
+                    *y_pitch as i32,
+                    uv.as_ptr(),
+                    *uv_pitch as i32,
+                ),
+                DecodedWorkPixels::Rgba32 { bytes, pitch } => SDL_UpdateTexture(
+                    tex.raw,
+                    std::ptr::null(),
+                    bytes.as_ptr().cast(),
+                    *pitch as i32,
+                ),
+            }
+        };
+        if !uploaded {
+            return false;
+        }
+
+        // SAFETY: compute fitted layout rect for this renderer; only clear/draw/present when requested.
+        unsafe {
+            let mut out_w: i32 = 0;
+            let mut out_h: i32 = 0;
+            let has_out = SDL_GetCurrentRenderOutputSize(managed.renderer, &mut out_w, &mut out_h)
+                && out_w > 0
+                && out_h > 0;
+            let dst = if let (Some(lay), true) = (
+                layout,
+                has_out && view_size.width > 0 && view_size.height > 0,
+            ) {
+                let sx = out_w as f32 / view_size.width as f32;
+                let sy = out_h as f32 / view_size.height as f32;
+                Some(SDL_FRect {
+                    x: lay.content_x * sx,
+                    y: lay.content_y * sy,
+                    w: lay.content_width * sx,
+                    h: lay.content_height * sy,
+                })
+            } else {
+                None
+            };
+            managed.last_dst = dst;
+            if !present {
+                return true;
+            }
+            let _ = SDL_SetRenderDrawColor(managed.renderer, 0, 0, 0, 255);
+            let _ = SDL_RenderClear(managed.renderer);
+            let dst_ptr = managed
+                .last_dst
+                .as_ref()
+                .map_or(std::ptr::null(), |r| r as *const SDL_FRect);
+            SDL_RenderTexture(managed.renderer, tex.raw, std::ptr::null(), dst_ptr)
+                && SDL_RenderPresent(managed.renderer)
+        }
+    }
+}
+
 impl NativeWindowBackend for SdlWindowBackend {
     fn create_window(
         &mut self,
@@ -378,143 +542,17 @@ impl NativeWindowBackend for SdlWindowBackend {
         view_size: ViewSize,
         layout: Option<ViewLayout>,
     ) -> bool {
-        let Some(managed) = self.windows.get_mut(&handle) else {
-            return false;
-        };
-        if managed.renderer.is_null() || frame.width == 0 || frame.height == 0 {
-            return false;
-        }
-        let (pixel_format, colorspace) = match &frame.pixels {
-            DecodedWorkPixels::Yuv420p {
-                full_range,
-                colorspace,
-                ..
-            } => (
-                SDL_PIXELFORMAT_IYUV,
-                sdl_colorspace_for_yuv(*colorspace, *full_range),
-            ),
-            DecodedWorkPixels::Nv12 {
-                full_range,
-                colorspace,
-                ..
-            } => (
-                SDL_PIXELFORMAT_NV12,
-                sdl_colorspace_for_yuv(*colorspace, *full_range),
-            ),
-            DecodedWorkPixels::Rgba32 { .. } => (SDL_PIXELFORMAT_RGBA32, SDL_COLORSPACE_SRGB),
-        };
+        self.update_window_frame(handle, frame, view_size, layout, true)
+    }
 
-        let needs_new = managed.texture.as_ref().is_none_or(|t| {
-            t.width != frame.width
-                || t.height != frame.height
-                || t.pixel_format != pixel_format
-                || t.colorspace != colorspace
-        });
-        if needs_new {
-            if let Some(old) = managed.texture.take() {
-                // SAFETY: `old.raw` was created on `managed.renderer`.
-                unsafe { SDL_DestroyTexture(old.raw) };
-            }
-            let raw = create_sdl_surface_texture(
-                managed.renderer,
-                frame.width,
-                frame.height,
-                pixel_format,
-                colorspace,
-            );
-            if raw.is_null() {
-                return false;
-            }
-            managed.texture = Some(SdlWindowTexture {
-                raw,
-                width: frame.width,
-                height: frame.height,
-                pixel_format,
-                colorspace,
-            });
-        }
-
-        let Some(tex) = managed.texture.as_ref() else {
-            return false;
-        };
-
-        // SAFETY: `tex.raw` matches the exact pixel format and dimensions of `frame.pixels`.
-        let uploaded = unsafe {
-            match &frame.pixels {
-                DecodedWorkPixels::Yuv420p {
-                    y,
-                    u,
-                    v,
-                    y_pitch,
-                    uv_pitch,
-                    ..
-                } => SDL_UpdateYUVTexture(
-                    tex.raw,
-                    std::ptr::null(),
-                    y.as_ptr(),
-                    *y_pitch as i32,
-                    u.as_ptr(),
-                    *uv_pitch as i32,
-                    v.as_ptr(),
-                    *uv_pitch as i32,
-                ),
-                DecodedWorkPixels::Nv12 {
-                    y,
-                    uv,
-                    y_pitch,
-                    uv_pitch,
-                    ..
-                } => SDL_UpdateNVTexture(
-                    tex.raw,
-                    std::ptr::null(),
-                    y.as_ptr(),
-                    *y_pitch as i32,
-                    uv.as_ptr(),
-                    *uv_pitch as i32,
-                ),
-                DecodedWorkPixels::Rgba32 { bytes, pitch } => SDL_UpdateTexture(
-                    tex.raw,
-                    std::ptr::null(),
-                    bytes.as_ptr().cast(),
-                    *pitch as i32,
-                ),
-            }
-        };
-        if !uploaded {
-            return false;
-        }
-
-        // SAFETY: render black letterbox background, draw texture into fitted layout rect, present.
-        unsafe {
-            let mut out_w: i32 = 0;
-            let mut out_h: i32 = 0;
-            let has_out = SDL_GetCurrentRenderOutputSize(managed.renderer, &mut out_w, &mut out_h)
-                && out_w > 0
-                && out_h > 0;
-            let _ = SDL_SetRenderDrawColor(managed.renderer, 0, 0, 0, 255);
-            let _ = SDL_RenderClear(managed.renderer);
-            let dst = if let (Some(lay), true) = (
-                layout,
-                has_out && view_size.width > 0 && view_size.height > 0,
-            ) {
-                let sx = out_w as f32 / view_size.width as f32;
-                let sy = out_h as f32 / view_size.height as f32;
-                Some(SDL_FRect {
-                    x: lay.content_x * sx,
-                    y: lay.content_y * sy,
-                    w: lay.content_width * sx,
-                    h: lay.content_height * sy,
-                })
-            } else {
-                None
-            };
-            let dst_ptr = dst
-                .as_ref()
-                .map_or(std::ptr::null(), |r| r as *const SDL_FRect);
-            managed.last_dst = dst;
-            SDL_RenderTexture(managed.renderer, tex.raw, std::ptr::null(), dst_ptr)
-                && SDL_RenderPresent(managed.renderer)
-        }
+    fn upload_window_frame(
+        &mut self,
+        handle: NativeWindowId,
+        frame: &DecodedWorkFrame,
+        view_size: ViewSize,
+        layout: Option<ViewLayout>,
+    ) -> bool {
+        self.update_window_frame(handle, frame, view_size, layout, false)
     }
 
     fn clear_window_frame(&mut self, handle: NativeWindowId) {
@@ -608,6 +646,7 @@ pub struct ReconcileReport {
     pub created: Vec<SurfaceKey>,
     pub updated: Vec<SurfaceKey>,
     pub destroyed: Vec<SurfaceKey>,
+    pub failed_creations: Vec<(SurfaceKey, String)>,
     pub release: ReleaseReport,
 }
 
@@ -828,8 +867,9 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
                 existing.desc.modal = surface.modal;
                 existing.desc.bounds = surface.bounds;
                 existing.desc.scale_pct = surface.scale_pct;
-                existing.desc.view_size = view_size;
-                existing.desc.layout = layout;
+                // Preserve the user's locally resized viewport across remote
+                // geometry updates; only recompute letterbox layout against it.
+                existing.desc.layout = surface.fit_in(existing.desc.view_size).ok();
                 existing.desc.visible = visible;
                 existing.desc.focused = is_focused;
                 if geom_changed {
@@ -862,11 +902,16 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
                     frame_cleared: true,
                     title: default_surface_title(surface),
                 };
-                if let Ok(handle) = self.backend.create_window(&desc, parent_handle) {
-                    self.handle_to_surface.insert(handle, surface.key);
-                    self.surfaces
-                        .insert(surface.key, ManagedSurface { handle, desc });
-                    report.created.push(surface.key);
+                match self.backend.create_window(&desc, parent_handle) {
+                    Ok(handle) => {
+                        self.handle_to_surface.insert(handle, surface.key);
+                        self.surfaces
+                            .insert(surface.key, ManagedSurface { handle, desc });
+                        report.created.push(surface.key);
+                    }
+                    Err(error) => {
+                        report.failed_creations.push((surface.key, error));
+                    }
                 }
             }
         }
@@ -1095,6 +1140,27 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
             .map(|m| m.desc.view_size)
             .ok_or(WindowError::UnknownSurface)?;
         controller.queue_pointer(key, view, x, y, action)
+    }
+
+    /// Uploads decoded pixels onto `key`'s native window texture without clearing or
+    /// presenting, so the focused toolbar overlay pass presents video + toolbar once.
+    pub fn upload_decoded_frame(&mut self, key: SurfaceKey, frame: &DecodedWorkFrame) -> bool {
+        let Some(managed) = self.surfaces.get_mut(&key) else {
+            return false;
+        };
+        if !managed.desc.visible {
+            return false;
+        }
+        let uploaded = self.backend.upload_window_frame(
+            managed.handle,
+            frame,
+            managed.desc.view_size,
+            managed.desc.layout,
+        );
+        if uploaded {
+            managed.desc.frame_cleared = false;
+        }
+        uploaded
     }
 
     /// Uploads and presents a decoded frame on `key`'s native window, preserving its
@@ -1626,5 +1692,156 @@ mod tests {
             manager.backend().destroyed,
             vec![child_handle, parent_handle]
         );
+    }
+
+    #[derive(Default)]
+    struct FailingCreateBackend {
+        inner: FakeWindowBackend,
+        fail_surface: Option<SurfaceKey>,
+    }
+
+    impl NativeWindowBackend for FailingCreateBackend {
+        fn create_window(
+            &mut self,
+            desc: &SurfaceWindowDescriptor,
+            parent: Option<NativeWindowId>,
+        ) -> Result<NativeWindowId, String> {
+            if self.fail_surface == Some(desc.key) {
+                return Err("mock window creation failure".into());
+            }
+            self.inner.create_window(desc, parent)
+        }
+        fn update_window(&mut self, handle: NativeWindowId, desc: &SurfaceWindowDescriptor) {
+            self.inner.update_window(handle, desc);
+        }
+        fn set_parent(&mut self, handle: NativeWindowId, parent: Option<NativeWindowId>) {
+            self.inner.set_parent(handle, parent);
+        }
+        fn set_visible(&mut self, handle: NativeWindowId, visible: bool) {
+            self.inner.set_visible(handle, visible);
+        }
+        fn focus_window(&mut self, handle: NativeWindowId) {
+            self.inner.focus_window(handle);
+        }
+        fn clear_window_frame(&mut self, handle: NativeWindowId) {
+            self.inner.clear_window_frame(handle);
+        }
+        fn destroy_window(&mut self, handle: NativeWindowId) {
+            self.inner.destroy_window(handle);
+        }
+    }
+
+    #[test]
+    fn failed_create_window_is_reported_and_never_focused_or_routed() {
+        let (mut controller, stamp) = attached_controller();
+        let failed = Surface {
+            key: key(55, 1),
+            kind: SurfaceKind::Application,
+            parent: None,
+            modal: false,
+            bounds: Rect {
+                x: 0,
+                y: 0,
+                width: 800,
+                height: 600,
+            },
+            scale_pct: 100,
+        };
+        let mut manager = MultiWindowManager::new(FailingCreateBackend {
+            fail_surface: Some(failed.key),
+            ..Default::default()
+        });
+        manager.set_presentation_mode(PresentationMode::AppWindows);
+
+        let report = manager
+            .reconcile_snapshot(
+                &mut controller,
+                SurfaceSnapshot {
+                    stamp,
+                    revision: 1,
+                    surfaces: vec![failed],
+                    focused: Some(failed.key),
+                },
+            )
+            .unwrap();
+        assert!(report.created.is_empty());
+        assert_eq!(
+            report.failed_creations,
+            vec![(failed.key, "mock window creation failure".to_string())]
+        );
+        assert!(manager.handle_for(failed.key).is_none());
+        assert!(manager.descriptor(failed.key).is_none());
+        assert!(
+            manager
+                .backend()
+                .inner
+                .windows
+                .values()
+                .all(|w| w.focus_count == 0)
+        );
+    }
+
+    #[test]
+    fn remote_geom_update_preserves_locally_resized_view_size() {
+        let (mut controller, stamp) = attached_controller();
+        let mut manager = MultiWindowManager::new(FakeWindowBackend::default());
+        manager.set_presentation_mode(PresentationMode::AppWindows);
+
+        let initial = Surface {
+            key: key(77, 1),
+            kind: SurfaceKind::Application,
+            parent: None,
+            modal: false,
+            bounds: Rect {
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 720,
+            },
+            scale_pct: 100,
+        };
+        manager
+            .reconcile_snapshot(
+                &mut controller,
+                SurfaceSnapshot {
+                    stamp,
+                    revision: 1,
+                    surfaces: vec![initial],
+                    focused: Some(initial.key),
+                },
+            )
+            .unwrap();
+
+        let local_size = ViewSize {
+            width: 900,
+            height: 600,
+        };
+        manager.update_local_viewport(initial.key, local_size.width, local_size.height);
+
+        let resized_remote = Surface {
+            bounds: Rect {
+                x: 10,
+                y: 20,
+                width: 1920,
+                height: 1080,
+            },
+            ..initial
+        };
+        let report = manager
+            .reconcile_snapshot(
+                &mut controller,
+                SurfaceSnapshot {
+                    stamp,
+                    revision: 2,
+                    surfaces: vec![resized_remote],
+                    focused: Some(initial.key),
+                },
+            )
+            .unwrap();
+        assert_eq!(report.updated, vec![initial.key]);
+        let desc = manager.descriptor(initial.key).unwrap();
+        assert_eq!(desc.view_size, local_size);
+        assert_eq!(desc.bounds, resized_remote.bounds);
+        assert_eq!(desc.layout, resized_remote.fit_in(local_size).ok());
     }
 }

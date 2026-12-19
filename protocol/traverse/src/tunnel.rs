@@ -619,9 +619,19 @@ impl Tunnel {
         if inner.closed.is_some() {
             return;
         }
-        // Any authenticated datagram moves the path to where it came from: a NAT that changed
-        // the peer's port keeps working.
-        inner.peer = Some(from);
+        // Authenticated datagrams move the path to where they came from so a NAT that changed
+        // the peer's port keeps working. Skip overwriting `inner.peer` on `Kind::Close`, and on
+        // `Kind::Punch` once already connected to a different address (still answer `PunchAck`
+        // so the sender can proceed; `Stream`/`Media`/`Keepalive` migrate the peer).
+        let keep_peer = matches!(kind, Kind::Close)
+            || (kind == Kind::Punch
+                && matches!(
+                    inner.puncher.state(),
+                    punch::State::Connected(current) if from != current
+                ));
+        if !keep_peer {
+            inner.peer = Some(from);
+        }
         match kind {
             Kind::Punch => {
                 inner.puncher.on_punch(from);
@@ -822,3 +832,69 @@ pub use bridge::{bindable_loopback, loopback_for};
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod peer_guard_tests {
+    use super::*;
+
+    #[test]
+    fn punch_from_other_addr_and_close_do_not_overwrite_connected_peer() {
+        let node = Node::bind(SocketAddr::from(([127, 0, 0, 1], 0)), Vec::new()).unwrap();
+        let peer_sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        peer_sock
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let alt_sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        alt_sock
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let primary = peer_sock.local_addr().unwrap();
+        let alternate = alt_sock.local_addr().unwrap();
+        let keys = crate::record::Keys::new([0x42; 32]).path(&[1; 16], &[2; 16]);
+        let client_sealer = wire::Sealer::new(&keys.client_to_host, keys.tag, [2; 16]);
+        let bridge = Bridge::Host {
+            service: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+            source: loopback_for(77, "peer-guard-test"),
+            ports: crate::record::Ports {
+                http: 47989,
+                https: 47984,
+                rtsp: 48010,
+                control: 47999,
+                video: 47998,
+                audio: 48000,
+                mic: 0,
+            },
+            device: "peer-guard-test".into(),
+        };
+        let tunnel = Tunnel::start(
+            node.clone(),
+            Role::Host,
+            keys,
+            [2; 16],
+            vec![primary],
+            bridge,
+        )
+        .unwrap();
+
+        // Establish connection from `primary`.
+        let mut punch1 = client_sealer.seal(Kind::Punch, 0, &[]);
+        tunnel.receive(&mut punch1, primary);
+        assert_eq!(tunnel.shared.inner.lock().unwrap().peer, Some(primary));
+        assert_eq!(tunnel.state(), State::Connected(primary));
+
+        // A Punch from `alternate` must NOT overwrite `inner.peer` (still replies PunchAck).
+        let mut punch2 = client_sealer.seal(Kind::Punch, 0, &[]);
+        tunnel.receive(&mut punch2, alternate);
+        assert_eq!(tunnel.shared.inner.lock().unwrap().peer, Some(primary));
+        let mut ack_buf = [0u8; 256];
+        let (len, _) = alt_sock.recv_from(&mut ack_buf).unwrap();
+        assert!(len > 0);
+
+        // A Close from `alternate` must NOT overwrite `inner.peer` before closing.
+        let mut close_pkt = client_sealer.seal(Kind::Close, 0, &[]);
+        tunnel.receive(&mut close_pkt, alternate);
+        assert_eq!(tunnel.shared.inner.lock().unwrap().peer, Some(primary));
+        assert!(tunnel.is_closed());
+        node.stop();
+    }
+}
