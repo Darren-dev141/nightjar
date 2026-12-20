@@ -7,6 +7,10 @@
 # and llvm-strip (any LLVM, including the NDK's). The library is no_std and depends only on
 # libc, so no Android linker is involved: only the crate's own object is kept, which makes
 # the committed archives a few tens of kilobytes.
+# Optional environment variables:
+#   ANDROID_ABIS="arm64-v8a armeabi-v7a x86 x86_64" (space- or comma-separated; default: all 4)
+#   NIGHTJAR_SKIP_PROTOCOL_TESTS=1 (skip workspace/doc tests; default: 0)
+#   BUILD_ANDROID_SKIP_TESTS=1     (legacy alias for NIGHTJAR_SKIP_PROTOCOL_TESTS=1)
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -15,7 +19,7 @@ ar="${LLVM_AR:-llvm-ar}"
 strip="${LLVM_STRIP:-llvm-strip}"
 
 # The desktop crates (desktop, desktop-media, desktop-ui, desktop-config) have their own CI job.
-if [ "${BUILD_ANDROID_SKIP_TESTS:-0}" != "1" ]; then
+if [ "${NIGHTJAR_SKIP_PROTOCOL_TESTS:-0}" != "1" ] && [ "${BUILD_ANDROID_SKIP_TESTS:-0}" != "1" ]; then
     if [ "${RUBYLIGHT_NO_NEXTEST:-0}" != "1" ] && command -v cargo-nextest >/dev/null 2>&1; then
         nextest_cfg=()
         if [ -f "$here/../../.config/nextest.toml" ]; then
@@ -28,10 +32,25 @@ if [ "${BUILD_ANDROID_SKIP_TESTS:-0}" != "1" ]; then
     fi
 fi
 
-for pair in arm64-v8a:aarch64-linux-android armeabi-v7a:armv7-linux-androideabi x86:i686-linux-android \
-        x86_64:x86_64-linux-android; do
-    abi="${pair%%:*}"
-    target="${pair#*:}"
+abis="${ANDROID_ABIS-arm64-v8a armeabi-v7a x86 x86_64}"
+abis="${abis//,/ }"
+read -r -a abi_list <<< "$abis"
+if [ "${#abi_list[@]}" -eq 0 ]; then
+    echo "ANDROID_ABIS must name at least one ABI" >&2
+    exit 1
+fi
+
+for abi in "${abi_list[@]}"; do
+    case "$abi" in
+        arm64-v8a) target="aarch64-linux-android" ;;
+        armeabi-v7a) target="armv7-linux-androideabi" ;;
+        x86) target="i686-linux-android" ;;
+        x86_64) target="x86_64-linux-android" ;;
+        *)
+            echo "unknown Android ABI in ANDROID_ABIS: $abi" >&2
+            exit 1
+            ;;
+    esac
     # Fat LTO keeps rubylight-protocol-ffi + rubylight-protocol in one self-contained .o archive
     # member even while the workspace [profile.release] uses thin LTO for faster full-app builds.
     cargo build --manifest-path "$here/Cargo.toml" -p rubylight-protocol-ffi --release --config 'profile.release.lto="fat"' --target "$target" --quiet

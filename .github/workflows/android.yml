@@ -178,8 +178,15 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@2b545d4fd42fdd72ed2a44eab8fedd1850e8f731 # nextest
       - name: Test and rebuild the shipped Rust protocol
+        env:
+          FULL_ANDROID_BUILD: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
-          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          if [ "$FULL_ANDROID_BUILD" = "true" ]; then
+            rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          else
+            rustup target add aarch64-linux-android
+            export ANDROID_ABIS=arm64-v8a
+          fi
           # The NDK's llvm-ar and llvm-strip, so the step needs no apt mirror.
           ndk_llvm="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
           if [ -x "$ndk_llvm/llvm-ar" ]; then
@@ -190,6 +197,7 @@ jobs:
           fi
           bash protocol/build-android.sh
       - name: Configure a disposable signing key for minified build validation
+        if: github.event_name == 'workflow_dispatch'
         run: |
           keytool -genkeypair -keystore "$RUNNER_TEMP/validation.p12" -storetype PKCS12 \
             -alias validation -keyalg RSA -keysize 3072 -validity 2 \
@@ -199,9 +207,16 @@ jobs:
           echo 'BP_KEY_ALIAS=validation' >> "$GITHUB_ENV"
           echo 'BP_KEY_PASSWORD=validation' >> "$GITHUB_ENV"
       - name: Build debug and release APKs
+        if: github.event_name == 'workflow_dispatch'
         run: >-
           bash scripts/ci-gradle.sh --no-daemon --build-cache --max-workers=4
           :app:assembleDebug :app:assembleRelease
+      - name: Build single-ABI debug APK
+        if: github.event_name != 'workflow_dispatch'
+        run: >-
+          bash scripts/ci-gradle.sh --no-daemon --build-cache --max-workers=4
+          -PabiFilters=arm64-v8a -PrustProfile=android-dev
+          :app:assembleDebug
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: nightjar-debug
@@ -291,6 +306,7 @@ jobs:
             gradle-build-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-
       - *restore-gradle-buildcache
       - name: Configure a disposable signing key for the release variants
+        if: github.event_name == 'workflow_dispatch'
         run: |
           keytool -genkeypair -keystore "$RUNNER_TEMP/validation.p12" -storetype PKCS12 \
             -alias validation -keyalg RSA -keysize 3072 -validity 2 \
@@ -301,20 +317,26 @@ jobs:
           echo 'BP_KEY_PASSWORD=validation' >> "$GITHUB_ENV"
       # The release variant lints as the release scripts build it; debug is the dev build.
       - name: Lint debug and release
+        if: github.event_name == 'workflow_dispatch'
         run: >-
           bash scripts/ci-gradle.sh --no-daemon --build-cache --max-workers=4
           :app:lintDebug :app:lintRelease
+      - name: Lint debug
+        if: github.event_name != 'workflow_dispatch'
+        run: >-
+          bash scripts/ci-gradle.sh --no-daemon --build-cache --max-workers=4
+          :app:lintDebug
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: success() && github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'
         with: *save-gradle-dependencies
   unit-tests:
-    name: unit-tests (${{ matrix.shard }}/2)
+    name: unit-tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -347,7 +369,7 @@ jobs:
       - name: Run the unit tests
         run: >-
           bash scripts/ci-gradle.sh --no-daemon --build-cache --max-workers=4
-          -PtestShard=${{ matrix.shard }}/2 :app:testDebugUnitTest
+          -PtestShard=${{ matrix.shard }}/4 :app:testDebugUnitTest
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: success() && github.ref == 'refs/heads/main' && matrix.shard == 1 && steps.gradle-cache.outputs.cache-hit != 'true'
         with: *save-gradle-dependencies

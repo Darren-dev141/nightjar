@@ -9,10 +9,32 @@ on:
       - 'scripts/**'
       - 'packaging/homebrew/**'
       - 'app/build.gradle'
-      - 'app/src/main/assets/**'
-      - 'app/src/main/res/**'
+      - 'app/src/main/assets/pyrowave_notices.txt'
+      - 'app/src/main/assets/NOTICE-FSR1.txt'
+      - 'app/src/main/assets/NOTICE-SGSR1.txt'
+      - 'app/src/main/assets/bench/**'
+      - 'app/src/main/assets/packed444/**'
+      - 'app/src/main/jni/pyrowave-renderer/patches/**'
+      - 'app/src/main/java/com/limelight/binding/video/FrameLatencyStats.java'
+      - 'app/src/main/res/values*/strings.xml'
+      - 'app/src/main/res/values*/strings_stream_menu.xml'
+      - 'app/src/main/res/values*/strings_stream_hotkeys.xml'
+      - 'app/src/main/res/values/settings_tiers.xml'
+      - 'app/src/main/res/values/arrays.xml'
+      - 'app/src/main/res/values/quick_suspend.xml'
+      - 'app/src/main/res/values/stream_menu_buttons.xml'
+      - 'app/src/main/res/values/launch_curtain.xml'
+      - 'app/src/main/res/xml/preferences.xml'
+      - 'app/src/debug/assets/demo/art/**'
+      - 'app/src/debug/java/com/limelight/demo/DemoConsole.java'
+      - 'app/src/test/resources/protocol/**'
       - '.github/workflows/macos.yml'
   workflow_dispatch:
+    inputs:
+      include_intel:
+        description: Also run native Intel (macos-15-intel) runner
+        type: boolean
+        default: false
 
 concurrency:
   group: macos-${{ github.ref }}
@@ -29,7 +51,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26, macos-15-intel]
+        # macos-26 already cross-packages x86_64 and verifies the Universal .dmg; native Intel
+        # stays available on demand via workflow_dispatch include_intel=true.
+        runner: ${{ fromJSON((github.event_name == 'workflow_dispatch' && inputs.include_intel) && '["macos-26","macos-15-intel"]' || '["macos-26"]') }}
     env:
       MACOSX_DEPLOYMENT_TARGET: '13.0'
       # Pinned to the host's compiler (rust-toolchain.toml in the Rubylight repo).
@@ -72,10 +96,14 @@ jobs:
           native_prefix=$(desktop-media/macos-deps.sh "$PWD/target/macos-native")
           export NIGHTJAR_FFMPEG_DIR="$native_prefix" PKG_CONFIG_PATH="$native_prefix/lib/pkgconfig"
           cargo clippy --workspace --all-targets --features nightjar-desktop/demo-library --locked -- -D warnings
+          # OS-independent crates (nightjar-core, nightjar-policy, rubylight-protocol) are already
+          # tested on Linux in android.yml; run desktop/Apple crate tests here.
           # The mouse-pace loopback test measures wall-clock gaps for an idle machine; the shared
           # macOS runners' scheduling misses its 3 ms (p90 5.9 ms, 2026-11-10); run it on a Mac by hand.
-          cargo nextest run --locked --no-fail-fast -p nightjar-desktop -p nightjar-desktop-config -p nightjar-desktop-ui -p nightjar-desktop-media -p nightjar-desktop-usb -p nightjar-core -p nightjar-policy -p rubylight-protocol -E 'not test(unbatched_mouse_motion_reaches_the_host_at_the_mouse_pace)'
-          cargo test --doc --locked -p nightjar-desktop -p nightjar-desktop-config -p nightjar-desktop-ui -p nightjar-desktop-media -p nightjar-desktop-usb -p nightjar-core -p nightjar-policy -p rubylight-protocol
+          cargo nextest run --locked --no-fail-fast -p nightjar-desktop -p nightjar-desktop-config -p nightjar-desktop-ui -p nightjar-desktop-media -p nightjar-desktop-usb -E 'not test(unbatched_mouse_motion_reaches_the_host_at_the_mouse_pace)'
+          # Keep Darwin-only syscall/errno tests running on macOS (skipped on Linux/iOS).
+          cargo nextest run --locked --no-fail-fast -p nightjar-core -p rubylight-traverse -E '(package(nightjar-core) & (test(macos) | test(control::driver::tests))) | (package(rubylight-traverse) & (test(congestion_errors_are_classified_separately_from_route_errors) | test(transient_recv_errors_skip_sleep) | test(recv_error_backoff_prevents_spin_on_netdown_and_repeated_enobufs) | test(unreachable_send_errors_classify_route_and_family_failures) | test(nonblocking_send_to_unread_peer_is_bounded_and_counts_congestion_drops)))'
+          cargo test --doc --locked -p nightjar-desktop -p nightjar-desktop-config -p nightjar-desktop-ui -p nightjar-desktop-media -p nightjar-desktop-usb
       # The ignored screenshot tests render every screen; writing PNGs to the
       # runner temp (NIGHTJAR_SHOTS) keeps the repo clean. They catch render
       # panics/crashes only — no pixel baseline exists to diff against yet.
@@ -90,7 +118,7 @@ jobs:
           export NIGHTJAR_FFMPEG_DIR="$native_prefix" PKG_CONFIG_PATH="$native_prefix/lib/pkgconfig"
           mkdir -p "$NIGHTJAR_SHOTS"
           # Keep the exact same -p package set as the nextest step above so Cargo reuses its feature-unified test binaries without recompiling.
-          cargo nextest run --locked --no-fail-fast -p nightjar-desktop -p nightjar-desktop-config -p nightjar-desktop-ui -p nightjar-desktop-media -p nightjar-desktop-usb -p nightjar-core -p nightjar-policy -p rubylight-protocol --run-ignored ignored-only -E '(package(nightjar-desktop) | package(nightjar-desktop-ui)) & test(screenshot)'
+          cargo nextest run --locked --no-fail-fast -p nightjar-desktop -p nightjar-desktop-config -p nightjar-desktop-ui -p nightjar-desktop-media -p nightjar-desktop-usb --run-ignored ignored-only -E '(package(nightjar-desktop) | package(nightjar-desktop-ui)) & test(screenshot)'
       - name: Build and verify the Apple Silicon DMG
         if: runner.arch == 'ARM64'
         run: |

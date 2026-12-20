@@ -8,8 +8,10 @@ on:
       - 'protocol/**'
       - 'scripts/**'
       - 'app/build.gradle'
-      - 'app/src/main/assets/**'
-      - 'app/src/main/res/**'
+      - 'app/src/main/assets/pyrowave_notices.txt'
+      - 'app/src/main/assets/NOTICE-FSR1.txt'
+      - 'app/src/main/assets/NOTICE-SGSR1.txt'
+      - 'app/src/main/assets/bench/**'
       - '.github/workflows/ios.yml'
   workflow_dispatch:
 
