@@ -929,8 +929,24 @@ fn wake_path_guards_connected_peer_against_stale_punch_and_completes_punching_on
         .send_to(&sealer.seal(Kind::WakeRequest, 0, &req), relay_address)
         .unwrap();
     let mut buf = [0u8; 2048];
-    let (len, _) = primary.recv_from(&mut buf).unwrap();
-    assert_eq!(opener.open(&buf[..len]).unwrap().kind, Kind::WakeStatus);
+    // The relay may have already sent a `Punch` probe to `primary` while the path was `Punching`;
+    // drain any in-flight probes until the `WakeStatus` reply to our `WakeRequest` arrives.
+    let mut got_status = false;
+    for _ in 0..8 {
+        let (len, _) = primary.recv_from(&mut buf).unwrap();
+        match opener.open(&buf[..len]).unwrap().kind {
+            Kind::Punch => continue,
+            Kind::WakeStatus => {
+                got_status = true;
+                break;
+            }
+            other => panic!("expected WakeStatus or in-flight Punch, got {other:?}"),
+        }
+    }
+    assert!(
+        got_status,
+        "did not receive WakeStatus after draining in-flight Punch probes"
+    );
     assert_eq!(
         peer.shared.paths.lock().unwrap().active[&k.tag].peer,
         Some(primary.local_addr().unwrap())
