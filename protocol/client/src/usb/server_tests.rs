@@ -414,7 +414,7 @@ fn an_unlink_is_answered_only_once_the_device_stopped_the_transfer() {
             self.kept.lock().unwrap().push(done);
         }
         fn unlink(&self, _: u32) {
-            std::thread::sleep(Duration::from_millis(200));
+            std::thread::sleep(Duration::from_millis(40));
             self.stopped.store(true, Ordering::SeqCst);
         }
         fn close(&self) {
@@ -463,10 +463,10 @@ fn a_blocking_unlink_waits_for_the_slice_that_still_runs() {
         fn transfer(&self, _: &Transfer, cancelled: &AtomicBool) -> Reply {
             self.started.store(true, Ordering::SeqCst);
             while !cancelled.load(Ordering::SeqCst) {
-                std::thread::sleep(Duration::from_millis(5));
+                std::thread::sleep(Duration::from_millis(2));
             }
             // The slice that was running when the flag went up ends with data.
-            std::thread::sleep(Duration::from_millis(200));
+            std::thread::sleep(Duration::from_millis(40));
             self.took.store(true, Ordering::SeqCst);
             Reply::read(vec![1])
         }
@@ -916,7 +916,7 @@ fn an_abandoned_iso_lane_takes_no_new_transfer_until_it_ends() {
         (unlink, wire::ECONNRESET)
     );
     submit_with_seqnum(&mut driver, 2, 3, wire::DIR_IN, 1, &iso);
-    std::thread::sleep(Duration::from_millis(300));
+    std::thread::sleep(Duration::from_millis(100));
     assert_eq!(
         device.device().entered.load(Ordering::SeqCst),
         1,

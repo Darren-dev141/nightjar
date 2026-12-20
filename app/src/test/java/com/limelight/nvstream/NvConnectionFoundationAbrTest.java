@@ -1,16 +1,11 @@
 package com.limelight.nvstream;
 
-import android.app.Application;
-
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.LimelightCryptoProvider;
 import com.limelight.nvstream.http.NvHTTP;
 
 import org.json.JSONObject;
 import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.robolectric.RobolectricTestRunner;
-import org.robolectric.annotation.Config;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -20,8 +15,6 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 // Robolectric for org.json, which the request bodies use.
-@RunWith(RobolectricTestRunner.class)
-@Config(sdk = 29, application = Application.class)
 public class NvConnectionFoundationAbrTest {
     @Test
     public void thePcsControllerGoesOffAfterTheStreamStopped() throws Exception {

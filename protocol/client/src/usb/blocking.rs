@@ -20,7 +20,10 @@ const MAX_ISO_WORKERS: usize = 16;
 /// several slices of grace, not a freeze of the serve loop. Abandoning never
 /// touches the lane's state or the device: the lane stays busy until its thread
 /// actually exits, and `close` defers the device's own close until then.
+#[cfg(not(test))]
 const ABANDON_AFTER: Duration = Duration::from_secs(5);
+#[cfg(test)]
+const ABANDON_AFTER: Duration = Duration::from_millis(400);
 
 /// A device that runs one transfer at a time per endpoint, blocking until it ends.
 pub trait BlockingDevice: Send + Sync + 'static {

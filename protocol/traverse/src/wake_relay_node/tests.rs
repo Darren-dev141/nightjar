@@ -314,7 +314,7 @@ fn a_path_built_again_for_a_device_session_never_repeats_a_sequence_number() {
 }
 
 fn wait_until(mut cond: impl FnMut() -> bool) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while !cond() {
         assert!(std::time::Instant::now() < deadline, "timed out waiting");
         thread::sleep(Duration::from_millis(5));

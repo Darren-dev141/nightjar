@@ -129,9 +129,11 @@ public class NvConnectionNativeActionsTest {
     }
 
     private static NvConnection connection(HostCapabilities caps, Http[] http, Recording transport) throws Exception {
-        Identity identity = new Identity();
+        com.limelight.nvstream.http.LimelightCryptoProvider identity =
+                com.limelight.nativeapi.NativeApiFixtures.crypto();
         NvConnection connection = new NvConnection(null, new ComputerDetails.AddressTuple("127.0.0.1", 47989),
-                47984, "test", new StreamConfiguration.Builder().build(), identity, identity.certificate);
+                47984, "test", new StreamConfiguration.Builder().build(), identity,
+                identity.getClientCertificate());
         connection.getHostDetails().caps = caps;
         connection.setNativeApiTransport(transport);
         http[0] = new Http(caps, identity);
@@ -188,8 +190,8 @@ public class NvConnectionNativeActionsTest {
         assertFalse(connection.hasNativeHostControl());
         connection.refreshNativeHostControl();
         assertTrue(transport.called.await(5, TimeUnit.SECONDS));
-        for (int i = 0; i < 100 && !connection.hasNativeHostControl(); i++) {
-            Thread.sleep(20);
+        for (int i = 0; i < 400 && !connection.hasNativeHostControl(); i++) {
+            Thread.sleep(5);
         }
         assertTrue(connection.hasNativeHostControl());
     }
@@ -201,15 +203,15 @@ public class NvConnectionNativeActionsTest {
         NvConnection connection = connection(NATIVE, http, transport);
         connection.refreshNativeHostControl();
         assertTrue(transport.called.await(5, TimeUnit.SECONDS));
-        for (int i = 0; i < 100 && !connection.hasNativeHostControl(); i++) {
-            Thread.sleep(20);
+        for (int i = 0; i < 400 && !connection.hasNativeHostControl(); i++) {
+            Thread.sleep(5);
         }
         assertFalse("Without session.couch_menu there is no host menu", connection.hasNativeCouchMenu());
 
         transport.features = "\"session.couch_menu\"";
         connection.refreshNativeHostControl();
-        for (int i = 0; i < 100 && !connection.hasNativeCouchMenu(); i++) {
-            Thread.sleep(20);
+        for (int i = 0; i < 400 && !connection.hasNativeCouchMenu(); i++) {
+            Thread.sleep(5);
         }
         assertTrue(connection.hasNativeCouchMenu());
 
@@ -260,8 +262,8 @@ public class NvConnectionNativeActionsTest {
 
     private static void assertUsbForwarding(NvConnection connection, boolean expected) throws InterruptedException {
         connection.refreshNativeHostControl();
-        for (int i = 0; i < 100 && connection.offersUsbForwarding() != expected; i++) {
-            Thread.sleep(20);
+        for (int i = 0; i < 400 && connection.offersUsbForwarding() != expected; i++) {
+            Thread.sleep(5);
         }
         assertEquals(expected, connection.offersUsbForwarding());
     }

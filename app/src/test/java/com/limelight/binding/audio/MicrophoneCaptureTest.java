@@ -182,7 +182,12 @@ public class MicrophoneCaptureTest {
             }
         });
         sleeper.start();
-        Thread.sleep(30);
+        // Wait until the capture thread enters wait() before muting.
+        long waitDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(1);
+        while (sleeper.getState() != Thread.State.TIMED_WAITING && sleeper.isAlive() && System.nanoTime() < waitDeadline) {
+            Thread.yield();
+        }
+        assertEquals(Thread.State.TIMED_WAITING, sleeper.getState());
         capture.setMuted(true);
         assertTrue("awaitZeroReadBackoff must wake immediately on mute/stop",
                 waited.await(1, java.util.concurrent.TimeUnit.SECONDS));

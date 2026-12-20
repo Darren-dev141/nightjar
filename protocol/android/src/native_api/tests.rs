@@ -931,9 +931,22 @@ fn an_unusable_identity_or_certificate_is_reported_not_thrown() {
     assert_eq!(reply["error"]["kind"], "identity");
 }
 
+fn test_client_id() -> ClientIdentity {
+    static ID: std::sync::OnceLock<ClientIdentity> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        ClientIdentity::from_pem(
+            "FEDCBA9876543210",
+            include_str!("../../../client/tests/fixtures/tls/client.pem"),
+            include_str!("../../../client/tests/fixtures/tls/client.key"),
+        )
+        .expect("static client RSA-2048 test fixture")
+    })
+    .clone()
+}
+
 #[test]
 fn a_generated_identity_reaches_the_certificate_check() {
-    let identity = ClientIdentity::generate().unwrap();
+    let identity = test_client_id();
     let endpoint = Endpoint {
         address: "192.0.2.1".into(),
         http_port: 47989,
@@ -950,7 +963,7 @@ fn a_generated_identity_reaches_the_certificate_check() {
 
 #[test]
 fn pooled_client_reuses_identity_server_cert_and_host_client_pool() {
-    let identity = ClientIdentity::generate().unwrap();
+    let identity = test_client_id();
     let server_cert_pem = identity.certificate_pem().to_string();
     let endpoint = Endpoint {
         address: "192.0.2.42".into(),

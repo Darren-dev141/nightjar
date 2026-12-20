@@ -1,7 +1,5 @@
 package com.limelight.nvstream.http;
 
-import android.app.Application;
-
 import com.limelight.nvstream.http.HostCapabilities.Availability;
 import com.limelight.nvstream.http.HostCapabilities.Family;
 import com.limelight.nvstream.http.HostCapabilities.Feature;
@@ -9,9 +7,6 @@ import com.limelight.nvstream.http.HostCapabilities.Reason;
 
 import org.json.JSONObject;
 import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.robolectric.RobolectricTestRunner;
-import org.robolectric.annotation.Config;
 
 import java.io.File;
 import java.net.URL;
@@ -33,8 +28,6 @@ import static org.junit.Assert.*;
  * API's GET /capabilities body) applies it after serverinfo, as a client does once that API answered: the file
  * transfer features come from there.
  */
-@RunWith(RobolectricTestRunner.class)
-@Config(sdk = 29, application = Application.class)
 public class HostCapabilitiesContractTest {
     private static final String SERVERINFO = "-serverinfo.xml";
     private static final String CONTRACT = "-serverinfo.json";

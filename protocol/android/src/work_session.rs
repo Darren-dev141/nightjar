@@ -6305,6 +6305,32 @@ mod tests {
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
+    fn test_host_id() -> ClientIdentity {
+        static ID: std::sync::OnceLock<ClientIdentity> = std::sync::OnceLock::new();
+        ID.get_or_init(|| {
+            ClientIdentity::from_pem(
+                "0123456789ABCDEF",
+                include_str!("../../client/tests/fixtures/tls/host.pem"),
+                include_str!("../../client/tests/fixtures/tls/host.key"),
+            )
+            .expect("static host RSA-2048 test fixture")
+        })
+        .clone()
+    }
+
+    fn test_client_id() -> ClientIdentity {
+        static ID: std::sync::OnceLock<ClientIdentity> = std::sync::OnceLock::new();
+        ID.get_or_init(|| {
+            ClientIdentity::from_pem(
+                "FEDCBA9876543210",
+                include_str!("../../client/tests/fixtures/tls/client.pem"),
+                include_str!("../../client/tests/fixtures/tls/client.key"),
+            )
+            .expect("static client RSA-2048 test fixture")
+        })
+        .clone()
+    }
+
     struct LoopbackFixture {
         server_id: ClientIdentity,
         client_id: ClientIdentity,
@@ -6315,8 +6341,8 @@ mod tests {
 
     impl LoopbackFixture {
         fn start(token: &str, generation: u64) -> Self {
-            let server_id = ClientIdentity::generate().unwrap();
-            let client_id = ClientIdentity::generate().unwrap();
+            let server_id = test_host_id();
+            let client_id = test_client_id();
             let server = LoopbackWorkServer::bind(
                 &server_id,
                 client_id.certificate_der().to_vec(),
@@ -6394,7 +6420,7 @@ mod tests {
             if Instant::now() >= deadline {
                 panic!("timed out waiting for file event {id} {wanted}");
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -6838,7 +6864,7 @@ mod tests {
                 saw_loss = true;
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(saw_loss, "poll must detect server disconnect");
         assert!(
@@ -7027,8 +7053,8 @@ mod tests {
         let ceremony_c = [0x8d; 16];
         let request_cbor = vec![0x02, 0xa2, 0x01, 0x61, 0x78, 0x02, 0x43, 0x01, 0x02, 0x03];
         let response_cbor = vec![0x00, 0xa1, 0x02, 0x41, 0x09];
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = test_host_id();
+        let client_id = test_client_id();
         let server = LoopbackWorkServer::bind(
             &server_id,
             client_id.certificate_der().to_vec(),
@@ -7154,7 +7180,7 @@ mod tests {
                 saw_bound = true;
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(saw_bound, "client must report the bound WebAuthn route");
 
@@ -7166,7 +7192,7 @@ mod tests {
             if poll.event == "received" && poll.service.as_deref() == Some("webauthn") {
                 received += 1;
             } else {
-                std::thread::sleep(Duration::from_millis(5));
+                std::thread::sleep(Duration::from_millis(1));
             }
         }
         assert_eq!(received, 2, "both host requests must arrive");
@@ -7201,7 +7227,7 @@ mod tests {
                 saw_c = true;
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(saw_c, "request C must arrive");
         let pending_c = poll_web_authn(opened.handle).unwrap().expect("pending C");
@@ -7222,7 +7248,7 @@ mod tests {
                 saw_d = true;
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(saw_d, "request D must arrive");
         let pending_d = poll_web_authn(opened.handle).unwrap().expect("pending D");
@@ -7703,8 +7729,8 @@ mod tests {
         let upload_sha_hex = "a579fd887a6a5dfd778224515a5051bd47d912c450954bf32feee71f49b1f010";
         let upload_sha = parse_sha256_hex(upload_sha_hex).unwrap();
 
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = test_host_id();
+        let client_id = test_client_id();
         let server1 = LoopbackWorkServer::bind(
             &server_id,
             client_id.certificate_der().to_vec(),
@@ -8001,7 +8027,7 @@ mod tests {
                 if p.event != "none" {
                     seen.push(format!("{}:{:?}", p.event, p.service));
                 }
-                std::thread::sleep(Duration::from_millis(5));
+                std::thread::sleep(Duration::from_millis(1));
             }
             panic!("timed out waiting for poll event {want_event}; seen={seen:?}");
         };
@@ -8084,7 +8110,7 @@ mod tests {
             if got_offer.is_none() {
                 got_offer = poll_clipboard_file_offer(opened.handle).unwrap();
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(got_audio, "playback audio block must arrive");
         let offer = got_offer.expect("clipboard file offer must be preserved (H3)");
@@ -8137,7 +8163,7 @@ mod tests {
                     saw_file_active = true;
                 }
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(saw_video, "interleaved RWVD must still be delivered");
         assert!(
@@ -8232,7 +8258,7 @@ mod tests {
                     saw_resumed_active = true;
                 }
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(saw_negotiating);
         assert!(saw_resumed_active);
@@ -8381,8 +8407,8 @@ mod tests {
         let generation = 52u64;
         let window_id = (1u64 << 63) + 12;
         let incarnation = (1u64 << 63) + 2;
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = test_host_id();
+        let client_id = test_client_id();
         let server = LoopbackWorkServer::bind(
             &server_id,
             client_id.certificate_der().to_vec(),
@@ -8470,7 +8496,7 @@ mod tests {
             } else if p.event == "video_bound" {
                 bound = Some(p);
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(
             saw_retry,
@@ -8496,8 +8522,8 @@ mod tests {
         let generation = 53u64;
         let window_id = (1u64 << 63) + 21;
         let incarnation = (1u64 << 63) + 9;
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = test_host_id();
+        let client_id = test_client_id();
         let server = LoopbackWorkServer::bind(
             &server_id,
             client_id.certificate_der().to_vec(),
@@ -8596,7 +8622,7 @@ mod tests {
             if poll_session(opened.handle).unwrap().event == "video" {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
         let meta = peek_video_frame(opened.handle).unwrap().expect("idr");
         let mut buf = vec![0u8; meta.length];
@@ -8627,7 +8653,7 @@ mod tests {
             if poll_session(opened.handle).unwrap().event == "bound" {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
 
         // Mismatched or zero surface identities must be rejected for both wheel and pen.
@@ -8700,8 +8726,8 @@ mod tests {
             sha256: sha,
         };
 
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = test_host_id();
+        let client_id = test_client_id();
         let server1 = LoopbackWorkServer::bind(
             &server_id,
             client_id.certificate_der().to_vec(),
@@ -8899,7 +8925,7 @@ mod tests {
                 if poll_session(handle).unwrap().event == "video" {
                     break;
                 }
-                std::thread::sleep(Duration::from_millis(5));
+                std::thread::sleep(Duration::from_millis(1));
             }
             let meta = peek_video_frame(handle).unwrap().expect("idr");
             let mut buf = vec![0u8; meta.length];
@@ -8949,7 +8975,7 @@ mod tests {
                     resumable_bytes = Some(ev.bytes_done);
                 }
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(saw_lost);
         assert_eq!(resumable_bytes, Some(MAX_CHUNK as u64));
@@ -8975,7 +9001,7 @@ mod tests {
                     done_bytes = Some(ev.bytes_done);
                 }
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(done_bytes, Some(payload.len() as u64));
 
@@ -9039,8 +9065,8 @@ mod tests {
 
         let token = "android_work_h9_off_lock_hash";
         let generation = 61u64;
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = test_host_id();
+        let client_id = test_client_id();
         let server = LoopbackWorkServer::bind(
             &server_id,
             client_id.certificate_der().to_vec(),
@@ -9156,7 +9182,7 @@ mod tests {
                 saw_clipboard_bound = true;
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(saw_clipboard_bound, "clipboard bind must complete");
 
@@ -9212,7 +9238,7 @@ mod tests {
                 }
             }
             if !saw_direct_failed {
-                std::thread::sleep(Duration::from_millis(5));
+                std::thread::sleep(Duration::from_millis(1));
             }
         }
         assert!(
@@ -9418,11 +9444,12 @@ mod tests {
         .unwrap();
         let port2 = server2.port();
         let tok2 = token2.to_owned();
+        let (srv2_done_tx, srv2_done_rx) = mpsc::channel::<()>();
         let srv2 = std::thread::spawn(move || {
             let transport = server2
                 .accept_transport(&tok2, generation + 1, Duration::from_secs(5))
                 .expect("accept plus-one reconnect");
-            std::thread::sleep(Duration::from_millis(40));
+            let _ = srv2_done_rx.recv();
             drop(transport);
         });
 
@@ -9442,6 +9469,7 @@ mod tests {
         assert_eq!(reply.role, "control");
         assert_eq!(reply.phase, "attached");
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        let _ = srv2_done_tx.send(());
         srv2.join().expect("plus-one server");
         fixture.stop();
     }
@@ -9654,11 +9682,12 @@ mod tests {
         .unwrap();
         let port2 = server2.port();
         let tok2 = token2.to_owned();
+        let (srv2_done_tx, srv2_done_rx) = mpsc::channel::<()>();
         let srv2 = std::thread::spawn(move || {
             let transport = server2
                 .accept_transport(&tok2, generation + 1, Duration::from_secs(5))
                 .expect("accept post-switch reconnect");
-            std::thread::sleep(Duration::from_millis(40));
+            let _ = srv2_done_rx.recv();
             drop(transport);
         });
         suspend_session(opened.handle).unwrap();
@@ -9687,6 +9716,7 @@ mod tests {
             })
             .unwrap();
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        let _ = srv2_done_tx.send(());
         srv2.join().expect("post-switch reconnect server");
         fixture.stop();
     }
@@ -9696,8 +9726,8 @@ mod tests {
 
         let token = "android_work_cancel_upload_hash";
         let generation = 91u64;
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = test_host_id();
+        let client_id = test_client_id();
         let server = LoopbackWorkServer::bind(
             &server_id,
             client_id.certificate_der().to_vec(),
@@ -9803,8 +9833,8 @@ mod tests {
 
         let token = "android_work_cancel_clip_prep";
         let generation = 92u64;
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = test_host_id();
+        let client_id = test_client_id();
         let server = LoopbackWorkServer::bind(
             &server_id,
             client_id.certificate_der().to_vec(),
@@ -9879,7 +9909,7 @@ mod tests {
                 clipboard_bound = true;
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(clipboard_bound);
 
@@ -9961,8 +9991,8 @@ mod tests {
     fn cancel_after_clipboard_upload_preparation_releases_reservation_and_blocks_wire_bind() {
         let token = "android_work_cancel_prepared_clip";
         let generation = 95u64;
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = test_host_id();
+        let client_id = test_client_id();
         let server = LoopbackWorkServer::bind(
             &server_id,
             client_id.certificate_der().to_vec(),
@@ -10037,7 +10067,7 @@ mod tests {
                 clipboard_bound = true;
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(clipboard_bound);
 
@@ -10143,8 +10173,8 @@ mod tests {
             sha256: [0x33; 32],
         };
         let policy_revision = 7;
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = test_host_id();
+        let client_id = test_client_id();
         let server = LoopbackWorkServer::bind(
             &server_id,
             client_id.certificate_der().to_vec(),
@@ -10299,8 +10329,8 @@ mod tests {
             sha256: [0x33; 32],
         };
         let policy_revision = 7;
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = test_host_id();
+        let client_id = test_client_id();
         let server1 = LoopbackWorkServer::bind(
             &server_id,
             client_id.certificate_der().to_vec(),
@@ -10517,8 +10547,8 @@ mod tests {
             sha256: [0x33; 32],
         };
         let policy_revision = 7;
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = test_host_id();
+        let client_id = test_client_id();
         let server1 = LoopbackWorkServer::bind(
             &server_id,
             client_id.certificate_der().to_vec(),
@@ -10653,8 +10683,8 @@ mod tests {
             sha256: [0x33; 32],
         };
         let policy_revision = 7;
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = test_host_id();
+        let client_id = test_client_id();
         let server1 = LoopbackWorkServer::bind(
             &server_id,
             client_id.certificate_der().to_vec(),
@@ -10789,8 +10819,8 @@ mod tests {
     fn cancelled_pending_reply_cancel_failure_surfaces_connection_lost() {
         let token = "android_work_cancelled_reply_loss";
         let generation = 97u64;
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = test_host_id();
+        let client_id = test_client_id();
         let server = LoopbackWorkServer::bind(
             &server_id,
             client_id.certificate_der().to_vec(),
@@ -10886,7 +10916,7 @@ mod tests {
                 lost = true;
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(
             lost,

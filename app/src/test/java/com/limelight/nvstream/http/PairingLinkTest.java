@@ -123,11 +123,9 @@ public class PairingLinkTest {
 
     @Test
     public void onlyTheCertificateTheLinkNamesMatches() throws Exception {
-        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-        generator.initialize(2048);
-        KeyPair keys = generator.generateKeyPair();
-        X509Certificate host = certificate(keys, 1);
-        X509Certificate forged = certificate(keys, 2);
+        TestHttpServer.ensureIdentities();
+        X509Certificate host = TestHttpServer.hostCert();
+        X509Certificate forged = TestHttpServer.otherCert();
         String fp = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(host.getEncoded()));
         PairingLink link = PairingLink.parse("rubylight://pair?v=1&host=pc&port=47989&otp=1234&fp=" + fp);
         assertNotNull(link);

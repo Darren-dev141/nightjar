@@ -280,11 +280,19 @@ fn the_check_needs_the_pin_and_the_host_identity() {
 }
 
 /// A local stand-in for a PC's HTTP port: each connection gets `reply`'s bytes, or nothing
-/// for `None` (it reads the request and holds the socket open).
-fn http_pc(reply: Option<String>, connections: usize) -> (u16, std::thread::JoinHandle<()>) {
+/// for `None` (it reads the request and holds the socket open until `stop` is dropped/sent).
+fn http_pc(
+    reply: Option<String>,
+    connections: usize,
+) -> (
+    u16,
+    std::sync::mpsc::Sender<()>,
+    std::thread::JoinHandle<()>,
+) {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
+    let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
     let served = std::thread::spawn(move || {
         let mut held = Vec::new();
         for _ in 0..connections {
@@ -301,14 +309,12 @@ fn http_pc(reply: Option<String>, connections: usize) -> (u16, std::thread::Join
                 None => held.push(socket),
             }
         }
-        // A held socket stays silent well past the probe's timeout.
-        std::thread::sleep(Duration::from_millis(if held.is_empty() {
-            0
-        } else {
-            2500
-        }));
+        // A held socket stays silent until the client test signals completion (bounded at 5 s).
+        if !held.is_empty() {
+            let _ = stop_rx.recv_timeout(Duration::from_secs(5));
+        }
     });
-    (port, served)
+    (port, stop_tx, served)
 }
 
 fn http_reply(status: &str, body: &str) -> String {
@@ -321,7 +327,7 @@ fn http_reply(status: &str, body: &str) -> String {
 
 #[test]
 fn the_delay_probe_times_one_plain_serverinfo() {
-    let (port, served) = http_pc(Some(http_reply("200 OK", RUBYLIGHT)), 1);
+    let (port, _stop, served) = http_pc(Some(http_reply("200 OK", RUBYLIGHT)), 1);
     let identity = std::sync::Arc::new(crate::http::identity::tests::fixture());
     let client = HostClient::new("127.0.0.1", port, identity).unwrap();
     let ms = client
@@ -341,7 +347,7 @@ fn a_delay_probe_fails_on_a_refusal_a_redirect_or_no_serverinfo() {
             .to_owned(),
         http_reply("200 OK", "<html>not a PC</html>"),
     ] {
-        let (port, served) = http_pc(Some(reply.clone()), 1);
+        let (port, _stop, served) = http_pc(Some(reply.clone()), 1);
         let client = HostClient::new("127.0.0.1", port, identity.clone()).unwrap();
         assert!(
             client.probe_server_latency(Duration::from_secs(2)).is_err(),
@@ -353,7 +359,7 @@ fn a_delay_probe_fails_on_a_refusal_a_redirect_or_no_serverinfo() {
 
 #[test]
 fn a_delay_probe_the_pc_never_answers_ends_at_its_timeout() {
-    let (port, served) = http_pc(None, 1);
+    let (port, stop, served) = http_pc(None, 1);
     let identity = std::sync::Arc::new(crate::http::identity::tests::fixture());
     let client = HostClient::new("127.0.0.1", port, identity).unwrap();
     let started = Instant::now();
@@ -367,5 +373,6 @@ fn a_delay_probe_the_pc_never_answers_ends_at_its_timeout() {
         "{:?}",
         started.elapsed()
     );
+    drop(stop);
     served.join().unwrap();
 }

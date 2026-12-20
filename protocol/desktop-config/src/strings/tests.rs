@@ -190,27 +190,30 @@ struct Lexed {
 
 fn lex(source: &str) -> Lexed {
     let text = production(source);
+    let bytes = text.as_bytes();
     let mut code = String::with_capacity(text.len());
     let mut literals = Vec::new();
     let mut i = 0;
-    while i < text.len() {
-        let rest = &text[i..];
-        let Some(c) = rest.chars().next() else { break };
-        if rest.starts_with("//") {
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            let rest = &text[i..];
             let end = rest.find('\n').unwrap_or(rest.len());
-            code.push_str(&" ".repeat(end));
+            code.extend(std::iter::repeat_n(' ', end));
             i += end;
-        } else if rest.starts_with("/*") {
+        } else if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            let rest = &text[i..];
             let end = rest.find("*/").map_or(rest.len(), |e| e + 2);
             for ch in rest[..end].chars() {
                 if ch == '\n' {
                     code.push('\n');
                 } else {
-                    code.push_str(&" ".repeat(ch.len_utf8()));
+                    code.extend(std::iter::repeat_n(' ', ch.len_utf8()));
                 }
             }
             i += end;
-        } else if c == '"' {
+        } else if b == b'"' {
+            let rest = &text[i..];
             let used = match literal(rest) {
                 Some((value, used)) => {
                     literals.push((i, value));
@@ -220,13 +223,26 @@ fn lex(source: &str) -> Lexed {
             };
             code.push_str(&rest[..used]);
             i += used;
-        } else if c == '\'' {
+        } else if b == b'\'' {
+            let rest = &text[i..];
             let used = char_literal_len(rest).unwrap_or(1);
             code.push_str(&rest[..used]);
             i += used;
+        } else if b.is_ascii() {
+            let start = i;
+            i += 1;
+            while i < bytes.len() {
+                let next = bytes[i];
+                if !next.is_ascii() || matches!(next, b'/' | b'"' | b'\'') {
+                    break;
+                }
+                i += 1;
+            }
+            code.push_str(&text[start..i]);
         } else {
-            code.push(c);
-            i += c.len_utf8();
+            let ch = text[i..].chars().next().unwrap();
+            code.push(ch);
+            i += ch.len_utf8();
         }
     }
     Lexed { code, literals }
@@ -324,57 +340,60 @@ struct Marked {
 
 /// Every literal inside `tr(...)`, `trf(...)` and `en(...)`, and the text arguments of the
 /// translating helpers.
-fn marked() -> Vec<Marked> {
-    let mut found = Vec::new();
-    for (file, source) in SOURCES.into_iter().chain(MARKED_ONLY) {
-        let lexed = lex(source);
-        let code = lexed.code.as_str();
-        for call in ["tr(", "trf(", "en("] {
-            let mut from = 0;
-            while let Some(at) = code[from..].find(call) {
-                let start = from + at;
-                from = start + call.len();
-                if !starts_call(code, start) {
-                    continue;
-                }
-                let tail = code[from..].trim_start();
-                if tail.starts_with('"')
-                    && let Some((text, _)) = literal(tail)
-                {
-                    found.push(Marked {
-                        file,
-                        text,
-                        line: line_of(code, start),
-                        at: offset_in(code, tail),
-                    });
-                }
-            }
-        }
-        for (prefix, count) in HELPERS {
-            let mut from = 0;
-            while let Some(at) = code[from..].find(prefix) {
-                let start = from + at;
-                from = start + prefix.len();
-                if !starts_call(code, start) {
-                    continue;
-                }
-                for arg in helper_args(code, prefix, start).into_iter().take(count) {
-                    let arg = arg.trim();
-                    if arg.starts_with('"')
-                        && let Some((text, _)) = literal(arg)
+fn marked() -> &'static [Marked] {
+    static MARKED: std::sync::OnceLock<Vec<Marked>> = std::sync::OnceLock::new();
+    MARKED.get_or_init(|| {
+        let mut found = Vec::new();
+        for (file, source) in SOURCES.into_iter().chain(MARKED_ONLY) {
+            let lexed = lex(source);
+            let code = lexed.code.as_str();
+            for call in ["tr(", "trf(", "en("] {
+                let mut from = 0;
+                while let Some(at) = code[from..].find(call) {
+                    let start = from + at;
+                    from = start + call.len();
+                    if !starts_call(code, start) {
+                        continue;
+                    }
+                    let tail = code[from..].trim_start();
+                    if tail.starts_with('"')
+                        && let Some((text, _)) = literal(tail)
                     {
                         found.push(Marked {
                             file,
                             text,
                             line: line_of(code, start),
-                            at: offset_in(code, arg),
+                            at: offset_in(code, tail),
                         });
                     }
                 }
             }
+            for (prefix, count) in HELPERS {
+                let mut from = 0;
+                while let Some(at) = code[from..].find(prefix) {
+                    let start = from + at;
+                    from = start + prefix.len();
+                    if !starts_call(code, start) {
+                        continue;
+                    }
+                    for arg in helper_args(code, prefix, start).into_iter().take(count) {
+                        let arg = arg.trim();
+                        if arg.starts_with('"')
+                            && let Some((text, _)) = literal(arg)
+                        {
+                            found.push(Marked {
+                                file,
+                                text,
+                                line: line_of(code, start),
+                                at: offset_in(code, arg),
+                            });
+                        }
+                    }
+                }
+            }
         }
-    }
-    found
+        found
+    })
 }
 
 #[test]
@@ -586,7 +605,7 @@ fn a_test_only_item_does_not_end_the_scanned_source() {
 
 #[test]
 fn every_table_is_clean() {
-    let used: std::collections::HashSet<String> = marked().into_iter().map(|m| m.text).collect();
+    let used: std::collections::HashSet<&str> = marked().iter().map(|m| m.text.as_str()).collect();
     for (lang, ..) in &LANGS[1..] {
         let mut seen = std::collections::HashSet::new();
         for (english, text) in lang.entries() {
@@ -704,10 +723,11 @@ fn the_system_code_picks_the_language_and_script() {
 #[test]
 fn no_shown_text_says_experimental_in_any_language() {
     // Features ship plainly (ux/labels.md); setting keys such as experimental_packed_444 are not text.
+    let all_marked = marked();
     let says = |text: &str| text.to_lowercase().contains("experiment");
-    let labelled: Vec<String> = marked()
-        .into_iter()
-        .map(|m| m.text)
+    let labelled: Vec<&str> = all_marked
+        .iter()
+        .map(|m| m.text.as_str())
         .filter(|t| says(t))
         .collect();
     assert!(
@@ -733,7 +753,10 @@ fn no_shown_text_says_experimental_in_any_language() {
         let found: Vec<&str> = lang
             .entries()
             .map(|(_, t)| t)
-            .filter(|t| words.iter().any(|w| t.to_lowercase().contains(w)))
+            .filter(|t| {
+                let lower = t.to_lowercase();
+                words.iter().any(|w| lower.contains(w))
+            })
             .collect();
         assert!(
             found.is_empty(),
@@ -741,7 +764,7 @@ fn no_shown_text_says_experimental_in_any_language() {
             found.join("\n")
         );
     }
-    let shown = |file: &str, text: &str| marked().iter().any(|m| m.file == file && m.text == text);
+    let shown = |file: &str, text: &str| all_marked.iter().any(|m| m.file == file && m.text == text);
     for (file, text) in [
         ("app/control_center/pages.rs", "Send image to PC"),
         ("app/control_center/pages.rs", "Copy PC image here"),
@@ -762,9 +785,9 @@ fn no_shown_text_says_experimental_in_any_language() {
 fn no_shown_text_names_a_mod() {
     // Nightjar never names a mod (GPL-3.0 section 7(e)); the co-op page says co-op.
     let names = |text: &str| text.contains("Nucleus");
-    let english: Vec<String> = marked()
-        .into_iter()
-        .map(|m| m.text)
+    let english: Vec<&str> = marked()
+        .iter()
+        .map(|m| m.text.as_str())
         .filter(|t| names(t))
         .collect();
     assert!(
@@ -899,9 +922,7 @@ fn bare_in(arg: &str) -> Vec<String> {
 }
 
 /// `file:line: text` for every bare literal in the text argument of one of `calls`.
-fn bare_texts(file: &str, source: &str, calls: &[(&str, usize)]) -> Vec<String> {
-    let lexed = lex(source);
-    let code = lexed.code.as_str();
+fn bare_texts_in(file: &str, code: &str, calls: &[(&str, usize)]) -> Vec<String> {
     let mut found = Vec::new();
     for (call, which) in calls {
         for (start, _) in code.match_indices(call) {
@@ -919,13 +940,19 @@ fn bare_texts(file: &str, source: &str, calls: &[(&str, usize)]) -> Vec<String> 
     found
 }
 
+/// `file:line: text` for every bare literal in the text argument of one of `calls`.
+fn bare_texts(file: &str, source: &str, calls: &[(&str, usize)]) -> Vec<String> {
+    let lexed = lex(source);
+    bare_texts_in(file, &lexed.code, calls)
+}
+
 #[test]
 fn no_text_is_left_in_the_ui_code() {
     let mut found = Vec::new();
     for (file, source) in SOURCES {
-        found.extend(bare_texts(file, source, &TEXT_CALLS));
-        // A formatted text passed to a helper is looked up as a whole and never found.
         let lexed = lex(source);
+        found.extend(bare_texts_in(file, &lexed.code, &TEXT_CALLS));
+        // A formatted text passed to a helper is looked up as a whole and never found.
         for (prefix, count) in HELPERS {
             for (start, _) in lexed.code.match_indices(prefix) {
                 if !starts_call(&lexed.code, start) {

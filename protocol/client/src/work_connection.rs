@@ -1618,8 +1618,8 @@ mod tests {
 
     #[test]
     fn loopback_mtls13_handshake_binds_transports_and_runs_controller_lost_on_close() {
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = crate::http::identity::tests::fixture_host();
+        let client_id = crate::http::identity::tests::fixture();
         let token = "secret_loopback_work_token_1";
         let generation = 42;
 
@@ -1717,9 +1717,9 @@ mod tests {
 
     #[test]
     fn loopback_rejects_wrong_server_certificate_pin_mismatch() {
-        let server_id = ClientIdentity::generate().unwrap();
-        let wrong_pinned_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = crate::http::identity::tests::fixture_host();
+        let wrong_pinned_id = crate::http::identity::tests::fixture_other();
+        let client_id = crate::http::identity::tests::fixture();
         let token = "secret_pin_mismatch_token";
 
         let server = LoopbackWorkServer::bind(
@@ -1759,8 +1759,8 @@ mod tests {
 
     #[test]
     fn loopback_rejects_missing_and_wrong_alpn() {
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = crate::http::identity::tests::fixture_host();
+        let client_id = crate::http::identity::tests::fixture();
         let token = "secret_alpn_token";
 
         for server_alpns in [vec![], vec![b"h2".to_vec()]] {
@@ -1801,7 +1801,7 @@ mod tests {
 
     #[test]
     fn config_debug_and_validation_errors_never_leak_attachment_token() {
-        let client_id = ClientIdentity::generate().unwrap();
+        let client_id = crate::http::identity::tests::fixture();
         let secret = "super_secret_attachment_tok_9876";
         let config = WorkTlsConfig::new(
             "127.0.0.1",
@@ -1832,8 +1832,8 @@ mod tests {
 
     #[test]
     fn loopback_webauthn_bind_request_response_cancel_and_stop() {
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = crate::http::identity::tests::fixture_host();
+        let client_id = crate::http::identity::tests::fixture();
         let token = "work_webauthn_loopback_tok_1";
         let generation = 19u64;
         let ceremony_id = [0x6b; 16];
@@ -1959,8 +1959,8 @@ mod tests {
 
     #[test]
     fn loopback_channels_wheel_and_pen_gate_capabilities_and_emit_pen_lift_on_focus_loss() {
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = crate::http::identity::tests::fixture_host();
+        let client_id = crate::http::identity::tests::fixture();
         let token = "work_wheel_pen_loopback_tok_1";
         let generation = 23u64;
 
@@ -2163,8 +2163,8 @@ mod tests {
 
     #[test]
     fn loopback_channels_close_emits_pen_lift_and_release_when_pen_held() {
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = crate::http::identity::tests::fixture_host();
+        let client_id = crate::http::identity::tests::fixture();
         let token = "work_pen_teardown_tok_1";
         let generation = 25u64;
 
@@ -2267,8 +2267,8 @@ mod tests {
 
     #[test]
     fn only_a_pinned_controller_can_cancel_a_paused_file_before_its_first_frame() {
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = crate::http::identity::tests::fixture_host();
+        let client_id = crate::http::identity::tests::fixture();
         for role in [Role::Control, Role::Viewer] {
             let server = LoopbackWorkServer::bind(
                 &server_id,
@@ -2332,8 +2332,8 @@ mod tests {
 
     #[test]
     fn cancellation_during_binding_and_after_acceptance_keeps_other_channels_live() {
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = crate::http::identity::tests::fixture_host();
+        let client_id = crate::http::identity::tests::fixture();
         let server = LoopbackWorkServer::bind(
             &server_id,
             client_id.certificate_der().to_vec(),
@@ -2464,8 +2464,8 @@ mod tests {
         use rubylight_wire::work_files::Record as WireFileRecord;
         use std::io::{Read, Seek};
 
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = crate::http::identity::tests::fixture_host();
+        let client_id = crate::http::identity::tests::fixture();
         let token1 = "work_direct_file_tok_1";
         let token2 = "work_direct_file_tok_2";
         let generation1 = 31u64;
@@ -2815,8 +2815,8 @@ mod tests {
 
     #[test]
     fn active_routes_set_clear_matching_and_clear() {
-        let server_id = ClientIdentity::generate().unwrap();
-        let client_id = ClientIdentity::generate().unwrap();
+        let server_id = crate::http::identity::tests::fixture_host();
+        let client_id = crate::http::identity::tests::fixture();
         let server = LoopbackWorkServer::bind(
             &server_id,
             client_id.certificate_der().to_vec(),

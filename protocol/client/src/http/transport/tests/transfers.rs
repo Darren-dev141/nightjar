@@ -274,9 +274,10 @@ fn a_cancel_ends_a_stalled_transfer_at_once_and_only_that_transfer() {
     server.join().unwrap();
 
     // An upload to a host that stops reading: the write blocks until the cancel.
-    let (port, server) = host(|mut socket| {
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    let (port, server) = host(move |mut socket| {
         read_head_of(&mut socket);
-        std::thread::sleep(Duration::from_secs(3));
+        let _ = done_rx.recv_timeout(Duration::from_secs(5));
     });
     let job = Arc::new(Cancel::default());
     let canceller = cancel_later(&job, Duration::from_millis(200));
@@ -299,6 +300,7 @@ fn a_cancel_ends_a_stalled_transfer_at_once_and_only_that_transfer() {
         "{:?}",
         started.elapsed()
     );
+    drop(done_tx);
     canceller.join().unwrap();
     server.join().unwrap();
 
@@ -407,7 +409,10 @@ fn a_host_that_stops_reading_fails_an_upload_after_one_timeout() {
     // TLS buffers a write that timed out and retries it on the next write and read, a full
     // timeout each; a plain socket would wait once more for an answer.
     for tls in [true, false] {
-        let stall = |_| std::thread::sleep(Duration::from_secs(3));
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let stall = move |_| {
+            let _ = done_rx.recv_timeout(Duration::from_secs(5));
+        };
         let (port, config, server) = if tls {
             let (port, config, server) = tls_host(move |mut tls| {
                 read_head_of(&mut tls);
@@ -447,6 +452,7 @@ fn a_host_that_stops_reading_fails_an_upload_after_one_timeout() {
             &Cancel::default(),
         );
         let took = started.elapsed();
+        drop(done_tx);
         assert!(
             matches!(&result, Err(Error::Io(e)) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock)),
             "tls {tls}: {result:?}"
@@ -786,12 +792,13 @@ fn late_1xx_responses_are_skipped_and_downloads_stop_at_content_length() {
     server.join().unwrap();
 
     // Keep-alive download with Content-Length returns immediately without waiting for EOF.
-    let (port, server) = host(|mut socket| {
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    let (port, server) = host(move |mut socket| {
         read_head_of(&mut socket);
         socket
             .write_all(b"HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello")
             .unwrap();
-        std::thread::sleep(Duration::from_secs(2));
+        let _ = done_rx.recv_timeout(Duration::from_secs(5));
     });
     let start = std::time::Instant::now();
     let mut sink = Vec::new();
@@ -805,6 +812,7 @@ fn late_1xx_responses_are_skipped_and_downloads_stop_at_content_length() {
     .unwrap();
     assert_eq!((res.status, sink.as_slice()), (200, &b"hello"[..]));
     assert!(start.elapsed() < Duration::from_secs(1));
+    drop(done_tx);
     let _ = server.join();
 }
 

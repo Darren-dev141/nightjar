@@ -5,19 +5,12 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-import android.app.Application;
-
 import org.junit.After;
 import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.robolectric.RobolectricTestRunner;
-import org.robolectric.annotation.Config;
 
 import java.util.concurrent.atomic.AtomicLong;
 
 /** Verifies synchronous epoch increments on agent-control withdrawal, disconnect, forget and clear. */
-@RunWith(RobolectricTestRunner.class)
-@Config(sdk = 29, application = Application.class)
 public class KnownCapabilitiesTest {
     private static String capsJson(String uuid, boolean agentFeature, boolean launch, boolean hostControl) {
         return "{\"api_version\":1,"

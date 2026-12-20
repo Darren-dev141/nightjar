@@ -61,14 +61,8 @@ public class NativeApiLowFixesTest {
         assertSame("identical client key instance must reuse cached PKCS#8",
                 first.clientPrivateKeyPkcs8, second.clientPrivateKeyPkcs8);
 
-        KeyPairGenerator kpg = KeyPairGenerator.getInstance("RSA");
-        kpg.initialize(2048);
-        KeyPair kp = kpg.generateKeyPair();
-        X500Name dn = new X500Name("CN=Other Host");
-        X509Certificate otherCert = new JcaX509CertificateConverter().getCertificate(
-                new JcaX509v3CertificateBuilder(dn, BigInteger.valueOf(777L), new Date(0),
-                        new Date(4102444800000L), dn, kp.getPublic())
-                        .build(new JcaContentSignerBuilder("SHA256withRSA").build(kp.getPrivate())));
+        com.limelight.nvstream.http.TestHttpServer.ensureIdentities();
+        X509Certificate otherCert = com.limelight.nvstream.http.TestHttpServer.otherCert();
         host.serverCert = otherCert;
         HostEndpoint third = HostEndpoint.of(host, "unique", crypto);
         assertNotNull(third);

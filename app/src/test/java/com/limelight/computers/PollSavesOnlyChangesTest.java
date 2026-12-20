@@ -156,7 +156,7 @@ public class PollSavesOnlyChangesTest {
                 int before = server.hits.get();
                 long deadline = System.currentTimeMillis() + 5000;
                 while (server.hits.get() < before + 2 && System.currentTimeMillis() < deadline) {
-                    Thread.sleep(50);
+                    Thread.sleep(5);
                 }
                 assertTrue(server.hits.get() >= before + 1);
                 assertEquals("identical polls must not rewrite hosts.json", unchangedStamp, hostsFile.lastModified());

@@ -323,7 +323,7 @@ public class GameInfoModelTest {
         info.cover(DOOM, file -> called[0] = true);
         info.facts(DOOM, facts -> called[0] = true);
         info.prefetchFacts(Collections.singletonList(DOOM), () -> called[0] = true);
-        Thread.sleep(100);
+        flushExecutors(info);
         assertFalse(called[0]);
 
         Context context = org.robolectric.RuntimeEnvironment.getApplication();
@@ -387,8 +387,15 @@ public class GameInfoModelTest {
     }
 
     private static boolean waitFor(java.util.function.BooleanSupplier condition) throws Exception {
-        for (int i = 0; i < 100 && !condition.getAsBoolean(); i++) Thread.sleep(50);
+        for (int i = 0; i < 1000 && !condition.getAsBoolean(); i++) Thread.sleep(5);
         return condition.getAsBoolean();
+    }
+
+    private static void flushExecutors(GameInfo info) throws Exception {
+        for (String field : new String[] {"readers", "prefetchExecutor", "executor"}) {
+            java.util.concurrent.ExecutorService ex = org.robolectric.util.ReflectionHelpers.getField(info, field);
+            if (ex != null) ex.submit(() -> { }).get(5, java.util.concurrent.TimeUnit.SECONDS);
+        }
     }
 
     @Test
@@ -452,7 +459,7 @@ public class GameInfoModelTest {
         int afterFirst = sends.get();
         // The same keys: the game is not asked again.
         info.prefetchFacts(Collections.singletonList(DOOM), () -> { });
-        Thread.sleep(200);
+        flushExecutors(info);
         assertEquals(afterFirst, sends.get());
         // New keys: asked again.
         now[0] = new GameInfoModel.Keys("", "id2", "secret2");
@@ -569,7 +576,7 @@ public class GameInfoModelTest {
             assertTrue(firstLookupEntered.await(2, java.util.concurrent.TimeUnit.SECONDS));
             java.util.concurrent.Future<GameInfo.Entry> facts = pool.submit(() -> info.resolve(DOOM, false, true));
             java.util.concurrent.Future<GameInfo.Entry> art2 = pool.submit(() -> info.resolve(DOOM, true, false));
-            Thread.sleep(50);
+            Thread.sleep(15);
             releaseFirstLookup.countDown();
 
             assertNotNull(art1.get(5, java.util.concurrent.TimeUnit.SECONDS));
@@ -630,7 +637,7 @@ public class GameInfoModelTest {
         }
         gateRelease.countDown();
         assertTrue(waitFor(() -> lookups.getOrDefault("Gamma", new AtomicInteger()).get() >= 1));
-        Thread.sleep(100);
+        flushExecutors(info);
         assertEquals(1, lookups.get("Alpha").get());
         assertEquals(1, lookups.get("Beta").get());
         assertEquals(1, lookups.get("Gamma").get());
@@ -668,7 +675,7 @@ public class GameInfoModelTest {
         assertTrue(secondGate.await(2, java.util.concurrent.TimeUnit.SECONDS));
         cancelable.cancelPrefetch();
         secondRelease.countDown();
-        Thread.sleep(150);
+        flushExecutors(cancelable);
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         assertNull("queued item after cancelPrefetch must not run", lookups.get("Two"));
         assertEquals("cancelled callback must not fire", 0, canceledCallbacks.get());

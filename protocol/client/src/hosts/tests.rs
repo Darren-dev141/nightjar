@@ -2,7 +2,6 @@
 //! atomic `0o600` writes, `.bad` backup, unreadable refusal, DER<->PEM, and migration idempotency.
 
 use super::*;
-use crate::http::ClientIdentity;
 use crate::http::identity::tests::fixture;
 use nightjar_policy::http::ServerInfo;
 use std::collections::BTreeMap;
@@ -240,7 +239,7 @@ fn identity_store_protects_corrupt_files_and_imports_legacy_credentials() {
     // Fresh store imports valid legacy credentials cleanly and preserves pairing identity.
     let dir2 = temp_dir("identity-import");
     let store2 = IdentityStore::open(&dir2);
-    let legacy = ClientIdentity::generate().unwrap();
+    let legacy = crate::http::identity::tests::fixture_other();
     let loaded = store2
         .load_or_create(
             Some("0123456789abcdef"),
@@ -323,7 +322,7 @@ fn poll_host_sets_another_certificate_on_cert_mismatch_and_plain_http_does_not_c
     use std::sync::Arc;
 
     let server_id = fixture();
-    let pinned_id = ClientIdentity::generate().unwrap();
+    let pinned_id = crate::http::identity::tests::fixture_other();
     let server_cfg = Arc::new(
         rustls::ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),

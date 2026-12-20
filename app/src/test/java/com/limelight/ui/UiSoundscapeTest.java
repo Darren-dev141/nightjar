@@ -188,12 +188,10 @@ public class UiSoundscapeTest {
         assertEquals("play#1", sequence.get(1));
 
         // Replaying the same event reuses the cached static TrackHandle via reloadStaticData() without rewriting.
-        Thread.sleep(50);
         UiSoundscape.play(app, Haptics.Event.FOCUS_TICK);
         assertTrue(secondPlay.await(2, java.util.concurrent.TimeUnit.SECONDS));
         UiSoundscape.play(app, Haptics.Event.CONFIRM);
         assertTrue(thirdPlay.await(2, java.util.concurrent.TimeUnit.SECONDS));
-        Thread.sleep(15);
         UiSoundscape.play(app, Haptics.Event.FOCUS_TICK);
         assertTrue(fourthPlay.await(2, java.util.concurrent.TimeUnit.SECONDS));
         assertEquals("distinct events cache one static TrackHandle per event", 2, created.get());
@@ -203,7 +201,6 @@ public class UiSoundscapeTest {
 
         // Suspending while PLAYER holds TRACK_LOCK inside play() must never block the caller/UI thread.
         blockNextPlay.set(true);
-        Thread.sleep(60);
         UiSoundscape.play(app, Haptics.Event.CONFIRM);
         assertTrue(insideSlowPlay.await(2, java.util.concurrent.TimeUnit.SECONDS));
 

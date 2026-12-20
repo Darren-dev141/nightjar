@@ -73,13 +73,41 @@ fn fixture(name: &str) -> String {
 
 fn client_identity() -> Arc<ClientIdentity> {
     static ID: OnceLock<Arc<ClientIdentity>> = OnceLock::new();
-    ID.get_or_init(|| Arc::new(ClientIdentity::generate().unwrap()))
-        .clone()
+    ID.get_or_init(|| {
+        Arc::new(
+            ClientIdentity::from_pem(
+                "0123456789abcdef",
+                include_str!("fixtures/tls/client.pem"),
+                include_str!("fixtures/tls/client.key"),
+            )
+            .unwrap(),
+        )
+    })
+    .clone()
 }
 
 fn host_identity() -> &'static ClientIdentity {
     static ID: OnceLock<ClientIdentity> = OnceLock::new();
-    ID.get_or_init(|| ClientIdentity::generate().unwrap())
+    ID.get_or_init(|| {
+        ClientIdentity::from_pem(
+            "fedcba9876543210",
+            include_str!("fixtures/tls/host.pem"),
+            include_str!("fixtures/tls/host.key"),
+        )
+        .unwrap()
+    })
+}
+
+fn other_host_identity() -> &'static ClientIdentity {
+    static ID: OnceLock<ClientIdentity> = OnceLock::new();
+    ID.get_or_init(|| {
+        ClientIdentity::from_pem(
+            "1122334455667788",
+            include_str!("fixtures/tls/other.pem"),
+            include_str!("fixtures/tls/other.key"),
+        )
+        .unwrap()
+    })
 }
 
 /// Parses a fixture and writes it back: a field the types drop or rename fails here.
@@ -783,9 +811,9 @@ fn an_unpaired_client_does_not_connect() {
 fn another_host_certificate_is_refused_for_every_native_call() {
     // The client pinned host_identity() at pairing; a host showing another certificate gets
     // no request through, whatever it would answer.
-    let other = ClientIdentity::generate().unwrap();
+    let other = other_host_identity();
     assert_ne!(other.certificate_pem(), host_identity().certificate_pem());
-    let host = serve_as(&other, |_, _, _| (200, fixture("session")));
+    let host = serve_as(other, |_, _, _| (200, fixture("session")));
     let client = paired_client(&host);
     assert!(matches!(client.session(), Err(Error::CertificateMismatch)));
     assert!(matches!(

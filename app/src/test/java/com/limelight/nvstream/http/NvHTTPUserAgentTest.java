@@ -1,18 +1,11 @@
 package com.limelight.nvstream.http;
 
-import android.app.Application;
-
 import com.limelight.BuildConfig;
 
 import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.robolectric.RobolectricTestRunner;
-import org.robolectric.annotation.Config;
 
 import static org.junit.Assert.*;
 
-@RunWith(RobolectricTestRunner.class)
-@Config(sdk = 29, application = Application.class)
 public class NvHTTPUserAgentTest {
     private static final String EMPTY = "{\"version\":1,\"sampled_at_unix_ms\":1791712800000," +
             "\"interval_ms\":1000,\"cpu\":{},\"gpus\":[]}";

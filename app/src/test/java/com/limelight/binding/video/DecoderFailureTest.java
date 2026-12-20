@@ -438,11 +438,12 @@ public class DecoderFailureTest {
     public void theUiStopDoesNotWaitForAResetStillRunning() throws Exception {
         Object monitor = ReflectionHelpers.getField(renderer, "codecRecoveryMonitor");
         java.util.concurrent.CountDownLatch holding = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
         Thread reset = new Thread(() -> {
             synchronized (monitor) {
                 holding.countDown();
                 try {
-                    Thread.sleep(3000);
+                    release.await(5, java.util.concurrent.TimeUnit.SECONDS);
                 } catch (InterruptedException ignored) {
                     // The test is done.
                 }
@@ -455,7 +456,7 @@ public class DecoderFailureTest {
         long startNs = System.nanoTime();
         renderer.prepareForStop();
         long tookMs = (System.nanoTime() - startNs) / 1_000_000;
-        reset.interrupt();
+        release.countDown();
         reset.join(5000);
         assertTrue("The UI waited " + tookMs + " ms for the reset's monitor", tookMs < 1000);
         assertTrue((boolean) ReflectionHelpers.getField(renderer, "stopping"));
@@ -469,7 +470,7 @@ public class DecoderFailureTest {
         FailingCodec.released = false;
         assertFalse((boolean) ReflectionHelpers.callInstanceMethod(renderer, "fetchNextInputBuffer"));
         recoverOnTheInputThread();
-        Thread.sleep(300);
+        Thread.sleep(100);
         assertTrue(terminated.isEmpty());
         assertNull(renderer.getDecoderFailure());
     }

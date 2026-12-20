@@ -8,7 +8,7 @@ use super::poll::PollCancel;
 use super::tests::{read_http_head, reply_http_xml};
 use super::*;
 use crate::http::identity::tests::fixture;
-use crate::http::{ClientIdentity, HostClient};
+use crate::http::HostClient;
 use nightjar_policy::hosts::HostReachState;
 use std::net::TcpListener;
 use std::sync::{Arc, mpsc};
@@ -222,7 +222,7 @@ fn execute_pair_checked_does_not_trust_unauthenticated_http_pair_status() {
 
     // Start an HTTPS server presenting a DIFFERENT certificate than the one pinned on `client`,
     // forcing `server_info_with_cert_check` to fall back to HTTP with `InfoPath::CertificateMismatch`.
-    let other_host = ClientIdentity::generate().unwrap();
+    let other_host = crate::http::identity::tests::fixture_other();
     let tls_cfg = Arc::new(
         rustls::ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),

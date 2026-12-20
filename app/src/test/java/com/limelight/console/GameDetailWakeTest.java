@@ -136,7 +136,7 @@ public class GameDetailWakeTest {
         long end = System.currentTimeMillis() + 5000;
         while (!done.getAsBoolean() && System.currentTimeMillis() < end) {
             shadowOf(Looper.getMainLooper()).idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS);
-            Thread.sleep(20);
+            Thread.sleep(5);
         }
         assertTrue("in time", done.getAsBoolean());
     }
@@ -184,6 +184,12 @@ public class GameDetailWakeTest {
             shadowOf(Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS);
         }
 
+        void readsDone() throws Exception {
+            ReflectionHelpers.<java.util.concurrent.ExecutorService>getField(screen, "worker")
+                    .submit(() -> { }).get(5, TimeUnit.SECONDS);
+            pass(20);
+        }
+
         void waitForWakeButton() throws Exception {
             String wake = screen.getString(R.string.console_wake_and_play);
             await(() -> play.getText().toString().equals(wake) && play.isEnabled());
@@ -215,7 +221,7 @@ public class GameDetailWakeTest {
             await(() -> Detail.played.size() == 1);
             assertEquals("Portal", Detail.played.get(0));
             page.pass(60_000);
-            Thread.sleep(200);
+            page.readsDone();
             page.pass(1_000);
             assertEquals("exactly one start", 1, Detail.played.size());
         } finally {
@@ -310,7 +316,7 @@ public class GameDetailWakeTest {
 
             page.host(true, "aa:bb:cc:dd:ee:ff");
             page.pass(5_000);
-            Thread.sleep(300);
+            page.readsDone();
             page.pass(1_000);
             assertTrue("a late answer starts nothing", Detail.played.isEmpty());
         } finally {
@@ -329,12 +335,12 @@ public class GameDetailWakeTest {
             page.controller.pause();
             page.host(true, "aa:bb:cc:dd:ee:ff");
             page.pass(5_000);
-            Thread.sleep(300);
+            page.readsDone();
             page.pass(1_000);
             assertTrue(Detail.played.isEmpty());
             page.controller.resume();
             page.pass(5_000);
-            Thread.sleep(300);
+            page.readsDone();
             page.pass(1_000);
             assertTrue("and not when it comes back either", Detail.played.isEmpty());
         } finally {

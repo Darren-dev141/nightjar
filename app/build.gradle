@@ -256,7 +256,12 @@ android {
             if (devAppBuildDir && System.getProperty('os.name') == 'Linux') {
                 systemProperty 'java.io.tmpdir', testTask.temporaryDir.absolutePath
             }
+            def fastTests = project.findProperty('fastTests')?.toString()?.equalsIgnoreCase('true') ?: false
             def rubylightTestList = project.findProperty('rubylightTestList')
+            def testShardProp = project.findProperty('testShard')
+            if (fastTests && (rubylightTestList != null || testShardProp != null)) {
+                throw new GradleException('fastTests=true cannot be combined with rubylightTestList or testShard')
+            }
             if (rubylightTestList != null) {
                 def rawPath = rubylightTestList.toString().trim()
                 if (!rawPath) {
@@ -276,6 +281,22 @@ android {
                 testTask.inputs.property('rubylightTestList', patterns)
                 patterns.each { pattern ->
                     testTask.filter.includeTestsMatching(pattern)
+                }
+            } else if (fastTests) {
+                def roboPattern = ~/(?m)^\s*(?:@RunWith\s*\(\s*(?:org\.robolectric\.)?(?:Parameterized)?RobolectricTestRunner\.class\s*\)|@Config\s*\(|import\s+(?:static\s+)?org\.robolectric\.)/
+                def pureTests = []
+                fileTree('src/test/java') { include '**/*Test.java', '**/*Test.kt' }.visit { d ->
+                    if (!d.directory) {
+                        def text = d.file.getText('UTF-8')
+                        if (!roboPattern.matcher(text).find()) {
+                            pureTests.add(d.relativePath.pathString.replaceAll(/\.(java|kt)$/, ''))
+                        }
+                    }
+                }
+                Collections.sort(pureTests)
+                testTask.inputs.property('fastTests', "${pureTests.size()}:${TestShardPlanner.digestSelected(pureTests)}")
+                pureTests.each { rel ->
+                    testTask.include("${rel}.class", "${rel}\$*.class")
                 }
             } else if (project.findProperty('testShard') != null) {
                 def rawShard = project.findProperty('testShard').toString().trim()
@@ -322,8 +343,28 @@ android {
             }
             // Robolectric retains resources across classes. A batch of 32
             // activity tests can exhaust the 2 GB worker in the full suite.
-            forkEvery = 16
-            maxHeapSize = '2g'
+            // Pure JUnit runs (-PfastTests=true) retain no Robolectric state and stay in one JVM.
+            if (fastTests) {
+                maxParallelForks = 1
+                forkEvery = 0
+                maxHeapSize = '1g'
+            } else {
+                def rawForkEvery = project.findProperty('unitTestForkEvery')
+                int parsedForkEvery = 16
+                if (rawForkEvery != null) {
+                    def forkEveryStr = rawForkEvery.toString().trim()
+                    try {
+                        parsedForkEvery = Integer.parseInt(forkEveryStr)
+                    } catch (NumberFormatException e) {
+                        throw new GradleException("unitTestForkEvery must be a non-negative integer, got '${forkEveryStr}'")
+                    }
+                    if (parsedForkEvery < 0) {
+                        throw new GradleException("unitTestForkEvery must be a non-negative integer, got '${forkEveryStr}'")
+                    }
+                }
+                forkEvery = parsedForkEvery
+                maxHeapSize = '2g'
+            }
             // The suite takes about 5 minutes; a test that hangs fails the task here instead of
             // running into CI's 60-minute job limit.
             timeout = java.time.Duration.ofMinutes(20)
@@ -979,6 +1020,7 @@ dependencies {
         implementation 'androidx.annotation:annotation:1.9.1'
     }
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
     testImplementation 'org.robolectric:robolectric:4.16.1'
     testImplementation 'net.sf.kxml:kxml2:2.3.0'
     testImplementation 'org.bouncycastle:bcprov-jdk18on:1.86'

@@ -19,13 +19,41 @@ const METRICS: &str = r#"{"version":1,"sampled_at_unix_ms":1791712800000,"interv
 
 fn client_identity() -> Arc<ClientIdentity> {
     static ID: OnceLock<Arc<ClientIdentity>> = OnceLock::new();
-    ID.get_or_init(|| Arc::new(ClientIdentity::generate().unwrap()))
-        .clone()
+    ID.get_or_init(|| {
+        Arc::new(
+            ClientIdentity::from_pem(
+                "0123456789abcdef",
+                include_str!("fixtures/tls/client.pem"),
+                include_str!("fixtures/tls/client.key"),
+            )
+            .unwrap(),
+        )
+    })
+    .clone()
 }
 
 fn host_identity() -> &'static ClientIdentity {
     static ID: OnceLock<ClientIdentity> = OnceLock::new();
-    ID.get_or_init(|| ClientIdentity::generate().unwrap())
+    ID.get_or_init(|| {
+        ClientIdentity::from_pem(
+            "fedcba9876543210",
+            include_str!("fixtures/tls/host.pem"),
+            include_str!("fixtures/tls/host.key"),
+        )
+        .unwrap()
+    })
+}
+
+fn other_host_identity() -> &'static ClientIdentity {
+    static ID: OnceLock<ClientIdentity> = OnceLock::new();
+    ID.get_or_init(|| {
+        ClientIdentity::from_pem(
+            "1122334455667788",
+            include_str!("fixtures/tls/other.pem"),
+            include_str!("fixtures/tls/other.key"),
+        )
+        .unwrap()
+    })
 }
 
 /// A paired Rubylight serverinfo that offers both APIs.
@@ -303,8 +331,8 @@ fn another_pc_at_the_address_is_the_wrong_host() {
 
 #[test]
 fn another_certificate_is_unreachable_not_verified() {
-    let other = ClientIdentity::generate().unwrap();
-    let host = remote_host(&other, HOST_ID);
+    let other = other_host_identity();
+    let host = remote_host(other, HOST_ID);
     let check = paired_client(&host).remote_check(HOST_ID).unwrap();
     assert!(
         matches!(

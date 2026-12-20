@@ -231,13 +231,10 @@ public class HubSyncControllerTest {
     }
 
     private static X509Certificate selfSignedCert(long serial) throws Exception {
-        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-        generator.initialize(2048);
-        KeyPair keys = generator.generateKeyPair();
-        X500Name name = new X500Name("CN=Hub PC " + serial);
-        return new JcaX509CertificateConverter().getCertificate(new JcaX509v3CertificateBuilder(
-                name, BigInteger.valueOf(serial), new Date(0), new Date(4102444800000L), name, keys.getPublic())
-                .build(new JcaContentSignerBuilder("SHA256withRSA").build(keys.getPrivate())));
+        com.limelight.nvstream.http.TestHttpServer.ensureIdentities();
+        if (serial == 1L) return com.limelight.nvstream.http.TestHttpServer.hostCert();
+        if (serial == 2L) return com.limelight.nvstream.http.TestHttpServer.otherCert();
+        return NativeApiFixtures.certificate();
     }
 
     @Test

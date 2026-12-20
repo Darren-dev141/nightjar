@@ -502,17 +502,11 @@ public class ComputerManagerLifecycleTest {
 
     @Test
     public void pollComputerSetsAnotherCertificateWhenMismatchAndNoFallbackSucceeds() throws Exception {
-        KeyPairGenerator gen = KeyPairGenerator.getInstance("RSA");
-        gen.initialize(2048);
-        KeyPair kp = gen.generateKeyPair();
-        X500Name dn = new X500Name("CN=Other Host");
-        X509Certificate serverCert = new JcaX509CertificateConverter().getCertificate(
-                new JcaX509v3CertificateBuilder(dn, BigInteger.valueOf(99), new Date(0),
-                        new Date(4102444800000L), dn, kp.getPublic())
-                        .build(new JcaContentSignerBuilder("SHA256withRSA").build(kp.getPrivate())));
+        com.limelight.nvstream.http.TestHttpServer.ensureIdentities();
+        X509Certificate serverCert = com.limelight.nvstream.http.TestHttpServer.hostCert();
         KeyStore ks = KeyStore.getInstance(KeyStore.getDefaultType());
         ks.load(null, null);
-        ks.setKeyEntry("k", (PrivateKey) kp.getPrivate(), new char[0], new java.security.cert.Certificate[] {serverCert});
+        ks.setKeyEntry("k", com.limelight.nvstream.http.TestHttpServer.hostKey(), new char[0], new java.security.cert.Certificate[] {serverCert});
         KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(ks, new char[0]);
         SSLContext ssl = SSLContext.getInstance("TLS");
