@@ -151,6 +151,8 @@ impl VideoDecoder {
     /// itself needs. NVDEC's are copied out, and a refused decoder's are in memory.
     pub fn pooled(&self) -> bool {
         match self.hardware {
+            #[cfg(target_os = "linux")]
+            Hardware::V4l2m2m if self._format.hardware == AV_PIX_FMT_DRM_PRIME => !self.refused(),
             Hardware::D3d11(_) | Hardware::Vaapi | Hardware::Vulkan(_) => !self.refused(),
             _ => false,
         }
@@ -234,6 +236,7 @@ impl VideoDecoder {
     pub fn route(&self) -> &'static str {
         match self.hardware {
             Hardware::Vaapi if self.vulkan_map.is_some() => "mapped into the renderer's Vulkan images",
+            Hardware::V4l2m2m if self.dmabuf.is_some() => "DRM PRIME for KMS",
             Hardware::Vaapi if self.dmabuf.is_some() => "imported as DMA-BUFs",
             Hardware::Vulkan(_) => "Vulkan images on the renderer's device",
             Hardware::D3d11(_) => "D3D11 textures on the renderer's device",
@@ -289,9 +292,13 @@ impl VideoDecoder {
         false
     }
 
-    /// Hands VAAPI pictures to the presenter as DMA-BUFs instead of CPU mappings, and says whether
-    /// it does: only a VAAPI decoder on Linux.
+    /// Hands supported hardware pictures to the presenter as DMA-BUFs.
     pub fn export_dmabuf(&mut self) -> bool {
+        #[cfg(target_os = "linux")]
+        if self._format.hardware == AV_PIX_FMT_DRM_PRIME {
+            self.dmabuf = Some(Default::default());
+            return true;
+        }
         // Linux and macOS (unix): enables DMA-BUF export on VAAPI decoders.
         #[cfg(unix)]
         if self.hardware == Hardware::Vaapi {
@@ -473,6 +480,26 @@ impl VideoDecoder {
             *decoded = Some(std::time::Instant::now());
             let format = (*raw.as_ptr()).format;
             self.refused |= refused_by(self._format.hardware, format);
+            #[cfg(target_os = "linux")]
+            if self._format.hardware == AV_PIX_FMT_DRM_PRIME {
+                let decline = self.dmabuf.as_ref().filter(|d| !d.load(std::sync::atomic::Ordering::Relaxed));
+                // SAFETY: FFmpeg has finished the request and the export drops before the frame.
+                let why = match crate::dmabuf::prime_export(raw.as_ref(), decline) {
+                    Ok(Some(export)) => {
+                        *synced = Some(std::time::Instant::now());
+                        frame.dmabuf = Some(Box::new(export));
+                        return Received::Frame(frame);
+                    }
+                    Ok(None) => match frame.map_to_memory() {
+                        Some(memory) => return Received::Frame(memory),
+                        None => "NV12 transfer failed",
+                    },
+                    Err(why) => why,
+                };
+                eprintln!("nightjar: HEVC DRM PRIME {why}, changing decoder");
+                self.refused = true;
+                return Received::Error;
+            }
             if format == AV_PIX_FMT_VAAPI {
                 // Linux and macOS (unix): export VAAPI surface as DMA-BUF when OpenGL import is active.
                 #[cfg(unix)]

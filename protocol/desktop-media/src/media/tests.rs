@@ -833,3 +833,28 @@ fn chroma_is_on_the_left_column_unless_the_stream_says_centred() {
         assert!(centred_chroma(location), "{location}");
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn prime_scanout_only_accepts_v4l2_hevc_main_on_kms_planes() {
+    use super::decoder::prime_candidate;
+    let base = Pictures::default();
+    let v4l2 = Hardware::V4l2m2m;
+    assert!(prime_candidate(Codec::Hevc, base, v4l2, true));
+    assert!(!prime_candidate(Codec::Hevc, base, v4l2, false));
+    for backend in [Hardware::Vaapi, Hardware::Cuda, Hardware::None] {
+        assert!(!prime_candidate(Codec::Hevc, base, backend, true));
+    }
+    for codec in [Codec::H264, Codec::Av1] {
+        assert!(!prime_candidate(codec, base, v4l2, true));
+    }
+    for pictures in [
+        Pictures { ten_bit: true, ..base },
+        Pictures { chroma444: true, ..base },
+        Pictures { packed: true, ..base },
+    ] {
+        assert!(!prime_candidate(Codec::Hevc, pictures, v4l2, true));
+    }
+    assert_eq!(frame_kind(AV_PIX_FMT_DRM_PRIME, None, true), (FRAME_DMABUF, 0));
+    assert_eq!(frame_kind(AV_PIX_FMT_DRM_PRIME, None, false), (4, 0));
+}

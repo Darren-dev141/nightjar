@@ -275,6 +275,11 @@ fn main() {
         .layout_tests(false)
         .generate_comments(false)
         .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()));
+    if target_os == "linux" {
+        bindings = bindings
+            .header_contents("nightjar-drm.h", "#include <libavutil/hwcontext_drm.h>\n")
+            .allowlist_function("av_get_pix_fmt");
+    }
     // clang has no "gnullvm" environment, which bindgen passes on when it cross-compiles (an ARM64
     // build from an x86_64 PC): the MinGW triple clang knows stands for the same ABI.
     if let Some(arch) = target_triple.strip_suffix("-pc-windows-gnullvm") {

@@ -39,7 +39,7 @@ impl Scanout {
             &plain,
             self.output.crtc_index,
             layout.format,
-            layout.modifier,
+            key.plane_modifier(layout.modifier),
         )
         .into_iter()
         .filter(|l| l.overlay.is_some())

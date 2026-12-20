@@ -684,7 +684,9 @@ impl Decoder {
         let exported =
             exports_dmabuf(self.dmabuf, self.kms_planes, setup) && decoder.export_dmabuf();
         let mut mapped = if exported {
-            eprintln!("nightjar: VAAPI pictures go to the renderer as DMA-BUFs");
+            if decoder.hardware == Hardware::Vaapi {
+                eprintln!("nightjar: VAAPI pictures go to the renderer as DMA-BUFs");
+            }
             false
         } else {
             map_to_vulkan(self.hardware, &mut decoder)

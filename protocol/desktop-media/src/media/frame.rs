@@ -27,6 +27,8 @@ pub(super) fn frame_kind(
     dmabuf: bool,
 ) -> (c_int, c_int) {
     match format {
+        #[cfg(target_os = "linux")]
+        AV_PIX_FMT_DRM_PRIME if dmabuf => (FRAME_DMABUF, 0),
         AV_PIX_FMT_NV12 => (FRAME_NV12, 0),
         AV_PIX_FMT_P010LE => (FRAME_P010, 1),
         AV_PIX_FMT_YUV420P | AV_PIX_FMT_YUVJ420P => (FRAME_YUV420P, 0),
@@ -359,6 +361,14 @@ impl Frame {
         unsafe {
             let memory = self.empty_like()?;
             let dst = memory.raw?;
+            // SAND storage is tiled. Mapping it directly would expose stripes to SDL.
+            #[cfg(target_os = "linux")]
+            if src.as_ref().format == AV_PIX_FMT_DRM_PRIME {
+                (*dst.as_ptr()).format = AV_PIX_FMT_NV12;
+                return (av_hwframe_transfer_data(dst.as_ptr(), src.as_ptr(), 0) >= 0
+                    && av_frame_copy_props(dst.as_ptr(), src.as_ptr()) >= 0)
+                    .then_some(memory);
+            }
             (av_hwframe_map(dst.as_ptr(), src.as_ptr(), AV_HWFRAME_MAP_READ as c_int) >= 0
                 && av_frame_copy_props(dst.as_ptr(), src.as_ptr()) >= 0)
                 .then_some(memory)

@@ -2250,14 +2250,12 @@ impl VideoTexture {
         space: SDL_Colorspace,
         white_level: f32,
     ) -> bool {
-        if source.frame().dmabuf().is_none() {
+        let Some(export) = source.frame().dmabuf() else {
             return false;
-        }
-        if !self.dmabuf_declined {
-            let result = {
-                let export = source.frame().dmabuf().expect("checked above");
-                self.import(renderer, export, info, space, white_level)
-            };
+        };
+        // A SAND picture is one tiled layer, never a pair of EGL texture layers.
+        if !self.dmabuf_declined && export.prime_inodes.is_none() {
+            let result = self.import(renderer, export, info, space, white_level);
             match result {
                 Ok(()) => {
                     // The texture samples the decoder's surface: it stays out of the decoder's
@@ -2280,7 +2278,7 @@ impl VideoTexture {
         let Some(mapped) = source.frame().map_to_memory() else {
             self.fail(
                 format!(
-                    "mapping a {}x{} VAAPI picture to memory failed",
+                    "reading a {}x{} DMA-BUF picture into memory failed",
                     info.width, info.height
                 ),
                 "the picture could not be read".into(),

@@ -330,8 +330,10 @@ fn decode(
     loop {
         // The stream's decoder order, as the stream goes on after a backend that fails mid-stream.
         let tried = first_that_decodes(attempt_order.clone(), |order| {
+            // KMS planes use OpenGL. The GPU renderer owns the display itself.
+            let planes = matches!(hardware, media::Hardware::Auto(gpu, _) if gpu.is_null());
             let mut decoder =
-                media::VideoDecoder::open_any(codec, pictures, order, true, |_, _| {})?;
+                media::VideoDecoder::open_stream(codec, pictures, order, true, planes, |_, _| {})?;
             // When running on the Vulkan GPU renderer, verify VAAPI -> Vulkan image mapping
             // for ordinary NV12/P010 as well as 4:4:4 surfaces so the probe exercises the same
             // hand-off path the stream uses (on OpenGL `map_to_vulkan` is a no-op).

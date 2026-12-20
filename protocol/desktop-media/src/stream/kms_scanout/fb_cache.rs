@@ -13,8 +13,21 @@ pub(super) const FB_CACHE_CAPACITY: usize = crate::dmabuf::CACHE_LIMIT;
 /// empties the cache, and the pool is held while its framebuffers are kept, so no other pool can
 /// take its place unseen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct FbKey {
-    pub surface: u32,
+pub(super) enum FbKey {
+    Vaapi(u32),
+    /// DMA-BUF inodes in Y, UV order. The fd numbers are recycled every frame.
+    Prime([u64; 2], u64),
+}
+
+impl FbKey {
+    /// Only validated Pi NV12 exports match IN_FORMATS without their column height.
+    /// ADDFB2 still gets the complete modifier from the layout.
+    pub(super) fn plane_modifier(self, modifier: u64) -> u64 {
+        match self {
+            Self::Prime(..) => crate::dmabuf::SAND128,
+            Self::Vaapi(_) => modifier,
+        }
+    }
 }
 
 /// The kept framebuffers (`V`: the framebuffer and what goes with it), most recently used last.
@@ -76,7 +89,22 @@ mod tests {
     use super::*;
 
     fn key(surface: u32) -> FbKey {
-        FbKey { surface }
+        FbKey::Vaapi(surface)
+    }
+
+    #[test]
+    fn prime_cache_preserves_both_planes_and_the_full_modifier() {
+        let sand = crate::dmabuf::SAND128;
+        let modifier = sand | (3240 << 8);
+        let mut cache = FbCache::new(4);
+        let prime = FbKey::Prime([1, 2], sand);
+        cache.insert(prime, 7, |_| false);
+        assert_eq!(cache.get(FbKey::Prime([1, 2], sand)), Some(&7));
+        assert_eq!(cache.get(FbKey::Prime([1, 3], sand)), None);
+        assert_eq!(cache.get(FbKey::Prime([2, 1], sand)), None);
+        assert_eq!(cache.get(key(1)), None);
+        assert_eq!(FbKey::Prime([1, 1], modifier).plane_modifier(modifier), sand);
+        assert_eq!(key(1).plane_modifier(modifier), modifier);
     }
 
     #[test]

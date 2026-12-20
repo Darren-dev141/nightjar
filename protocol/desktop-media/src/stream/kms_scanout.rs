@@ -1,5 +1,5 @@
 //! A stream's pictures straight on a display plane, drawing through KMS (`crate::kms`): each
-//! decoded VA-API picture's DMA-BUFs become a framebuffer that an atomic commit puts on a plane
+//! decoded picture's DMA-BUFs become a framebuffer that an atomic commit puts on a plane
 //! of the window's CRTC, with no copy and no draw. The overlay, the stream menu and notices go on
 //! an ARGB8888 plane above it, painted by egui into memory with SDL's software renderer and copied
 //! into one of two dumb buffers. The connector gets content type Game, `VRR_ENABLED` with the
@@ -503,7 +503,7 @@ impl Scanout {
     }
 
     /// Readies `decoded` for the next commit, engaging on the first picture. A picture that is
-    /// not a VA-API DMA-BUF export, or fails, gives the planes up (the stream goes back to the
+    /// not a DMA-BUF export, or fails, gives the planes up (the stream goes back to the
     /// renderer) and says why.
     pub fn prepare(
         &mut self,
@@ -546,16 +546,16 @@ impl Scanout {
             .ok_or("the picture is not a decoded frame")?;
         let export = frame
             .dmabuf()
-            .ok_or("the picture is not a VA-API DMA-BUF export")?;
+            .ok_or("the picture has no DMA-BUF export")?;
         let info = frame.info();
         let visible = decoded.visible.unwrap_or((info.width, info.height));
-        // A kept framebuffer is found without exporting the surface again: only a new one exports.
-        let (key, generation) = (
-            FbKey {
-                surface: export.surface(),
-            },
-            export.generation(),
-        );
+        // VA-API can look up a surface without exporting. PRIME already has its
+        // descriptor, and a different column height requires another framebuffer.
+        let key = match export.prime_inodes {
+            Some(pair) => FbKey::Prime(pair, export.descriptor()?.objects[0].drm_format_modifier),
+            None => FbKey::Vaapi(export.surface()),
+        };
+        let generation = export.generation();
         let color = (decoded.setup.color_space, decoded.setup.color_range);
         if self.engaged.is_none() {
             let (layout, fds, n) = Self::export_layout(export)?;

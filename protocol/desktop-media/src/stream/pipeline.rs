@@ -906,11 +906,12 @@ impl Decoder {
         let hardware = if rest.is_empty() {
             Err("no other hardware decoder".to_owned())
         } else {
-            media::VideoDecoder::open_any(
+            media::VideoDecoder::open_stream(
                 codec,
                 self.pictures(&setup),
                 rest,
                 setup.chroma_packing != 0,
+                self.kms_planes,
                 log_unavailable,
             )
         };
@@ -1553,7 +1554,7 @@ impl Decoder {
                         }
                     };
                 }
-                media::VideoDecoder::open_any(codec, pictures, order, setup.chroma_packing != 0, log_unavailable).or_else(|e| {
+                media::VideoDecoder::open_stream(codec, pictures, order, setup.chroma_packing != 0, self.kms_planes, log_unavailable).or_else(|e| {
                     if setup.chroma_packing != 0 {
                         return Err(e);
                     }

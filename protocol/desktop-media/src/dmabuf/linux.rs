@@ -10,6 +10,11 @@ use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
+#[cfg(target_os = "linux")]
+mod sand;
+#[cfg(target_os = "linux")]
+pub(crate) use sand::{SAND128, prime_export, sand_format};
+
 const VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2: u32 = 0x4000_0000;
 const VA_EXPORT_SURFACE_READ_ONLY: u32 = 0x0001;
 const VA_EXPORT_SURFACE_SEPARATE_LAYERS: u32 = 0x0004;
@@ -89,6 +94,8 @@ fn libva() -> Result<&'static Libva, String> {
 pub struct Export {
     display: *mut c_void,
     surface: c_uint,
+    #[cfg(target_os = "linux")]
+    pub(crate) prime_inodes: Option<[u64; 2]>,
     /// The picture's frames context, borrowed from the frame this export belongs to.
     frames: *mut AVBufferRef,
     generation: Generation,
@@ -134,7 +141,7 @@ impl Drop for Export {
             return;
         };
         for object in &descriptor.objects[..(descriptor.num_objects as usize).min(4)] {
-            // SAFETY: descriptors vaExportSurfaceHandle opened for this export alone.
+            // SAFETY: owned VA-API exports or duplicated PRIME descriptors.
             unsafe { libc::close(object.fd) };
         }
     }
@@ -273,6 +280,8 @@ pub unsafe fn export_timed_typed(
         let export = Export {
             display,
             surface,
+            #[cfg(target_os = "linux")]
+            prime_inodes: None,
             frames: frame.hw_frames_ctx,
             generation,
             exported: std::cell::OnceCell::new(),
