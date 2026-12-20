@@ -4132,23 +4132,28 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     /// retires the previous surface's input route, and reconciles live TLS channels (H2).
     pub fn handle_window_focus(&mut self, surface: SurfaceKey) {
         self.input_blocked_surface = None;
+        let focused = self
+            .windows
+            .focus_surface(&mut self.controller, surface)
+            .ok()
+            .and_then(|c| c.current)
+            .unwrap_or(surface);
         let switched_surface = self
             .routes
             .input_surface
-            .is_some_and(|prev| prev != surface);
+            .is_some_and(|prev| prev != focused);
         if switched_surface {
             self.release_active_pen();
         }
         self.media_input.engage();
         if self.soft_suspended {
-            self.resume_from_soft_suspend(surface);
+            self.resume_from_soft_suspend(focused);
         } else if let Some((access, _)) = self.desired.clipboard {
             self.media_clipboard.set_access(access);
         }
         let _ = self.webauthn.set_focused(true);
-        let _ = self.windows.focus_surface(&mut self.controller, surface);
         if self.endpoint.role == Role::Control {
-            self.desired.input = Some(surface);
+            self.desired.input = Some(focused);
         }
         self.sync_channels();
         if switched_surface {
@@ -4475,3 +4480,90 @@ fn parse_presentation_id(scope: &str) -> u64 {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod modal_focus_tests {
+    use super::*;
+    use crate::workstation::windows::test_backend::FakeWindowBackend;
+    use nightjar_policy::workstation::windows::{Rect, Surface, SurfaceKind};
+
+    #[test]
+    fn handle_window_focus_redirects_desired_input_and_switch_to_modal_child() {
+        let id = ClientIdentity::generate().unwrap();
+        let record = HostRecord {
+            unique_id: "pc-modal-focus".into(),
+            name: "WorkstationPC".into(),
+            address: "127.0.0.1".into(),
+            http_port: 47989,
+            https_port: 47984,
+            server_certificate: Some(id.certificate_pem().to_owned()),
+            ..Default::default()
+        };
+        let ticket = AttachmentTicket {
+            resume_binding: Some("fee1471200c4413891d90e8c64980b17".into()),
+            attachment_token: "work_tok_modal".into(),
+            generation: 11,
+            role: WireRole::Control,
+            scope: "7".into(),
+            work_alpn: WORK_ALPN.into(),
+            work_port: 47991,
+        };
+        let mut rt = WorkSessionRuntime::open_from_ticket(
+            1,
+            ticket,
+            &record,
+            &id,
+            FakeWindowBackend::default(),
+        )
+        .unwrap();
+        let mut sink = NoopVideoSink::default();
+
+        let parent = Surface {
+            key: SurfaceKey::new(WindowId::new(10), Incarnation::new(1)),
+            kind: SurfaceKind::Application,
+            parent: None,
+            modal: false,
+            bounds: Rect {
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 720,
+            },
+            scale_pct: 100,
+        };
+        let dialog = Surface {
+            key: SurfaceKey::new(WindowId::new(11), Incarnation::new(1)),
+            kind: SurfaceKind::Dialog,
+            parent: Some(parent.key),
+            modal: true,
+            bounds: Rect {
+                x: 100,
+                y: 100,
+                width: 400,
+                height: 300,
+            },
+            scale_pct: 100,
+        };
+        rt.switch_presentation(PresentationMode::AppWindows);
+        rt.reconcile_snapshot(
+            SurfaceSnapshot {
+                stamp: rt.stamp(),
+                revision: 1,
+                surfaces: vec![parent, dialog],
+                focused: Some(dialog.key),
+            },
+            &mut sink,
+        )
+        .unwrap();
+
+        // Simulate an existing input route bound to the parent surface; requesting focus on the
+        // parent must redirect both `desired.input` and the surface-switch check to the modal child.
+        rt.routes.input_surface = Some(parent.key);
+        rt.handle_window_focus(parent.key);
+        assert_eq!(rt.desired.input, Some(dialog.key));
+        assert!(
+            rt.routes.input_surface.is_none(),
+            "old parent route must be retired when modal redirection selects the dialog child"
+        );
+    }
+}

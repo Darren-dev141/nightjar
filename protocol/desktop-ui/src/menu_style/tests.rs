@@ -470,6 +470,10 @@ fn the_stream_menu_keeps_every_action() {
     assert!(!menu.contains("Align video to top"), "the stream menu has no Align video to top");
 }
 
+fn compact_ws(source: &str) -> String {
+    source.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// nightjar#52 and #63, and the Control Center's promise to the stream: with nothing to show the
 /// overlay runs no pass at all; the Control Center and the pages in its place draw only inside the
 /// open menu's check; the HUD stands on its own surface; nothing samples the video. Opened, the
@@ -478,7 +482,10 @@ fn the_stream_menu_keeps_every_action() {
 fn a_closed_menu_adds_nothing_to_the_stream() {
     let (overlay, center) = stream_overlay_source();
     let run = overlay.find("gui.run(").expect("the pass");
-    assert!(overlay[..run].contains("!s.overlay_visible && toast.is_none() && !input_only && !s.menu_visible"), "no pass at all with nothing to show");
+    let before_run = compact_ws(&overlay[..run]);
+    for guard in ["!s.overlay_visible", "toast.is_none()", "!input_only", "!s.menu_visible"] {
+        assert!(before_run.contains(guard), "no pass at all with nothing to show (missing {guard})");
+    }
     let hud = include_str!("../ui/stream_hud.rs");
     assert!(!hud.contains("glass::") && hud.contains("ob::SURFACE_HUD_FILL"), "the HUD stands on its own surface, not on glass");
     assert!(!overlay.contains("glass::"), "the overlay paints through the HUD and the Control Center");
@@ -500,7 +507,7 @@ fn a_closed_menu_adds_nothing_to_the_stream() {
 #[test]
 fn leaving_sits_right_under_the_grid() {
     let (overlay, center) = stream_overlay_source();
-    let drawer = function_source(&center, "fn drawer(");
+    let drawer = compact_ws(&function_source(&center, "fn drawer(")).replace("( ", "(");
     let at = |needle: &str| drawer.find(needle).unwrap_or_else(|| panic!("{needle} in the Control Center"));
     assert!(at("body(ui,") < at("stream_menu::dock_footer_with_policy("), "the page, then the footer");
     assert_eq!(center.matches("Exit::Reconnect").count(), 1, "Reconnect is drawn once");

@@ -190,6 +190,10 @@ final class GameStreamDoctor implements StreamDoctorController.Host {
         game.healthOriginalBitrate = game.healthTrialBitrate = 0;
     }
 
+    @Override public void hostWifiKeepAwakeApplied(boolean enabled) {
+        MoonBridge.setWifiKeepAwakeUplink(enabled);
+    }
+
     @Override public String describe(NativeApiException error) {
         return HostErrorText.of(game.getResources(), error);
     }

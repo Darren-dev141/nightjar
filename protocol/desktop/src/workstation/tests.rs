@@ -6206,3 +6206,448 @@ fn viewer_list_updates_use_local_ticket_role_not_device_labels() {
     assert!(!work.self_is_viewer());
     assert!(work.viewers.iter().all(|viewer| !viewer.is_self));
 }
+
+#[test]
+fn work_toolbar_syncs_local_agent_hud_and_drains_takeover_actions() {
+    use nightjar_core::http::native_api::mcp_ipc::{
+        AgentControlAction, AgentGuardConfig, AgentState, IPC_PROTOCOL_VERSION, McpIpcRequest,
+        McpOp, McpProfile,
+    };
+    use nightjar_desktop_ui::ui::stream_hud::AgentBannerAction;
+
+    let wake: crate::hosts::Waker = Arc::new(|| {});
+    let bridge = crate::mcp_bridge::McpBridge::new_for_test(
+        AgentGuardConfig {
+            enabled: true,
+            require_session_approval: true,
+            human_takeover_cooldown_ms: 5_000,
+            ..AgentGuardConfig::default()
+        },
+        wake,
+    );
+    let req = bridge.dispatch_ipc_for_test(McpIpcRequest {
+        id: 1,
+        version: IPC_PROTOCOL_VERSION,
+        profile: McpProfile::ComputerUse,
+        op: McpOp::AgentControl {
+            action: AgentControlAction::RequestControl,
+            reason: Some("workstation test".to_owned()),
+            limit: None,
+        },
+    });
+    assert!(req.ok);
+    assert_eq!(bridge.approve_session().unwrap(), AgentState::Active);
+
+    let mut coord = WorkCoordinator::new();
+    coord.overlay_dirty = false;
+    coord.sync_local_agent_hud(Some(bridge.hud_snapshot()));
+    assert!(coord.overlay_dirty);
+    assert_eq!(
+        coord.toolbar_state.agent_hud.as_ref().map(|h| h.state),
+        Some(AgentState::Active)
+    );
+
+    // Run three warmup frames so egui settles both the collapsed toolbar height and the
+    // CENTER_TOP anchored agent banner below it before reading button coordinates.
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
+    let ctx = egui::Context::default();
+    for time in [1.0, 1.05, 1.1] {
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                time: Some(time),
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                let _ = coord.toolbar.show(ui.ctx(), &coord.toolbar_state);
+            },
+        );
+        out.textures_delta.clear();
+    }
+    let takeover_rect = ctx
+        .read_response(egui::Id::unique("agent-banner-takeover"))
+        .expect("Take over button must render in WorkToolbar")
+        .rect;
+    let center = takeover_rect.center();
+    for events in [
+        vec![
+            egui::Event::PointerMoved(center),
+            egui::Event::PointerButton {
+                pos: center,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        vec![egui::Event::PointerButton {
+            pos: center,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    ] {
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                time: Some(1.1),
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let _ = coord.toolbar.show(ui.ctx(), &coord.toolbar_state);
+            },
+        );
+        out.textures_delta.clear();
+    }
+
+    assert_eq!(coord.take_agent_action(), Some(AgentBannerAction::TakeOver));
+    let _ = bridge.trigger_panic_kill_switch();
+    coord.release_local_input_for_agent_takeover();
+    coord.sync_local_agent_hud(Some(bridge.hud_snapshot()));
+    assert_eq!(
+        coord.toolbar_state.agent_hud.as_ref().map(|h| h.state),
+        Some(AgentState::Killed)
+    );
+}
+
+#[test]
+fn work_panic_chord_ctrl_alt_esc_triggers_local_kill_switch_and_is_not_forwarded_remotely() {
+    use nightjar_core::http::native_api::mcp_ipc::{
+        AgentControlAction, AgentGuardConfig, AgentState, IPC_PROTOCOL_VERSION, McpIpcRequest,
+        McpOp, McpProfile,
+    };
+    use nightjar_core::work_connection::{ALPN, Error as WireError, loopback::LoopbackWorkServer};
+    use nightjar_core::work_video::Track;
+    use nightjar_desktop_ui::ui::stream_hud::AgentBannerAction;
+    use nightjar_policy::workstation::windows::{
+        Incarnation, Rect, Surface, SurfaceFrame, SurfaceKey, SurfaceKind, SurfaceSnapshot,
+        WindowId,
+    };
+    use std::sync::atomic::AtomicUsize;
+    use std::time::Duration;
+
+    let (mut hosts, id, identity) = setup_host(true);
+    let mut coord = WorkCoordinator::new();
+    let mut launcher = test_launcher();
+    coord.handle_event(
+        id,
+        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+        &mut launcher,
+        &mut hosts,
+    );
+
+    let srv = LoopbackWorkServer::bind(
+        &identity,
+        identity.certificate_der().to_vec(),
+        vec![ALPN.to_vec()],
+    )
+    .unwrap();
+    let port = srv.port();
+    let remote_input_packets = Arc::new(AtomicUsize::new(0));
+    let remote_input_srv = Arc::clone(&remote_input_packets);
+
+    let th = std::thread::spawn(move || {
+        let mut tr = srv
+            .accept_transport("work_panic_tok", 9, Duration::from_secs(5))
+            .expect("accept");
+        let mut input_ch = None;
+        while let Ok(raw) = tr.receive() {
+            if raw.starts_with(b"RWBN") && matches!(raw.get(5), Some(5 | 6)) {
+                tr.respond(|s, req, send| -> Result<(), WireError> {
+                    let v = s.receive("work_panic_tok", 9, req)?;
+                    let (_vid, reply) = v.video(
+                        [0xE1; 16],
+                        &[Track {
+                            window: 11,
+                            incarnation: 1,
+                            base: 1,
+                            x: 0,
+                            y: 0,
+                            width: 1280,
+                            height: 720,
+                            scale_pct: 100,
+                            video_width: 1280,
+                            video_height: 720,
+                            format: 0x0100,
+                            colorspace: 1,
+                            hdr: false,
+                            packing: 0,
+                            full_range: false,
+                        }],
+                        &[],
+                        None,
+                    )?;
+                    if !send(&reply) {
+                        return Err(WireError::Unavailable);
+                    }
+                    Ok(())
+                })
+                .expect("accept video");
+            } else if raw.starts_with(b"RWBN") && raw.get(5) == Some(&4) {
+                tr.respond(|s, req, send| -> Result<(), WireError> {
+                    let v = s.receive("work_panic_tok", 9, req)?;
+                    let (ch, reply) = v.input([0xE2; 16])?;
+                    input_ch = Some(ch);
+                    if !send(&reply) {
+                        return Err(WireError::Unavailable);
+                    }
+                    Ok(())
+                })
+                .expect("accept input");
+            } else if raw.starts_with(b"RWBN") {
+                let _ = tr.respond(|s, req, _send| -> Result<(), WireError> {
+                    let _ = s.receive("work_panic_tok", 9, req)?;
+                    Err(WireError::Denied)
+                });
+            } else if let Some(ch) = input_ch.as_mut()
+                && ch.open(&raw).is_ok()
+            {
+                remote_input_srv.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        tr.close();
+    });
+
+    coord.register_pending_session_request_for_test(id, 1, SessionAction::Start {});
+    coord.handle_event(
+        id,
+        WorkstationEvent::Session {
+            request_id: 1,
+            action: SessionAction::Start {},
+            result: Ok(SessionReply::Ticket {
+                request_id: 1,
+                ticket: AttachmentTicket {
+                    resume_binding: None,
+                    attachment_token: "work_panic_tok".into(),
+                    generation: 9,
+                    role: WireRole::Control,
+                    scope: "desktop".into(),
+                    work_alpn: WORK_ALPN.into(),
+                    work_port: port,
+                },
+            }),
+        },
+        &mut launcher,
+        &mut hosts,
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        let _ = coord.poll_runtime();
+        if coord
+            .runtime
+            .as_ref()
+            .is_some_and(|rt| rt.has_host_video_tracks() && !rt.pending_video_negotiation())
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    let surface = Surface {
+        key: SurfaceKey::new(WindowId::new(11), Incarnation::new(1)),
+        kind: SurfaceKind::Application,
+        parent: None,
+        modal: false,
+        bounds: Rect {
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 720,
+        },
+        scale_pct: 100,
+    };
+    let sdl_window_id = 42u32;
+    {
+        let rt = coord.runtime.as_mut().unwrap();
+        let mut noop_sink = nightjar_desktop_media::workstation::video::NoopVideoSink::default();
+        let _ = rt.reconcile_snapshot(
+            SurfaceSnapshot {
+                stamp: rt.stamp(),
+                revision: 2,
+                surfaces: vec![surface],
+                focused: Some(surface.key),
+            },
+            &mut noop_sink,
+        );
+        let handle = rt
+            .windows_mut()
+            .register_headless_surface_for_test(&surface, true);
+        rt.windows_mut()
+            .backend_mut()
+            .register_headless_sdl_window_id_for_test(sdl_window_id, handle);
+        rt.accept_surface_frame(SurfaceFrame {
+            stamp: rt.stamp(),
+            surface: surface.key,
+            revision: 2,
+            snapshot_revision: 2,
+        })
+        .unwrap();
+        rt.handle_window_focus(surface.key);
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        let _ = coord.poll_runtime();
+        if coord
+            .runtime
+            .as_ref()
+            .is_some_and(|rt| rt.has_input_route())
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(coord.runtime.as_ref().unwrap().has_input_route());
+
+    // Activate local MCP bridge agent session and sync its HUD into WorkCoordinator.
+    let wake: crate::hosts::Waker = Arc::new(|| {});
+    let bridge = crate::mcp_bridge::McpBridge::new_for_test(
+        AgentGuardConfig {
+            enabled: true,
+            require_session_approval: true,
+            panic_hotkey: "Ctrl+Alt+Esc".to_owned(),
+            ..AgentGuardConfig::default()
+        },
+        wake,
+    );
+    let req = bridge.dispatch_ipc_for_test(McpIpcRequest {
+        id: 1,
+        version: IPC_PROTOCOL_VERSION,
+        profile: McpProfile::ComputerUse,
+        op: McpOp::AgentControl {
+            action: AgentControlAction::RequestControl,
+            reason: Some("work panic hotkey test".to_owned()),
+            limit: None,
+        },
+    });
+    assert!(req.ok);
+    assert_eq!(bridge.approve_session().unwrap(), AgentState::Active);
+    coord.sync_local_agent_hud(Some(bridge.hud_snapshot()));
+
+    let make_key = |scancode: SDL_Scancode, mods: SDL_Keymod, down: bool| -> SDL_Event {
+        // SAFETY: `SDL_Event` is a plain C union; zero-initializing and filling `key` is sound.
+        let mut ev: SDL_Event = unsafe { std::mem::zeroed() };
+        ev.key.r#type = if down {
+            SDL_EVENT_KEY_DOWN
+        } else {
+            SDL_EVENT_KEY_UP
+        };
+        ev.key.windowID = SDL_WindowID(sdl_window_id);
+        ev.key.scancode = scancode;
+        ev.key.r#mod = mods;
+        ev.key.down = down;
+        ev.key.repeat = false;
+        ev
+    };
+
+    // Baseline 1: a normal keystroke (`A` down+up) reaches the remote workstation over TLS.
+    let a_down = make_key(SDL_SCANCODE_A, SDL_KMOD_NONE, true);
+    let a_up = make_key(SDL_SCANCODE_A, SDL_KMOD_NONE, false);
+    assert!(coord.handle_sdl_event(&a_down));
+    assert!(coord.handle_sdl_event(&a_up));
+    let wait_a = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < wait_a && remote_input_packets.load(Ordering::SeqCst) < 2 {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        remote_input_packets.load(Ordering::SeqCst),
+        2,
+        "normal key press+release must forward to the remote workstation"
+    );
+
+    // Baseline 2: ordinary `Ctrl+C` (`LCTRL` down -> `C` down -> `C` up -> `LCTRL` up) flushes
+    // the buffered panic-prefix modifier and forwards all 4 key packets in order!
+    let ctrl_down = make_key(SDL_SCANCODE_LCTRL, SDL_KMOD_LCTRL, true);
+    let c_down = make_key(SDL_SCANCODE_C, SDL_KMOD_LCTRL, true);
+    let c_up = make_key(SDL_SCANCODE_C, SDL_KMOD_LCTRL, false);
+    let ctrl_up = make_key(SDL_SCANCODE_LCTRL, SDL_KMOD_NONE, false);
+    assert!(coord.handle_sdl_event(&ctrl_down));
+    assert!(coord.handle_sdl_event(&c_down));
+    assert!(coord.handle_sdl_event(&c_up));
+    assert!(coord.handle_sdl_event(&ctrl_up));
+    let wait_c = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < wait_c && remote_input_packets.load(Ordering::SeqCst) < 6 {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let baseline_packets = remote_input_packets.load(Ordering::SeqCst);
+    assert_eq!(
+        baseline_packets, 6,
+        "ordinary Ctrl+C must flush deferred Ctrl and forward all 4 key packets"
+    );
+
+    // Complete physical `Ctrl+Alt+Esc` key sequence on the Work surface window:
+    // `LCTRL` down -> `LALT` down -> `ESCAPE` down -> `ESCAPE` up -> `LALT` up -> `LCTRL` up.
+    // MUST be consumed locally with ZERO remote packets (not even Ctrl or Alt), trigger
+    // `AgentBannerAction::TakeOver`, and release local Work input!
+    let ctrl_alt = SDL_Keymod(SDL_KMOD_LCTRL.0 | SDL_KMOD_LALT.0);
+    let panic_ctrl_down = make_key(SDL_SCANCODE_LCTRL, SDL_KMOD_LCTRL, true);
+    let panic_alt_down = make_key(SDL_SCANCODE_LALT, ctrl_alt, true);
+    let panic_down = make_key(SDL_SCANCODE_ESCAPE, ctrl_alt, true);
+    let panic_up = make_key(SDL_SCANCODE_ESCAPE, ctrl_alt, false);
+    let panic_alt_up = make_key(SDL_SCANCODE_LALT, SDL_KMOD_LCTRL, false);
+    let panic_ctrl_up = make_key(SDL_SCANCODE_LCTRL, SDL_KMOD_NONE, false);
+    assert!(coord.handle_sdl_event(&panic_ctrl_down));
+    assert!(coord.handle_sdl_event(&panic_alt_down));
+    assert!(
+        coord.handle_sdl_event(&panic_down),
+        "Ctrl+Alt+Esc must be consumed locally in Work"
+    );
+    assert_eq!(
+        coord.take_agent_action(),
+        Some(AgentBannerAction::TakeOver),
+        "Ctrl+Alt+Esc must emit AgentBannerAction::TakeOver for local McpBridge kill switch"
+    );
+    let _ = bridge.trigger_panic_kill_switch();
+    coord.sync_local_agent_hud(Some(bridge.hud_snapshot()));
+    assert_eq!(bridge.hud_snapshot().state, AgentState::Killed);
+    assert!(
+        coord
+            .runtime
+            .as_ref()
+            .unwrap()
+            .media_input()
+            .is_released_locally(),
+        "Ctrl+Alt+Esc must immediately release local Work input"
+    );
+    // Trailing Escape/Alt/Ctrl key-ups must also be suppressed locally without forwarding!
+    let _ = coord.handle_sdl_event(&panic_up);
+    let _ = coord.handle_sdl_event(&panic_alt_up);
+    let _ = coord.handle_sdl_event(&panic_ctrl_up);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(
+        remote_input_packets.load(Ordering::SeqCst),
+        baseline_packets,
+        "complete physical Ctrl+Alt+Esc down/up sequence must emit ZERO remote workstation input packets"
+    );
+
+    // Custom configured `takeover_hotkey` matcher works alongside the hardwired default chord.
+    let custom_hud = nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot {
+        enabled: true,
+        active: true,
+        paused: false,
+        state: AgentState::Active,
+        takeover_hotkey: "Ctrl+Shift+F12".to_owned(),
+        cooldown_remaining_ms: 0,
+        recent_actions: Vec::new(),
+    };
+    let ctrl_shift = SDL_Keymod(SDL_KMOD_LCTRL.0 | SDL_KMOD_LSHIFT.0);
+    assert!(is_work_agent_panic_chord(
+        SDL_SCANCODE_F12,
+        ctrl_shift,
+        Some(&custom_hud)
+    ));
+    assert!(!is_work_agent_panic_chord(
+        SDL_SCANCODE_F12,
+        SDL_KMOD_NONE,
+        Some(&custom_hud)
+    ));
+    assert!(is_work_agent_panic_chord(
+        SDL_SCANCODE_ESCAPE,
+        ctrl_alt,
+        Some(&custom_hud)
+    ));
+
+    coord.shutdown();
+    th.join().unwrap();
+}

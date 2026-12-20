@@ -523,6 +523,9 @@ impl PlanesPass {
             // renderer owns the device on which they were created.
             unsafe {
                 if !SDL_FlushRenderer(renderer) { return Err(crate::sdl::error()); }
+                // Clear cached state pointer before replacing the Metal lease so a failure
+                // in `hand_over` or `draw_sampled_planes` never leaves `sampled_active` stale.
+                self.sampled_active = ptr::null_mut();
                 self.metal_held = Some(lease.hand_over().ok_or("the Metal plane set was already returned")?);
                 let step = Instant::now();
                 self.draw_sampled_planes(renderer, target, textures.set(lease.set()), parameters)?;

@@ -83,9 +83,9 @@ static void stallsAreConcealedAndTheirPacketsSkipped(void) {
         } else {
             refilled += audioQueueWrite(&output.queue, input, 240);
             if (++kept == 1) {
-                // Refilling: the ring is not empty, so the decoder is left to the stalled packets; silence until primed.
+                // Refilling: the ring is not empty, so the decoder is left to the stalled packets; smooth fade-out to silence until primed.
                 audioFill(&output, pcm, 864);
-                assert(concealCalls == calls && allEqual(pcm, 864 * 2, 0));
+                assert(concealCalls == calls && pcm[0] <= 1000 && pcm[0] > 0 && pcm[2 * 15] < pcm[0] && pcm[2 * 31] == 0 && allEqual(pcm + 32 * 2, (864 - 32) * 2, 0));
             }
         }
         now += 200000;
@@ -98,12 +98,12 @@ static void stallsAreConcealedAndTheirPacketsSkipped(void) {
     now += 5000000;
     assert(!audioSkipLate(&output, now, 240, 0));
 
-    // Primed again: the ring plays, faded in from silence over 5 ms, and late frames left are dropped.
+    // Primed again: the ring plays, faded in from silence over 5 ms, and late frames drain by played per callback.
     audioFill(&output, pcm, 864);
     assert(pcm[0] == 0 && pcm[2 * 120] == 1000 && pcm[2 * 240] == 2000 && pcm[2 * 863] == 2000);
-    assert(!output.concealing && atomic_load(&output.lateFrames) == 0);
+    assert(!output.concealing && atomic_load(&output.lateFrames) == 48);
     audioFill(&output, pcm, 864);
-    assert(allEqual(pcm, 864 * 2, 0) == false);
+    assert(allEqual(pcm, 864 * 2, 0) == false && atomic_load(&output.lateFrames) == 0);
 
     // A long outage: concealment stops at 200 ms, then silence; late frames stop there too.
     audioFill(&output, pcm, 864);
@@ -125,7 +125,7 @@ static void stallsAreConcealedAndTheirPacketsSkipped(void) {
     audioFill(&refused, pcm, 864);
     audioFill(&refused, pcm, 864);
     audioFill(&refused, pcm, 864);
-    assert(allEqual(pcm, 864 * 2, 0) && atomic_load(&refused.concealedFrames) == 0);
+    assert(pcm[0] <= 2000 && pcm[0] > 0 && pcm[2 * 15] < pcm[0] && pcm[2 * 31] == 0 && allEqual(pcm + 32 * 2, (864 - 32) * 2, 0) && atomic_load(&refused.concealedFrames) == 0);
     assert(atomic_load(&refused.lateFrames) == 864);
     concealResult = -1;
 }
@@ -340,7 +340,9 @@ static void surroundWritesAndFadesKeepEveryChannel(void) {
         audioFill(&stalled, pcm, 864);
         assert(!stalled.concealing && pcm[0] == 1000 && pcm[channels - 1] == (int16_t)(1000 * channels));
         audioFill(&stalled, pcm, 864);
-        assert(stalled.concealing && allEqual(pcm, 864 * channels, 0));
+        assert(stalled.concealing && pcm[0] == 1000 && pcm[channels - 1] == (int16_t)(1000 * channels) &&
+                pcm[31 * channels] == 0 && pcm[31 * channels + channels - 1] == 0 &&
+                allEqual(pcm + 32 * channels, (864 - 32) * channels, 0));
         assert(audioQueueWrite(&stalled.queue, input, 864) == 864);
         audioFill(&stalled, pcm, 864);
         assert(!stalled.concealing);

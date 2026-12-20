@@ -1,6 +1,7 @@
 /** Offline integration tests for Work session controller media drain and teardown wiring. */
 package com.limelight.workstation;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -125,6 +126,7 @@ public class WorkSessionControllerMediaTest {
     private static final class FakeAudioSink implements WorkAudioPlayer.AudioSink {
         final List<String> events = new ArrayList<>();
         final List<short[]> writes = new ArrayList<>();
+        int capacity = Integer.MAX_VALUE;
 
         @Override
         public void start() {
@@ -135,6 +137,19 @@ public class WorkSessionControllerMediaTest {
         public void write(@NonNull short[] samples, int offset, int count) {
             events.add("write:" + count);
             writes.add(Arrays.copyOfRange(samples, offset, offset + count));
+        }
+
+        @Override
+        public int writeNonBlocking(@NonNull short[] samples, int offset, int count) {
+            if (capacity == Integer.MAX_VALUE) {
+                write(samples, offset, count);
+                return count;
+            }
+            if (capacity <= 0) return 0;
+            int accepted = Math.min(count, capacity);
+            capacity -= accepted;
+            write(samples, offset, accepted);
+            return accepted;
         }
 
         @Override
@@ -166,6 +181,7 @@ public class WorkSessionControllerMediaTest {
         int setListenerCalls;
         int clearListenerCalls;
         int writeCalls;
+        int imageWriteCalls;
         WorkClipboardBridge.Image image;
 
         @Override
@@ -189,6 +205,7 @@ public class WorkSessionControllerMediaTest {
 
         @Override
         public boolean writeImage(@NonNull WorkClipboardBridge.Image next) {
+            imageWriteCalls++;
             image = next;
             return true;
         }
@@ -214,6 +231,7 @@ public class WorkSessionControllerMediaTest {
     private static final class MediaBridge extends WorkTestBridge {
         final Deque<WorkVideoDecoder.Frame> frames = new ArrayDeque<>();
         final Deque<short[]> audio = new ArrayDeque<>();
+        final Deque<Long> audioDeadlines = new ArrayDeque<>();
         final List<String> controlOps = new ArrayList<>();
         WorkSessionBridge.ClipboardText clipboard;
         WorkSessionBridge.ClipboardImage clipboardImage;
@@ -231,6 +249,17 @@ public class WorkSessionControllerMediaTest {
         @Nullable
         public short[] pollAudioBlock() {
             return audio.pollFirst();
+        }
+
+        @Override
+        @Nullable
+        public WorkSessionBridge.AudioBlock pollAudioBlockWithDeadline() {
+            short[] next = audio.pollFirst();
+            if (next == null) return null;
+            Long explicit = audioDeadlines.pollFirst();
+            long deadline = explicit != null ? explicit
+                    : System.nanoTime() + WorkAudioPlayer.PENDING_DEADLINE_NANOS;
+            return new WorkSessionBridge.AudioBlock(next, deadline);
         }
 
         @Override
@@ -253,6 +282,13 @@ public class WorkSessionControllerMediaTest {
         public boolean copyClipboardText(@NonNull String text) {
             copiedText = text;
             return true;
+        }
+
+        @Override
+        public long noteLocalClipboardChange() {
+            clipboard = null;
+            clipboardImage = null;
+            return super.noteLocalClipboardChange();
         }
 
         @Override
@@ -297,6 +333,10 @@ public class WorkSessionControllerMediaTest {
     }
 
     private Fixture createController() {
+        return createController(Runnable::run);
+    }
+
+    private Fixture createController(@NonNull java.util.concurrent.Executor mainExecutor) {
         ComputerDetails host = NativeApiFixtures.nativeHost("pc", "PC", true);
         HostEndpoint endpoint = HostEndpoint.of(host, "unique", NativeApiFixtures.crypto());
         NativeApiClient client = new NativeApiClient(transport, endpoint);
@@ -309,7 +349,7 @@ public class WorkSessionControllerMediaTest {
         fixture.audioPlayer = new WorkAudioPlayer(audioFactory);
         fixture.clipboardBridge = new WorkClipboardBridge(clipboard, null);
         fixture.controller = new WorkSessionController(client, bridge, certDer,
-                new RecordingHost(), Runnable::run, Runnable::run,
+                new RecordingHost(), Runnable::run, mainExecutor,
                 fixture.decoder, fixture.audioPlayer, fixture.clipboardBridge);
         ref.set(fixture.controller);
         return fixture;
@@ -385,6 +425,43 @@ public class WorkSessionControllerMediaTest {
                 beginAudioBefore, countContaining(bridge.controlOps, "begin_audio"));
         assertEquals(beginClipboardBefore,
                 countContaining(bridge.controlOps, "begin_clipboard"));
+    }
+
+    @Test
+    public void retryPendingDrainsFinalPartialBlockWhenPollReturnsEmpty() {
+        Fixture fixture = createController();
+        attach(fixture);
+        fixture.controller.pollLive();
+        bridge.audio.add(new short[]{1, 2, 3, 4});
+        fixture.controller.pollLive();
+        assertEquals(1, audioFactory.sinks.size());
+        FakeAudioSink sink = audioFactory.sinks.get(0);
+        assertEquals(1, sink.writes.size());
+
+        sink.capacity = 0;
+        bridge.audio.add(new short[]{5, 6, 7, 8});
+        fixture.controller.pollLive();
+        assertEquals("A full sink keeps the final block pending", 1, sink.writes.size());
+
+        // Native poll now returns no new audio; the controller still retries the pending tail.
+        sink.capacity = Integer.MAX_VALUE;
+        fixture.controller.pollLive();
+        assertEquals(2, sink.writes.size());
+        assertArrayEquals(new short[]{5, 6, 7, 8}, sink.writes.get(1));
+    }
+
+    @Test
+    public void expiredDrainedAudioDeadlineIsDroppedBeforeStartingSink() {
+        Fixture fixture = createController();
+        attach(fixture);
+        short[] stale = {1, 2, 3, 4};
+        bridge.audio.add(stale);
+        bridge.audioDeadlines.add(System.nanoTime() - 1_000_000L);
+        fixture.controller.pollLive();
+        assertTrue("Expired audio must not open the AudioTrack sink",
+                audioFactory.sinks.isEmpty());
+        assertFalse(fixture.audioPlayer.isPlaying());
+        assertArrayEquals("Expired samples are wiped", new short[4], stale);
     }
 
     @Test
@@ -538,6 +615,75 @@ public class WorkSessionControllerMediaTest {
         assertFalse(fixture.clipboardBridge.isListening());
         assertEquals(1, bridge.detachCount);
         assertNull(fixture.controller.attachedTicketToken());
+    }
+
+    @Test
+    public void explicitBrowserCopyFencesQueuedRemoteClipboardAndKeepsNewerContentAndFileOffers() {
+        List<Runnable> deferredMain = new ArrayList<>();
+        Fixture fixture = createController(deferredMain::add);
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(STATUS_ACTIVE
+                .replace("\"displays\":2", "\"capabilities\":{\"clipboard_image\":true},"
+                        + "\"displays\":2")));
+        fixture.controller.refresh(true);
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        fixture.controller.start();
+        while (!deferredMain.isEmpty()) deferredMain.remove(0).run();
+        fixture.controller.pollLive();
+        while (!deferredMain.isEmpty()) deferredMain.remove(0).run();
+        assertTrue(fixture.clipboardBridge.isReadGranted());
+
+        clipboard.text = "invite-token";
+        int textWritesBefore = clipboard.writeCalls;
+        int imageWritesBefore = clipboard.imageWriteCalls;
+        bridge.clipboard = new WorkSessionBridge.ClipboardText(3, "older remote text");
+        bridge.clipboardImage = new WorkSessionBridge.ClipboardImage(3, 1, 1,
+                new byte[]{1, 2, 3, 4});
+        fixture.controller.pollLive();
+        assertEquals("Remote text and image callbacks are queued on the UI executor",
+                2, deferredMain.size());
+
+        bridge.localClipboardFenceRevision = 5;
+        WorkHostState.AttachmentIdentity identity =
+                fixture.controller.state().currentAttachmentIdentity();
+        fixture.controller.noteLocalBrowserCodeCopied(identity);
+        assertEquals(1, bridge.noteLocalClipboardChangeCalls);
+        assertNull("Browser invite copy must never be exported as host clipboard text",
+                bridge.copiedText);
+
+        while (!deferredMain.isEmpty()) deferredMain.remove(0).run();
+        assertEquals("invite-token", clipboard.text);
+        assertEquals("Older remote text must not overwrite the copied invite",
+                textWritesBefore, clipboard.writeCalls);
+        assertNull("Older remote image must not overwrite the copied invite", clipboard.image);
+        assertEquals(imageWritesBefore, clipboard.imageWriteCalls);
+
+        // Even an older revision discovered after the fence is rejected by bridge ordering.
+        bridge.clipboard = new WorkSessionBridge.ClipboardText(4, "late older text");
+        fixture.controller.pollLive();
+        while (!deferredMain.isEmpty()) deferredMain.remove(0).run();
+        assertEquals("invite-token", clipboard.text);
+        assertEquals(textWritesBefore, clipboard.writeCalls);
+
+        // A newer remote revision is still legitimate inbound sync and applies normally.
+        bridge.clipboard = new WorkSessionBridge.ClipboardText(6, "newer remote text");
+        bridge.clipboardImage = new WorkSessionBridge.ClipboardImage(7, 1, 1,
+                new byte[]{9, 8, 7, 6});
+        fixture.controller.pollLive();
+        while (!deferredMain.isEmpty()) deferredMain.remove(0).run();
+        assertEquals("newer remote text", clipboard.text);
+        assertEquals(textWritesBefore + 1, clipboard.writeCalls);
+        assertNotNull(clipboard.image);
+        assertArrayEquals(new byte[]{9, 8, 7, 6}, clipboard.image.rgba());
+        assertEquals(imageWritesBefore + 1, clipboard.imageWriteCalls);
+
+        // Explicit clipboard file offers remain available across the local copy fence.
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        bridge.incomingClipboardFileOffers.add(new WorkSessionBridge.ClipboardFileOffer(
+                8L, Collections.singletonList(new WorkSessionBridge.ClipboardFileEntry(
+                        3L, 44L, 2L, 128L, sha, "offer.txt"))));
+        fixture.controller.pollLive();
+        while (!deferredMain.isEmpty()) deferredMain.remove(0).run();
+        assertEquals(1, fixture.controller.state().fileOffers().size());
     }
 
     @Test

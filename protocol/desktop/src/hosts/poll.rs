@@ -255,7 +255,10 @@ pub enum WorkstationEvent {
     Displays(Result<nightjar_core::http::native_api::workstation::Displays, String>),
     Apps(Result<nightjar_core::http::native_api::workstation::Apps, String>),
     Manage(Result<nightjar_core::http::native_api::workstation::Manage, String>),
-    Browser(Result<nightjar_core::http::native_api::workstation::Browser, String>),
+    Browser {
+        request_id: u64,
+        result: Option<nightjar_core::http::native_api::workstation::Browser>,
+    },
 }
 
 /// The mDNS browse currently running, for the unicast probe below: each

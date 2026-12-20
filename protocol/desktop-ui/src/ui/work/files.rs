@@ -3,7 +3,7 @@
 
 use egui::{Frame, Id, Label, Margin, RichText, Shape, Stroke, StrokeKind, Ui, vec2};
 
-use crate::strings::{tr, trf};
+use crate::strings::{en, tr, trf};
 use crate::theme::{
     self, ERROR, ERROR_CONTAINER, MOON, OK, ON_ERROR_CONTAINER, ON_MOON, ON_SURFACE,
     ON_SURFACE_VARIANT, OUTLINE, OUTLINE_VARIANT, SURFACE_HIGH, SURFACE_LOW, SURFACE_LOWEST, WARN,
@@ -13,16 +13,29 @@ use crate::ui::Icon;
 use crate::ui::widgets::Tone;
 
 use super::model::{
-    TransferDirection, TransferStatus, WorkFileOfferState, WorkHostState, WorkIntent,
+    TransferDirection, TransferOrigin, TransferStatus, WorkFileOfferState, WorkFileTransfer,
+    WorkHostState, WorkIntent, WorkSessionPhase,
 };
 use super::{badge, grant_locked_banner, section_heading, work_button, work_card};
 
 pub const FILES_REFRESH_SHARES_ID: &str = "work-files-refresh-shares";
 pub const FILES_REFRESH_DIR_ID: &str = "work-files-refresh-dir";
 pub const FILES_UPLOAD_ID: &str = "work-files-upload";
+pub const FILES_CLIPBOARD_UPLOAD_ID: &str = "work-files-clipboard-upload";
 pub const FILES_LOAD_MORE_ID: &str = "work-files-load-more";
 
 pub fn show(ui: &mut Ui, work: &WorkHostState, tv: bool, intents: &mut Vec<WorkIntent>) {
+    if let Some(notice) = work.status_notice.as_deref().filter(|s| !s.is_empty()) {
+        ui.add(
+            Label::new(
+                RichText::new(tr(notice))
+                    .font(semibold(text::LABEL))
+                    .color(*ON_SURFACE),
+            )
+            .wrap(),
+        );
+        ui.add_space(space::M);
+    }
     show_offers_card(ui, work, tv, intents);
     ui.add_space(space::M);
     show_shared_folders_card(ui, work, tv, intents);
@@ -30,6 +43,40 @@ pub fn show(ui: &mut Ui, work: &WorkHostState, tv: bool, intents: &mut Vec<WorkI
     show_drive_mounts_card(ui, work, tv, intents);
     ui.add_space(space::M);
     show_transfers_card(ui, work, tv, intents);
+}
+
+fn controls_files(work: &WorkHostState) -> bool {
+    work.phase == WorkSessionPhase::Active && work.self_is_controller() && work.grants.can_control()
+}
+
+/// Live resume gate shared by clipboard and direct transfers. Clipboard transfers must
+/// still hold both the matching directional clipboard grant and the matching files grant.
+fn transfer_resume_access(
+    work: &WorkHostState,
+    transfer: &WorkFileTransfer,
+) -> (bool, Option<&'static str>) {
+    if !controls_files(work) {
+        return (false, None);
+    }
+    let (allowed, refusal) = match (transfer.origin, transfer.direction) {
+        (TransferOrigin::Clipboard, TransferDirection::Upload) => (
+            work.grants.can_clipboard_write() && work.grants.can_files_write(),
+            en("To send clipboard files, connect with Clipboard write and Files write enabled."),
+        ),
+        (TransferOrigin::Clipboard, TransferDirection::Download) => (
+            work.grants.can_clipboard_read() && work.grants.can_files_read(),
+            en("To receive clipboard files, connect with Clipboard read and Files read enabled."),
+        ),
+        (TransferOrigin::Direct, TransferDirection::Upload) => (
+            work.grants.can_files_write(),
+            en("Files write grant is required to resume uploads."),
+        ),
+        (TransferOrigin::Direct, TransferDirection::Download) => (
+            work.grants.can_files_read(),
+            en("Files read grant is required to resume downloads."),
+        ),
+    };
+    (allowed, (!allowed).then_some(refusal))
 }
 
 fn show_offers_card(ui: &mut Ui, work: &WorkHostState, tv: bool, intents: &mut Vec<WorkIntent>) {
@@ -43,12 +90,65 @@ fn show_offers_card(ui: &mut Ui, work: &WorkHostState, tv: bool, intents: &mut V
         );
         ui.add_space(space::S);
 
-        if !work.grants.can_files_read() && !work.grants.can_files_write() {
+        // Explicit local file selection for the workstation clipboard. Never reads the OS
+        // clipboard files or filesystem on its own: the user picks a file and both live grants
+        // must hold before the upload action is offered.
+        let controller = controls_files(work);
+        let can_clipboard_upload =
+            controller && work.grants.can_clipboard_write() && work.grants.can_files_write();
+        let can_accept =
+            controller && work.grants.can_clipboard_read() && work.grants.can_files_read();
+        if !controller {
+            grant_locked_banner(ui, tr("Take control of the workstation to transfer files."));
+        }
+        if crate::device::HAS_FILES {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
+                let upload = work_button(
+                    ui,
+                    Id::unique(FILES_CLIPBOARD_UPLOAD_ID),
+                    Some(Icon::Plus),
+                    tr("Send file via clipboard"),
+                    Tone::Primary,
+                    can_clipboard_upload,
+                    tv,
+                );
+                if upload.clicked() && can_clipboard_upload {
+                    intents.push(WorkIntent::UploadClipboardFile);
+                }
+                ui.label(
+                    RichText::new(tr("Only the file you choose is sent."))
+                        .font(regular(text::CAPTION))
+                        .color(*ON_SURFACE_VARIANT),
+                );
+            });
+            if controller && !can_clipboard_upload {
+                ui.add_space(space::XS);
+                grant_locked_banner(
+                    ui,
+                    if !work.grants.can_clipboard_write() {
+                        tr("Requires Clipboard write grant on the PC.")
+                    } else {
+                        tr("Uploading files requires the Files write grant on this PC.")
+                    },
+                );
+            }
+        } else {
+            ui.label(
+                RichText::new(tr("This device cannot send files via the clipboard."))
+                    .font(regular(text::CAPTION))
+                    .color(*ON_SURFACE_VARIANT),
+            );
+        }
+        ui.add_space(space::S);
+        ui.separator();
+        ui.add_space(space::S);
+
+        if controller && !work.grants.can_files_read() && !work.grants.can_files_write() {
             grant_locked_banner(
                 ui,
                 tr("File sharing requires Files read or Files write grants on the PC."),
             );
-            return;
         }
 
         if work.file_offers.is_empty() {
@@ -60,6 +160,16 @@ fn show_offers_card(ui: &mut Ui, work: &WorkHostState, tv: bool, intents: &mut V
             return;
         }
 
+        if controller && !can_accept {
+            grant_locked_banner(
+                ui,
+                if !work.grants.can_clipboard_read() {
+                    tr("Requires Clipboard read grant on the PC.")
+                } else {
+                    tr("Downloading files requires the Files read grant on this PC.")
+                },
+            );
+        }
         for (idx, offer) in work.file_offers.iter().enumerate() {
             if idx > 0 {
                 ui.add_space(space::S);
@@ -103,10 +213,10 @@ fn show_offers_card(ui: &mut Ui, work: &WorkHostState, tv: bool, intents: &mut V
                                 Some(Icon::Download),
                                 tr("Accept"),
                                 Tone::Primary,
-                                work.grants.can_files_read(),
+                                can_accept,
                                 tv,
                             );
-                            if accept.clicked() && work.grants.can_files_read() {
+                            if accept.clicked() && can_accept {
                                 intents.push(WorkIntent::AcceptFileOffer {
                                     offer_id: offer.offer_id,
                                 });
@@ -147,10 +257,10 @@ fn show_offers_card(ui: &mut Ui, work: &WorkHostState, tv: bool, intents: &mut V
                             Some(Icon::Refresh),
                             tr("Retry"),
                             Tone::Primary,
-                            work.grants.can_files_read(),
+                            can_accept,
                             tv,
                         );
-                        if retry.clicked() && work.grants.can_files_read() {
+                        if retry.clicked() && can_accept {
                             intents.push(WorkIntent::AcceptFileOffer {
                                 offer_id: offer.offer_id,
                             });
@@ -192,8 +302,8 @@ fn show_shared_folders_card(
         );
         ui.add_space(space::S);
 
-        let can_read = work.grants.can_files_read();
-        let can_write = work.grants.can_files_write();
+        let can_read = controls_files(work) && work.grants.can_files_read();
+        let can_write = controls_files(work) && work.grants.can_files_write();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
             let refresh = work_button(
@@ -712,6 +822,9 @@ fn show_transfers_card(ui: &mut Ui, work: &WorkHostState, tv: bool, intents: &mu
                     *ERROR_CONTAINER,
                     *ON_ERROR_CONTAINER,
                 ),
+                TransferStatus::FailedPublication => {
+                    (tr("Upload failed"), *ERROR_CONTAINER, *ON_ERROR_CONTAINER)
+                }
                 TransferStatus::Cancelled => (tr("Cancelled"), *SURFACE_HIGH, *ON_SURFACE_VARIANT),
             };
 
@@ -755,15 +868,16 @@ fn show_transfers_card(ui: &mut Ui, work: &WorkHostState, tv: bool, intents: &mu
                 );
             }
 
-            let direction_granted = match transfer.direction {
-                TransferDirection::Upload => work.grants.can_files_write(),
-                TransferDirection::Download => work.grants.can_files_read(),
-            };
+            let (direction_granted, resume_refusal) = transfer_resume_access(work, transfer);
             let pausable = transfer.status == TransferStatus::InProgress;
             let resumable = matches!(
                 transfer.status,
                 TransferStatus::AwaitingConsent | TransferStatus::PausedResumable
             );
+            if resumable && let Some(refusal) = resume_refusal {
+                ui.add_space(space::XS);
+                grant_locked_banner(ui, tr(refusal));
+            }
             let cancellable = matches!(
                 transfer.status,
                 TransferStatus::AwaitingConsent

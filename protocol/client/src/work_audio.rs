@@ -211,6 +211,13 @@ struct QueuedBlock {
     block: Block,
 }
 
+/// Result of authenticating one playback record with its local first-byte time.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PlaybackReceipt {
+    Queued,
+    Expired,
+}
+
 /// One bound direction of Work audio. Output and microphone callbacks run only
 /// while the exact local owner binding remains active.
 pub struct Audio {
@@ -293,6 +300,7 @@ impl Audio {
         now: Instant,
     ) -> Result<(), Error> {
         self.receive_playback_since(session, record, now, now)
+            .map(|_| ())
     }
 
     /// A fragmented block ages from the first observed byte. Local playout
@@ -303,7 +311,7 @@ impl Audio {
         record: &[u8],
         started: Instant,
         now: Instant,
-    ) -> Result<(), Error> {
+    ) -> Result<PlaybackReceipt, Error> {
         self.check(session, Direction::Playback)?;
         if started > now {
             return Err(Error::Stale);
@@ -314,7 +322,7 @@ impl Audio {
             // Authenticate expired records to advance the channel sequence,
             // but never let them occupy the queue or displace fresh samples.
             if now.duration_since(started) >= PLAYBACK_EXPIRY {
-                return Ok(());
+                return Ok(PlaybackReceipt::Expired);
             }
             if stream.queue.len() == MAX_PLAYBACK_BLOCKS {
                 stream.queue.pop_front();
@@ -323,16 +331,17 @@ impl Audio {
                 received_at: started,
                 block,
             });
-            Ok(())
+            Ok(PlaybackReceipt::Queued)
         })
     }
 
-    /// Deliver only a fresh block to the original owner.
-    pub fn play(
+    /// Deliver only a fresh block to the original owner, retaining the local
+    /// first-byte observation time for downstream playout freshness checks.
+    pub fn play_with_started(
         &mut self,
         session: &WorkSession,
         now: Instant,
-        deliver: impl FnOnce(&[i16]) -> Result<(), Error>,
+        deliver: impl FnOnce(&[i16], Instant) -> Result<(), Error>,
     ) -> Result<(), Error> {
         self.check(session, Direction::Playback)?;
         let next = self.with_stream(|stream| {
@@ -345,7 +354,17 @@ impl Audio {
             })
         })?;
         self.check(session, Direction::Playback)?;
-        deliver(next.block.samples())
+        deliver(next.block.samples(), next.received_at)
+    }
+
+    /// Deliver only a fresh block to the original owner.
+    pub fn play(
+        &mut self,
+        session: &WorkSession,
+        now: Instant,
+        deliver: impl FnOnce(&[i16]) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        self.play_with_started(session, now, |samples, _started| deliver(samples))
     }
 
     /// An explicitly closed microphone must never call the capture callback.
@@ -486,17 +505,81 @@ mod tests {
             client.play(&session, start + Duration::from_millis(2), |_| panic!()),
             Err(Error::Unavailable)
         );
-        ok(client.receive_playback_since(&session, &late, start, end));
+        assert_eq!(
+            ok(client.receive_playback_since(&session, &late, start, end)),
+            PlaybackReceipt::Expired
+        );
         assert_eq!(
             client.play(&session, end, |_| panic!()),
             Err(Error::Unavailable)
         );
         let fresh = ok(host.seal(&block(Direction::Playback, 12)));
-        ok(client.receive_playback_since(&session, &fresh, end, end));
+        assert_eq!(
+            ok(client.receive_playback_since(&session, &fresh, end, end)),
+            PlaybackReceipt::Queued
+        );
         ok(client.play(&session, end, |samples| {
             assert_eq!(samples[0], 12);
             Ok(())
         }));
+    }
+
+    #[test]
+    fn playback_delivery_preserves_first_byte_timestamp_through_play() {
+        let (mut session, stamp) = attached(1, Role::Control, 14, true);
+        let (mut host, mut client) = pair(&mut session, stamp, Direction::Playback, 5);
+        let started = Instant::now();
+        let received = started + Duration::from_millis(4);
+        let record = ok(host.seal(&block(Direction::Playback, 21)));
+        assert_eq!(
+            ok(client.receive_playback_since(&session, &record, started, received)),
+            PlaybackReceipt::Queued
+        );
+
+        let mut delivered = None;
+        ok(client.play_with_started(
+            &session,
+            started + Duration::from_millis(30),
+            |samples, at| {
+                delivered = Some((samples[0], at));
+                Ok(())
+            },
+        ));
+        assert_eq!(delivered, Some((21, started)));
+
+        // An expired arrival still consumes its sequence without queueing.
+        let expired = ok(host.seal(&block(Direction::Playback, 22)));
+        assert_eq!(
+            ok(client.receive_playback_since(
+                &session,
+                &expired,
+                started,
+                started + PLAYBACK_EXPIRY
+            )),
+            PlaybackReceipt::Expired
+        );
+        assert_eq!(
+            client.play_with_started(&session, started + PLAYBACK_EXPIRY, |_, _| panic!(
+                "expired block must not deliver"
+            ),),
+            Err(Error::Unavailable)
+        );
+        let next = ok(host.seal(&block(Direction::Playback, 23)));
+        assert_eq!(
+            ok(client.receive_playback_since(
+                &session,
+                &next,
+                started + PLAYBACK_EXPIRY,
+                started + PLAYBACK_EXPIRY
+            )),
+            PlaybackReceipt::Queued
+        );
+        ok(
+            client.play_with_started(&session, started + PLAYBACK_EXPIRY, |samples, _| {
+                assert_eq!(samples[0], 23);
+                Ok(())
+            }),
+        );
     }
 
     #[test]

@@ -50,6 +50,9 @@ pub(super) const RETURNED_CAPACITY: usize = RETURN_BATCH + POP_BATCH - 1;
 /// waits on the queue for a buffer.
 const STAGED_SPARES: usize = DECODE_UNIT_QUEUE_BOUND + 2;
 
+/// Upper bound on empty chunk batches retained in [`QueueState::spare`] for reuse.
+pub(super) const MAX_SPARE_BATCHES: usize = STAGED_SPARES * 2;
+
 /// One early chunk in a [`ChunkBatch`]: where its payload sits in the batch's bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ChunkEntry {
@@ -176,11 +179,7 @@ impl ChunkBatch {
     }
 
     /// Fills `out` with the descriptors starting at `start`, returning how many it wrote.
-    pub(crate) fn fill_slices<'a>(
-        &'a self,
-        start: usize,
-        out: &mut [VideoChunk<'a>],
-    ) -> usize {
+    pub(crate) fn fill_slices<'a>(&'a self, start: usize, out: &mut [VideoChunk<'a>]) -> usize {
         let mut count = 0;
         for (slot, chunk) in out.iter_mut().zip(self.chunks().skip(start)) {
             *slot = chunk;
@@ -246,9 +245,9 @@ pub(super) struct QueueState {
 }
 
 impl QueueState {
-    /// Keeps the batches the decoder is done with for the next chunks, up to the chunk bound.
+    /// Keeps the batches the decoder is done with for the next chunks, up to [`MAX_SPARE_BATCHES`].
     fn take_spares(&mut self, returned: &mut Vec<ChunkBatch>) {
-        let room = CHUNK_QUEUE_BOUND.saturating_sub(self.spare.len());
+        let room = MAX_SPARE_BATCHES.saturating_sub(self.spare.len());
         returned.truncate(room);
         for mut batch in returned.drain(..) {
             batch.reset();
@@ -548,7 +547,7 @@ impl FrameQueue {
                     on_frame(frame);
                 }
                 Item::Chunks(mut batch) => {
-                    if spare.len() < CHUNK_QUEUE_BOUND {
+                    if spare.len() < MAX_SPARE_BATCHES {
                         batch.reset();
                         spare.push(batch);
                     }

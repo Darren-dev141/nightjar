@@ -421,6 +421,20 @@ pub struct WorkCoordinator {
     toolbar_window: Option<NativeWindowId>,
     toolbar_hovered: bool,
     toolbar_state: WorkToolbarState,
+    /// Latest local Nightjar Desktop MCP bridge HUD snapshot projected into `WorkToolbarState`
+    /// while a Work session is active (remote host-side MCP agent supervision remains on the
+    /// host web console `/api/workstations` because `/api/native/v1/workstation/*` exposes no
+    /// remote host-agent endpoints in 8.0).
+    local_agent_hud: Option<nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
+    /// Pending MCP agent banner action triggered directly by a Work keyboard shortcut (such as
+    /// the local panic kill-switch `Ctrl+Alt+Esc` / configured `takeover_hotkey`) so the app loop
+    /// can execute it on `McpBridge` immediately without waiting for a toolbar click.
+    pending_agent_action: Option<nightjar_desktop_ui::ui::stream_hud::AgentBannerAction>,
+    /// Deferred modifier key-downs that are a prefix of the active MCP panic shortcut while the
+    /// local MCP bridge is enabled. Discarded when the panic chord completes (emitting zero
+    /// remote packets), or flushed in order ahead of any other key, click, or wheel event so
+    /// ordinary chords (`Ctrl+C`, `Ctrl+Click`, `Ctrl+Scroll`) continue working normally.
+    pending_panic_modifiers: Vec<(SDL_Scancode, SDL_Keymod)>,
     surface_render_at: Option<Instant>,
     video_overlay_pending: bool,
     overlay_dirty: bool,
@@ -524,6 +538,9 @@ impl WorkCoordinator {
             toolbar_window: None,
             toolbar_hovered: false,
             toolbar_state: WorkToolbarState::default(),
+            local_agent_hud: None,
+            pending_agent_action: None,
+            pending_panic_modifiers: Vec::new(),
             surface_render_at: None,
             video_overlay_pending: false,
             overlay_dirty: false,
@@ -540,6 +557,48 @@ impl WorkCoordinator {
             #[cfg(test)]
             drop_trace: None,
         }
+    }
+
+    /// Synchronizes Nightjar Desktop's local MCP bridge HUD snapshot into the Work toolbar state
+    /// so active/paused/awaiting-approval/killed agent banners stay visible across toolbar rebuilds.
+    pub fn sync_local_agent_hud(
+        &mut self,
+        hud: Option<nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
+    ) {
+        if self.local_agent_hud != hud {
+            self.local_agent_hud = hud.clone();
+            self.overlay_dirty = true;
+        }
+        if self.toolbar_state.agent_hud != hud {
+            self.toolbar_state.agent_hud = hud;
+            self.overlay_dirty = true;
+        }
+    }
+
+    /// Consumes the latest action triggered on the non-auto-hiding AI agent banner inside
+    /// `WorkToolbar` or by the Work MCP panic kill-switch hotkey (`Ctrl+Alt+Esc`).
+    pub fn take_agent_action(
+        &mut self,
+    ) -> Option<nightjar_desktop_ui::ui::stream_hud::AgentBannerAction> {
+        let action = self
+            .pending_agent_action
+            .take()
+            .or_else(|| self.toolbar.take_agent_action());
+        if action.is_some() {
+            self.overlay_dirty = true;
+        }
+        action
+    }
+
+    /// Releases local Work held input immediately when the operator pauses, takes over, or denies
+    /// an AI agent from the Work toolbar.
+    pub fn release_local_input_for_agent_takeover(&mut self) {
+        if let Some(rt) = self.runtime.as_mut() {
+            let _ = rt.handle_release_input(&mut self.video_sink);
+            let _ = self.video_sink.flush_to_windows(rt.windows_mut());
+        }
+        self.flush_local_media_teardown();
+        self.overlay_dirty = true;
     }
 
     #[cfg(test)]
@@ -658,6 +717,7 @@ impl WorkCoordinator {
         self.toolbar_window = None;
         self.toolbar_hovered = false;
         self.pen_contact = None;
+        self.pending_panic_modifiers.clear();
         self.overlay_dirty = true;
     }
 
@@ -704,6 +764,7 @@ impl WorkCoordinator {
         self.toolbar_dialog_identity = None;
         self.toolbar_hovered = false;
         self.pen_contact = None;
+        self.pending_panic_modifiers.clear();
         if let Some(gui) = self.toolbar_gui.as_mut() {
             gui.clear_pending_input();
         }
@@ -799,6 +860,7 @@ impl WorkCoordinator {
         }
         self.local_clipboard_dirty = false;
         self.pen_contact = None;
+        self.pending_panic_modifiers.clear();
     }
 
     /// Drains all queued [`HostWorkIntent`]s, toolbar/window intents, dropped file
@@ -1021,7 +1083,8 @@ impl WorkCoordinator {
                 launcher.toast(notice);
                 changed = true;
             }
-            let next_toolbar_state = WorkToolbarState::from(&*work);
+            let mut next_toolbar_state = WorkToolbarState::from(&*work);
+            next_toolbar_state.agent_hud = self.local_agent_hud.clone();
             if next_toolbar_state != self.toolbar_state {
                 self.toolbar_state = next_toolbar_state;
                 self.overlay_dirty = true;
@@ -5066,12 +5129,13 @@ impl WorkCoordinator {
             }
         }
 
-        if rt.windows().backend().open_count() == 0 {
+        if !rt.windows().backend().has_managed_sdl_windows() {
             return false;
         }
 
-        // H3: Intercept `Ctrl+Alt+Shift+R` emergency release BEFORE toolbar/GUI modal
-        // dispatch so no confirmation dialog or text input can ever swallow it!
+        // H3: Intercept Desktop's MCP panic kill-switch (`Ctrl+Alt+Esc` / configured
+        // `takeover_hotkey`) AND `Ctrl+Alt+Shift+R` emergency release BEFORE toolbar/GUI modal
+        // dispatch so no confirmation dialog, text input, or remote workstation can swallow them!
         if kind == SDL_EVENT_KEY_DOWN {
             // SAFETY: `event.key` is the active union member when `kind == SDL_EVENT_KEY_DOWN`.
             let (sdl_id, scancode, mods, repeat) = unsafe {
@@ -5083,21 +5147,36 @@ impl WorkCoordinator {
                 )
             };
             if !repeat
-                && is_release_input_chord(scancode, mods)
                 && rt
                     .windows()
                     .backend()
                     .handle_for_sdl_window_id(sdl_id)
                     .is_some()
             {
-                self.toolbar.close_dialog();
-                self.toolbar_dialog_identity = None;
-                self.pen_contact = None;
-                self.overlay_dirty = true;
-                let _ = rt.handle_release_input(&mut self.video_sink);
-                let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                self.flush_local_media_teardown();
-                return true;
+                if is_work_agent_panic_chord(scancode, mods, self.local_agent_hud.as_ref()) {
+                    self.toolbar.close_dialog();
+                    self.toolbar_dialog_identity = None;
+                    self.pen_contact = None;
+                    self.pending_panic_modifiers.clear();
+                    self.pending_agent_action =
+                        Some(nightjar_desktop_ui::ui::stream_hud::AgentBannerAction::TakeOver);
+                    self.overlay_dirty = true;
+                    let _ = rt.handle_release_input(&mut self.video_sink);
+                    let _ = self.video_sink.flush_to_windows(rt.windows_mut());
+                    self.flush_local_media_teardown();
+                    return true;
+                }
+                if is_release_input_chord(scancode, mods) {
+                    self.toolbar.close_dialog();
+                    self.toolbar_dialog_identity = None;
+                    self.pen_contact = None;
+                    self.pending_panic_modifiers.clear();
+                    self.overlay_dirty = true;
+                    let _ = rt.handle_release_input(&mut self.video_sink);
+                    let _ = self.video_sink.flush_to_windows(rt.windows_mut());
+                    self.flush_local_media_teardown();
+                    return true;
+                }
             }
         }
 
@@ -5331,11 +5410,23 @@ impl WorkCoordinator {
                             rt.handle_window_focus(surface);
                         }
                         SDL_EVENT_WINDOW_FOCUS_LOST => {
+                            let focus_now = SDL_GetKeyboardFocus();
+                            let current_focus = (!focus_now.is_null())
+                                .then(|| {
+                                    let focus_sdl_id = SDL_GetWindowID(focus_now).0;
+                                    rt.windows()
+                                        .backend()
+                                        .handle_for_sdl_window_id(focus_sdl_id)
+                                })
+                                .flatten();
                             self.toolbar_hovered = false;
                             self.pen_contact = None;
-                            let _ = rt.handle_focus_loss(&mut self.video_sink);
-                            let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                            soft_torn_down = true;
+                            self.pending_panic_modifiers.clear();
+                            if focus_loss_leaves_work(handle, current_focus) {
+                                let _ = rt.handle_focus_loss(&mut self.video_sink);
+                                let _ = self.video_sink.flush_to_windows(rt.windows_mut());
+                                soft_torn_down = true;
+                            }
                         }
                         _ => {}
                     }
@@ -5351,11 +5442,41 @@ impl WorkCoordinator {
                     {
                         return false;
                     }
+                    let is_down = kind == SDL_EVENT_KEY_DOWN;
+                    if rt.media_input().is_released_locally() {
+                        self.pending_panic_modifiers.clear();
+                    } else if is_down
+                        && is_work_agent_panic_modifier(
+                            event.key.scancode,
+                            self.local_agent_hud.as_ref(),
+                        )
+                    {
+                        if !event.key.repeat
+                            && !self
+                                .pending_panic_modifiers
+                                .iter()
+                                .any(|&(sc, _)| sc == event.key.scancode)
+                        {
+                            self.pending_panic_modifiers
+                                .push((event.key.scancode, event.key.r#mod));
+                        }
+                        return true;
+                    } else if !self.pending_panic_modifiers.is_empty() {
+                        for (sc, mods) in self.pending_panic_modifiers.drain(..) {
+                            if rt
+                                .handle_sdl_key(sc, mods, true, false, &mut self.video_sink)
+                                .is_some()
+                            {
+                                let _ = self.video_sink.flush_to_windows(rt.windows_mut());
+                                soft_torn_down = true;
+                            }
+                        }
+                    }
                     if rt
                         .handle_sdl_key(
                             event.key.scancode,
                             event.key.r#mod,
-                            kind == SDL_EVENT_KEY_DOWN,
+                            is_down,
                             event.key.repeat,
                             &mut self.video_sink,
                         )
@@ -5396,6 +5517,23 @@ impl WorkCoordinator {
                     if is_synthetic_pen_mouse(event.button.which) {
                         return true;
                     }
+                    if kind == SDL_EVENT_MOUSE_BUTTON_DOWN
+                        && !self.pending_panic_modifiers.is_empty()
+                    {
+                        if rt.media_input().is_released_locally() {
+                            self.pending_panic_modifiers.clear();
+                        } else {
+                            for (sc, mods) in self.pending_panic_modifiers.drain(..) {
+                                if rt
+                                    .handle_sdl_key(sc, mods, true, false, &mut self.video_sink)
+                                    .is_some()
+                                {
+                                    let _ = self.video_sink.flush_to_windows(rt.windows_mut());
+                                    soft_torn_down = true;
+                                }
+                            }
+                        }
+                    }
                     if let (Some(surface), Some(button)) = (
                         rt.windows().surface_for_handle(handle),
                         sdl_mouse_button_to_work(event.button.button),
@@ -5418,6 +5556,21 @@ impl WorkCoordinator {
                     // H3: Suppress pen-synthesized wheel events UNCONDITIONALLY on Work windows.
                     if is_synthetic_pen_mouse(event.wheel.which) {
                         return true;
+                    }
+                    if !self.pending_panic_modifiers.is_empty() {
+                        if rt.media_input().is_released_locally() {
+                            self.pending_panic_modifiers.clear();
+                        } else {
+                            for (sc, mods) in self.pending_panic_modifiers.drain(..) {
+                                if rt
+                                    .handle_sdl_key(sc, mods, true, false, &mut self.video_sink)
+                                    .is_some()
+                                {
+                                    let _ = self.video_sink.flush_to_windows(rt.windows_mut());
+                                    soft_torn_down = true;
+                                }
+                            }
+                        }
                     }
                     if let Some(surface) = rt.windows().surface_for_handle(handle) {
                         let flipped = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED;
@@ -5709,5 +5862,149 @@ impl WorkCoordinator {
     }
 }
 
+/// Matches an SDL3 `KEY_DOWN` against a configured MCP panic hotkey specification such as
+/// `"Ctrl+Alt+Esc"` or `"Ctrl+Shift+F12"`.
+pub(crate) fn matches_takeover_hotkey(
+    spec: &str,
+    scancode: SDL_Scancode,
+    mods: SDL_Keymod,
+) -> bool {
+    let mut want_ctrl = false;
+    let mut want_alt = false;
+    let mut want_shift = false;
+    let mut want_gui = false;
+    let mut want_key: Option<SDL_Scancode> = None;
+    for raw in spec.split('+') {
+        let tok = raw.trim().to_ascii_lowercase();
+        if tok.is_empty() {
+            return false;
+        }
+        match tok.as_str() {
+            "ctrl" | "control" => want_ctrl = true,
+            "alt" | "option" => want_alt = true,
+            "shift" => want_shift = true,
+            "meta" | "super" | "win" | "cmd" | "gui" => want_gui = true,
+            other => {
+                if want_key.is_some() {
+                    return false;
+                }
+                want_key = Some(match other {
+                    "esc" | "escape" => SDL_SCANCODE_ESCAPE,
+                    "pause" | "break" => SDL_SCANCODE_PAUSE,
+                    "space" => SDL_SCANCODE_SPACE,
+                    "tab" => SDL_SCANCODE_TAB,
+                    "enter" | "return" => SDL_SCANCODE_RETURN,
+                    "backspace" => SDL_SCANCODE_BACKSPACE,
+                    "delete" | "del" => SDL_SCANCODE_DELETE,
+                    "f1" => SDL_SCANCODE_F1,
+                    "f2" => SDL_SCANCODE_F2,
+                    "f3" => SDL_SCANCODE_F3,
+                    "f4" => SDL_SCANCODE_F4,
+                    "f5" => SDL_SCANCODE_F5,
+                    "f6" => SDL_SCANCODE_F6,
+                    "f7" => SDL_SCANCODE_F7,
+                    "f8" => SDL_SCANCODE_F8,
+                    "f9" => SDL_SCANCODE_F9,
+                    "f10" => SDL_SCANCODE_F10,
+                    "f11" => SDL_SCANCODE_F11,
+                    "f12" => SDL_SCANCODE_F12,
+                    s if s.len() == 1 => match s.as_bytes()[0] {
+                        b @ b'a'..=b'z' => SDL_Scancode(SDL_SCANCODE_A.0 + i32::from(b - b'a')),
+                        b @ b'1'..=b'9' => SDL_Scancode(SDL_SCANCODE_1.0 + i32::from(b - b'1')),
+                        b'0' => SDL_SCANCODE_0,
+                        _ => return false,
+                    },
+                    _ => return false,
+                });
+            }
+        }
+    }
+    let Some(expected_scancode) = want_key else {
+        return false;
+    };
+    if scancode != expected_scancode || !(want_ctrl || want_alt || want_shift || want_gui) {
+        return false;
+    }
+    let has_ctrl = (mods.0 & SDL_KMOD_CTRL.0) != 0;
+    let has_alt = (mods.0 & SDL_KMOD_ALT.0) != 0;
+    let has_shift = (mods.0 & SDL_KMOD_SHIFT.0) != 0;
+    let has_gui = (mods.0 & SDL_KMOD_GUI.0) != 0;
+    has_ctrl == want_ctrl && has_alt == want_alt && has_shift == want_shift && has_gui == want_gui
+}
+
+/// Returns `true` when `scancode` is one of the modifier keys that forms a prefix of the
+/// active MCP panic chord (`Ctrl+Alt+Esc` or configured `takeover_hotkey`) while the local
+/// MCP bridge is enabled.
+fn is_work_agent_panic_modifier(
+    scancode: SDL_Scancode,
+    hud: Option<&nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
+) -> bool {
+    let Some(hud) = hud.filter(|h| h.enabled) else {
+        return false;
+    };
+    let mut want_ctrl = true;
+    let mut want_alt = true;
+    let mut want_shift = false;
+    let mut want_gui = false;
+    for raw in hud.takeover_hotkey.split('+') {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => want_ctrl = true,
+            "alt" | "option" => want_alt = true,
+            "shift" => want_shift = true,
+            "meta" | "super" | "win" | "cmd" | "gui" => want_gui = true,
+            _ => {}
+        }
+    }
+    match scancode {
+        SDL_SCANCODE_LCTRL | SDL_SCANCODE_RCTRL => want_ctrl,
+        SDL_SCANCODE_LALT | SDL_SCANCODE_RALT => want_alt,
+        SDL_SCANCODE_LSHIFT | SDL_SCANCODE_RSHIFT => want_shift,
+        SDL_SCANCODE_LGUI | SDL_SCANCODE_RGUI => want_gui,
+        _ => false,
+    }
+}
+
+/// Returns `true` when `scancode` + `mods` triggers Desktop's local MCP panic kill switch in
+/// Work mode: always matches the hardwired `Ctrl+Alt+Esc` panic chord and also matches any
+/// custom `takeover_hotkey` advertised by the synced local `AgentHudSnapshot`.
+pub(crate) fn is_work_agent_panic_chord(
+    scancode: SDL_Scancode,
+    mods: SDL_Keymod,
+    hud: Option<&nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
+) -> bool {
+    if crate::stream::direct_motion::is_panic_kill_chord(scancode, mods, true) {
+        return true;
+    }
+    hud.is_some_and(|h| matches_takeover_hotkey(&h.takeover_hotkey, scancode, mods))
+}
+
+/// Returns `true` only when keyboard focus did not transfer to another managed Work window.
+fn focus_loss_leaves_work(lost: NativeWindowId, current_focus: Option<NativeWindowId>) -> bool {
+    !matches!(current_focus, Some(other) if other != lost)
+}
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod focus_loss_guard_tests {
+    use super::{NativeWindowId, focus_loss_leaves_work};
+
+    #[test]
+    fn focus_transfer_between_managed_work_windows_skips_soft_teardown() {
+        let win_a = NativeWindowId(1);
+        let win_b = NativeWindowId(2);
+        assert!(
+            !focus_loss_leaves_work(win_a, Some(win_b)),
+            "focus moving from managed window A to managed window B must not trigger FocusLoss teardown"
+        );
+        assert!(
+            focus_loss_leaves_work(win_a, None),
+            "losing focus outside Work must trigger FocusLoss teardown"
+        );
+        assert!(
+            focus_loss_leaves_work(win_a, Some(win_a)),
+            "focus loss where OS still reports the losing window must still trigger FocusLoss teardown"
+        );
+    }
+}

@@ -527,9 +527,13 @@ impl Hosts {
         request: nightjar_core::http::native_api::workstation::BrowserRequest,
     ) -> bool {
         self.run_workstation_job(id, move |client| {
-            WorkstationEvent::Browser(
-                client.and_then(|c| c.workstation_browser(&request).map_err(|e| describe(&e))),
-            )
+            WorkstationEvent::Browser {
+                request_id: request.request_id,
+                // A server error may quote the code. Keep only the matching receipt.
+                result: client
+                    .ok()
+                    .and_then(|c| c.workstation_browser(&request).ok()),
+            }
         })
     }
 

@@ -41,3 +41,4 @@ mod pairing_panel_tests;
 mod host_details_limiter_tests;
 mod destination_tests;
 mod work_tests;
+mod mcp_demo_tests;

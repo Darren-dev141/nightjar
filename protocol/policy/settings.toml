@@ -3988,7 +3988,7 @@ advice = "Follow system reduces motion when Android's animation scale is 0 or an
 [[android_setting]]
 key = "checkbox_phone_performance_hints"
 category = "category_advanced_settings"
-tier = "more"
+tier = "main"
 kind = "bool"
 xml_default = "false"
 scope = "global"
@@ -3997,7 +3997,7 @@ advice = "Off by default. On Android 12 and later, reports the decoder thread's 
 [[android_setting]]
 key = "list_decoder_cpu_warmup"
 category = "category_advanced_settings"
-tier = "more"
+tier = "main"
 kind = "list"
 xml_default = "off"
 scope = "global"
@@ -4006,7 +4006,7 @@ advice = "Off by default on Android 10 and later. Try Light if decoding slows wh
 [[android_setting]]
 key = "gpu_driver"
 category = "category_advanced_settings"
-tier = "more"
+tier = "main"
 kind = "action"
 scope = "global"
 advice = "Import and select a compatible Adreno or Mali (MediaTek) Vulkan driver for PyroWave and Vulkan video rendering. Shown on arm64 Adreno and Mali devices only. The system driver remains the default; changes apply to the next stream."
@@ -4074,7 +4074,7 @@ advice = "The client secret of the same Twitch developer app as the IGDB client 
 [[android_setting]]
 key = "list_fec_choice"
 category = "category_debug"
-tier = "more"
+tier = "main"
 kind = "list"
 xml_default = "host"
 scope = "global"

@@ -16,6 +16,8 @@
 // One concealment call at most: 120 ms at 48 kHz, the longest an Opus decode may be.
 #define CONCEAL_MAX_FRAMES 5760
 #define FADE_MAX_FRAMES 480
+// Short linear ramp to/from silence when conceal() returns 0 frames during an underrun.
+#define CONCEAL_SILENCE_FADE_FRAMES 32
 // The most channels a stream has: 7.1.4.
 #define AUDIO_MAX_CHANNELS 12
 // Stereo frames nativeWriteAudio copies out of the Java array at a time (4 KiB of stack): a
@@ -115,6 +117,8 @@ typedef struct {
     uint32_t concealStart, concealCount, concealRun;
     // Callback thread only: how long the ring has been empty in the current gap, until audio came back.
     uint32_t dryRun;
+    // Callback thread only: last emitted frame per channel, for fading out cleanly when conceal() yields 0.
+    int16_t lastFrame[AUDIO_MAX_CHANNELS];
     bool played, concealing, refilling;
     // Decode thread only: when the last packet came.
     uint64_t lastPacketNs;
@@ -242,14 +246,25 @@ static void audioFill(AudioOutput* output, int16_t* pcm, uint32_t frames) {
             }
             output->concealing = false;
             output->concealRun = output->concealCount = 0;
-            atomic_store(&output->lateFrames, 0);
             uint32_t most = atomic_load(&output->limitFrames), target = atomic_load(&output->queue.targetFrames);
             atomic_fetch_add_explicit(output->dryRun <= (most > target ? most - target : 0) ?
                     &output->jitterGaps : &output->stallGaps, 1, memory_order_relaxed);
         }
+        uint32_t late = atomic_load_explicit(&output->lateFrames, memory_order_relaxed);
+        if (late > 0) {
+            uint32_t nextLate;
+            do {
+                nextLate = late > played ? late - played : 0;
+            } while (!atomic_compare_exchange_weak(&output->lateFrames, &late, nextLate));
+        }
         output->played = true;
     }
-    if (played == frames || !output->played) return;
+    if (played == frames || !output->played) {
+        if (played > 0 && channels <= AUDIO_MAX_CHANNELS) {
+            memcpy(output->lastFrame, pcm + (size_t)(played - 1) * channels, channels * sizeof(int16_t));
+        }
+        return;
+    }
     uint32_t missing = frames - played;
     if (!output->concealing) {
         output->dryRun = 0;
@@ -263,10 +278,58 @@ static void audioFill(AudioOutput* output, int16_t* pcm, uint32_t frames) {
         if (atomic_load(&output->queue.writtenFrames) != atomic_load(&output->queue.readFrames)) output->refilling = true;
         else output->dryRun += missing;
     }
+    uint32_t concealed = 0;
     if (output->concealRun < limit) {
         uint32_t room = limit - output->concealRun;
-        uint32_t concealed = audioConceal(output, pcm + (size_t)played * channels, missing < room ? missing : room);
+        concealed = audioConceal(output, pcm + (size_t)played * channels, missing < room ? missing : room);
         atomic_fetch_add_explicit(&output->concealedFrames, concealed, memory_order_relaxed);
+    }
+    if (concealed == 0 && channels <= AUDIO_MAX_CHANNELS) {
+        if (played > 0) {
+            uint32_t ramp = played < CONCEAL_SILENCE_FADE_FRAMES ? played : CONCEAL_SILENCE_FADE_FRAMES;
+            uint32_t start = played - ramp;
+            if (ramp == 1) {
+                memset(pcm + (size_t)start * channels, 0, channels * sizeof(int16_t));
+            } else {
+                int32_t denom = (int32_t)(ramp - 1);
+                for (uint32_t f = 0; f < ramp; f++) {
+                    int32_t gain = (int32_t)(ramp - 1 - f);
+                    for (uint32_t ch = 0; ch < channels; ch++) {
+                        size_t idx = (size_t)(start + f) * channels + ch;
+                        pcm[idx] = (int16_t)((pcm[idx] * gain) / denom);
+                    }
+                }
+            }
+            memset(output->lastFrame, 0, sizeof(output->lastFrame));
+            output->concealCount = 0;
+        } else {
+            bool hasSignal = false;
+            for (uint32_t ch = 0; ch < channels; ch++) {
+                if (output->lastFrame[ch] != 0) {
+                    hasSignal = true;
+                    break;
+                }
+            }
+            if (hasSignal) {
+                uint32_t ramp = missing < CONCEAL_SILENCE_FADE_FRAMES ? missing : CONCEAL_SILENCE_FADE_FRAMES;
+                if (ramp == 1) {
+                    memset(pcm, 0, channels * sizeof(int16_t));
+                } else {
+                    int32_t denom = (int32_t)(ramp - 1);
+                    for (uint32_t f = 0; f < ramp; f++) {
+                        int32_t gain = (int32_t)(ramp - 1 - f);
+                        for (uint32_t ch = 0; ch < channels; ch++) {
+                            pcm[(size_t)f * channels + ch] = (int16_t)((output->lastFrame[ch] * gain) / denom);
+                        }
+                    }
+                }
+                memset(output->lastFrame, 0, sizeof(output->lastFrame));
+                output->concealCount = 0;
+            }
+        }
+    } else if (concealed > 0 && channels <= AUDIO_MAX_CHANNELS) {
+        uint32_t lastIdx = played + concealed - 1;
+        memcpy(output->lastFrame, pcm + (size_t)lastIdx * channels, channels * sizeof(int16_t));
     }
     output->concealRun += missing;
     uint32_t late = atomic_load(&output->lateFrames), next;

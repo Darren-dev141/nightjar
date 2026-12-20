@@ -168,8 +168,8 @@ impl Gamepads {
         })
     }
 
-    /// Takes a one-time notice when macOS denied raw HID access to a physical SC26 controller
-    /// due to missing Input Monitoring permission (`nightjar#336`).
+    /// Takes a one-time notice when raw HID access to a physical SC26 controller was denied
+    /// (macOS Input Monitoring, `nightjar#336`, or Linux `/dev/hidraw*` permissions, `nightjar#410`).
     pub fn take_sc26_permission_notice(&mut self) -> Option<String> {
         self.sc26.take_permission_notice()
     }
@@ -205,7 +205,9 @@ impl Gamepads {
             self.assign_slots();
         }
         let before_drain = self.sc26.count();
-        let mut drained = self.sc26.drain_reports(self.motion);
+        let mut drained = self
+            .sc26
+            .drain_reports_with_local_pointer(self.motion, !send_live);
         let after_drain = self.sc26.count();
         let drain_removed_any = after_drain < before_drain || !drained.removed_slots.is_empty();
         self.evict_steam_virtual_gamepads(&mut with_queue, &mut suppressed_slots);
@@ -220,6 +222,13 @@ impl Gamepads {
         }
         for ev in std::mem::take(&mut drained.local_events) {
             self.push_sc26_event(ev);
+        }
+        if send_live {
+            self.sc26_pointer_events.clear();
+        } else {
+            for ev in std::mem::take(&mut drained.local_pointer) {
+                self.push_sc26_pointer_event(ev);
+            }
         }
 
         let mut action = None;
@@ -315,9 +324,30 @@ impl Gamepads {
     fn push_sc26_event(&mut self, event: SDL_Event) {
         const MAX_QUEUED: usize = 128;
         if self.sc26_events.len() >= MAX_QUEUED {
-            self.sc26_events.drain(..self.sc26_events.len() + 1 - MAX_QUEUED);
+            self.sc26_events
+                .drain(..self.sc26_events.len() + 1 - MAX_QUEUED);
         }
         self.sc26_events.push(event);
+    }
+
+    fn push_sc26_pointer_event(&mut self, event: crate::steam_controller_2026::Sc26PointerEvent) {
+        use crate::steam_controller_2026::Sc26PointerEvent;
+        const MAX_QUEUED: usize = 64;
+        if let Sc26PointerEvent::Move { dx, dy } = event
+            && let Some(Sc26PointerEvent::Move {
+                dx: prev_dx,
+                dy: prev_dy,
+            }) = self.sc26_pointer_events.last_mut()
+        {
+            *prev_dx += dx;
+            *prev_dy += dy;
+            return;
+        }
+        if self.sc26_pointer_events.len() >= MAX_QUEUED {
+            self.sc26_pointer_events
+                .drain(..self.sc26_pointer_events.len() + 1 - MAX_QUEUED);
+        }
+        self.sc26_pointer_events.push(event);
     }
 
     fn apply_sc26_live_chords(
@@ -432,7 +462,8 @@ impl Gamepads {
                     } else {
                         0
                     };
-                if down && (held == quit || held == menu || (menu_combo != 0 && held == menu_combo)) {
+                if down && (held == quit || held == menu || (menu_combo != 0 && held == menu_combo))
+                {
                     action = Some(if held == quit {
                         Action::Quit
                     } else {
@@ -447,7 +478,9 @@ impl Gamepads {
             }
 
             if neutralize {
-                drained.cancelled_touches.extend(c.take_cancelled_contacts());
+                drained
+                    .cancelled_touches
+                    .extend(c.take_cancelled_contacts());
                 *decoded = Default::default();
                 *touches = [None, None];
                 *send_accel = false;
@@ -790,19 +823,11 @@ fn pad_host_buttons(buttons: u32, controller_identity: bool) -> u32 {
 }
 
 pub(super) fn send_state(pad: &Pad, mask: u16, queue: &mut InputQueue) {
-    let deck_extra = pad
-        .deck_imu
-        .as_ref()
-        .map_or(0, |imu| imu.extra_buttons());
+    let deck_extra = pad.deck_imu.as_ref().map_or(0, |imu| imu.extra_buttons());
     send_state_with_extra(pad, deck_extra, mask, queue);
 }
 
-pub(super) fn send_state_with_extra(
-    pad: &Pad,
-    deck_extra: u32,
-    mask: u16,
-    queue: &mut InputQueue,
-) {
+pub(super) fn send_state_with_extra(pad: &Pad, deck_extra: u32, mask: u16, queue: &mut InputQueue) {
     if pad.refused {
         return;
     }
@@ -844,7 +869,9 @@ pub(super) fn describe_with(pad: &Pad, forced_ctype: u8) -> (u8, u32, u16) {
             }
         };
         let effective = pad.mapping.effective_connect_as(forced_ctype);
-        let kind = pad.mapping.arrival_type_with_override(detected, forced_ctype);
+        let kind = pad
+            .mapping
+            .arrival_type_with_override(detected, forced_ctype);
         let mut supported = 0u32;
         for (i, flag) in BUTTON_MAP.iter().enumerate() {
             if SDL_GamepadHasButton(pad.handle, SDL_GamepadButton(i as i32)) {
@@ -1044,7 +1071,10 @@ mod tests {
             let key = pads.pads[0].key.clone();
             pads.apply_pad_mapping(
                 &key,
-                &Mapping { connect_as: CTYPE_PS, ..Mapping::default() },
+                &Mapping {
+                    connect_as: CTYPE_PS,
+                    ..Mapping::default()
+                },
             );
             pads.pads[0].deck_imu = Some(DeckImu::new(PathBuf::from("test-deck-hidraw")));
             pads.refresh_deck_imu();
@@ -1068,7 +1098,10 @@ mod tests {
 
             pads.apply_pad_mapping(
                 &key,
-                &Mapping { connect_as: CTYPE_XBOX, ..Mapping::default() },
+                &Mapping {
+                    connect_as: CTYPE_XBOX,
+                    ..Mapping::default()
+                },
             );
             assert_eq!(describe(&pads.pads[0]).2 & motion_caps, 0);
             pads.set_motion(0, motion_type::GYRO, 250, None);
@@ -1076,13 +1109,19 @@ mod tests {
 
             pads.apply_pad_mapping(
                 &key,
-                &Mapping { connect_as: CTYPE_PS, ..Mapping::default() },
+                &Mapping {
+                    connect_as: CTYPE_PS,
+                    ..Mapping::default()
+                },
             );
             pads.pads[0].deck_imu = Some(DeckImu::new(PathBuf::from("test-deck-hidraw")));
             pads.refresh_deck_imu();
             pads.set_motion(0, motion_type::GYRO, 250, None);
             pads.reset();
-            assert!(pads.pads[0].has_deck_imu(), "device path kept across stream reset");
+            assert!(
+                pads.pads[0].has_deck_imu(),
+                "device path kept across stream reset"
+            );
             assert_eq!(pads.pads[0].motion_rates[0].get(), 0);
             assert_eq!(pads.pads[0].motion_rates[1].get(), 0);
 
@@ -1153,7 +1192,10 @@ mod tests {
             let key = pads.pads[0].key.clone();
             pads.apply_pad_mapping(
                 &key,
-                &Mapping { connect_as: CTYPE_XBOX, ..Mapping::default() },
+                &Mapping {
+                    connect_as: CTYPE_XBOX,
+                    ..Mapping::default()
+                },
             );
             let (_, _, xbox_caps) = describe(&pads.pads[0]);
             assert_eq!(xbox_caps & (motion_caps | touch_caps), 0);
@@ -1167,10 +1209,10 @@ mod tests {
 
     #[test]
     fn poll_sc26_skips_assign_slots_on_steady_state_frames() {
-        use std::collections::VecDeque;
-        use std::sync::{Arc, Mutex};
         use crate::steam_controller_2026::{HidBackend, HidDevice, HidDeviceInfo, Sc26Manager};
         use nightjar_policy::sc26_hid::{INPUT_REPORT_ID, INPUT_REPORT_SIZE, sc26_btn};
+        use std::collections::VecDeque;
+        use std::sync::{Arc, Mutex};
 
         #[derive(Default)]
         struct St {
@@ -1365,7 +1407,9 @@ mod tests {
                 let pkt = out
                     .into_iter()
                     .map(|p| p.data)
-                    .find(|d| u32::from_le_bytes([d[4], d[5], d[6], d[7]]) == magic::CONTROLLER_ARRIVAL)
+                    .find(|d| {
+                        u32::from_le_bytes([d[4], d[5], d[6], d[7]]) == magic::CONTROLLER_ARRIVAL
+                    })
                     .expect("controller arrival packet");
                 let kind = pkt[9];
                 let caps = u16::from_le_bytes([pkt[10], pkt[11]]);
@@ -1385,7 +1429,11 @@ mod tests {
                 ..Settings::default()
             };
             let listed_steam = pads.launch_controllers(&steam_settings);
-            assert_eq!(listed_steam.split(':').nth(1).unwrap(), "4", "{listed_steam}");
+            assert_eq!(
+                listed_steam.split(':').nth(1).unwrap(),
+                "4",
+                "{listed_steam}"
+            );
             assert_eq!(pads.launch_playstation_mask(&steam_settings), 0);
             pads.configure(&steam_settings);
             let (steam_kind, steam_caps) = arrival_of(&mut pads);

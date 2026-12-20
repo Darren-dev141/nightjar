@@ -498,6 +498,9 @@ pub(super) fn start(
             receive_coalescing: config.receive_coalescing,
             next_socket: parts.video_next_socket.clone(),
             fps: stream.fps,
+            uplink_keepawake: (outcome.wifi_keepawake_ms > 0).then_some(Duration::from_millis(
+                u64::from(rubylight_protocol::wifi_keepawake::UPLINK_INTERVAL_MS),
+            )),
         };
         parts.video = Some(
             video::VideoStream::start(

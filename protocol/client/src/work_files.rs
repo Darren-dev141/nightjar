@@ -245,6 +245,7 @@ impl Pending {
             outstanding: None,
             finishing: false,
             tls_paired: false,
+            stream: None,
             upload_hash: (file.direction == Direction::Upload).then(|| (0, Context::new(&SHA256))),
             pending_upload_hash: None,
         }
@@ -287,6 +288,7 @@ impl Pending {
             outstanding: None,
             finishing: false,
             tls_paired: false,
+            stream: None,
             upload_hash: Some((0, Context::new(&SHA256))),
             pending_upload_hash: None,
         }
@@ -375,6 +377,17 @@ impl Pending {
         self.install(session, attachment, invite)
     }
 
+    pub(crate) fn install_paired(
+        mut self,
+        session: &WorkSession,
+        tls: &rubylight_wire::work_bind::Client,
+        invite: Invitation,
+    ) -> Result<Transfer, Error> {
+        self.check_tls(session, tls)?;
+        self.transfer.tls_paired = true;
+        self.install(session, tls.attachment(), invite)
+    }
+
     fn install(
         mut self,
         session: &WorkSession,
@@ -384,6 +397,7 @@ impl Pending {
         let stamp = self.transfer.binding()?.check(session).map_err(denied)?;
         let channel = invite.accept(attachment, stamp.generation, self.request)?;
         self.transfer.check_object(session)?;
+        self.transfer.stream = self.transfer.tls_paired.then(|| channel.stream_id());
         self.transfer.channel = self
             .transfer
             .binding()?
@@ -402,6 +416,36 @@ pub struct Negotiation {
 }
 
 impl Negotiation {
+    /// Authenticate the host outcome separately from local consent. If local
+    /// validation subsequently fails the caller can retire the exact stream
+    /// allocated by the host without installing a file channel.
+    pub(crate) fn authenticate(
+        self,
+        tls: &mut rubylight_wire::work_bind::Client,
+        response: &[u8],
+    ) -> Result<(Pending, Invitation), rubylight_wire::work_bind::Error> {
+        use rubylight_wire::work_bind::{Error, Invitation};
+        match tls.finish(self.wire, response)? {
+            Invitation::File(invite) => Ok((self.pending, invite)),
+            _ => Err(Error::Invalid),
+        }
+    }
+
+    /// Authenticate a reply after cancellation without touching the file
+    /// again. A refusal created no remote job and needs no cancellation.
+    pub(crate) fn cancelled_stream(
+        self,
+        tls: &mut rubylight_wire::work_bind::Client,
+        response: &[u8],
+    ) -> Result<Option<[u8; 16]>, rubylight_wire::work_bind::Error> {
+        use rubylight_wire::work_bind::Error;
+        match self.authenticate(tls, response) {
+            Ok((_, invite)) => Ok(Some(invite.stream_id())),
+            Err(Error::Denied) => Ok(None),
+            Err(err) => Err(err),
+        }
+    }
+
     /// Validate local consent and generation again, then consume the matching
     /// TLS reply and install the authenticated file channel.
     pub fn accept(
@@ -410,14 +454,8 @@ impl Negotiation {
         tls: &mut rubylight_wire::work_bind::Client,
         response: &[u8],
     ) -> Result<Transfer, Error> {
-        self.pending.check_tls(session, tls)?;
-        let Self { mut pending, wire } = self;
-        let invitation = tls.finish(wire, response)?;
-        let rubylight_wire::work_bind::Invitation::File(invite) = invitation else {
-            return Err(Error::Invalid);
-        };
-        pending.transfer.tls_paired = true;
-        pending.install(session, tls.attachment(), invite)
+        let (pending, invite) = self.authenticate(tls, response)?;
+        pending.install_paired(session, tls, invite)
     }
 }
 
@@ -432,11 +470,20 @@ pub struct Transfer {
     outstanding: Option<u64>,
     finishing: bool,
     tls_paired: bool,
+    // Pausing drops the channel keys. Keep only the opaque public id for
+    // explicit cancellation on a fresh attachment of the same controller.
+    stream: Option<[u8; 16]>,
     upload_hash: Option<(u64, Context)>,
     pending_upload_hash: Option<(u64, Context)>,
 }
 
 impl Transfer {
+    /// Ephemeral binding id for cancelling a paused transfer. Only an
+    /// authenticated controller can request cancellation from the host.
+    pub fn paired_stream(&self) -> Option<[u8; 16]> {
+        self.stream
+    }
+
     pub fn offset(&self) -> u64 {
         self.offset
     }
@@ -747,8 +794,16 @@ impl Transfer {
         if !self.finishing {
             return Err(Error::Conflict);
         }
-        let Record::Commit { sha256 } = self.open(session, confirmation)? else {
-            return Err(Error::Invalid);
+        let sha256 = match self.open(session, confirmation)? {
+            Record::Commit { sha256 } => sha256,
+            Record::PublicationFailed { sha256 } if self.file.direction == Direction::Upload => {
+                return Err(if self.file.sha256 == sha256 {
+                    Error::Publication
+                } else {
+                    Error::Integrity
+                });
+            }
+            _ => return Err(Error::Invalid),
         };
         if self.file.sha256 != sha256 {
             return Err(Error::Integrity);

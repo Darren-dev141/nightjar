@@ -77,16 +77,35 @@ pub(super) enum Choice {
 
 impl Controls<'_> {
     pub(super) fn page(&mut self, ui: &mut egui::Ui, input: Input<'_>) -> Choice {
-        let Input { dock, tab, page, pressed, focus_first, back } = input;
+        let Input {
+            dock,
+            tab,
+            page,
+            pressed,
+            focus_first,
+            back,
+        } = input;
         use stream_menu::{Chosen, Edited, ShortcutChoice};
 
         let choice = match page {
             Page::Grid => {
-                let chosen = stream_menu::tab_cards_for_platform(ui, dock, tab, self.shortcuts, pressed, focus_first, self.platform);
+                let chosen = stream_menu::tab_cards_for_platform(
+                    ui,
+                    dock,
+                    tab,
+                    self.shortcuts,
+                    pressed,
+                    focus_first,
+                    self.platform,
+                );
                 // A pointer activation does not give the card keyboard focus. Remember the
                 // actual opener before the drawer falls back to focusing the active tab.
-                if let Some(Chosen::Tile(id @ ("shortcuts" | "server_commands" | "native_page" | "party_mix"))) = chosen {
-                    ui.ctx().memory_mut(|m| m.request_focus(stream_menu::card_id(id)));
+                if let Some(Chosen::Tile(
+                    id @ ("shortcuts" | "server_commands" | "native_page" | "party_mix"),
+                )) = chosen
+                {
+                    ui.ctx()
+                        .memory_mut(|m| m.request_focus(stream_menu::card_id(id)));
                 }
                 return match chosen {
                     Some(Chosen::Tile("shortcuts")) => Choice::Open(Page::Shortcuts),
@@ -103,13 +122,28 @@ impl Controls<'_> {
                     None => Choice::Stay,
                 };
             }
-            Page::Shortcuts => match stream_menu::shortcuts_page_for_platform(ui, self.shortcuts, focus_first, self.platform) {
+            Page::Shortcuts => match stream_menu::shortcuts_page_for_platform(
+                ui,
+                self.shortcuts,
+                focus_first,
+                self.platform,
+            ) {
                 Some(ShortcutChoice::Send(shortcut)) => Choice::Send(shortcut),
-                Some(ShortcutChoice::Edit(index)) => Choice::Open(Page::Editor(stream_menu::Draft::edit(&self.shortcuts.data[index]))),
-                Some(ShortcutChoice::Add) => Choice::Open(Page::Editor(stream_menu::Draft::default())),
+                Some(ShortcutChoice::Edit(index)) => Choice::Open(Page::Editor(
+                    stream_menu::Draft::edit(&self.shortcuts.data[index]),
+                )),
+                Some(ShortcutChoice::Add) => {
+                    Choice::Open(Page::Editor(stream_menu::Draft::default()))
+                }
                 None => Choice::Stay,
             },
-            Page::Editor(draft) => match stream_menu::editor_for_platform(ui, draft, self.shortcuts, focus_first, self.platform) {
+            Page::Editor(draft) => match stream_menu::editor_for_platform(
+                ui,
+                draft,
+                self.shortcuts,
+                focus_first,
+                self.platform,
+            ) {
                 Edited::Stay => Choice::Stay,
                 Edited::Changed => Choice::Saved,
                 Edited::Cancel => Choice::Open(Page::Shortcuts),
@@ -130,20 +164,47 @@ impl Controls<'_> {
             menu_style::text_block(ui, &trf("Run ‘{}’ on the PC?", &[&self.commands[index]]));
             ui.add_space(theme::space::M);
             let width = ((ui.available_width() - menu_style::TILE_GAP) / 2.0).floor();
-            return ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = menu_style::TILE_GAP;
-                let cancel = menu_style::exit_button(ui, width, glyphs::Icon::Back, tr("Cancel"), None, ui::Tone::Quiet);
-                let run = menu_style::exit_button(ui, width, glyphs::Icon::Terminal, tr("Run command"), None, ui::Tone::Quiet);
-                if focus_first { cancel.request_focus(); }
-                if run.clicked() || cancel.clicked() {
-                    *self.pending_command = None;
-                }
-                if run.clicked() { Choice::Run(index) } else { Choice::Stay }
-            }).inner;
+            return ui
+                .horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = menu_style::TILE_GAP;
+                    let cancel = menu_style::exit_button(
+                        ui,
+                        width,
+                        glyphs::Icon::Back,
+                        tr("Cancel"),
+                        None,
+                        ui::Tone::Quiet,
+                    );
+                    let run = menu_style::exit_button(
+                        ui,
+                        width,
+                        glyphs::Icon::Terminal,
+                        tr("Run command"),
+                        None,
+                        ui::Tone::Quiet,
+                    );
+                    if focus_first {
+                        cancel.request_focus();
+                    }
+                    if run.clicked() || cancel.clicked() {
+                        *self.pending_command = None;
+                    }
+                    if run.clicked() {
+                        Choice::Run(index)
+                    } else {
+                        Choice::Stay
+                    }
+                })
+                .inner;
         }
         let restore = self.command_focus.take();
         let mut focus = focus_first && restore.is_none();
-        for (index, name) in self.commands.iter().enumerate().filter(|(_, name)| !name.is_empty()) {
+        for (index, name) in self
+            .commands
+            .iter()
+            .enumerate()
+            .filter(|(_, name)| !name.is_empty())
+        {
             let response = menu_style::action(ui, glyphs::Icon::Terminal, name, None);
             if focus || restore == Some(response.id) {
                 response.request_focus();
@@ -152,7 +213,8 @@ impl Controls<'_> {
             if response.clicked() {
                 *self.command_focus = Some(response.id);
                 *self.pending_command = Some(index);
-                ui.ctx().memory_mut(|m| m.surrender_focus(m.focused().unwrap_or(egui::Id::NULL)));
+                ui.ctx()
+                    .memory_mut(|m| m.surrender_focus(m.focused().unwrap_or(egui::Id::NULL)));
             }
         }
         Choice::Stay
@@ -165,7 +227,10 @@ impl Host<'_> {
         if *input.page == Page::PartyAudio {
             self.party_audio(ui, input.focus_first);
         }
-        if on_module && tab == DrawerTab::Quick && let Some(notice) = self.s.launch_notice() {
+        if on_module
+            && tab == DrawerTab::Quick
+            && let Some(notice) = self.s.launch_notice()
+        {
             cards::notice_row(ui, notice);
             ui.add_space(cards::GAP);
         }
@@ -175,7 +240,8 @@ impl Host<'_> {
             commands: &self.s.facts.server_commands,
             pending_command: &mut self.s.pending_command,
             command_focus: self.command_focus,
-        }.page(ui, input);
+        }
+        .page(ui, input);
         match choice {
             Choice::Stay => {}
             Choice::Open(next) => self.next = Some(next),
@@ -203,16 +269,42 @@ impl Host<'_> {
     fn party_audio(&mut self, ui: &mut egui::Ui, focus_first: bool) {
         use nightjar_desktop_ui::ui::party_audio::{self, Action as PartyAction};
         let s = &mut *self.s;
-        let actions = party_audio::show(ui, s.party_audio_state(), s.party_audio_loading(), s.party_audio_error(), focus_first);
+        let actions = party_audio::show(
+            ui,
+            s.party_audio_state(),
+            s.party_audio_loading(),
+            s.party_audio_error(),
+            focus_first,
+        );
         for action in actions {
             match action {
-                PartyAction::SetOwnMix { game_volume_pct, voice_volume_pct, ducking, muted, continuous } => {
-                    s.set_party_own_mix(game_volume_pct, voice_volume_pct, ducking, muted, continuous);
+                PartyAction::SetOwnMix {
+                    game_volume_pct,
+                    voice_volume_pct,
+                    ducking,
+                    muted,
+                    continuous,
+                } => {
+                    s.set_party_own_mix(
+                        game_volume_pct,
+                        voice_volume_pct,
+                        ducking,
+                        muted,
+                        continuous,
+                    );
                 }
-                PartyAction::SetGuestSlot { slot_id, muted_for_me, volume_pct, pan, continuous } => {
+                PartyAction::SetGuestSlot {
+                    slot_id,
+                    muted_for_me,
+                    volume_pct,
+                    pan,
+                    continuous,
+                } => {
                     s.set_party_guest_slot(slot_id, muted_for_me, volume_pct, pan, continuous);
                 }
-                PartyAction::SetHostOutput { couch_mirror } => s.set_party_host_output(couch_mirror),
+                PartyAction::SetHostOutput { couch_mirror } => {
+                    s.set_party_host_output(couch_mirror)
+                }
             }
         }
     }
@@ -243,7 +335,9 @@ impl Host<'_> {
             ui.add_space(cards::GAP);
         }
         // One-tap host update banner on Quick when the streaming PC advertises Feature::HostUpdate.
-        if tab == DrawerTab::Quick && let Some(version) = self.host_update {
+        if tab == DrawerTab::Quick
+            && let Some(version) = self.host_update
+        {
             let title = trf("Update host to {}", &[&version]);
             if cards::update_banner(
                 ui,
@@ -260,9 +354,11 @@ impl Host<'_> {
             ui.add_space(cards::GAP);
         }
         if tab == DrawerTab::Picture {
-            let has_slider_tile = dock
-                .page(Module::Picture)
-                .is_some_and(|p| p.cards.iter().any(|cell| matches!(cell, Cell::Tile { id, .. } if *id == stream_menu::SLIDER)));
+            let has_slider_tile = dock.page(Module::Picture).is_some_and(|p| {
+                p.cards
+                    .iter()
+                    .any(|cell| matches!(cell, Cell::Tile { id, .. } if *id == stream_menu::SLIDER))
+            });
             if has_slider_tile {
                 self.quality(ui);
                 ui.add_space(cards::GAP);
@@ -271,8 +367,19 @@ impl Host<'_> {
                 cards::status_row(ui, glyphs::Icon::Pulse, tr("Video encoder"), &load);
             }
         }
-        if tab == DrawerTab::Quick && dock.page(Module::Clips).is_some() && let Some(entries) = self.s.dvr_menu() {
-            let rows = entries.each_ref().map(|e| (e.op, e.label.as_str(), e.detail.as_str(), e.enabled, e.problem));
+        if tab == DrawerTab::Quick
+            && dock.page(Module::Clips).is_some()
+            && let Some(entries) = self.s.dvr_menu()
+        {
+            let rows = entries.each_ref().map(|e| {
+                (
+                    e.op,
+                    e.label.as_str(),
+                    e.detail.as_str(),
+                    e.enabled,
+                    e.problem,
+                )
+            });
             stream_menu::dvr::notes(ui, &rows);
         }
         let rows: Vec<&'static str> = tab
@@ -314,13 +421,21 @@ impl Host<'_> {
         let mut apply = false;
         cards::wide(ui, Icon::Gauge, tr("Bitrate"), None, |ui| {
             let ceiling = slider_ceiling(ui.ctx(), max_kbps, s.bitrate_kbps);
-            if http && bitrate_slider_bar_for(ui, &mut s.bitrate_kbps, ceiling, !s.adaptive_bitrate && !s.bitrate_busy) {
+            if http
+                && bitrate_slider_bar_for(
+                    ui,
+                    &mut s.bitrate_kbps,
+                    ceiling,
+                    !s.adaptive_bitrate && !s.bitrate_busy,
+                )
+            {
                 s.set_bitrate();
             }
             if let Some(rates) = s.rate_change.as_mut().filter(|_| rate_change) {
                 let (busy, locked) = (rates.menu_busy(), rates.bitrate_locked());
                 let ceiling = slider_ceiling(ui.ctx(), max_kbps, rates.menu_kbps);
-                apply |= bitrate_slider_bar_for(ui, &mut rates.menu_kbps, ceiling, !busy && !locked);
+                apply |=
+                    bitrate_slider_bar_for(ui, &mut rates.menu_kbps, ceiling, !busy && !locked);
             }
         });
         apply
@@ -340,7 +455,7 @@ impl Host<'_> {
                     s.mobile.osc_was_active = false;
                     if self.pc_keyboard.visible {
                         let mut released = Vec::new();
-                        self.pc_keyboard.release_modifiers(&mut released);
+                        self.pc_keyboard.close(&mut released);
                         if !released.is_empty() {
                             let keys: Vec<(u16, bool, u8, u8)> = released
                                 .iter()
@@ -348,9 +463,18 @@ impl Host<'_> {
                                 .collect();
                             s.send_pc_keys(&keys);
                         }
+                        s.dismiss_text_field();
+                        // Closing VK while Control Center is still open preserves the unified
+                        // pre-overlay capture state so `toggle_menu` restores it cleanly.
+                        s.set_virtual_keyboard_open(window, false);
+                        s.toggle_menu(window, pads);
+                    } else {
+                        self.pc_keyboard.open(false);
+                        // Opening VK while Control Center is open keeps the pre-menu capture state
+                        // intact; `toggle_menu` closes Control Center while leaving capture off.
+                        s.set_virtual_keyboard_open(window, true);
+                        s.toggle_menu(window, pads);
                     }
-                    s.toggle_menu(window, pads);
-                    self.pc_keyboard.visible = !self.pc_keyboard.visible;
                     s.needs_redraw = true;
                 }
                 "touch_mode" => {
@@ -409,14 +533,18 @@ impl Host<'_> {
                     s.refresh_party_audio();
                     self.next = Some(stream_menu::Page::PartyAudio);
                 }
-                other => eprintln!("nightjar: the Control Center has no action for the card {other}"),
+                other => {
+                    eprintln!("nightjar: the Control Center has no action for the card {other}")
+                }
             },
             Some(stream_menu::Chosen::Shortcut(index)) => {
                 let shortcut = self.shortcuts.data[index].clone();
                 s.toggle_menu(window, pads);
                 s.send_shortcut(&shortcut);
             }
-            Some(stream_menu::Chosen::Add) => self.next = Some(stream_menu::Page::Editor(stream_menu::Draft::default())),
+            Some(stream_menu::Chosen::Add) => {
+                self.next = Some(stream_menu::Page::Editor(stream_menu::Draft::default()))
+            }
             None => {}
         }
     }
@@ -432,7 +560,8 @@ impl Host<'_> {
         let mut apply = self.bitrate_card(ui);
         let s = &mut *self.s;
         let controls = s.menu_controls();
-        let adaptive = s.facts.runtime_bitrate && s.facts.role == AppRole::Stream && !s.client_hint_active();
+        let adaptive =
+            s.facts.runtime_bitrate && s.facts.role == AppRole::Stream && !s.client_hint_active();
         let rate_change = controls.rate_change && s.rate_change.is_some();
         let report = s.facts.role != AppRole::InputOnly;
         if adaptive || rate_change || report || controls.size_editor {
@@ -442,7 +571,18 @@ impl Host<'_> {
             menu_style::group(ui, |ui| {
                 if adaptive {
                     let mut enabled = s.adaptive_bitrate;
-                    if ui.add_enabled_ui(!s.bitrate_busy, |ui| menu_style::switch(ui, Icon::Gauge, tr("Adaptive bitrate"), &mut enabled)).inner.changed() {
+                    if ui
+                        .add_enabled_ui(!s.bitrate_busy, |ui| {
+                            menu_style::switch(
+                                ui,
+                                Icon::Gauge,
+                                tr("Adaptive bitrate"),
+                                &mut enabled,
+                            )
+                        })
+                        .inner
+                        .changed()
+                    {
                         s.enable_adaptive_bitrate(enabled);
                     }
                 }
@@ -451,56 +591,123 @@ impl Host<'_> {
                 let mut keep_to = None;
                 if let Some(rates) = s.rate_change.as_mut().filter(|_| rate_change) {
                     if let Some(mut keep) = kept
-                        && menu_style::switch(ui, Icon::Gauge, tr("Keep my bitrate"), &mut keep).changed() { keep_to = Some(keep); }
-                    menu_style::fold(ui, "rate-change", Icon::Gauge, tr("Change bitrate / frame rate"), |ui| {
-                        let busy = rates.menu_busy();
-                        ui.add_enabled_ui(!busy, |ui| {
-                            // The dock is narrow: what does not fit beside the bitrate goes under it.
-                            ui.horizontal_wrapped(|ui| {
-                                ui.add_enabled_ui(!rates.bitrate_locked(), |ui| {
-                                    theme::step_value(ui, &mut rates.menu_kbps, 500..=2_000_000, 1000.0, |d| d.speed(100).suffix(" kbps"));
+                        && menu_style::switch(ui, Icon::Gauge, tr("Keep my bitrate"), &mut keep)
+                            .changed()
+                    {
+                        keep_to = Some(keep);
+                    }
+                    menu_style::fold(
+                        ui,
+                        "rate-change",
+                        Icon::Gauge,
+                        tr("Change bitrate / frame rate"),
+                        |ui| {
+                            let busy = rates.menu_busy();
+                            ui.add_enabled_ui(!busy, |ui| {
+                                // The dock is narrow: what does not fit beside the bitrate goes under it.
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.add_enabled_ui(!rates.bitrate_locked(), |ui| {
+                                        theme::step_value(
+                                            ui,
+                                            &mut rates.menu_kbps,
+                                            500..=2_000_000,
+                                            1000.0,
+                                            |d| d.speed(100).suffix(" kbps"),
+                                        );
+                                    });
+                                    theme::step_value(
+                                        ui,
+                                        &mut rates.menu_fps,
+                                        10.0..=500.0,
+                                        1.0,
+                                        |d| d.suffix(" fps").max_decimals(3),
+                                    );
                                 });
-                                theme::step_value(ui, &mut rates.menu_fps, 10.0..=500.0, 1.0, |d| d.suffix(" fps").max_decimals(3));
+                                apply |= menu_style::button(ui, tr("Apply bitrate and frame rate"))
+                                    .clicked();
                             });
-                            apply |= menu_style::button(ui, tr("Apply bitrate and frame rate")).clicked();
-                        });
-                        if busy { menu_style::text_block(ui, tr("Waiting for the PC…")); }
-                    });
+                            if busy {
+                                menu_style::text_block(ui, tr("Waiting for the PC…"));
+                            }
+                        },
+                    );
                 }
-                if let Some(keep) = keep_to { s.set_bitrate_kept(keep); }
+                if let Some(keep) = keep_to {
+                    s.set_bitrate_kept(keep);
+                }
                 if report {
-                    menu_style::fold(ui, "stream-health", Icon::Pulse, tr("Why did my stream stutter?"), |ui| doctor(ui, s, window));
+                    menu_style::fold(
+                        ui,
+                        "stream-health",
+                        Icon::Pulse,
+                        tr("Why did my stream stutter?"),
+                        |ui| doctor(ui, s, window),
+                    );
                 }
                 if controls.size_editor {
                     menu_style::fold(ui, "stream-size", Icon::Screen, tr("Stream size"), |ui| {
                         let mut quality = s.quality_mode;
-                        Combo::from_id_salt("stream-quality").selected_text(tr(quality.label())).show_ui(ui, |ui| {
-                            for mode in [config::QualityMode::Off, config::QualityMode::Motion, config::QualityMode::Detail, config::QualityMode::Battery] {
-                                ui.selectable_value(&mut quality, mode, tr(mode.label()));
-                            }
-                        });
-                        if quality != s.quality_mode { s.set_quality(quality); }
+                        Combo::from_id_salt("stream-quality")
+                            .selected_text(tr(quality.label()))
+                            .show_ui(ui, |ui| {
+                                for mode in [
+                                    config::QualityMode::Off,
+                                    config::QualityMode::Motion,
+                                    config::QualityMode::Detail,
+                                    config::QualityMode::Battery,
+                                ] {
+                                    ui.selectable_value(&mut quality, mode, tr(mode.label()));
+                                }
+                            });
+                        if quality != s.quality_mode {
+                            s.set_quality(quality);
+                        }
                         ui.add_enabled_ui(s.quality_mode == config::QualityMode::Off, |ui| {
                             ui.horizontal_wrapped(|ui| {
-                                theme::step_value(ui, &mut s.requested_mode.width, 256..=8192, 16.0, |d| d.speed(2));
+                                theme::step_value(
+                                    ui,
+                                    &mut s.requested_mode.width,
+                                    256..=8192,
+                                    16.0,
+                                    |d| d.speed(2),
+                                );
                                 ui.label("×");
-                                theme::step_value(ui, &mut s.requested_mode.height, 256..=8192, 16.0, |d| d.speed(2));
+                                theme::step_value(
+                                    ui,
+                                    &mut s.requested_mode.height,
+                                    256..=8192,
+                                    16.0,
+                                    |d| d.speed(2),
+                                );
                                 // With 0x553C the rate is set above and the size keeps the current one.
                                 if controls.size_editor_fps {
                                     let mut fps = s.requested_mode.fps_millihz as f64 / 1000.0;
-                                    if theme::step_value(ui, &mut fps, 10.0..=500.0, 1.0, |d| d.suffix(" fps").max_decimals(3)).changed() {
-                                        s.requested_mode.fps_millihz = (fps * 1000.0).round() as u32;
+                                    if theme::step_value(ui, &mut fps, 10.0..=500.0, 1.0, |d| {
+                                        d.suffix(" fps").max_decimals(3)
+                                    })
+                                    .changed()
+                                    {
+                                        s.requested_mode.fps_millihz =
+                                            (fps * 1000.0).round() as u32;
                                     }
                                 }
                             });
-                            let label = if controls.size_editor_fps { tr("Apply stream size and rate") } else { tr("Apply stream size") };
-                            if menu_style::button(ui, label).clicked() { s.set_mode(s.requested_mode); }
+                            let label = if controls.size_editor_fps {
+                                tr("Apply stream size and rate")
+                            } else {
+                                tr("Apply stream size")
+                            };
+                            if menu_style::button(ui, label).clicked() {
+                                s.set_mode(s.requested_mode);
+                            }
                         });
                     });
                 }
             });
         }
-        if apply { s.change_rates(); }
+        if apply {
+            s.change_rates();
+        }
     }
 
     /// A row the 6.x menu kept under More, by its ID in the model's order
@@ -518,8 +725,12 @@ impl Host<'_> {
                 let mut on = self.s.settings.audio_haptics;
                 Some(menu_style::switch(ui, Icon::Pulse, tr("Audio-to-haptics"), &mut on).changed())
             }
-            "zoom_reset" => Some(menu_style::action(ui, Icon::Screen, tr("Reset zoom"), None).clicked()),
-            "controls_layout" => Some(menu_style::action(ui, Icon::Controller, tr("Controls layout"), None).clicked()),
+            "zoom_reset" => {
+                Some(menu_style::action(ui, Icon::Screen, tr("Reset zoom"), None).clicked())
+            }
+            "controls_layout" => Some(
+                menu_style::action(ui, Icon::Controller, tr("Controls layout"), None).clicked(),
+            ),
             _ => None,
         };
         if let Some(chosen) = touched {
@@ -539,46 +750,87 @@ impl Host<'_> {
             // A list is too wide to stand beside its label in the dock: it goes under it.
             "picture" => {
                 cards::stacked(ui, Icon::Overlay, tr("Performance overlay"), |ui, width| {
-                    let shown = if s.overlay_visible { tr(s.overlay_mode.label()) } else { tr("Off") };
-                    Combo::from_id_salt("stream-overlay").width(width).selected_text(shown).show_ui(ui, |ui| {
-                        if ui.selectable_label(!s.overlay_visible, tr("Off")).clicked() { s.overlay_visible = false; }
-                        for mode in config::OverlayMode::ALL {
-                            if ui.selectable_label(s.overlay_visible && s.overlay_mode == mode, tr(mode.label())).clicked() {
-                                (s.overlay_visible, s.overlay_mode) = (true, mode);
+                    let shown = if s.overlay_visible {
+                        tr(s.overlay_mode.label())
+                    } else {
+                        tr("Off")
+                    };
+                    Combo::from_id_salt("stream-overlay")
+                        .width(width)
+                        .selected_text(shown)
+                        .show_ui(ui, |ui| {
+                            if ui.selectable_label(!s.overlay_visible, tr("Off")).clicked() {
+                                s.overlay_visible = false;
                             }
-                        }
-                    });
+                            for mode in config::OverlayMode::ALL {
+                                if ui
+                                    .selectable_label(
+                                        s.overlay_visible && s.overlay_mode == mode,
+                                        tr(mode.label()),
+                                    )
+                                    .clicked()
+                                {
+                                    (s.overlay_visible, s.overlay_mode) = (true, mode);
+                                }
+                            }
+                        });
                 });
                 if s.overlay_visible {
                     cards::stacked(ui, Icon::Overlay, tr("Overlay opacity"), |ui, _| {
-                        theme::slider(ui, &mut s.overlay_opacity, nightjar_policy::overlay::OPACITY, 5.0,
-                            theme::percent, |rail| rail.step_by(5.0), |field| field.suffix("%"));
+                        theme::slider(
+                            ui,
+                            &mut s.overlay_opacity,
+                            nightjar_policy::overlay::OPACITY,
+                            5.0,
+                            theme::percent,
+                            |rail| rail.step_by(5.0),
+                            |field| field.suffix("%"),
+                        );
                     });
                     cards::stacked(ui, Icon::Corner, tr("Overlay position"), |ui, width| {
-                        Combo::from_id_salt("stream-overlay-corner").width(width).selected_text(tr(s.overlay_corner.label())).show_ui(ui, |ui| {
-                            for corner in config::OverlayCorner::ALL {
-                                ui.selectable_value(&mut s.overlay_corner, corner, tr(corner.label()));
-                            }
-                        });
+                        Combo::from_id_salt("stream-overlay-corner")
+                            .width(width)
+                            .selected_text(tr(s.overlay_corner.label()))
+                            .show_ui(ui, |ui| {
+                                for corner in config::OverlayCorner::ALL {
+                                    ui.selectable_value(
+                                        &mut s.overlay_corner,
+                                        corner,
+                                        tr(corner.label()),
+                                    );
+                                }
+                            });
                     });
                 }
                 let current = s.video_scaling();
                 let (mut scaling, top) = current;
                 cards::stacked(ui, Icon::Screen, tr("Video scaling"), |ui, width| {
-                    Combo::from_id_salt("stream-scaling").width(width).selected_text(tr(scaling.label())).show_ui(ui, |ui| {
-                        use config::VideoScaling;
-                        for mode in [VideoScaling::Fit, VideoScaling::Fill, VideoScaling::Stretch, VideoScaling::Native] {
-                            ui.selectable_value(&mut scaling, mode, tr(mode.label()));
-                        }
-                    });
+                    Combo::from_id_salt("stream-scaling")
+                        .width(width)
+                        .selected_text(tr(scaling.label()))
+                        .show_ui(ui, |ui| {
+                            use config::VideoScaling;
+                            for mode in [
+                                VideoScaling::Fit,
+                                VideoScaling::Fill,
+                                VideoScaling::Stretch,
+                                VideoScaling::Native,
+                            ] {
+                                ui.selectable_value(&mut scaling, mode, tr(mode.label()));
+                            }
+                        });
                 });
-                if scaling != current.0 { s.set_video_scaling(scaling, top); }
+                if scaling != current.0 {
+                    s.set_video_scaling(scaling, top);
+                }
             }
             "color_lut" => {
                 if let Some((label, enabled)) = s.color_lut_toggle_available() {
                     let mut on = enabled;
                     let label = label.to_owned();
-                    if menu_style::switch(ui, Icon::Screen, tr("3D LUT color calibration"), &mut on).changed() {
+                    if menu_style::switch(ui, Icon::Screen, tr("3D LUT color calibration"), &mut on)
+                        .changed()
+                    {
                         s.set_color_lut_session_enabled(on);
                     }
                     if !label.is_empty() {
@@ -591,70 +843,145 @@ impl Host<'_> {
                 for switch in s.host_audio.switches() {
                     let mut on = switch.on;
                     let label = stream::menu_extras::audio_label(switch.id);
-                    if ui.add_enabled_ui(switch.enabled, |ui| menu_style::switch(ui, Icon::Speaker, label, &mut on)).inner.changed() { s.set_host_audio(switch.id, on); }
-                    if let Some(note) = &switch.note { menu_style::note(ui, note); }
+                    if ui
+                        .add_enabled_ui(switch.enabled, |ui| {
+                            menu_style::switch(ui, Icon::Speaker, label, &mut on)
+                        })
+                        .inner
+                        .changed()
+                    {
+                        s.set_host_audio(switch.id, on);
+                    }
+                    if let Some(note) = &switch.note {
+                        menu_style::note(ui, note);
+                    }
                 }
-                if let Some(problem) = s.host_audio.problem() { menu_style::note(ui, problem); }
+                if let Some(problem) = s.host_audio.problem() {
+                    menu_style::note(ui, problem);
+                }
             }
-            "image_clipboard_send" => if menu_style::action(ui, Icon::Image, tr("Send image to PC"), None).clicked() { s.clipboard_image(true); },
-            "image_clipboard_receive" => if menu_style::action(ui, Icon::Image, tr("Copy PC image here"), None).clicked() { s.clipboard_image(false); },
+            "image_clipboard_send" => {
+                if menu_style::action(ui, Icon::Image, tr("Send image to PC"), None).clicked() {
+                    s.clipboard_image(true);
+                }
+            }
+            "image_clipboard_receive" => {
+                if menu_style::action(ui, Icon::Image, tr("Copy PC image here"), None).clicked() {
+                    s.clipboard_image(false);
+                }
+            }
             "controller_audio" => {
-                menu_style::fold(ui, "controller-audio", Icon::Controller, tr("DualSense USB audio and waveform haptics"), |ui| {
-                    *audio_fold_drawn = true;
-                    let (outputs, inputs) = controller_audio.devices();
-                    let mut selections = Vec::new();
-                    let mut input_selections = Vec::new();
-                    for pad in &mut pads.pads {
-                        if !pad.supports_audio() { continue; }
-                        let current = pad.audio.as_ref().map(|a| a.device);
-                        let mut selected = current;
-                        let label = current.and_then(|id| outputs.iter().find(|(device, _)| *device == id)).map_or(tr("Off"), |(_, name)| name.as_str());
-                        Combo::from_id_salt(("controller-audio", pad.index)).selected_text(trf("Controller {}: {}", &[&(pad.index + 1), &label])).show_ui(ui, |ui| {
-                            ui.selectable_value(&mut selected, None, tr("Off"));
-                            for (id, name) in outputs { ui.selectable_value(&mut selected, Some(*id), name); }
-                        });
-                        if selected != current { selections.push((pad.index, selected)); }
-                        if let Some(audio) = &mut pad.audio {
-                            let mut input = audio.input;
-                            let label = input.and_then(|id| inputs.iter().find(|(device, _)| *device == id)).map_or(tr("Off"), |(_, name)| name.as_str());
-                            ui.add_enabled_ui(s.microphone_available(), |ui| {
-                                Combo::from_id_salt(("controller-microphone", pad.index)).selected_text(trf("Microphone: {}", &[&label])).show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut input, None, tr("Off"));
-                                    for (id, name) in inputs { ui.selectable_value(&mut input, Some(*id), name); }
-                                });
-                            });
-                            if input != audio.input { input_selections.push((pad.index, input)); }
-                            Combo::from_id_salt(("controller-headphones", pad.index))
-                                .selected_text(match audio.headphone_override { None => tr("Automatic headset detection"), Some(true) => tr("Headset"), Some(false) => tr("Controller speaker") })
+                menu_style::fold(
+                    ui,
+                    "controller-audio",
+                    Icon::Controller,
+                    tr("DualSense USB audio and waveform haptics"),
+                    |ui| {
+                        *audio_fold_drawn = true;
+                        let (outputs, inputs) = controller_audio.devices();
+                        let mut selections = Vec::new();
+                        let mut input_selections = Vec::new();
+                        for pad in &mut pads.pads {
+                            if !pad.supports_audio() {
+                                continue;
+                            }
+                            let current = pad.audio.as_ref().map(|a| a.device);
+                            let mut selected = current;
+                            let label = current
+                                .and_then(|id| outputs.iter().find(|(device, _)| *device == id))
+                                .map_or(tr("Off"), |(_, name)| name.as_str());
+                            Combo::from_id_salt(("controller-audio", pad.index))
+                                .selected_text(trf(
+                                    "Controller {}: {}",
+                                    &[&(pad.index + 1), &label],
+                                ))
                                 .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut audio.headphone_override, None, tr("Automatic headset detection"));
-                                    ui.selectable_value(&mut audio.headphone_override, Some(true), tr("Headset"));
-                                    ui.selectable_value(&mut audio.headphone_override, Some(false), tr("Controller speaker"));
+                                    ui.selectable_value(&mut selected, None, tr("Off"));
+                                    for (id, name) in outputs {
+                                        ui.selectable_value(&mut selected, Some(*id), name);
+                                    }
                                 });
-                            if audio.headphone_override.is_none() && audio.detected_headphones.is_none() {
-                                ui.weak(tr("Headset detection unavailable. Select Headset when using the controller jack."));
+                            if selected != current {
+                                selections.push((pad.index, selected));
+                            }
+                            if let Some(audio) = &mut pad.audio {
+                                let mut input = audio.input;
+                                let label = input
+                                    .and_then(|id| inputs.iter().find(|(device, _)| *device == id))
+                                    .map_or(tr("Off"), |(_, name)| name.as_str());
+                                ui.add_enabled_ui(s.microphone_available(), |ui| {
+                                    Combo::from_id_salt(("controller-microphone", pad.index))
+                                        .selected_text(trf("Microphone: {}", &[&label]))
+                                        .show_ui(ui, |ui| {
+                                            ui.selectable_value(&mut input, None, tr("Off"));
+                                            for (id, name) in inputs {
+                                                ui.selectable_value(&mut input, Some(*id), name);
+                                            }
+                                        });
+                                });
+                                if input != audio.input {
+                                    input_selections.push((pad.index, input));
+                                }
+                                Combo::from_id_salt(("controller-headphones", pad.index))
+                                    .selected_text(match audio.headphone_override {
+                                        None => tr("Automatic headset detection"),
+                                        Some(true) => tr("Headset"),
+                                        Some(false) => tr("Controller speaker"),
+                                    })
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(
+                                            &mut audio.headphone_override,
+                                            None,
+                                            tr("Automatic headset detection"),
+                                        );
+                                        ui.selectable_value(
+                                            &mut audio.headphone_override,
+                                            Some(true),
+                                            tr("Headset"),
+                                        );
+                                        ui.selectable_value(
+                                            &mut audio.headphone_override,
+                                            Some(false),
+                                            tr("Controller speaker"),
+                                        );
+                                    });
+                                if audio.headphone_override.is_none()
+                                    && audio.detected_headphones.is_none()
+                                {
+                                    ui.weak(tr("Headset detection unavailable. Select Headset when using the controller jack."));
+                                }
                             }
                         }
-                    }
-                    for (index, device) in selections {
-                        match pads.set_audio(index, device) {
-                            Ok(()) => s.session.input(|q| pads.announce_new(q)),
-                            Err(error) => s.show_toast(trf("Controller audio unavailable: {}", &[&error])),
+                        for (index, device) in selections {
+                            match pads.set_audio(index, device) {
+                                Ok(()) => s.session.input(|q| pads.announce_new(q)),
+                                Err(error) => {
+                                    s.show_toast(trf("Controller audio unavailable: {}", &[&error]))
+                                }
+                            }
                         }
-                    }
-                    for (index, device) in input_selections {
-                        if let Err(error) = pads.set_audio_input(index, device) { s.show_toast(error); }
-                    }
-                });
+                        for (index, device) in input_selections {
+                            if let Err(error) = pads.set_audio_input(index, device) {
+                                s.show_toast(error);
+                            }
+                        }
+                    },
+                );
             }
             "usb_devices" => {
                 if let Some(panel) = s.usb.as_mut() {
                     // Devices usbipd-win still lends since Nightjar closed show without opening the fold.
                     let (left, giving_back) = panel.usbipd_left();
-                    if nightjar_desktop_ui::stream_overlay_widgets::usb_leftover_notice(ui, left, giving_back) {
+                    if nightjar_desktop_ui::stream_overlay_widgets::usb_leftover_notice(
+                        ui,
+                        left,
+                        giving_back,
+                    ) {
                         panel.give_back_usbipd();
                     }
-                    menu_style::fold(ui, "usb", Icon::Usb, tr("USB devices"), |ui| show_usb_section(ui, panel));
+                    menu_style::fold(ui, "usb", Icon::Usb, tr("USB devices"), |ui| {
+                        show_usb_section(ui, panel)
+                    });
                 } else if let Some(why) = s.usb_refused {
                     // Why there are no devices shows without opening anything.
                     nightjar_desktop_ui::stream_overlay_widgets::usb_show_refusal(ui, why);
@@ -664,12 +991,26 @@ impl Host<'_> {
             // says that the stream ends and the game keeps running, the second leaves for it.
             "controller_settings" => {
                 if s.settings_asked {
-                    menu_style::note(ui, tr("Opening controller settings leaves the stream; the game keeps running on the PC."));
-                    if menu_style::action(ui, Icon::Controller, tr("Leave and open controller settings"), None).clicked() {
+                    menu_style::note(
+                        ui,
+                        tr(
+                            "Opening controller settings leaves the stream; the game keeps running on the PC.",
+                        ),
+                    );
+                    if menu_style::action(
+                        ui,
+                        Icon::Controller,
+                        tr("Leave and open controller settings"),
+                        None,
+                    )
+                    .clicked()
+                    {
                         s.settings_after = Some(strings::en("Controller"));
                         s.exit = Some(Exit::User);
                     }
-                } else if menu_style::action(ui, Icon::Controller, tr("Controller settings"), None).clicked() {
+                } else if menu_style::action(ui, Icon::Controller, tr("Controller settings"), None)
+                    .clicked()
+                {
                     s.settings_asked = true;
                 }
             }
@@ -734,16 +1075,36 @@ impl Host<'_> {
                 }
             }
             "help" => {
-                if menu_style::action(ui, Icon::Help, tr("Shortcuts & help"), Some(shortcuts::Action::StreamShortcuts)).clicked() {
+                if menu_style::action(
+                    ui,
+                    Icon::Help,
+                    tr("Shortcuts & help"),
+                    Some(shortcuts::Action::StreamShortcuts),
+                )
+                .clicked()
+                {
                     s.shortcut_sheet = Some(stream::Sheet::FromMenu);
                     ctx.memory_mut(|m| m.surrender_focus(m.focused().unwrap_or(egui::Id::NULL)));
                 }
             }
-            "reconnect" => if menu_style::action(ui, Icon::Reconnect, tr("Reconnect"), None).clicked() { s.exit = Some(Exit::Reconnect); },
+            "reconnect" => {
+                if menu_style::action(ui, Icon::Reconnect, tr("Reconnect"), None).clicked() {
+                    s.exit = Some(Exit::Reconnect);
+                }
+            }
             // On Power, not beside Disconnect: it reads too much like it. Asked first.
-            "end_host_session" => if menu_style::action(ui, Icon::Power, tr(session_page::HostExit::End.label()), None).clicked() {
-                self.next = Some(stream_menu::Page::Confirm(session_page::HostExit::End));
-            },
+            "end_host_session" => {
+                if menu_style::action(
+                    ui,
+                    Icon::Power,
+                    tr(session_page::HostExit::End.label()),
+                    None,
+                )
+                .clicked()
+                {
+                    self.next = Some(stream_menu::Page::Confirm(session_page::HostExit::End));
+                }
+            }
             other => eprintln!("nightjar: the Control Center has no row for {other}"),
         }
     }
@@ -783,7 +1144,9 @@ fn doctor(ui: &mut egui::Ui, s: &mut Streaming, window: *mut SDL_Window) {
 }
 
 fn show_guests_section(ui: &mut egui::Ui, s: &mut Streaming) {
-    use nightjar_desktop_ui::stream_overlay_widgets::{show_guests, GuestUiAction, GuestsInviteView};
+    use nightjar_desktop_ui::stream_overlay_widgets::{
+        GuestUiAction, GuestsInviteView, show_guests,
+    };
     let Some(read) = s.guests.read().cloned() else {
         ui.weak(tr("Waiting for the PC…"));
         return;
@@ -805,7 +1168,7 @@ fn show_guests_section(ui: &mut egui::Ui, s: &mut Streaming) {
 
 fn show_usb_section(ui: &mut egui::Ui, panel: &mut usb::Panel) {
     use nightjar_desktop_ui::stream_overlay_widgets::{
-        usb_show, UsbDeviceView, UsbFailedAttachment, UsbPanelView, UsbUiAction,
+        UsbDeviceView, UsbFailedAttachment, UsbPanelView, UsbUiAction, usb_show,
     };
     if let Some(failed) = panel.take_opening_failed() {
         panel.error = Some(failed);
@@ -825,7 +1188,9 @@ fn show_usb_section(ui: &mut egui::Ui, panel: &mut usb::Panel) {
             auto_on: panel.is_auto(d),
             ignored: panel.is_ignored(d),
             opening: panel.is_opening(d),
-            active: panel.active(d).map(|a| (a.request_id, usb::phase_label(&a.phase))),
+            active: panel
+                .active(d)
+                .map(|a| (a.request_id, usb::phase_label(&a.phase))),
         })
         .collect();
     let mut shown = std::collections::HashSet::new();

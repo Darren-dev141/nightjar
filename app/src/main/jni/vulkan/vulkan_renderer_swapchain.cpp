@@ -177,14 +177,24 @@ bool VulkanRenderer::createSwapchain(bool& triedShared) {
     if (vk_.vkGetSwapchainImagesKHR(device_, swapchain_, &count, images.data()) != VK_SUCCESS) {
         return false;
     }
+    FrontBufferCompression::Report compressionReport;
     if (shared) {
         if (count != 1) {
             ALOGW("Shared swapchain returned %u images", count);
             return false;
         }
         sharedImage_ = images.front();
-        ALOGI("Front buffer compression request: %s, driver reports: %s", request,
-              compression.reported(vk_.vkGetImageSubresourceLayout2EXT, device_, sharedImage_));
+        compressionReport = compression.report(vk_.vkGetImageSubresourceLayout2EXT, device_, sharedImage_);
+        ALOGI("Front buffer compression request: %s, driver reports: %s", request, compressionReport.label);
+        if (compression.enabled && compressionReport.state == FrontBufferCompression::State::ConfirmedActive) {
+            ALOGW("Driver kept framebuffer compression active (%s) on the shared front buffer despite disable request; "
+                  "compressed-tile tear artifacts (e.g. UBWC blocks) may occur on this driver unless Vulkan front "
+                  "buffer is turned off", compressionReport.label);
+        } else if (compression.enabled && compressionReport.state == FrontBufferCompression::State::DefaultOrUnknown) {
+            ALOGW("Driver did not confirm disabled framebuffer compression on the shared front buffer (reported %s); "
+                  "compression may still be active and compressed-tile tear artifacts (e.g. UBWC blocks) may occur "
+                  "unless Vulkan front buffer is turned off", compressionReport.label);
+        }
     }
     surfaceFormat_ = chosen;
     presentMode_ = presentMode;
@@ -348,11 +358,20 @@ bool VulkanRenderer::createSwapchain(bool& triedShared) {
             if (refused.empty()) refused = "the surface took no HDR output";
         }
         const std::string state = refused.empty() ? description : description + std::string(" (") + refused + ")";
-        char swapchain[320];
-        snprintf(swapchain, sizeof(swapchain), "%s%s, format %d, color space %d, %u images (min %u), %s, delay cap %d",
+        const char* compressionTag = "";
+        if (shared && compression.enabled) {
+            if (compressionReport.state == FrontBufferCompression::State::ConfirmedActive) {
+                compressionTag = " (compression active)";
+            } else if (compressionReport.state == FrontBufferCompression::State::DefaultOrUnknown) {
+                compressionTag = " (compression unconfirmed)";
+            }
+        }
+        char swapchain[352];
+        snprintf(swapchain, sizeof(swapchain), "%s%s, format %d, color space %d, %u images (min %u), %s%s, delay cap %d",
                  state.c_str(), outputDataspace_ != 0 ? " (window dataspace)" : "", chosen.format, chosen.colorSpace,
                  count, caps.minImageCount,
-                 shared ? "front buffer" : presentMode == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox" : "FIFO", delayCap);
+                 shared ? "front buffer" : presentMode == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox" : "FIFO",
+                 compressionTag, delayCap);
         swapchainDescription_ = swapchain;
     }
 

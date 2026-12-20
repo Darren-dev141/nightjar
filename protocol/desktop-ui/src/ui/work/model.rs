@@ -623,7 +623,15 @@ pub enum TransferStatus {
     VerifyingIntegrity,
     CompletedVerified,
     FailedIntegrity,
+    FailedPublication,
     Cancelled,
+}
+
+/// Whether a transfer was started directly in shared folders or through the clipboard file path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TransferOrigin {
+    Direct,
+    Clipboard,
 }
 
 /// One active, resumable, or completed workstation file transfer.
@@ -632,6 +640,7 @@ pub struct WorkFileTransfer {
     pub transfer_id: u64,
     pub name: String,
     pub direction: TransferDirection,
+    pub origin: TransferOrigin,
     pub bytes_done: u64,
     pub bytes_total: u64,
     pub status: TransferStatus,
@@ -817,6 +826,23 @@ pub struct ConnectionDiagnostic {
     pub recovery_steps: Vec<String>,
 }
 
+/// Browser intents carry no secrets. The coordinator resolves the code on the issuing visit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrowserAction {
+    Issue,
+    Copy,
+    Revoke,
+}
+
+/// Only a verified list response can opt into manual entry for an older host.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ViewerChoices {
+    #[default]
+    Unloaded,
+    Manual,
+    Devices(Vec<rubylight_native_api::workstation::ViewerInvitee>),
+}
+
 /// Full live Work host projection stored in `Host.native.work`.
 ///
 /// When `Host.native.work` is `None`, the Work destination keeps the truthful
@@ -830,6 +856,9 @@ pub struct WorkHostState {
     pub grants: WorkGrants,
     pub controller: Option<WorkMember>,
     pub viewers: Vec<WorkMember>,
+    /// Authoritative role from this client's live attachment ticket; never inferred from device names.
+    pub local_role: WorkRole,
+    pub viewer_choices: ViewerChoices,
     pub presentation: PresentationMode,
     pub active_display_id: Option<u64>,
     pub recent_workspaces: Vec<RecentWorkspaceSummary>,
@@ -869,6 +898,8 @@ impl Default for WorkHostState {
             grants: WorkGrants::default(),
             controller: None,
             viewers: Vec::new(),
+            local_role: WorkRole::None,
+            viewer_choices: ViewerChoices::default(),
             presentation: PresentationMode::Desktop,
             active_display_id: None,
             recent_workspaces: Vec::new(),
@@ -915,9 +946,10 @@ impl WorkHostState {
             .is_some_and(|member| !member.is_self)
     }
 
-    /// Whether this device currently participates as a viewer.
+    /// Whether this device currently participates as a viewer according to its live ticket role.
+    /// Viewer rows never infer self identity from display names.
     pub fn self_is_viewer(&self) -> bool {
-        self.viewers.iter().any(|viewer| viewer.is_self)
+        self.local_role == WorkRole::Viewer
     }
 
     /// Names of currently running apps affected by a workstation restart or sign-out.
@@ -999,6 +1031,8 @@ pub enum WorkIntent {
     RefreshStatus,
 
     // Viewers & presentation
+    Browser(BrowserAction),
+    RefreshViewers,
     InviteViewer {
         device: String,
     },
@@ -1096,6 +1130,10 @@ pub enum WorkIntent {
         share_id: u64,
         parent_entry: Option<u64>,
     },
+    /// Opens an explicit local file picker to offer one selected file to the workstation
+    /// clipboard (`RWBN` kind `7` upload) without reading files silently or auto-exporting the OS
+    /// clipboard. Requires both Clipboard write and Files write grants on this PC.
+    UploadClipboardFile,
     ToggleDriveMount {
         mount_id: String,
         mount: bool,
@@ -1146,6 +1184,7 @@ impl WorkIntent {
         matches!(
             self,
             Self::RestartConfirmed { .. }
+                | Self::Browser(_)
                 | Self::EndConfirmed { .. }
                 | Self::ConfirmDesktopSwitch { .. }
                 | Self::TransferApp { .. }

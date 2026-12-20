@@ -1294,6 +1294,8 @@ impl Launcher {
                 detail.other_running = Some(running_name(host));
             }
         } else if online
+            && host.native.error.is_none()
+            && host.native.library_live
             && console::runs_for_another_device(source, app_id, host.info.as_ref().map(|info| (info.current_game != 0).then_some(info.current_game)))
         {
             // Another device left it running: the library marks it for every device, serverinfo

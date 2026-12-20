@@ -176,7 +176,7 @@ VkResult VulkanRenderer::tryCreateDevice(bool highPriority, VkDevice& device) {
     if (setup.compression.enabled) {
         setup.extensions.push_back(VK_EXT_IMAGE_COMPRESSION_CONTROL_EXTENSION_NAME);
         setup.extensions.push_back(VK_EXT_IMAGE_COMPRESSION_CONTROL_SWAPCHAIN_EXTENSION_NAME);
-        setup.ycbcr.pNext = &setup.compression.images;
+        setup.ycbcr.pNext = setup.compression.chain(nullptr);
     }
     setup.queue.pNext = nullptr;
     if (highPriority) {

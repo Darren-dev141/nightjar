@@ -53,6 +53,36 @@ final class GameFingerTouchHandler {
     private boolean nativeTouchUnsupported;
     private final java.util.Set<Integer> nativeTouchPointers = new java.util.HashSet<>();
 
+    // Single reusable motion-scale buffer refreshed when view/stream dimensions or speed change.
+    private final float[] motionScaleCache = new float[2];
+    private boolean motionScaleValid;
+    private int cachedRefWidth, cachedRefHeight, cachedViewWidth, cachedViewHeight;
+    private float cachedTrackpadSpeed;
+    private boolean cachedIsotropic;
+
+    private float[] cachedMotionScale(boolean isotropic) {
+        int rw = game.prefConfig.width;
+        int rh = game.prefConfig.height;
+        int vw = game.streamView.getWidth();
+        int vh = game.streamView.getHeight();
+        float speed = game.prefConfig.trackpadSpeed / 100f;
+        if (!motionScaleValid || rw != cachedRefWidth || rh != cachedRefHeight
+                || vw != cachedViewWidth || vh != cachedViewHeight
+                || speed != cachedTrackpadSpeed || isotropic != cachedIsotropic) {
+            float[] scale = RelativeTouchContext.motionScale(rw, rh, vw, vh, speed, isotropic);
+            motionScaleCache[0] = scale[0];
+            motionScaleCache[1] = scale[1];
+            cachedRefWidth = rw;
+            cachedRefHeight = rh;
+            cachedViewWidth = vw;
+            cachedViewHeight = vh;
+            cachedTrackpadSpeed = speed;
+            cachedIsotropic = isotropic;
+            motionScaleValid = true;
+        }
+        return motionScaleCache;
+    }
+
     GameFingerTouchHandler(Game game, FingerTapGesture fingerTap) {
         this.game = game;
         this.fingerTap = fingerTap;
@@ -100,14 +130,10 @@ final class GameFingerTouchHandler {
                 TrackpadContext gestures = new TrackpadContext(game.conn, i, game.prefConfig.absoluteMouseMode && !inputOnly,
                         game.prefConfig.width, game.prefConfig.height, new TrackpadContext.MoveScale() {
                             @Override public float x() {
-                                return RelativeTouchContext.motionScale(game.prefConfig.width, game.prefConfig.height,
-                                        game.streamView.getWidth(), game.streamView.getHeight(),
-                                        game.prefConfig.trackpadSpeed / 100f, inputOnly)[0];
+                                return cachedMotionScale(inputOnly)[0];
                             }
                             @Override public float y() {
-                                return RelativeTouchContext.motionScale(game.prefConfig.width, game.prefConfig.height,
-                                        game.streamView.getWidth(), game.streamView.getHeight(),
-                                        game.prefConfig.trackpadSpeed / 100f, inputOnly)[1];
+                                return cachedMotionScale(inputOnly)[1];
                             }
                         });
                 gestures.setScrollSpeed(game.prefConfig.trackpadScrollSpeed);

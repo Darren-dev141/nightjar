@@ -532,6 +532,9 @@ public final class ClipboardSync {
             if (manager == null) return new ClipSnapshot(null, null);
             ClipData clip = manager.getPrimaryClip();
             if (clip == null) return new ClipSnapshot(null, null);
+            if (BrowserInviteClipboard.containsCode(clip.getDescription())) {
+                return new ClipSnapshot("", null);
+            }
             String text = (clip.getItemCount() == 0 || clip.getItemAt(0).getText() == null)
                     ? "" : clip.getItemAt(0).getText().toString();
             return new ClipSnapshot(text, needClip ? clip : null);

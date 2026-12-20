@@ -42,7 +42,9 @@ final class GameVideoRefresh {
     private RefreshSwitchMonitor refreshSwitchMonitor;
     // Fallback recovery for pinned phone displays (e.g. OriginOS/ColorOS AMOLED LTPO) that drop
     // back to 60 Hz after UI views go idle (#168): stage 1 re-applies the pinned mode and frame
-    // rate vote; stage 2 starts a UI compositor heartbeat if the display stays dropped or drops again.
+    // rate vote; stage 2 starts a UI compositor heartbeat if the display stays dropped or drops again;
+    // stage 3 pauses after an ineffective heartbeat and re-arms after REFRESH_RECOVERY_COOLDOWN_MS.
+    private static final long REFRESH_RECOVERY_COOLDOWN_MS = 18_000L;
     private int refreshRecoveryStage;
     private float refreshRecoveryVoteHz;
     private long refreshRecoveryAtMs;
@@ -83,8 +85,10 @@ final class GameVideoRefresh {
         }
 
         if (game.useArr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-            // Leave refresh-rate selection and touch boost to Android's automatic ARR policy.
-            DisplayFrameRatePolicy.applyWindowDisplayMode(output.getVideoWindow(), 0, 0f, true);
+            // Leave refresh-rate selection to Android's automatic ARR policy, but disable
+            // power-savings frame-rate balancing so One UI / Android 16 ARR does not throttle
+            // an active controller-only stream down after ~5 s.
+            DisplayFrameRatePolicy.applyWindowDisplayMode(output.getVideoWindow(), 0, 0f, false);
             displayRefreshRate = game.vrrRefreshRate;
         } else {
             Display.Mode currentMode = display.getMode();
@@ -160,7 +164,7 @@ final class GameVideoRefresh {
             int exactRate = game.decoderRenderer == null ? 0 : game.decoderRenderer.getStreamFrameRateMilliHz();
             float vote = DisplayFrameRatePolicy.arrVote(
                     exactRate > 0 ? exactRate / 1000f : game.prefConfig.fps, game.panelMaxRefreshRate);
-            DisplayFrameRatePolicy.applyWindowDisplayMode(output.getVideoWindow(), 0, 0f, true);
+            DisplayFrameRatePolicy.applyWindowDisplayMode(output.getVideoWindow(), 0, 0f, false);
             stopRefreshHeartbeat();
             resetRefreshRecovery();
             applyRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT);
@@ -359,7 +363,13 @@ final class GameVideoRefresh {
             resetRefreshRecovery();
         }
         if (refreshRecoveryStage == 3) {
-            return;
+            if (nowMs - refreshRecoveryAtMs < REFRESH_RECOVERY_COOLDOWN_MS) {
+                return;
+            }
+            refreshRecoveryStage = 0;
+            refreshRecoveryAtMs = 0L;
+            refreshRecoveredAfterReapply = false;
+            LimeLog.info("Refresh drop recovery: cooldown elapsed, re-arming recovery for " + voteHz + " Hz");
         }
         if (settled == null) {
             if (refreshRecoveryStage == 1 && display != null &&
@@ -383,10 +393,12 @@ final class GameVideoRefresh {
         } else if (refreshRecoveryStage == 2 && refreshHeartbeat != null &&
                 nowMs - refreshRecoveryAtMs >= RefreshSwitchDiagnosis.Watcher.SETTLE_MS) {
             // The system policy ignored or overrode even the active Choreographer heartbeat (e.g.
-            // OriginOS LTPO 60 Hz lock without touch, nightjar#168): stop fighting it.
+            // OriginOS LTPO 60 Hz lock without touch, nightjar#168): pause and retry after cooldown
+            // instead of either spinning constantly or giving up for the entire session.
             stopRefreshHeartbeat();
             refreshRecoveryStage = 3;
-            LimeLog.info("Refresh drop recovery: stopping UI compositor heartbeat after the display remained at " +
+            refreshRecoveryAtMs = nowMs;
+            LimeLog.info("Refresh drop recovery: pausing UI compositor heartbeat after the display remained at " +
                     settled.activeHz + " Hz (vote " + voteHz + " Hz)");
         }
     }

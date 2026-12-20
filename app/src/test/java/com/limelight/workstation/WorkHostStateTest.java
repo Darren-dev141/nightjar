@@ -10,6 +10,9 @@ import static org.junit.Assert.fail;
 
 import android.app.Application;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
 import com.limelight.nativeapi.HostEndpoint;
 import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nativeapi.NativeApiException;
@@ -21,6 +24,7 @@ import com.limelight.nvstream.jni.Json;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
 import java.nio.charset.StandardCharsets;
@@ -28,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 /** Covers status projection, strict request shapes, consent, grants and unsigned identifiers. */
 @RunWith(RobolectricTestRunner.class)
@@ -54,9 +59,10 @@ public class WorkHostStateTest {
             + "\"message\":\"Confirm that you want to end the workstation. Unsaved work may be lost.\"}";
 
     private static final String VIEWERS_JSON = "{"
-            + "\"revision\":3,\"generation\":2,\"request_id\":3,\"viewers\":["
+            + "\"revision\":8,\"generation\":2,\"request_id\":2,\"viewers\":["
             + "{\"visit\":9,\"role\":\"viewer\",\"device\":\"Tablet\",\"since_unix_ms\":1792303212000},"
-            + "{\"visit\":12,\"role\":\"viewer\",\"device\":\"Phone\",\"since_unix_ms\":1792303224000}]}";
+            + "{\"visit\":12,\"role\":\"viewer\",\"device\":\"Phone\",\"since_unix_ms\":1792303224000}],"
+            + "\"invitees\":[{\"device\":\"device-key\",\"name\":\"Tablet\",\"invited\":false}]}";
 
     private static final String DISPLAYS_JSON = "{"
             + "\"revision\":5,\"generation\":2,\"request_id\":3,\"displays\":["
@@ -227,7 +233,6 @@ public class WorkHostStateTest {
     public void actionsNeedingAnAttachmentFailLocallyWithoutContactingTheHost() {
         WorkHostState state = state();
         state.disconnect();
-        state.handoff();
         state.restart(true);
         state.end(true);
         state.refreshViewers();
@@ -241,9 +246,89 @@ public class WorkHostStateTest {
     }
 
     @Test
+    public void unaffiliatedHandoffRequestsContinueHereWithoutAnAttachmentAndAttachesTicket() {
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        WorkHostState state = state();
+        state.handoff();
+        assertEquals(Arrays.asList("pc|workstation.session"), transport.calls);
+        Json.Obj sent = body(0);
+        assertFalse("Continue here from an unaffiliated device must not name an attachment",
+                sent.has("attachment"));
+        assertEquals("handoff", sent.getObject("action").getString("action"));
+        assertEquals(1, sent.getUnsignedLong("generation"));
+        assertEquals(0, sent.getUnsignedLong("expected_generation"));
+        assertEquals(0, sent.getUnsignedLong("expected_revision"));
+        assertTrue(state.hasAttachment());
+        assertEquals("control", state.role());
+        assertEquals("opaque-attachment", state.lastTicket().token);
+        assertEquals("active", state.phase());
+        assertEquals("Control handed off.", state.lastMessage());
+    }
+
+    @Test
+    public void attachedViewerWithControlGrantCannotReleaseAnotherController() {
+        WorkHostState state = state();
+        state.applyStatusJson(Json.parseObject(STATUS_JSON));
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                TICKET_JSON.replace("\"control\"", "\"viewer\"")));
+        state.watch();
+        assertTrue(state.grants().control);
+        assertTrue(state.hasAttachment());
+        assertFalse(state.canReleaseControl());
+        transport.calls.clear();
+        state.handoff();
+        assertTrue(transport.calls.isEmpty());
+        assertTrue(state.hasAttachment());
+    }
+
+    @Test
+    public void staleReleaseDialogCannotTakeControlOrDetachANewVisit() {
+        WorkHostState state = state();
+        state.applyStatusJson(Json.parseObject(STATUS_JSON));
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        state.start();
+        assertTrue(state.canReleaseControl());
+        WorkHostState.AttachmentIdentity original = state.currentAttachmentIdentity();
+        state.revokeAttachment();
+        transport.calls.clear();
+        state.releaseControl(original);
+        assertTrue(transport.calls.isEmpty());
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        state.start();
+        transport.calls.clear();
+        state.releaseControl(original);
+        assertTrue(transport.calls.isEmpty());
+        assertTrue(state.canReleaseControl());
+    }
+
+    @Test
+    public void attachedHandoffKeepsCallerReleaseDecisionAndDetachesOnReleasedAck() {
+        String released = "{"
+                + "\"result\":\"ticket\",\"request_id\":2,\"ticket\":{"
+                + "\"attachment_token\":\"opaque-attachment\",\"generation\":2,"
+                + "\"role\":\"control\",\"scope\":\"released\","
+                + "\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}";
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        WorkHostState state = state();
+        state.start();
+        state.applyStatusJson(Json.parseObject(STATUS_JSON));
+        transport.calls.clear();
+        transport.arguments.clear();
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(released));
+        state.handoff();
+        Json.Obj sent = body(0);
+        assertEquals("handoff", sent.getObject("action").getString("action"));
+        assertEquals("opaque-attachment", sent.getString("attachment"));
+        assertFalse("Caller release acknowledgement detaches", state.hasAttachment());
+        assertEquals("detached", state.phase());
+        assertEquals("Control handed off.", state.lastMessage());
+    }
+
+    @Test
     public void viewersDisplaysAppsManageAndBrowserRequestsMatchTheStrictHostContracts() {
         transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
         WorkHostState state = state();
+        state.applyStatusJson(Json.parseObject(STATUS_JSON));
         state.start();
         transport.calls.clear();
         transport.arguments.clear();
@@ -329,7 +414,9 @@ public class WorkHostStateTest {
         assertEquals("detach_peripheral", operation(14).getString("op"));
         assertEquals(11, operation(14).getUnsignedLong("peripheral"));
 
-        transport.reply("pc", "workstation.browser", NativeApiFixtures.ok(BROWSER_JSON));
+        state.applyStatusJson(Json.parseObject(STATUS_JSON));
+        long request = body(14).getUnsignedLong("request_id") + 1;
+        transport.reply("pc", "workstation.browser", NativeApiFixtures.ok(browserReceipt(request)));
         state.issueBrowserGrant(300);
         assertEquals("issue", operation(15).getString("op"));
         assertEquals(300, operation(15).getInt("seconds"));
@@ -338,10 +425,13 @@ public class WorkHostStateTest {
         assertNotNull(state.issuedBrowserGrant());
         assertEquals("opaque-browser-token", state.issuedBrowserGrant().token);
         assertFalse(state.issuedBrowserGrant().toString().contains("opaque-browser-token"));
+        transport.reply("pc", "workstation.browser", NativeApiFixtures.ok(
+                "{\"generation\":2,\"revision\":8,\"request_id\":" + (request + 1)
+                        + ",\"grants\":[]}"));
         state.revokeBrowserGrant("opaque-browser-token");
         assertEquals("revoke", operation(16).getString("op"));
         assertEquals("opaque-browser-token", operation(16).getString("token"));
-        state.clearIssuedBrowserGrant();
+        assertTrue(state.browserGrants().isEmpty());
         assertNull(state.issuedBrowserGrant());
 
         for (int i = 0; i < transport.arguments.size(); i++) {
@@ -349,6 +439,124 @@ public class WorkHostStateTest {
                     <= NativeWorkstation.MAX_REQUEST_BYTES);
             assertEquals("opaque-attachment", body(i).getString("attachment"));
         }
+    }
+
+    private static String browserReceipt(long request) {
+        return BROWSER_JSON.replace("\"request_id\":3", "\"request_id\":" + request)
+                .replace("1792476000000", Long.toString(System.currentTimeMillis() + 300_000L));
+    }
+
+    @Test
+    public void browserCodesRequireTheCurrentControlVisitAndAMatchingReceipt() {
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                TICKET_JSON.replace("\"role\":\"control\"", "\"role\":\"viewer\"")));
+        WorkHostState viewer = state();
+        viewer.applyStatusJson(Json.parseObject(STATUS_JSON));
+        viewer.watch();
+        assertFalse(viewer.canInviteBrowser());
+        viewer.issueBrowserGrant(300);
+        assertEquals(1, transport.calls.size());
+
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        WorkHostState state = state();
+        state.applyStatusJson(Json.parseObject(STATUS_JSON));
+        state.start();
+        assertTrue(state.canInviteBrowser());
+        state.applyBrowserJson(Json.parseObject(browserReceipt(2)));
+        assertNull(state.issuedBrowserGrant());
+        transport.reply("pc", "workstation.browser", NativeApiFixtures.ok(browserReceipt(10)));
+        state.issueBrowserGrant(300);
+        assertNull(state.issuedBrowserGrant());
+        assertNotNull(state.lastError());
+        assertFalse(state.lastError().contains("opaque-browser-token"));
+        transport.reply("pc", "workstation.browser", NativeApiFixtures.ok(browserReceipt(3)));
+        state.issueBrowserGrant(300);
+        assertNotNull(state.issuedBrowserGrant());
+
+        // A malformed revoke must leave the original code available to retry.
+        transport.reply("pc", "workstation.browser", NativeApiFixtures.ok(browserReceipt(4)));
+        state.revokeBrowserGrant("opaque-browser-token");
+        assertNotNull(state.issuedBrowserGrant());
+        assertNotNull(state.lastError());
+        state.applyStatusJson(Json.parseObject(STATUS_JSON.replace("\"control\":true", "\"control\":false")));
+        assertNull(state.issuedBrowserGrant());
+        assertFalse(state.canInviteBrowser());
+    }
+
+    @Test
+    public void browserFailuresKeepRevocationSignalsButNeverExposeTheHostText() {
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        WorkHostState state = state();
+        state.applyStatusJson(Json.parseObject(STATUS_JSON));
+        state.start();
+        List<NativeApiException> errors = new ArrayList<>();
+        state.addListener(new WorkHostState.Listener() {
+            @Override public void onWorkStateChanged(WorkHostState ignored) { }
+            @Override public void onWorkError(String action, NativeApiException error) {
+                errors.add(error);
+            }
+        });
+        transport.reply("pc", "workstation.browser",
+                "{\"error\":{\"kind\":\"status\",\"http_status\":403,"
+                        + "\"message\":\"opaque-browser-token\",\"technical_detail\":\"opaque-attachment\"}}");
+        state.issueBrowserGrant(300);
+        assertFalse(state.browserRequestPending());
+        assertNull(state.issuedBrowserGrant());
+        assertEquals(1, errors.size());
+        assertEquals(403, errors.get(0).getHttpStatus());
+        assertEquals(NativeApiException.Kind.STATUS, errors.get(0).getKind());
+        assertNull(errors.get(0).getTechnicalDetail());
+        assertFalse(state.lastError().contains("opaque-browser-token"));
+    }
+
+    @Test
+    public void browserIssueIsSingleFlightAndLateRepliesCannotRestoreARevokedGrant() {
+        java.util.ArrayDeque<Runnable> main = new java.util.ArrayDeque<>();
+        WorkHostState state = new WorkHostState(client(), Runnable::run, main::add);
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        state.applyStatusJson(Json.parseObject(STATUS_JSON));
+        state.start();
+        main.remove().run();
+        transport.reply("pc", "workstation.browser", NativeApiFixtures.ok(browserReceipt(2)));
+        state.issueBrowserGrant(300);
+        state.issueBrowserGrant(300);
+        assertTrue(state.browserRequestPending());
+        assertEquals(2, transport.calls.size());
+        state.applyStatusJson(Json.parseObject(STATUS_JSON.replace("\"generation\":2", "\"generation\":3")));
+        main.remove().run();
+        assertFalse(state.browserRequestPending());
+        assertNull(state.issuedBrowserGrant());
+        assertEquals(3L, state.generation());
+    }
+
+    @Test
+    public void browserCodeValidityIgnoresHostAndDeviceWallClockSkew() {
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        WorkHostState state = state();
+        state.applyStatusJson(Json.parseObject(STATUS_JSON));
+        state.start();
+        // The host clock is far behind this device: its expiry looks long past here,
+        // yet the host just issued a valid code that must stay usable.
+        transport.reply("pc", "workstation.browser", NativeApiFixtures.ok(
+                BROWSER_JSON.replace("\"request_id\":3", "\"request_id\":2")
+                        .replace("1792476000000", "1")));
+        state.issueBrowserGrant(300);
+        assertNotNull(state.issuedBrowserGrant());
+        assertNull(state.lastError());
+        long remaining = state.issuedBrowserGrant().remainingMs();
+        assertTrue(remaining > 0 && remaining <= 300_000L);
+
+        // A zero expiry is malformed and never shows a code.
+        WorkHostState zero = state();
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        zero.applyStatusJson(Json.parseObject(STATUS_JSON));
+        zero.start();
+        transport.reply("pc", "workstation.browser", NativeApiFixtures.ok(
+                BROWSER_JSON.replace("\"request_id\":3", "\"request_id\":2")
+                        .replace("1792476000000", "0")));
+        zero.issueBrowserGrant(300);
+        assertNull(zero.issuedBrowserGrant());
+        assertNotNull(zero.lastError());
     }
 
     @Test
@@ -388,6 +596,10 @@ public class WorkHostStateTest {
     @Test
     public void fileOffersResumeAndCancelAlwaysRequireExplicitConsent() {
         WorkHostState state = state();
+        state.applyStatusJson(Json.parseObject(STATUS_JSON
+                .replace("\"files_write\":false", "\"files_write\":true")));
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        state.start();
         List<String> events = new ArrayList<>();
         state.addListener(new WorkHostState.Listener() {
             @Override public void onWorkStateChanged(WorkHostState source) {
@@ -636,6 +848,251 @@ public class WorkHostStateTest {
     }
 
     @Test
+    public void clipboardFileFlowsRequireBothLiveGrantsAndDeleteStagingOnRevocation()
+            throws Exception {
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        String both = STATUS_JSON
+                .replace("\"clipboard_write\":false", "\"clipboard_write\":true")
+                .replace("\"files_write\":false", "\"files_write\":true");
+        WorkHostState state = state();
+        state.applyStatusJson(Json.parseObject(both));
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        state.start();
+        final List<String> uploads = new ArrayList<>();
+        final List<String> downloads = new ArrayList<>();
+        state.setFileTransferHandler(new WorkHostState.FileTransferHandler() {
+            @Override public void startDownload(long shareId,
+                    NativeWorkstation.FileEntrySummary entry, long policyRevision,
+                    android.net.Uri targetUri) { }
+            @Override public void startUpload(NativeWorkstation.PreparedUpload upload,
+                    String name, long size, String sha256, String stagingPath) { }
+            @Override public void resumeTransfer(long transferId) { }
+            @Override public void cancelTransfer(long transferId) { }
+            @Override public boolean startClipboardFileDownload(
+                    WorkHostState.FileOffer offer, android.net.Uri targetUri) {
+                downloads.add(offer.id);
+                return true;
+            }
+            @Override public boolean startClipboardFileUpload(String name, long size,
+                    String sha256, String stagingPath) {
+                uploads.add(name);
+                return true;
+            }
+        });
+        java.io.File dir = RuntimeEnvironment.getApplication().getCacheDir();
+        assertTrue(state.canSendClipboardFiles());
+        assertTrue(state.canSendClipboardFiles() && state.grants().canClipboardWrite()
+                && state.grants().canFilesWrite());
+
+        // Revoking Clipboard write blocks upload and deletes the already-staged file.
+        java.io.File noClipStage = java.io.File.createTempFile("ws-clip-nc", ".part", dir);
+        state.applyStatusJson(Json.parseObject(both
+                .replace("\"clipboard_write\":true", "\"clipboard_write\":false")));
+        assertFalse(state.canSendClipboardFiles());
+        assertFalse(state.sendClipboardFile("out.txt", 3, sha,
+                noClipStage.getAbsolutePath(), state.currentAttachmentIdentity()));
+        assertFalse(noClipStage.exists());
+        assertTrue(state.lastError(), state.lastError().contains("Clipboard write"));
+        assertTrue(uploads.isEmpty());
+
+        // Revoking Files write also blocks upload and deletes staging.
+        java.io.File noFilesStage = java.io.File.createTempFile("ws-clip-nf", ".part", dir);
+        state.applyStatusJson(Json.parseObject(both
+                .replace("\"files_write\":true", "\"files_write\":false")));
+        assertFalse(state.canSendClipboardFiles());
+        assertFalse(state.sendClipboardFile("out.txt", 3, sha,
+                noFilesStage.getAbsolutePath(), state.currentAttachmentIdentity()));
+        assertFalse(noFilesStage.exists());
+        assertTrue(state.lastError(), state.lastError().contains("Files write"));
+        assertTrue(uploads.isEmpty());
+
+        // With both live grants, the explicit upload reaches the transfer handler.
+        java.io.File okStage = java.io.File.createTempFile("ws-clip-ok", ".part", dir);
+        state.applyStatusJson(Json.parseObject(both));
+        assertTrue(state.canSendClipboardFiles());
+        assertTrue(state.sendClipboardFile("out.txt", 3, sha,
+                okStage.getAbsolutePath(), state.currentAttachmentIdentity()));
+        assertEquals(Collections.singletonList("out.txt"), uploads);
+        okStage.delete();
+
+        // Inbound offers still require explicit consent AND both live read grants.
+        state.upsertClipboardFileOffer(new WorkSessionBridge.ClipboardFileOffer(5L,
+                Collections.singletonList(new WorkSessionBridge.ClipboardFileEntry(
+                        1L, 44L, 2L, 12L, sha, "clip.pdf"))));
+        WorkHostState.FileOffer offer = state.fileOffers().get(0);
+        assertFalse(state.acceptFileOffer(offer.id, false));
+        assertTrue(downloads.isEmpty());
+        state.applyStatusJson(Json.parseObject(both
+                .replace("\"clipboard_read\":true", "\"clipboard_read\":false")));
+        assertFalse(state.acceptFileOffer(offer.id, true,
+                android.net.Uri.parse(
+                        "content://com.android.externalstorage.documents/document/primary:clip.pdf")));
+        assertTrue(downloads.isEmpty());
+        assertTrue(state.lastError(), state.lastError().contains("Clipboard read"));
+        state.applyStatusJson(Json.parseObject(both));
+        assertTrue(state.acceptFileOffer(offer.id, true,
+                android.net.Uri.parse(
+                        "content://com.android.externalstorage.documents/document/primary:clip.pdf")));
+        assertEquals(Collections.singletonList(offer.id), downloads);
+        assertTrue(state.fileOffers().isEmpty());
+    }
+
+    @Test
+    public void viewerWithSavedControlAndFileGrantsCannotSendAcceptBrowseOrResumeFiles()
+            throws Exception {
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        String both = STATUS_JSON
+                .replace("\"clipboard_write\":false", "\"clipboard_write\":true")
+                .replace("\"files_write\":false", "\"files_write\":true");
+        WorkHostState state = state();
+        state.applyStatusJson(Json.parseObject(both));
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                TICKET_JSON.replace("\"role\":\"control\"", "\"role\":\"viewer\"")));
+        state.watch();
+        assertTrue(state.hasAttachment());
+        assertTrue(state.grants().control);
+        assertTrue(state.grants().canClipboardRead());
+        assertTrue(state.grants().canClipboardWrite());
+        assertTrue(state.grants().canFilesRead());
+        assertTrue(state.grants().canFilesWrite());
+        assertFalse("A viewer visit never becomes the live controller",
+                state.hasLiveControlAttachment());
+        assertFalse(state.canReleaseControl());
+        assertFalse(state.canSendClipboardFiles());
+        assertFalse(state.canAcceptClipboardFiles());
+        assertFalse(state.canBrowseFiles());
+        assertFalse(state.canReadFiles());
+        assertFalse(state.canWriteFiles());
+
+        final List<String> uploads = new ArrayList<>();
+        final List<String> downloads = new ArrayList<>();
+        state.setFileTransferHandler(new WorkHostState.FileTransferHandler() {
+            @Override public void startDownload(long shareId,
+                    NativeWorkstation.FileEntrySummary entry, long policyRevision,
+                    android.net.Uri targetUri) { }
+            @Override public void startUpload(NativeWorkstation.PreparedUpload upload,
+                    String name, long size, String sha256, String stagingPath) {
+                uploads.add(name);
+            }
+            @Override public void resumeTransfer(long transferId) { }
+            @Override public void cancelTransfer(long transferId) { }
+            @Override public boolean startClipboardFileDownload(
+                    WorkHostState.FileOffer offer, android.net.Uri targetUri) {
+                downloads.add(offer.id);
+                return true;
+            }
+            @Override public boolean startClipboardFileUpload(String name, long size,
+                    String sha256, String stagingPath) {
+                uploads.add(name);
+                return true;
+            }
+        });
+        java.io.File dir = RuntimeEnvironment.getApplication().getCacheDir();
+        WorkHostState.AttachmentIdentity viewerIdentity = state.currentAttachmentIdentity();
+        assertNotNull(viewerIdentity);
+
+        java.io.File stage = java.io.File.createTempFile("ws-viewer-clip", ".part", dir);
+        assertFalse(state.sendClipboardFile("out.txt", 3, sha, stage.getAbsolutePath(),
+                viewerIdentity));
+        assertFalse("Denied clipboard upload must delete only its staged file", stage.exists());
+        assertTrue(state.lastError(), state.lastError().contains("control"));
+        assertTrue(uploads.isEmpty());
+
+        state.upsertClipboardFileOffer(new WorkSessionBridge.ClipboardFileOffer(5L,
+                Collections.singletonList(new WorkSessionBridge.ClipboardFileEntry(
+                        1L, 44L, 2L, 12L, sha, "clip.pdf"))));
+        WorkHostState.FileOffer offer = state.fileOffers().get(0);
+        android.net.Uri target = android.net.Uri.parse(
+                "content://com.android.externalstorage.documents/document/primary:clip.pdf");
+        assertFalse(state.acceptFileOffer(offer.id, true, target));
+        assertTrue(downloads.isEmpty());
+        assertTrue(state.lastError(), state.lastError().contains("control"));
+        // Explicit decline/consent semantics remain available for every offer.
+        assertFalse(state.acceptFileOffer(offer.id, false));
+        assertTrue(state.lastError(), state.lastError().contains("Consent"));
+
+        transport.calls.clear();
+        state.refreshShares();
+        assertTrue("Viewer browse must not contact the host", transport.calls.isEmpty());
+        java.io.File ordinary = java.io.File.createTempFile("ws-viewer-up", ".part", dir);
+        state.prepareUpload(7L, null, "up.txt", 3, sha, ordinary.getAbsolutePath(),
+                viewerIdentity);
+        assertFalse(ordinary.exists());
+        assertTrue(transport.calls.isEmpty());
+        state.setTransfers(Collections.singletonList(new WorkHostState.FileTransfer(
+                "1", "up.txt", "upload", 0, 3, "resumable", true, false)));
+        assertFalse(state.canResumeTransfer(state.transfers().get(0)));
+        assertFalse(state.resumeTransfer("1", true));
+        assertTrue(transport.calls.isEmpty());
+
+        // Detached and stale/transferred identities remain denied and retire their staging.
+        state.markTransportLost();
+        assertFalse(state.hasLiveControlAttachment());
+        assertFalse(state.canSendClipboardFiles());
+        java.io.File detached = java.io.File.createTempFile("ws-detached-clip", ".part", dir);
+        assertFalse(state.sendClipboardFile("out.txt", 3, sha, detached.getAbsolutePath(), null));
+        assertFalse(detached.exists());
+
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        state.start();
+        java.io.File stale = java.io.File.createTempFile("ws-stale-clip", ".part", dir);
+        assertFalse(state.matchesAttachment(viewerIdentity));
+        assertFalse(state.sendClipboardFile("out.txt", 3, sha, stale.getAbsolutePath(),
+                viewerIdentity));
+        assertFalse(stale.exists());
+
+        // A fresh live controller with both grants still succeeds.
+        assertTrue(state.canSendClipboardFiles());
+        java.io.File fresh = java.io.File.createTempFile("ws-fresh-clip", ".part", dir);
+        assertTrue(state.sendClipboardFile("fresh.txt", 3, sha, fresh.getAbsolutePath(),
+                state.currentAttachmentIdentity()));
+        assertEquals(Arrays.asList("fresh.txt"), uploads);
+        fresh.delete();
+    }
+
+    @Test
+    public void deferredUploadPreparationRechecksLiveControlAndDeletesOwnedStagingOnLoss()
+            throws Exception {
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        String both = STATUS_JSON
+                .replace("\"clipboard_write\":false", "\"clipboard_write\":true")
+                .replace("\"files_write\":false", "\"files_write\":true");
+        List<Runnable> deferredWorker = new ArrayList<>();
+        WorkHostState state = new WorkHostState(client(), deferredWorker::add, Runnable::run);
+        state.applyStatusJson(Json.parseObject(both));
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        state.start();
+        deferredWorker.remove(0).run();
+        assertTrue(state.hasLiveControlAttachment());
+        transport.calls.clear();
+        transport.arguments.clear();
+        state.setFileTransferHandler(new WorkHostState.FileTransferHandler() {
+            @Override public void startDownload(long shareId,
+                    NativeWorkstation.FileEntrySummary entry, long policyRevision,
+                    android.net.Uri targetUri) { }
+            @Override public void startUpload(NativeWorkstation.PreparedUpload upload,
+                    String name, long size, String sha256, String stagingPath) { }
+            @Override public void resumeTransfer(long transferId) { }
+            @Override public void cancelTransfer(long transferId) { }
+        });
+
+        java.io.File stage = java.io.File.createTempFile("ws-deferred-up", ".part",
+                RuntimeEnvironment.getApplication().getCacheDir());
+        state.prepareUpload(7L, null, "up.txt", 3, sha, stage.getAbsolutePath(),
+                state.currentAttachmentIdentity());
+        assertEquals(1, deferredWorker.size());
+        state.applyStatusJson(Json.parseObject(both.replace(
+                "\"role\":\"control\"", "\"role\":\"viewer\"")));
+        assertFalse(state.canWriteFiles());
+        deferredWorker.remove(0).run();
+        assertFalse("Stale worker upload preparation must delete only its staged file",
+                stage.exists());
+        assertTrue("Stale worker upload preparation must never contact the host",
+                transport.calls.isEmpty());
+        assertTrue(state.lastError(), state.lastError().contains("control"));
+    }
+
+    @Test
     public void sharedFolderBrowserStatAndPrepareUploadUseOpaqueIds() {
         transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
         WorkHostState state = state();
@@ -770,7 +1227,9 @@ public class WorkHostStateTest {
                 Json.Obj action = req.getObject("action");
                 if ("switch_presentation".equals(action.getString("action"))) {
                     String target = action.getString("target");
-                    return NativeApiFixtures.ok("{\"result\":\"ticket\",\"request_id\":4,\"ticket\":{"
+                    long requestId = req.getUnsignedLong("request_id");
+                    return NativeApiFixtures.ok("{\"result\":\"ticket\",\"request_id\":"
+                            + requestId + ",\"ticket\":{"
                             + "\"attachment_token\":\"opaque-attachment\",\"generation\":2,"
                             + "\"role\":\"control\",\"scope\":\"" + target + "\","
                             + "\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}");
@@ -778,8 +1237,10 @@ public class WorkHostStateTest {
                 return NativeApiFixtures.ok(TICKET_JSON);
             }
             if ("workstation.viewers".equals(op)) {
-                return NativeApiFixtures.ok("{\"revision\":10,\"generation\":2,\"request_id\":5,"
-                        + "\"viewers\":[{\"visit\":9,\"role\":\"viewer\",\"device\":\"Tablet\","
+                Json.Obj request = Json.parseObject(arg);
+                return NativeApiFixtures.ok("{\"revision\":10,\"generation\":2,\"request_id\":"
+                        + request.getUnsignedLong("request_id")
+                        + ",\"viewers\":[{\"visit\":9,\"role\":\"viewer\",\"device\":\"Tablet\","
                         + "\"since_unix_ms\":1792303212000},{\"visit\":12,\"role\":\"viewer\","
                         + "\"device\":\"Phone\",\"since_unix_ms\":1792303224000}]}");
             }
@@ -910,8 +1371,10 @@ public class WorkHostStateTest {
             }
             if ("workstation.viewers".equals(op)) {
                 viewerRefreshCount[0]++;
-                return NativeApiFixtures.ok("{\"revision\":9,\"generation\":2,\"request_id\":5,"
-                        + "\"viewers\":[{\"visit\":9,\"role\":\"viewer\",\"device\":\"Tablet\","
+                Json.Obj request = Json.parseObject(arg);
+                return NativeApiFixtures.ok("{\"revision\":9,\"generation\":2,\"request_id\":"
+                        + request.getUnsignedLong("request_id")
+                        + ",\"viewers\":[{\"visit\":9,\"role\":\"viewer\",\"device\":\"Tablet\","
                         + "\"since_unix_ms\":1792303212000},{\"visit\":15,\"role\":\"viewer\","
                         + "\"device\":\"Phone\",\"since_unix_ms\":1792303260000}]}");
             }
@@ -1137,4 +1600,348 @@ public class WorkHostStateTest {
         assertEquals(0L, state.displaysRevision());
     }
 
+
+    private static String boundTicket(String token, long generation, String role, String scope,
+                                      @Nullable String binding) {
+        return boundTicket(3, token, generation, role, scope, binding);
+    }
+
+    private static String boundTicket(long requestId, String token, long generation,
+                                      String role, String scope, @Nullable String binding) {
+        String bindingJson = binding == null ? "" : ",\"resume_binding\":\"" + binding + "\"";
+        return "{\"result\":\"ticket\",\"request_id\":" + requestId + ",\"ticket\":{"
+                + "\"attachment_token\":\"" + token + "\",\"generation\":" + generation
+                + ",\"role\":\"" + role + "\",\"scope\":\"" + scope + "\""
+                + bindingJson
+                + ",\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}";
+    }
+
+    @Test
+    public void exactPlusOneWithMatchingBindingKeepsRetainedResumeState() {
+        String binding = "fee1471200c4413891d90e8c64980b17";
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("first-token", 2, "control", "scope-a", binding)));
+        WorkHostState state = state();
+        state.applyStatusJson(Json.parseObject(STATUS_JSON));
+        state.start();
+        state.applyFileEvent(new WorkSessionBridge.FileEvent(
+                11L, "notes.txt", "download", "resumable", 10, 100, null));
+        state.markTransportLost();
+        assertTrue(state.isDetached());
+        assertTrue(state.hasRetainedResumeState());
+
+        // The host advances the public generation by exactly one for the same binding.
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("second-token", 3, "control", "scope-a", binding)));
+        state.resume();
+        assertNull(state.lastError());
+        assertTrue(state.hasAttachment());
+        assertEquals(3L, state.generation());
+        assertEquals(1, state.transfers().size());
+        assertTrue(state.transfers().get(0).isResumable());
+        WorkHostState.AttachmentIdentity resumed = state.currentAttachmentIdentity();
+        assertNotNull(resumed);
+        assertTrue(state.attachmentContinuedRetainedState(resumed));
+    }
+
+    @Test
+    public void changedMalformedRoleScopeGenerationBindingAndLegacyPlusOneAllDiscardStagedState() {
+        String binding = "fee1471200c4413891d90e8c64980b17";
+        String other = "b59e25a0250d4c6997dc645da1169197";
+        String[] rejected = {
+                boundTicket("t2", 3, "control", "scope-a", other),
+                boundTicket("t2", 3, "control", "scope-a", null),
+                boundTicket("t2", 3, "control", "scope-a", "FEE1471200C4413891D90E8C64980B17"),
+                boundTicket("t2", 3, "control", "scope-a", "00000000000000000000000000000000"),
+                boundTicket("t2", 3, "control", "scope-a", "{fee1471200c4413891d90e8c64980b17}"),
+                boundTicket("t2", 3, "viewer", "scope-a", binding),
+                boundTicket("t2", 3, "control", "scope-b", binding),
+                boundTicket("t2", 4, "control", "scope-a", binding),
+                boundTicket("t2", 1, "control", "scope-a", binding),
+                boundTicket("first-token", 3, "control", "scope-a", binding),
+        };
+        for (String reply : rejected) {
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                    boundTicket("first-token", 2, "control", "scope-a", binding)));
+            WorkHostState state = state();
+            final int[] discards = {0};
+            state.addListener(new WorkHostState.Listener() {
+                @Override public void onWorkStateChanged(@NonNull WorkHostState ignored) { }
+                @Override public void onRetainedFilesDiscarded() { discards[0]++; }
+            });
+            state.applyStatusJson(Json.parseObject(STATUS_JSON));
+            state.start();
+            state.applyFileEvent(new WorkSessionBridge.FileEvent(
+                    11L, "notes.txt", "download", "resumable", 10, 100, null));
+            state.addFileOffer(new WorkHostState.FileOffer(
+                    "offer-1", "slide.pdf", "download", 2048, true));
+            state.markTransportLost();
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(reply));
+            state.resume();
+            assertNull(reply, state.lastError());
+            assertTrue(reply, state.hasAttachment());
+            assertTrue(reply + " must drop transfers", state.transfers().isEmpty());
+            assertTrue(reply + " must drop offers", state.fileOffers().isEmpty());
+            assertTrue(reply + " must notify staging discard", discards[0] > 0);
+            assertFalse(reply, state.hasRetainedResumeState());
+        }
+
+        // Legacy hosts that omit the binding keep the same-generation continuation only.
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("legacy-1", 2, "control", "scope-a", null)));
+        WorkHostState legacy = state();
+        legacy.applyStatusJson(Json.parseObject(STATUS_JSON));
+        legacy.start();
+        legacy.applyFileEvent(new WorkSessionBridge.FileEvent(
+                11L, "notes.txt", "download", "resumable", 10, 100, null));
+        legacy.markTransportLost();
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("legacy-2", 2, "control", "scope-a", null)));
+        legacy.resume();
+        assertEquals("Legacy same generation stays supported",
+                1, legacy.transfers().size());
+    }
+
+    @Test
+    public void detachedLostPermissionAndRegrantDiscardRetainedStateAndStaging() {
+        String binding = "fee1471200c4413891d90e8c64980b17";
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("first-token", 2, "control", "scope-a", binding)));
+        WorkHostState state = state();
+        final int[] discards = {0};
+        state.addListener(new WorkHostState.Listener() {
+            @Override public void onWorkStateChanged(@NonNull WorkHostState ignored) { }
+            @Override public void onRetainedFilesDiscarded() { discards[0]++; }
+        });
+        state.applyStatusJson(Json.parseObject(STATUS_JSON));
+        state.start();
+        state.applyFileEvent(new WorkSessionBridge.FileEvent(
+                11L, "notes.txt", "download", "resumable", 10, 100, null));
+        state.markTransportLost();
+        assertTrue(state.hasRetainedResumeState());
+
+        // Losing a file grant while detached discards retained state and staging.
+        String detached = STATUS_JSON
+                .replace("\"revision\":7", "\"revision\":8")
+                .replace("\"phase\":\"active\"", "\"phase\":\"detached\"")
+                .replace("\"controller\":{\"role\":\"control\",\"device\":\"Laptop\",\"since_unix_ms\":1792303200000},", "")
+                .replace("\"files_read\":true", "\"files_read\":false");
+        state.applyStatusJson(Json.parseObject(detached));
+        assertFalse(state.hasRetainedResumeState());
+        assertTrue(state.transfers().isEmpty());
+        assertEquals(1, discards[0]);
+
+        // Regranting later and even presenting the old binding cannot revive discarded state.
+        String regranted = detached.replace("\"files_read\":false", "\"files_read\":true");
+        state.applyStatusJson(Json.parseObject(regranted));
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("second-token", 3, "control", "scope-a", binding)));
+        state.resume();
+        assertTrue(state.transfers().isEmpty());
+        assertFalse(state.hasRetainedResumeState());
+    }
+
+    @Test
+    public void handoffEndBlockedAndStaleAttachReplyNeverCarryRetainedAuthority() {
+        String binding = "fee1471200c4413891d90e8c64980b17";
+        // Detached blocked/ended status discards retained state.
+        for (String phase : new String[]{"blocked", "ended"}) {
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                    boundTicket("first-token", 2, "control", "scope-a", binding)));
+            WorkHostState state = state();
+            state.applyStatusJson(Json.parseObject(STATUS_JSON));
+            state.start();
+            state.applyFileEvent(new WorkSessionBridge.FileEvent(
+                    11L, "notes.txt", "download", "resumable", 10, 100, null));
+            state.markTransportLost();
+            state.applyStatusJson(Json.parseObject(STATUS_JSON
+                    .replace("\"revision\":7", "\"revision\":8")
+                    .replace("\"phase\":\"active\"", "\"phase\":\"" + phase + "\"")));
+            assertTrue(phase, state.transfers().isEmpty());
+            assertFalse(phase, state.hasRetainedResumeState());
+        }
+
+        // Explicit handoff discards retained state.
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("first-token", 2, "control", "scope-a", binding)));
+        WorkHostState handoff = state();
+        handoff.applyStatusJson(Json.parseObject(STATUS_JSON));
+        handoff.start();
+        handoff.applyFileEvent(new WorkSessionBridge.FileEvent(
+                11L, "notes.txt", "download", "resumable", 10, 100, null));
+        handoff.markTransportLost();
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("retired", 2, "released", "released", null)));
+        handoff.handoff();
+        assertTrue(handoff.transfers().isEmpty());
+        assertFalse(handoff.hasRetainedResumeState());
+
+        // A delayed older attach reply cannot attach after a newer explicit intent.
+        List<Runnable> deferredWorker = new ArrayList<>();
+        WorkHostState stale = new WorkHostState(client(), deferredWorker::add, Runnable::run);
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("old-token", 2, "control", "scope-a", binding)));
+        stale.start();
+        assertEquals(1, deferredWorker.size());
+        Runnable oldStart = deferredWorker.remove(0);
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("new-token", 2, "control", "scope-a", binding)));
+        stale.watch();
+        assertEquals(1, deferredWorker.size());
+        oldStart.run();
+        assertFalse("Stale attach callback must not establish authority",
+                stale.hasAttachment());
+        assertFalse(stale.hasRetainedResumeState());
+        deferredWorker.remove(0).run();
+        assertTrue(stale.hasAttachment());
+        assertEquals("new-token", stale.lastTicket().token);
+    }
+
+    @Test
+    public void confirmedSwitchRotatesBindingPreservesTransfersAndContinuityAcrossDetach() {
+        String binding1 = "fee1471200c4413891d90e8c64980b17";
+        String binding2 = "b59e25a0250d4c6997dc645da1169197";
+        String status = STATUS_JSON.replace("\"displays\":2",
+                "\"capabilities\":{\"desktop_presentation\":true},\"displays\":2");
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket(1, "opaque-attachment", 2, "control", "apps", binding1)));
+        WorkHostState state = state();
+        state.applyStatusJson(Json.parseObject(status));
+        final List<String> confirmed = new ArrayList<>();
+        final int[] discards = {0};
+        state.addListener(new WorkHostState.Listener() {
+            @Override public void onWorkStateChanged(@NonNull WorkHostState ignored) { }
+            @Override public void onRetainedFilesDiscarded() { discards[0]++; }
+            @Override public boolean onPresentationSwitchConfirmed(
+                    @NonNull NativeWorkstation.AttachmentTicket previousTicket,
+                    @NonNull NativeWorkstation.AttachmentTicket ticket,
+                    @NonNull WorkHostState.AttachmentIdentity previousIdentity,
+                    @NonNull WorkHostState.AttachmentIdentity updatedIdentity,
+                    long requestId, long generation) {
+                confirmed.add(previousTicket.scope + ">" + ticket.scope + "@"
+                        + previousTicket.resumeBinding + ">" + ticket.resumeBinding
+                        + ":" + requestId + ":" + generation);
+                assertEquals(previousIdentity, state.currentAttachmentIdentity());
+                assertEquals(previousTicket, state.lastTicket());
+                assertEquals("control", updatedIdentity.role);
+                return true;
+            }
+        });
+        state.start();
+        WorkHostState.AttachmentIdentity before = state.currentAttachmentIdentity();
+        assertNotNull(before);
+        assertEquals("apps", before.scope);
+        state.applyFileEvent(new WorkSessionBridge.FileEvent(
+                11L, "notes.txt", "download", "resumable", 10, 100, null));
+        state.addFileOffer(new WorkHostState.FileOffer(
+                "offer-1", "slide.pdf", "download", 2048, true));
+        Set<String> audience = state.captureViewerAudienceSnapshot();
+        // The host returns the same live token + generation with target scope and rotated binding.
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket(2, "opaque-attachment", 2, "control", "desktop", binding2)));
+        state.switchToFullDesktopDisconnectingViewers(audience, before);
+        assertEquals(WorkHostState.PresentationKind.FULL_DESKTOP, state.presentationKind());
+        assertNull(state.lastError());
+        assertEquals(1, confirmed.size());
+        assertEquals("apps>desktop@" + binding1 + ">" + binding2 + ":2:2", confirmed.get(0));
+        assertEquals("desktop", state.lastTicket().scope);
+        assertEquals("opaque-attachment", state.lastTicket().token);
+        assertEquals(binding2, state.lastTicket().resumeBinding);
+        assertEquals(2L, state.lastTicket().generation);
+        WorkHostState.AttachmentIdentity switched = state.currentAttachmentIdentity();
+        assertNotNull(switched);
+        assertEquals(before.instanceId, switched.instanceId);
+        assertEquals(before.epoch, switched.epoch);
+        assertEquals("desktop", switched.scope);
+        assertEquals(2L, switched.generation);
+        assertEquals("Confirmed switch must preserve pending transfers",
+                1, state.transfers().size());
+        assertEquals("Confirmed switch must preserve pending offers",
+                1, state.fileOffers().size());
+        assertEquals("Confirmed switch must never discard staging", 0, discards[0]);
+
+        // Detach/resume after the switch: transfer state started or paused after the switch
+        // survives using the rotated binding and target scope; a stale old-scope resume is rejected.
+        state.applyFileEvent(new WorkSessionBridge.FileEvent(
+                11L, "notes.txt", "download", "resumable", 20, 100, null));
+        state.markTransportLost();
+        assertTrue(state.isDetached());
+        assertTrue(state.hasRetainedResumeState());
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket(3, "opaque-attachment-2", 3, "control", "desktop", binding2)));
+        state.resume();
+        assertNull(state.lastError());
+        assertTrue(state.hasAttachment());
+        assertEquals(3L, state.generation());
+        assertEquals(1, state.transfers().size());
+        assertEquals(20, state.transfers().get(0).bytesDone);
+        assertTrue(state.attachmentContinuedRetainedState(
+                state.currentAttachmentIdentity()));
+        assertEquals(0, discards[0]);
+    }
+
+    @Test
+    public void confirmedSwitchRejectsStaleWrongRoleMalformedAndUnsolicitedTickets() {
+        String binding1 = "fee1471200c4413891d90e8c64980b17";
+        String binding2 = "b59e25a0250d4c6997dc645da1169197";
+        String status = STATUS_JSON.replace("\"displays\":2",
+                "\"capabilities\":{\"desktop_presentation\":true},\"displays\":2");
+        String[] rejected = {
+                // stale request id
+                boundTicket(99, "opaque-attachment", 2, "control", "desktop", binding2),
+                // changed live token
+                boundTicket(2, "different-token", 2, "control", "desktop", binding2),
+                // wrong role
+                boundTicket(2, "opaque-attachment", 2, "viewer", "desktop", binding2),
+                // stale generation
+                boundTicket(2, "opaque-attachment", 3, "control", "desktop", binding2),
+                // unsolicited same-scope change
+                boundTicket(2, "opaque-attachment", 2, "control", "apps", binding2),
+                // missing rotated binding
+                boundTicket(2, "opaque-attachment", 2, "control", "desktop", null),
+                // unrotated binding
+                boundTicket(2, "opaque-attachment", 2, "control", "desktop", binding1),
+                // malformed binding
+                boundTicket(2, "opaque-attachment", 2, "control", "desktop",
+                        "FEE1471200C4413891D90E8C64980B17"),
+                // malformed port
+                boundTicket(2, "opaque-attachment", 2, "control", "desktop", binding2)
+                        .replace("\"work_port\":47991", "\"work_port\":0"),
+                // changed work port
+                boundTicket(2, "opaque-attachment", 2, "control", "desktop", binding2)
+                        .replace("\"work_port\":47991", "\"work_port\":48000"),
+        };
+        for (String reply : rejected) {
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                    boundTicket(1, "opaque-attachment", 2, "control", "apps", binding1)));
+            WorkHostState state = state();
+            state.applyStatusJson(Json.parseObject(status));
+            final int[] discards = {0};
+            state.addListener(new WorkHostState.Listener() {
+                @Override public void onWorkStateChanged(@NonNull WorkHostState ignored) { }
+                @Override public void onRetainedFilesDiscarded() { discards[0]++; }
+            });
+            state.start();
+            WorkHostState.AttachmentIdentity before = state.currentAttachmentIdentity();
+            NativeWorkstation.AttachmentTicket ticketBefore = state.lastTicket();
+            state.applyFileEvent(new WorkSessionBridge.FileEvent(
+                    11L, "notes.txt", "download", "resumable", 10, 100, null));
+            state.addFileOffer(new WorkHostState.FileOffer(
+                    "offer-1", "slide.pdf", "download", 2048, true));
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(reply));
+            state.switchToFullDesktopDisconnectingViewers(
+                    state.captureViewerAudienceSnapshot(), before);
+            assertNotNull(reply, state.lastError());
+            assertEquals(reply, WorkHostState.PresentationKind.APPS, state.presentationKind());
+            assertEquals(reply, before, state.currentAttachmentIdentity());
+            assertEquals(reply, ticketBefore, state.lastTicket());
+            assertTrue(reply, state.matchesAttachment(before));
+            assertTrue(reply, state.hasAttachment());
+            assertEquals(reply, "apps", state.lastTicket().scope);
+            assertEquals(reply, binding1, state.lastTicket().resumeBinding);
+            assertEquals(reply, 1, state.transfers().size());
+            assertEquals(reply, 1, state.fileOffers().size());
+            assertEquals(reply, 0, discards[0]);
+        }
+    }
 }

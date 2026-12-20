@@ -62,29 +62,86 @@ static void createSwapchain(bool enabled, VkPresentModeKHR mode, VkResult first,
     assert(result == (fallback ? retry : first));
 }
 
+static void chainLinksBothFeatureStructs() {
+    FrontBufferCompression control;
+    control.images.pNext = nullptr;
+    int sentinel = 0;
+    control.swapchains.pNext = &sentinel;
+    void* head = control.chain(nullptr);
+    assert(head == &control.images);
+    assert(control.images.pNext == &control.swapchains);
+    assert(control.swapchains.pNext == nullptr);
+    head = control.chain(&sentinel);
+    assert(head == &control.images);
+    assert(control.images.pNext == &control.swapchains);
+    assert(control.swapchains.pNext == &sentinel);
+}
+
 static void onlyReportDisabledWhenConfirmed() {
     static VkImageCompressionFlagsEXT flags;
+    static bool writeFlags = true;
     const auto query = [](VkDevice, VkImage, const VkImageSubresource2EXT* subresource, VkSubresourceLayout2EXT* layout) {
         assert(subresource->imageSubresource.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT);
         auto* properties = static_cast<VkImageCompressionPropertiesEXT*>(layout->pNext);
         assert(properties->sType == VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_PROPERTIES_EXT);
-        properties->imageCompressionFlags = flags;
+        assert(properties->imageCompressionFlags == VK_IMAGE_COMPRESSION_FLAG_BITS_MAX_ENUM_EXT);
+        if (writeFlags) properties->imageCompressionFlags = flags;
     };
     FrontBufferCompression compression;
     auto state = [&] { return compression.reported(query, VK_NULL_HANDLE, VK_NULL_HANDLE); };
+    auto detail = [&] { return compression.report(query, VK_NULL_HANDLE, VK_NULL_HANDLE); };
     flags = VK_IMAGE_COMPRESSION_DISABLED_EXT;
     assert(!strcmp(state(), "unknown"));
     compression.enabled = true;
     assert(!strcmp(compression.reported(nullptr, VK_NULL_HANDLE, VK_NULL_HANDLE), "unknown"));
-    assert(!strcmp(state(), "disabled"));
+
+    // Untouched pNext must report unknown / DefaultOrUnknown rather than aliasing VK_IMAGE_COMPRESSION_DEFAULT_EXT (0).
+    writeFlags = false;
+    auto untouched = detail();
+    assert(!strcmp(untouched.label, "unknown")
+           && untouched.state == FrontBufferCompression::State::DefaultOrUnknown
+           && !untouched.disabledConfirmed
+           && !untouched.compressionConfirmedActive
+           && untouched.compressionMayBeActive());
+
+    writeFlags = true;
+    flags = VK_IMAGE_COMPRESSION_DISABLED_EXT;
+    auto disabled = detail();
+    assert(!strcmp(disabled.label, "disabled")
+           && disabled.state == FrontBufferCompression::State::ConfirmedDisabled
+           && disabled.disabledConfirmed
+           && !disabled.compressionConfirmedActive
+           && !disabled.compressionMayBeActive());
+
+    // Default behavior must be classified as DefaultOrUnknown (may be active), NOT ConfirmedActive.
     flags = VK_IMAGE_COMPRESSION_DEFAULT_EXT;
-    assert(strstr(state(), "default"));
+    auto def = detail();
+    assert(strstr(def.label, "default")
+           && def.state == FrontBufferCompression::State::DefaultOrUnknown
+           && !def.disabledConfirmed
+           && !def.compressionConfirmedActive
+           && def.compressionMayBeActive());
+
+    flags = VK_IMAGE_COMPRESSION_FIXED_RATE_DEFAULT_EXT;
+    auto fixedDef = detail();
+    assert(strstr(fixedDef.label, "fixed rate")
+           && fixedDef.state == FrontBufferCompression::State::ConfirmedActive
+           && !fixedDef.disabledConfirmed
+           && fixedDef.compressionConfirmedActive
+           && fixedDef.compressionMayBeActive());
+
     flags = VK_IMAGE_COMPRESSION_FIXED_RATE_EXPLICIT_EXT;
-    assert(!strcmp(state(), "fixed rate"));
+    auto fixed = detail();
+    assert(!strcmp(fixed.label, "fixed rate")
+           && fixed.state == FrontBufferCompression::State::ConfirmedActive
+           && !fixed.disabledConfirmed
+           && fixed.compressionConfirmedActive
+           && fixed.compressionMayBeActive());
 }
 
 int main() {
     bothFeaturesAreRequired();
+    chainLinksBothFeatureStructs();
     for (auto mode : {VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_MAILBOX_KHR}) {
         createSwapchain(true, mode, VK_ERROR_INITIALIZATION_FAILED);
     }

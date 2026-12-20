@@ -13,6 +13,7 @@ import android.view.Surface;
 
 import androidx.annotation.NonNull;
 
+import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -100,8 +101,21 @@ public class WorkVideoDecoderTest {
         }
     }
 
-    private static Surface surface() {
-        return new Surface(new SurfaceTexture(0));
+    private final List<Surface> surfaces = new ArrayList<>();
+    private final List<SurfaceTexture> textures = new ArrayList<>();
+
+    private Surface surface() {
+        SurfaceTexture texture = new SurfaceTexture(0);
+        textures.add(texture);
+        Surface surface = new Surface(texture);
+        surfaces.add(surface);
+        return surface;
+    }
+
+    @After
+    public void releaseTestSurfaces() {
+        for (Surface surface : surfaces) surface.release();
+        for (SurfaceTexture texture : textures) texture.release();
     }
 
     private static WorkVideoDecoder.Frame frame(long window, String codec, int width, int height,

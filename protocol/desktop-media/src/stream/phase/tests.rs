@@ -622,17 +622,43 @@ fn the_answers_are_polled_before_the_hold_and_the_present() {
     assert!(present.find("self.held_clock.presented(").unwrap() > present.find("self.kms_flip(").unwrap());
 }
 
+fn compact_ws(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    let mut prev_space = false;
+    for ch in source.chars() {
+        if ch.is_whitespace() {
+            if !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            out.push(ch);
+            prev_space = false;
+        }
+    }
+    out
+}
+
 #[test]
 fn with_frame_warp_the_hold_comes_before_its_shift() {
     let render = include_str!("../render.rs");
     let present = function(render, "pub fn present(");
     assert!(present.find("self.hold_for_turn_lending(").unwrap() < present.find("warp.draw()").unwrap());
     // Held once: the presents themselves hold only without Frame Warp (KMS's commit lends the input with Frame Warp too, but holds only without it).
-    for flip in ["fn render_flip(", "fn kms_flip(&mut self, window"] {
+    for flip in ["fn render_flip(", "fn kms_flip("] {
         let body = function(render, flip);
         for (at, _) in body.match_indices("self.hold_for_turn(") {
-            let line = body[..at].rsplit('\n').next().unwrap();
-            assert!(line.contains("self.frame_warp.is_none()"), "{flip}");
+            let prefix = compact_ws(&body[..at]);
+            let stmt = prefix.rsplit([';', '{']).next().unwrap_or("");
+            let cond = prefix[..prefix.len().saturating_sub(stmt.len())]
+                .trim_end_matches('{')
+                .rsplit([';', '}'])
+                .next()
+                .unwrap_or("");
+            assert!(
+                stmt.contains("self.frame_warp.is_none()") || cond.contains("self.frame_warp.is_none()"),
+                "{flip}: {cond} {{ {stmt} }}"
+            );
         }
     }
 }
@@ -642,11 +668,11 @@ fn with_frame_warp_the_hold_comes_before_its_shift() {
 #[test]
 fn input_is_lent_while_a_hold_waits() {
     let render = include_str!("../render.rs");
-    let lending = function(render, "fn hold_for_turn_lending(");
+    let lending = compact_ws(function(render, "fn hold_for_turn_lending(")).replace(" .", ".");
     let lent = lending.find("self.direct_motion.presenting(Some(").expect("lends the input");
     let hold = lending.find("self.hold_for_turn(").unwrap();
     assert!(lent < hold && hold < lending.find("self.direct_motion.presenting(None)").unwrap());
-    let kms = function(render, "fn kms_flip(&mut self, window");
+    let kms = compact_ws(function(render, "fn kms_flip(")).replace(" .", ".");
     let lent = kms.find("self.direct_motion.presenting(Some(").expect("KMS lends the input");
     let hold = kms.find("self.hold_for_turn(").unwrap();
     let commit = kms.find("Scanout::commit").unwrap();
@@ -656,12 +682,12 @@ fn input_is_lent_while_a_hold_waits() {
     // With Frame Warp too: its hold before the shift gave the input back (never nested), and the
     // commit still waits for the turn's refresh.
     assert!(kms.contains("let holds = picture && self.vrr.held(") && kms.contains("let lends = holds || "), "lent whether or not Frame Warp held before");
-    let lend_line = kms[..lent].rsplit('\n').next().unwrap();
-    assert!(lend_line.contains("if lends {"), "{lend_line}");
-    let back_line = kms[..back].rsplit('\n').next().unwrap();
-    assert!(back_line.contains("if lends {"), "given back on the same condition: {back_line}");
+    let lend_prefix = kms[..lent].trim_end();
+    assert!(lend_prefix.ends_with("if lends {"), "{lend_prefix}");
+    let back_prefix = kms[..back].trim_end();
+    assert!(back_prefix.ends_with("if lends {"), "given back on the same condition: {back_prefix}");
     // Without Frame Warp the renderer's present lends it before its own hold.
-    let flip = function(render, "fn render_flip(");
+    let flip = compact_ws(function(render, "fn render_flip(")).replace(" .", ".");
     assert!(flip.find("self.direct_motion.presenting(Some(").unwrap() < flip.find("self.hold_for_turn(").unwrap());
 }
 

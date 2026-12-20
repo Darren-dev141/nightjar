@@ -20,8 +20,8 @@ use nightjar_core::control::HdrMetadata;
 use sdl3_sys::everything::*;
 
 use super::kms_overlay::{
-    clear_rect_bytes, overlay_commit_mode, overlay_keeps_frame, sync_overlay_rect, DirtyRect,
-    OverlayBuffers, OverlayCommit,
+    DirtyRect, OverlayBuffers, OverlayCommit, clear_rect_bytes, overlay_commit_mode,
+    overlay_keeps_frame, sync_overlay_rect,
 };
 use super::pipeline::Decoded;
 use super::present::Pending;
@@ -30,7 +30,11 @@ use crate::kms::plan::{self, Layout, Object, Plane};
 
 mod atomic;
 mod fb_cache;
-use fb_cache::{FbCache, FbKey, FB_CACHE_CAPACITY};
+mod gpu_overlay;
+mod late_commit;
+use fb_cache::{FB_CACHE_CAPACITY, FbCache, FbKey};
+use gpu_overlay::GpuOverlayTargets;
+use late_commit::{CommitOutcome, LateCommit};
 
 /// The stream's scaling: a picture's size and the CRTC's to the picture's rect on it.
 type Viewport<'a> = dyn Fn((i32, i32), (i32, i32)) -> (f32, f32, f32, f32) + 'a;
@@ -59,7 +63,9 @@ pub fn possible(video_planes: bool, renderer_name: &str) -> Result<(), String> {
         return Err("the Video planes setting is off".into());
     }
     if !matches!(renderer_name, "opengl" | "opengles2") {
-        return Err(format!("the {renderer_name:?} renderer has the display to itself (video planes need OpenGL)"));
+        return Err(format!(
+            "the {renderer_name:?} renderer has the display to itself (video planes need OpenGL)"
+        ));
     }
     Ok(())
 }
@@ -69,7 +75,13 @@ pub fn possible(video_planes: bool, renderer_name: &str) -> Result<(), String> {
 pub fn renderer_work(settings: &crate::config::Settings) -> Option<&'static str> {
     [
         // MetalFX is macOS's and never runs here: as Bilinear, as `kms::without_gpu` keeps it.
-        (!matches!(settings.upscaling, crate::config::Upscaling::Bilinear | crate::config::Upscaling::MetalFx), "Upscaling"),
+        (
+            !matches!(
+                settings.upscaling,
+                crate::config::Upscaling::Bilinear | crate::config::Upscaling::MetalFx
+            ),
+            "Upscaling",
+        ),
         (settings.frame_warp, "Frame Warp"),
         (settings.codec.is_pyrowave(), "PyroWave"),
         (settings.prefer_yuv444, "4:4:4 full color"),
@@ -90,7 +102,13 @@ pub fn planned(settings: &crate::config::Settings, renderer_name: &str) -> Resul
 /// SDL's DRM descriptor for `window` on the KMSDRM video driver.
 fn sdl_fd(window: *mut SDL_Window) -> Option<RawFd> {
     // SAFETY: a live window and SDL's property name.
-    let fd = unsafe { SDL_GetNumberProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_KMSDRM_DRM_FD_NUMBER, -1) };
+    let fd = unsafe {
+        SDL_GetNumberProperty(
+            SDL_GetWindowProperties(window),
+            SDL_PROP_WINDOW_KMSDRM_DRM_FD_NUMBER,
+            -1,
+        )
+    };
     (fd >= 0).then_some(fd as RawFd)
 }
 
@@ -99,19 +117,30 @@ fn display_size(window: *mut SDL_Window) -> (u32, u32) {
     // SAFETY: a live window; SDL returns a mode it owns, or null.
     unsafe {
         let mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
-        if mode.is_null() { (0, 0) } else { ((*mode).w.max(0) as u32, (*mode).h.max(0) as u32) }
+        if mode.is_null() {
+            (0, 0)
+        } else {
+            ((*mode).w.max(0) as u32, (*mode).h.max(0) as u32)
+        }
     }
 }
 
 /// The card and the window's output on it, with the CRTC's mode and the connector's modes.
-pub(super) fn open_card(window: *mut SDL_Window) -> Result<(Card, plan::Output, ModeInfo, Vec<ModeInfo>), String> {
+pub(super) fn open_card(
+    window: *mut SDL_Window,
+) -> Result<(Card, plan::Output, ModeInfo, Vec<ModeInfo>), String> {
     let fd = sdl_fd(window).ok_or("SDL gives no DRM descriptor for the window")?;
     let card = Card::new(fd)?;
-    let outputs = card.outputs().map_err(|e| format!("the outputs cannot be read: {e}"))?;
+    let outputs = card
+        .outputs()
+        .map_err(|e| format!("the outputs cannot be read: {e}"))?;
     let list: Vec<plan::Output> = outputs.iter().map(|(o, ..)| o.clone()).collect();
     let (w, h) = display_size(window);
     let chosen = plan::pick_output(&list, w, h)?.connector_id;
-    let (output, mode, modes) = outputs.into_iter().find(|(o, ..)| o.connector_id == chosen).ok_or("the output went away")?;
+    let (output, mode, modes) = outputs
+        .into_iter()
+        .find(|(o, ..)| o.connector_id == chosen)
+        .ok_or("the output went away")?;
     Ok((card, output, mode, modes))
 }
 
@@ -119,14 +148,26 @@ pub(super) fn open_card(window: *mut SDL_Window) -> Result<(Card, plan::Output, 
 /// it takes PQ. For the HDR check before a stream; Err says why not.
 pub fn display_hdr(window: *mut SDL_Window) -> Result<(), String> {
     let (card, output, ..) = open_card(window)?;
-    let connector = card.props(output.connector_id, drm::OBJECT_CONNECTOR).map_err(|e| e.to_string())?;
+    let connector = card
+        .props(output.connector_id, drm::OBJECT_CONNECTOR)
+        .map_err(|e| e.to_string())?;
     let caps = caps_of(&connector, &Props::default());
     if !caps.hdr() {
-        return Err(format!("{} has no HDR output (HDR_OUTPUT_METADATA and BT2020 colorimetry)", output.name));
+        return Err(format!(
+            "{} has no HDR output (HDR_OUTPUT_METADATA and BT2020 colorimetry)",
+            output.name
+        ));
     }
-    let edid = connector.value("EDID").filter(|&id| id != 0).and_then(|id| card.blob(id as u32).ok()).unwrap_or_default();
+    let edid = connector
+        .value("EDID")
+        .filter(|&id| id != 0)
+        .and_then(|id| card.blob(id as u32).ok())
+        .unwrap_or_default();
     if !plan::edid_supports_pq(&edid) {
-        return Err(format!("the display on {} does not say it takes HDR10 (PQ)", output.name));
+        return Err(format!(
+            "the display on {} does not say it takes HDR10 (PQ)",
+            output.name
+        ));
     }
     Ok(())
 }
@@ -138,21 +179,109 @@ fn caps_of(connector: &Props, crtc: &Props) -> plan::Caps {
         content_type: connector.enum_value("content type", "Game").is_some(),
         hdr_metadata: connector.has("HDR_OUTPUT_METADATA"),
         colorspace_bt2020: connector.enum_value("Colorspace", "BT2020_RGB").is_some(),
-        max_bpc: connector.get("max bpc").and_then(|(info, value)| info.range.map(|(_, top)| (top, *value))),
+        max_bpc: connector
+            .get("max bpc")
+            .and_then(|(info, value)| info.range.map(|(_, top)| (top, *value))),
     }
+}
+
+/// Backing storage for the double-buffered KMS overlay plane.
+enum OverlayBacking {
+    /// Zero-copy GPU-rendered DMA-BUF framebuffers exported from SDL's OpenGL render targets.
+    GpuDmabuf {
+        fbs: [Framebuffer; 2],
+        format: u32,
+        modifier: u64,
+    },
+    /// CPU-mapped ARGB8888 dumb buffers (filled either by dirty-rect GPU readback or software canvas).
+    Dumb {
+        buffers: Vec<DumbBuffer>,
+        /// Non-transparent rectangle currently written in each dumb buffer, so updates zero only
+        /// stale spans from two updates ago instead of touching the whole 4K write-combined mapping.
+        buffer_dirty: [Option<DirtyRect>; 2],
+    },
 }
 
 /// The overlay plane's two buffers and which one is on the screen.
 struct OverlayPlane {
     plane: u32,
-    buffers: Vec<DumbBuffer>,
+    backing: OverlayBacking,
     front: usize,
     shown: bool,
     /// What the next commit does to it: Some(true) shows the other buffer, Some(false) hides it.
     change: Option<bool>,
-    /// Non-transparent rectangle currently written in each dumb buffer, so updates zero only stale
-    /// spans from two updates ago instead of touching the whole 4K write-combined mapping.
-    buffer_dirty: [Option<DirtyRect>; 2],
+}
+
+impl OverlayPlane {
+    fn fb_id(&self, slot: usize) -> u32 {
+        match &self.backing {
+            OverlayBacking::GpuDmabuf { fbs, .. } => fbs[slot & 1].id,
+            OverlayBacking::Dumb { buffers, .. } => buffers[slot & 1].fb,
+        }
+    }
+
+    fn description(&self, gpu_canvas: bool) -> String {
+        match &self.backing {
+            OverlayBacking::GpuDmabuf {
+                format, modifier, ..
+            } => {
+                let layout = if *modifier == plan::MOD_INVALID {
+                    "implicit".to_owned()
+                } else {
+                    format!("modifier {modifier:#x}")
+                };
+                format!("GPU DMA-BUF {} {layout}", plan::fourcc_name(*format))
+            }
+            OverlayBacking::Dumb { .. } if gpu_canvas => "GPU readback".to_owned(),
+            OverlayBacking::Dumb { .. } => "software".to_owned(),
+        }
+    }
+}
+
+/// How egui paints the KMS overlay before committing it to the overlay plane.
+enum OverlayCanvas {
+    /// Double-buffered OpenGL/GLES2 render targets on SDL's live window renderer (nightjar#419).
+    Gpu(GpuOverlayTargets),
+    /// Software ARGB8888 surface fallback when GPU render targets are unavailable.
+    Software {
+        canvas: *mut SDL_Surface,
+        renderer: *mut SDL_Renderer,
+        dirty: Option<DirtyRect>,
+    },
+}
+
+impl OverlayCanvas {
+    fn renderer(&self) -> *mut SDL_Renderer {
+        match self {
+            Self::Gpu(gpu) => gpu.renderer(),
+            Self::Software { renderer, .. } => *renderer,
+        }
+    }
+
+    fn is_gpu(&self) -> bool {
+        matches!(self, Self::Gpu(_))
+    }
+
+    fn reset_render_target(&mut self) {
+        if let Self::Gpu(gpu) = self {
+            gpu.reset_render_target();
+        }
+    }
+}
+
+impl Drop for OverlayCanvas {
+    fn drop(&mut self) {
+        if let Self::Software {
+            canvas, renderer, ..
+        } = self
+        {
+            // SAFETY: our own software renderer and canvas; GUI textures were detached first.
+            unsafe {
+                SDL_DestroyRenderer(*renderer);
+                SDL_DestroySurface(*canvas);
+            }
+        }
+    }
 }
 
 /// The card's state the stream started from: its planes, connector and CRTC with their values.
@@ -265,14 +394,13 @@ pub struct Scanout {
     async_cap: bool,
     async_failed: bool,
     async_retention: AsyncRetention<Pending>,
+    late_commit: LateCommit,
     commit_times: plan::CommitTimes,
     /// What a picture's commit is made of and handed the kernel as, kept from commit to commit.
     commit_sets: Vec<(u32, u32, u64)>,
     commit_buffers: plan::AtomicBuffers,
-    /// The software renderer and its canvas the overlay is painted on.
-    canvas: *mut SDL_Surface,
-    overlay_renderer: *mut SDL_Renderer,
-    canvas_dirty: Option<DirtyRect>,
+    /// The GPU render targets (preferred) or software renderer + canvas the overlay is painted on.
+    overlay_canvas: OverlayCanvas,
     engaged: Option<Engaged>,
     off: Option<String>,
 }
@@ -280,7 +408,12 @@ pub struct Scanout {
 impl Scanout {
     /// A stream's planes, armed: they take the stream from its first picture (`prepare`). None
     /// after a log line when they cannot be used.
-    pub fn open(window: *mut SDL_Window, renderer_name: &str, settings: &crate::config::Settings, wishes: Wishes) -> Option<Self> {
+    pub fn open(
+        window: *mut SDL_Window,
+        renderer_name: &str,
+        settings: &crate::config::Settings,
+        wishes: Wishes,
+    ) -> Option<Self> {
         if let Err(why) = planned(settings, renderer_name) {
             if crate::kms::active() {
                 eprintln!("nightjar: kms: the stream is drawn by the renderer: {why}");
@@ -290,7 +423,9 @@ impl Scanout {
         match Self::try_open(window, wishes) {
             Ok(scanout) => Some(scanout),
             Err(why) => {
-                eprintln!("nightjar: kms: video planes unavailable, the stream is drawn by the renderer: {why}");
+                eprintln!(
+                    "nightjar: kms: video planes unavailable, the stream is drawn by the renderer: {why}"
+                );
                 None
             }
         }
@@ -300,30 +435,61 @@ impl Scanout {
         let (card, output, mode, _) = open_card(window)?;
         let async_cap = card.atomic_async();
         let (w, h) = (u32::from(mode.hdisplay), u32::from(mode.vdisplay));
-        // SAFETY: a new surface of SDL's own and a software renderer on it, both freed in Drop.
-        let (canvas, overlay_renderer) = unsafe {
-            let canvas = SDL_CreateSurface(w as i32, h as i32, SDL_PIXELFORMAT_ARGB8888);
-            if canvas.is_null() {
-                return Err(format!("no overlay canvas: {}", crate::sdl::error()));
+        let overlay_canvas = match GpuOverlayTargets::try_open(window, w, h) {
+            Ok(gpu) => OverlayCanvas::Gpu(gpu),
+            Err(why) => {
+                eprintln!(
+                    "nightjar: kms: GPU overlay target unavailable ({why}); using software overlay canvas"
+                );
+                // SAFETY: a new surface of SDL's own and a software renderer on it, both freed in Drop.
+                let (canvas, renderer) = unsafe {
+                    let canvas = SDL_CreateSurface(w as i32, h as i32, SDL_PIXELFORMAT_ARGB8888);
+                    if canvas.is_null() {
+                        return Err(format!("no overlay canvas: {}", crate::sdl::error()));
+                    }
+                    let renderer = SDL_CreateSoftwareRenderer(canvas);
+                    if renderer.is_null() {
+                        SDL_DestroySurface(canvas);
+                        return Err(format!("no overlay renderer: {}", crate::sdl::error()));
+                    }
+                    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+                    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+                    SDL_RenderClear(renderer);
+                    SDL_FlushRenderer(renderer);
+                    (canvas, renderer)
+                };
+                OverlayCanvas::Software {
+                    canvas,
+                    renderer,
+                    dirty: None,
+                }
             }
-            let renderer = SDL_CreateSoftwareRenderer(canvas);
-            if renderer.is_null() {
-                SDL_DestroySurface(canvas);
-                return Err(format!("no overlay renderer: {}", crate::sdl::error()));
-            }
-            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
-            SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
-            SDL_RenderClear(renderer);
-            SDL_FlushRenderer(renderer);
-            (canvas, renderer)
         };
         eprintln!(
             "nightjar: kms: video planes armed on {} ({w}x{h} at {:.2} Hz), async flips {}",
             output.name,
             mode.refresh_hz(),
-            if async_cap { "available" } else { "unavailable" }
+            if async_cap {
+                "available"
+            } else {
+                "unavailable"
+            }
         );
-        Ok(Self { card, output, wishes, async_cap, async_failed: false, async_retention: AsyncRetention::default(), commit_times: plan::CommitTimes::default(), commit_sets: Vec::new(), commit_buffers: plan::AtomicBuffers::default(), canvas, overlay_renderer, canvas_dirty: None, engaged: None, off: None })
+        Ok(Self {
+            card,
+            output,
+            wishes,
+            async_cap,
+            async_failed: false,
+            async_retention: AsyncRetention::default(),
+            late_commit: LateCommit::default(),
+            commit_times: plan::CommitTimes::default(),
+            commit_sets: Vec::new(),
+            commit_buffers: plan::AtomicBuffers::default(),
+            overlay_canvas,
+            engaged: None,
+            off: None,
+        })
     }
 
     /// The planes show the stream.
@@ -339,7 +505,12 @@ impl Scanout {
     /// Readies `decoded` for the next commit, engaging on the first picture. A picture that is
     /// not a VA-API DMA-BUF export, or fails, gives the planes up (the stream goes back to the
     /// renderer) and says why.
-    pub fn prepare(&mut self, decoded: &Decoded, hdr: Option<HdrMetadata>, viewport: impl Fn((i32, i32), (i32, i32)) -> (f32, f32, f32, f32)) -> Result<(), String> {
+    pub fn prepare(
+        &mut self,
+        decoded: &Decoded,
+        hdr: Option<HdrMetadata>,
+        viewport: impl Fn((i32, i32), (i32, i32)) -> (f32, f32, f32, f32),
+    ) -> Result<(), String> {
         if let Some(why) = &self.off {
             return Err(why.clone());
         }
@@ -350,7 +521,9 @@ impl Scanout {
         result
     }
 
-    fn export_layout(export: &crate::dmabuf::Export) -> Result<(plan::FbLayout, [i32; 4], usize), String> {
+    fn export_layout(
+        export: &crate::dmabuf::Export,
+    ) -> Result<(plan::FbLayout, [i32; 4], usize), String> {
         let descriptor = export.descriptor()?;
         let layout = plan::fb_layout(descriptor)?;
         let count = (descriptor.num_objects as usize).min(4);
@@ -361,45 +534,87 @@ impl Scanout {
         Ok((layout, fds, count))
     }
 
-    fn prepare_inner(&mut self, decoded: &Decoded, hdr: Option<HdrMetadata>, viewport: &Viewport<'_>) -> Result<(), String> {
-        let frame = decoded.picture.frame().ok_or("the picture is not a decoded frame")?;
-        let export = frame.dmabuf().ok_or("the picture is not a VA-API DMA-BUF export")?;
+    fn prepare_inner(
+        &mut self,
+        decoded: &Decoded,
+        hdr: Option<HdrMetadata>,
+        viewport: &Viewport<'_>,
+    ) -> Result<(), String> {
+        let frame = decoded
+            .picture
+            .frame()
+            .ok_or("the picture is not a decoded frame")?;
+        let export = frame
+            .dmabuf()
+            .ok_or("the picture is not a VA-API DMA-BUF export")?;
         let info = frame.info();
         let visible = decoded.visible.unwrap_or((info.width, info.height));
         // A kept framebuffer is found without exporting the surface again: only a new one exports.
-        let (key, generation) = (FbKey { surface: export.surface() }, export.generation());
+        let (key, generation) = (
+            FbKey {
+                surface: export.surface(),
+            },
+            export.generation(),
+        );
         let color = (decoded.setup.color_space, decoded.setup.color_range);
         if self.engaged.is_none() {
             let (layout, fds, n) = Self::export_layout(export)?;
-            if !(layout.modifier == plan::MOD_INVALID || layout.modifier == plan::MOD_LINEAR || self.card.modifiers()) {
+            if !(layout.modifier == plan::MOD_INVALID
+                || layout.modifier == plan::MOD_LINEAR
+                || self.card.modifiers())
+            {
                 return Err("the card takes no framebuffer modifiers".into());
             }
-            let fb = self.card.add_dmabuf_fb(&layout, &fds[..n]).map_err(|e| format!("the first picture's framebuffer cannot be made: {e}"))?;
+            let fb = self
+                .card
+                .add_dmabuf_fb(&layout, &fds[..n])
+                .map_err(|e| format!("the first picture's framebuffer cannot be made: {e}"))?;
             // SAFETY: the frames context of the live picture.
             let pool = unsafe { crate::dmabuf::FramesRef::of(export.frames()) };
-            return self.engage(layout, fb, (key, generation, pool), visible, (hdr, color), viewport);
+            return self.engage(
+                layout,
+                fb,
+                (key, generation, pool),
+                visible,
+                (hdr, color),
+                viewport,
+            );
         }
         let prev_fb = self.async_retention.prev_fb;
         let card = &self.card;
         let engaged = self.engaged.as_mut().expect("engaged");
         // A new pool (a new stream mode, a decoder made again): its surfaces are other buffers.
         if engaged.generation != Some(generation) {
-            engaged.retired.extend(engaged.fbs.take_all().into_iter().map(|(fb, _)| fb));
+            engaged
+                .retired
+                .extend(engaged.fbs.take_all().into_iter().map(|(fb, _)| fb));
             engaged.generation = Some(generation);
             // SAFETY: the frames context of the live picture.
             engaged.pool = unsafe { crate::dmabuf::FramesRef::of(export.frames()) };
         }
         let (fb, rect) = if let Some((fb, layout)) = engaged.fbs.get(key) {
             engaged.fbs_reused += 1;
-            (fb.id, picture_rect(&engaged.snapshot.mode, layout, visible, viewport))
+            (
+                fb.id,
+                picture_rect(&engaged.snapshot.mode, layout, visible, viewport),
+            )
         } else {
             let (layout, fds, n) = Self::export_layout(export)?;
             if engaged.format != (layout.format, layout.modifier) {
-                return Err(format!("the pictures changed to {} with modifier {:#x}, which the plane was not chosen for", plan::fourcc_name(layout.format), layout.modifier));
+                return Err(format!(
+                    "the pictures changed to {} with modifier {:#x}, which the plane was not chosen for",
+                    plan::fourcc_name(layout.format),
+                    layout.modifier
+                ));
             }
-            let fb = card.add_dmabuf_fb(&layout, &fds[..n]).map_err(|e| format!("a picture's framebuffer cannot be made: {e}"))?;
+            let fb = card
+                .add_dmabuf_fb(&layout, &fds[..n])
+                .map_err(|e| format!("a picture's framebuffer cannot be made: {e}"))?;
             engaged.fbs_made += 1;
-            let (id, rect) = (fb.id, picture_rect(&engaged.snapshot.mode, &layout, visible, viewport));
+            let (id, rect) = (
+                fb.id,
+                picture_rect(&engaged.snapshot.mode, &layout, visible, viewport),
+            );
             // What the cache puts out may still be on the screen: removed after the next commit.
             let (shown, next) = (engaged.shown_fb, engaged.next_fb);
             let out = engaged.fbs.insert(key, (fb, layout), |(fb, _)| {
@@ -420,16 +635,28 @@ impl Scanout {
     /// The card's planes, connector, CRTC and modes now.
     fn read_state(&self) -> Result<Snapshot, String> {
         let card = &self.card;
-        let planes = card.planes().map_err(|e| format!("the planes cannot be read: {e}"))?;
-        let connector = card.props(self.output.connector_id, drm::OBJECT_CONNECTOR).map_err(|e| format!("the connector cannot be read: {e}"))?;
-        let crtc = card.props(self.output.crtc_id, drm::OBJECT_CRTC).map_err(|e| format!("the CRTC cannot be read: {e}"))?;
+        let planes = card
+            .planes()
+            .map_err(|e| format!("the planes cannot be read: {e}"))?;
+        let connector = card
+            .props(self.output.connector_id, drm::OBJECT_CONNECTOR)
+            .map_err(|e| format!("the connector cannot be read: {e}"))?;
+        let crtc = card
+            .props(self.output.crtc_id, drm::OBJECT_CRTC)
+            .map_err(|e| format!("the CRTC cannot be read: {e}"))?;
         let (_, mode, modes) = card
             .outputs()
             .map_err(|e| format!("the outputs cannot be read: {e}"))?
             .into_iter()
             .find(|(o, ..)| o.connector_id == self.output.connector_id)
             .ok_or("the output is no longer driven")?;
-        Ok(Snapshot { planes, connector, crtc, mode, modes })
+        Ok(Snapshot {
+            planes,
+            connector,
+            crtc,
+            mode,
+            modes,
+        })
     }
 
     /// Whether the stream's display plane is currently engaged with VRR active (`Some(true)` /
@@ -453,74 +680,158 @@ impl Scanout {
         self.wishes.tearing = tearing;
     }
 
-    /// The software renderer for the overlay plane, without clearing its canvas (`clear_overlay_canvas`
+    /// The renderer for the overlay plane (SDL's OpenGL renderer targeting an offscreen overlay
+    /// texture, or the software fallback renderer), without clearing its canvas (`clear_overlay_canvas`
     /// runs only on frames that actually repaint the overlay); None while planes are not engaged.
     pub fn overlay_target(&self) -> Option<*mut SDL_Renderer> {
-        self.engaged().then_some(self.overlay_renderer)
+        self.engaged().then(|| self.overlay_canvas.renderer())
     }
 
     /// Whether the overlay plane already shows the last painted frame with no pending flip/hide, so
-    /// an unchanged overlay needs neither canvas clear, software rasterization, nor buffer copy.
+    /// an unchanged overlay needs neither canvas clear, rasterization, nor buffer sync.
     pub fn overlay_keeps_frame(&self) -> bool {
-        self.engaged
-            .as_ref()
-            .is_some_and(|e| overlay_keeps_frame(self.off.is_none(), e.overlay.shown, e.overlay.change))
+        self.engaged.as_ref().is_some_and(|e| {
+            overlay_keeps_frame(self.off.is_none(), e.overlay.shown, e.overlay.change)
+        })
     }
 
-    /// Clears only the rectangle the previous overlay pass painted onto the software canvas.
+    /// Prepares the overlay canvas for a fresh egui pass: binds and clears the back GPU render
+    /// target, or zeroes only the previous dirty rectangle on the software fallback surface.
     pub fn clear_overlay_canvas(&mut self) {
-        let Some(dirty) = self.canvas_dirty.take() else { return };
-        // SAFETY: our own live software renderer and ARGB8888 surface.
-        unsafe {
-            SDL_FlushRenderer(self.overlay_renderer);
-            let canvas = &*self.canvas;
-            let width = canvas.w.max(0) as u32;
-            let height = canvas.h.max(0) as u32;
-            clear_rect_bytes(canvas.pixels.cast::<u8>(), canvas.pitch.max(0) as usize, width, height, dirty);
-        }
-    }
-
-    /// Syncs the newly painted `bounds` (`[x0, y0, x1, y1]` in pixels) from the software canvas
-    /// into the back dumb buffer, zeroing any stale region left in that buffer from two updates ago.
-    /// `None` hides the overlay plane if it was shown.
-    pub fn overlay_drawn(&mut self, bounds: Option<[i32; 4]>) {
         if self.off.is_some() {
             return;
         }
-        let Some(engaged) = self.engaged.as_mut() else { return };
+        let Some(engaged) = self.engaged.as_ref() else {
+            return;
+        };
         let back = 1 - engaged.overlay.front;
-        let buffer = &engaged.overlay.buffers[back];
-        // SAFETY: our renderer and canvas; the buffer's mapping is `pitch` x `height` bytes and the
-        // canvas `pitch` x `h`; `DirtyRect::clamped` bounds both to the shared `width` x `height`.
-        let next = unsafe {
-            SDL_FlushRenderer(self.overlay_renderer);
-            let canvas = &*self.canvas;
-            let width = (canvas.w.max(0) as u32).min(buffer.width);
-            let height = (canvas.h.max(0) as u32).min(buffer.height);
-            let next = bounds.and_then(|b| DirtyRect::clamped(b, width, height));
-            if next.is_some() {
-                sync_overlay_rect(
-                    OverlayBuffers {
-                        src: canvas.pixels.cast::<u8>(),
-                        src_pitch: canvas.pitch.max(0) as usize,
-                        dst: buffer.map,
-                        dst_pitch: buffer.pitch as usize,
+        match &mut self.overlay_canvas {
+            OverlayCanvas::Gpu(gpu) => gpu.begin_paint(back),
+            OverlayCanvas::Software {
+                canvas,
+                renderer,
+                dirty,
+            } => {
+                let Some(rect) = dirty.take() else { return };
+                // SAFETY: our own live software renderer and ARGB8888 surface.
+                unsafe {
+                    SDL_FlushRenderer(*renderer);
+                    let surf = &**canvas;
+                    let width = surf.w.max(0) as u32;
+                    let height = surf.h.max(0) as u32;
+                    clear_rect_bytes(
+                        surf.pixels.cast::<u8>(),
+                        surf.pitch.max(0) as usize,
                         width,
                         height,
-                    },
-                    engaged.overlay.buffer_dirty[back],
-                    next,
-                );
+                        rect,
+                    );
+                }
             }
-            next
+        }
+    }
+
+    /// Finishes an overlay pass covering `bounds` (`[x0, y0, x1, y1]` in pixels): flushes the GPU
+    /// DMA-BUF target in place, or syncs only the dirty rectangle into the back dumb buffer.
+    /// `None` hides the overlay plane if it was shown.
+    pub fn overlay_drawn(&mut self, bounds: Option<[i32; 4]>) {
+        if self.off.is_some() {
+            self.overlay_canvas.reset_render_target();
+            return;
+        }
+        let Some(engaged) = self.engaged.as_mut() else {
+            self.overlay_canvas.reset_render_target();
+            return;
         };
-        self.canvas_dirty = next;
-        match next {
-            Some(_) => {
-                engaged.overlay.buffer_dirty[back] = next;
-                engaged.overlay.change = Some(true);
+        let back = 1 - engaged.overlay.front;
+        match (&mut self.overlay_canvas, &mut engaged.overlay.backing) {
+            (OverlayCanvas::Gpu(gpu), OverlayBacking::GpuDmabuf { .. }) => {
+                let (width, height) = gpu.size();
+                let next = bounds.and_then(|b| DirtyRect::clamped(b, width, height));
+                gpu.finish_dmabuf_paint();
+                engaged.overlay.change = match next {
+                    Some(_) => Some(true),
+                    None => engaged.overlay.shown.then_some(false),
+                };
             }
-            None => {
+            (
+                OverlayCanvas::Gpu(gpu),
+                OverlayBacking::Dumb {
+                    buffers,
+                    buffer_dirty,
+                },
+            ) => {
+                let buffer = &buffers[back];
+                // SAFETY: `buffer.map` is valid for `buffer.height` rows of `buffer.pitch` bytes.
+                let next = unsafe {
+                    gpu.finish_readback_paint(
+                        bounds,
+                        buffer.map,
+                        buffer.pitch as usize,
+                        buffer.width,
+                        buffer.height,
+                        buffer_dirty[back],
+                    )
+                };
+                match next {
+                    Some(_) => {
+                        buffer_dirty[back] = next;
+                        engaged.overlay.change = Some(true);
+                    }
+                    None => {
+                        engaged.overlay.change = engaged.overlay.shown.then_some(false);
+                    }
+                }
+            }
+            (
+                OverlayCanvas::Software {
+                    canvas,
+                    renderer,
+                    dirty,
+                },
+                OverlayBacking::Dumb {
+                    buffers,
+                    buffer_dirty,
+                },
+            ) => {
+                let buffer = &buffers[back];
+                // SAFETY: our renderer and canvas; the buffer's mapping is `pitch` x `height` bytes
+                // and the canvas `pitch` x `h`; `DirtyRect::clamped` bounds both to the shared size.
+                let next = unsafe {
+                    SDL_FlushRenderer(*renderer);
+                    let surf = &**canvas;
+                    let width = (surf.w.max(0) as u32).min(buffer.width);
+                    let height = (surf.h.max(0) as u32).min(buffer.height);
+                    let next = bounds.and_then(|b| DirtyRect::clamped(b, width, height));
+                    if next.is_some() {
+                        sync_overlay_rect(
+                            OverlayBuffers {
+                                src: surf.pixels.cast::<u8>(),
+                                src_pitch: surf.pitch.max(0) as usize,
+                                dst: buffer.map,
+                                dst_pitch: buffer.pitch as usize,
+                                width,
+                                height,
+                            },
+                            buffer_dirty[back],
+                            next,
+                        );
+                    }
+                    next
+                };
+                *dirty = next;
+                match next {
+                    Some(_) => {
+                        buffer_dirty[back] = next;
+                        engaged.overlay.change = Some(true);
+                    }
+                    None => {
+                        engaged.overlay.change = engaged.overlay.shown.then_some(false);
+                    }
+                }
+            }
+            (OverlayCanvas::Software { .. }, OverlayBacking::GpuDmabuf { .. }) => {
+                // Unreachable: `GpuDmabuf` is only constructed when `OverlayCanvas::Gpu` is active.
                 engaged.overlay.change = engaged.overlay.shown.then_some(false);
             }
         }
@@ -550,8 +861,77 @@ impl Scanout {
         }
         let only_fb = !engaged.props_dirty && !rect_changed && !overlay_changed;
         let may_tear = plan::may_tear(self.wishes.tearing, engaged.vrr_on, self.wishes.tear_free);
-        let video_on_primary = engaged.layout.video_on_primary(engaged.snapshot.planes.iter().map(|(p, _)| p));
-        !plan::async_flip(may_tear, self.async_cap && !self.async_failed, video_on_primary, only_fb)
+        let video_on_primary = engaged
+            .layout
+            .video_on_primary(engaged.snapshot.planes.iter().map(|(p, _)| p));
+        !plan::async_flip(
+            may_tear,
+            self.async_cap && !self.async_failed,
+            video_on_primary,
+            only_fb,
+        )
+    }
+
+    /// Whether normal picture-only commits block on a fixed refresh (i.e. VRR is off and async
+    /// tearing flips are not in use).
+    pub fn blocks_on_picture_flip(&self) -> bool {
+        if self.off.is_some() {
+            return false;
+        }
+        let Some(engaged) = self.engaged.as_ref() else {
+            return false;
+        };
+        let may_tear = plan::may_tear(self.wishes.tearing, engaged.vrr_on, self.wishes.tear_free);
+        let video_on_primary = engaged
+            .layout
+            .video_on_primary(engaged.snapshot.planes.iter().map(|(p, _)| p));
+        let async_ok = plan::async_flip(
+            may_tear,
+            self.async_cap && !self.async_failed,
+            video_on_primary,
+            true,
+        );
+        should_late_commit(engaged.vrr_on, async_ok)
+    }
+
+    /// When a picture should wait before calling [`Self::commit`] so a blocking fixed-refresh
+    /// commit does not hold the render thread for a full refresh (nightjar#412). Returns `None`
+    /// while VRR or async flips are active, or when no fresh vblank anchor exists yet.
+    pub fn late_commit_at_us(&self, now_us: u64) -> Option<u64> {
+        if !self.blocks_on_picture_flip() {
+            return None;
+        }
+        let period_us =
+            late_commit::period_us_from_hz(self.engaged.as_ref()?.snapshot.mode.refresh_hz())?;
+        self.late_commit.wait_until_us(now_us, period_us)
+    }
+
+    /// Stateful counterpart of [`Self::late_commit_at_us`] for `Streaming::present()`: records the
+    /// target vblank when deferring so a missed target can widen the lead margin.
+    pub fn should_defer_commit(&mut self, now_us: u64) -> bool {
+        if !self.blocks_on_picture_flip() {
+            self.late_commit.clear_held();
+            return false;
+        }
+        let Some(period_us) = self
+            .engaged
+            .as_ref()
+            .and_then(|e| late_commit::period_us_from_hz(e.snapshot.mode.refresh_hz()))
+        else {
+            self.late_commit.clear_held();
+            return false;
+        };
+        self.late_commit.should_defer(now_us, period_us)
+    }
+
+    /// Cancels a deferred late-commit target without resetting the vblank anchor.
+    pub fn clear_late_commit_held(&mut self) {
+        self.late_commit.clear_held();
+    }
+
+    /// Clears the late-commit vblank anchor and calibrated margin (e.g. after a mode or scanout change).
+    pub fn reset_late_commit(&mut self) {
+        self.late_commit.reset();
     }
 
     /// Shows what `prepare` and the overlay readied, in one atomic commit; blocking, as a V-Sync
@@ -560,18 +940,47 @@ impl Scanout {
     /// (logged), and the stream goes back to the renderer.
     pub fn commit(&mut self) -> Result<(), String> {
         let result = self.commit_inner();
-        if let Err(why) = &result {
-            self.give_up(why);
+        match &result {
+            Ok(outcome) => {
+                let period_us = self
+                    .engaged
+                    .as_ref()
+                    .and_then(|e| late_commit::period_us_from_hz(e.snapshot.mode.refresh_hz()));
+                self.late_commit.record_outcome(
+                    *outcome,
+                    nightjar_core::session::now_us(),
+                    period_us,
+                );
+            }
+            Err(why) => {
+                self.give_up(why);
+            }
         }
-        result
+        result.map(|_| ())
     }
 
-    fn commit_inner(&mut self) -> Result<(), String> {
-        let Self { card, output, wishes, engaged, async_cap, async_failed, async_retention, commit_times, off, commit_sets: sets, commit_buffers, .. } = self;
+    fn commit_inner(&mut self) -> Result<CommitOutcome, String> {
+        let Self {
+            card,
+            output,
+            wishes,
+            engaged,
+            async_cap,
+            async_failed,
+            async_retention,
+            late_commit,
+            commit_times,
+            off,
+            commit_sets: sets,
+            commit_buffers,
+            ..
+        } = self;
         if off.is_some() {
-            return Ok(());
+            return Ok(CommitOutcome::NoOp);
         }
-        let Some(engaged) = engaged.as_mut() else { return Ok(()) };
+        let Some(engaged) = engaged.as_mut() else {
+            return Ok(CommitOutcome::NoOp);
+        };
         sets.clear();
         let mut only_fb = true;
         let mut allow_modeset = false;
@@ -589,18 +998,38 @@ impl Scanout {
             allow_modeset = true;
         } else if engaged.next_fb != engaged.shown_fb {
             let fb = engaged.next_fb;
-            Self::put(engaged, output, sets, Object::Plane(video), "FB_ID", u64::from(fb));
+            Self::put(
+                engaged,
+                output,
+                sets,
+                Object::Plane(video),
+                "FB_ID",
+                u64::from(fb),
+            );
         }
         match overlay_commit_mode(engaged.overlay.shown, engaged.overlay.change) {
             OverlayCommit::None => {}
             OverlayCommit::FlipFb => {
-                let (plane, fb) = (engaged.overlay.plane, engaged.overlay.buffers[1 - engaged.overlay.front].fb);
-                Self::put(engaged, output, sets, Object::Plane(plane), "FB_ID", u64::from(fb));
+                let (plane, fb) = (
+                    engaged.overlay.plane,
+                    engaged.overlay.fb_id(1 - engaged.overlay.front),
+                );
+                Self::put(
+                    engaged,
+                    output,
+                    sets,
+                    Object::Plane(plane),
+                    "FB_ID",
+                    u64::from(fb),
+                );
                 only_fb = false;
             }
             OverlayCommit::FullPlane { show } => {
                 let full = Self::full_rect(engaged);
-                let (plane, fb) = (engaged.overlay.plane, engaged.overlay.buffers[1 - engaged.overlay.front].fb);
+                let (plane, fb) = (
+                    engaged.overlay.plane,
+                    engaged.overlay.fb_id(1 - engaged.overlay.front),
+                );
                 Self::put_plane(engaged, output, sets, plane, fb, show.then_some(full));
                 only_fb = false;
                 allow_modeset = true;
@@ -610,11 +1039,24 @@ impl Scanout {
             if let Some(blob) = pending_hdr_blob {
                 card.destroy_blob(blob);
             }
-            return Ok(());
+            return Ok(CommitOutcome::NoOp);
         }
         let may_tear = plan::may_tear(wishes.tearing, engaged.vrr_on, wishes.tear_free);
-        let tear = plan::async_flip(may_tear, *async_cap && !*async_failed, engaged.layout.video_on_primary(engaged.snapshot.planes.iter().map(|(p, _)| p)), only_fb);
+        let tear = plan::async_flip(
+            may_tear,
+            *async_cap && !*async_failed,
+            engaged
+                .layout
+                .video_on_primary(engaged.snapshot.planes.iter().map(|(p, _)| p)),
+            only_fb,
+        );
         let flags = commit_flags(tear, allow_modeset);
+        let period_us = late_commit::period_us_from_hz(engaged.snapshot.mode.refresh_hz());
+        late_commit.note_submitting(
+            nightjar_core::session::now_us(),
+            period_us.unwrap_or(0),
+            !tear && !allow_modeset,
+        );
         let began = std::time::Instant::now();
         let committed = match card.commit_with(commit_buffers, sets, flags) {
             Ok(()) => Ok((flags & drm::ATOMIC_NONBLOCK) != 0),
@@ -663,7 +1105,13 @@ impl Scanout {
         for fb in async_retention.finish_commit(used_nonblock, outgoing_fb, &mut engaged.retired) {
             card.remove_fb(fb);
         }
-        Ok(())
+        Ok(if used_nonblock {
+            CommitOutcome::Async
+        } else if allow_modeset {
+            CommitOutcome::Modeset
+        } else {
+            CommitOutcome::Blocking
+        })
     }
 
     /// The picture just committed stays out of the decoder's pool until another replaces it.
@@ -681,8 +1129,17 @@ impl Scanout {
         for fb in engaged.retired {
             card.remove_fb(fb);
         }
-        for buffer in engaged.overlay.buffers {
-            card.destroy_dumb(buffer);
+        match engaged.overlay.backing {
+            OverlayBacking::GpuDmabuf { fbs, .. } => {
+                for fb in fbs {
+                    card.remove_fb(fb);
+                }
+            }
+            OverlayBacking::Dumb { buffers, .. } => {
+                for buffer in buffers {
+                    card.destroy_dumb(buffer);
+                }
+            }
         }
         if let Some(buffer) = engaged.background {
             card.destroy_dumb(buffer);
@@ -701,24 +1158,36 @@ impl Scanout {
         if self.off.is_some() {
             return;
         }
-        eprintln!("nightjar: kms: video planes stop, the stream is drawn by the renderer from here: {why}");
+        eprintln!(
+            "nightjar: kms: video planes stop, the stream is drawn by the renderer from here: {why}"
+        );
         self.off = Some(why.to_owned());
         self.restore();
     }
 
     /// Puts back what the stream changed, then frees its framebuffers and buffers.
     fn restore(&mut self) {
+        self.overlay_canvas.reset_render_target();
+        self.late_commit.reset();
         if let Some(times) = std::mem::take(&mut self.commit_times).summary() {
             eprintln!("nightjar: kms: {times}");
         }
-        let Some(mut engaged) = self.engaged.take() else { return };
+        let Some(mut engaged) = self.engaged.take() else {
+            return;
+        };
         let sets: Vec<(u32, u32, u64)> = std::mem::take(&mut engaged.restore);
         if !sets.is_empty()
             && let Err(e) = self.card.commit(&sets, drm::ATOMIC_ALLOW_MODESET)
         {
-            eprintln!("nightjar: kms: the display's state before the stream could not be put back: {e}");
+            eprintln!(
+                "nightjar: kms: the display's state before the stream could not be put back: {e}"
+            );
         }
-        eprintln!("nightjar: kms: {} framebuffers made for {} pictures", engaged.fbs_made, engaged.fbs_made + engaged.fbs_reused);
+        eprintln!(
+            "nightjar: kms: {} framebuffers made for {} pictures",
+            engaged.fbs_made,
+            engaged.fbs_made + engaged.fbs_reused
+        );
         // Off the screen now: the decoder may have its surface back.
         engaged.on_screen = None;
         for fb in self.async_retention.release_all() {
@@ -726,6 +1195,10 @@ impl Scanout {
         }
         Self::release(&self.card, engaged);
     }
+}
+
+fn should_late_commit(vrr_on: bool, async_flip_possible: bool) -> bool {
+    !vrr_on && !async_flip_possible
 }
 
 fn commit_flags(tear: bool, allow_modeset: bool) -> u32 {
@@ -755,21 +1228,23 @@ fn classify_async_error(error: &std::io::Error) -> AsyncFallback {
 impl Drop for Scanout {
     fn drop(&mut self) {
         self.restore();
-        // SAFETY: our own renderer and canvas; the GUI let go of its textures on the renderer
-        // before the stream ended (main.rs).
-        unsafe {
-            SDL_DestroyRenderer(self.overlay_renderer);
-            SDL_DestroySurface(self.canvas);
-        }
     }
 }
 
 /// Where a picture of `visible` size goes on the CRTC of `mode` (`viewport` is the stream's
 /// scaling), from a framebuffer of `layout`.
-fn picture_rect(mode: &ModeInfo, layout: &plan::FbLayout, visible: (i32, i32), viewport: &Viewport<'_>) -> plan::PlaneRect {
+fn picture_rect(
+    mode: &ModeInfo,
+    layout: &plan::FbLayout,
+    visible: (i32, i32),
+    viewport: &Viewport<'_>,
+) -> plan::PlaneRect {
     let crtc = (u32::from(mode.hdisplay), u32::from(mode.vdisplay));
     let area = viewport(visible, (crtc.0 as i32, crtc.1 as i32));
-    let picture = ((visible.0.max(1) as u32).min(layout.width), (visible.1.max(1) as u32).min(layout.height));
+    let picture = (
+        (visible.0.max(1) as u32).min(layout.width),
+        (visible.1.max(1) as u32).min(layout.height),
+    );
     plan::plane_rect(picture, area, crtc)
 }
 

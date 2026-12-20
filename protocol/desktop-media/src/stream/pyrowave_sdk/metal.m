@@ -60,18 +60,33 @@ bool nj_pyrowave_ready(void *handle, bool partial) {
     return pyrowave_decoder_decode_is_ready(((__bridge NJPyroWave *)handle)->decoder, partial);
 }
 
-int nj_pyrowave_decode(void *handle, void *const textures[3]) {
+typedef void *(*nj_texture_for_write_fn)(void *device, void *texture);
+
+int nj_pyrowave_decode(
+    void *handle,
+    void *device,
+    void *const gpu_textures[3],
+    nj_texture_for_write_fn for_write
+) {
     @autoreleasepool {
         NJPyroWave *p = (__bridge NJPyroWave *)handle;
-        pyrowave_gpu_buffers planes = { .planes = { textures[0], textures[1], textures[2] } };
         if (dispatch_semaphore_wait(p->available, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC))) {
             return ETIMEDOUT;
         }
         id<MTLCommandBuffer> cmd = [p->queue commandBuffer];
-        if (!cmd || p.failed) {
+        if (!cmd || p.failed || !device || !gpu_textures || !for_write) {
             dispatch_semaphore_signal(p->available);
             return PYROWAVE_ERROR_GENERIC;
         }
+        void *raw[3];
+        for (int i = 0; i < 3; i++) {
+            raw[i] = for_write(device, gpu_textures[i]);
+            if (!raw[i]) {
+                dispatch_semaphore_signal(p->available);
+                return PYROWAVE_ERROR_GENERIC;
+            }
+        }
+        pyrowave_gpu_buffers planes = { .planes = { raw[0], raw[1], raw[2] } };
         int error = pyrowave_decoder_decode_gpu_buffer(p->decoder, (__bridge void *)cmd, &planes);
         if (error) {
             dispatch_semaphore_signal(p->available);

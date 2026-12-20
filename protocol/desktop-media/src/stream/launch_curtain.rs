@@ -135,8 +135,11 @@ impl Streaming {
         if let Some(toast) = lift_toast(&lift) {
             self.add_toast(toast);
         }
-        // An open stream menu takes the pointer itself as it closes.
-        if !self.menu_visible {
+        // An open overlay (Control Center, PC virtual keyboard, or MCP agent banner cursor hold)
+        // restores capture itself once all overlays close.
+        if self.overlay_capture.any_open() {
+            self.overlay_capture.on_curtain_lifted();
+        } else {
             // SAFETY: a live window.
             let focused = unsafe { SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS != 0 };
             if focused {

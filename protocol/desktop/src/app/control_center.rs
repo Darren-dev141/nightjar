@@ -159,9 +159,11 @@ fn dock_now(
 ) -> nightjar_policy::control_center::Dock {
     // The touch screen's own tiles: iPhone and iPad, not an Apple TV.
     let is_ios = cfg!(target_os = "ios");
+    let accepts_keyboard =
+        s.facts.role != nightjar_core::http::AppRole::RemoteMonitor && !s.mic_only();
     let available = stream_menu::Available {
         keyboard: is_ios,
-        pc_keyboard: is_ios || overlay.pc_keyboard.visible,
+        pc_keyboard: accepts_keyboard || overlay.pc_keyboard.visible,
         touch_mode: is_ios,
         zoom_reset: s.mobile.zoom_scale > 1.01,
         onscreen_controls: is_ios.then_some(s.settings.show_onscreen_controls),

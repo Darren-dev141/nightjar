@@ -19,7 +19,7 @@ use crate::ui::design_tokens as t;
 use crate::ui::widgets::Tone;
 
 use super::dialogs::WorkDialog;
-use super::model::{PresentationMode, WorkHostState, WorkIntent, WorkSessionPhase};
+use super::model::{PresentationMode, ViewerChoices, WorkHostState, WorkIntent, WorkSessionPhase};
 use super::{WorkUiState, badge, section_heading, work_button, work_card};
 
 pub const ACTION_START_ID: &str = "work-action-start";
@@ -51,7 +51,7 @@ pub fn show(
         .map(|session| session as &dyn WorkspaceUi);
     show_readiness_and_actions(state, ui, work, tv, intents);
     ui.add_space(space::M);
-    show_members_card(state, ui, work, tv, intents);
+    show_members_card(state, ui, pc, work, tv, intents);
     ui.add_space(space::M);
     show_recent_workspaces_card(ui, work, connection.is_some(), tv, intents);
 
@@ -328,7 +328,7 @@ fn show_readiness_and_actions(
                             });
                         }
                     } else {
-                        if work.grants.can_control() {
+                        if work.grants.can_control() && !work.self_is_viewer() {
                             let handoff = work_button(
                                 ui,
                                 Id::unique(ACTION_HANDOFF_ID),
@@ -502,6 +502,7 @@ fn show_readiness_and_actions(
 fn show_members_card(
     state: &mut WorkUiState,
     ui: &mut Ui,
+    pc: &Host,
     work: &WorkHostState,
     tv: bool,
     intents: &mut Vec<WorkIntent>,
@@ -608,36 +609,168 @@ fn show_members_card(
             }
         }
 
-        if work.grants.can_control() && work.self_is_controller() {
+        if work.phase == WorkSessionPhase::Active
+            && work.grants.can_control()
+            && work.self_is_controller()
+            && state
+                .active_attachment()
+                .is_some_and(|tag| tag.host_id == pc.id && tag.generation == work.generation)
+        {
             ui.add_space(space::M);
             ui.separator();
             ui.add_space(space::S);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
-                let edit = egui::TextEdit::singleline(&mut state.viewer_invite_input)
-                    .id(Id::unique(INVITE_INPUT_ID))
-                    .hint_text(tr("Paired device key to invite as viewer"))
-                    .min_size(vec2(220.0, t::SIZE_TOUCH_MIN))
-                    .margin(Margin::symmetric(10, 8));
-                ui.add(edit);
-                let trimmed = state.viewer_invite_input.trim();
-                let invite = work_button(
-                    ui,
-                    Id::unique(INVITE_SUBMIT_ID),
-                    Some(Icon::Plus),
-                    tr("Invite viewer"),
-                    Tone::Quiet,
-                    !trimmed.is_empty(),
-                    tv,
-                );
-                if invite.clicked() && !trimmed.is_empty() {
-                    let device = trimmed.to_owned();
-                    state.viewer_invite_input.clear();
-                    intents.push(WorkIntent::InviteViewer { device });
-                }
-            });
+            state.viewers.show(ui, &work.viewer_choices, tv, intents);
+            state.browser.show(ui, pc, work, tv, intents);
+        } else {
+            state.viewers = ViewerPicker::default();
         }
     });
+}
+
+#[derive(Clone, Default)]
+pub(super) struct ViewerPicker {
+    expanded: bool,
+    manual_key: String,
+}
+
+impl std::fmt::Debug for ViewerPicker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ViewerPicker")
+            .field("expanded", &self.expanded)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ViewerPicker {
+    fn show(
+        &mut self,
+        ui: &mut Ui,
+        choices: &ViewerChoices,
+        tv: bool,
+        intents: &mut Vec<WorkIntent>,
+    ) {
+        ui.horizontal_wrapped(|ui| {
+            if work_button(
+                ui,
+                Id::unique("work-viewer-picker"),
+                Some(Icon::Plus),
+                tr("Invite viewer"),
+                Tone::Quiet,
+                true,
+                tv,
+            )
+            .clicked()
+            {
+                self.expanded = !self.expanded;
+                self.manual_key.clear();
+                if self.expanded {
+                    intents.push(WorkIntent::RefreshViewers);
+                }
+            }
+            if self.expanded
+                && work_button(
+                    ui,
+                    Id::unique("work-viewer-refresh"),
+                    Some(Icon::Refresh),
+                    tr("Refresh"),
+                    Tone::Quiet,
+                    true,
+                    tv,
+                )
+                .clicked()
+            {
+                intents.push(WorkIntent::RefreshViewers);
+            }
+        });
+        if !self.expanded {
+            return;
+        }
+        ui.add_space(space::XS);
+        match choices {
+            ViewerChoices::Unloaded => {
+                ui.label(tr("Loading…"));
+            }
+            ViewerChoices::Manual => self.manual(ui, tv, intents),
+            ViewerChoices::Devices(devices) if devices.is_empty() => {
+                ui.add(Label::new(tr("No paired devices are available to invite.")).wrap());
+            }
+            ViewerChoices::Devices(devices) => {
+                ui.add(
+                    Label::new(
+                        RichText::new(tr("On the invited device, choose Watch within 60 seconds."))
+                            .font(regular(text::LABEL))
+                            .color(*ON_SURFACE_VARIANT),
+                    )
+                    .wrap(),
+                );
+                for device in devices {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
+                        ui.add(
+                            Label::new(
+                                RichText::new(&device.name)
+                                    .font(semibold(text::LABEL))
+                                    .color(*ON_SURFACE),
+                            )
+                            .wrap(),
+                        );
+                        if device.invited {
+                            badge(ui, tr("Invited"), *SURFACE_HIGH, *ON_SURFACE_VARIANT);
+                        }
+                        if work_button(
+                            ui,
+                            Id::unique(("work-viewer-invite", &device.device)),
+                            Some(Icon::Plus),
+                            if device.invited {
+                                tr("Invite again")
+                            } else {
+                                tr("Invite")
+                            },
+                            Tone::Quiet,
+                            true,
+                            tv,
+                        )
+                        .clicked()
+                        {
+                            intents.push(WorkIntent::InviteViewer {
+                                device: device.device.clone(),
+                            });
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    fn manual(&mut self, ui: &mut Ui, tv: bool, intents: &mut Vec<WorkIntent>) {
+        let label = ui.add(Label::new(tr("Paired device key to invite as viewer")).wrap());
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
+            let edit = egui::TextEdit::singleline(&mut self.manual_key)
+                .id(Id::unique(INVITE_INPUT_ID))
+                .char_limit(256)
+                .min_size(vec2(220.0_f32.min(ui.available_width()), t::SIZE_TOUCH_MIN))
+                .margin(Margin::symmetric(10, 8));
+            ui.add(edit).labelled_by(label.id);
+            let trimmed = self.manual_key.trim();
+            if work_button(
+                ui,
+                Id::unique(INVITE_SUBMIT_ID),
+                Some(Icon::Plus),
+                tr("Invite"),
+                Tone::Quiet,
+                !trimmed.is_empty(),
+                tv,
+            )
+            .clicked()
+                && !trimmed.is_empty()
+            {
+                let device = trimmed.to_owned();
+                self.manual_key.clear();
+                intents.push(WorkIntent::InviteViewer { device });
+            }
+        });
+    }
 }
 
 fn show_recent_workspaces_card(

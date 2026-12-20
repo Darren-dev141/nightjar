@@ -1117,7 +1117,21 @@ fn away_wake_keys_follow_native_offerings_unpair_and_remove() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(saw_cancel.load(std::sync::atomic::Ordering::Acquire));
-    let (events, _) = hosts.drain(&egui::Context::default());
+    let mut events = Vec::new();
+    while std::time::Instant::now() < wait_deadline {
+        let (batch, _) = hosts.drain(&egui::Context::default());
+        events.extend(batch);
+        if matches!(
+            events.last(),
+            Some(Event::WakeRelayDone {
+                outcome: crate::hosts::wake_relay::Outcome::Cancelled,
+                ..
+            })
+        ) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     assert!(matches!(
         events.last(),
         Some(Event::WakeRelayDone {

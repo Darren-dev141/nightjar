@@ -260,6 +260,9 @@ pub struct WorkstationCapabilities {
     /// Host file transfer service supports outbound downloads (`Direction::Download`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub files_download: bool,
+    /// Cancel an active or paused transfer by its authenticated RWFT stream id.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub file_cancel: bool,
     /// Host supports running and streaming multiple approved app windows concurrently.
     #[serde(default, skip_serializing_if = "is_false")]
     pub multi_app: bool,
@@ -278,6 +281,7 @@ impl WorkstationCapabilities {
             && !self.pen_input
             && !self.clipboard_image
             && !self.files_download
+            && !self.file_cancel
             && !self.multi_app
             && !self.microphone
             && !self.desktop_presentation
@@ -353,14 +357,15 @@ impl std::fmt::Debug for SessionRequest {
 
 impl SessionRequest {
     /// Bounds and shape rules checked before any decision. `start`, `resume`
-    /// and `watch` create an attachment and send none; the other actions must
-    /// name the live attachment they act on.
+    /// and `watch` create an attachment and send none; an unaffiliated
+    /// `handoff` (Continue here) also names none, while a caller releasing its
+    /// own live attachment names it. The remaining actions must name the live
+    /// attachment they act on.
     pub fn validate(&self) -> Result<(), &'static str> {
         validate_envelope(&self.attachment, self.generation, self.request_id)?;
         let needs_attachment = matches!(
             self.action,
-            SessionAction::Handoff {}
-                | SessionAction::Disconnect {}
+            SessionAction::Disconnect {}
                 | SessionAction::Restart { .. }
                 | SessionAction::End { .. }
                 | SessionAction::SwitchPresentation { .. }
@@ -418,8 +423,9 @@ pub enum SessionAction {
     Resume {},
     /// Join as a viewer; a view grant suffices.
     Watch {},
-    /// Release control so another granted device can take it. Work keeps
-    /// running, viewers stay.
+    /// Continue here: take control from another controller as a different
+    /// authorized paired controller, or release control when attached to the
+    /// current visit. Work keeps running and viewers stay.
     Handoff {},
     /// End this device's own visit; work keeps running.
     Disconnect {},
@@ -444,6 +450,14 @@ pub enum SessionAction {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttachmentTicket {
     pub attachment_token: String,
+    /// Optional opaque equality hint for local state across a detach. Never
+    /// a credential, never echoed to the host and never written to a log.
+    #[serde(
+        default,
+        deserialize_with = "present_resume_binding",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub resume_binding: Option<String>,
     pub generation: u64,
     pub role: WorkRole,
     /// Opaque presentation scope the ticket covers.
@@ -451,6 +465,47 @@ pub struct AttachmentTicket {
     /// Always [`WORK_ALPN`] in v1.
     pub work_alpn: String,
     pub work_port: u16,
+}
+
+/// A continuity binding must be a nonzero, lowercase, 128-bit hex value.
+pub fn valid_resume_binding(binding: &str) -> bool {
+    binding.len() == 32
+        && binding
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        && binding.bytes().any(|byte| byte != b'0')
+}
+
+/// Whether a host-confirmed presentation switch rotated the optional resume binding.
+/// Hosts that never issued a binding keep legacy no-binding continuity; a present binding
+/// must be well formed and rotate on every real switch.
+pub fn rotated_switch_binding(previous: Option<&str>, next: Option<&str>) -> bool {
+    match (previous, next) {
+        (Some(previous), Some(next)) => {
+            valid_resume_binding(previous) && valid_resume_binding(next) && previous != next
+        }
+        (None, Some(next)) => valid_resume_binding(next),
+        (None, None) => true,
+        (Some(_), None) => false,
+    }
+}
+
+// Only an omitted field denotes a legacy host. Preserve a present but
+// malformed field as an invalid marker so the client discards old handles
+// while still accepting an otherwise usable, fresh session ticket.
+fn present_resume_binding<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Binding {
+        Marker(String),
+        Malformed(serde::de::IgnoredAny),
+    }
+    Ok(Some(match Binding::deserialize(deserializer)? {
+        Binding::Marker(value) => value,
+        Binding::Malformed(_) => String::new(),
+    }))
 }
 
 impl std::fmt::Debug for AttachmentTicket {
@@ -532,12 +587,13 @@ impl ViewersRequest {
 
 /// Viewer visits are exact: `remove` names the one visit id, never a device or
 /// a wildcard.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ViewersOperation {
     List {},
     /// Invite one paired device as a viewer of the shared presentation.
-    /// `device` is the host's opaque per-device Work key, never a raw UUID.
+    /// Send the opaque handle supplied in this attachment's list. Hosts
+    /// also accept the legacy opaque Work key from older clients.
     Invite {
         device: String,
     },
@@ -545,6 +601,16 @@ pub enum ViewersOperation {
     Remove {
         viewer: u64,
     },
+}
+
+impl std::fmt::Debug for ViewersOperation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::List {} => f.write_str("List"),
+            Self::Invite { .. } => f.debug_struct("Invite").finish_non_exhaustive(),
+            Self::Remove { viewer } => f.debug_struct("Remove").field("viewer", viewer).finish(),
+        }
+    }
 }
 
 /// One live viewer visit. `visit` identifies it for `remove`.
@@ -556,6 +622,24 @@ pub struct ViewerEntry {
     pub since_unix_ms: u64,
 }
 
+/// One eligible, paired device. Only the name is for display. A handle
+/// expires with the controller attachment or the target's saved grant.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ViewerInvitee {
+    pub device: String,
+    pub name: String,
+    #[serde(default)]
+    pub invited: bool,
+}
+
+impl std::fmt::Debug for ViewerInvitee {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ViewerInvitee")
+            .field("invited", &self.invited)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The full viewer listing after a `list`, `invite` or `remove`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Viewers {
@@ -563,6 +647,10 @@ pub struct Viewers {
     pub generation: u64,
     pub request_id: u64,
     pub viewers: Vec<ViewerEntry>,
+    /// Present only for the controller. An empty list means no eligible
+    /// device is available. Older hosts omit this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invitees: Option<Vec<ViewerInvitee>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1521,6 +1609,22 @@ mod tests {
         assert_eq!(ticket.work_alpn, WORK_ALPN);
         assert_eq!(ticket.role, WorkRole::Control);
         assert!(!format!("{ticket:?}").contains("opaque-attachment"));
+        assert!(ticket.resume_binding.is_none());
+        let mut current = ticket.clone();
+        let marker = "fee1471200c4413891d90e8c64980b17";
+        current.resume_binding = Some(marker.into());
+        let json = serde_json::to_string(&current).unwrap();
+        assert_eq!(
+            serde_json::from_str::<AttachmentTicket>(&json).unwrap(),
+            current
+        );
+        assert!(!format!("{current:?}").contains(marker));
+        for invalid in [json!(null), json!(false), json!(42), json!([]), json!({})] {
+            let mut value = serde_json::to_value(ticket).unwrap();
+            value["resume_binding"] = invalid;
+            let decoded = serde_json::from_value::<AttachmentTicket>(value).unwrap();
+            assert_eq!(decoded.resume_binding.as_deref(), Some(""));
+        }
         let refused: SessionReply = round_trip("workstation_session_refused");
         let SessionReply::Refused {
             request_id,
@@ -1699,6 +1803,29 @@ mod tests {
         broken.attachment = "opaque".into();
         assert_eq!(broken.validate(), Ok(()));
 
+        let handoff = SessionRequest {
+            attachment: String::new(),
+            generation: 2,
+            request_id: 1,
+            expected_generation: 2,
+            expected_revision: 3,
+            action: SessionAction::Handoff {},
+        };
+        assert_eq!(
+            handoff.validate(),
+            Ok(()),
+            "Continue here needs no attachment"
+        );
+        let release = SessionRequest {
+            attachment: "opaque".into(),
+            ..handoff.clone()
+        };
+        assert_eq!(
+            release.validate(),
+            Ok(()),
+            "caller release keeps its attachment"
+        );
+
         let manage = ManageRequest {
             attachment: "a".into(),
             generation: 1,
@@ -1740,6 +1867,33 @@ mod tests {
     }
 
     #[test]
+    fn viewer_choices_are_additive_and_opaque() {
+        let old = serde_json::json!({"revision":4,"generation":2,"request_id":3,"viewers":[]});
+        let mut list: Viewers = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(list.invitees, None);
+        assert_eq!(serde_json::to_value(&list).unwrap(), old);
+        list.invitees = Some(vec![]);
+        assert_eq!(
+            serde_json::to_value(&list).unwrap()["invitees"],
+            serde_json::json!([])
+        );
+        let device = "private-invitation-handle".to_owned();
+        list.invitees = Some(vec![ViewerInvitee {
+            device: device.clone(),
+            name: "Tablet".into(),
+            invited: false,
+        }]);
+        let encoded = serde_json::to_value(&list).unwrap();
+        assert_eq!(encoded["invitees"][0]["device"], device);
+        assert_eq!(serde_json::from_value::<Viewers>(encoded).unwrap(), list);
+        assert!(!format!("{list:?}").contains(&device));
+        let invite = ViewersOperation::Invite {
+            device: device.clone(),
+        };
+        assert!(!format!("{invite:?}").contains(&device));
+    }
+
+    #[test]
     fn debug_forms_never_print_tokens() {
         let request = SessionRequest {
             attachment: "opaque-private-attachment".into(),
@@ -1751,6 +1905,7 @@ mod tests {
         };
         assert!(!format!("{request:?}").contains("opaque-private-attachment"));
         let ticket = AttachmentTicket {
+            resume_binding: None,
             attachment_token: "opaque-private-attachment".into(),
             generation: 2,
             role: WorkRole::Control,

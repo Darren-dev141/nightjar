@@ -322,9 +322,9 @@ Tier: Main rows show when a section opens; More rows fold behind the section's l
 
 | Setting / preference key | Tier | Default | Choices and units | When to change or use |
 | --- | --- | --- | --- | --- |
-| Phone performance hints<br>`checkbox_phone_performance_hints` | More | Off | On; Off | Off by default. On Android 12 and later, reports the decoder thread's work time to Android's ADPF hint session so clocks boost if decoding falls behind. Leave off unless testing whether it smooths frame times on your phone. |
-| Decoder CPU warm-up<br>`list_decoder_cpu_warmup` | More | Off | Off; Light; Balanced; Strong; Sustained (high battery use) | Off by default on Android 10 and later. Try Light if decoding slows when the CPU idles, then Balanced or Strong for longer bursts. Sustained keeps up to three workers running continuously and uses the most battery. Android chooses the cores. Warm-up pauses in Battery Saver, when the device gets hot or when the stream leaves the foreground. |
-| Custom GPU driver<br>`gpu_driver` | More | No stored default | Action | Import and select a compatible Adreno or Mali (MediaTek) Vulkan driver for PyroWave and Vulkan video rendering. Shown on arm64 Adreno and Mali devices only. The system driver remains the default; changes apply to the next stream. |
+| Phone performance hints<br>`checkbox_phone_performance_hints` | Main | Off | On; Off | Off by default. On Android 12 and later, reports the decoder thread's work time to Android's ADPF hint session so clocks boost if decoding falls behind. Leave off unless testing whether it smooths frame times on your phone. |
+| Decoder CPU warm-up<br>`list_decoder_cpu_warmup` | Main | Off | Off; Light; Balanced; Strong; Sustained (high battery use) | Off by default on Android 10 and later. Try Light if decoding slows when the CPU idles, then Balanced or Strong for longer bursts. Sustained keeps up to three workers running continuously and uses the most battery. Android chooses the cores. Warm-up pauses in Battery Saver, when the device gets hot or when the stream leaves the foreground. |
+| Custom GPU driver<br>`gpu_driver` | Main | No stored default | Action | Import and select a compatible Adreno or Mali (MediaTek) Vulkan driver for PyroWave and Vulkan video rendering. Shown on arm64 Adreno and Mali devices only. The system driver remains the default; changes apply to the next stream. |
 | More settings<br>`more_advanced` | Main | Closed | Action | Shows or hides the Advanced rows that are not main: compatibility and More options. Settings search and links find them while it is closed. |
 
 #### Compatibility
@@ -347,7 +347,7 @@ Tier: Main rows show when a section opens; More rows fold behind the section's l
 
 | Setting / preference key | Tier | Default | Choices and units | When to change or use |
 | --- | --- | --- | --- | --- |
-| Error correction (FEC)<br>`list_fec_choice` | More | PC’s setting | PC’s setting; Automatic; 10 %; 20 %; 30 %; 50 % | PC's setting by default: the PC adds the recovery data its own settings call for. Automatic asks it to follow the losses this device reports; 10, 20, 30 or 50 % fixes the share. Rubylight PCs and Sunshine-based PCs that accept it take this choice; other PCs use their own setting either way. |
+| Error correction (FEC)<br>`list_fec_choice` | Main | PC’s setting | PC’s setting; Automatic; 10 %; 20 %; 30 %; 50 % | PC's setting by default: the PC adds the recovery data its own settings call for. Automatic asks it to follow the losses this device reports; 10, 20, 30 or 50 % fixes the share. Rubylight PCs and Sunshine-based PCs that accept it take this choice; other PCs use their own setting either way. |
 | More settings<br>`more_debug` | Main | Closed | Action | Shows or hides the Debug rows that are not main: the decoder switches and Diagnostics. Settings search and links find them while it is closed. |
 
 #### Diagnostics

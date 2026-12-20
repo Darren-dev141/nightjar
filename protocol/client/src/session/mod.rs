@@ -614,6 +614,22 @@ impl Session {
         self.parts.remote
     }
 
+    /// Toggles client-to-host uplink `RLKA` Wi-Fi keep-awake datagrams on the video socket live
+    /// (for Stream Doctor apply/undo parity with the host's downlink gap-fill).
+    pub fn set_wifi_keepawake_uplink(&self, enabled: bool) {
+        let interval = enabled.then_some(Duration::from_millis(u64::from(
+            rubylight_protocol::wifi_keepawake::UPLINK_INTERVAL_MS,
+        )));
+        if let Some(handle) = self
+            .parts
+            .video
+            .as_ref()
+            .and_then(video::VideoStream::ping_handle)
+        {
+            handle.set_keepawake(interval);
+        }
+    }
+
     /// Runs `f` on the input queue (`LiSend*`): keyboard, mouse, controllers, touch, pen,
     /// motion and battery events.
     pub fn input<R>(&self, f: impl FnOnce(&mut InputQueue) -> R) -> R {

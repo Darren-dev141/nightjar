@@ -206,16 +206,22 @@ impl Streaming {
         // SAFETY: a live window.
         let focused = unsafe { SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS != 0 };
         // A microphone-only session sends the PC no input at all.
-        let ours = self.captured && self.focused && !self.menu_visible && !self.plan.mic_only;
+        let ours = self.captured
+            && self.focused
+            && !self.menu_visible
+            && !self.plan.mic_only
+            && !self.agent_approval_holds_cursor;
         direct_motion::Rules {
             keys: ours.then_some(direct_motion::KeyRules {
                 system_keys: self.system_keys(),
                 right_alt_as_meta: self.settings.right_alt_as_meta,
                 swap_macos_modifiers: self.swap_macos_modifiers(),
             }),
-            clicks: (ours && !self.absolute).then_some(direct_motion::ClickRules {
-                nav_buttons: self.settings.mouse_nav_buttons,
-            }),
+            clicks: (ours && !self.absolute && !self.agent_banner_pointer_active).then_some(
+                direct_motion::ClickRules {
+                    nav_buttons: self.settings.mouse_nav_buttons,
+                },
+            ),
             // The launch curtain's A and B are the main loop's (`curtain_press`).
             pads: !self.menu_visible
                 && !self.curtain_down()
@@ -369,7 +375,10 @@ impl Streaming {
                 SDL_EVENT_WINDOW_FOCUS_GAINED => {
                     self.focused = true;
                     self.audio_follows_focus(true);
-                    if self.captured && !self.menu_visible {
+                    if self.captured
+                        && !self.overlay_capture.any_open()
+                        && !self.agent_approval_holds_cursor
+                    {
                         self.set_capture(window, true);
                     }
                 }
@@ -429,9 +438,12 @@ impl Streaming {
                     {
                         return;
                     }
-                    self.direct_motion.note_human_input();
                     if !self.captured {
-                        if b.down && !self.curtain_down() {
+                        if self.agent_approval_holds_cursor {
+                            return;
+                        }
+                        self.direct_motion.note_human_input();
+                        if b.down && !self.curtain_down() && !self.virtual_keyboard_visible {
                             if self.facts.role == AppRole::RemoteMonitor {
                                 self.show_toast(tr(
                                     "Remote Monitor is view-only. Use Desktop for mouse and keyboard.",
@@ -440,6 +452,7 @@ impl Streaming {
                             }
                             // The first click only takes the pointer; the launch curtain's buttons
                             // have it while the curtain is down.
+                            self.overlay_capture.note_explicit_capture(true);
                             self.set_capture(window, true);
                             if self.absolute {
                                 self.absolute_position(b.x, b.y, window, renderer);
@@ -447,6 +460,7 @@ impl Streaming {
                         }
                         return;
                     }
+                    self.direct_motion.note_human_input();
                     let Some(button) = mouse_button_code(b.button, self.settings.mouse_nav_buttons)
                     else {
                         return;
@@ -655,6 +669,9 @@ impl Streaming {
                     if !self.facts.touch {
                         return;
                     }
+                    if kind == SDL_EVENT_FINGER_DOWN {
+                        self.direct_motion.note_human_input();
+                    }
                     let density = SDL_GetWindowPixelDensity(window).max(0.01);
                     let (rect, area) =
                         self.mobile.last_video_rect.or(fallback).unwrap_or_else(|| {
@@ -694,6 +711,9 @@ impl Streaming {
                 | SDL_EVENT_PEN_PROXIMITY_OUT => {
                     if !self.facts.touch || !self.captured || !self.focused {
                         return;
+                    }
+                    if kind == SDL_EVENT_PEN_DOWN {
+                        self.direct_motion.note_human_input();
                     }
                     let density = SDL_GetWindowPixelDensity(window).max(0.01);
                     let (rect, area) = self.mobile.last_video_rect.unwrap_or_else(|| {
@@ -1021,8 +1041,9 @@ impl Streaming {
                     return;
                 }
                 Some(Action::Capture) => {
-                    let on = !self.captured;
+                    let on = !self.captured && !self.agent_approval_holds_cursor;
                     self.raise_all_keys_with_pad_mask(pads.active_mask());
+                    self.overlay_capture.note_explicit_capture(on);
                     self.set_capture(window, on);
                     let release = crate::shortcuts::chord_for(Scope::Stream, Action::Capture)
                         .map(crate::shortcuts::Chord::text);

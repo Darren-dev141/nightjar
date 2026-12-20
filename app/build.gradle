@@ -367,6 +367,14 @@ android {
             applicationIdSuffix project.findProperty("debugIdSuffix") ?: ".debug"
             // -PdebugNotDebuggable keeps the debug sources (the demo) but runs at a user's speed, for frame-time A/Bs.
             debuggable !project.hasProperty("debugNotDebuggable")
+            if (project.hasProperty("debugNotDebuggable")) {
+                // Give this optimized debug APK its own native build. Otherwise AGP
+                // folds identical NDK tasks into preReleaseBuild, which requires
+                // a production signing key even for a side-by-side device test.
+                externalNativeBuild {
+                    ndkBuild { arguments "APP_OPTIM=release" }
+                }
+            }
             resValue "string", "app_label", "${brandName} (Debug)"
         }
         release {

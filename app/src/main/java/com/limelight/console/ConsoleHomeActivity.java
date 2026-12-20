@@ -615,6 +615,14 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
     }
 
     @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (destinations != null) {
+            destinations.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        }
+    }
+
+    @Override
     protected void onPause() {
         shown = false;
         pausedOnce = true;

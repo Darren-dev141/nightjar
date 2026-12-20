@@ -147,13 +147,15 @@ final class GameStreamUiSetup {
         boolean appSupportsHdr = game.getIntent().getBooleanExtra(Game.EXTRA_APP_HDR, false);
         game.app = new NvApp(game.appName != null ? game.appName : "app", appId, appSupportsHdr);
         game.app.setAppUuid(game.getIntent().getStringExtra(Game.EXTRA_APP_UUID));
+        game.app.setStableId(game.getIntent().getStringExtra(Game.EXTRA_APP_STABLE_ID));
         game.app.setMonitorResume(game.getIntent().getBooleanExtra(Game.EXTRA_MONITOR_RESUME, false));
         game.app.setSmallStreamInputOnly(game.getIntent().getBooleanExtra(Game.EXTRA_SMALL_STREAM_INPUT_ONLY, false));
         HostCapabilities cachedCaps = HostCapabilityCache.load(game, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID));
         game.app.setHostCapabilities(cachedCaps);
         game.prefConfig = PreferenceConfiguration.readPreferences(
                 game, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID), cachedCaps,
-                AppStreamSettings.profileUuid(game.app), AppStreamSettings.profileId(game.app), startNetwork,
+                AppStreamSettings.profileUuid(game.app), AppStreamSettings.profileStableId(game.app),
+                AppStreamSettings.profileId(game.app), startNetwork,
                 startNetwork == null ? null : StreamScreen.from(game.getIntent()));
         if (DualScreen.isSecond(game.getIntent())) {
             DualScreen.configureSecond(game.prefConfig, game.getWindowManager().getDefaultDisplay());
@@ -564,6 +566,9 @@ final class GameStreamUiSetup {
             });
             ((FrameLayout) game.streamView.getParent()).addView(game.menuButton, game.menuButton.layoutParams());
             game.touchInput.updateMenuButton();
+        }
+        if (game.overlays != null) {
+            game.overlays.applyPassiveFrameRateCategory();
         }
         // Always bind UsbDriverService for primary streams so plug-and-play Steam Controller (2026)
         // USB devices work with zero extra settings; UsbDriverService.shouldClaimDevice still gates

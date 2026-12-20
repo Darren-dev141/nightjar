@@ -17,8 +17,17 @@ struct FrontBufferCompression {
         VkPhysicalDeviceFeatures2 features {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
         features.pNext = &images;
         images.pNext = &swapchains;
+        swapchains.pNext = nullptr;
         getFeatures(device, &features);
         enabled = images.imageCompressionControl && swapchains.imageCompressionControlSwapchain;
+    }
+
+    // Re-links both feature structs explicitly on every vkCreateDevice attempt so
+    // retries never drop imageCompressionControlSwapchain from the pNext chain.
+    void* chain(void* tail = nullptr) {
+        images.pNext = &swapchains;
+        swapchains.pNext = tail;
+        return &images;
     }
 
     // Keep the original chain and present mode for the retry. Even a failed
@@ -39,20 +48,49 @@ struct FrontBufferCompression {
         return createSwapchain(info);
     }
 
-    const char* reported(PFN_vkGetImageSubresourceLayout2EXT getLayout, VkDevice device, VkImage image) const {
-        if (!enabled || !getLayout) return "unknown";
+    enum class State {
+        DefaultOrUnknown,
+        ConfirmedDisabled,
+        ConfirmedActive,
+    };
+
+    struct Report {
+        const char* label = "unknown";
+        State state = State::DefaultOrUnknown;
+        bool disabledConfirmed = false;
+        bool compressionConfirmedActive = false;
+
+        bool compressionMayBeActive() const {
+            return state != State::ConfirmedDisabled;
+        }
+    };
+
+    Report report(PFN_vkGetImageSubresourceLayout2EXT getLayout, VkDevice device, VkImage image) const {
+        if (!enabled || !getLayout) return {};
         VkImageSubresource2EXT subresource {VK_STRUCTURE_TYPE_IMAGE_SUBRESOURCE_2_EXT};
         subresource.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         VkImageCompressionPropertiesEXT properties {VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_PROPERTIES_EXT};
+        // Sentinel so an unpopulated pNext struct does not alias VK_IMAGE_COMPRESSION_DEFAULT_EXT (0).
+        properties.imageCompressionFlags = VK_IMAGE_COMPRESSION_FLAG_BITS_MAX_ENUM_EXT;
         VkSubresourceLayout2EXT layout {VK_STRUCTURE_TYPE_SUBRESOURCE_LAYOUT_2_EXT};
         layout.pNext = &properties;
         getLayout(device, image, &subresource, &layout);
         switch (properties.imageCompressionFlags) {
-            case VK_IMAGE_COMPRESSION_DISABLED_EXT: return "disabled";
-            case VK_IMAGE_COMPRESSION_DEFAULT_EXT: return "default (lossless compression possible)";
-            case VK_IMAGE_COMPRESSION_FIXED_RATE_EXPLICIT_EXT: return "fixed rate";
-            default: return "unknown";
+            case VK_IMAGE_COMPRESSION_DISABLED_EXT:
+                return {"disabled", State::ConfirmedDisabled, true, false};
+            case VK_IMAGE_COMPRESSION_DEFAULT_EXT:
+                return {"default (lossless compression possible)", State::DefaultOrUnknown, false, false};
+            case VK_IMAGE_COMPRESSION_FIXED_RATE_DEFAULT_EXT:
+                return {"fixed rate (default)", State::ConfirmedActive, false, true};
+            case VK_IMAGE_COMPRESSION_FIXED_RATE_EXPLICIT_EXT:
+                return {"fixed rate", State::ConfirmedActive, false, true};
+            default:
+                return {};
         }
+    }
+
+    const char* reported(PFN_vkGetImageSubresourceLayout2EXT getLayout, VkDevice device, VkImage image) const {
+        return report(getLayout, device, image).label;
     }
 };
 

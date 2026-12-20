@@ -32,6 +32,8 @@ class WorkTestBridge implements WorkSessionBridge {
     final List<String> clipboardFileBegins = new ArrayList<>();
     final List<List<ClipboardFileEntry>> copiedClipboardFiles = new ArrayList<>();
     final List<ClipboardFileOffer> incomingClipboardFileOffers = new ArrayList<>();
+    long localClipboardFenceRevision;
+    int noteLocalClipboardChangeCalls;
     final List<Long> resumedFiles = new ArrayList<>();
     final List<Long> cancelledFiles = new ArrayList<>();
     final List<FileEvent> fileEvents = new ArrayList<>();
@@ -49,6 +51,9 @@ class WorkTestBridge implements WorkSessionBridge {
     String lastTransportService;
     boolean confirmVideoPresentedResult = true;
     boolean beginResumeFileResult = true;
+    boolean copyClipboardFilesResult = true;
+    boolean copyClipboardFilesThrows;
+    boolean prepareClipboardUploadResult = true;
     boolean clipboardFilesReadLive = true;
     boolean clipboardFilesWriteLive = true;
     boolean releaseInputResetsClipboard;
@@ -71,6 +76,12 @@ class WorkTestBridge implements WorkSessionBridge {
     int lastPenFlags;
     boolean reconnectResult;
     boolean reconnectSupported;
+    boolean applyPresentationSwitchResult = true;
+    int applyPresentationSwitchCount;
+    String appliedPresentationScope;
+    String appliedPresentationBinding;
+    boolean suspendForResumeResult = true;
+    int suspendCount;
     int reconnectCount;
     NativeWorkstation.AttachmentTicket reconnectedTicket;
     int lastWheelSurface;
@@ -209,13 +220,13 @@ class WorkTestBridge implements WorkSessionBridge {
 
     @Override
     public void setCapabilities(boolean securityKey, boolean wheelInput, boolean penInput,
-                                boolean clipboardImage, boolean filesDownload, boolean multiApp,
+                                boolean clipboardImage, boolean filesDownload, boolean fileCancel, boolean multiApp,
                                 boolean microphone, boolean desktopPresentation,
                                 boolean tabletGranted) {
         calls.add("setCapabilities");
         capabilityCalls.add((securityKey ? 1 : 0) + "," + (wheelInput ? 1 : 0) + ","
                 + (penInput ? 1 : 0) + "," + (clipboardImage ? 1 : 0) + ","
-                + (filesDownload ? 1 : 0) + "," + (multiApp ? 1 : 0) + ","
+                + (filesDownload ? 1 : 0) + "," + (fileCancel ? 1 : 0) + "," + (multiApp ? 1 : 0) + ","
                 + (microphone ? 1 : 0) + "," + (desktopPresentation ? 1 : 0) + ","
                 + (tabletGranted ? 1 : 0));
     }
@@ -237,10 +248,39 @@ class WorkTestBridge implements WorkSessionBridge {
     }
 
     @Override
+    public boolean applyConfirmedPresentationSwitch(
+            NativeWorkstation.AttachmentTicket previousTicket,
+            NativeWorkstation.AttachmentTicket ticket) {
+        calls.add("applyConfirmedPresentationSwitch");
+        applyPresentationSwitchCount++;
+        if (!applyPresentationSwitchResult || ticket == null || !connected) return false;
+        appliedPresentationScope = ticket.scope;
+        appliedPresentationBinding = ticket.resumeBinding;
+        return true;
+    }
+
+    @Override
+    public boolean suspendForResume() {
+        calls.add("suspendForResume");
+        suspendCount++;
+        if (!reconnectSupported || !suspendForResumeResult) return false;
+        connected = false;
+        attachedTicket = null;
+        return true;
+    }
+
+    @Override
     public ClipboardImage pollClipboardImage() {
         ClipboardImage image = incomingImage;
         incomingImage = null;
         return image;
+    }
+
+    @Override
+    public long noteLocalClipboardChange() {
+        calls.add("noteLocalClipboardChange");
+        noteLocalClipboardChangeCalls++;
+        return localClipboardFenceRevision;
     }
 
     @Override
@@ -300,7 +340,18 @@ class WorkTestBridge implements WorkSessionBridge {
     public boolean copyClipboardFiles(@NonNull List<ClipboardFileEntry> entries) {
         calls.add("copyClipboardFiles");
         copiedClipboardFiles.add(new ArrayList<>(entries));
-        return true;
+        if (copyClipboardFilesThrows) {
+            throw new RuntimeException("clipboard file offer failed");
+        }
+        return copyClipboardFilesResult;
+    }
+
+    @Override
+    public boolean prepareClipboardUpload(long transferId, long share, long source, long version,
+                                          long destination, long size, @NonNull String sha256,
+                                          @NonNull String stagingPath, @NonNull String name) {
+        calls.add("prepareClipboardUpload");
+        return prepareClipboardUploadResult;
     }
 
     @Override

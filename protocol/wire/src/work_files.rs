@@ -19,6 +19,7 @@ const KIND_DATA: u8 = 1;
 const KIND_ACK: u8 = 2;
 const KIND_FINISH: u8 = 3;
 const KIND_COMMIT: u8 = 4;
+const KIND_PUBLICATION_FAILED: u8 = 5;
 
 pub const MAX_CHUNK: usize = 65536;
 pub const MAX_SIZE: u64 = 16 * 1024 * 1024 * 1024;
@@ -41,6 +42,7 @@ pub enum Error {
     Unavailable,
     Conflict,
     Integrity,
+    Publication,
 }
 
 /// One bounded file request. Identifiers are opaque references only and grant
@@ -104,6 +106,10 @@ pub enum Record {
     Commit {
         sha256: [u8; 32],
     },
+    /// Upload bytes verified, but the destination could not be published.
+    PublicationFailed {
+        sha256: [u8; 32],
+    },
 }
 
 impl Record {
@@ -159,6 +165,7 @@ fn allowed(role: Role, direction: Direction, record: &Record) -> bool {
         Record::Ack { .. } => role == data_role(direction).peer(),
         Record::Finish { .. } => role == Role::Client,
         Record::Commit { .. } => role == Role::Host,
+        Record::PublicationFailed { .. } => role == Role::Host && direction == Direction::Upload,
     }
 }
 
@@ -239,9 +246,13 @@ fn encode_payload(record: &Record, request: &Request) -> Result<Zeroizing<Vec<u8
             payload.extend_from_slice(sha256);
             Ok(payload)
         }
-        Record::Commit { sha256 } => {
+        Record::Commit { sha256 } | Record::PublicationFailed { sha256 } => {
             let mut payload = Zeroizing::new(Vec::with_capacity(1 + 32));
-            payload.push(KIND_COMMIT);
+            payload.push(if matches!(record, Record::Commit { .. }) {
+                KIND_COMMIT
+            } else {
+                KIND_PUBLICATION_FAILED
+            });
             payload.extend_from_slice(sha256);
             Ok(payload)
         }
@@ -279,13 +290,17 @@ fn decode_payload(payload: &[u8], request: &Request) -> Result<Record, Error> {
             sha256.copy_from_slice(&payload[1..33]);
             Ok(Record::Finish { sha256 })
         }
-        KIND_COMMIT => {
+        KIND_COMMIT | KIND_PUBLICATION_FAILED => {
             if payload.len() != 1 + 32 {
                 return Err(Error::Invalid);
             }
             let mut sha256 = [0; 32];
             sha256.copy_from_slice(&payload[1..33]);
-            Ok(Record::Commit { sha256 })
+            if kind == KIND_COMMIT {
+                Ok(Record::Commit { sha256 })
+            } else {
+                Ok(Record::PublicationFailed { sha256 })
+            }
         }
         _ => Err(Error::Invalid),
     }
@@ -300,6 +315,12 @@ pub struct Invitation {
 }
 
 impl Invitation {
+    /// Identify an accepted negotiation when local cancellation won the
+    /// race. No staging handle or permission to read the file is needed.
+    pub fn stream_id(&self) -> [u8; 16] {
+        self.receiver.id
+    }
+
     pub fn accept(
         self,
         attachment: &str,
@@ -333,6 +354,12 @@ pub struct Channel {
 }
 
 impl Channel {
+    /// Opaque per-negotiation id. A resume replaces it, so a delayed
+    /// cancellation cannot retire a later binding of the same file.
+    pub fn stream_id(&self) -> [u8; 16] {
+        self.id
+    }
+
     /// Called once by the host with fresh random key material per binding.
     /// The secret is cleared even when validation fails.
     pub fn pair(
@@ -1141,6 +1168,10 @@ mod tests {
             (Record::Ack { offset: 0 }, "ack"),
             (Record::Finish { sha256: DIGEST }, "finish"),
             (Record::Commit { sha256: DIGEST }, "commit"),
+            (
+                Record::PublicationFailed { sha256: DIGEST },
+                "publication failed",
+            ),
         ];
         for direction in [Direction::Download, Direction::Upload] {
             for (kind_index, (record, _)) in records.iter().enumerate() {
@@ -1148,7 +1179,9 @@ mod tests {
                     Direction::Download => {
                         (matches!(kind_index, 0 | 3), matches!(kind_index, 1 | 2))
                     }
-                    Direction::Upload => (matches!(kind_index, 1 | 3), matches!(kind_index, 0 | 2)),
+                    Direction::Upload => {
+                        (matches!(kind_index, 1 | 3 | 4), matches!(kind_index, 0 | 2))
+                    }
                 };
                 let (mut host, _) = peers(direction);
                 let result = host.seal(record);
@@ -1487,6 +1520,8 @@ mod tests {
             (vec![KIND_FINISH; 34], Error::Invalid),
             (vec![KIND_COMMIT; 32], Error::Invalid),
             (vec![KIND_COMMIT; 34], Error::Invalid),
+            (vec![KIND_PUBLICATION_FAILED; 32], Error::Invalid),
+            (vec![KIND_PUBLICATION_FAILED; 34], Error::Invalid),
             (
                 { [vec![KIND_ACK], 4u64.to_le_bytes().to_vec()].concat() },
                 Error::Denied,

@@ -2,6 +2,7 @@
 //! The caller owns admission and the connection-loss callback. There is no
 //! listener, dialer, automatic reconnect or fallback to a gaming connection.
 
+mod cancel;
 mod clipboard;
 pub use clipboard::ClipboardSend;
 
@@ -226,6 +227,7 @@ struct Records {
     decoder: framing::Decoder,
     incoming: Option<Incoming>,
     copies: clipboard::Copies,
+    cancellations: cancel::Pending,
 }
 
 fn frame_error(error: FrameError) -> Error {
@@ -242,6 +244,7 @@ impl Records {
             .map(|r| r.until)
             .into_iter()
             .chain(self.copies.deadline())
+            .chain(self.cancellations.deadline())
             .min()
     }
 
@@ -250,11 +253,19 @@ impl Records {
     }
 
     fn write_until(&mut self, bytes: &[u8], limit: Option<Instant>) -> Result<()> {
-        // Never block a control message behind a stalled clipboard write or
-        // flush that copy without another check of its original authority.
-        if self.copies.draining() {
-            return Err(Error::Unavailable);
-        }
+        self.begin_write(limit)?;
+        framing::write(&mut self.stream, self.sender, self.generation, bytes)
+            .map_err(frame_error)?;
+        // rustls can accept plaintext before the socket reports a failed write.
+        self.stream.flush().map_err(|_| Error::Unavailable)?;
+        self.stream
+            .socket()
+            .remaining()
+            .map_err(|_| Error::Unavailable)?;
+        Ok(())
+    }
+
+    fn begin_write(&mut self, limit: Option<Instant>) -> Result<()> {
         let default = self
             .deadline()
             .unwrap_or_else(|| Instant::now() + self.timeout);
@@ -263,10 +274,42 @@ impl Records {
             .socket()
             .remaining()
             .map_err(|_| Error::Unavailable)?;
-        framing::write(&mut self.stream, self.sender, self.generation, bytes)
-            .map_err(frame_error)?;
-        // rustls can accept plaintext before the socket reports a failed write.
-        self.stream.flush().map_err(|_| Error::Unavailable)?;
+        // A partly written clipboard fragment already owns the head of the
+        // TLS output buffer. Finish only that queued ciphertext under the
+        // same bounded deadline before this record; never start another
+        // fragment here. Revocation still refuses in `retire` while draining.
+        if self.copies.draining() {
+            self.finish_drain()?;
+            self.stream
+                .socket()
+                .remaining()
+                .map_err(|_| Error::Unavailable)?;
+        }
+        Ok(())
+    }
+
+    fn write_playback(&mut self, records: &[Vec<u8>]) -> Result<()> {
+        if self.sender != Peer::Host
+            || !(1..=crate::work_audio::MAX_PLAYBACK_BLOCKS).contains(&records.len())
+            || self.copies.draining()
+        {
+            return Err(Error::Denied);
+        }
+        // Stage the entire observed burst before the first possible socket
+        // wait. A blocked write cannot lead to another authorization or seal
+        // under the previous observation. The peer still reads ordinary RWAU.
+        let mut framed = Vec::with_capacity(records.len() * 1024);
+        for bytes in records {
+            if !bytes.starts_with(b"RWAU") {
+                return Err(Error::Invalid);
+            }
+            framing::write(&mut framed, self.sender, self.generation, bytes)
+                .map_err(frame_error)?;
+        }
+        self.begin_write(None)?;
+        self.stream
+            .write_part(&framed)
+            .map_err(|_| Error::Unavailable)?;
         self.stream
             .socket()
             .remaining()
@@ -298,11 +341,11 @@ impl Records {
                 .first_byte
                 .get_or_insert_with(Instant::now);
         }
+        // Taking the in-progress record above leaves the other absolute
+        // deadlines in force, even for an unrelated or buffered frame.
+        let until = self.deadline().map_or(read.until, |d| d.min(read.until));
         let socket = self.stream.socket();
-        socket.until = self
-            .copies
-            .deadline()
-            .map_or(read.until, |until| read.until.min(until));
+        socket.until = until;
         socket.last_read = None;
         socket.remaining().map_err(|_| Error::Unavailable)?;
         if !wait {
@@ -324,10 +367,10 @@ impl Records {
             socket.end_poll()?;
         }
         let record = result.map_err(frame_error)?;
+        socket.remaining().map_err(|_| Error::Unavailable)?;
         if !wait && record.is_none() && socket.first_byte.is_none() {
             return Ok(None); // A quiet socket has no running record deadline.
         }
-        socket.remaining().map_err(|_| Error::Unavailable)?;
         let Some(data) = record else {
             if wait {
                 return Err(Error::Unavailable);
@@ -369,7 +412,7 @@ impl Records {
     }
 
     fn answer(&mut self, bytes: &[u8]) -> Result<()> {
-        let request = self.pending.take().ok_or(Error::Stale)?;
+        let request = self.pending.as_ref().ok_or(Error::Stale)?;
         // Kind, generation, sequence and consent challenge must correlate.
         // The channel adapters also verify the full negotiated grant.
         if bytes.get(..6) != Some(&request[..6])
@@ -378,6 +421,7 @@ impl Records {
         {
             return Err(Error::Stale);
         }
+        self.pending = None;
         Ok(())
     }
 }
@@ -387,6 +431,23 @@ struct Live<B> {
     context: fn(&B) -> &Context,
     records: Records,
     routes: BTreeMap<Service, Route>,
+}
+
+impl<B> Live<B> {
+    fn unconfirmed_file_cancels(self) -> Vec<[u8; 16]> {
+        let mut targets = self.records.cancellations.into_streams();
+        // The server might already have accepted a bind whose reply this
+        // socket never read. No file or consent is carried across this gap.
+        if self.records.sender == Peer::Nightjar
+            && let Some(request) = self.records.pending
+            && let Some(stream) =
+                super::file::paired_stream_id((self.context)(&self.binding), &request)
+            && !targets.contains(&stream)
+        {
+            targets.push(stream);
+        }
+        targets
+    }
 }
 
 /// A framed message on the current socket. The typed adapter still checks
@@ -432,6 +493,9 @@ fn accepted(id: Weak<()>, reply: &[u8]) -> Result<Option<Route>> {
 pub struct Transport<B> {
     live: Option<Live<B>>,
     id: Weak<()>,
+    // Keep only opaque cancellation targets after a disconnect. Exporter
+    // keys, routes and the old socket must still retire on every I/O error.
+    unconfirmed: Vec<[u8; 16]>,
 }
 pub type ClientTransport = Transport<Client>;
 pub type ServerTransport = Transport<Server>;
@@ -460,9 +524,11 @@ impl<B> Transport<B> {
                     decoder: framing::Decoder::default(),
                     incoming: None,
                     copies: clipboard::Copies::default(),
+                    cancellations: cancel::Pending::default(),
                 },
             }),
             id,
+            unconfirmed: Vec::new(),
         }
     }
 
@@ -499,7 +565,9 @@ impl<B> Transport<B> {
     }
 
     pub fn close(&mut self) {
-        self.live = None;
+        if let Some(live) = self.live.take() {
+            self.unconfirmed = live.unconfirmed_file_cancels();
+        }
     }
 
     /// Snapshot this handle when registering a callback. Never look up a
@@ -526,9 +594,16 @@ impl<B> Transport<B> {
     // Taking ownership here also retires the lease if a handler unwinds.
     fn run<T>(&mut self, f: impl FnOnce(&mut Live<B>) -> Result<T>) -> Result<T> {
         let mut live = self.live.take().ok_or(Error::Stale)?;
-        let value = f(&mut live)?;
-        self.live = Some(live);
-        Ok(value)
+        match f(&mut live) {
+            Ok(value) => {
+                self.live = Some(live);
+                Ok(value)
+            }
+            Err(error) => {
+                self.unconfirmed = live.unconfirmed_file_cancels();
+                Err(error)
+            }
+        }
     }
 
     /// Write one sealed channel record or a Nightjar bind request. Only
@@ -546,6 +621,7 @@ impl<B> Transport<B> {
 
     fn send_with(&mut self, bytes: &[u8], until: Option<Instant>) -> Result<()> {
         if bytes.starts_with(b"RWST")
+            || bytes.starts_with(b"RWFC")
             || bytes.starts_with(b"RWCF")
             || (bytes.starts_with(b"RWCB")
                 && self
@@ -666,6 +742,19 @@ impl<B> Transport<B> {
         let id = self.id.clone();
         self.run(|live| {
             let service = match &bytes[..4] {
+                b"RWFC" => {
+                    if live.records.sender == Peer::Host {
+                        // Only handle_file_cancel can consume and acknowledge a command.
+                        return Ok(Delivery::Other(bytes));
+                    }
+                    live.records
+                        .cancellations
+                        .acknowledge((live.context)(&live.binding), &bytes)?;
+                    return Ok(Delivery::Superseded);
+                }
+                b"RWFT" if live.records.cancellations.discard(&bytes) => {
+                    return Ok(Delivery::Superseded);
+                }
                 b"RWST" => {
                     let sender = match live.records.sender {
                         Peer::Nightjar => Peer::Host,
@@ -740,6 +829,15 @@ impl ClientTransport {
 }
 
 impl ServerTransport {
+    /// Submit one complete, freshly authorized pull to TLS in a single
+    /// write. An invalid or ambiguous write retires the connection.
+    pub fn send_playback_batch(&mut self, route: &Route, records: &[Vec<u8>]) -> Result<()> {
+        if route.service() != Service::Playback || self.route(Service::Playback) != Some(route) {
+            return Err(Error::Stale);
+        }
+        self.run(|live| live.records.write_playback(records))
+    }
+
     /// Check the attachment before pinning this connection to a controller.
     pub fn matches(&self, token: &str, generation: u64) -> bool {
         self.live.as_ref().is_some_and(|live| {
@@ -892,14 +990,14 @@ mod tests {
         (Socket::new(server, timeout).unwrap(), client)
     }
 
-    struct TestTransport {
-        transport: Transport<Context>,
+    pub(super) struct TestTransport {
+        pub(super) transport: Transport<Context>,
         deadlines: Arc<Mutex<Vec<Instant>>>,
         written: Arc<Mutex<Vec<u8>>>,
         _peer: TcpStream,
     }
 
-    fn test_transport(timeout: Duration, write_delay: Duration) -> TestTransport {
+    pub(super) fn test_transport(timeout: Duration, write_delay: Duration) -> TestTransport {
         let (sock, peer) = loopback_socket(timeout);
         let deadlines = Arc::new(Mutex::new(Vec::new()));
         let written = Arc::new(Mutex::new(Vec::new()));
@@ -990,5 +1088,363 @@ mod tests {
             Err(Error::Unavailable)
         );
         assert!(harness.written.lock().unwrap().is_empty());
+    }
+
+    const PARTIAL_GENERATION: u64 = 7;
+
+    #[derive(Default)]
+    struct WireControl {
+        pending: Vec<u8>,
+        partial: Option<usize>,
+        block_pending: bool,
+        part_writes: usize,
+    }
+
+    // Models rustls' ordered output buffer: one clipboard fragment can be
+    // partly written to the socket, leaving the rest queued ahead of any
+    // later plaintext.
+    struct PartialWire {
+        sock: Socket,
+        deadlines: Arc<Mutex<Vec<Instant>>>,
+        written: Arc<Mutex<Vec<u8>>>,
+        control: Arc<Mutex<WireControl>>,
+    }
+
+    impl PartialWire {
+        fn drain(&mut self, frame: &[u8]) -> io::Result<()> {
+            let mut control = self.control.lock().unwrap();
+            if !frame.is_empty() {
+                control.part_writes += 1;
+                control.pending.extend_from_slice(frame);
+            }
+            if control.pending.is_empty() {
+                return Ok(());
+            }
+            self.sock.remaining()?;
+            self.deadlines.lock().unwrap().push(self.sock.until);
+            if let Some(limit) = control.partial.take() {
+                let count = limit.min(control.pending.len());
+                let chunk: Vec<u8> = control.pending.drain(..count).collect();
+                self.written.lock().unwrap().extend_from_slice(&chunk);
+                if !control.pending.is_empty() {
+                    return Err(io::ErrorKind::WouldBlock.into());
+                }
+                return Ok(());
+            }
+            if control.block_pending {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            let pending = std::mem::take(&mut control.pending);
+            self.written.lock().unwrap().extend_from_slice(&pending);
+            Ok(())
+        }
+    }
+
+    impl Read for PartialWire {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::WouldBlock.into())
+        }
+    }
+
+    impl Write for PartialWire {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            // StreamOwned flushes pending TLS output before new plaintext.
+            self.drain(&[])?;
+            self.sock.remaining()?;
+            self.deadlines.lock().unwrap().push(self.sock.until);
+            self.written.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.drain(&[])?;
+            self.sock.remaining()?;
+            Ok(())
+        }
+    }
+
+    impl Wire for PartialWire {
+        fn socket(&mut self) -> &mut Socket {
+            &mut self.sock
+        }
+        fn buffered(&mut self) -> io::Result<bool> {
+            Ok(false)
+        }
+        fn write_part(&mut self, frame: &[u8]) -> io::Result<()> {
+            self.drain(frame)
+        }
+        fn read_input(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::WouldBlock.into())
+        }
+    }
+
+    struct PartialHarness {
+        transport: Transport<Context>,
+        deadlines: Arc<Mutex<Vec<Instant>>>,
+        written: Arc<Mutex<Vec<u8>>>,
+        control: Arc<Mutex<WireControl>>,
+        _peer: TcpStream,
+        _owner: Arc<()>,
+    }
+
+    fn partial_transport(sender: Peer, timeout: Duration) -> PartialHarness {
+        let (sock, peer) = loopback_socket(timeout);
+        let deadlines = Arc::new(Mutex::new(Vec::new()));
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let control = Arc::new(Mutex::new(WireControl::default()));
+        let wire = PartialWire {
+            sock,
+            deadlines: deadlines.clone(),
+            written: written.clone(),
+            control: control.clone(),
+        };
+        let owner = Arc::new(());
+        let ctx = Context {
+            token: Zeroizing::new("work-tok".into()),
+            generation: PARTIAL_GENERATION,
+            sequence: 0,
+            exporter: Zeroizing::new([0x55; 32]),
+        };
+        let transport =
+            Transport::attach(ctx, Arc::downgrade(&owner), wire, sender, |c| c, timeout);
+        PartialHarness {
+            transport,
+            deadlines,
+            written,
+            control,
+            _peer: peer,
+            _owner: owner,
+        }
+    }
+
+    fn clipboard_fixture(sender: Peer, id: Weak<()>, body_len: usize) -> (Route, Vec<u8>) {
+        let stream = [0x3c; 16];
+        let sequence = 5u64;
+        let mut reply = vec![0u8; super::super::RESPONSE_LEN];
+        reply[..4].copy_from_slice(b"RWBN");
+        reply[4] = 1;
+        reply[5] = super::super::INTERLEAVED_CLIPBOARD;
+        reply[7] = 1;
+        reply[8..16].copy_from_slice(&PARTIAL_GENERATION.to_le_bytes());
+        reply[16..24].copy_from_slice(&sequence.to_le_bytes());
+        reply[super::super::BODY..super::super::BODY + 16].copy_from_slice(&stream);
+        let route = Route::from_reply(id, &reply).unwrap();
+
+        let direction = if sender == Peer::Host { 1 } else { 2 };
+        let total = 44 + body_len + 16;
+        let mut record = Vec::with_capacity(total);
+        record.extend_from_slice(b"RWCB");
+        record.extend_from_slice(&[1, direction, 0, 0]);
+        record.extend_from_slice(&PARTIAL_GENERATION.to_le_bytes());
+        record.extend_from_slice(&stream);
+        record.extend_from_slice(&sequence.to_le_bytes());
+        record.extend_from_slice(&(body_len as u32).to_le_bytes());
+        record.extend(std::iter::repeat_n(0x5a, body_len));
+        record.extend_from_slice(&[0xa5; 16]);
+        (route, record)
+    }
+
+    fn framed(sender: Peer, record: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        framing::write(&mut out, sender, PARTIAL_GENERATION, record).unwrap();
+        out
+    }
+
+    #[test]
+    fn playback_submits_one_bounded_write_only_after_validating_every_block() {
+        use crate::work_audio::MAX_PLAYBACK_BLOCKS;
+        let mut block = vec![0u8; 40 + 480 * 2 + 16];
+        block[..8].copy_from_slice(b"RWAU\x01\x01\0\0");
+        block[8..16].copy_from_slice(&PARTIAL_GENERATION.to_le_bytes());
+        let mut h = partial_transport(Peer::Host, Duration::from_secs(2));
+        let records = &mut h.transport.live.as_mut().unwrap().records;
+        let mut batch = vec![block.clone(); MAX_PLAYBACK_BLOCKS + 1];
+        assert_eq!(records.write_playback(&batch), Err(Error::Denied));
+        batch.pop();
+        batch.last_mut().unwrap()[5] = 2;
+        assert_eq!(records.write_playback(&batch), Err(Error::Invalid));
+        assert!(h.written.lock().unwrap().is_empty());
+        batch.last_mut().unwrap()[5] = 1;
+        records.write_playback(&batch).unwrap();
+        assert_eq!(h.control.lock().unwrap().part_writes, 1);
+        assert_eq!(
+            *h.written.lock().unwrap(),
+            framed(Peer::Host, &block).repeat(MAX_PLAYBACK_BLOCKS)
+        );
+    }
+
+    fn expected_clipboard_part(sender: Peer, record: &[u8], index: usize) -> Vec<u8> {
+        let mut outgoing = super::super::clipboard_parts::Outgoing::new(
+            record.to_vec(),
+            sender,
+            PARTIAL_GENERATION,
+        )
+        .unwrap();
+        let mut part = None;
+        for current in 0..=index {
+            let next = outgoing.next_part().unwrap();
+            if current == index {
+                part = Some(next);
+            }
+        }
+        framed(sender, &part.unwrap())
+    }
+
+    fn start_partial_upload(
+        harness: &mut PartialHarness,
+        sender: Peer,
+        body_len: usize,
+        partial: usize,
+    ) -> (Route, ClipboardSend, Vec<u8>) {
+        let id = harness.transport.connection_id();
+        let (route, record) = clipboard_fixture(sender, id, body_len);
+        harness
+            .transport
+            .live
+            .as_mut()
+            .unwrap()
+            .routes
+            .insert(Service::Clipboard, route.clone());
+        let ticket = harness.transport.queue_clipboard(&route, record).unwrap();
+        harness.control.lock().unwrap().partial = Some(partial);
+        assert_eq!(
+            harness.transport.flush_clipboard(&route, &ticket),
+            Ok(false)
+        );
+        assert!(harness.transport.clipboard_write_pending());
+        let partial_bytes = harness.written.lock().unwrap().clone();
+        assert_eq!(partial_bytes.len(), partial);
+        (route, ticket, partial_bytes)
+    }
+
+    fn exercise_partial_interleaving(sender: Peer, normal: Vec<u8>) {
+        let mut harness = partial_transport(sender, Duration::from_secs(5));
+        let (route, record) = clipboard_fixture(
+            sender,
+            harness.transport.connection_id(),
+            super::super::clipboard_parts::PAYLOAD,
+        );
+        let part0 = expected_clipboard_part(sender, &record, 0);
+        let part1 = expected_clipboard_part(sender, &record, 1);
+        let normal_wire = framed(sender, &normal);
+        harness
+            .transport
+            .live
+            .as_mut()
+            .unwrap()
+            .routes
+            .insert(Service::Clipboard, route.clone());
+        let ticket = harness.transport.queue_clipboard(&route, record).unwrap();
+        let cut = part0.len() / 2;
+        harness.control.lock().unwrap().partial = Some(cut);
+        assert_eq!(
+            harness.transport.flush_clipboard(&route, &ticket),
+            Ok(false)
+        );
+        assert_eq!(harness.written.lock().unwrap().as_slice(), &part0[..cut]);
+        assert_eq!(harness.control.lock().unwrap().part_writes, 1);
+
+        harness.transport.send(&normal).unwrap();
+        assert!(!harness.transport.clipboard_write_pending());
+        let mut expected = part0.clone();
+        expected.extend_from_slice(&normal_wire);
+        assert_eq!(harness.written.lock().unwrap().as_slice(), expected);
+        assert_eq!(harness.control.lock().unwrap().part_writes, 1);
+        assert!(!harness.deadlines.lock().unwrap().is_empty());
+
+        // Only a later authorized clipboard tick may start the next fragment.
+        assert_eq!(harness.transport.flush_clipboard(&route, &ticket), Ok(true));
+        expected.extend_from_slice(&part1);
+        assert_eq!(harness.written.lock().unwrap().as_slice(), expected);
+        assert_eq!(harness.control.lock().unwrap().part_writes, 2);
+        assert!(!harness.transport.clipboard_write_pending());
+    }
+
+    #[test]
+    fn partial_clipboard_write_finishes_before_host_video_once_in_order() {
+        let normal = super::super::video_record(PARTIAL_GENERATION, (2, 3), &[0xab; 64]).unwrap();
+        exercise_partial_interleaving(Peer::Host, normal);
+    }
+
+    #[test]
+    fn partial_clipboard_write_finishes_before_input_record_once_in_order() {
+        let mut normal = vec![0u8; 80];
+        normal[..4].copy_from_slice(b"RWIP");
+        normal[4] = 1;
+        normal[8..16].copy_from_slice(&PARTIAL_GENERATION.to_le_bytes());
+        exercise_partial_interleaving(Peer::Nightjar, normal);
+    }
+
+    #[test]
+    fn partial_final_clipboard_fragment_acknowledges_on_authorized_flush() {
+        let mut harness = partial_transport(Peer::Host, Duration::from_secs(5));
+        let id = harness.transport.connection_id();
+        let (route, record) = clipboard_fixture(Peer::Host, id, 128);
+        let part0 = expected_clipboard_part(Peer::Host, &record, 0);
+        let normal = super::super::video_record(PARTIAL_GENERATION, (4, 5), &[0xcd; 32]).unwrap();
+        let normal_wire = framed(Peer::Host, &normal);
+        harness
+            .transport
+            .live
+            .as_mut()
+            .unwrap()
+            .routes
+            .insert(Service::Clipboard, route.clone());
+        let ticket = harness.transport.queue_clipboard(&route, record).unwrap();
+        harness.control.lock().unwrap().partial = Some(part0.len() - 7);
+        assert_eq!(
+            harness.transport.flush_clipboard(&route, &ticket),
+            Ok(false)
+        );
+        assert!(harness.transport.clipboard_write_pending());
+
+        harness.transport.send(&normal).unwrap();
+        assert!(!harness.transport.clipboard_write_pending());
+        let mut expected = part0;
+        expected.extend_from_slice(&normal_wire);
+        assert_eq!(harness.written.lock().unwrap().as_slice(), expected);
+
+        assert_eq!(harness.transport.flush_clipboard(&route, &ticket), Ok(true));
+        assert_eq!(harness.written.lock().unwrap().as_slice(), expected);
+        assert_eq!(harness.control.lock().unwrap().part_writes, 1);
+    }
+
+    #[test]
+    fn partial_clipboard_write_never_waives_deadline_or_emits_normal_early() {
+        let normal = super::super::video_record(PARTIAL_GENERATION, (6, 7), &[0xef; 32]).unwrap();
+
+        // An expired original clipboard deadline aborts before draining or
+        // writing the normal record, and retires the live transport.
+        let mut harness = partial_transport(Peer::Host, Duration::from_secs(5));
+        let (route, ticket, partial) = start_partial_upload(&mut harness, Peer::Host, 128, 20);
+        harness
+            .transport
+            .live
+            .as_mut()
+            .unwrap()
+            .records
+            .set_upload_until(Instant::now() - Duration::from_millis(1));
+        assert_eq!(harness.transport.send(&normal), Err(Error::Unavailable));
+        assert_eq!(harness.written.lock().unwrap().as_slice(), partial);
+        assert_eq!(harness.transport.send(&normal), Err(Error::Stale));
+        assert_eq!(
+            harness.transport.flush_clipboard(&route, &ticket),
+            Err(Error::Stale)
+        );
+        assert_eq!(harness.control.lock().unwrap().part_writes, 1);
+
+        // A blocked drain fails closed under the bounded write deadline with
+        // no normal bytes and no partially completed clipboard frame resumed.
+        let mut harness = partial_transport(Peer::Host, Duration::from_secs(5));
+        let (route, ticket, partial) = start_partial_upload(&mut harness, Peer::Host, 128, 20);
+        harness.control.lock().unwrap().block_pending = true;
+        assert_eq!(harness.transport.send(&normal), Err(Error::Unavailable));
+        assert_eq!(harness.written.lock().unwrap().as_slice(), partial);
+        assert_eq!(harness.transport.send(&normal), Err(Error::Stale));
+        assert_eq!(
+            harness.transport.flush_clipboard(&route, &ticket),
+            Err(Error::Stale)
+        );
+        assert_eq!(harness.control.lock().unwrap().part_writes, 1);
     }
 }

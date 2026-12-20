@@ -17,6 +17,10 @@ const MAX_SAMPLES: usize = 480;
 /// first local observation of the record, never at a peer-supplied time.
 pub const BLOCK_EXPIRY: std::time::Duration = std::time::Duration::from_millis(50);
 
+/// One verified pull holds at most 30 ms of process loopback. Each 5 ms
+/// block retains its own sequence number, tag and capture time.
+pub const MAX_PLAYBACK_BLOCKS: usize = 6;
+
 /// Stream direction on the wire. Playback travels to Nightjar; microphone
 /// travels to the worker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +33,7 @@ pub enum Direction {
 impl Direction {
     /// Sample count in one 5 ms block at 48 kHz. Playback is interleaved
     /// stereo and microphone is mono.
-    pub fn samples(self) -> usize {
+    pub const fn samples(self) -> usize {
         match self {
             Self::Playback => 480,
             Self::Microphone => 240,

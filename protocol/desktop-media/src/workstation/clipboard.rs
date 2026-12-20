@@ -9,12 +9,12 @@
 //! metadata—never filesystem paths—and always require explicit user acceptance
 //! before starting a [`nightjar_core::work_files::Transfer`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::ffi::CStr;
 use std::fmt;
 use std::io::Cursor;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use image::RgbaImage;
 use nightjar_core::work_clipboard::{
@@ -93,6 +93,32 @@ fn text_fingerprint(text: &str) -> TextFingerprint {
         h1,
         h2,
     }
+}
+
+// The OS clipboard and its history outlive a Work runtime. Keep only bounded fingerprints
+// in this process, so a delayed update cannot send a code through a later Work or game stream.
+static COPIED_INVITES: Mutex<VecDeque<TextFingerprint>> = Mutex::new(VecDeque::new());
+
+pub(crate) fn remember_browser_code(code: &str) {
+    let fp = text_fingerprint(code);
+    let mut recent = COPIED_INVITES.lock().unwrap_or_else(|e| e.into_inner());
+    recent.retain(|prev| *prev != fp);
+    recent.push_front(fp);
+    recent.truncate(32);
+}
+
+pub(crate) fn exclude_browser_code(mut text: String) -> String {
+    if !text.is_empty() && text.len() <= rubylight_native_api::workstation::MAX_ATTACHMENT_BYTES {
+        let fp = text_fingerprint(&text);
+        if COPIED_INVITES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&fp)
+        {
+            wipe_string(&mut text);
+        }
+    }
+    text
 }
 
 /// Platform OS clipboard read/write interface for Workstation Mode.
@@ -931,6 +957,19 @@ impl WorkClipboardAdapter {
         }
     }
 
+    /// A deliberate local browser-code copy supersedes pending inbound text, but does
+    /// not count as a Work clipboard item or require remote clipboard grants.
+    pub fn copy_browser_code<B: WorkClipboardBackend + ?Sized>(
+        &mut self,
+        backend: &mut B,
+        code: &str,
+    ) -> Result<(), String> {
+        remember_browser_code(code);
+        backend.set_text(code)?;
+        self.note_local_clipboard_change();
+        Ok(())
+    }
+
     pub fn access(&self) -> Access {
         self.access
     }
@@ -1189,7 +1228,7 @@ impl WorkClipboardAdapter {
                 rgba,
             }));
         }
-        let Some(mut text) = backend.get_text()? else {
+        let Some(mut text) = backend.get_text()?.map(exclude_browser_code) else {
             return Ok(None);
         };
         if text.is_empty() || validate_utf8_text_within_utf16_limit(text.as_bytes()).is_err() {
@@ -1496,6 +1535,39 @@ mod tests {
                 wipe_string(&mut text);
             }
         }
+    }
+
+    #[test]
+    fn browser_code_is_local_even_across_echoes_and_rebinding() {
+        let mut adapter = WorkClipboardAdapter::new();
+        let mut backend = FakeClipboardBackend::default();
+        let access = Access {
+            read: true,
+            write: true,
+            files_read: false,
+            files_write: false,
+        };
+        adapter.set_access(access);
+        adapter
+            .accept_remote_item(adapter.current_revision(), Item::Text("old".into()))
+            .unwrap();
+        adapter.copy_browser_code(&mut backend, "one-use").unwrap();
+        assert!(!adapter.publish_inbound_to_os(&mut backend).unwrap());
+        assert_eq!(backend.os_text.as_deref(), Some("one-use"));
+        assert_eq!(adapter.read_outbound_from_os(&backend).unwrap(), None);
+        adapter.teardown();
+        let mut adapter = WorkClipboardAdapter::new();
+        adapter.set_access(access);
+        adapter
+            .copy_browser_code(&mut backend, "newer-invite")
+            .unwrap();
+        backend.set_external_text("one-use");
+        assert_eq!(adapter.read_outbound_from_os(&backend).unwrap(), None);
+        backend.set_external_text("regular copy");
+        assert_eq!(
+            adapter.read_outbound_from_os(&backend).unwrap(),
+            Some(DesktopClipboardPayload::Text("regular copy".into()))
+        );
     }
 
     #[test]

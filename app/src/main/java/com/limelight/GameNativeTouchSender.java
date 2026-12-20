@@ -162,14 +162,42 @@ final class GameNativeTouchSender {
         }
     }
 
+    private static float normalizeCoord(float value, float coordScale, float coordOffset, float maxSize) {
+        float normalized = value * coordScale + coordOffset;
+        if (normalized < 0.0f) normalized = 0.0f;
+        else if (normalized > maxSize) normalized = maxSize;
+        return normalized / maxSize;
+    }
+
+    private static float getContactAxisRaw(MotionEvent event, int pointerIndex, int sample,
+                                           boolean major, boolean toolSize) {
+        if (sample < 0) {
+            if (toolSize) {
+                return major ? event.getToolMajor(pointerIndex) : event.getToolMinor(pointerIndex);
+            }
+            return major ? event.getTouchMajor(pointerIndex) : event.getTouchMinor(pointerIndex);
+        }
+        if (toolSize) {
+            return major ? event.getHistoricalToolMajor(pointerIndex, sample)
+                    : event.getHistoricalToolMinor(pointerIndex, sample);
+        }
+        return major ? event.getHistoricalTouchMajor(pointerIndex, sample)
+                : event.getHistoricalTouchMinor(pointerIndex, sample);
+    }
+
+    private static float normalizeContactAxis(float r, double cos, double sin, float w, float h) {
+        if (r == 0.0f) return 0.0f;
+        float x = Math.min(Math.abs((float) (r * cos)), w) / w;
+        float y = Math.min(Math.abs((float) (r * sin)), h) / h;
+        return (float) Math.sqrt((double) x * x + (double) y * y);
+    }
+
     // One axis of a contact area, r pixels long at the angle theta, as a share of the stream view.
     private static float getStreamViewNormalizedContactAxis(Game game, float r, float theta) {
-        // Convert polar to cartesian coordinates, and normalize each to the stream view size
-        float x = Math.min(Math.abs((float)(r * Math.cos(theta))), game.streamView.getWidth()) / game.streamView.getWidth();
-        float y = Math.min(Math.abs((float)(r * Math.sin(theta))), game.streamView.getHeight()) / game.streamView.getHeight();
-
-        // Convert the normalized values back into polar coordinates
-        return (float)Math.sqrt(Math.pow(x, 2) + Math.pow(y, 2));
+        if (r == 0.0f) return 0.0f;
+        float w = game.streamView.getWidth();
+        float h = game.streamView.getHeight();
+        return normalizeContactAxis(r, Math.cos(theta), Math.sin(theta), w, h);
     }
 
     private static float getStreamViewNormalizedContactAreaMajor(Game game, MotionEvent event, int pointerIndex, int sample, float orientation) {
@@ -372,18 +400,32 @@ final class GameNativeTouchSender {
                     coordScale, coordOffsetX, coordOffsetY);
         }
         TouchBatchScratch scratch = TOUCH_BATCH.get().ensureCapacity(count);
+        float w = game.streamView.getWidth();
+        float h = game.streamView.getHeight();
+        boolean toolSize = reportsToolSize(event);
         int index = 0;
         for (int s = 0; s < samples; s++) {
             int sample = sampleAt(event, s);
             for (int i = 0; i < pointerCount; i++) {
-                float orientation = getContactAreaOrientation(event, i, sample);
+                float rawX = sample < 0 ? event.getX(i) : event.getHistoricalX(i, sample);
+                float rawY = sample < 0 ? event.getY(i) : event.getHistoricalY(i, sample);
+                float major = getContactAxisRaw(event, i, sample, true, toolSize);
+                float minor = getContactAxisRaw(event, i, sample, false, toolSize);
                 scratch.events[index] = eventType;
                 scratch.ids[index] = event.getPointerId(i);
-                scratch.xs[index] = getStreamViewRelativeNormalizedX(game, event, i, sample, coordScale, coordOffsetX);
-                scratch.ys[index] = getStreamViewRelativeNormalizedY(game, event, i, sample, coordScale, coordOffsetY);
+                scratch.xs[index] = normalizeCoord(rawX, coordScale, coordOffsetX, w);
+                scratch.ys[index] = normalizeCoord(rawY, coordScale, coordOffsetY, h);
                 scratch.pressures[index] = getPressureOrDistance(event, i, sample);
-                scratch.majors[index] = getStreamViewNormalizedContactAreaMajor(game, event, i, sample, orientation);
-                scratch.minors[index] = getStreamViewNormalizedContactAreaMinor(game, event, i, sample, orientation);
+                if (major == 0.0f && minor == 0.0f) {
+                    scratch.majors[index] = 0.0f;
+                    scratch.minors[index] = 0.0f;
+                } else {
+                    float orientation = getContactAreaOrientation(event, i, sample);
+                    double cos = Math.cos(orientation);
+                    double sin = Math.sin(orientation);
+                    scratch.majors[index] = normalizeContactAxis(major, cos, sin, w, h);
+                    scratch.minors[index] = normalizeContactAxis(minor, sin, cos, w, h);
+                }
                 scratch.rotations[index] = getRotationDegrees(event, i, sample);
                 index++;
             }

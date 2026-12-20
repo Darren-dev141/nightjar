@@ -8,7 +8,8 @@
 use nightjar_core::video::Frame;
 use nightjar_core::work_video::Track;
 use nightjar_desktop_media::workstation::video::{
-    DecodedWorkFrame, DecodingWorkVideoSink, NoopVideoSink, WorkVideoSink,
+    CompletedDecode, DecodeOutcomeKind, DecodedWorkFrame, DecodingWorkVideoSink, NoopVideoSink,
+    WorkVideoSink,
 };
 use nightjar_policy::workstation::windows::SurfaceKey;
 
@@ -25,6 +26,33 @@ pub trait WindowedWorkVideoSink: WorkVideoSink {
         frame: &Frame,
         windows: &mut MultiWindowManager<B>,
     ) -> bool;
+
+    /// Returns `true` when this sink decodes asynchronously on a background worker thread.
+    fn supports_async_decode(&self) -> bool {
+        false
+    }
+
+    /// Enqueues an encoded access unit onto the background decode worker without blocking.
+    fn enqueue_async_frame(
+        &mut self,
+        _job_id: u64,
+        _surface: SurfaceKey,
+        _track: Track,
+        _frame_number: u32,
+        _is_idr: bool,
+        _bitstream: &[u8],
+    ) -> bool {
+        false
+    }
+
+    /// Drains newly completed decoded frames from the background worker and uploads/presents
+    /// them to `windows`, returning one outcome per completed/superseded/failed job.
+    fn drain_async_frames_to_windows<B: NativeWindowBackend>(
+        &mut self,
+        _windows: &mut MultiWindowManager<B>,
+    ) -> Vec<CompletedDecode> {
+        Vec::new()
+    }
 }
 
 impl WindowedWorkVideoSink for SdlWorkVideoSink {
@@ -38,15 +66,45 @@ impl WindowedWorkVideoSink for SdlWorkVideoSink {
         if !self.decoder.present_frame(surface, track, frame) {
             return false;
         }
-        let presented = self
-            .decoder
-            .decoded_frame(surface)
-            .is_some_and(|decoded| windows.present_decoded_frame(surface, decoded));
+        let presented = self.present_or_defer_surface(surface, windows);
         // Consume dirty marker for this surface whether render succeeded or failed so we
         // never falsely defer presentation past `video.present`'s receipt decision.
-        let dirty = self.decoder.take_dirty_surfaces();
-        let _ = dirty;
+        self.decoder.clear_dirty_surface(surface);
         presented
+    }
+
+    fn supports_async_decode(&self) -> bool {
+        true
+    }
+
+    fn enqueue_async_frame(
+        &mut self,
+        job_id: u64,
+        surface: SurfaceKey,
+        track: Track,
+        frame_number: u32,
+        is_idr: bool,
+        bitstream: &[u8],
+    ) -> bool {
+        self.decoder
+            .enqueue_bitstream(job_id, surface, track, frame_number, is_idr, bitstream)
+    }
+
+    fn drain_async_frames_to_windows<B: NativeWindowBackend>(
+        &mut self,
+        windows: &mut MultiWindowManager<B>,
+    ) -> Vec<CompletedDecode> {
+        let mut outcomes = self.decoder.drain_async_completions();
+        for outcome in &mut outcomes {
+            if outcome.kind == DecodeOutcomeKind::Ready {
+                let presented = self.present_or_defer_surface(outcome.surface, windows);
+                self.decoder.clear_dirty_surface(outcome.surface);
+                if !presented {
+                    outcome.kind = DecodeOutcomeKind::Failed;
+                }
+            }
+        }
+        outcomes
     }
 }
 
@@ -70,12 +128,58 @@ impl WindowedWorkVideoSink for NoopVideoSink {
 #[derive(Default)]
 pub struct SdlWorkVideoSink {
     decoder: DecodingWorkVideoSink,
+    /// When true, frames for the focused visible window upload texture pixels without
+    /// presenting so the toolbar overlay pass composites video + toolbar in one present.
+    defer_focused_present: bool,
+    deferred_surfaces: Vec<SurfaceKey>,
+    presented_bare_video: bool,
+    cleared_any: bool,
 }
 
 #[allow(dead_code)]
 impl SdlWorkVideoSink {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_defer_focused_present(&mut self, defer: bool) {
+        self.defer_focused_present = defer;
+    }
+
+    pub fn take_deferred_surfaces(&mut self) -> Vec<SurfaceKey> {
+        std::mem::take(&mut self.deferred_surfaces)
+    }
+
+    pub fn take_presented_bare_video(&mut self) -> bool {
+        std::mem::replace(&mut self.presented_bare_video, false)
+    }
+
+    pub fn take_cleared_any(&mut self) -> bool {
+        std::mem::replace(&mut self.cleared_any, false)
+    }
+
+    fn present_or_defer_surface<B: NativeWindowBackend>(
+        &mut self,
+        surface: SurfaceKey,
+        windows: &mut MultiWindowManager<B>,
+    ) -> bool {
+        let Some(frame) = self.decoder.decoded_frame(surface) else {
+            return false;
+        };
+        let is_focused = windows.focused_visible_surface() == Some(surface);
+        if self.defer_focused_present && is_focused {
+            let uploaded = windows.upload_decoded_frame(surface, frame);
+            if uploaded && !self.deferred_surfaces.contains(&surface) {
+                self.deferred_surfaces.push(surface);
+            }
+            uploaded
+        } else {
+            let presented = windows.present_decoded_frame(surface, frame);
+            if presented && is_focused {
+                self.presented_bare_video = true;
+            }
+            presented
+        }
     }
 
     pub fn inner(&self) -> &DecodingWorkVideoSink {
@@ -119,8 +223,12 @@ impl SdlWorkVideoSink {
     ) -> usize {
         let (clear_all, cleared) = self.decoder.take_pending_clears();
         if clear_all {
+            self.cleared_any = true;
+            self.deferred_surfaces.clear();
             windows.clear_all_frames();
-        } else {
+        } else if !cleared.is_empty() {
+            self.cleared_any = true;
+            self.deferred_surfaces.retain(|s| !cleared.contains(s));
             for surface in cleared {
                 windows.clear_surface_frame(surface);
             }
@@ -129,9 +237,7 @@ impl SdlWorkVideoSink {
         let dirty = self.decoder.take_dirty_surfaces();
         let mut presented = 0;
         for surface in dirty {
-            if let Some(frame) = self.decoder.decoded_frame(surface)
-                && windows.present_decoded_frame(surface, frame)
-            {
+            if self.present_or_defer_surface(surface, windows) {
                 presented += 1;
             }
         }

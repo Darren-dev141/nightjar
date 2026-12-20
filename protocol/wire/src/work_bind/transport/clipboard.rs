@@ -37,7 +37,12 @@ impl Copies {
             .as_ref()
             .map(|d| d.until)
             .into_iter()
-            .chain(self.upload.as_ref().map(|u| u.until))
+            .chain(
+                self.upload
+                    .as_ref()
+                    .filter(|u| u.draining || !u.parts.finished())
+                    .map(|u| u.until),
+            )
             .min()
     }
 
@@ -120,7 +125,40 @@ impl<B> Live<B> {
 }
 
 impl Records {
+    #[cfg(test)]
+    pub(super) fn set_upload_until(&mut self, until: Instant) {
+        if let Some(upload) = self.copies.upload.as_mut() {
+            upload.until = until;
+        }
+    }
+
+    /// Finish TLS ciphertext that was already queued for a partly written
+    /// clipboard fragment under the caller's bounded socket deadline. Never
+    /// starts another fragment or completes the local ticket; a later
+    /// authorized flush acknowledges completion.
+    pub(super) fn finish_drain(&mut self) -> Result<()> {
+        if !self.copies.draining() {
+            return Ok(());
+        }
+        self.stream
+            .write_part(&[])
+            .map_err(|_| Error::Unavailable)?;
+        self.copies.upload.as_mut().ok_or(Error::Stale)?.draining = false;
+        Ok(())
+    }
+
     fn flush_part(&mut self) -> Result<bool> {
+        let finished = self
+            .copies
+            .upload
+            .as_ref()
+            .is_some_and(|upload| !upload.draining && upload.parts.finished());
+        if finished {
+            // Normal traffic finished the already-started final fragment.
+            // Acknowledge the local ticket without taking another part.
+            self.copies.upload = None;
+            return Ok(true);
+        }
         let until = self.deadline().ok_or(Error::Stale)?;
         let upload = self.copies.upload.as_mut().ok_or(Error::Stale)?;
         let mut frame = Vec::new();
@@ -132,7 +170,7 @@ impl Records {
         let socket = self.stream.socket();
         socket.until = until;
         socket.start_poll()?;
-        // Never resubmit a partially written TLS record. The next tick
+        // Never resubmit a partially written TLS record. A later write
         // drains the same ciphertext before taking another piece.
         let result = self.stream.write_part(&frame);
         self.stream.socket().end_poll()?;

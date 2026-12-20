@@ -179,6 +179,19 @@ fn kind(resume: bool) -> u8 {
     if resume { 8 } else { 7 }
 }
 
+/// Fresh per authenticated request, including the TLS exporter, bind
+/// sequence, challenge, kind, direction and object claim. Either peer can
+/// identify the stream even if a successful bind reply is lost. Knowing
+/// this ID neither authenticates the reply nor derives the transfer key.
+pub(super) fn paired_stream_id(ctx: &Context, raw: &[u8; REQUEST_LEN]) -> Option<[u8; 16]> {
+    if !matches!(raw[5], 7 | 8 | DIRECT_FILE_KIND) {
+        return None;
+    }
+    let tag = ctx.mac(7, raw, &[]).finalize().into_bytes();
+    let id = tag[..16].try_into().expect("fixed file stream id");
+    (id != [0; 16]).then_some(id)
+}
+
 impl Client {
     /// Retain the approved reference locally until the matching reply arrives.
     /// Uses `RWBN` kind `7` (clipboard-offer start) or kind `8` (resume).
@@ -206,16 +219,18 @@ impl Client {
 }
 
 impl Verified<'_> {
-    /// Resolve against the host's own current offer or paused job (`RWBN` kind
-    /// `7` for clipboard-offer start or kind `8` for resume). Never accepts
-    /// direct-file kind `11`. The caller keeps the reply private until storage
-    /// and live grants have been checked.
-    pub fn file(
-        self,
-        id: [u8; 16],
-        file: files::File,
-        resume: bool,
-    ) -> Result<(files::Request, files::Channel, Response)> {
+    /// Use a fresh, connection-bound ID for a paired file acceptance.
+    pub fn file_stream_id(&self) -> Result<[u8; 16]> {
+        paired_stream_id(self.context, &self.raw).ok_or(Error::Invalid)
+    }
+
+    /// Match a host-held candidate against this connection's authenticated
+    /// resume claim. No channel or response is created during selection.
+    pub fn matches_resume_file(&self, file: files::File) -> bool {
+        self.file_request(file, true).is_ok()
+    }
+
+    fn file_request(&self, file: files::File, resume: bool) -> Result<files::Request> {
         let Request::File(claim) = self.kind else {
             return Err(Error::Invalid);
         };
@@ -231,6 +246,20 @@ impl Verified<'_> {
         if !bool::from(local.tag.ct_eq(&claim.tag)) {
             return Err(Error::Stale);
         }
+        Ok(request)
+    }
+
+    /// Resolve against the host's own current offer or paused job (`RWBN` kind
+    /// `7` for clipboard-offer start or kind `8` for resume). Never accepts
+    /// direct-file kind `11`. The caller keeps the reply private until storage
+    /// and live grants have been checked.
+    pub fn file(
+        self,
+        id: [u8; 16],
+        file: files::File,
+        resume: bool,
+    ) -> Result<(files::Request, files::Channel, Response)> {
+        let request = self.file_request(file, resume)?;
         let (mut secret, reply) = self.prepare(id, file.direction as u8)?;
         let (channel, _) = files::Channel::pair(
             &mut secret,

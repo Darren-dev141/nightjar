@@ -24,10 +24,30 @@ use super::{sc26_arrival_spec, sc26_joystick_id, synth_removed_event};
 impl Sc26Manager {
     /// Drains non-blocking HID reports from all open SC26 controllers outside `InputQueue` locks.
     pub fn drain_reports(&mut self, motion: bool) -> Sc26Drained {
-        self.drain_reports_at(motion, Instant::now())
+        self.drain_reports_inner(motion, true, Instant::now())
     }
 
+    /// Drains non-blocking HID reports while controlling whether trackpad motion and pad clicks
+    /// emit local menu pointer deltas (`emit_local_pointer == true` outside live stream input).
+    pub fn drain_reports_with_local_pointer(
+        &mut self,
+        motion: bool,
+        emit_local_pointer: bool,
+    ) -> Sc26Drained {
+        self.drain_reports_inner(motion, emit_local_pointer, Instant::now())
+    }
+
+    #[cfg(test)]
     pub(crate) fn drain_reports_at(&mut self, motion: bool, now: Instant) -> Sc26Drained {
+        self.drain_reports_inner(motion, true, now)
+    }
+
+    fn drain_reports_inner(
+        &mut self,
+        motion: bool,
+        emit_local_pointer: bool,
+        now: Instant,
+    ) -> Sc26Drained {
         if let Sc26Driver::Async {
             worker,
             epoch,
@@ -97,9 +117,9 @@ impl Sc26Manager {
                             self.controllers[pos].apply_input_report(
                                 decoded,
                                 motion,
+                                emit_local_pointer,
                                 at,
-                                &mut drained.events,
-                                &mut drained.local_events,
+                                &mut drained,
                             );
                         }
                     }
@@ -112,6 +132,7 @@ impl Sc26Manager {
                         if let Some(pos) = self.controllers.iter().position(|c| c.info.path == path)
                         {
                             let mut gone = self.controllers.remove(pos);
+                            gone.release_local_pointer(&mut drained.local_pointer);
                             if gone.linked && usize::from(gone.index) < MAX_PADS {
                                 drained
                                     .local_events
@@ -133,10 +154,11 @@ impl Sc26Manager {
         let mut drained = Sc26Drained::default();
         let mut i = 0;
         while i < self.controllers.len() {
-            match self.drain_sync_controller(i, motion, now, &mut drained) {
+            match self.drain_sync_controller(i, motion, emit_local_pointer, now, &mut drained) {
                 SyncDrainOutcome::Alive => i += 1,
                 SyncDrainOutcome::Removed => {
                     let mut gone = self.controllers.remove(i);
+                    gone.release_local_pointer(&mut drained.local_pointer);
                     if gone.linked && usize::from(gone.index) < MAX_PADS {
                         drained
                             .local_events
@@ -414,8 +436,11 @@ impl Sc26Manager {
 
     /// Applies host motion rate updates (`0x5501`) and enables/disables hardware IMU streaming.
     pub fn set_motion(&mut self, index: u16, kind: u8, rate_hz: u16, motion_enabled: bool) {
-        let allow_motion =
-            motion_enabled && !drops_motion_and_touchpad_for(effective_connect_as(LI_CTYPE_STEAM, self.forced_ctype));
+        let allow_motion = motion_enabled
+            && !drops_motion_and_touchpad_for(effective_connect_as(
+                LI_CTYPE_STEAM,
+                self.forced_ctype,
+            ));
         let effective = if allow_motion { rate_hz } else { 0 };
         let worker = match &self.driver {
             Sc26Driver::Async { worker, .. } => worker.as_ref(),

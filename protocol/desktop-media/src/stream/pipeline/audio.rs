@@ -5,11 +5,11 @@ use std::ffi::c_void;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
+use super::super::playout::{Fed, Playout};
+use super::{Notice, Shared, lock};
+use crate::media;
 use nightjar_core::session::{self, AudioRenderer, AudioSetup};
 use sdl3_sys::everything::*;
-use crate::media;
-use super::super::playout::{Fed, Playout};
-use super::{lock, Notice, Shared};
 
 /// Windows 7.1.4 WASAPI exclusive/shared mixer runs at 48 kHz.
 #[cfg(any(windows, test))]
@@ -19,9 +19,13 @@ const WASAPI_RATE: u32 = 48_000;
 pub(in crate::stream) enum AudioDecoder {
     Opus(media::OpusDecoder),
     /// s16le samples, `channels` interleaved.
-    Pcm { channels: usize },
+    Pcm {
+        channels: usize,
+    },
     /// s24le samples (packed 3 bytes/sample), `channels` interleaved.
-    Pcm24 { channels: usize },
+    Pcm24 {
+        channels: usize,
+    },
     /// Decoded PCM linearly resampled to `dst_rate` for fixed-rate sinks such as Windows 7.1.4 WASAPI.
     #[cfg(any(windows, test))]
     Resample {
@@ -76,7 +80,12 @@ impl AudioDecoder {
                 };
                 let frame_bytes = ch * 3;
                 let frames = (bytes.len() / frame_bytes).min(max_frames);
-                for (i, chunk) in bytes[..frames * frame_bytes].as_chunks::<3>().0.iter().enumerate() {
+                for (i, chunk) in bytes[..frames * frame_bytes]
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .enumerate()
+                {
                     let raw = (i32::from(chunk[0])
                         | (i32::from(chunk[1]) << 8)
                         | (i32::from(chunk[2]) << 16))
@@ -173,7 +182,11 @@ fn scaled_frame_samples(src_rate: u32, dst_rate: u32, frame_samples: usize) -> u
 /// AC3 and E-AC3 need a bitstream output, which SDL has not, so they are never asked for.
 /// Mute audio asks for none: Opus is the least to receive for sound nobody hears.
 pub fn passthrough_codecs(enabled: bool, mute: bool) -> u8 {
-    if enabled && !mute { rubylight_protocol::audio_ext::CODEC_PCM } else { 0 }
+    if enabled && !mute {
+        rubylight_protocol::audio_ext::CODEC_PCM
+    } else {
+        0
+    }
 }
 
 /// SDL's playback devices and their names.
@@ -194,7 +207,9 @@ pub fn playback_devices() -> Vec<(SDL_AudioDeviceID, String)> {
                     if name.is_null() {
                         String::new()
                     } else {
-                        std::ffi::CStr::from_ptr(name).to_string_lossy().into_owned()
+                        std::ffi::CStr::from_ptr(name)
+                            .to_string_lossy()
+                            .into_owned()
                     },
                 )
             })
@@ -269,6 +284,88 @@ unsafe fn sdl_device_frames(stream: *mut SDL_AudioStream, sample_rate: u32) -> u
             return 0;
         }
         device_frames.max(0) as usize * (sample_rate as usize).max(1) / device.freq.max(1) as usize
+    }
+}
+
+/// Formats the SDL audio driver, negotiated stream layout, opened OS device layout, and optional
+/// SDL channel map for stream-open diagnostics (used to troubleshoot surround downmixing or
+/// channel remapping such as #299).
+fn describe_sdl_audio_device(
+    driver: &str,
+    stream_channels: usize,
+    stream_rate: u32,
+    device_channels: i32,
+    device_rate: i32,
+    device_frames: i32,
+    channel_map: Option<&[i32]>,
+) -> String {
+    let map = match channel_map {
+        Some(map) => format!("{map:?}"),
+        None => "default".to_owned(),
+    };
+    let downmix = if stream_channels > 2
+        && device_channels > 0
+        && (device_channels as usize) < stream_channels
+    {
+        " (OS output has fewer channels than stream; SDL/OS is downmixing)"
+    } else {
+        ""
+    };
+    format!(
+        "nightjar: audio: SDL {driver}, stream {stream_channels} ch {stream_rate} Hz -> \
+         device {device_channels} ch {device_rate} Hz, {device_frames} frames, channel map {map}{downmix}"
+    )
+}
+
+/// Logs the opened SDL playback device's driver, format, and channel map once on stream open.
+/// Must be called without holding `StreamLock` (same lock-ordering rule as [`sdl_device_frames`]).
+///
+/// # Safety
+/// `stream` must be a live, non-null `SDL_AudioStream`.
+unsafe fn log_sdl_audio_device(
+    stream: *mut SDL_AudioStream,
+    stream_channels: usize,
+    stream_rate: u32,
+) {
+    // SAFETY: caller guarantees `stream` is live; pointers returned by SDL are checked for null
+    // and freed with `SDL_free` when owned.
+    unsafe {
+        let devid = SDL_GetAudioStreamDevice(stream);
+        let mut device = std::mem::zeroed::<SDL_AudioSpec>();
+        let mut device_frames = 0;
+        if !SDL_GetAudioDeviceFormat(devid, &mut device, &mut device_frames) {
+            return;
+        }
+        let driver_ptr = SDL_GetCurrentAudioDriver();
+        let driver = if driver_ptr.is_null() {
+            "unknown".into()
+        } else {
+            std::ffi::CStr::from_ptr(driver_ptr).to_string_lossy()
+        };
+        let mut count = 0;
+        let map_ptr = SDL_GetAudioDeviceChannelMap(devid, &mut count);
+        let channel_map = if !map_ptr.is_null() && count > 0 {
+            let slice = std::slice::from_raw_parts(map_ptr, count as usize).to_vec();
+            SDL_free(map_ptr.cast());
+            Some(slice)
+        } else {
+            if !map_ptr.is_null() {
+                SDL_free(map_ptr.cast());
+            }
+            None
+        };
+        eprintln!(
+            "{}",
+            describe_sdl_audio_device(
+                &driver,
+                stream_channels,
+                stream_rate,
+                device.channels,
+                device.freq,
+                device_frames,
+                channel_map.as_deref(),
+            )
+        );
     }
 }
 
@@ -363,18 +460,17 @@ impl Audio {
         };
         // SAFETY: SDL audio subsystem is active; `spec` outlives the call.
         unsafe {
-            self.stream = SDL_OpenAudioDeviceStream(
-                device_id,
-                &spec,
-                None,
-                std::ptr::null_mut(),
-            );
+            self.stream = SDL_OpenAudioDeviceStream(device_id, &spec, None, std::ptr::null_mut());
             if self.stream.is_null() {
                 self.note_no_output();
-                self.shared.counters.audio_channels.store(0, Ordering::Relaxed);
+                self.shared
+                    .counters
+                    .audio_channels
+                    .store(0, Ordering::Relaxed);
                 return;
             }
             self.opened_device_id = device_id;
+            log_sdl_audio_device(self.stream, self.channels, self.sample_rate);
             let device_frames = sdl_device_frames(self.stream, self.sample_rate);
             {
                 let mut guard = lock(&playout);
@@ -382,8 +478,15 @@ impl Audio {
                 guard.stop();
             }
             self.callback = Arc::into_raw(playout);
-            if !SDL_SetAudioStreamGetCallback(self.stream, Some(conceal), self.callback as *mut c_void) {
-                eprintln!("nightjar: late audio plays silence, not concealment ({})", crate::sdl::error());
+            if !SDL_SetAudioStreamGetCallback(
+                self.stream,
+                Some(conceal),
+                self.callback as *mut c_void,
+            ) {
+                eprintln!(
+                    "nightjar: late audio plays silence, not concealment ({})",
+                    crate::sdl::error()
+                );
                 lock(&*self.callback).without_requests();
             }
             SDL_ResumeAudioStreamDevice(self.stream);
@@ -412,8 +515,8 @@ impl Audio {
         }
         let named = !self.output_device.trim().is_empty();
         // SAFETY: `self.stream` is checked non-null before querying its bound device.
-        let detached = !self.stream.is_null()
-            && unsafe { SDL_GetAudioStreamDevice(self.stream).0 == 0 };
+        let detached =
+            !self.stream.is_null() && unsafe { SDL_GetAudioStreamDevice(self.stream).0 == 0 };
         // On iOS, CoreAudio route changes and AVAudioSession interruption/background recovery
         // leave the default-playback SDL audio stream stopped or stale without detaching it,
         // so reopen/resume the stream whenever `audio_devices_changed` bumps.
@@ -473,7 +576,10 @@ impl Audio {
         if self.stream.is_null() {
             Sink::None
         } else {
-            Sink::Sdl { stream: self.stream, _locked: StreamLock::new(self.stream) }
+            Sink::Sdl {
+                stream: self.stream,
+                _locked: StreamLock::new(self.stream),
+            }
         }
     }
 
@@ -669,7 +775,10 @@ impl Audio {
 /// An audio output, locked (`Audio::sink`).
 enum Sink<'a> {
     None,
-    Sdl { stream: *mut SDL_AudioStream, _locked: StreamLock },
+    Sdl {
+        stream: *mut SDL_AudioStream,
+        _locked: StreamLock,
+    },
     #[cfg(windows)]
     Wasapi(std::sync::MutexGuard<'a, super::super::wasapi::Queue>),
     #[cfg(not(windows))]
@@ -709,7 +818,13 @@ impl Sink<'_> {
         match self {
             // SAFETY: as above; pcm is valid for the call.
             Self::Sdl { stream, .. } => {
-                unsafe { SDL_PutAudioStreamData(*stream, pcm.as_ptr().cast::<c_void>(), (pcm.len() * 4) as i32) };
+                unsafe {
+                    SDL_PutAudioStreamData(
+                        *stream,
+                        pcm.as_ptr().cast::<c_void>(),
+                        (pcm.len() * 4) as i32,
+                    )
+                };
             }
             #[cfg(windows)]
             Self::Wasapi(queue) => queue.pcm.extend(pcm),
@@ -742,7 +857,12 @@ impl Drop for StreamLock {
 
 /// SDL wants more than is queued: conceal it. SDL holds the stream's lock, so this never runs
 /// while `play` feeds the stream.
-unsafe extern "C" fn conceal(userdata: *mut c_void, stream: *mut SDL_AudioStream, additional: i32, _total: i32) {
+unsafe extern "C" fn conceal(
+    userdata: *mut c_void,
+    stream: *mut SDL_AudioStream,
+    additional: i32,
+    _total: i32,
+) {
     if additional <= 0 {
         return;
     }
@@ -752,7 +872,13 @@ unsafe extern "C" fn conceal(userdata: *mut c_void, stream: *mut SDL_AudioStream
     let pcm = playout.starve(additional as usize / frame_bytes);
     if !pcm.is_empty() {
         // SAFETY: the stream is the one this callback was set on; pcm is valid for the call.
-        unsafe { SDL_PutAudioStreamData(stream, pcm.as_ptr().cast::<c_void>(), (pcm.len() * 4) as i32) };
+        unsafe {
+            SDL_PutAudioStreamData(
+                stream,
+                pcm.as_ptr().cast::<c_void>(),
+                (pcm.len() * 4) as i32,
+            )
+        };
     }
 }
 
@@ -784,9 +910,14 @@ impl AudioRenderer for Audio {
             }
         };
         if setup.codec == CODEC_PCM {
-            eprintln!("nightjar: audio: PCM passthrough, {channels} channels, {pcm_bits}-bit, {} ms packets", setup.packet_duration_ms);
+            eprintln!(
+                "nightjar: audio: PCM passthrough, {channels} channels, {pcm_bits}-bit, {} ms packets",
+                setup.packet_duration_ms
+            );
         } else if self.passthrough != 0 {
-            eprintln!("nightjar: audio: the PC did not offer PCM audio for {channels} channels; playing Opus");
+            eprintln!(
+                "nightjar: audio: the PC did not offer PCM audio for {channels} channels; playing Opus"
+            );
             self.shared.notify(Notice::PassthroughOpus);
         }
         let channels = decoder.channels();
@@ -804,9 +935,18 @@ impl AudioRenderer for Audio {
         } else {
             32
         };
-        self.shared.counters.audio_codec.store(setup.codec, Ordering::Relaxed);
-        self.shared.counters.audio_sample_rate.store(sample_rate, Ordering::Relaxed);
-        self.shared.counters.audio_bit_depth.store(bit_depth, Ordering::Relaxed);
+        self.shared
+            .counters
+            .audio_codec
+            .store(setup.codec, Ordering::Relaxed);
+        self.shared
+            .counters
+            .audio_sample_rate
+            .store(sample_rate, Ordering::Relaxed);
+        self.shared
+            .counters
+            .audio_bit_depth
+            .store(bit_depth, Ordering::Relaxed);
         self.shared.counters.audio_bytes.store(0, Ordering::Relaxed);
         self.channels = channels;
         self.sample_rate = sample_rate;
@@ -814,7 +954,10 @@ impl AudioRenderer for Audio {
         #[cfg(windows)]
         if channels == super::super::wasapi::CHANNELS {
             self.init_wasapi(decoder, setup.samples_per_frame as usize);
-            self.shared.counters.audio_channels.store(channels as u64, Ordering::Relaxed);
+            self.shared
+                .counters
+                .audio_channels
+                .store(channels as u64, Ordering::Relaxed);
             return Ok(());
         }
         let spec = SDL_AudioSpec {
@@ -830,12 +973,7 @@ impl AudioRenderer for Audio {
             resolve_playback_device(&self.output_device, &playback_devices())
         };
         unsafe {
-            self.stream = SDL_OpenAudioDeviceStream(
-                device_id,
-                &spec,
-                None,
-                std::ptr::null_mut(),
-            );
+            self.stream = SDL_OpenAudioDeviceStream(device_id, &spec, None, std::ptr::null_mut());
             if self.stream.is_null() {
                 // No audio device: keep streaming without sound, said once as a toast.
                 self.note_no_output();
@@ -848,6 +986,7 @@ impl AudioRenderer for Audio {
                 return Ok(());
             }
             self.opened_device_id = device_id;
+            log_sdl_audio_device(self.stream, channels, sample_rate);
             // How much the device takes at once: the cushion led with must cover it.
             let playout = Arc::new(Mutex::new(Playout::with_sample_rate(
                 decoder,
@@ -857,8 +996,15 @@ impl AudioRenderer for Audio {
             )));
             self.playout = Some(playout.clone());
             self.callback = Arc::into_raw(playout);
-            if !SDL_SetAudioStreamGetCallback(self.stream, Some(conceal), self.callback as *mut c_void) {
-                eprintln!("nightjar: late audio plays silence, not concealment ({})", crate::sdl::error());
+            if !SDL_SetAudioStreamGetCallback(
+                self.stream,
+                Some(conceal),
+                self.callback as *mut c_void,
+            ) {
+                eprintln!(
+                    "nightjar: late audio plays silence, not concealment ({})",
+                    crate::sdl::error()
+                );
                 lock(&*self.callback).without_requests();
             }
             SDL_ResumeAudioStreamDevice(self.stream);
@@ -872,7 +1018,10 @@ impl AudioRenderer for Audio {
 
     fn play(&mut self, packet: Option<&[u8]>) {
         if let Some(bytes) = packet {
-            self.shared.counters.audio_bytes.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+            self.shared
+                .counters
+                .audio_bytes
+                .fetch_add(bytes.len() as u64, Ordering::Relaxed);
         }
         self.maybe_reopen_on_hotplug();
         let Some(playout) = self.playout.as_ref().cloned() else {
@@ -921,21 +1070,37 @@ mod drop_tests {
     #[test]
     fn drop_reclaims_leaked_callback_playout_when_cleanup_was_never_called() {
         let shared = Shared::new(Arc::new(|| {}), 4);
-        let playout = Arc::new(Mutex::new(Playout::new(AudioDecoder::Pcm { channels: 2 }, 5, 0)));
+        let playout = Arc::new(Mutex::new(Playout::new(
+            AudioDecoder::Pcm { channels: 2 },
+            5,
+            0,
+        )));
         let weak = Arc::downgrade(&playout);
         let mut audio = Audio::new(shared, 0, String::new());
         audio.playout = Some(playout.clone());
         audio.callback = Arc::into_raw(playout);
-        assert_eq!(weak.strong_count(), 2, "playout plus leaked callback reference");
+        assert_eq!(
+            weak.strong_count(),
+            2,
+            "playout plus leaked callback reference"
+        );
 
         drop(audio);
-        assert_eq!(weak.strong_count(), 0, "Drop must release callback Arc::into_raw");
+        assert_eq!(
+            weak.strong_count(),
+            0,
+            "Drop must release callback Arc::into_raw"
+        );
     }
 
     #[test]
     fn cleanup_and_drop_are_idempotent() {
         let shared = Shared::new(Arc::new(|| {}), 4);
-        let playout = Arc::new(Mutex::new(Playout::new(AudioDecoder::Pcm { channels: 2 }, 5, 0)));
+        let playout = Arc::new(Mutex::new(Playout::new(
+            AudioDecoder::Pcm { channels: 2 },
+            5,
+            0,
+        )));
         let weak = Arc::downgrade(&playout);
         let mut audio = Audio::new(shared, 0, String::new());
         audio.playout = Some(playout.clone());
@@ -964,11 +1129,18 @@ mod drop_tests {
         assert!((out[1] - (-1.0)).abs() < 1e-6, "got {}", out[1]);
 
         // Stereo 24-bit Hi-Res PCM carries 200 frames/packet (1200 bytes) on the wire.
-        let mut playout = Playout::with_sample_rate(AudioDecoder::Pcm24 { channels: 2 }, 96_000, 200, 0);
+        let mut playout =
+            Playout::with_sample_rate(AudioDecoder::Pcm24 { channels: 2 }, 96_000, 200, 0);
         let wire_pkt = vec![0u8; 200 * 2 * 3];
         let fed = playout.packet(Some(&wire_pkt), 0);
         // 10 ms lead at 96 kHz = 960 frames, plus 200 decoded frames = 1160 frames (2320 samples).
-        assert_eq!(fed, Fed::Play { lead: 960, underrun: false });
+        assert_eq!(
+            fed,
+            Fed::Play {
+                lead: 960,
+                underrun: false
+            }
+        );
         assert_eq!(playout.pcm().len(), (960 + 200) * 2);
     }
 
@@ -1037,5 +1209,66 @@ mod drop_tests {
             "truncated resampler phase extrapolated out of bounds: {:?}",
             &full_out[..frames.min(8)]
         );
+    }
+
+    #[test]
+    fn sdl_device_summary_reports_channel_map_and_flags_surround_downmix() {
+        let exact = describe_sdl_audio_device("pipewire", 8, 48_000, 8, 48_000, 256, None);
+        assert!(exact.contains("SDL pipewire, stream 8 ch 48000 Hz -> device 8 ch 48000 Hz"));
+        assert!(exact.contains("channel map default"));
+        assert!(!exact.contains("downmixing"));
+
+        let mapped = describe_sdl_audio_device(
+            "pipewire",
+            8,
+            48_000,
+            8,
+            48_000,
+            512,
+            Some(&[0, 1, 2, 3, 4, 5, 6, 7]),
+        );
+        assert!(mapped.contains("channel map [0, 1, 2, 3, 4, 5, 6, 7]"));
+        assert!(!mapped.contains("downmixing"));
+
+        let downmixed = describe_sdl_audio_device("pipewire", 8, 48_000, 2, 48_000, 256, None);
+        assert!(downmixed.contains("downmixing"));
+    }
+
+    #[test]
+    fn surround_51_and_71_pcm_preserve_channel_isolation_through_playout() {
+        for (channels, frame_samples) in [(6usize, 96usize), (8usize, 48usize)] {
+            for active_ch in 0..channels {
+                let mut playout = Playout::with_sample_rate(
+                    AudioDecoder::Pcm { channels },
+                    48_000,
+                    frame_samples,
+                    0,
+                );
+                let mut wire = Vec::with_capacity(frame_samples * channels * 2);
+                for _ in 0..frame_samples {
+                    for ch in 0..channels {
+                        let sample: i16 = if ch == active_ch { 16384 } else { 0 };
+                        wire.extend_from_slice(&sample.to_le_bytes());
+                    }
+                }
+                let Fed::Play { lead, .. } = playout.packet(Some(&wire), 0) else {
+                    panic!("expected Play for {channels}ch channel {active_ch}");
+                };
+                let active_pcm = &playout.pcm()[lead * channels..];
+                assert_eq!(active_pcm.len(), frame_samples * channels);
+                for frame in active_pcm.chunks_exact(channels) {
+                    for (ch, &sample) in frame.iter().enumerate() {
+                        if ch == active_ch {
+                            assert!(
+                                (sample - 0.5).abs() < 1e-4,
+                                "{channels}ch ch {ch}: {sample}"
+                            );
+                        } else {
+                            assert_eq!(sample, 0.0, "{channels}ch crosstalk into ch {ch}");
+                        }
+                    }
+                }
+            }
+        }
     }
 }

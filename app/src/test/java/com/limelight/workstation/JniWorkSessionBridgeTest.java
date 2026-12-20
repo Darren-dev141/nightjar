@@ -49,17 +49,18 @@ public class JniWorkSessionBridgeTest {
                 + "\"surfaces\":[]}}";
         String pollReply = "{\"ok\":{\"event\":\"none\",\"service\":null,"
                 + "\"phase\":\"attached\",\"workspace_handle\":22}}";
-        String keyReply = "{\"ok\":true}";
-        String pointerReply = "{\"ok\":true}";
+        boolean keyReply = true;
+        boolean pointerReply = true;
         String releaseReply = "{\"ok\":{\"released_count\":2,\"held_input_count\":0}}";
         String applyReply;
         String focusReply;
         String controlReply;
-        String peekVideoReply = "{\"ok\":null}";
-        String drainVideoReply = "{\"ok\":null}";
-        String drainAudioReply = "{\"ok\":0}";
+        int drainVideoStatus = JniWorkSessionBridge.VIDEO_DRAIN_EMPTY;
+        long[] drainVideoMeta;
+        long drainAudioReply = 0L;
         String pollClipboardReply = "{\"ok\":null}";
         String copyClipboardReply = "{\"ok\":{\"phase\":\"attached\",\"surfaces\":[]}}";
+        String noteLocalClipboardChangeReply = "{\"ok\":7}";
         String pollWebAuthnReply = "{\"ok\":null}";
         String respondWebAuthnReply = "{\"ok\":true}";
         String cancelWebAuthnReply = "{\"ok\":true}";
@@ -74,16 +75,34 @@ public class JniWorkSessionBridgeTest {
         byte[] cancelledCeremonyId;
         byte[] drainVideoPayload = "frame".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         short[] drainAudioPayload = {1, 2, 3, 4};
+        Runnable onDrainAudio;
         byte[] drainedVideo;
+        long[] drainedVideoMeta;
         short[] drainedAudio;
         String copiedText;
-        int peekVideoCount;
         int drainVideoCount;
         int drainAudioCount;
+        long pollClipboardHandle;
         int pollClipboardCount;
         int copyClipboardCount;
+        long noteLocalClipboardChangeHandle;
+        int noteLocalClipboardChangeCount;
 
         Object[] open;
+        String openBinding;
+        String reconnectBinding;
+        long suspendHandle;
+        int suspendCount;
+        String suspendReply = "{\"ok\":{\"phase\":\"detached\",\"surfaces\":[]}}";
+        long applyPresentationHandle;
+        String applyPresentationToken;
+        long applyPresentationGeneration;
+        String applyPresentationRole;
+        String applyPresentationScope;
+        String applyPresentationBinding;
+        int applyPresentationCount;
+        String applyPresentationReply =
+                "{\"ok\":{\"generation\":5,\"role\":\"control\",\"phase\":\"attached\"}}";
         long closeHandle;
         String closeReason;
         int closeCount;
@@ -119,6 +138,21 @@ public class JniWorkSessionBridgeTest {
         }
 
         @Override
+        public String openWithBinding(String address, int httpPort, int httpsPort, int workPort,
+                                      String serverCertificatePem, String uniqueId,
+                                      byte[] clientCertificateDer,
+                                      byte[] clientPrivateKeyPkcs8,
+                                      String attachmentToken, long generation, String role,
+                                      String scope, boolean workspacesOffered,
+                                      String resumeBinding) {
+            String reply = open(address, httpPort, httpsPort, workPort, serverCertificatePem,
+                    uniqueId, clientCertificateDer, clientPrivateKeyPkcs8, attachmentToken,
+                    generation, role, scope, workspacesOffered);
+            openBinding = resumeBinding;
+            return reply;
+        }
+
+        @Override
         public String close(long handle, String reason) {
             calls.add("close");
             closeCount++;
@@ -147,7 +181,7 @@ public class JniWorkSessionBridgeTest {
         }
 
         @Override
-        public String sendKey(long handle, int hidCode, boolean down) {
+        public boolean sendKey(long handle, int hidCode, boolean down) {
             calls.add("sendKey");
             keyHandle = handle;
             keyCode = hidCode;
@@ -156,8 +190,8 @@ public class JniWorkSessionBridgeTest {
         }
 
         @Override
-        public String sendPointer(long handle, long windowId, long incarnation, int viewWidth,
-                                  int viewHeight, float x, float y, int actionCode, int button) {
+        public boolean sendPointer(long handle, long windowId, long incarnation, int viewWidth,
+                                   int viewHeight, float x, float y, int actionCode, int button) {
             calls.add("sendPointer");
             pointerCount++;
             pointerHandle = handle;
@@ -194,35 +228,46 @@ public class JniWorkSessionBridgeTest {
         }
 
         @Override
-        public String peekVideoFrame(long handle) {
-            calls.add("peekVideoFrame");
-            peekVideoCount++;
-            return peekVideoReply;
-        }
-
-        @Override
-        public String drainVideoFrame(long handle, byte[] out) {
+        public int drainVideoFrame(long handle, byte[] out, long[] metaOut) {
             calls.add("drainVideoFrame");
             drainVideoCount++;
             drainedVideo = out;
-            if (drainVideoReply != null && drainedVideo != null
-                    && drainVideoPayload != null && drainedVideo.length >= drainVideoPayload.length) {
-                System.arraycopy(drainVideoPayload, 0, drainedVideo, 0,
-                        drainVideoPayload.length);
+            drainedVideoMeta = metaOut;
+            if (drainVideoStatus == JniWorkSessionBridge.VIDEO_DRAIN_EMPTY) {
+                return JniWorkSessionBridge.VIDEO_DRAIN_EMPTY;
             }
-            return drainVideoReply;
+            if (drainVideoStatus == JniWorkSessionBridge.VIDEO_DRAIN_ERROR) {
+                return JniWorkSessionBridge.VIDEO_DRAIN_ERROR;
+            }
+            if (drainVideoMeta != null && metaOut != null
+                    && metaOut.length >= JniWorkSessionBridge.VIDEO_META_LEN) {
+                System.arraycopy(drainVideoMeta, 0, metaOut, 0,
+                        JniWorkSessionBridge.VIDEO_META_LEN);
+            }
+            int required = drainVideoMeta != null
+                    ? (int) drainVideoMeta[JniWorkSessionBridge.VIDEO_META_LENGTH]
+                    : (drainVideoPayload == null ? 0 : drainVideoPayload.length);
+            if (drainVideoStatus == JniWorkSessionBridge.VIDEO_DRAIN_NEED_BUFFER
+                    || out == null || out.length < required) {
+                return JniWorkSessionBridge.VIDEO_DRAIN_NEED_BUFFER;
+            }
+            if (drainVideoPayload != null && out.length >= drainVideoPayload.length) {
+                System.arraycopy(drainVideoPayload, 0, out, 0, drainVideoPayload.length);
+            }
+            return JniWorkSessionBridge.VIDEO_DRAIN_OK;
         }
 
         @Override
-        public String drainAudioBlock(long handle, short[] out) {
+        public long drainAudioBlock(long handle, short[] out) {
             calls.add("drainAudioBlock");
             drainAudioCount++;
             drainedAudio = out;
-            if (drainAudioReply != null && drainedAudio != null
+            if (drainAudioReply > 0L && drainedAudio != null
                     && drainAudioPayload != null && drainedAudio.length >= drainAudioPayload.length) {
                 System.arraycopy(drainAudioPayload, 0, drainedAudio, 0,
                         drainAudioPayload.length);
             }
+            if (onDrainAudio != null) onDrainAudio.run();
             return drainAudioReply;
         }
 
@@ -230,6 +275,7 @@ public class JniWorkSessionBridgeTest {
         public String pollClipboard(long handle) {
             calls.add("pollClipboard");
             pollClipboardCount++;
+            pollClipboardHandle = handle;
             return pollClipboardReply;
         }
 
@@ -239,6 +285,14 @@ public class JniWorkSessionBridgeTest {
             copyClipboardCount++;
             copiedText = text;
             return copyClipboardReply;
+        }
+
+        @Override
+        public String noteLocalClipboardChange(long handle) {
+            calls.add("noteLocalClipboardChange");
+            noteLocalClipboardChangeCount++;
+            noteLocalClipboardChangeHandle = handle;
+            return noteLocalClipboardChangeReply;
         }
 
         @Override
@@ -269,8 +323,8 @@ public class JniWorkSessionBridgeTest {
         }
 
         String capabilitiesReply = "{\"ok\":{\"phase\":\"attached\",\"surfaces\":[]}}";
-        String wheelReply = "{\"ok\":true}";
-        String penReply = "{\"ok\":true}";
+        boolean wheelReply = true;
+        boolean penReply = true;
         String releasePenReply = "{\"ok\":true}";
         String clipboardImagePeekReply = "{\"ok\":null}";
         String clipboardImageDrainReply = "{\"ok\":null}";
@@ -307,6 +361,11 @@ public class JniWorkSessionBridgeTest {
         long directFileShare, directFileSource, directFileVersion, directFileDestination;
         long directFileSize, directFilePolicy;
         String directFileSha, directFilePath, directFileName;
+        long prepareClipboardHandle, prepareClipboardId, prepareClipboardShare;
+        long prepareClipboardSource, prepareClipboardVersion, prepareClipboardDestination;
+        long prepareClipboardSize;
+        String prepareClipboardSha, prepareClipboardPath, prepareClipboardName;
+        String prepareClipboardReply = "{\"ok\":{\"phase\":\"attached\",\"surfaces\":[]}}";
         long resumeFileHandle, resumeFileId;
         long cancelFileHandle, cancelFileId;
         long pollFileEventHandle;
@@ -320,19 +379,19 @@ public class JniWorkSessionBridgeTest {
         @Override
         public String setCapabilities(long handle, boolean securityKey, boolean wheelInput,
                                       boolean penInput, boolean clipboardImage,
-                                      boolean filesDownload, boolean multiApp,
+                                      boolean filesDownload, boolean fileCancel, boolean multiApp,
                                       boolean microphone, boolean desktopPresentation,
                                       boolean tabletGranted) {
             calls.add("setCapabilities");
             capabilityCount++;
             capabilityArgs = new boolean[]{securityKey, wheelInput, penInput, clipboardImage,
-                    filesDownload, multiApp, microphone, desktopPresentation, tabletGranted};
+                    filesDownload, fileCancel, multiApp, microphone, desktopPresentation, tabletGranted};
             return capabilitiesReply;
         }
 
         @Override
-        public String sendWheel(long handle, long windowId, long incarnation,
-                                int x, int y, int dx, int dy) {
+        public boolean sendWheel(long handle, long windowId, long incarnation,
+                                 int x, int y, int dx, int dy) {
             calls.add("sendWheel");
             wheelCount++;
             wheelHandle = handle;
@@ -346,9 +405,9 @@ public class JniWorkSessionBridgeTest {
         }
 
         @Override
-        public String sendPen(long handle, long windowId, long incarnation,
-                              int x, int y, int pressure, int tiltX, int tiltY,
-                              int buttons, int flags) {
+        public boolean sendPen(long handle, long windowId, long incarnation,
+                               int x, int y, int pressure, int tiltX, int tiltY,
+                               int buttons, int flags) {
             calls.add("sendPen");
             penCount++;
             penHandle = handle;
@@ -429,6 +488,25 @@ public class JniWorkSessionBridgeTest {
         }
 
         @Override
+        public String prepareClipboardUpload(long handle, long transferId, long share,
+                                             long source, long version, long destination,
+                                             long size, String sha256, String stagingPath,
+                                             String name) {
+            calls.add("prepareClipboardUpload");
+            prepareClipboardHandle = handle;
+            prepareClipboardId = transferId;
+            prepareClipboardShare = share;
+            prepareClipboardSource = source;
+            prepareClipboardVersion = version;
+            prepareClipboardDestination = destination;
+            prepareClipboardSize = size;
+            prepareClipboardSha = sha256;
+            prepareClipboardPath = stagingPath;
+            prepareClipboardName = name;
+            return prepareClipboardReply;
+        }
+
+        @Override
         public String beginResumeFile(long handle, long transferId) {
             calls.add("beginResumeFile");
             resumeFileHandle = handle;
@@ -472,6 +550,38 @@ public class JniWorkSessionBridgeTest {
             reconnectScope = scope;
             return reconnectReply;
         }
+
+        @Override
+        public String reconnectWithBinding(long handle, int workPort, String attachmentToken,
+                                           long generation, String role, String scope,
+                                           String resumeBinding) {
+            String reply = reconnect(handle, workPort, attachmentToken, generation, role, scope);
+            reconnectBinding = resumeBinding;
+            return reply;
+        }
+
+        @Override
+        public String applyPresentationSwitch(long handle, String attachmentToken,
+                                              long generation, String role, String scope,
+                                              String resumeBinding) {
+            calls.add("applyPresentationSwitch");
+            applyPresentationCount++;
+            applyPresentationHandle = handle;
+            applyPresentationToken = attachmentToken;
+            applyPresentationGeneration = generation;
+            applyPresentationRole = role;
+            applyPresentationScope = scope;
+            applyPresentationBinding = resumeBinding;
+            return applyPresentationReply;
+        }
+
+        @Override
+        public String suspend(long handle) {
+            calls.add("suspend");
+            suspendCount++;
+            suspendHandle = handle;
+            return suspendReply;
+        }
     }
 
     private static HostEndpoint endpoint() {
@@ -496,6 +606,22 @@ public class JniWorkSessionBridgeTest {
 
     private static NativeWorkstation.AttachmentTicket ticket() throws Exception {
         return ticket(TOKEN, NativeWorkstation.WORK_ALPN, 47999);
+    }
+
+    private static NativeWorkstation.AttachmentTicket boundTicket(String token, long generation,
+                                                                  String binding) throws Exception {
+        Constructor<NativeWorkstation.AttachmentTicket> ctor =
+                NativeWorkstation.AttachmentTicket.class.getDeclaredConstructor(Json.Obj.class);
+        ctor.setAccessible(true);
+        Json.Obj json = Json.obj()
+                .put("attachment_token", token)
+                .put("generation", generation)
+                .put("role", "control")
+                .put("scope", "42")
+                .put("resume_binding", binding)
+                .put("work_alpn", NativeWorkstation.WORK_ALPN)
+                .put("work_port", 47999);
+        return ctor.newInstance(json);
     }
 
     @Test public void webAuthnPollParsesRequestAndCancelAndForwardsResponseAndCancel()
@@ -599,6 +725,74 @@ public class JniWorkSessionBridgeTest {
 
         bridge.detach();
         assertEquals(1, nativeBridge.closeCount);
+    }
+
+    private static NativeWorkstation.AttachmentTicket presentationTicket(
+            String token, long generation, String role, String scope, String binding)
+            throws Exception {
+        Constructor<NativeWorkstation.AttachmentTicket> ctor =
+                NativeWorkstation.AttachmentTicket.class.getDeclaredConstructor(Json.Obj.class);
+        ctor.setAccessible(true);
+        Json.Obj json = Json.obj()
+                .put("attachment_token", token)
+                .put("generation", generation)
+                .put("role", role)
+                .put("scope", scope)
+                .put("work_alpn", NativeWorkstation.WORK_ALPN)
+                .put("work_port", 47999);
+        if (binding != null) json.put("resume_binding", binding);
+        return ctor.newInstance(json);
+    }
+
+    @Test public void confirmedPresentationSwitchForwardsExactMatchedFieldsAndRejectsStale()
+            throws Exception {
+        String binding1 = "fee1471200c4413891d90e8c64980b17";
+        String binding2 = "b59e25a0250d4c6997dc645da1169197";
+        RecordingNative nativeBridge = new RecordingNative();
+        JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge);
+        assertTrue(bridge.attach(ticket(), new byte[0]));
+        NativeWorkstation.AttachmentTicket previous =
+                presentationTicket(TOKEN, 5, "control", "42", binding1);
+        NativeWorkstation.AttachmentTicket next =
+                presentationTicket(TOKEN, 5, "control", "desktop", binding2);
+        assertTrue(bridge.applyConfirmedPresentationSwitch(previous, next));
+        assertEquals(1, nativeBridge.applyPresentationCount);
+        assertEquals(11L, nativeBridge.applyPresentationHandle);
+        assertEquals(TOKEN, nativeBridge.applyPresentationToken);
+        assertEquals(5L, nativeBridge.applyPresentationGeneration);
+        assertEquals("control", nativeBridge.applyPresentationRole);
+        assertEquals("desktop", nativeBridge.applyPresentationScope);
+        assertEquals(binding2, nativeBridge.applyPresentationBinding);
+        assertTrue(bridge.isConnected());
+
+        int callsBefore = nativeBridge.applyPresentationCount;
+        NativeWorkstation.AttachmentTicket[] invalid = {
+                presentationTicket("other", 5, "control", "desktop", binding2),
+                presentationTicket(TOKEN, 6, "control", "desktop", binding2),
+                presentationTicket(TOKEN, 5, "viewer", "desktop", binding2),
+                presentationTicket(TOKEN, 5, "control", "42", binding2),
+                presentationTicket(TOKEN, 5, "control", "released", binding2),
+                presentationTicket(TOKEN, 5, "control", "desktop", binding1),
+                presentationTicket(TOKEN, 5, "control", "desktop", null),
+                presentationTicket(TOKEN, 5, "control", "desktop",
+                        "FEE1471200C4413891D90E8C64980B17"),
+        };
+        for (NativeWorkstation.AttachmentTicket candidate : invalid) {
+            assertFalse(bridge.applyConfirmedPresentationSwitch(previous, candidate));
+        }
+        assertEquals(callsBefore, nativeBridge.applyPresentationCount);
+
+        nativeBridge.applyPresentationReply =
+                "{\"error\":\"work presentation switch does not match\"}";
+        assertFalse(bridge.applyConfirmedPresentationSwitch(previous, next));
+        nativeBridge.applyPresentationReply =
+                "{\"ok\":{\"generation\":5,\"role\":\"viewer\",\"phase\":\"attached\"}}";
+        assertFalse(bridge.applyConfirmedPresentationSwitch(previous, next));
+        bridge.detach();
+        nativeBridge.applyPresentationReply =
+                "{\"ok\":{\"generation\":5,\"role\":\"control\",\"phase\":\"attached\"}}";
+        assertFalse("Detached bridge rejects presentation updates",
+                bridge.applyConfirmedPresentationSwitch(previous, next));
     }
 
     @Test public void bareTokenAndWrongAlpnOrPortFailWithoutNativeOpen() throws Exception {
@@ -812,18 +1006,18 @@ public class JniWorkSessionBridgeTest {
 
     @Test public void mediaDrainParsesVideoAudioAndClipboardWithoutLeakingContent() throws Exception {
         RecordingNative nativeBridge = new RecordingNative();
-        String meta = "\"window\":7,\"incarnation\":9,\"codec\":\"h264\",\"width\":1280,"
-                + "\"height\":720,\"timestamp_us\":1234,\"idr\":true,\"revision\":55,"
-                + "\"frame_number\":3,\"length\":5";
-        nativeBridge.peekVideoReply = "{\"ok\":{" + meta + "}}";
-        nativeBridge.drainVideoReply = "{\"ok\":{" + meta + "}}";
-        nativeBridge.drainAudioReply = "{\"ok\":4}";
+        nativeBridge.drainVideoStatus = JniWorkSessionBridge.VIDEO_DRAIN_OK;
+        nativeBridge.drainVideoMeta = new long[]{
+                7L, 9L, 1L, 1280L, 720L, 1234L, 1L, 55L, 3L, 5L
+        };
+        nativeBridge.drainAudioReply = (40_000_000L << 16) | 4L;
         nativeBridge.pollClipboardReply =
                 "{\"ok\":{\"revision\":9,\"text\":\"secret remote clip\"}}";
         nativeBridge.copyClipboardReply = "{\"ok\":{\"phase\":\"attached\",\"surfaces\":[]}}";
         JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge);
         assertTrue(bridge.attach(ticket(), new byte[0]));
 
+        // First call returns NEED_BUFFER (lazy allocation), second fills the new buffer.
         WorkVideoDecoder.Frame frame = bridge.pollVideoFrame();
         assertNotNull(frame);
         assertEquals(7L, frame.window);
@@ -836,19 +1030,28 @@ public class JniWorkSessionBridgeTest {
         assertEquals(55L, frame.revision);
         assertEquals(3, frame.frameNumber);
         assertEquals("frame", new String(frame.copyBytes(), java.nio.charset.StandardCharsets.UTF_8));
-        assertEquals(1, nativeBridge.peekVideoCount);
-        assertEquals(1, nativeBridge.drainVideoCount);
+        assertEquals(2, nativeBridge.drainVideoCount);
         byte[] firstBuffer = nativeBridge.drainedVideo;
         assertTrue(firstBuffer.length >= 5);
         frame.wipe();
         assertTrue(Arrays.equals(new byte[5], Arrays.copyOf(firstBuffer, 5)));
 
-        // Reuses the same drain buffer for a second frame of equal size.
+        // Steady state: a single combined JNI call reuses the same drain buffer.
         WorkVideoDecoder.Frame again = bridge.pollVideoFrame();
         assertNotNull(again);
+        assertEquals(3, nativeBridge.drainVideoCount);
         assertEquals(firstBuffer, nativeBridge.drainedVideo);
         again.wipe();
-        nativeBridge.peekVideoReply = "{\"ok\":null}";
+
+        // Unknown codec id fails closed and wipes payload.
+        nativeBridge.drainVideoMeta[JniWorkSessionBridge.VIDEO_META_CODEC] = 99L;
+        assertNull(bridge.pollVideoFrame());
+        assertTrue(Arrays.equals(new byte[5], Arrays.copyOf(firstBuffer, 5)));
+        nativeBridge.drainVideoMeta[JniWorkSessionBridge.VIDEO_META_CODEC] = 1L;
+
+        nativeBridge.drainVideoStatus = JniWorkSessionBridge.VIDEO_DRAIN_EMPTY;
+        assertNull(bridge.pollVideoFrame());
+        nativeBridge.drainVideoStatus = JniWorkSessionBridge.VIDEO_DRAIN_ERROR;
         assertNull(bridge.pollVideoFrame());
 
         short[] audio = bridge.pollAudioBlock();
@@ -860,11 +1063,11 @@ public class JniWorkSessionBridgeTest {
         for (short sample : nativeBridge.drainedAudio) {
             assertEquals("Reusable audio drain buffer is wiped", 0, sample);
         }
-        nativeBridge.drainAudioReply = "{\"ok\":0}";
+        nativeBridge.drainAudioReply = 0L;
         assertNull(bridge.pollAudioBlock());
-        nativeBridge.drainAudioReply = "not json";
+        nativeBridge.drainAudioReply = -1L;
         assertNull(bridge.pollAudioBlock());
-        nativeBridge.drainAudioReply = "{\"ok\":4}";
+        nativeBridge.drainAudioReply = (40_000_000L << 16) | 4L;
 
         WorkSessionBridge.ClipboardText clipboard = bridge.pollClipboard();
         assertNotNull(clipboard);
@@ -881,6 +1084,81 @@ public class JniWorkSessionBridgeTest {
         nativeBridge.copyClipboardReply = "{\"error\":\"clipboard write access is not granted\"}";
         assertFalse(bridge.copyClipboardText("denied"));
         assertFalse(bridge.copyClipboardText(""));
+    }
+
+    @Test public void audioDrainBudgetAnchorsToPreJniStartAndRejectsMalformedReplies()
+            throws Exception {
+        RecordingNative nativeBridge = new RecordingNative();
+        final long[] now = {1_000_000_000L};
+        nativeBridge.drainAudioReply = (40_000_000L << 16) | 4L;
+        nativeBridge.onDrainAudio = () -> now[0] += 5_000_000L;
+        JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge,
+                () -> now[0]);
+        assertTrue(bridge.attach(ticket(), new byte[0]));
+
+        WorkSessionBridge.AudioBlock block = bridge.pollAudioBlockWithDeadline();
+        assertNotNull(block);
+        assertEquals(4, block.samples.length);
+        assertEquals(1, block.samples[0]);
+        assertEquals(4, block.samples[3]);
+        assertEquals("Deadline anchors to the Java start measured before the JNI call",
+                1_000_000_000L + 40_000_000L, block.deadlineNanos);
+        for (short sample : nativeBridge.drainedAudio) {
+            assertEquals("Reusable audio drain buffer is wiped", 0, sample);
+        }
+
+        nativeBridge.onDrainAudio = null;
+        short[] legacy = bridge.pollAudioBlock();
+        assertNotNull(legacy);
+        assertEquals(4, legacy.length);
+        assertEquals(4, legacy[3]);
+
+        nativeBridge.drainAudioReply = 4L;
+        now[0] = 5_000L;
+        WorkSessionBridge.AudioBlock expired = bridge.pollAudioBlockWithDeadline();
+        assertNotNull(expired);
+        assertEquals(5_000L, expired.deadlineNanos);
+
+        long[] malformed = {
+                0L,
+                -1L,
+                (50_000_001L << 16) | 4L,
+                (1_000L << 16) | 481L,
+                (1_000L << 16) | 0L
+        };
+        for (long reply : malformed) {
+            nativeBridge.drainAudioReply = reply;
+            assertNull("Malformed reply must fail closed: " + reply,
+                    bridge.pollAudioBlockWithDeadline());
+            for (short sample : nativeBridge.drainedAudio) {
+                assertEquals("Rejected audio must be wiped: " + reply, 0, sample);
+            }
+        }
+    }
+
+    @Test public void localClipboardFenceReturnsNativeRevisionWithoutExportingContent()
+            throws Exception {
+        RecordingNative nativeBridge = new RecordingNative();
+        nativeBridge.noteLocalClipboardChangeReply = "{\"ok\":9007199254740993}";
+        JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge);
+        assertTrue(bridge.attach(ticket(), new byte[0]));
+
+        assertEquals(9007199254740993L, bridge.noteLocalClipboardChange());
+        assertEquals(1, nativeBridge.noteLocalClipboardChangeCount);
+        assertEquals(11L, nativeBridge.noteLocalClipboardChangeHandle);
+        assertEquals("Fence must never export clipboard text", 0, nativeBridge.copyClipboardCount);
+        assertNull(nativeBridge.copiedText);
+
+        nativeBridge.noteLocalClipboardChangeReply = "{\"error\":\"closed\"}";
+        assertEquals(0L, bridge.noteLocalClipboardChange());
+        nativeBridge.noteLocalClipboardChangeReply = "{\"ok\":null}";
+        assertEquals(0L, bridge.noteLocalClipboardChange());
+
+        bridge.detach();
+        int calls = nativeBridge.noteLocalClipboardChangeCount;
+        assertEquals(0L, bridge.noteLocalClipboardChange());
+        assertEquals("Detached bridge never calls native fence", calls,
+                nativeBridge.noteLocalClipboardChangeCount);
     }
 
     @Test public void pollEventFieldsExposeChannelStopForControllerGrants() throws Exception {
@@ -940,8 +1218,8 @@ public class JniWorkSessionBridgeTest {
         assertTrue(bridge.attach(ticket(), new byte[]{1}));
         bridge.pollSurfaces();
 
-        bridge.setCapabilities(true, true, true, true, true, true, true, true, true);
-        assertArrayEquals(new boolean[]{true, true, true, true, true, true, true, true, true},
+        bridge.setCapabilities(true, true, true, true, true, false, true, true, true, true);
+        assertArrayEquals(new boolean[]{true, true, true, true, true, false, true, true, true, true},
                 nativeBridge.capabilityArgs);
 
         bridge.sendWheel(7, 40, 60, 2, -3);
@@ -1006,6 +1284,18 @@ public class JniWorkSessionBridgeTest {
         assertEquals(9, nativeBridge.directFilePolicy);
         assertEquals("/tmp/a.part", nativeBridge.directFilePath);
         assertEquals("report.txt", nativeBridge.directFileName);
+        assertTrue(bridge.prepareClipboardUpload(77, 3, 55, 4, 55, 3, "abc",
+                "/tmp/up.part", "upload.txt"));
+        assertEquals(11L, nativeBridge.prepareClipboardHandle);
+        assertEquals(77, nativeBridge.prepareClipboardId);
+        assertEquals(3, nativeBridge.prepareClipboardShare);
+        assertEquals(55, nativeBridge.prepareClipboardSource);
+        assertEquals(4, nativeBridge.prepareClipboardVersion);
+        assertEquals(55, nativeBridge.prepareClipboardDestination);
+        assertEquals(3, nativeBridge.prepareClipboardSize);
+        assertEquals("abc", nativeBridge.prepareClipboardSha);
+        assertEquals("/tmp/up.part", nativeBridge.prepareClipboardPath);
+        assertEquals("upload.txt", nativeBridge.prepareClipboardName);
         assertTrue(bridge.beginResumeFile(77));
         assertEquals(77, nativeBridge.resumeFileId);
         assertTrue(bridge.cancelFile(77));
@@ -1273,6 +1563,103 @@ public class JniWorkSessionBridgeTest {
         bridge.pollTransportEvent();
         assertFalse("Matching service + current sequence token clears in-flight negotiation",
                 bridge.isNegotiationInFlight());
+    }
+
+
+    @Test public void bindingIsForwardedToOpenReconnectAndDeliberateSuspendKeepsHandle()
+            throws Exception {
+        String binding = "fee1471200c4413891d90e8c64980b17";
+        RecordingNative nativeBridge = new RecordingNative();
+        nativeBridge.reconnectReply = "{\"ok\":{\"handle\":11,\"workspace_handle\":33,"
+                + "\"generation\":6,\"role\":\"control\",\"phase\":\"attached\"}}";
+        JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge);
+        assertTrue(bridge.attach(boundTicket("first", 5, binding), new byte[0]));
+        assertEquals(binding, nativeBridge.openBinding);
+
+        // Deliberate suspend keeps the handle for reconnect instead of closing it.
+        assertTrue(bridge.suspendForResume());
+        assertFalse(bridge.isConnected());
+        assertEquals(11L, nativeBridge.suspendHandle);
+        assertEquals(0, nativeBridge.closeCount);
+        assertEquals(11L, bridge.sessionHandle());
+
+        assertTrue(bridge.attach(boundTicket("second", 6, binding), new byte[0]));
+        assertTrue(bridge.isConnected());
+        assertEquals(1, nativeBridge.reconnectCount);
+        assertEquals(binding, nativeBridge.reconnectBinding);
+        assertEquals(0, nativeBridge.closeCount);
+    }
+
+    @Test public void videoBufferIsZeroedOnNeedBufferNonOkAndDetachAndRefusedInputIsRateLimited()
+            throws Exception {
+        RecordingNative nativeBridge = new RecordingNative();
+        nativeBridge.surfacesReply = "{\"ok\":" + SNAPSHOT_WITH_SURFACES + "}";
+        final long[] clockNs = {1_000_000_000L};
+        JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge, () -> clockNs[0]);
+        assertTrue(bridge.attach(ticket(), new byte[]{1}));
+        bridge.pollSurfaces();
+
+        // Populate videoBuffer via NEED_BUFFER -> OK, then verify non-OK drain zeroes it.
+        java.lang.reflect.Field videoBufField = JniWorkSessionBridge.class.getDeclaredField("videoBuffer");
+        videoBufField.setAccessible(true);
+        java.lang.reflect.Field audioBufField = JniWorkSessionBridge.class.getDeclaredField("audioBuffer");
+        audioBufField.setAccessible(true);
+
+        byte[] initial = new byte[]{7, 8, 9, 10};
+        videoBufField.set(bridge, initial);
+        nativeBridge.drainVideoStatus = JniWorkSessionBridge.VIDEO_DRAIN_EMPTY;
+        assertNull(bridge.pollVideoFrame());
+        for (byte b : initial) {
+            assertEquals("Non-OK video drain must zero videoBuffer", 0, b);
+        }
+
+        // NEED_BUFFER must zero the old videoBuffer before replacing it.
+        Arrays.fill(initial, (byte) 42);
+        nativeBridge.drainVideoStatus = JniWorkSessionBridge.VIDEO_DRAIN_NEED_BUFFER;
+        nativeBridge.drainVideoMeta = new long[]{
+                7L, 9L, 1L, 1280L, 720L, 100L, 1L, 1L, 1L, 5L
+        };
+        assertNull(bridge.pollVideoFrame());
+        for (byte b : initial) {
+            assertEquals("NEED_BUFFER must zero the previous videoBuffer before replacing", 0, b);
+        }
+        byte[] replaced = (byte[]) videoBufField.get(bridge);
+        assertNotNull(replaced);
+        assertEquals(5, replaced.length);
+
+        // detach() must zero and null videoBuffer and zero audioBuffer.
+        Arrays.fill(replaced, (byte) 99);
+        short[] audioBuf = (short[]) audioBufField.get(bridge);
+        Arrays.fill(audioBuf, (short) 1234);
+        bridge.detach();
+        for (byte b : replaced) {
+            assertEquals("detach() must zero videoBuffer", 0, b);
+        }
+        assertNull("detach() must clear videoBuffer reference", videoBufField.get(bridge));
+        for (short s : audioBuf) {
+            assertEquals("detach() must zero audioBuffer", 0, s);
+        }
+
+        // Refused input events update the rate-limited timestamp without throwing.
+        assertTrue(bridge.attach(ticket(), new byte[]{1}));
+        bridge.pollSurfaces();
+        nativeBridge.keyReply = false;
+        nativeBridge.pointerReply = false;
+        java.lang.reflect.Field lastLogField =
+                JniWorkSessionBridge.class.getDeclaredField("lastInputRefusedLogNs");
+        lastLogField.setAccessible(true);
+        java.util.concurrent.atomic.AtomicLong lastLog =
+                (java.util.concurrent.atomic.AtomicLong) lastLogField.get(bridge);
+        bridge.sendKey(WorkSessionBridge.INPUT_DOWN, 0, 0x070004, 0, 0);
+        assertEquals(1_000_000_000L, lastLog.get());
+        clockNs[0] = 1_500_000_000L;
+        bridge.sendPointer(WorkSessionBridge.INPUT_MOVE, 7, 9, 10f, 10f, 0, 0f);
+        assertEquals("Refused input inside 2 s window must stay rate-limited",
+                1_000_000_000L, lastLog.get());
+        clockNs[0] = 3_500_000_000L;
+        bridge.sendKey(WorkSessionBridge.INPUT_UP, 0, 0x070004, 0, 0);
+        assertEquals("Refused input after 2 s window should log again",
+                3_500_000_000L, lastLog.get());
     }
 
 }

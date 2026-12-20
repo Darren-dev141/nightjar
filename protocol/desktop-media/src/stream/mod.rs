@@ -6,38 +6,38 @@
 //! contributors): positional keys, the Ctrl+Alt+Shift combos, raising every key when focus
 //! is lost, relative capture with absolute fallback.
 
-pub mod packed444;
+mod automatic_mouse;
+mod bitrate;
 pub mod color_probe;
+mod cursor;
+pub mod direct_motion;
+pub mod doctor;
+pub mod doctor_v2;
+pub mod dvr;
+mod gateway;
+mod hlg;
+pub mod host_abr;
+mod mic_dsp;
+mod microphone;
+mod mouse_mode;
+pub mod overlay;
+pub mod packed444;
 pub mod pipeline;
 mod playout;
 pub mod present;
-mod hlg;
-mod microphone;
-mod mic_dsp;
-#[cfg(windows)]
-mod voice_capture;
-mod cursor;
-mod mouse_mode;
-mod automatic_mouse;
-pub mod direct_motion;
-mod system_keys;
-mod bitrate;
-pub mod host_abr;
-pub mod doctor;
-pub mod doctor_v2;
-mod gateway;
-pub mod overlay;
-pub(crate) mod recovery;
 mod quality;
 mod rate_change;
-pub mod dvr;
+pub(crate) mod recovery;
+mod system_keys;
+#[cfg(windows)]
+mod voice_capture;
 pub use rate_change::{own_lowering_at_start, store_keep};
-pub mod menu_extras;
 pub mod guests;
-pub mod party_audio;
-pub mod quick_suspend;
+pub mod menu_extras;
 pub mod mobile_runtime;
 pub mod orientation;
+pub mod party_audio;
+pub mod quick_suspend;
 mod touch;
 /// Touchpad passthrough: Raw Input on Windows, evdev on Linux, trackpad touches on macOS.
 mod touchpad;
@@ -75,8 +75,7 @@ pub fn metalfx_supported() -> bool {
     #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
     false
 }
-static AUDIO_DEVICE_CACHE_GEN: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(1);
+static AUDIO_DEVICE_CACHE_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// Marks the cached SDL playback and recording device lists stale after an audio hotplug event.
 pub fn invalidate_audio_device_cache() {
@@ -113,57 +112,57 @@ pub fn audio_recording_devices() -> Vec<String> {
         microphone::recording_device_names,
     )
 }
-pub mod frame_warp;
-pub mod frame_warp_v2;
-pub mod enhance;
 #[cfg(windows)]
 mod amf_scaler;
 #[cfg(windows)]
 pub(crate) mod direct;
+pub mod enhance;
+pub mod frame_warp;
+pub mod frame_warp_v2;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod win_directflip;
 // The latency benchmark reads the launcher's vblanks with `phase::timing` too.
-pub mod phase;
-mod text_field;
 mod clipboard_sync;
-pub mod scanline;
-pub mod race_probe;
-pub mod lfc;
-pub mod scan_sync;
 #[cfg(any(target_os = "linux", test))]
 pub mod drm_vrr;
+pub mod lfc;
+pub mod phase;
+pub mod race_probe;
+pub mod scan_sync;
+pub mod scanline;
+mod text_field;
 // SteamOS Gamescope VRR overlay warning and opt-in BenQ GR10 dock VRR recovery; pure logic and
 // state machines are tested on every desktop OS, live hardware hooks run on Linux only.
-pub mod steamos_vrr;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub mod kms_overlay;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod kms_hdr_calibration;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub mod kms_overlay;
 #[cfg(target_os = "linux")]
 pub mod kms_scanout;
+pub mod steamos_vrr;
 // The timing CSV names its flags everywhere; the feedback itself is Wayland's.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod wl_presentation;
 // Direct scanout on Wayland; its decisions and log text are tested everywhere.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub mod wl_scanout;
 pub(crate) mod pyrowave;
 pub mod pyrowave_gpu;
 pub mod pyrowave_mode;
 pub(crate) mod stage_times;
-// amdgpu's sysfs files are Linux's; the parsing is tested everywhere.
-#[cfg(any(target_os = "linux", test))]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub(crate) mod gpu_clocks;
+pub mod wl_scanout;
+// amdgpu's sysfs files are Linux's; the parsing is tested everywhere.
 #[cfg(windows)]
 mod d3d11;
 #[cfg(windows)]
 pub(crate) mod direct_planes;
+#[cfg(any(target_os = "linux", test))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) mod gpu_clocks;
+pub mod gpu_planes;
+pub mod pyrowave_sdk;
 #[cfg(windows)]
 mod wasapi;
 mod wlan;
-pub mod gpu_planes;
-pub mod pyrowave_sdk;
 // Shared SDL_GPU planar presentation used on both Linux (Vulkan) and macOS/iOS (Metal).
 #[cfg(unix)]
 mod planes_gpu;
@@ -172,91 +171,120 @@ mod planes_gpu;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod ui_pq;
 // Linux-only Vulkan video decode/present tests (`vulkan_video` is stubbed on macOS/iOS).
+mod negotiate;
 #[cfg(all(test, target_os = "linux"))]
 mod vulkan_tests_unix;
-mod negotiate;
 pub use negotiate::hlg_requested;
 pub(crate) mod connect;
 pub mod decoder_cache;
-mod stats;
 mod ime_guard;
 mod input;
-mod render;
-mod notices;
 mod launch_curtain;
 mod microphone_watch;
+mod notices;
+mod render;
+mod stats;
 use microphone_watch::{MICROPHONE_BUSY_EVERY, MicrophoneBusyWatch};
 
 use std::collections::{HashSet, VecDeque};
 use std::net::ToSocketAddrs;
-use std::sync::atomic::Ordering;
-use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use nightjar_core::color;
 use nightjar_core::control::{ClientMessage, ControlEvent};
 use nightjar_core::http::foundation::AbrRequest;
-use nightjar_core::http::{App, AppRole, Availability, Feature, HardwareMetrics, HostApiError, HostClient, Error as HttpError, LaunchRequest};
+use nightjar_core::http::{
+    App, AppRole, Availability, Error as HttpError, Feature, HardwareMetrics, HostApiError,
+    HostClient, LaunchRequest,
+};
 #[cfg(test)]
 use nightjar_core::http::{ClientIdentity, ServerInfo};
 use nightjar_core::input::packets::{modifier, mouse_button};
 use nightjar_core::sdp::*;
-use nightjar_core::session::{self, HostInfo, Interrupt, Location, NetworkChange, NetworkHint, RoamingConfig, Session, SessionConfig, Stage};
+use nightjar_core::session::{
+    self, HostInfo, Interrupt, Location, NetworkChange, NetworkHint, RoamingConfig, Session,
+    SessionConfig, Stage,
+};
 use nightjar_policy::health::TrialOffer;
 use nightjar_policy::overlay::{HardwareAnswer, HardwarePoll};
 use nightjar_policy::stats::Stats;
 use rubylight_protocol::capture_latency::{CaptureClockTracker, CaptureLatencyTracker};
-use rubylight_protocol::control::{HostTimingRequest, LinkNotice, LinkNoticeRequest, LinkState, Reconfigure, CLOCK_SYNC_MESSAGE_TYPE, HOST_TIMING_MESSAGE_TYPE, LINK_NOTICE_MESSAGE_TYPE, RECONFIGURE_MESSAGE_TYPE};
-use rubylight_protocol::pipeline_rates::{PipelineRatesReport, PipelineRatesRequest, PIPELINE_RATES_MESSAGE_TYPE, UNKNOWN};
+use rubylight_protocol::control::{
+    CLOCK_SYNC_MESSAGE_TYPE, HOST_TIMING_MESSAGE_TYPE, HostTimingRequest, LINK_NOTICE_MESSAGE_TYPE,
+    LinkNotice, LinkNoticeRequest, LinkState, RECONFIGURE_MESSAGE_TYPE, Reconfigure,
+};
+use rubylight_protocol::pipeline_rates::{
+    PIPELINE_RATES_MESSAGE_TYPE, PipelineRatesReport, PipelineRatesRequest, UNKNOWN,
+};
 use rubylight_protocol::present_clock::ClockOffset;
 use rubylight_protocol::rate_change::{RateChangeRequest, RateChangeResult};
 use sdl3_sys::everything::*;
 
-use crate::config::{self, AudioChannels, CodecPreference, HostRecord, MouseMode, OverlayCorner, OverlayMode, QualityMode, Settings};
+use crate::config::{
+    self, AudioChannels, CodecPreference, HostRecord, MouseMode, OverlayCorner, OverlayMode,
+    QualityMode, Settings,
+};
 use crate::gamepad::{Action, Gamepads};
 use crate::hosts_types::Waker;
-use crate::strings::{en, tr, trf};
 use crate::keymap;
 use crate::media::Hardware;
-use pipeline::{lock, Notice, Shared};
-use present::{viewport, PacingMode, Pacer, VideoTexture};
-use connect::*;
-use negotiate::*;
-use stats::*;
-pub use connect::{end_all_before, host_ended_stream, offers_714, termination_text, connect_timeout_text, Attempts, ConnectFailed, Connecting, CONNECT_TIMEOUT, LEAVE_WAIT};
+use crate::strings::{en, tr, trf};
 pub use connect::env_flag;
-pub use negotiate::{base_probe_formats, claimed_color_notice, codec_name, color_probe_formats, plain_formats, probes_color, pyrowave_bitrate_warning, pyrowave_minimum_notice, pyrowave_notices_if_stream, pyrowave_notice, stream_mode};
+use connect::*;
+pub use connect::{
+    Attempts, CONNECT_TIMEOUT, ConnectFailed, Connecting, LEAVE_WAIT, connect_timeout_text,
+    end_all_before, host_ended_stream, offers_714, termination_text,
+};
 pub use frame_warp::frame_warp_notice;
+use negotiate::*;
+pub use negotiate::{
+    base_probe_formats, claimed_color_notice, codec_name, color_probe_formats, plain_formats,
+    probes_color, pyrowave_bitrate_warning, pyrowave_minimum_notice, pyrowave_notice,
+    pyrowave_notices_if_stream, stream_mode,
+};
+use pipeline::{Notice, Shared, lock};
+use present::{Pacer, PacingMode, VideoTexture, viewport};
+use stats::*;
 mod adaptation;
 mod controls;
 mod lifecycle;
 mod state;
 mod types;
 
-pub use types::{
-    host_client_for, prune_teardowns, reap_session, sheet_chord, spawn_background,
-    spawn_background_checked, Display, Exit, Facts, HostDiagnostics, LaunchPlan, Overlay,
-    OverlayChange, Sheet, SheetChord, Teardown, Wait, LATENCY_CSV, TOAST_SHOWN,
-};
 use state::*;
+pub use state::OverlayCaptureState;
 use types::*;
+pub use types::{
+    Display, Exit, Facts, HostDiagnostics, LATENCY_CSV, LaunchPlan, Overlay, OverlayChange, Sheet,
+    SheetChord, TOAST_SHOWN, Teardown, Wait, host_client_for, prune_teardowns, reap_session,
+    sheet_chord, spawn_background, spawn_background_checked,
+};
 
 // Kept in `stream/mod.rs` so `desktop-config`'s `strings::tests` scans every marked stream literal.
 const MSG_IMAGE_TOO_LARGE: &str = en("The image is too large for the PC’s clipboard: {}");
 const MSG_LOCAL_NOT_PNG: &str = en("The image on this device’s clipboard is no valid PNG: {}");
 const MSG_HOST_NOT_PNG: &str = en("The PC sent no valid PNG image: {}");
 const MSG_HOST_UNREADABLE_IMAGE: &str = en("The PC could not read this image.");
-const MSG_HOST_UNCONVERTIBLE_IMAGE: &str = en("The PC could not convert the image on its clipboard.");
-const MSG_IMAGE_CLIPBOARD_FORBIDDEN: &str = en("The PC refused its image clipboard to this device. Check the device’s clipboard permissions on the PC; images move only during a stream of this device.");
+const MSG_HOST_UNCONVERTIBLE_IMAGE: &str =
+    en("The PC could not convert the image on its clipboard.");
+const MSG_IMAGE_CLIPBOARD_FORBIDDEN: &str = en(
+    "The PC refused its image clipboard to this device. Check the device’s clipboard permissions on the PC; images move only during a stream of this device.",
+);
 const MSG_IMAGE_CLIPBOARD_NO_ANSWER: &str = en("The PC’s image clipboard did not answer: {}");
-const MSG_SHORTCUT_NOT_TAKING_INPUT: &str = en("Shortcut was not sent: the stream isn’t taking input right now.");
-const MSG_SHORTCUT_NEEDS_SYSTEM_KEYS: &str = en("Enable Send system keys to use shortcuts with the Windows key.");
+const MSG_SHORTCUT_NOT_TAKING_INPUT: &str =
+    en("Shortcut was not sent: the stream isn’t taking input right now.");
+const MSG_SHORTCUT_NEEDS_SYSTEM_KEYS: &str =
+    en("Enable Send system keys to use shortcuts with the Windows key.");
 const MSG_MIC_NOT_ACCEPTED: &str = en("{} did not accept the microphone");
-const MSG_AUTO_QUALITY_NO_MODE: &str = en("Automatic quality stopped: the stream reported no size or frame rate.");
+const MSG_AUTO_QUALITY_NO_MODE: &str =
+    en("Automatic quality stopped: the stream reported no size or frame rate.");
 const MSG_CANNOT_USE_MODE: &str = en("This stream cannot use the requested size or frame rate.");
 const MSG_COULD_NOT_CHANGE_STREAM: &str = en("Could not change the stream: {}");
-const MSG_PC_DECIDES_NEXT_STREAM: &str = en("The PC decides from the next stream; this stream keeps its bitrate.");
+const MSG_PC_DECIDES_NEXT_STREAM: &str =
+    en("The PC decides from the next stream; this stream keeps its bitrate.");
 const MSG_HOST_ABR_START_FAILED: &str = en("The PC did not start its automatic bitrate: {}");
 const MSG_REPORT_COPIED: &str = en("Report copied.");
 const MSG_REPORT_COPY_FAILED: &str = en("Could not copy the report.");
@@ -265,8 +293,10 @@ const MSG_STATS_SAVE_FAILED: &str = en("Could not save statistics: {}");
 const MSG_LOCAL_CLIPBOARD_READ_FAILED: &str = en("Could not read the local clipboard.");
 const MSG_LOCAL_CLIPBOARD_NO_TEXT: &str = en("The clipboard on this device holds no text.");
 const MSG_LOCAL_CLIPBOARD_NO_IMAGE: &str = en("The clipboard on this device holds no image.");
-const MSG_LOCAL_CLIPBOARD_IMAGE_READ_FAILED: &str = en("Could not read the image on this device’s clipboard: {}");
-const MSG_LOCAL_CLIPBOARD_PNG_FAILED: &str = en("Could not convert the image on this device’s clipboard to PNG: {}");
+const MSG_LOCAL_CLIPBOARD_IMAGE_READ_FAILED: &str =
+    en("Could not read the image on this device’s clipboard: {}");
+const MSG_LOCAL_CLIPBOARD_PNG_FAILED: &str =
+    en("Could not convert the image on this device’s clipboard to PNG: {}");
 const MSG_HOST_IMAGE_READ_FAILED: &str = en("Could not read the PC’s image: {}");
 const MSG_HOST_CLIPBOARD_NO_IMAGE: &str = en("The PC’s clipboard holds no image.");
 const MSG_STREAM_MENU: &str = en("Control Center");
@@ -414,6 +444,19 @@ pub struct Streaming {
     /// The flip history of `VrrSync::Blank`: its last present and how each present was latched.
     flip_guard: present::FlipGuard,
     pub overlay_visible: bool,
+    /// Whether the built-in PC virtual keyboard overlay is currently visible.
+    virtual_keyboard_visible: bool,
+    /// Whether the MCP AI agent safety/approval/killed banner is currently visible.
+    agent_banner_visible: bool,
+    /// True while an MCP agent approval banner (`AwaitingApproval`) mandates local cursor release
+    /// so focus-gain, click-to-capture, and `direct_motion` cannot recapture the cursor.
+    agent_approval_holds_cursor: bool,
+    /// True while a mouse/touch/pen sequence initiated on `agent_banner_rect` is active so
+    /// `direct_motion` never steals clicks or relative motion mid-interaction.
+    agent_banner_pointer_active: bool,
+    /// Unified capture restoration state across nested overlays (Control Center, PC virtual
+    /// keyboard, and MCP agent banner cursor release).
+    overlay_capture: OverlayCaptureState,
     /// The pictures on a display plane when Nightjar draws straight to the display.
     #[cfg(target_os = "linux")]
     pub kms: Option<kms_scanout::Scanout>,
@@ -715,7 +758,10 @@ impl Streaming {
             renderer_hdr,
         );
         // SAFETY: `renderer` is the live SDL renderer of the presenting thread.
-        let outcome = unsafe { self.lut.prepare(renderer, effective_hdr, effective_transfer) };
+        let outcome = unsafe {
+            self.lut
+                .prepare(renderer, effective_hdr, effective_transfer)
+        };
         if let Some(toast) = outcome.toast {
             self.add_toast(toast);
         }
@@ -803,13 +849,22 @@ impl Streaming {
             }
             return;
         };
-        match self.session.send(ClientMessage::KeyboardLayout(layout.clone())) {
+        match self
+            .session
+            .send(ClientMessage::KeyboardLayout(layout.clone()))
+        {
             Ok(()) => {
-                eprintln!("nightjar: keyboard layout {:?} {}", layout.source, layout.tag);
+                eprintln!(
+                    "nightjar: keyboard layout {:?} {}",
+                    layout.source, layout.tag
+                );
                 self.keyboard_layout.mark_sent(layout);
             }
             Err(error) => {
-                eprintln!("nightjar: could not report the keyboard layout {}: {error}", layout.tag);
+                eprintln!(
+                    "nightjar: could not report the keyboard layout {}: {error}",
+                    layout.tag
+                );
             }
         }
     }
@@ -827,8 +882,16 @@ impl Streaming {
             return;
         }
         let images = self.facts.image_clipboard;
-        let files_upload = self.plan.info.capabilities.has(nightjar_core::http::Feature::FileUpload);
-        let files_download = self.plan.info.capabilities.has(nightjar_core::http::Feature::FileDownload);
+        let files_upload = self
+            .plan
+            .info
+            .capabilities
+            .has(nightjar_core::http::Feature::FileUpload);
+        let files_download = self
+            .plan
+            .info
+            .capabilities
+            .has(nightjar_core::http::Feature::FileDownload);
         let (sync, hello, startup_actions) = clipboard_sync::Sync::start_with_caps(
             clipboard_sync::Sdl,
             images,
@@ -837,7 +900,9 @@ impl Streaming {
         );
         match self.session.send(hello) {
             Ok(()) => {
-                eprintln!("nightjar: clipboard sync on (images={images}, files_up={files_upload}, files_down={files_download})");
+                eprintln!(
+                    "nightjar: clipboard sync on (images={images}, files_up={files_upload}, files_down={files_download})"
+                );
                 self.clipboard_sync = Some(sync);
                 for action in startup_actions {
                     self.enqueue_clipboard_sync_action(action);
@@ -912,6 +977,23 @@ impl Streaming {
         self.sync_ime(window);
     }
 
+    /// Whether the host currently reports a focused text field that the user has not dismissed.
+    pub fn text_field_focused(&self) -> bool {
+        self.text_field.is_focused()
+    }
+
+    /// Marks the current host text field as dismissed so auto-open stays closed until the host
+    /// raises a new field.
+    pub fn dismiss_text_field(&mut self) {
+        self.text_field.put_away();
+    }
+
+    /// Stops direct Steam Deck HID IMU/grip emission while a local input overlay (such as the
+    /// built-in PC keyboard) owns controller input.
+    pub fn pause_deck_imu(&self, pads: &mut Gamepads) {
+        pads.set_deck_imu_sending(false);
+    }
+
     /// Synchronizes local Windows IME suspension with current capture/focus/menu/OSK state.
     pub(super) fn sync_ime(&mut self, window: *mut SDL_Window) {
         self.ime_guard.backend_mut().bind_window(window);
@@ -930,9 +1012,100 @@ impl Streaming {
         self.settings.floating_stream_button
     }
 
+    /// Whether the stream is currently in Absolute (desktop pointer) mouse mode.
+    pub fn is_absolute(&self) -> bool {
+        self.absolute
+    }
+
     /// Whether the stream is actively in Captured (relative) mouse mode.
     pub fn is_captured_relative(&self) -> bool {
         self.captured && !self.absolute
+    }
+
+    /// Whether the stream currently captures pointer/keyboard input (in relative or absolute mode).
+    pub fn is_captured(&self) -> bool {
+        self.captured
+    }
+
+    /// Pre-overlay capture state preserved while any capture-releasing overlay is active.
+    pub fn pre_overlay_capture(&self) -> Option<bool> {
+        self.overlay_capture.pre_overlay_capture()
+    }
+
+    /// Updates built-in PC virtual keyboard visibility and applies unified nested-overlay capture
+    /// release/restoration so closing VK under an open Control Center never drops the pre-VK
+    /// capture state.
+    pub fn set_virtual_keyboard_open(&mut self, window: *mut SDL_Window, visible: bool) {
+        self.virtual_keyboard_visible = visible;
+        if let Some(target) = self.overlay_capture.set_virtual_keyboard(
+            visible,
+            self.captured,
+            self.curtain_down(),
+        ) {
+            self.set_capture(window, target);
+        }
+    }
+
+    /// Synchronizes MCP agent banner cursor release (`AwaitingApproval` or relative-mouse
+    /// `Active`) with stream capture and `DirectMotion` isolation, remembering prior capture so
+    /// dismissing/denying/taking over restores the exact pre-banner capture state.
+    pub fn set_agent_banner_capture_release(
+        &mut self,
+        window: *mut SDL_Window,
+        release_capture: bool,
+        hard_hold_approval: bool,
+    ) {
+        self.agent_approval_holds_cursor = hard_hold_approval;
+        self.direct_motion.set_banner_pointer_isolated(
+            self.agent_approval_holds_cursor || self.agent_banner_pointer_active,
+        );
+        if let Some(target) = self.overlay_capture.set_agent_banner(
+            release_capture,
+            self.captured,
+            self.curtain_down(),
+        ) {
+            self.set_capture(window, target);
+        } else if release_capture && hard_hold_approval && self.captured {
+            self.set_capture(window, false);
+        }
+    }
+
+    /// Marks whether a local mouse/touch/pen sequence initiated on the MCP agent banner is
+    /// currently in progress so `DirectMotion` never forwards pointer motion or clicks while the
+    /// banner owns the pointer.
+    pub fn set_agent_banner_pointer_active(&mut self, active: bool) {
+        if self.agent_banner_pointer_active == active {
+            return;
+        }
+        self.agent_banner_pointer_active = active;
+        self.direct_motion.set_banner_pointer_isolated(
+            self.agent_approval_holds_cursor || self.agent_banner_pointer_active,
+        );
+        self.direct_motion.set_active(
+            self.captured
+                && !self.absolute
+                && self.focused
+                && !self.agent_banner_pointer_active
+                && !self.agent_approval_holds_cursor,
+            self.settings.mouse_speed,
+        );
+    }
+
+    /// Updates interactive HUD overlay visibility (virtual keyboard or MCP agent banner)
+    /// before presentation so Linux KMS and video-only paths draw and show the overlay plane
+    /// even when performance stats, Control Center, and toasts are all off.
+    pub fn set_interactive_hud_visible(
+        &mut self,
+        virtual_keyboard_visible: bool,
+        agent_banner_visible: bool,
+    ) {
+        self.virtual_keyboard_visible = virtual_keyboard_visible;
+        self.agent_banner_visible = agent_banner_visible;
+    }
+
+    /// Whether any external interactive HUD overlay (virtual keyboard or MCP agent banner) is visible.
+    pub fn interactive_hud_visible(&self) -> bool {
+        interactive_hud_visible(self.virtual_keyboard_visible, self.agent_banner_visible)
     }
 
     /// Whether the stream window currently holds input focus.
@@ -949,7 +1122,12 @@ impl Streaming {
     /// right after the start's (the video planes giving up at the first picture) loses neither.
     pub fn add_toast(&mut self, text: impl Into<String>) {
         let text = text.into();
-        let joined = joined_toast(self.toast.as_ref().map(|(shown, at)| (shown.as_str(), at.elapsed())), &text);
+        let joined = joined_toast(
+            self.toast
+                .as_ref()
+                .map(|(shown, at)| (shown.as_str(), at.elapsed())),
+            &text,
+        );
         self.show_toast(joined);
     }
 
@@ -961,7 +1139,10 @@ impl Streaming {
         let before = std::mem::replace(&mut self.panel_size, size);
         let moved = nightjar_policy::panel_follow::is_new_panel(before, size, false);
         if moved {
-            eprintln!("nightjar: screen changed {}x{} -> {}x{}", before.0, before.1, size.0, size.1);
+            eprintln!(
+                "nightjar: screen changed {}x{} -> {}x{}",
+                before.0, before.1, size.0, size.1
+            );
             self.mobile.last_video_rect = None;
             // The picture on screen takes its new place now, also while the PC sends no other.
             self.needs_redraw = true;
@@ -1014,7 +1195,11 @@ impl Streaming {
             );
             if eligible != self.plan.vrr {
                 self.vrr.sync = if eligible {
-                    present::VrrSync::choose(std::env::var("NIGHTJAR_VRR_SYNC").ok().as_deref(), self.settings.vrr_tear_free, false)
+                    present::VrrSync::choose(
+                        std::env::var("NIGHTJAR_VRR_SYNC").ok().as_deref(),
+                        self.settings.vrr_tear_free,
+                        false,
+                    )
                 } else {
                     present::VrrSync::Off
                 };
@@ -1064,7 +1249,9 @@ impl Streaming {
                     Some(std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned())
                 }
             };
-            name.and_then(|name| nightjar_policy::display_profile::DisplayMatcher::new(&name, &name))
+            name.and_then(|name| {
+                nightjar_policy::display_profile::DisplayMatcher::new(&name, &name)
+            })
         } else {
             None
         };
@@ -1092,13 +1279,24 @@ impl Streaming {
     /// Linux, resolves KMS flip timestamps and Wayland `wp_presentation` feedback for 1:1 streams
     /// before falling back to EGL/GLX sync control and unprivileged DRM vblank queries, logging
     /// the active source once per stream (or once after 1 s when none is available).
-    pub(super) fn display_timing(&mut self, renderer: *mut SDL_Renderer, now_us: u64, refresh_hz: f32, report_held: u32, log_phase: bool) -> Option<(i64, i64)> {
+    pub(super) fn display_timing(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        now_us: u64,
+        refresh_hz: f32,
+        report_held: u32,
+        log_phase: bool,
+    ) -> Option<(i64, i64)> {
         #[cfg(target_os = "linux")]
         {
             let resolved = if report_held == 1 {
                 phase::glass_phase_timing(self.kms_last_flip_us, None, now_us, refresh_hz)
                     .map(|timing| (timing, phase::TimingSource::KmsFlip))
-                    .or_else(|| self.glass.phase_timing(now_us, refresh_hz).map(|timing| (timing, phase::TimingSource::WaylandGlass)))
+                    .or_else(|| {
+                        self.glass
+                            .phase_timing(now_us, refresh_hz)
+                            .map(|timing| (timing, phase::TimingSource::WaylandGlass))
+                    })
                     .or_else(|| phase::timing_with_source(renderer, refresh_hz))
             } else {
                 phase::timing_with_source(renderer, refresh_hz)
@@ -1110,19 +1308,28 @@ impl Streaming {
                         const SOURCE_LOG_COOLDOWN_US: u64 = 30_000_000;
                         let should_log = match self.phase_source_logged {
                             None => true,
-                            Some((prev, at_us)) => prev != source.label() && now_us.saturating_sub(at_us) >= SOURCE_LOG_COOLDOWN_US,
+                            Some((prev, at_us)) => {
+                                prev != source.label()
+                                    && now_us.saturating_sub(at_us) >= SOURCE_LOG_COOLDOWN_US
+                            }
                         };
                         if should_log {
                             self.phase_source_logged = Some((source.label(), now_us));
                             self.phase_missing_logged = false;
-                            eprintln!("nightjar: phase lock: display timing from {} ({:.2} ms refresh)", source.label(), period_ns as f64 / 1e6);
+                            eprintln!(
+                                "nightjar: phase lock: display timing from {} ({:.2} ms refresh)",
+                                source.label(),
+                                period_ns as f64 / 1e6
+                            );
                         }
                     }
                     None if self.phase_source_logged.is_none() && !self.phase_missing_logged => {
                         let first = *self.phase_first_miss_us.get_or_insert(now_us);
                         if now_us.saturating_sub(first) >= 1_000_000 {
                             self.phase_missing_logged = true;
-                            eprintln!("nightjar: phase lock: no display timing available on this renderer/display");
+                            eprintln!(
+                                "nightjar: phase lock: no display timing available on this renderer/display"
+                            );
                         }
                     }
                     None => {}
@@ -1158,8 +1365,10 @@ impl Streaming {
             }
             let _ = now_us;
             let sample_now_us = session::now_us();
-            if let Some((latch, now_media)) =
-                self.macos_display_link.as_ref().and_then(|link| link.latest())
+            if let Some((latch, now_media)) = self
+                .macos_display_link
+                .as_ref()
+                .and_then(|link| link.latest())
                 && let Some(timing) = macos_metal_present::PromotionPacer::phase_timing(
                     latch,
                     now_media,
@@ -1183,12 +1392,20 @@ impl Streaming {
     }
 
     pub fn server_command(&mut self, index: usize) {
-        if self.command_busy || self.last_command.is_some_and(|at| at.elapsed() < Duration::from_secs(1)) {
+        if self.command_busy
+            || self
+                .last_command
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(1))
+        {
             self.show_toast(tr("Wait one second between PC commands."));
             return;
         }
-        let Some(name) = self.facts.server_commands.get(index).cloned() else { return; };
-        let client = lock(&self.shared.host_client).clone().expect("connected HTTP client");
+        let Some(name) = self.facts.server_commands.get(index).cloned() else {
+            return;
+        };
+        let client = lock(&self.shared.host_client)
+            .clone()
+            .expect("connected HTTP client");
         let shared = self.shared.clone();
         self.command_busy = true;
         self.last_command = Some(Instant::now());
@@ -1208,7 +1425,9 @@ impl Streaming {
 
     /// Asks the host for its hardware readings on a worker; the answer comes back as a notice.
     fn request_hardware(&self, generation: u32) {
-        let client = lock(&self.shared.host_client).clone().expect("connected HTTP client");
+        let client = lock(&self.shared.host_client)
+            .clone()
+            .expect("connected HTTP client");
         let capabilities = self.plan.info.capabilities.clone();
         let shared = self.shared.clone();
         std::thread::spawn(move || {
@@ -1219,8 +1438,8 @@ impl Streaming {
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod macos_vt_tests;
+#[cfg(test)]
+mod tests;
 #[cfg(test)]
 mod win_perf_tests;

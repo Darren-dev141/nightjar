@@ -330,6 +330,7 @@ impl Streaming {
                                 }
                             }
                             RemedyId::WifiKeepAwake => {
+                                self.session.set_wifi_keepawake_uplink(!undo);
                                 self.doctor_v2.snapshot = Some(snapshot);
                                 self.show_toast(if undo {
                                     tr("Keep Wi-Fi awake turned off").to_owned()

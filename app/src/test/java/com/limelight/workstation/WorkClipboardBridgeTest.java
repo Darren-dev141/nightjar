@@ -3,6 +3,7 @@ package com.limelight.workstation;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import androidx.annotation.NonNull;
@@ -342,6 +343,63 @@ public class WorkClipboardBridgeTest {
         assertEquals(maxUnsignedRev, bridge.lastIncomingRevision());
         assertFalse(bridge.applyRemoteImage(highBitRev, 1, 1, rgba));
         assertFalse(bridge.applyRemote(0L, "zero-rejected"));
+    }
+
+    @Test
+    public void explicitLocalCopyFencesOlderRemoteContentKeepsNewerAndPreservesEchoMarkers() {
+        FakeClipboard clipboard = new FakeClipboard();
+        List<String> localSends = new ArrayList<>();
+        WorkClipboardBridge bridge = new WorkClipboardBridge(clipboard, localSends::add);
+        bridge.updateGrants(true, true);
+        clipboard.changeLocal("sent earlier");
+        assertEquals(Collections.singletonList("sent earlier"), localSends);
+        assertTrue(bridge.applyRemote(2, "remote before"));
+        assertTrue(bridge.applyRemoteImage(3, 1, 1, new byte[]{5, 6, 7, 8}));
+
+        int reads = clipboard.readCalls;
+        int imageReads = clipboard.imageReadCalls;
+        int writes = clipboard.writeCalls;
+        int imageWrites = clipboard.imageWriteCalls;
+        bridge.noteLocalClipboardChange(5);
+        assertEquals("Fence must not read the clipboard", reads, clipboard.readCalls);
+        assertEquals("Fence must not read clipboard images", imageReads, clipboard.imageReadCalls);
+        assertEquals("Fence must not write the clipboard", writes, clipboard.writeCalls);
+        assertEquals("Fence must not write clipboard images", imageWrites, clipboard.imageWriteCalls);
+
+        // The explicit local copy put the invite token on the platform clipboard.
+        clipboard.text = "invite-token";
+        clipboard.image = null;
+        assertFalse("Revision at the fence is stale", bridge.applyRemote(5, "older text"));
+        assertFalse("Older text revisions stay fenced", bridge.applyRemote(4, "older text"));
+        assertFalse("Older image revisions stay fenced",
+                bridge.applyRemoteImage(5, 1, 1, new byte[]{1, 2, 3, 4}));
+        assertEquals("invite-token", clipboard.text);
+        assertNull(clipboard.image);
+        assertEquals(writes, clipboard.writeCalls);
+        assertEquals(imageWrites, clipboard.imageWriteCalls);
+
+        // Newer revisions reach echo suppression markers instead of overwriting the local copy.
+        assertFalse("Earlier sent text echo stays suppressed", bridge.applyRemote(6, "sent earlier"));
+        assertFalse("Earlier remote image echo stays suppressed",
+                bridge.applyRemoteImage(7, 1, 1, new byte[]{5, 6, 7, 8}));
+        assertEquals("invite-token", clipboard.text);
+        assertEquals(writes, clipboard.writeCalls);
+        assertEquals(imageWrites, clipboard.imageWriteCalls);
+
+        // Newer legitimate remote text and images still apply after the fence.
+        assertTrue(bridge.applyRemote(8, "newer remote"));
+        assertEquals("newer remote", clipboard.text);
+        assertTrue(bridge.applyRemoteImage(9, 1, 1, new byte[]{9, 8, 7, 6}));
+        assertEquals(1, clipboard.image.width);
+        assertEquals(1, clipboard.image.height);
+
+        // Detach clears the local fence for a fresh clipboard binding on reattach.
+        bridge.detach();
+        bridge.updateGrants(true, true);
+        clipboard.text = null;
+        clipboard.image = null;
+        assertTrue(bridge.applyRemote(1, "fresh session"));
+        assertEquals("fresh session", clipboard.text);
     }
 
 }

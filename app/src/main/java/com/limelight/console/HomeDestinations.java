@@ -21,6 +21,7 @@ import com.limelight.ui.ShellFocus;
 import com.limelight.workstation.WorkFilePickerFragment;
 import com.limelight.workstation.WorkHostState;
 import com.limelight.workstation.WorkSessionController;
+import com.limelight.workstation.WorkSubViews;
 import com.limelight.workstation.WorkSurfaceHost;
 import com.limelight.workstation.WorkToolbar;
 import com.limelight.workstation.WorkWindowSwitcher;
@@ -443,6 +444,14 @@ public final class HomeDestinations {
         params.topMargin = params instanceof FrameLayout.LayoutParams ? top : 0;
         tabs.setLayoutParams(params);
         area.setPadding(left, top + params.height, right, bottom);
+    }
+
+    /** Forwards runtime permission results (such as Work microphone access) to the active Work sub-views. */
+    public boolean onRequestPermissionsResult(int requestCode, String[] permissions,
+                                              int[] grantResults) {
+        WorkSubViews subViews = workView.workSubViews();
+        return subViews != null
+                && subViews.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
     public boolean downFromHeader(KeyEvent event, View header) {

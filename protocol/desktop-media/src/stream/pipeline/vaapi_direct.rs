@@ -61,7 +61,7 @@ pub(super) fn presenter_wired() -> bool {
 }
 
 /// The native rung's pure gate (see [`super::native_common::dmabuf_rung_eligible`]).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 pub(super) use super::native_common::dmabuf_rung_eligible as rung_eligible;
 
 /// The decoder name the rung announces.

@@ -43,7 +43,7 @@
     <string name="ws_toolbar_agent_active_hotkey">TÁC TỬ AI ĐANG CHẠY · %1$s</string>
     <string name="ws_toolbar_agent_paused">TÁC TỬ AI TẠM DỪNG</string>
     <string name="ws_toolbar_agent_take_over">Tiếp quản</string>
-    <string name="ws_toolbar_agent_take_over_desc">Tạm dừng tác tử AI và tiếp quản điều khiển</string>
+    <string name="ws_toolbar_agent_take_over_desc">Nhả điều khiển cục bộ của máy trạm</string>
     <string name="ws_toolbar_agent_actions">Thao tác</string>
     <string name="ws_toolbar_agent_actions_desc">Hiện hoặc ẩn các thao tác gần đây của tác tử AI</string>
     <string name="ws_toolbar_agent_feed_empty">Chưa có thao tác nào gần đây</string>

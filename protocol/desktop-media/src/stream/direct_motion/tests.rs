@@ -85,14 +85,18 @@ const PRESENTING: Rules = Rules { keys: Some(KEYS), clicks: Some(ClickRules { na
 fn keys_clicks_and_controllers_leave_from_the_filter_only_during_the_present() {
     let a = direct_key(Some(PRESENTING), (0, 0), SDL_SCANCODE_A, SDL_KMOD_NONE, true).expect("A while presenting");
     assert_eq!(Some(a), key_input(SDL_SCANCODE_A, SDL_KMOD_NONE, false, false, false), "mapped as the main loop maps it");
-    assert!(direct_click(Some(PRESENTING), (0, 0), true).is_some());
+    assert!(direct_click(Some(PRESENTING), (0, 0), true, false).is_some());
+    assert!(
+        direct_click(Some(PRESENTING), (0, 0), true, true).is_none(),
+        "MCP agent banner isolation must prevent direct clicks from bypassing the main loop"
+    );
     assert!(direct_pad(Some(PRESENTING), (0, 0)));
     assert_eq!(direct_key(None, (0, 0), SDL_SCANCODE_A, SDL_KMOD_NONE, true), None);
-    assert_eq!(direct_click(None, (0, 0), true), None);
+    assert_eq!(direct_click(None, (0, 0), true, false), None);
     assert!(!direct_pad(None, (0, 0)));
     let menu = Rules { keys: None, clicks: None, pads: false };
     assert_eq!(direct_key(Some(menu), (0, 0), SDL_SCANCODE_A, SDL_KMOD_NONE, true), None, "the menu's");
-    assert_eq!(direct_click(Some(menu), (0, 0), true), None);
+    assert_eq!(direct_click(Some(menu), (0, 0), true, false), None);
     assert!(!direct_pad(Some(menu), (0, 0)));
 }
 
@@ -103,7 +107,7 @@ fn keys_clicks_and_controllers_leave_from_the_filter_only_during_the_present() {
 fn anything_queued_holds_the_direct_events_after_it() {
     for held in [(1, 0), (0, 1), (2, 3)] {
         assert_eq!(direct_key(Some(PRESENTING), held, SDL_SCANCODE_A, SDL_KMOD_NONE, false), None, "{held:?}");
-        assert_eq!(direct_click(Some(PRESENTING), held, true), None, "{held:?}");
+        assert_eq!(direct_click(Some(PRESENTING), held, true, false), None, "{held:?}");
         assert!(!direct_pad(Some(PRESENTING), held), "{held:?}");
     }
     assert_eq!(verdict(SDL_EVENT_MOUSE_MOTION, SDL_MouseID(7), true, 0, false, false), Verdict::Sent, "behind a key");
@@ -128,7 +132,7 @@ fn shortcuts_and_keys_without_a_code_stay_on_the_main_loop() {
 
 #[test]
 fn touch_pen_and_touchpad_clicks_stay_on_the_main_loop() {
-    assert_eq!(direct_click(Some(PRESENTING), (0, 0), false), None);
+    assert_eq!(direct_click(Some(PRESENTING), (0, 0), false, false), None);
 }
 
 /// A sent key or click is the main loop's to keep track of, never to send again, and holds
@@ -237,14 +241,14 @@ fn focus_lost_barrier_blocks_direct_input_until_dispatched() {
     assert_eq!(held, (1, 1));
     assert_eq!(verdict(SDL_EVENT_MOUSE_MOTION, SDL_MouseID(7), true, held.0, false, false), Verdict::Pass);
     assert_eq!(direct_key(Some(PRESENTING), held, SDL_SCANCODE_A, SDL_KMOD_NONE, true), None);
-    assert_eq!(direct_click(Some(PRESENTING), held, true), None);
+    assert_eq!(direct_click(Some(PRESENTING), held, true, false), None);
     assert!(!direct_pad(Some(PRESENTING), held));
     release(&ordered, &queued, &queued_pads, &focus_lost);
     let held = (ordered.load(Ordering::Acquire), queued.load(Ordering::Acquire));
     assert_eq!(held, (0, 0));
     assert_eq!(verdict(SDL_EVENT_MOUSE_MOTION, SDL_MouseID(7), true, held.0, false, false), Verdict::Sent);
     assert!(direct_key(Some(PRESENTING), held, SDL_SCANCODE_A, SDL_KMOD_NONE, true).is_some());
-    assert!(direct_click(Some(PRESENTING), held, true).is_some());
+    assert!(direct_click(Some(PRESENTING), held, true, false).is_some());
     assert!(direct_pad(Some(PRESENTING), held));
 }
 

@@ -279,12 +279,15 @@ pub fn line(ui: &mut Ui, text_: &str) {
     );
 }
 
-/// Action emitted by the interactive `AI AGENT ACTIVE` / `AI AGENT PAUSED` HUD banner.
+/// Action emitted by the interactive AI agent HUD banner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgentBannerAction {
     PauseAgent,
     TakeOver,
     ToggleFeed,
+    Approve,
+    Deny,
+    Reset,
 }
 
 /// Colors `(border, fill, rim, ink)` for the zero-blur AI agent perimeter border, badge, and feed.
@@ -341,9 +344,17 @@ pub fn sw_decode_badge(ctx: &Context, notice: &str) -> Rect {
             let frame = egui::Frame::new()
                 .inner_margin(Margin::symmetric(12, 6))
                 .show(ui, |ui| {
-                    ui.label(RichText::new(label).font(semibold(text::CAPTION)).color(ink));
+                    ui.label(
+                        RichText::new(label)
+                            .font(semibold(text::CAPTION))
+                            .color(ink),
+                    );
                 });
-            let stroke_w = if crate::theme::high_contrast() { 2.0 } else { 1.0 };
+            let stroke_w = if crate::theme::high_contrast() {
+                2.0
+            } else {
+                1.0
+            };
             ui.painter().set(
                 place,
                 Shape::Vec(vec![
@@ -377,12 +388,20 @@ pub fn agent_banner(
 
 /// Renders [`agent_banner`] at `y_offset` logical points from the top edge and returns both the
 /// emitted action and the clickable badge/feed bounding rect (excluding the 2 px perimeter border).
-pub(crate) fn agent_banner_with_rect(
+pub fn agent_banner_with_rect(
     ctx: &Context,
     hud: &rubylight_native_api::mcp_ipc::AgentHudSnapshot,
     feed_open: &mut bool,
     y_offset: f32,
 ) -> (Option<AgentBannerAction>, Option<Rect>) {
+    use rubylight_native_api::mcp_ipc::AgentState;
+
+    if hud.state == AgentState::AwaitingApproval {
+        return agent_approval_banner(ctx, y_offset);
+    }
+    if hud.state == AgentState::Killed {
+        return agent_killed_banner(ctx, y_offset);
+    }
     if !hud.active && !hud.paused {
         return (None, None);
     }
@@ -411,7 +430,11 @@ pub(crate) fn agent_banner_with_rect(
     );
 
     let mut action = None;
-    let stroke_w = if crate::theme::high_contrast() { 2.0 } else { 1.5 };
+    let stroke_w = if crate::theme::high_contrast() {
+        2.0
+    } else {
+        1.5
+    };
     let rect = egui::Area::new(Id::unique("agent-banner"))
         .order(Order::Foreground)
         .interactable(true)
@@ -513,6 +536,182 @@ pub(crate) fn agent_banner_with_rect(
                     frame.response.rect,
                     TOAST_RADIUS,
                     Stroke::new(stroke_w, badge_rim),
+                    StrokeKind::Inside,
+                ),
+            ]);
+            ui.painter().set(place, bg);
+            frame.response.rect
+        })
+        .response
+        .rect;
+    (action, Some(rect))
+}
+
+fn agent_approval_banner(
+    ctx: &Context,
+    y_offset: f32,
+) -> (Option<AgentBannerAction>, Option<Rect>) {
+    let screen = ctx.content_rect();
+    let (border_color, badge_fill, badge_rim, badge_ink) = if crate::theme::high_contrast() {
+        (
+            ob::HC_AGENT_PAUSED_BORDER,
+            Color32::BLACK,
+            ob::HC_AGENT_PAUSED_RIM,
+            Color32::WHITE,
+        )
+    } else {
+        (
+            ob::HC_AGENT_PAUSED_BORDER,
+            Color32::from_rgb(0x1C, 0x13, 0x02),
+            ob::AGENT_PAUSED_RIM,
+            Color32::WHITE,
+        )
+    };
+    let approve_rim = ob::HC_AGENT_ACTIVE_BORDER;
+
+    // Non-interactable 2 px perimeter border so pointer events pass through outside the banner.
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        Order::Foreground,
+        Id::unique("agent-perimeter-border"),
+    ));
+    painter.rect_stroke(
+        screen,
+        0.0,
+        Stroke::new(2.0, border_color),
+        StrokeKind::Inside,
+    );
+
+    let mut action = None;
+    let rect = egui::Area::new(Id::unique("agent-banner"))
+        .order(Order::Foreground)
+        .interactable(true)
+        .fade_in(false)
+        .anchor(Align2::CENTER_TOP, egui::vec2(0.0, y_offset))
+        .show(ctx, |ui| {
+            ui.set_max_width((screen.width() - 32.0).clamp(260.0, 760.0));
+            let place = ui.painter().add(Shape::Noop);
+            let frame = egui::Frame::new()
+                .inner_margin(Margin::symmetric(16, 9))
+                .show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = 10.0;
+                            ui.label(
+                                RichText::new(tr("AI AGENT REQUESTING CONTROL"))
+                                    .font(semibold(text::LABEL))
+                                    .color(badge_ink),
+                            );
+                            if agent_pill_button(
+                                ui,
+                                Id::unique("agent-banner-approve"),
+                                tr("Approve session"),
+                                badge_ink,
+                                approve_rim,
+                            )
+                            .clicked()
+                            {
+                                action = Some(AgentBannerAction::Approve);
+                            }
+                            if agent_pill_button(
+                                ui,
+                                Id::unique("agent-banner-deny"),
+                                tr("Deny"),
+                                badge_ink,
+                                border_color,
+                            )
+                            .clicked()
+                            {
+                                action = Some(AgentBannerAction::Deny);
+                            }
+                        });
+                    });
+                });
+            let bg = Shape::Vec(vec![
+                Shape::rect_filled(frame.response.rect, TOAST_RADIUS, badge_fill),
+                Shape::rect_stroke(
+                    frame.response.rect,
+                    TOAST_RADIUS,
+                    Stroke::new(2.0, badge_rim),
+                    StrokeKind::Inside,
+                ),
+            ]);
+            ui.painter().set(place, bg);
+            frame.response.rect
+        })
+        .response
+        .rect;
+    (action, Some(rect))
+}
+
+fn agent_killed_banner(ctx: &Context, y_offset: f32) -> (Option<AgentBannerAction>, Option<Rect>) {
+    let screen = ctx.content_rect();
+    let (border_color, badge_fill, badge_rim, badge_ink) = if crate::theme::high_contrast() {
+        (
+            Color32::from_rgb(0xFC, 0xA5, 0xA5),
+            Color32::BLACK,
+            Color32::from_rgb(0xFC, 0xA5, 0xA5),
+            Color32::WHITE,
+        )
+    } else {
+        (
+            Color32::from_rgb(0xF8, 0x71, 0x71),
+            Color32::from_rgb(0x1F, 0x0A, 0x0A),
+            Color32::from_rgb(0xF8, 0x71, 0x71),
+            Color32::WHITE,
+        )
+    };
+
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        Order::Foreground,
+        Id::unique("agent-perimeter-border"),
+    ));
+    painter.rect_stroke(
+        screen,
+        0.0,
+        Stroke::new(2.0, border_color),
+        StrokeKind::Inside,
+    );
+
+    let mut action = None;
+    let rect = egui::Area::new(Id::unique("agent-banner"))
+        .order(Order::Foreground)
+        .interactable(true)
+        .fade_in(false)
+        .anchor(Align2::CENTER_TOP, egui::vec2(0.0, y_offset))
+        .show(ctx, |ui| {
+            ui.set_max_width((screen.width() - 32.0).clamp(260.0, 760.0));
+            let place = ui.painter().add(Shape::Noop);
+            let frame = egui::Frame::new()
+                .inner_margin(Margin::symmetric(16, 9))
+                .show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = 10.0;
+                            ui.label(
+                                RichText::new(tr("AI AGENT STOPPED — Kill switch active"))
+                                    .font(semibold(text::LABEL))
+                                    .color(badge_ink),
+                            );
+                            if agent_pill_button(
+                                ui,
+                                Id::unique("agent-banner-reset"),
+                                tr("Reset / Allow new request"),
+                                badge_ink,
+                                badge_rim,
+                            )
+                            .clicked()
+                            {
+                                action = Some(AgentBannerAction::Reset);
+                            }
+                        });
+                    });
+                });
+            let bg = Shape::Vec(vec![
+                Shape::rect_filled(frame.response.rect, TOAST_RADIUS, badge_fill),
+                Shape::rect_stroke(
+                    frame.response.rect,
+                    TOAST_RADIUS,
+                    Stroke::new(2.0, badge_rim),
                     StrokeKind::Inside,
                 ),
             ]);
@@ -1809,9 +2008,9 @@ mod tests {
             saw_ruby_border: &mut bool,
         ) {
             match shape {
-                Shape::Vec(v) => v.iter().for_each(|s| {
-                    walk(s, saw_border, saw_label, saw_blur, saw_ruby_border)
-                }),
+                Shape::Vec(v) => v
+                    .iter()
+                    .for_each(|s| walk(s, saw_border, saw_label, saw_blur, saw_ruby_border)),
                 Shape::Rect(r) => {
                     if r.blur_width > 0.0 {
                         *saw_blur = true;
@@ -1840,20 +2039,43 @@ mod tests {
             )
         });
         assert!(saw_border, "must draw 2 px perimeter border");
-        assert!(!saw_ruby_border, "agent border must use distinct teal hue, never Ruby Play");
+        assert!(
+            !saw_ruby_border,
+            "agent border must use distinct teal hue, never Ruby Play"
+        );
         assert!(saw_label, "must draw AI AGENT ACTIVE badge");
         assert!(!saw_blur, "banner and border must be zero-blur");
 
         // Clicking Pause emits PauseAgent; clicking Take over emits TakeOver.
-        let pause_pos = ctx.read_response(Id::unique("agent-banner-pause")).unwrap().rect.center();
+        let pause_pos = ctx
+            .read_response(Id::unique("agent-banner-pause"))
+            .unwrap()
+            .rect
+            .center();
         let mut action = None;
         for events in [
-            vec![egui::Event::PointerMoved(pause_pos), egui::Event::PointerButton { pos: pause_pos, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() }],
-            vec![egui::Event::PointerButton { pos: pause_pos, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }],
+            vec![
+                egui::Event::PointerMoved(pause_pos),
+                egui::Event::PointerButton {
+                    pos: pause_pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Default::default(),
+                },
+            ],
+            vec![egui::Event::PointerButton {
+                pos: pause_pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            }],
         ] {
             let mut out = ctx.run_ui(
                 egui::RawInput {
-                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0))),
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 720.0),
+                    )),
                     events,
                     ..Default::default()
                 },
@@ -1865,15 +2087,35 @@ mod tests {
         }
         assert_eq!(action, Some(AgentBannerAction::PauseAgent));
 
-        let takeover_pos = ctx.read_response(Id::unique("agent-banner-takeover")).unwrap().rect.center();
+        let takeover_pos = ctx
+            .read_response(Id::unique("agent-banner-takeover"))
+            .unwrap()
+            .rect
+            .center();
         action = None;
         for events in [
-            vec![egui::Event::PointerMoved(takeover_pos), egui::Event::PointerButton { pos: takeover_pos, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() }],
-            vec![egui::Event::PointerButton { pos: takeover_pos, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }],
+            vec![
+                egui::Event::PointerMoved(takeover_pos),
+                egui::Event::PointerButton {
+                    pos: takeover_pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Default::default(),
+                },
+            ],
+            vec![egui::Event::PointerButton {
+                pos: takeover_pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            }],
         ] {
             let mut out = ctx.run_ui(
                 egui::RawInput {
-                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0))),
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 720.0),
+                    )),
                     events,
                     ..Default::default()
                 },
@@ -1886,15 +2128,35 @@ mod tests {
         assert_eq!(action, Some(AgentBannerAction::TakeOver));
 
         // Toggling the mini-feed opens it and caps display to the last 5 actions.
-        let toggle_pos = ctx.read_response(Id::unique("agent-banner-feed-toggle")).unwrap().rect.center();
+        let toggle_pos = ctx
+            .read_response(Id::unique("agent-banner-feed-toggle"))
+            .unwrap()
+            .rect
+            .center();
         let mut feed_shapes = Vec::new();
         for events in [
-            vec![egui::Event::PointerMoved(toggle_pos), egui::Event::PointerButton { pos: toggle_pos, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() }],
-            vec![egui::Event::PointerButton { pos: toggle_pos, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }],
+            vec![
+                egui::Event::PointerMoved(toggle_pos),
+                egui::Event::PointerButton {
+                    pos: toggle_pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Default::default(),
+                },
+            ],
+            vec![egui::Event::PointerButton {
+                pos: toggle_pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            }],
         ] {
             let mut out = ctx.run_ui(
                 egui::RawInput {
-                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0))),
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 720.0),
+                    )),
                     events,
                     ..Default::default()
                 },
@@ -1915,10 +2177,21 @@ mod tests {
                 _ => {}
             }
         }
-        feed_shapes.iter().for_each(|c| collect_texts(&c.shape, &mut texts));
-        assert!(texts.iter().any(|t| t.contains("tool_5")), "newest action visible");
-        assert!(texts.iter().any(|t| t.contains("tool_1")), "5th newest action visible");
-        assert!(!texts.iter().any(|t| t.contains("tool_0")), "6th oldest action truncated");
+        feed_shapes
+            .iter()
+            .for_each(|c| collect_texts(&c.shape, &mut texts));
+        assert!(
+            texts.iter().any(|t| t.contains("tool_5")),
+            "newest action visible"
+        );
+        assert!(
+            texts.iter().any(|t| t.contains("tool_1")),
+            "5th newest action visible"
+        );
+        assert!(
+            !texts.iter().any(|t| t.contains("tool_0")),
+            "6th oldest action truncated"
+        );
 
         let paused = AgentHudSnapshot {
             active: false,
@@ -1959,7 +2232,10 @@ mod tests {
             )
         });
         assert!(saw_paused_border, "paused state must keep 2 px border");
-        assert!(!saw_paused_ruby, "paused border must use amber hue, never Ruby Play");
+        assert!(
+            !saw_paused_ruby,
+            "paused border must use amber hue, never Ruby Play"
+        );
         assert!(
             paused_shapes.iter().any(|c| {
                 let mut found = Vec::new();
@@ -1969,6 +2245,208 @@ mod tests {
             "paused state must draw AI AGENT PAUSED badge"
         );
         assert!(!saw_paused_blur, "paused state must remain zero-blur");
+        theme::own_palette();
+    }
+
+    #[test]
+    fn agent_banner_approval_and_killed_states_emit_actions_with_zero_blur() {
+        use rubylight_native_api::mcp_ipc::{AgentHudSnapshot, AgentState, DEFAULT_PANIC_HOTKEY};
+
+        let ctx = Context::default();
+        theme::own_look(Look::Night);
+        theme::apply(&ctx);
+        theme::set_over_video(&ctx, true);
+
+        let awaiting = AgentHudSnapshot {
+            enabled: true,
+            active: false,
+            paused: false,
+            state: AgentState::AwaitingApproval,
+            takeover_hotkey: DEFAULT_PANIC_HOTKEY.to_owned(),
+            cooldown_remaining_ms: 0,
+            recent_actions: Vec::new(),
+        };
+        let mut feed_open = false;
+        let mut shown = None;
+        let mut shapes = Vec::new();
+        for _ in 0..4 {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 720.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    shown = agent_banner_with_rect(ui.ctx(), &awaiting, &mut feed_open, 12.0).1;
+                },
+            );
+            out.textures_delta.clear();
+            shapes = out.shapes;
+        }
+        assert!(shown.is_some(), "awaiting approval must draw banner");
+        let mut saw_prompt = false;
+        let mut saw_blur = false;
+        fn inspect(shape: &Shape, needle: &str, found: &mut bool, blur: &mut bool) {
+            match shape {
+                Shape::Vec(v) => v.iter().for_each(|s| inspect(s, needle, found, blur)),
+                Shape::Rect(r) if r.blur_width > 0.0 => *blur = true,
+                Shape::Text(t) if t.galley.text().contains(needle) => *found = true,
+                _ => {}
+            }
+        }
+        shapes.iter().for_each(|c| {
+            inspect(
+                &c.shape,
+                "AI AGENT REQUESTING CONTROL",
+                &mut saw_prompt,
+                &mut saw_blur,
+            )
+        });
+        assert!(saw_prompt, "must show AI AGENT REQUESTING CONTROL heading");
+        assert!(!saw_blur, "approval banner must be zero-blur");
+
+        // Approve & Deny click checks
+        for (btn_id, expected) in [
+            ("agent-banner-approve", AgentBannerAction::Approve),
+            ("agent-banner-deny", AgentBannerAction::Deny),
+        ] {
+            let pos = ctx.read_response(Id::unique(btn_id)).unwrap().rect.center();
+            let mut action = None;
+            for events in [
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Default::default(),
+                    },
+                ],
+                vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Default::default(),
+                }],
+            ] {
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(1280.0, 720.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        action = agent_banner(ui.ctx(), &awaiting, &mut feed_open);
+                    },
+                );
+                out.textures_delta.clear();
+            }
+            assert_eq!(action, Some(expected));
+        }
+
+        // Killed state + Reset button
+        let killed = AgentHudSnapshot {
+            state: AgentState::Killed,
+            ..awaiting
+        };
+        let mut killed_shapes = Vec::new();
+        for _ in 0..4 {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 720.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    shown = agent_banner_with_rect(ui.ctx(), &killed, &mut feed_open, 12.0).1;
+                },
+            );
+            out.textures_delta.clear();
+            killed_shapes = out.shapes;
+        }
+        assert!(shown.is_some(), "killed state must draw banner");
+        let mut saw_killed = false;
+        let mut saw_killed_blur = false;
+        killed_shapes.iter().for_each(|c| {
+            inspect(
+                &c.shape,
+                "AI AGENT STOPPED",
+                &mut saw_killed,
+                &mut saw_killed_blur,
+            )
+        });
+        assert!(saw_killed, "must show AI AGENT STOPPED label");
+        assert!(!saw_killed_blur, "killed banner must be zero-blur");
+
+        let reset_pos = ctx
+            .read_response(Id::unique("agent-banner-reset"))
+            .unwrap()
+            .rect
+            .center();
+        let mut reset_action = None;
+        for events in [
+            vec![
+                egui::Event::PointerMoved(reset_pos),
+                egui::Event::PointerButton {
+                    pos: reset_pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Default::default(),
+                },
+            ],
+            vec![egui::Event::PointerButton {
+                pos: reset_pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            }],
+        ] {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 720.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    reset_action = agent_banner(ui.ctx(), &killed, &mut feed_open);
+                },
+            );
+            out.textures_delta.clear();
+        }
+        assert_eq!(reset_action, Some(AgentBannerAction::Reset));
+        // AAA contrast check for both approval and killed banner inks on their fills.
+        assert!(
+            contrast_ratio(
+                Color32::WHITE,
+                [
+                    0x1C as f32 / 255.0,
+                    0x13 as f32 / 255.0,
+                    0x02 as f32 / 255.0,
+                    1.0
+                ]
+            ) >= 7.0
+        );
+        assert!(
+            contrast_ratio(
+                Color32::WHITE,
+                [
+                    0x1F as f32 / 255.0,
+                    0x0A as f32 / 255.0,
+                    0x0A as f32 / 255.0,
+                    1.0
+                ]
+            ) >= 7.0
+        );
         theme::own_palette();
     }
 }

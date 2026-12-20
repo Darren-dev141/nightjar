@@ -551,7 +551,7 @@ impl Streaming {
         eprintln!("nightjar: the stream missed the focus coming back, taking input again");
         self.focused = true;
         self.audio_follows_focus(true);
-        if self.captured && !self.menu_visible {
+        if self.captured && !self.overlay_capture.any_open() && !self.agent_approval_holds_cursor {
             self.set_capture(window, true);
         }
         self.needs_redraw = true;
@@ -566,7 +566,7 @@ impl Streaming {
     /// Mouse capture: relative motion with a hidden, confined pointer.
     pub fn set_capture(&mut self, window: *mut SDL_Window, on: bool) {
         self.focused = unsafe { SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS != 0 };
-        let on = on && self.takes_input();
+        let on = on && self.takes_input() && !self.agent_approval_holds_cursor;
         self.captured = on;
         // Automatic mouse mode: motion held for a click from before is stale now.
         if let Some(auto) = self.mouse_auto.as_mut() {
@@ -607,7 +607,10 @@ impl Streaming {
                 .set_mac_system_keys(window, grab && self.focused);
         }
         self.direct_motion.set_active(
-            on && !self.absolute && self.focused,
+            on && !self.absolute
+                && self.focused
+                && !self.agent_banner_pointer_active
+                && !self.agent_approval_holds_cursor,
             self.settings.mouse_speed,
         );
         // Automatic mouse mode & pointer region lock: confinement and Windows IME follow capture.
@@ -882,13 +885,13 @@ impl Streaming {
                         send_err = Some(e.to_string());
                         return;
                     }
-                    if let Err(e) = q
-                        .send_mouse_button(btn, true)
-                        .and_then(|()| q.send_mouse_button(btn, false))
-                    {
-                        send_err = Some(e.to_string());
+                    if let Err(e) = execute_agent_click_once(q, &mut self.mouse_down, btn) {
+                        send_err = Some(e);
                     }
                 });
+                if send_err.is_some() && self.mouse_down.contains(&btn) {
+                    self.raise_all_keys();
+                }
             }
             MouseActionKind::DoubleClick => {
                 self.session.input(|q| {
@@ -899,15 +902,15 @@ impl Streaming {
                         return;
                     }
                     for _ in 0..2 {
-                        if let Err(e) = q
-                            .send_mouse_button(btn, true)
-                            .and_then(|()| q.send_mouse_button(btn, false))
-                        {
-                            send_err = Some(e.to_string());
+                        if let Err(e) = execute_agent_click_once(q, &mut self.mouse_down, btn) {
+                            send_err = Some(e);
                             return;
                         }
                     }
                 });
+                if send_err.is_some() && self.mouse_down.contains(&btn) {
+                    self.raise_all_keys();
+                }
             }
             MouseActionKind::RightClick => {
                 let right = agent_mouse_button(MouseButton::Right);
@@ -918,39 +921,34 @@ impl Streaming {
                         send_err = Some(e.to_string());
                         return;
                     }
-                    if let Err(e) = q
-                        .send_mouse_button(right, true)
-                        .and_then(|()| q.send_mouse_button(right, false))
-                    {
-                        send_err = Some(e.to_string());
+                    if let Err(e) = execute_agent_click_once(q, &mut self.mouse_down, right) {
+                        send_err = Some(e);
                     }
                 });
+                if send_err.is_some() && self.mouse_down.contains(&right) {
+                    self.raise_all_keys();
+                }
             }
             MouseActionKind::Down => {
-                self.mouse_down.insert(btn);
                 self.session.input(|q| {
-                    if let Some((x, y)) = start_pt
-                        && let Err(e) = q.send_mouse_position(x, y, ref_w, ref_h)
-                    {
-                        send_err = Some(e.to_string());
-                        return;
-                    }
-                    if let Err(e) = q.send_mouse_button(btn, true) {
-                        send_err = Some(e.to_string());
+                    if let Err(e) = execute_agent_mouse_down(
+                        q,
+                        &mut self.mouse_down,
+                        btn,
+                        start_pt,
+                        ref_w,
+                        ref_h,
+                    ) {
+                        send_err = Some(e);
                     }
                 });
             }
             MouseActionKind::Up => {
-                self.mouse_down.remove(&btn);
                 self.session.input(|q| {
-                    if let Some((x, y)) = start_pt
-                        && let Err(e) = q.send_mouse_position(x, y, ref_w, ref_h)
+                    if let Err(e) =
+                        execute_agent_mouse_up(q, &mut self.mouse_down, btn, start_pt, ref_w, ref_h)
                     {
-                        send_err = Some(e.to_string());
-                        return;
-                    }
-                    if let Err(e) = q.send_mouse_button(btn, false) {
-                        send_err = Some(e.to_string());
+                        send_err = Some(e);
                     }
                 });
             }
@@ -961,15 +959,21 @@ impl Streaming {
                     _ => return Err("drag requires to_x and to_y".to_owned()),
                 };
                 self.session.input(|q| {
-                    if let Err(e) = q
-                        .send_mouse_position(x, y, ref_w, ref_h)
-                        .and_then(|()| q.send_mouse_button(btn, true))
-                        .and_then(|()| q.send_mouse_position(to_x, to_y, ref_w, ref_h))
-                        .and_then(|()| q.send_mouse_button(btn, false))
-                    {
-                        send_err = Some(e.to_string());
+                    if let Err(e) = execute_agent_drag(
+                        q,
+                        &mut self.mouse_down,
+                        btn,
+                        (x, y),
+                        (to_x, to_y),
+                        ref_w,
+                        ref_h,
+                    ) {
+                        send_err = Some(e);
                     }
                 });
+                if send_err.is_some() {
+                    self.raise_all_keys();
+                }
             }
             MouseActionKind::Scroll => {
                 self.session.input(|q| {
@@ -1038,20 +1042,13 @@ impl Streaming {
         }
         let mut send_err: Option<String> = None;
         self.session.input(|q| {
-            let mut active_mods = 0u8;
-            let mut pressed: Vec<(u16, u8, u8)> = Vec::with_capacity(resolved.len());
-            for &(vk, mod_bit, flags) in &resolved {
-                active_mods |= mod_bit;
-                if let Err(e) = q.send_keyboard(0x8000 | vk, true, active_mods, flags) {
-                    send_err = Some(e.to_string());
-                    break;
-                }
-                pressed.push((vk, active_mods, flags));
-            }
-            for (vk, mods, flags) in pressed.into_iter().rev() {
-                let _ = q.send_keyboard(0x8000 | vk, false, mods & !modifier_bit_for_vk(vk), flags);
+            if let Err(e) = execute_agent_hotkey(q, &mut self.keys_down, &resolved) {
+                send_err = Some(e);
             }
         });
+        if send_err.is_some() {
+            self.raise_all_keys();
+        }
         match send_err {
             Some(e) => Err(e),
             None => Ok(()),
@@ -1259,8 +1256,14 @@ impl Streaming {
         self.text_field.apply(window, self.menu_visible);
         self.raise_all_keys_with_pad_mask(pads.active_mask());
         self.session.input(|q| pads.release(q));
-        // The launch curtain's buttons keep the pointer until it lifts (`follow_curtain`).
-        self.set_capture(window, !self.menu_visible && !self.curtain_down());
+        // The launch curtain's buttons keep the pointer until it lifts (`follow_curtain`), and
+        // nested overlays (built-in PC virtual keyboard, MCP agent banner, or pre-menu released
+        // input) keep capture off until all overlays close and restore the saved pre-overlay state.
+        let target = self
+            .overlay_capture
+            .set_menu(self.menu_visible, self.captured, self.curtain_down())
+            .unwrap_or(false);
+        self.set_capture(window, target);
         self.needs_redraw = true;
     }
 
@@ -1550,6 +1553,166 @@ fn modifier_bit_for_vk(vk: u16) -> u8 {
         0xA4 | 0xA5 => modifier::ALT,
         0x5B | 0x5C => modifier::META,
         _ => 0,
+    }
+}
+
+fn execute_agent_click_once(
+    q: &mut nightjar_core::input::InputQueue,
+    mouse_down: &mut HashSet<u8>,
+    btn: u8,
+) -> Result<(), String> {
+    if let Err(e) = q.send_mouse_button(btn, true) {
+        return Err(e.to_string());
+    }
+    mouse_down.insert(btn);
+    if let Err(e) = q.send_mouse_button(btn, false) {
+        eprintln!("nightjar: agent click release failed for button {btn}: {e}");
+        return Err(format!("click release failed: {e}"));
+    }
+    mouse_down.remove(&btn);
+    Ok(())
+}
+
+fn execute_agent_mouse_down(
+    q: &mut nightjar_core::input::InputQueue,
+    mouse_down: &mut HashSet<u8>,
+    btn: u8,
+    start_pt: Option<(i16, i16)>,
+    ref_w: i16,
+    ref_h: i16,
+) -> Result<(), String> {
+    if let Some((x, y)) = start_pt
+        && let Err(e) = q.send_mouse_position(x, y, ref_w, ref_h)
+    {
+        return Err(e.to_string());
+    }
+    if let Err(e) = q.send_mouse_button(btn, true) {
+        return Err(e.to_string());
+    }
+    mouse_down.insert(btn);
+    Ok(())
+}
+
+fn execute_agent_mouse_up(
+    q: &mut nightjar_core::input::InputQueue,
+    mouse_down: &mut HashSet<u8>,
+    btn: u8,
+    start_pt: Option<(i16, i16)>,
+    ref_w: i16,
+    ref_h: i16,
+) -> Result<(), String> {
+    if let Some((x, y)) = start_pt
+        && let Err(e) = q.send_mouse_position(x, y, ref_w, ref_h)
+    {
+        return Err(e.to_string());
+    }
+    if let Err(e) = q.send_mouse_button(btn, false) {
+        eprintln!("nightjar: agent mouse up failed for button {btn}: {e}");
+        return Err(e.to_string());
+    }
+    mouse_down.remove(&btn);
+    Ok(())
+}
+
+fn execute_agent_drag(
+    q: &mut nightjar_core::input::InputQueue,
+    mouse_down: &mut HashSet<u8>,
+    btn: u8,
+    from: (i16, i16),
+    to: (i16, i16),
+    ref_w: i16,
+    ref_h: i16,
+) -> Result<(), String> {
+    execute_agent_drag_with(
+        q,
+        mouse_down,
+        btn,
+        from,
+        to,
+        (ref_w, ref_h),
+        |q, x, y, w, h| q.send_mouse_position(x, y, w, h),
+    )
+}
+
+fn execute_agent_drag_with(
+    q: &mut nightjar_core::input::InputQueue,
+    mouse_down: &mut HashSet<u8>,
+    btn: u8,
+    from: (i16, i16),
+    to: (i16, i16),
+    (ref_w, ref_h): (i16, i16),
+    mut send_pos: impl FnMut(
+        &mut nightjar_core::input::InputQueue,
+        i16,
+        i16,
+        i16,
+        i16,
+    ) -> Result<(), nightjar_core::input::InputError>,
+) -> Result<(), String> {
+    send_pos(q, from.0, from.1, ref_w, ref_h).map_err(|e| e.to_string())?;
+    q.send_mouse_button(btn, true).map_err(|e| e.to_string())?;
+    mouse_down.insert(btn);
+    let move_err = send_pos(q, to.0, to.1, ref_w, ref_h)
+        .err()
+        .map(|e| e.to_string());
+    let release_err = match q.send_mouse_button(btn, false) {
+        Ok(()) => {
+            mouse_down.remove(&btn);
+            None
+        }
+        Err(e) => {
+            eprintln!("nightjar: agent drag release failed for button {btn}: {e}");
+            Some(format!("drag release failed: {e}"))
+        }
+    };
+    match (move_err, release_err) {
+        (None, None) => Ok(()),
+        (Some(m), None) => Err(m),
+        (None, Some(r)) => Err(r),
+        (Some(m), Some(r)) => Err(format!("{m}; {r}")),
+    }
+}
+
+fn execute_agent_hotkey(
+    q: &mut nightjar_core::input::InputQueue,
+    keys_down: &mut HashSet<u16>,
+    resolved: &[(u16, u8, u8)],
+) -> Result<(), String> {
+    let mut active_mods = 0u8;
+    let mut pressed: Vec<(u16, u8, u8)> = Vec::with_capacity(resolved.len());
+    let mut first_err: Option<String> = None;
+    for &(vk, mod_bit, flags) in resolved {
+        active_mods |= mod_bit;
+        if let Err(e) = q.send_keyboard(0x8000 | vk, true, active_mods, flags) {
+            first_err = Some(e.to_string());
+            break;
+        }
+        keys_down.insert(vk);
+        pressed.push((vk, active_mods, flags));
+    }
+    let mut release_errs: Vec<String> = Vec::new();
+    for (vk, mods, flags) in pressed.into_iter().rev() {
+        match q.send_keyboard(0x8000 | vk, false, mods & !modifier_bit_for_vk(vk), flags) {
+            Ok(()) => {
+                keys_down.remove(&vk);
+            }
+            Err(e) => {
+                eprintln!("nightjar: agent hotkey release failed for vk {vk:#x}: {e}");
+                release_errs.push(format!("vk {vk:#x}: {e}"));
+            }
+        }
+    }
+    match (first_err, release_errs.is_empty()) {
+        (None, true) => Ok(()),
+        (Some(e), true) => Err(e),
+        (None, false) => Err(format!(
+            "hotkey release failed: {}",
+            release_errs.join(", ")
+        )),
+        (Some(e), false) => Err(format!(
+            "{e}; hotkey release failed: {}",
+            release_errs.join(", ")
+        )),
     }
 }
 
@@ -1850,5 +2013,171 @@ mod direct_motion_raise_keys_tests {
         assert!(!shared.render_device_lost.load(Ordering::Acquire));
         shared.notify(Notice::RenderDeviceLost("VK_ERROR_DEVICE_LOST".into()));
         assert!(shared.render_device_lost.load(Ordering::Acquire));
+    }
+
+    fn fill_queue_reliable(q: &mut InputQueue, count: usize) {
+        // Fill with non-unreliable keyboard presses so `drop_unreliable()` cannot evict them.
+        // `InputQueue::new` pre-queues GFE's haptics enable packet, so fill by target `len()`.
+        let mut i = 0usize;
+        while q.len() < count {
+            let vk = 0x41u16 + (i % 26) as u16;
+            q.send_keyboard(0x8000 | vk, true, 0, 0)
+                .expect("pre-fill reliable queue slot");
+            i += 1;
+        }
+    }
+
+    fn mouse_button_events(q: &mut InputQueue) -> Vec<(u8, bool)> {
+        let mut packets = Vec::new();
+        q.drain(Instant::now(), false, &mut packets);
+        packets
+            .iter()
+            .filter_map(|p| {
+                if p.data.len() < 9 {
+                    return None;
+                }
+                let kind = u32::from_le_bytes(p.data[4..8].try_into().unwrap());
+                if kind == magic::MOUSE_BUTTON_DOWN {
+                    Some((p.data[8], true))
+                } else if kind == magic::MOUSE_BUTTON_UP {
+                    Some((p.data[8], false))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    fn keyboard_events(q: &mut InputQueue) -> Vec<(u16, bool)> {
+        let mut packets = Vec::new();
+        q.drain(Instant::now(), false, &mut packets);
+        packets
+            .iter()
+            .filter_map(|p| {
+                if p.data.len() < 11 {
+                    return None;
+                }
+                let kind = u32::from_le_bytes(p.data[4..8].try_into().unwrap());
+                let vk = u16::from_le_bytes(p.data[9..11].try_into().unwrap()) & 0x00FF;
+                if kind == magic::KEY_DOWN {
+                    Some((vk, true))
+                } else if kind == magic::KEY_UP {
+                    Some((vk, false))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn agent_mouse_down_does_not_record_button_when_queue_full() {
+        let mut queue = InputQueue::new(&HostCapabilities::default());
+        fill_queue_reliable(&mut queue, nightjar_core::input::queue::MAX_QUEUED);
+        let mut mouse_down = HashSet::new();
+        let err = execute_agent_mouse_down(&mut queue, &mut mouse_down, 1, None, 1920, 1080);
+        assert!(err.is_err());
+        assert!(
+            mouse_down.is_empty(),
+            "mouse_down must stay empty when down send fails"
+        );
+    }
+
+    #[test]
+    fn agent_mouse_up_retains_button_when_release_fails() {
+        let mut queue = InputQueue::new(&HostCapabilities::default());
+        queue.stop();
+        let mut mouse_down = HashSet::from([1u8]);
+        let err = execute_agent_mouse_up(&mut queue, &mut mouse_down, 1, None, 1920, 1080);
+        assert!(err.is_err());
+        assert!(
+            mouse_down.contains(&1),
+            "mouse_down must keep button until release succeeds"
+        );
+    }
+
+    #[test]
+    fn agent_drag_releases_button_when_move_fails_after_down() {
+        let mut queue = InputQueue::new(&HostCapabilities::default());
+        // `InputQueue::send_mouse_position` coalesces back-to-back moves into the same
+        // `absolute_dirty` slot, so simulate the second move failing (e.g. post-drain QueueFull)
+        // while verifying `button_up` still runs via the release reserve.
+        fill_queue_reliable(&mut queue, nightjar_core::input::queue::MAX_QUEUED - 2);
+        let mut mouse_down = HashSet::new();
+        let mut move_calls = 0usize;
+        let err = execute_agent_drag_with(
+            &mut queue,
+            &mut mouse_down,
+            1,
+            (10, 10),
+            (200, 200),
+            (1920, 1080),
+            |q, x, y, w, h| {
+                move_calls += 1;
+                if move_calls == 2 {
+                    Err(nightjar_core::input::InputError::QueueFull)
+                } else {
+                    q.send_mouse_position(x, y, w, h)
+                }
+            },
+        );
+        assert!(err.is_err(), "move_to failure must propagate error");
+        assert!(
+            mouse_down.is_empty(),
+            "button must be released and cleared after partial drag failure"
+        );
+        assert_eq!(
+            mouse_button_events(&mut queue),
+            vec![(1, true), (1, false)],
+            "drag cleanup must pair every button press with a release"
+        );
+    }
+
+    #[test]
+    fn agent_drag_does_not_press_or_record_when_down_fails() {
+        let mut queue = InputQueue::new(&HostCapabilities::default());
+        // Only 1 slot: move(from) succeeds, button_down hits QueueFull.
+        fill_queue_reliable(&mut queue, nightjar_core::input::queue::MAX_QUEUED - 1);
+        let mut mouse_down = HashSet::new();
+        let err = execute_agent_drag(
+            &mut queue,
+            &mut mouse_down,
+            1,
+            (10, 10),
+            (200, 200),
+            1920,
+            1080,
+        );
+        assert!(err.is_err());
+        assert!(mouse_down.is_empty());
+        assert!(mouse_button_events(&mut queue).is_empty());
+    }
+
+    #[test]
+    fn agent_hotkey_releases_pressed_modifiers_when_later_key_fails() {
+        let mut queue = InputQueue::new(&HostCapabilities::default());
+        // Leave exactly 1 slot: Ctrl down succeeds, 'C' down fails, Ctrl up uses release reserve.
+        fill_queue_reliable(&mut queue, nightjar_core::input::queue::MAX_QUEUED - 1);
+        let mut keys_down = HashSet::new();
+        let chord = [(0xA2u16, modifier::CTRL, 0), (0x43u16, 0, 0)];
+        let err = execute_agent_hotkey(&mut queue, &mut keys_down, &chord);
+        assert!(err.is_err(), "partial hotkey press must return error");
+        assert!(
+            keys_down.is_empty(),
+            "pressed modifier must be released and cleared on partial failure"
+        );
+        let events = keyboard_events(&mut queue);
+        assert!(events.contains(&(0xA2, true)));
+        assert!(events.contains(&(0xA2, false)));
+    }
+
+    #[test]
+    fn agent_hotkey_does_not_record_keys_when_stopped() {
+        let mut queue = InputQueue::new(&HostCapabilities::default());
+        queue.stop();
+        let mut keys_down = HashSet::new();
+        let err = execute_agent_hotkey(&mut queue, &mut keys_down, &[(0xA2u16, modifier::CTRL, 0)]);
+        assert!(err.is_err());
+        assert!(keys_down.is_empty());
     }
 }

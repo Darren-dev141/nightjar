@@ -12,6 +12,7 @@ import androidx.annotation.NonNull;
 
 import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
+import com.limelight.ui.WrapRow;
 
 /**
  * Shows readiness, controller and viewer membership, the local biometric/PIN notice and the
@@ -28,6 +29,8 @@ public final class WorkOverviewView extends LinearLayout {
     private final LinearLayout workspaceSlot;
     private final TextView workspaceHint;
     private final TextView statusMessageView;
+    private final WorkViewersView viewerManagement;
+    private final WorkBrowserInviteView browserInvite;
     private final MaterialButton primaryButton;
     private final MaterialButton watchButton;
     private final MaterialButton handoffButton;
@@ -61,7 +64,7 @@ public final class WorkOverviewView extends LinearLayout {
         noticeView.setTextColor(WorkStyle.onSurface(context));
         WorkStyle.addWithTopMargin(this, noticeView, 10);
 
-        LinearLayout actions = WorkStyle.row(context);
+        WrapRow actions = new WrapRow(context);
         actions.setPadding(0, WorkStyle.dp(context, 4), 0, 0);
         primaryButton = WorkStyle.button(context,
                 context.getString(R.string.ws_overview_start), true);
@@ -77,7 +80,7 @@ public final class WorkOverviewView extends LinearLayout {
         addView(actions, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        LinearLayout secondary = WorkStyle.row(context);
+        WrapRow secondary = new WrapRow(context);
         handoffButton = WorkStyle.smallButton(context,
                 context.getString(R.string.ws_overview_handoff), false);
         handoffButton.setId(View.generateViewId());
@@ -94,6 +97,12 @@ public final class WorkOverviewView extends LinearLayout {
         statusMessageView = WorkStyle.supporting(context, "");
         statusMessageView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         WorkStyle.addWithTopMargin(this, statusMessageView, 8);
+
+        viewerManagement = new WorkViewersView(context, state);
+        WorkStyle.addWithTopMargin(this, viewerManagement, 4);
+
+        browserInvite = new WorkBrowserInviteView(context, state, this::render);
+        WorkStyle.addWithTopMargin(this, browserInvite, 8);
 
         workspaceHeading = WorkStyle.sectionTitle(context,
                 context.getString(R.string.ws_overview_recent_workspaces));
@@ -112,13 +121,21 @@ public final class WorkOverviewView extends LinearLayout {
         primaryButton.setOnClickListener(v -> {
             if (!state.hasStatus() || state.isEnded()) {
                 state.start();
-            } else {
+            } else if (state.isDetached()) {
                 state.resume();
+            } else if (state.hasAttachment()) {
+                state.disconnect();
+            } else if (state.grants().control) {
+                state.handoff();
+            } else {
+                state.watch();
             }
         });
         watchButton.setOnClickListener(v -> state.watch());
-        handoffButton.setOnClickListener(v -> WorkLifecycleDialogs.confirmHandoff(getContext(),
-                state::handoff));
+        handoffButton.setOnClickListener(v -> {
+            WorkHostState.AttachmentIdentity confirmed = state.currentAttachmentIdentity();
+            WorkLifecycleDialogs.confirmHandoff(getContext(), () -> state.releaseControl(confirmed));
+        });
         refreshButton.setOnClickListener(v -> state.refreshStatus());
 
         render();
@@ -153,7 +170,9 @@ public final class WorkOverviewView extends LinearLayout {
         controllerView.setText(controller == null
                 ? context.getString(R.string.ws_overview_controller_none)
                 : context.getString(R.string.ws_overview_controller_format,
-                        controller.device, controller.role));
+                        controller.device.isEmpty()
+                                ? context.getString(R.string.ws_overview_unknown_device)
+                                : controller.device));
         String viewersValue;
         if (state.viewers().isEmpty()) {
             viewersValue = context.getString(R.string.ws_overview_none);
@@ -175,18 +194,28 @@ public final class WorkOverviewView extends LinearLayout {
                 ? R.string.ws_overview_notice_approval
                 : R.string.ws_overview_notice_biometric));
 
+        boolean primaryIsWatch = false;
         if (!state.hasStatus() || state.isEnded()) {
             primaryButton.setText(context.getString(R.string.ws_overview_start));
         } else if (state.isDetached()) {
             primaryButton.setText(context.getString(R.string.ws_files_resume));
-        } else {
+        } else if (state.hasAttachment()) {
+            primaryButton.setText(context.getString(R.string.ws_toolbar_disconnect));
+        } else if (grants.control) {
             primaryButton.setText(context.getString(R.string.ws_toolbar_continue_here));
+        } else {
+            primaryButton.setText(context.getString(R.string.ws_overview_watch));
+            primaryIsWatch = true;
         }
-        watchButton.setEnabled(state.hasStatus() && !state.isEnded());
-        handoffButton.setVisibility(state.hasAttachment() && grants.control
-                ? View.VISIBLE : View.GONE);
-        handoffButton.setEnabled(state.hasAttachment() && grants.control);
+        boolean showWatch = state.hasStatus() && !state.isEnded() && !state.isDetached()
+                && !state.hasAttachment() && !primaryIsWatch;
+        watchButton.setVisibility(showWatch ? View.VISIBLE : View.GONE);
+        watchButton.setEnabled(showWatch);
+        handoffButton.setVisibility(state.canReleaseControl() ? View.VISIBLE : View.GONE);
+        handoffButton.setEnabled(state.canReleaseControl());
 
+        viewerManagement.render();
+        browserInvite.render();
         String message = state.lastError() != null ? state.lastError()
                 : state.lastMessage() != null ? state.lastMessage() : "";
         statusMessageView.setText(message);
@@ -230,4 +259,5 @@ public final class WorkOverviewView extends LinearLayout {
     public TextView viewersView() { return viewersView; }
     public TextView noticeView() { return noticeView; }
     public TextView statusMessageView() { return statusMessageView; }
+    WorkViewersView viewerManagement() { return viewerManagement; }
 }

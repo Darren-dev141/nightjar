@@ -266,6 +266,8 @@ public final class NightjarJni {
 
     public static native boolean wifiKeepAwakeActive();
 
+    public static native void setWifiKeepAwakeUplink(boolean enabled);
+
     public static native long frameWarpApi();
 
     public static native void frameWarpNoteFrame(long ptsUs, int frame);
@@ -442,10 +444,21 @@ public final class NightjarJni {
             byte[] clientCertificateDer, byte[] clientPrivateKeyPkcs8,
             String attachmentToken, long generation, String role, String scope,
             boolean workspacesOffered) {
-        ensureLibraryLoaded();
-        return nativeWorkSessionOpen(address, httpPort, httpsPort, workPort,
+        return workSessionOpen(address, httpPort, httpsPort, workPort,
                 serverCertificatePem, uniqueId, clientCertificateDer, clientPrivateKeyPkcs8,
-                attachmentToken, generation, role, scope, workspacesOffered);
+                attachmentToken, generation, role, scope, workspacesOffered, null);
+    }
+
+    public static String workSessionOpen(
+            String address, int httpPort, int httpsPort, int workPort,
+            String serverCertificatePem, String uniqueId,
+            byte[] clientCertificateDer, byte[] clientPrivateKeyPkcs8,
+            String attachmentToken, long generation, String role, String scope,
+            boolean workspacesOffered, String resumeBinding) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionOpenWithBinding(address, httpPort, httpsPort, workPort,
+                serverCertificatePem, uniqueId, clientCertificateDer, clientPrivateKeyPkcs8,
+                attachmentToken, generation, role, scope, workspacesOffered, resumeBinding);
     }
 
     public static String workSessionClose(long handle, String reason) {
@@ -468,12 +481,12 @@ public final class NightjarJni {
         return nativeWorkSessionFocusSurface(handle, windowId, incarnation);
     }
 
-    public static String workSessionSendKey(long handle, int hidCode, boolean down) {
+    public static boolean workSessionSendKey(long handle, int hidCode, boolean down) {
         ensureLibraryLoaded();
         return nativeWorkSessionSendKey(handle, hidCode, down);
     }
 
-    public static String workSessionSendPointer(
+    public static boolean workSessionSendPointer(
             long handle, long windowId, long incarnation, int viewWidth, int viewHeight,
             float x, float y, int actionCode, int button) {
         ensureLibraryLoaded();
@@ -496,17 +509,12 @@ public final class NightjarJni {
         return nativeWorkSessionControlChannel(handle, opJson);
     }
 
-    public static String workSessionPeekVideoFrame(long handle) {
+    public static int workSessionDrainVideoFrame(long handle, byte[] out, long[] metaOut) {
         ensureLibraryLoaded();
-        return nativeWorkSessionPeekVideoFrame(handle);
+        return nativeWorkSessionDrainVideoFrame(handle, out, metaOut);
     }
 
-    public static String workSessionDrainVideoFrame(long handle, byte[] out) {
-        ensureLibraryLoaded();
-        return nativeWorkSessionDrainVideoFrame(handle, out);
-    }
-
-    public static String workSessionDrainAudioBlock(long handle, short[] out) {
+    public static long workSessionDrainAudioBlock(long handle, short[] out) {
         ensureLibraryLoaded();
         return nativeWorkSessionDrainAudioBlock(handle, out);
     }
@@ -521,25 +529,34 @@ public final class NightjarJni {
         return nativeWorkSessionCopyClipboardText(handle, text);
     }
 
+    /**
+     * Fences older queued inbound clipboard text/images after an explicit local copy that is
+     * not exported to the host; returns the new local clipboard revision.
+     */
+    public static String workSessionNoteLocalClipboardChange(long handle) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionNoteLocalClipboardChange(handle);
+    }
+
     public static String workSessionSetCapabilities(
             long handle, boolean securityKey, boolean wheelInput, boolean penInput,
-            boolean clipboardImage, boolean filesDownload, boolean multiApp,
+            boolean clipboardImage, boolean filesDownload, boolean fileCancel, boolean multiApp,
             boolean microphone, boolean desktopPresentation, boolean tabletGranted) {
         ensureLibraryLoaded();
         return nativeWorkSessionSetCapabilities(handle, securityKey, wheelInput, penInput,
-                clipboardImage, filesDownload, multiApp, microphone, desktopPresentation,
+                clipboardImage, filesDownload, fileCancel, multiApp, microphone, desktopPresentation,
                 tabletGranted);
     }
 
-    public static String workSessionSendWheel(long handle, long windowId, long incarnation,
-                                              int x, int y, int dx, int dy) {
+    public static boolean workSessionSendWheel(long handle, long windowId, long incarnation,
+                                               int x, int y, int dx, int dy) {
         ensureLibraryLoaded();
         return nativeWorkSessionSendWheel(handle, windowId, incarnation, x, y, dx, dy);
     }
 
-    public static String workSessionSendPen(long handle, long windowId, long incarnation,
-                                            int x, int y, int pressure,
-                                            int tiltX, int tiltY, int buttons, int flags) {
+    public static boolean workSessionSendPen(long handle, long windowId, long incarnation,
+                                             int x, int y, int pressure,
+                                             int tiltX, int tiltY, int buttons, int flags) {
         ensureLibraryLoaded();
         return nativeWorkSessionSendPen(handle, windowId, incarnation, x, y, pressure, tiltX,
                 tiltY, buttons, flags);
@@ -619,9 +636,33 @@ public final class NightjarJni {
 
     public static String workSessionReconnect(long handle, int workPort, String attachmentToken,
                                               long generation, String role, String scope) {
+        return workSessionReconnect(handle, workPort, attachmentToken, generation, role, scope,
+                null);
+    }
+
+    public static String workSessionReconnect(long handle, int workPort, String attachmentToken,
+                                              long generation, String role, String scope,
+                                              String resumeBinding) {
         ensureLibraryLoaded();
-        return nativeWorkSessionReconnect(handle, workPort, attachmentToken, generation, role,
-                scope);
+        return nativeWorkSessionReconnectWithBinding(handle, workPort, attachmentToken, generation,
+                role, scope, resumeBinding);
+    }
+
+    public static String workSessionSuspend(long handle) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionSuspend(handle);
+    }
+
+    /**
+     * Applies one matched host-confirmed Apps/Desktop presentation switch to the live native
+     * session, updating its scope, rotated resume binding and attachment token in place.
+     */
+    public static String workSessionApplyPresentationSwitch(
+            long handle, String attachmentToken, long generation, String role, String scope,
+            String resumeBinding) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionApplyPresentationSwitch(handle, attachmentToken, generation, role,
+                scope, resumeBinding);
     }
 
     public static String workSessionPollWebAuthn(long handle) {
@@ -659,6 +700,14 @@ public final class NightjarJni {
                 version, destination, size, sha256, stagingPath, name);
     }
 
+    public static String workSessionPrepareClipboardUpload(
+            long handle, long transferId, long share, long source, long version,
+            long destination, long size, String sha256, String stagingPath, String name) {
+        ensureLibraryLoaded();
+        return nativeWorkSessionPrepareClipboardUpload(handle, transferId, share, source,
+                version, destination, size, sha256, stagingPath, name);
+    }
+
     private static native String nativeWorkSessionOpen(
             String address, int httpPort, int httpsPort, int workPort,
             String serverCertificatePem, String uniqueId,
@@ -666,7 +715,16 @@ public final class NightjarJni {
             String attachmentToken, long generation, String role, String scope,
             boolean workspacesOffered);
 
+    private static native String nativeWorkSessionOpenWithBinding(
+            String address, int httpPort, int httpsPort, int workPort,
+            String serverCertificatePem, String uniqueId,
+            byte[] clientCertificateDer, byte[] clientPrivateKeyPkcs8,
+            String attachmentToken, long generation, String role, String scope,
+            boolean workspacesOffered, String resumeBinding);
+
     private static native String nativeWorkSessionClose(long handle, String reason);
+
+    private static native String nativeWorkSessionSuspend(long handle);
 
     private static native String nativeWorkSessionSurfaces(long handle);
 
@@ -675,9 +733,9 @@ public final class NightjarJni {
     private static native String nativeWorkSessionFocusSurface(
             long handle, long windowId, long incarnation);
 
-    private static native String nativeWorkSessionSendKey(long handle, int hidCode, boolean down);
+    private static native boolean nativeWorkSessionSendKey(long handle, int hidCode, boolean down);
 
-    private static native String nativeWorkSessionSendPointer(
+    private static native boolean nativeWorkSessionSendPointer(
             long handle, long windowId, long incarnation, int viewWidth, int viewHeight,
             float x, float y, int actionCode, int button);
 
@@ -687,25 +745,26 @@ public final class NightjarJni {
 
     private static native String nativeWorkSessionControlChannel(long handle, String opJson);
 
-    private static native String nativeWorkSessionPeekVideoFrame(long handle);
+    private static native int nativeWorkSessionDrainVideoFrame(
+            long handle, byte[] out, long[] metaOut);
 
-    private static native String nativeWorkSessionDrainVideoFrame(long handle, byte[] out);
-
-    private static native String nativeWorkSessionDrainAudioBlock(long handle, short[] out);
+    private static native long nativeWorkSessionDrainAudioBlock(long handle, short[] out);
 
     private static native String nativeWorkSessionPollClipboard(long handle);
 
     private static native String nativeWorkSessionCopyClipboardText(long handle, String text);
 
+    private static native String nativeWorkSessionNoteLocalClipboardChange(long handle);
+
     private static native String nativeWorkSessionSetCapabilities(
             long handle, boolean securityKey, boolean wheelInput, boolean penInput,
-            boolean clipboardImage, boolean filesDownload, boolean multiApp,
+            boolean clipboardImage, boolean filesDownload, boolean fileCancel, boolean multiApp,
             boolean microphone, boolean desktopPresentation, boolean tabletGranted);
 
-    private static native String nativeWorkSessionSendWheel(
+    private static native boolean nativeWorkSessionSendWheel(
             long handle, long windowId, long incarnation, int x, int y, int dx, int dy);
 
-    private static native String nativeWorkSessionSendPen(
+    private static native boolean nativeWorkSessionSendPen(
             long handle, long windowId, long incarnation, int x, int y, int pressure, int tiltX,
             int tiltY, int buttons, int flags);
 
@@ -727,6 +786,10 @@ public final class NightjarJni {
             long handle, long transferId, String direction, long share, long source,
             long version, long destination, long size, String sha256,
             String stagingPath, String name);
+
+    private static native String nativeWorkSessionPrepareClipboardUpload(
+            long handle, long transferId, long share, long source, long version,
+            long destination, long size, String sha256, String stagingPath, String name);
 
     private static native String nativeWorkSessionSendMicrophonePcm(
             long handle, short[] pcm, int samples);
@@ -756,6 +819,14 @@ public final class NightjarJni {
     private static native String nativeWorkSessionReconnect(
             long handle, int workPort, String attachmentToken, long generation, String role,
             String scope);
+
+    private static native String nativeWorkSessionReconnectWithBinding(
+            long handle, int workPort, String attachmentToken, long generation, String role,
+            String scope, String resumeBinding);
+
+    private static native String nativeWorkSessionApplyPresentationSwitch(
+            long handle, String attachmentToken, long generation, String role, String scope,
+            String resumeBinding);
 
     private static native String nativeWorkSessionPollWebAuthn(long handle);
 

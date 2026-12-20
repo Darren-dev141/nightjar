@@ -19,6 +19,11 @@ public final class NativeApiClient {
         this.host = host;
     }
 
+    /** The paired host endpoint this client is permanently bound to. */
+    public HostEndpoint hostEndpoint() {
+        return host;
+    }
+
     public NativeCapabilities capabilities() throws NativeApiException {
         KnownCapabilities.Read request = KnownCapabilities.begin(host.hostUuid);
         String listing = null;
@@ -336,6 +341,12 @@ public final class NativeApiClient {
     /** Issues or revokes an explicit expiring browser attach grant (POST /workstation/browser). */
     public Json.Obj workstationBrowser(NativeWorkstation.OperationRequest request) throws NativeApiException {
         return workstationOperation("browser", request);
+    }
+
+    /** Public Work URL for this connected endpoint, without an invite or any credentials. */
+    public String workstationBrowserAddress() {
+        return com.limelight.nvstream.jni.NightjarUiPolicyJni.workBrowserAddress(
+                host.address, host.httpPort);
     }
 
     /**

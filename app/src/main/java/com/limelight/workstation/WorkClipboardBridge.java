@@ -15,6 +15,7 @@ import android.os.PersistableBundle;
 import androidx.core.content.FileProvider;
 
 import com.limelight.BuildConfig;
+import com.limelight.utils.BrowserInviteClipboard;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -142,6 +143,7 @@ public final class WorkClipboardBridge {
     private boolean writeGranted;
     private boolean listening;
     private long lastIncomingRevision;
+    private long localClipboardFenceRevision;
     @Nullable private String lastRemoteText;
     @Nullable private String lastSentText;
     @Nullable private ImageEcho lastRemoteImage;
@@ -257,7 +259,8 @@ public final class WorkClipboardBridge {
      */
     public synchronized boolean applyRemote(long revision, @Nullable String text) {
         if (!readGranted || text == null || text.isEmpty()) return false;
-        if (revision == 0L || Long.compareUnsigned(revision, lastIncomingRevision) <= 0) {
+        if (revision == 0L || Long.compareUnsigned(revision, lastIncomingRevision) <= 0
+                || isFenced(revision)) {
             return false;
         }
         lastIncomingRevision = revision;
@@ -284,7 +287,8 @@ public final class WorkClipboardBridge {
                                                 @Nullable byte[] rgba) {
         if (!readGranted || rgba == null || width <= 0 || height <= 0
                 || (long) width * height * 4L != rgba.length) return false;
-        if (revision == 0L || Long.compareUnsigned(revision, lastIncomingRevision) <= 0) {
+        if (revision == 0L || Long.compareUnsigned(revision, lastIncomingRevision) <= 0
+                || isFenced(revision)) {
             return false;
         }
         lastIncomingRevision = revision;
@@ -308,6 +312,26 @@ public final class WorkClipboardBridge {
     /** Maximum clipboard text size (1 MiB UTF-16 including the terminator). */
     public static final int MAX_TEXT_BYTES = 1024 * 1024;
     private static final int MAX_TEXT_UTF16_UNITS = MAX_TEXT_BYTES / 2 - 1;
+
+    /**
+     * Records a deliberate local clipboard copy (such as a browser invitation code) that is not
+     * exported to the host. Inbound remote text/images older than or equal to {@code revision} are
+     * fenced so already-queued deliveries can never overwrite the newer local selection, while
+     * newer remote revisions remain accepted. Never reads or writes the platform clipboard and
+     * preserves existing echo-suppression markers.
+     */
+    public synchronized void noteLocalClipboardChange(long revision) {
+        if (revision == 0L) return;
+        if (localClipboardFenceRevision == 0L
+                || Long.compareUnsigned(revision, localClipboardFenceRevision) > 0) {
+            localClipboardFenceRevision = revision;
+        }
+    }
+
+    private boolean isFenced(long revision) {
+        return localClipboardFenceRevision != 0L
+                && Long.compareUnsigned(revision, localClipboardFenceRevision) <= 0;
+    }
 
     /** Called by the platform clipboard listener when local clipboard content changes. */
     public synchronized void onLocalClipboardChanged() {
@@ -393,6 +417,7 @@ public final class WorkClipboardBridge {
 
     private void clearTracking() {
         lastIncomingRevision = 0;
+        localClipboardFenceRevision = 0;
         lastRemoteText = null;
         lastSentText = null;
         lastRemoteImage = null;
@@ -465,7 +490,7 @@ public final class WorkClipboardBridge {
                 ClipData clip = manager.getPrimaryClip();
                 if (clip == null || clip.getItemCount() == 0) return null;
                 ClipDescription description = clip.getDescription();
-                if (description != null && isOwnedByCurrentSession(description)) return null;
+                if (description != null && skipOutbound(description)) return null;
                 ClipData.Item item = clip.getItemAt(0);
                 CharSequence text = item == null ? null : item.getText();
                 return text == null ? null : text.toString();
@@ -500,7 +525,7 @@ public final class WorkClipboardBridge {
                 ClipData clip = manager.getPrimaryClip();
                 if (clip == null) return null;
                 ClipDescription description = clip.getDescription();
-                if (description != null && isOwnedByCurrentSession(description)) return null;
+                if (description != null && skipOutbound(description)) return null;
                 boolean described = description != null && description.hasMimeType("image/*");
                 for (int i = 0; i < clip.getItemCount(); i++) {
                     Uri uri = clip.getItemAt(i).getUri();
@@ -657,6 +682,10 @@ public final class WorkClipboardBridge {
                 }
             }
             sessionOwnerMarker = UUID.randomUUID().toString();
+        }
+
+        private boolean skipOutbound(@NonNull ClipDescription description) {
+            return isOwnedByCurrentSession(description) || BrowserInviteClipboard.containsCode(description);
         }
 
         private boolean isOwnedByCurrentSession(@NonNull ClipDescription description) {

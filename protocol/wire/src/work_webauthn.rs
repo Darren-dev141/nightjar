@@ -147,9 +147,9 @@ impl Request {
 pub fn validate_rp_id(rp_id: &str) -> Result<(), Error> {
     if rp_id.is_empty()
         || rp_id.len() > MAX_RP_ID_LEN
-        || rp_id.chars().any(|c| {
-            c.is_control() || c.is_whitespace() || matches!(c, '/' | '\\' | '\0')
-        })
+        || rp_id
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '/' | '\\' | '\0'))
     {
         return Err(Error::Invalid);
     }
@@ -179,10 +179,7 @@ pub enum Record {
         reason: CancelReason,
     },
     /// Either peer: WebAuthn protocol/API version negotiation.
-    Version {
-        api_version: u32,
-        flags: u32,
-    },
+    Version { api_version: u32, flags: u32 },
 }
 
 impl fmt::Debug for Record {
@@ -703,8 +700,7 @@ mod tests {
         let req = Request {
             challenge: CHALLENGE,
         };
-        let (host, invite) =
-            Channel::pair(&mut secret, STREAM_ID, TOKEN, GENERATION, req).unwrap();
+        let (host, invite) = Channel::pair(&mut secret, STREAM_ID, TOKEN, GENERATION, req).unwrap();
         assert_eq!(secret, [0; 32], "secret must be zeroized on pair");
         let client = invite.accept(TOKEN, GENERATION, req).unwrap();
         (host, client)

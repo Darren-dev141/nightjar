@@ -28,6 +28,10 @@ pub const DATAGRAM: [u8; 4] = *b"RLKA";
 /// Default gap-fill interval in milliseconds (500 pps ceiling during complete silence,
 /// 0 pps whenever real video packets arrive more often than every 2 ms).
 pub const DEFAULT_INTERVAL_MS: u16 = 2;
+/// Client-to-host uplink keep-awake interval in milliseconds while Wi-Fi keep-awake is active
+/// (250 pps, ~64 kbps UDP/IPv4 — short enough to stay inside mobile Wi-Fi Scheduled PM / TWT
+/// wake windows when downlink-only packets would otherwise be buffered by the AP).
+pub const UPLINK_INTERVAL_MS: u16 = 4;
 /// Shortest interval a host will honour (bounds packet rate at 500 pps).
 pub const MIN_INTERVAL_MS: u16 = 2;
 /// Longest interval a host will honour before clamping.

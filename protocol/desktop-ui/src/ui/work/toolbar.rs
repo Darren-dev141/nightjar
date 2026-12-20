@@ -328,7 +328,15 @@ impl WorkToolbar {
         // Non-auto-hiding AI agent safety HUD sits OUTSIDE `show_expanded` so auto-hide never
         // suppresses the perimeter border, pinned badge, or Pause/Take over controls.
         let mut feed_open = self.agent_feed_open || state.agent_feed_open;
-        if let Some(hud) = state.agent_hud.as_ref().filter(|h| h.active || h.paused) {
+        if let Some(hud) = state.agent_hud.as_ref().filter(|h| {
+            h.active
+                || h.paused
+                || matches!(
+                    h.state,
+                    rubylight_native_api::mcp_ipc::AgentState::AwaitingApproval
+                        | rubylight_native_api::mcp_ipc::AgentState::Killed
+                )
+        }) {
             let y_offset = (area_resp.response.rect.bottom() + 8.0).max(12.0);
             let (action, rect) =
                 crate::ui::stream_hud::agent_banner_with_rect(ctx, hud, &mut feed_open, y_offset);
@@ -396,8 +404,10 @@ impl WorkToolbar {
                         ui.set_width(inner_width);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = space::S;
-                            let (area, _) =
-                                ui.allocate_exact_size(egui::Vec2::splat(text::TITLE), Sense::hover());
+                            let (area, _) = ui.allocate_exact_size(
+                                egui::Vec2::splat(text::TITLE),
+                                Sense::hover(),
+                            );
                             crate::ui::icons::paint(ui.painter(), Icon::Link, area, *ACCENT_TEXT);
                             ui.add(
                                 Label::new(

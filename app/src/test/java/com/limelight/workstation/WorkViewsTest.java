@@ -8,7 +8,10 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.Manifest;
 import android.app.Application;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -23,6 +26,7 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.ViewCompat;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.materialswitch.MaterialSwitch;
@@ -33,6 +37,7 @@ import com.limelight.nativeapi.NativeApiFixtures;
 import com.limelight.nativeapi.NativeWorkstation;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.jni.Json;
+import com.limelight.ui.WrapRow;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -194,6 +199,98 @@ public class WorkViewsTest {
     }
 
     @Test
+    @Config(sdk = {25, 29, 35})
+    public void browserInvitationRequiresExplicitActionsAndNeverMirrorsTheCode() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkHostState state = connectedState();
+            WorkSubViews views = new WorkSubViews(activity, state);
+            List<String> outbound = new ArrayList<>();
+            WorkClipboardBridge bridge = new WorkClipboardBridge(activity, outbound::add);
+            try {
+                activity.setContentView(views);
+                View overview = views.overviewView();
+                MaterialButton browserToggle = button(overview, "Invite browser");
+                assertEquals("Collapsed", String.valueOf(ViewCompat.getStateDescription(browserToggle)));
+                browserToggle.performClick();
+                idle();
+                assertEquals("Expanded", String.valueOf(ViewCompat.getStateDescription(browserToggle)));
+                assertTrue(transport.calls.isEmpty());
+                TextView addressView = findTextStartingWith(overview, "https://");
+                assertNotNull("Browser invite address must be displayed", addressView);
+                assertTrue("Browser invite address must be selectable", addressView.isTextSelectable());
+                assertTrue(addressView.getText().toString().endsWith(":47991/work/"));
+                String receipt = "{\"generation\":2,\"revision\":8,\"request_id\":2,\"grants\":[],"
+                        + "\"issued\":{\"token\":\"sample-invitation\",\"expires_unix_ms\":"
+                        + (System.currentTimeMillis() + 3_600_000L) + "}}";
+                transport.reply("pc", "workstation.browser", NativeApiFixtures.ok(receipt));
+                click(overview, "Create code");
+                assertEquals(3600, body(0).getObject("operation").getInt("seconds"));
+                assertFalse(texts(overview).contains("sample-invitation"));
+                click(overview, "Show code");
+                assertTrue(texts(overview).contains("sample-invitation"));
+                views.selectTab(WorkSubViews.TAB_FILES);
+                assertFalse(texts(overview).contains("sample-invitation"));
+                views.selectTab(WorkSubViews.TAB_OVERVIEW);
+                click(overview, "Show code");
+                shadowOf(Looper.getMainLooper()).idleFor(31, java.util.concurrent.TimeUnit.SECONDS);
+                assertFalse(texts(overview).contains("sample-invitation"));
+
+                ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
+                WorkHostState.AttachmentIdentity expectedIdentity =
+                        state.currentAttachmentIdentity();
+                WorkHostState.AttachmentIdentity[] fenced =
+                        new WorkHostState.AttachmentIdentity[1];
+                state.setLocalClipboardCopyHandler(identity -> fenced[0] = identity);
+                bridge.updateGrants(false, true);
+                click(overview, "Copy code");
+                assertEquals("Explicit copy fences at the current attachment identity",
+                        expectedIdentity, fenced[0]);
+                assertTrue(clipboard.getPrimaryClipDescription().getExtras()
+                        .getBoolean("android.content.extra.IS_SENSITIVE"));
+                assertEquals("sample-invitation", clipboard.getPrimaryClip().getItemAt(0).getText().toString());
+                bridge.onLocalClipboardChanged();
+                bridge.detach();
+                bridge.updateGrants(false, true);
+                bridge.onLocalClipboardChanged();
+                assertTrue(outbound.isEmpty());
+                clipboard.setPrimaryClip(ClipData.newPlainText("Example", "ordinary text"));
+                bridge.onLocalClipboardChanged();
+                assertEquals(Collections.singletonList("ordinary text"), outbound);
+                assertEquals(1, transport.calls.size());
+                transport.reply("pc", "workstation.browser", NativeApiFixtures.ok(
+                        "{\"generation\":2,\"revision\":9,\"request_id\":3,\"grants\":[]}"));
+                click(overview, "End browser access");
+                assertEquals("revoke", body(1).getObject("operation").getString("op"));
+                assertNull(state.issuedBrowserGrant());
+                assertTrue(button(overview, "Create code").isShown());
+                // The host's wall-clock expiry is far in this device's past (clock skew);
+                // the code stays valid for the requested lifetime measured locally.
+                String expiring = "{\"generation\":2,\"revision\":10,\"request_id\":4,\"grants\":[],"
+                        + "\"issued\":{\"token\":\"short-invitation\",\"expires_unix_ms\":1}}";
+                transport.reply("pc", "workstation.browser", NativeApiFixtures.ok(expiring));
+                click(overview, "Create code");
+                click(overview, "Show code");
+                assertTrue(texts(overview).contains("short-invitation"));
+                shadowOf(Looper.getMainLooper()).idleFor(3, java.util.concurrent.TimeUnit.SECONDS);
+                assertTrue("Host clock skew must not hide a valid code",
+                        texts(overview).contains("short-invitation"));
+                shadowOf(Looper.getMainLooper()).idleFor(3601, java.util.concurrent.TimeUnit.SECONDS);
+                assertFalse(texts(overview).contains("short-invitation"));
+                assertTrue(texts(overview).contains("Browser access ended."));
+                assertTrue(button(overview, "Create code").isShown());
+                state.applyStatusJson(Json.parseObject(
+                        STATUS_JSON.replace("\"control\":true", "\"control\":false")));
+                assertFalse(button(overview, "Invite browser").isShown());
+            } finally {
+                bridge.detach();
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
     public void tabsAndOverviewNeverStartAStreamUntilAnExplicitPrimaryAction() throws Exception {
         try (ActivityController<TestScreen> controller =
                      Robolectric.buildActivity(TestScreen.class).setup().visible()) {
@@ -212,11 +309,11 @@ public class WorkViewsTest {
                 assertTrue("Switching tabs never contacts the host", transport.calls.isEmpty());
 
                 assertTrue(texts(views.overviewView()).contains("Workstation readiness: Active and ready"));
-                assertTrue(texts(views.overviewView()).contains("Controller: Laptop (control)"));
+                assertTrue(texts(views.overviewView()).contains("Controller: Laptop"));
                 assertTrue(texts(views.overviewView()).contains("Viewers: Tablet"));
                 assertTrue(texts(views.overviewView()).stream()
                         .anyMatch(text -> text.contains("biometric or PIN")));
-                assertEquals("Continue here", views.overviewView().primaryButton().getText().toString());
+                assertEquals("Disconnect", views.overviewView().primaryButton().getText().toString());
                 assertEquals("Watch", views.overviewView().watchButton().getText().toString());
 
                 String detached = STATUS_JSON.replace("\"phase\":\"active\"", "\"phase\":\"detached\"");
@@ -237,6 +334,34 @@ public class WorkViewsTest {
                 idle();
                 assertEquals(Arrays.asList("pc|workstation.session"), transport.calls);
                 assertEquals("start", body(0).getObject("action").getString("action"));
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
+    public void activeOverviewContinueHereTakesOverWithoutAttachmentInsteadOfResuming() throws Exception {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkHostState state = new WorkHostState(client(), Runnable::run, Runnable::run);
+            state.applyStatusJson(Json.parseObject(STATUS_JSON));
+            WorkSubViews views = new WorkSubViews(activity, state);
+            try {
+                assertFalse(state.hasAttachment());
+                assertEquals("Continue here", views.overviewView().primaryButton().getText().toString());
+                assertEquals(View.GONE, views.overviewView().handoffButton().getVisibility());
+                transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+                views.overviewView().primaryButton().performClick();
+                idle();
+                assertEquals(Arrays.asList("pc|workstation.session"), transport.calls);
+                Json.Obj sent = body(0);
+                assertEquals("handoff", sent.getObject("action").getString("action"));
+                assertFalse("Continue here must not send an attachment", sent.has("attachment"));
+                assertTrue(state.hasAttachment());
+                assertEquals("control", state.role());
+                assertEquals("active", state.phase());
             } finally {
                 views.dispose();
             }
@@ -422,11 +547,39 @@ public class WorkViewsTest {
     }
 
     @Test
+    public void declineOnlyDismissesTheDisplayedOfferWithoutStartingATransfer() throws Exception {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            WorkHostState state = connectedState();
+            WorkHostState.FileOffer first = new WorkHostState.FileOffer(
+                    "offer-1", "report.pdf", "incoming", 4096, true);
+            WorkHostState.FileOffer replacement = new WorkHostState.FileOffer(
+                    "offer-1", "revision.pdf", "incoming", 8000, true);
+            state.setFileOffers(Collections.singletonList(first));
+            WorkSubViews views = new WorkSubViews(controller.get(), state);
+            try {
+                views.selectTab(WorkSubViews.TAB_FILES);
+                click(views.filesPage(), "Decline");
+                assertTrue(state.fileOffers().isEmpty());
+                state.setFileOffers(Collections.singletonList(replacement));
+                state.declineFileOffer(first);
+                assertEquals(Collections.singletonList(replacement), state.fileOffers());
+                assertTrue(state.transfers().isEmpty());
+                assertTrue(transport.calls.isEmpty());
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
     public void filesShowOffersMountsTransfersAndRequireConsentToAcceptOrResume() throws Exception {
         try (ActivityController<TestScreen> controller =
                      Robolectric.buildActivity(TestScreen.class).setup().visible()) {
             TestScreen activity = controller.get();
             WorkHostState state = connectedState();
+            state.applyStatusJson(Json.parseObject(STATUS_JSON
+                    .replace("\"files_write\":false", "\"files_write\":true")));
             state.setFileOffers(Collections.singletonList(
                     new WorkHostState.FileOffer("offer-1", "report.pdf", "incoming", 4096, true)));
             state.setMounts(Collections.singletonList(
@@ -553,10 +706,20 @@ public class WorkViewsTest {
             toolbar.switcherButton().performClick();
             assertEquals(1, switches.get());
 
+            assertEquals("Hand off control", toolbar.continueButton().getText().toString());
             toolbar.continueButton().performClick();
+            AlertDialog handoffCancel = latestDialog();
+            assertTrue(dialogMessage(handoffCancel).contains("Work keeps running"));
+            handoffCancel.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+            idle();
+            assertTrue("Cancel never hands off control", transport.calls.isEmpty());
+            assertTrue(state.hasAttachment());
+            toolbar.continueButton().performClick();
+            AlertDialog handoffConfirm = latestDialog();
+            handoffConfirm.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
             idle();
             assertEquals(Arrays.asList("pc|workstation.session"), transport.calls);
-            assertEquals("resume", body(0).getObject("action").getString("action"));
+            assertEquals("handoff", body(0).getObject("action").getString("action"));
 
             transport.calls.clear();
             transport.arguments.clear();
@@ -873,6 +1036,376 @@ public class WorkViewsTest {
     }
 
     @Test
+    public void filesClipboardUploadRequiresBothClipboardWriteAndFilesWriteGrants()
+            throws Exception {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkHostState state = connectedState();
+            String both = STATUS_JSON
+                    .replace("\"clipboard_write\":false", "\"clipboard_write\":true")
+                    .replace("\"files_write\":false", "\"files_write\":true");
+            state.applyStatusJson(Json.parseObject(both));
+            WorkSubViews views = new WorkSubViews(activity, state);
+            try {
+                views.selectTab(WorkSubViews.TAB_FILES);
+                MaterialButton upload = button(views.filesPage(), "Send file via clipboard");
+                assertTrue("Both live grants must enable the explicit clipboard upload control",
+                        upload.isEnabled());
+
+                state.applyStatusJson(Json.parseObject(both
+                        .replace("\"clipboard_write\":true", "\"clipboard_write\":false")));
+                views.render();
+                assertFalse("Missing Clipboard write grant must disable clipboard upload",
+                        button(views.filesPage(), "Send file via clipboard").isEnabled());
+                assertTrue(texts(views.filesPage()).stream()
+                        .anyMatch(t -> t.contains("Clipboard write")));
+
+                state.applyStatusJson(Json.parseObject(both
+                        .replace("\"files_write\":true", "\"files_write\":false")));
+                views.render();
+                assertFalse("Missing Files write grant must disable clipboard upload",
+                        button(views.filesPage(), "Send file via clipboard").isEnabled());
+                assertTrue(texts(views.filesPage()).stream()
+                        .anyMatch(t -> t.contains("Files write")));
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
+    public void viewerWithSavedGrantsCannotStartPickersAcceptOrResumeAndCancelStaysAvailable()
+            throws Exception {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            String both = STATUS_JSON
+                    .replace("\"clipboard_write\":false", "\"clipboard_write\":true")
+                    .replace("\"files_write\":false", "\"files_write\":true")
+                    .replace("\"displays\":2",
+                            "\"capabilities\":{\"files_download\":true},\"displays\":2");
+            WorkHostState state = new WorkHostState(client(), Runnable::run, Runnable::run);
+            state.applyStatusJson(Json.parseObject(both));
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+            state.start();
+            String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+            transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                    "{\"revision\":4,\"generation\":2,\"request_id\":2,\"policy_revision\":9,"
+                            + "\"shares\":[{\"share_id\":3,\"name\":\"Docs\","
+                            + "\"read_only\":false}]}"));
+            state.refreshShares();
+            transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                    "{\"revision\":5,\"generation\":2,\"request_id\":3,\"policy_revision\":9,"
+                            + "\"entries\":[{\"entry_id\":55,\"name\":\"report.txt\","
+                            + "\"is_dir\":false,\"size\":3,\"version\":4,\"sha256\":\""
+                            + sha + "\"}]}"));
+            state.openShare(state.shares().get(0));
+            state.upsertClipboardFileOffer(new WorkSessionBridge.ClipboardFileOffer(
+                    5L, Collections.singletonList(new WorkSessionBridge.ClipboardFileEntry(
+                            1L, 44L, 2L, 12L, sha, "clip.pdf"))));
+            state.addFileOffer(new WorkHostState.FileOffer(
+                    "offer-1", "report.pdf", "incoming", 4096, true));
+            state.setTransfers(Collections.singletonList(new WorkHostState.FileTransfer(
+                    "7", "draft.txt", "upload", 0, 10, "resumable", true, true)));
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                    TICKET_JSON.replace("\"role\":\"control\"", "\"role\":\"viewer\"")));
+            state.watch();
+            assertTrue(state.hasAttachment());
+            assertTrue(state.grants().control);
+            assertTrue(state.grants().canClipboardWrite());
+            assertTrue(state.grants().canFilesWrite());
+            assertFalse(state.hasLiveControlAttachment());
+            transport.calls.clear();
+            transport.arguments.clear();
+
+            WorkSubViews views = new WorkSubViews(activity, state);
+            try {
+                views.selectTab(WorkSubViews.TAB_FILES);
+                MaterialButton clipUpload = button(views.filesPage(),
+                        "Send file via clipboard");
+                assertFalse(clipUpload.isEnabled());
+                assertNull("Viewer must not see an active ordinary Download picker control",
+                        findButton(views.filesPage(), "Download"));
+                assertNull("Viewer must not see an active ordinary Upload picker control",
+                        findButton(views.filesPage(), "Upload file"));
+                MaterialButton accept = button(views.filesPage(), "Accept");
+                assertFalse(accept.isEnabled());
+                MaterialButton resume = button(views.filesPage(), "Resume");
+                assertFalse(resume.isEnabled());
+                assertTrue("Cancelling a retired/suspended transfer stays available",
+                        button(views.filesPage(), "Cancel").isEnabled());
+                assertTrue(texts(views.filesPage()).stream()
+                        .anyMatch(t -> t.contains("Workstation control")));
+
+                clipUpload.performClick();
+                accept.performClick();
+                resume.performClick();
+                idle();
+                assertNull("Viewer must never launch the document picker",
+                        WorkFilePickerFragment.find(activity));
+                assertTrue(transport.calls.isEmpty());
+
+                state.markTransportLost();
+                views.render();
+                assertNull(findButton(views.filesPage(), "Send file via clipboard"));
+                assertFalse(button(views.filesPage(), "Resume").isEnabled());
+                assertNull(WorkFilePickerFragment.find(activity));
+                assertTrue(transport.calls.isEmpty());
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
+    public void lossOfControlDuringClipboardUploadPickerRetiresResultAndFreshControllerCanPick()
+            throws Exception {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkTestBridge bridge = new WorkTestBridge();
+            WorkSessionController.Host shell = new WorkSessionController.Host() {
+                @Override public void bindWorkState(WorkHostState s) { }
+                @Override public void onWorkError(String a,
+                        com.limelight.nativeapi.NativeApiException e) { }
+                @Override public android.content.Context context() { return activity; }
+            };
+            WorkSessionController session = new WorkSessionController(
+                    client(), bridge, new byte[]{1, 2, 3}, shell,
+                    Runnable::run, Runnable::run);
+            String both = STATUS_JSON
+                    .replace("\"clipboard_write\":false", "\"clipboard_write\":true")
+                    .replace("\"files_write\":false", "\"files_write\":true");
+            transport.reply("pc", "workstation.status", NativeApiFixtures.ok(both));
+            session.refresh(true);
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+            session.start();
+            WorkSubViews views = new WorkSubViews(activity, session.state());
+            try {
+                activity.setContentView(views);
+                views.selectTab(WorkSubViews.TAB_FILES);
+                click(views.filesPage(), "Send file via clipboard");
+                WorkFilePickerFragment picker = WorkFilePickerFragment.find(activity);
+                assertNotNull(picker);
+                assertTrue(picker.isPickInFlight());
+                java.io.File workDir = new java.io.File(activity.getCacheDir(), "work-files");
+                int stagedBefore = workDir.list() == null ? 0 : workDir.list().length;
+
+                session.applyStatusJson(Json.parseObject(both.replace(
+                        "\"role\":\"control\"", "\"role\":\"viewer\"")));
+                assertTrue(session.state().grants().control);
+                assertTrue(session.state().grants().canClipboardWrite());
+                assertTrue(session.state().grants().canFilesWrite());
+                assertFalse(session.state().canSendClipboardFiles());
+                android.content.Intent result = new android.content.Intent();
+                result.setData(android.net.Uri.parse(
+                        "content://com.android.externalstorage.documents/document/primary:secret.txt"));
+                picker.onActivityResult(8403, android.app.Activity.RESULT_OK, result);
+                idle();
+                assertFalse(picker.isPickInFlight());
+                assertFalse(picker.hasPendingResult());
+                assertTrue(bridge.copiedClipboardFiles.isEmpty());
+                assertTrue(bridge.clipboardFileBegins.isEmpty());
+                assertTrue(session.state().transfers().isEmpty());
+                int stagedAfter = workDir.list() == null ? 0 : workDir.list().length;
+                assertEquals("Denied picker result must not create staging", stagedBefore, stagedAfter);
+                assertTrue(texts(views.filesPage()).stream()
+                        .anyMatch(t -> t.contains("Workstation control")));
+
+                // Restoring the fresh controller allows a new explicit picker launch.
+                session.applyStatusJson(Json.parseObject(both));
+                views.render();
+                click(views.filesPage(), "Send file via clipboard");
+                assertTrue(picker.isPickInFlight());
+                picker.onActivityResult(8403, android.app.Activity.RESULT_OK, result);
+                assertTrue("A stale picker cannot finish the new selection", picker.isPickInFlight());
+                picker.onActivityResult(8407, android.app.Activity.RESULT_CANCELED, null);
+                idle();
+                assertFalse(picker.isPickInFlight());
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
+    public void writeOnlyFolderAllowsRootUploadWithoutListingAndRejectsLatePickerResults() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkHostState state = connectedState();
+            String writeOnly = STATUS_JSON.replace("\"files_read\":true", "\"files_read\":false")
+                    .replace("\"files_write\":false", "\"files_write\":true");
+            state.applyStatusJson(Json.parseObject(writeOnly));
+            String folder = "{\"revision\":4,\"generation\":2,\"request_id\":2,\"policy_revision\":9,"
+                    + "\"shares\":[{\"share_id\":3,\"name\":\"Drop box\",\"read_only\":false}]}";
+            transport.reply("pc", "workstation.files", NativeApiFixtures.ok(folder));
+            state.refreshShares();
+            WorkSubViews views = new WorkSubViews(activity, state);
+            try {
+                activity.setContentView(views);
+                views.selectTab(WorkSubViews.TAB_FILES);
+                assertNull(state.currentShareId());
+                assertNull(findButton(views.filesPage(), activity.getString(R.string.ws_files_open)));
+                click(views.filesPage(), "Upload file");
+                WorkFilePickerFragment picker = WorkFilePickerFragment.find(activity);
+                assertNotNull(picker);
+                assertTrue(picker.isPickInFlight());
+                assertEquals("Only the share list should have been fetched", 1, transport.calls.size());
+                android.content.Intent file = new android.content.Intent().setData(android.net.Uri.parse(
+                        "content://com.android.externalstorage.documents/document/primary:note.txt"));
+                picker.onActivityResult(8404, android.app.Activity.RESULT_OK, file);
+                assertTrue("A result for another operation must be ignored", picker.isPickInFlight());
+                state.applyStatusJson(Json.parseObject(STATUS_JSON));
+                state.applyStatusJson(Json.parseObject(writeOnly));
+                picker.onActivityResult(8401, android.app.Activity.RESULT_OK, file);
+                idle();
+                assertFalse(picker.isPickInFlight());
+                assertEquals(1, transport.calls.size());
+                assertTrue(texts(views.filesPage()).contains(activity.getString(R.string.ws_files_state_cancelled)));
+                click(views.filesPage(), "Upload file");
+                transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                        folder.replace("\"request_id\":2", "\"request_id\":3")
+                                .replace("\"read_only\":false", "\"read_only\":true")
+                                .replace("\"policy_revision\":9", "\"policy_revision\":10")));
+                state.refreshShares();
+                picker.onActivityResult(8405, android.app.Activity.RESULT_OK, file);
+                idle();
+                assertNull(findButton(views.filesPage(), "Upload file"));
+                assertEquals("No upload after the share became read-only", 2, transport.calls.size());
+                assertNull(state.currentShareId());
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
+    public void finishedTransfersCannotBeCancelledByAnOldButtonOrCommand() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkHostState state = connectedState();
+            WorkSubViews views = new WorkSubViews(activity, state);
+            try {
+                activity.setContentView(views);
+                views.selectTab(WorkSubViews.TAB_FILES);
+                state.applyFileEvent(new WorkSessionBridge.FileEvent(
+                        1L, "memo.pdf", "download", "finishing", 99, 100, null));
+                MaterialButton previous = button(views.filesPage(), "Cancel");
+                state.applyFileEvent(new WorkSessionBridge.FileEvent(
+                        1L, "memo.pdf", "download", "done", 100, 100, null));
+                state.applyFileEvent(new WorkSessionBridge.FileEvent(
+                        2L, "draft.pdf", "upload", "failed", 1, 100, null));
+                assertNull(findButton(views.filesPage(), "Cancel"));
+                previous.performClick();
+                state.cancelTransfer("1");
+                state.cancelTransfer("2");
+                assertEquals("done", state.transfers().get(0).state);
+                assertEquals("failed", state.transfers().get(1).state);
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
+    public void lossOfControlDuringOrdinaryUploadAndDownloadPickersDeniesStagingAndTransfer()
+            throws Exception {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkTestBridge bridge = new WorkTestBridge();
+            WorkSessionController.Host shell = new WorkSessionController.Host() {
+                @Override public void bindWorkState(WorkHostState s) { }
+                @Override public void onWorkError(String a,
+                        com.limelight.nativeapi.NativeApiException e) { }
+                @Override public android.content.Context context() { return activity; }
+            };
+            WorkSessionController session = new WorkSessionController(
+                    client(), bridge, new byte[]{1, 2, 3}, shell,
+                    Runnable::run, Runnable::run);
+            String both = STATUS_JSON
+                    .replace("\"files_write\":false", "\"files_write\":true")
+                    .replace("\"displays\":2",
+                            "\"capabilities\":{\"files_download\":true},\"displays\":2");
+            transport.reply("pc", "workstation.status", NativeApiFixtures.ok(both));
+            session.refresh(true);
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+            session.start();
+            String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+            transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                    "{\"revision\":4,\"generation\":2,\"request_id\":2,\"policy_revision\":9,"
+                            + "\"shares\":[{\"share_id\":3,\"name\":\"Docs\","
+                            + "\"read_only\":false}]}"));
+            session.state().refreshShares();
+            transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                    "{\"revision\":5,\"generation\":2,\"request_id\":3,\"policy_revision\":9,"
+                            + "\"entries\":[{\"entry_id\":55,\"name\":\"report.txt\","
+                            + "\"is_dir\":false,\"size\":3,\"version\":4,\"sha256\":\""
+                            + sha + "\"}]}"));
+            session.state().openShare(session.state().shares().get(0));
+            WorkSubViews views = new WorkSubViews(activity, session.state());
+            try {
+                activity.setContentView(views);
+                views.selectTab(WorkSubViews.TAB_FILES);
+                click(views.filesPage(), "Upload file");
+                WorkFilePickerFragment picker = WorkFilePickerFragment.find(activity);
+                assertNotNull(picker);
+                assertTrue(picker.isPickInFlight());
+                int callsBeforeUpload = transport.calls.size();
+                session.applyStatusJson(Json.parseObject(both.replace(
+                        "\"role\":\"control\"", "\"role\":\"viewer\"")));
+                android.content.Intent upload = new android.content.Intent();
+                upload.setData(android.net.Uri.parse(
+                        "content://com.android.externalstorage.documents/document/primary:up.txt"));
+                picker.onActivityResult(8401, android.app.Activity.RESULT_OK, upload);
+                idle();
+                assertFalse(picker.isPickInFlight());
+                assertEquals("Denied upload picker result must not prepare an upload",
+                        callsBeforeUpload, transport.calls.size());
+                assertTrue(bridge.fileBegins.isEmpty());
+                assertTrue(texts(views.filesPage()).stream()
+                        .anyMatch(t -> t.contains("Workstation control")));
+
+                assertTrue(session.state().shares().isEmpty());
+                assertTrue(session.state().directoryEntries().isEmpty());
+                assertNull(session.state().currentShareId());
+                session.applyStatusJson(Json.parseObject(both));
+                transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                        "{\"revision\":6,\"generation\":2,\"request_id\":4,\"policy_revision\":9,"
+                                + "\"shares\":[{\"share_id\":3,\"name\":\"Docs\",\"read_only\":false}]}"));
+                session.state().refreshShares();
+                transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                        "{\"revision\":7,\"generation\":2,\"request_id\":5,\"policy_revision\":9,"
+                                + "\"entries\":[{\"entry_id\":55,\"name\":\"report.txt\","
+                                + "\"is_dir\":false,\"size\":3,\"version\":4,\"sha256\":\""
+                                + sha + "\"}]}"));
+                session.state().openShare(session.state().shares().get(0));
+                views.render();
+                click(views.filesPage(), "Download");
+                assertTrue(picker.isPickInFlight());
+                int callsBeforeDownload = transport.calls.size();
+                session.applyStatusJson(Json.parseObject(both.replace(
+                        "\"role\":\"control\"", "\"role\":\"viewer\"")));
+                android.content.Intent download = new android.content.Intent();
+                download.setData(android.net.Uri.parse(
+                        "content://com.android.externalstorage.documents/document/primary:report.txt"));
+                picker.onActivityResult(8402, android.app.Activity.RESULT_OK, download);
+                idle();
+                assertFalse(picker.isPickInFlight());
+                assertEquals("Denied download picker result must not Stat or start a transfer",
+                        callsBeforeDownload, transport.calls.size());
+                assertTrue(bridge.fileBegins.isEmpty());
+                assertTrue(session.state().transfers().isEmpty());
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
     public void fullDesktopSwitchConfirmsDisconnectsViewersAndLocksWithoutCapability() throws Exception {
         try (ActivityController<TestScreen> controller =
                      Robolectric.buildActivity(TestScreen.class).setup().visible()) {
@@ -915,8 +1448,10 @@ public class WorkViewsTest {
                                     + "\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}");
                 }
                 if ("workstation.viewers".equals(op)) {
+                    Json.Obj request = Json.parseObject(arg);
                     return NativeApiFixtures.ok(
-                            "{\"revision\":9,\"generation\":2,\"request_id\":4,\"viewers\":["
+                            "{\"revision\":9,\"generation\":2,\"request_id\":"
+                                    + request.getUnsignedLong("request_id") + ",\"viewers\":["
                                     + "{\"visit\":9,\"role\":\"viewer\",\"device\":\"Tablet\","
                                     + "\"since_unix_ms\":1792303212000},"
                                     + "{\"visit\":15,\"role\":\"viewer\",\"device\":\"Phone\","
@@ -1118,7 +1653,7 @@ public class WorkViewsTest {
                     assertTrue(picker.isPickInFlight());
                     controller.pause();
                     state.markTransportLost();
-                    picker.onActivityResult(8402, android.app.Activity.RESULT_OK, safResult);
+                    picker.onActivityResult(8406, android.app.Activity.RESULT_OK, safResult);
                     controller.resume();
                     assertEquals("Stale SAF result after attachment loss must be dropped",
                             1, downloadedUris.size());
@@ -1269,7 +1804,7 @@ public class WorkViewsTest {
                 android.content.Intent clipIntent = new android.content.Intent();
                 clipIntent.setData(android.net.Uri.parse(
                         "content://com.android.externalstorage.documents/document/primary:clip.pdf"));
-                picker.onActivityResult(8402, android.app.Activity.RESULT_OK, clipIntent);
+                picker.onActivityResult(8404, android.app.Activity.RESULT_OK, clipIntent);
                 actCtrl.resume();
                 sessionCtrl.onResume();
                 sessionCtrl.onFocusGained();
@@ -1349,6 +1884,186 @@ public class WorkViewsTest {
                 assertEquals("Abbrechen",
                         acceptDialog.getButton(DialogInterface.BUTTON_NEGATIVE).getText().toString());
                 acceptDialog.dismiss();
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    private static TextView findTextStartingWith(View root, String prefix) {
+        if (root instanceof TextView) {
+            CharSequence text = ((TextView) root).getText();
+            if (text != null && text.toString().startsWith(prefix)) return (TextView) root;
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                TextView found = findTextStartingWith(group.getChildAt(i), prefix);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    @Test
+    public void overviewHidesDuplicateWatchButtonWhenPrimaryIsWatchDetachedOrEnded() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkHostState state = new WorkHostState(client(), Runnable::run, Runnable::run);
+            WorkOverviewView overview = new WorkOverviewView(activity, state);
+
+            // No status yet -> primary is Start, watch is GONE.
+            assertEquals("Start", overview.primaryButton().getText().toString());
+            assertEquals(View.GONE, overview.watchButton().getVisibility());
+
+            // Active, detached, control granted -> primary is Continue here, watch is VISIBLE.
+            state.applyStatusJson(Json.parseObject(STATUS_JSON));
+            overview.render();
+            assertEquals("Continue here", overview.primaryButton().getText().toString());
+            assertEquals(View.VISIBLE, overview.watchButton().getVisibility());
+            assertTrue(overview.watchButton().isEnabled());
+
+            // Active, detached, no control grant -> primary is Watch, watchButton is GONE.
+            state.applyStatusJson(Json.parseObject(
+                    STATUS_JSON.replace("\"control\":true", "\"control\":false")));
+            overview.render();
+            assertEquals("Watch", overview.primaryButton().getText().toString());
+            assertEquals(View.GONE, overview.watchButton().getVisibility());
+
+            // Detached -> primary is Resume, watchButton is GONE.
+            state.applyStatusJson(Json.parseObject(
+                    STATUS_JSON.replace("\"phase\":\"active\"", "\"phase\":\"detached\"")));
+            overview.render();
+            assertEquals("Resume", overview.primaryButton().getText().toString());
+            assertEquals(View.GONE, overview.watchButton().getVisibility());
+
+            // Ended -> primary is Start, watchButton is GONE.
+            state.applyStatusJson(Json.parseObject(
+                    STATUS_JSON.replace("\"phase\":\"active\"", "\"phase\":\"ended\"")));
+            overview.render();
+            assertEquals("Start", overview.primaryButton().getText().toString());
+            assertEquals(View.GONE, overview.watchButton().getVisibility());
+        }
+    }
+
+    @Test
+    public void microphoneSwitchWaitsForRecordAudioPermissionCallback() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            shadowOf(activity.getApplication()).denyPermissions(Manifest.permission.RECORD_AUDIO);
+            WorkHostState state = connectedState();
+            state.applyStatusJson(Json.parseObject(STATUS_JSON.replace("\"displays\":2",
+                    "\"capabilities\":{\"microphone\":true},\"displays\":2")));
+            state.setPeripheralClassEnabled("microphone", false);
+            WorkSubViews views = new WorkSubViews(activity, state);
+            try {
+                views.selectTab(WorkSubViews.TAB_DEVICES);
+                MaterialSwitch mic = views.peripheralSwitch("microphone");
+                assertTrue(mic.isEnabled());
+                assertFalse(mic.isChecked());
+
+                mic.performClick();
+                idle();
+                assertFalse("Must not enable microphone before RECORD_AUDIO is granted",
+                        state.isPeripheralClassEnabled("microphone"));
+                assertFalse("Toggle stays OFF while awaiting permission", mic.isChecked());
+
+                // Denial keeps toggle OFF and shows denial hint.
+                assertTrue(views.onRequestPermissionsResult(
+                        WorkSubViews.REQUEST_MICROPHONE_PERMISSION,
+                        new String[]{Manifest.permission.RECORD_AUDIO},
+                        new int[]{PackageManager.PERMISSION_DENIED}));
+                assertFalse(state.isPeripheralClassEnabled("microphone"));
+                assertFalse(views.peripheralSwitch("microphone").isChecked());
+                assertTrue(texts(views.devicesPage()).contains(
+                        activity.getString(R.string.mic_permission_denied)));
+
+                // Unrelated request code is ignored.
+                assertFalse(views.onRequestPermissionsResult(
+                        99,
+                        new String[]{Manifest.permission.RECORD_AUDIO},
+                        new int[]{PackageManager.PERMISSION_GRANTED}));
+                assertFalse(state.isPeripheralClassEnabled("microphone"));
+
+                // Grant enables microphone and updates hint once permission is held.
+                shadowOf(activity.getApplication()).grantPermissions(Manifest.permission.RECORD_AUDIO);
+                assertTrue(views.onRequestPermissionsResult(
+                        WorkSubViews.REQUEST_MICROPHONE_PERMISSION,
+                        new String[]{Manifest.permission.RECORD_AUDIO},
+                        new int[]{PackageManager.PERMISSION_GRANTED}));
+                assertTrue(state.isPeripheralClassEnabled("microphone"));
+                assertTrue(views.peripheralSwitch("microphone").isChecked());
+                assertTrue(texts(views.devicesPage()).contains(
+                        activity.getString(R.string.ws_microphone_ready)));
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
+    public void microphoneHintRechecksPermissionOnWindowFocusAndUnwrapsContextWrapper() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            shadowOf(activity.getApplication()).denyPermissions(Manifest.permission.RECORD_AUDIO);
+            WorkHostState state = connectedState();
+            state.applyStatusJson(Json.parseObject(STATUS_JSON.replace("\"displays\":2",
+                    "\"capabilities\":{\"microphone\":true},\"displays\":2")));
+            state.setPeripheralClassEnabled("microphone", false);
+            android.content.ContextWrapper wrapped = new android.content.ContextWrapper(activity);
+            WorkSubViews views = new WorkSubViews(wrapped, state);
+            try {
+                views.selectTab(WorkSubViews.TAB_DEVICES);
+                MaterialSwitch mic = views.peripheralSwitch("microphone");
+                mic.performClick();
+                idle();
+                assertFalse(state.isPeripheralClassEnabled("microphone"));
+                assertFalse(views.peripheralSwitch("microphone").isChecked());
+
+                // Simulate user granting RECORD_AUDIO in Android App Settings and returning.
+                shadowOf(activity.getApplication()).grantPermissions(Manifest.permission.RECORD_AUDIO);
+                views.onWindowFocusChanged(true);
+                assertTrue(texts(views.devicesPage()).contains(
+                        activity.getString(R.string.ws_microphone_ready)));
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
+    @Test
+    public void transferActionsRowWrapsAndBrowserInviteShowsBusyTextWhenPending() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            List<Runnable> bgQueue = new ArrayList<>();
+            List<Runnable> mainQueue = new ArrayList<>();
+            WorkHostState state = new WorkHostState(client(), bgQueue::add, mainQueue::add);
+            state.applyStatusJson(Json.parseObject(STATUS_JSON));
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+            state.start();
+            while (!bgQueue.isEmpty()) bgQueue.remove(0).run();
+            while (!mainQueue.isEmpty()) mainQueue.remove(0).run();
+            state.setTransfers(Collections.singletonList(
+                    new WorkHostState.FileTransfer("t1", "draft.txt", "outgoing", 10, 100, "resumable", true)));
+            WorkSubViews views = new WorkSubViews(activity, state);
+            try {
+                activity.setContentView(views);
+                views.selectTab(WorkSubViews.TAB_FILES);
+                MaterialButton cancel = button(views.filesPage(), "Cancel");
+                assertTrue("Transfer action buttons must use WrapRow",
+                        cancel.getParent() instanceof WrapRow);
+
+                views.selectTab(WorkSubViews.TAB_OVERVIEW);
+                View overview = views.overviewView();
+                click(overview, "Invite browser");
+                click(overview, "Create code");
+                assertTrue(state.browserRequestPending());
+                assertTrue("Browser invite must show busy text while pending",
+                        texts(overview).contains(activity.getString(R.string.pcview_menu_header_unknown)));
             } finally {
                 views.dispose();
             }

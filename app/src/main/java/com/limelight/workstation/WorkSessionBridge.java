@@ -175,7 +175,7 @@ public interface WorkSessionBridge {
 
     /** Mirrors host capabilities and this device's live Tablet grant into the native session. */
     default void setCapabilities(boolean securityKey, boolean wheelInput, boolean penInput,
-                                 boolean clipboardImage, boolean filesDownload,
+                                 boolean clipboardImage, boolean filesDownload, boolean fileCancel,
                                  boolean multiApp, boolean microphone,
                                  boolean desktopPresentation, boolean tabletGranted) {
     }
@@ -188,6 +188,26 @@ public interface WorkSessionBridge {
     /** Reattaches a retained native session handle with a fresh host ticket. */
     default boolean reconnect(@NonNull NativeWorkstation.AttachmentTicket ticket,
                               @NonNull byte[] hostCertDer) {
+        return false;
+    }
+
+    /**
+     * Applies one matched host-confirmed Apps/Desktop switch to the live native session,
+     * updating its authoritative scope, rotated resume binding and ticket token in place without
+     * replacing the local presentation identity or active transfer bindings. Returns false when
+     * the live session cannot accept the exact transition (stale, wrong role or malformed).
+     */
+    default boolean applyConfirmedPresentationSwitch(
+            @NonNull NativeWorkstation.AttachmentTicket previousTicket,
+            @NonNull NativeWorkstation.AttachmentTicket ticket) {
+        return false;
+    }
+
+    /**
+     * Performs an explicit host disconnect while keeping the native session handle alive for a
+     * later explicit, continuity-checked resume. Returns false when the bridge cannot retain it.
+     */
+    default boolean suspendForResume() {
         return false;
     }
 
@@ -270,10 +290,40 @@ public interface WorkSessionBridge {
         return null;
     }
 
+    /**
+     * One drained 5 ms stereo PCM block and its conservative absolute playout deadline in
+     * {@link System#nanoTime()} monotonic nanoseconds, measured from the block's first byte. The
+     * deadline is computed before native/JNI/call-scheduling time is added, so using it never
+     * extends the original 50 ms playback expiry.
+     */
+    final class AudioBlock {
+        @NonNull public final short[] samples;
+        public final long deadlineNanos;
+
+        public AudioBlock(@NonNull short[] samples, long deadlineNanos) {
+            if (samples == null) throw new IllegalArgumentException("samples");
+            this.samples = samples;
+            this.deadlineNanos = deadlineNanos;
+        }
+    }
+
     /** Drains the next 5 ms stereo 48 kHz PCM block, or null when none is queued. */
     @Nullable
     default short[] pollAudioBlock() {
         return null;
+    }
+
+    /**
+     * Drains the next 5 ms stereo 48 kHz PCM block together with its conservative monotonic
+     * playout deadline. Legacy/test bridges that only implement {@link #pollAudioBlock()} get a
+     * fresh bounded deadline relative to this call.
+     */
+    @Nullable
+    default AudioBlock pollAudioBlockWithDeadline() {
+        short[] legacy = pollAudioBlock();
+        if (legacy == null) return null;
+        return new AudioBlock(legacy,
+                System.nanoTime() + WorkAudioPlayer.PENDING_DEADLINE_NANOS);
     }
 
     /** Polls the latest granted incoming host clipboard text, or null when none is pending. */
@@ -285,6 +335,16 @@ public interface WorkSessionBridge {
     /** Sends local clipboard text to the host when the clipboard write grant is live. */
     default boolean copyClipboardText(@NonNull String text) {
         return false;
+    }
+
+    /**
+     * Records an explicit local clipboard copy that was not exported to the host (such as a
+     * one-use browser invitation code). Discards already queued inbound clipboard text/images
+     * and returns the advanced local clipboard revision used to reject stale deliveries, or 0
+     * when no live native session can fence. Never sends clipboard content or reads the OS.
+     */
+    default long noteLocalClipboardChange() {
+        return 0L;
     }
 
     /** Sends one typed Work channel control operation (begin/stop audio/clipboard, keyframe). */
@@ -569,6 +629,16 @@ public interface WorkSessionBridge {
                                        @NonNull String sha256, @NonNull String stagingPath,
                                        @NonNull String name) {
         return false;
+    }
+
+    /**
+     * Reserves and verifies a clipboard upload staging file before announcing its
+     * {@code RWCB} file offer so cancellation during preparation prevents the offer.
+     */
+    default boolean prepareClipboardUpload(long transferId, long share, long source, long version,
+                                           long destination, long size, @NonNull String sha256,
+                                           @NonNull String stagingPath, @NonNull String name) {
+        return true;
     }
 
     /** Starts one direct shared-folder transfer (`RWBN` kind 11) with a staging file path. */

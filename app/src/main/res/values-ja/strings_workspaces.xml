@@ -43,7 +43,7 @@
     <string name="ws_toolbar_agent_active_hotkey">AI エージェント稼働中 · %1$s</string>
     <string name="ws_toolbar_agent_paused">AI エージェント一時停止</string>
     <string name="ws_toolbar_agent_take_over">操作を奪取</string>
-    <string name="ws_toolbar_agent_take_over_desc">AI エージェントを一時停止して操作を引き継ぎます</string>
+    <string name="ws_toolbar_agent_take_over_desc">ワークステーションのローカル入力を解放します</string>
     <string name="ws_toolbar_agent_actions">操作履歴</string>
     <string name="ws_toolbar_agent_actions_desc">最近の AI エージェント操作を表示または非表示にします</string>
     <string name="ws_toolbar_agent_feed_empty">最近の操作はありません</string>

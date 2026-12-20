@@ -40,6 +40,8 @@ public final class WorkFilePickerFragment extends Fragment {
         @Nullable Uri deliveredUri;
         boolean resultReady;
         boolean launching;
+        int requestCode;
+        long accessRevision;
 
         PendingOperation(@NonNull Kind kind,
                          @Nullable WorkHostState.AttachmentIdentity attachmentIdentity,
@@ -57,6 +59,9 @@ public final class WorkFilePickerFragment extends Fragment {
 
     /** Receives the picked upload document or chosen download destination, or null on cancel. */
     public interface Listener {
+        /** The permission epoch is captured at launch, before leaving Nightjar. */
+        default long accessRevision(@NonNull PendingOperation.Kind kind) { return 0; }
+
         void onUploadPicked(@Nullable Uri uri);
 
         void onDownloadCreated(@Nullable Uri uri);
@@ -77,6 +82,7 @@ public final class WorkFilePickerFragment extends Fragment {
 
     @Nullable private Listener listener;
     @Nullable private PendingOperation pendingOperation;
+    private final int[] launches = new int[PendingOperation.Kind.values().length];
 
     /** Finds or synchronously attaches the headless fragment to {@code activity}. */
     @NonNull
@@ -170,15 +176,26 @@ public final class WorkFilePickerFragment extends Fragment {
         launchCreateDocument(op, suggestedName, REQUEST_CLIPBOARD_DOWNLOAD);
     }
 
-    private void launchOpenDocument(@NonNull PendingOperation op, int requestCode) {
+    private boolean begin(@NonNull PendingOperation op, int base) {
+        if (pendingOperation != null) return false;
+        // Keep the low 16 bits for the platform Fragment. A late reply
+        // from an earlier picker must not complete a later selection.
+        int index = op.kind.ordinal();
+        op.requestCode = base + (launches[index]++ & 0x1fff) * 4;
+        if (listener != null) op.accessRevision = listener.accessRevision(op.kind);
         pendingOperation = op;
         op.launching = true;
+        return true;
+    }
+
+    private void launchOpenDocument(@NonNull PendingOperation op, int requestCode) {
+        if (!begin(op, requestCode)) return;
         try {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
             intent.setType("*/*");
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivityForResult(intent, requestCode);
+            startActivityForResult(intent, op.requestCode);
         } catch (RuntimeException unavailable) {
             op.launching = false;
             pendingOperation = null;
@@ -189,8 +206,7 @@ public final class WorkFilePickerFragment extends Fragment {
 
     private void launchCreateDocument(@NonNull PendingOperation op,
                                       @NonNull String suggestedName, int requestCode) {
-        pendingOperation = op;
-        op.launching = true;
+        if (!begin(op, requestCode)) return;
         try {
             Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -198,7 +214,7 @@ public final class WorkFilePickerFragment extends Fragment {
             intent.putExtra(Intent.EXTRA_TITLE,
                     suggestedName == null || suggestedName.isEmpty() ? "download" : suggestedName);
             intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            startActivityForResult(intent, requestCode);
+            startActivityForResult(intent, op.requestCode);
         } catch (RuntimeException unavailable) {
             op.launching = false;
             pendingOperation = null;
@@ -216,22 +232,10 @@ public final class WorkFilePickerFragment extends Fragment {
     @Override
     public void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        PendingOperation op = pendingOperation;
+        if (op == null || !op.launching || requestCode != op.requestCode) return;
         Uri raw = resultCode == Activity.RESULT_OK && data != null ? data.getData() : null;
         Uri uri = WorkFileStore.isAuthorizedSafUri(raw) ? raw : null;
-        PendingOperation op = pendingOperation;
-        if (op == null) {
-            PendingOperation.Kind fallbackKind;
-            if (requestCode == REQUEST_UPLOAD) fallbackKind = PendingOperation.Kind.UPLOAD;
-            else if (requestCode == REQUEST_DOWNLOAD) fallbackKind = PendingOperation.Kind.DOWNLOAD;
-            else if (requestCode == REQUEST_CLIPBOARD_UPLOAD) {
-                fallbackKind = PendingOperation.Kind.CLIPBOARD_UPLOAD;
-            } else if (requestCode == REQUEST_CLIPBOARD_DOWNLOAD) {
-                fallbackKind = PendingOperation.Kind.CLIPBOARD_DOWNLOAD;
-            } else {
-                return;
-            }
-            op = new PendingOperation(fallbackKind, null, 0L, null, null, null);
-        }
         op.launching = false;
         Listener current = listener;
         if (current != null) {

@@ -17,6 +17,7 @@ import com.limelight.nativeapi.HostEndpoint;
 import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeApiFixtures;
+import com.limelight.nativeapi.NativeApiTransport;
 import com.limelight.nativeapi.NativeWorkstation;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.jni.Json;
@@ -75,6 +76,29 @@ public class WorkSessionControllerTest {
                 Runnable::run, Runnable::run);
     }
 
+    private WorkSessionController controllerEchoingSwitchRequestIds(WorkTestBridge targetBridge) {
+        ComputerDetails hostPc = NativeApiFixtures.nativeHost("pc", "PC", true);
+        HostEndpoint endpoint = HostEndpoint.of(hostPc, "unique", NativeApiFixtures.crypto());
+        NativeApiTransport echo = (ep, op, arg) -> {
+            String reply = transport.request(ep, op, arg);
+            if ("workstation.session".equals(op)) {
+                Json.Obj req = Json.parseObject(arg);
+                Json.Obj action = req.optObject("action");
+                if (action != null && "switch_presentation".equals(action.getString("action"))) {
+                    Json.Obj envelope = Json.parseObject(reply);
+                    Json.Obj ok = envelope.optObject("ok");
+                    if (ok != null && "ticket".equals(ok.getString("result"))) {
+                        ok.put("request_id", req.getUnsignedLong("request_id"));
+                        return envelope.toString();
+                    }
+                }
+            }
+            return reply;
+        };
+        return new WorkSessionController(new NativeApiClient(echo, endpoint), targetBridge,
+                certDer, host, Runnable::run, Runnable::run);
+    }
+
     private Json.Obj body(int index) {
         return Json.parseObject(transport.arguments.get(index));
     }
@@ -104,6 +128,22 @@ public class WorkSessionControllerTest {
         assertEquals(1, host.errors.size());
         assertEquals("start", host.errors.get(0)[0]);
         assertFalse(controller.state().hasAttachment());
+    }
+
+    @Test
+    public void browserCopyFenceRequiresTheCurrentLiveAttachmentIdentity() {
+        WorkSessionController controller = controller();
+        attachSession(controller);
+        WorkHostState.AttachmentIdentity live = controller.state().currentAttachmentIdentity();
+        assertNotNull(live);
+        WorkHostState.AttachmentIdentity stale = new WorkHostState.AttachmentIdentity(
+                live.instanceId + 1, live.epoch, live.generation, live.policyRevision,
+                live.role, live.scope);
+        controller.noteLocalBrowserCodeCopied(stale);
+        assertEquals("Stale attachment identity must not fence the live session",
+                0, bridge.noteLocalClipboardChangeCalls);
+        controller.noteLocalBrowserCodeCopied(live);
+        assertEquals(1, bridge.noteLocalClipboardChangeCalls);
     }
 
     @Test
@@ -242,6 +282,28 @@ public class WorkSessionControllerTest {
         assertEquals(0, controller.inputRouter().heldKeyCount());
         assertEquals(0, controller.inputRouter().modifiers());
         assertFalse(bridge.calls.contains("retired-ticket"));
+    }
+
+    @Test
+    public void unaffiliatedContinueHereHandoffAttachesReturnedControllerTicket() {
+        WorkSessionController controller = controller();
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(STATUS_ACTIVE));
+        controller.refresh(true);
+        assertTrue(controller.isProjected());
+        assertFalse(controller.state().hasAttachment());
+        assertNull(controller.attachedTicketToken());
+
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        controller.handoff();
+        Json.Obj handoff = body(1);
+        assertEquals("handoff", handoff.getObject("action").getString("action"));
+        assertFalse(handoff.has("attachment"));
+        assertEquals("opaque-attachment", controller.attachedTicketToken());
+        assertEquals(1, bridge.attachCount);
+        assertTrue(bridge.isConnected());
+        assertTrue(controller.state().hasAttachment());
+        assertEquals("control", controller.state().role());
+        assertEquals("active", controller.state().phase());
     }
 
     @Test
@@ -528,7 +590,7 @@ public class WorkSessionControllerTest {
                         "\"peripherals\":[\"playback\",\"tablet\",\"security_key\"]")
                 .replace("\"displays\":2", "\"capabilities\":{\"security_key\":true,"
                         + "\"wheel_input\":true,\"pen_input\":true,\"clipboard_image\":true,"
-                        + "\"files_download\":true,\"multi_app\":true,\"microphone\":true,"
+                        + "\"files_download\":true,\"file_cancel\":true,\"multi_app\":true,\"microphone\":true,"
                         + "\"desktop_presentation\":true},\"displays\":2");
         WorkSessionController controller = controller();
         transport.reply("pc", "workstation.status", NativeApiFixtures.ok(caps));
@@ -536,7 +598,7 @@ public class WorkSessionControllerTest {
         transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
         controller.start();
         assertFalse(bridge.capabilityCalls.isEmpty());
-        assertEquals("1,1,1,1,1,1,1,1,1",
+        assertEquals("1,1,1,1,1,1,1,1,1,1",
                 bridge.capabilityCalls.get(bridge.capabilityCalls.size() - 1));
 
         // Losing the Tablet grant immediately revokes pen gating in the native session.
@@ -546,7 +608,7 @@ public class WorkSessionControllerTest {
                         + "\"wheel_input\":true,\"pen_input\":true,\"clipboard_image\":true,"
                         + "\"files_download\":true,\"multi_app\":true,\"microphone\":true,"
                         + "\"desktop_presentation\":true},\"displays\":2")));
-        assertEquals("1,1,1,1,1,1,1,1,0",
+        assertEquals("1,1,1,1,1,0,1,1,1,0",
                 bridge.capabilityCalls.get(bridge.capabilityCalls.size() - 1));
     }
 
@@ -632,6 +694,8 @@ public class WorkSessionControllerTest {
     public void fileEventsProjectResumableTransfersAndUIResumeCancelReachNativePump() {
         WorkSessionController controller = controller();
         attachSession(controller);
+        controller.applyStatusJson(Json.parseObject(STATUS_ACTIVE
+                .replace("\"files_write\":false", "\"files_write\":true")));
         bridge.fileEvents.add(new WorkSessionBridge.FileEvent(7, "draft.txt", "upload",
                 "resumable", 10, 100, null));
         controller.pollLive();
@@ -829,6 +893,7 @@ public class WorkSessionControllerTest {
         host.context = RuntimeEnvironment.getApplication();
         String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         String status = STATUS_ACTIVE
+                .replace("\"clipboard_write\":false", "\"clipboard_write\":true")
                 .replace("\"files_write\":false", "\"files_write\":true");
         WorkSessionController controller = controller();
         transport.reply("pc", "workstation.status", NativeApiFixtures.ok(status));
@@ -862,6 +927,451 @@ public class WorkSessionControllerTest {
         assertEquals(2, bridge.clipboardFileBegins.size());
         assertTrue(bridge.clipboardFileBegins.get(1).contains("|upload|1|2|1|1|3|" + sha + "|"));
         tmp.delete();
+    }
+
+    @Test
+    public void clipboardFileUploadGrantRevocationAfterPickerAndWhilePendingErrorsWithoutStall()
+            throws Exception {
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        String both = STATUS_ACTIVE
+                .replace("\"clipboard_write\":false", "\"clipboard_write\":true")
+                .replace("\"files_write\":false", "\"files_write\":true");
+        WorkSessionController controller = controller();
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(both));
+        controller.refresh(true);
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        controller.start();
+
+        // 1. Revoked after the picker returned: staging deleted, explicit refusal, no wire send.
+        java.io.File afterPicker = java.io.File.createTempFile("clip-picker", ".part",
+                RuntimeEnvironment.getApplication().getCacheDir());
+        controller.applyStatusJson(Json.parseObject(both
+                .replace("\"clipboard_write\":true", "\"clipboard_write\":false")));
+        assertFalse(controller.state().sendClipboardFile("out.txt", 3, sha,
+                afterPicker.getAbsolutePath(), controller.state().currentAttachmentIdentity()));
+        assertFalse(afterPicker.exists());
+        assertTrue(controller.state().lastError().contains("Clipboard write"));
+        assertTrue(bridge.copiedClipboardFiles.isEmpty());
+        assertTrue(bridge.clipboardFileBegins.isEmpty());
+
+        // 2. Staged upload waiting for the clipboard route while live, then grant revoked:
+        //    pending staging is cleaned and an error is reported (never stuck pending).
+        controller.applyStatusJson(Json.parseObject(both));
+        bridge.clipboardFilesWriteLive = false;
+        java.io.File pending = java.io.File.createTempFile("clip-pending", ".part",
+                RuntimeEnvironment.getApplication().getCacheDir());
+        assertTrue(controller.state().sendClipboardFile("pending.txt", 3, sha,
+                pending.getAbsolutePath(), controller.state().currentAttachmentIdentity()));
+        assertTrue(pending.exists());
+        assertTrue(bridge.copiedClipboardFiles.isEmpty());
+        int errorsBefore = host.errors.size();
+        controller.applyStatusJson(Json.parseObject(both
+                .replace("\"files_write\":true", "\"files_write\":false")));
+        assertFalse(pending.exists());
+        assertTrue(host.errors.size() > errorsBefore);
+        assertEquals("clipboard upload", host.errors.get(host.errors.size() - 1)[0]);
+        assertTrue(controller.state().lastError().contains("Files write"));
+        assertTrue(bridge.copiedClipboardFiles.isEmpty());
+        assertTrue(bridge.clipboardFileBegins.isEmpty());
+
+        // 3. Active clipboard upload revoked mid-flight: marked failed and cancelled promptly.
+        controller.applyStatusJson(Json.parseObject(both));
+        bridge.clipboardFilesWriteLive = true;
+        java.io.File active = java.io.File.createTempFile("clip-active", ".part",
+                RuntimeEnvironment.getApplication().getCacheDir());
+        assertTrue(controller.state().sendClipboardFile("active.txt", 3, sha,
+                active.getAbsolutePath(), controller.state().currentAttachmentIdentity()));
+        assertEquals(1, bridge.copiedClipboardFiles.size());
+        assertEquals(1, bridge.clipboardFileBegins.size());
+        assertTrue(active.exists());
+        controller.applyStatusJson(Json.parseObject(both
+                .replace("\"clipboard_write\":true", "\"clipboard_write\":false")));
+        assertFalse(active.exists());
+        assertEquals(Collections.singletonList(1L), bridge.cancelledFiles);
+        assertTrue(controller.state().transfers().stream()
+                .anyMatch(t -> "active.txt".equals(t.name) && "failed".equals(t.state)));
+    }
+
+    @Test
+    public void viewerWithSavedGrantsCannotSendAcceptOrResumeClipboardOrOrdinaryFiles()
+            throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        String both = STATUS_ACTIVE
+                .replace("\"clipboard_write\":false", "\"clipboard_write\":true")
+                .replace("\"files_write\":false", "\"files_write\":true");
+        WorkSessionController controller = controller();
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(both));
+        controller.refresh(true);
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                TICKET_JSON.replace("\"role\":\"control\"", "\"role\":\"viewer\"")));
+        controller.watch();
+        assertTrue(controller.isConnected());
+        assertTrue(controller.state().grants().control);
+        assertTrue(controller.state().grants().canClipboardRead());
+        assertTrue(controller.state().grants().canClipboardWrite());
+        assertTrue(controller.state().grants().canFilesRead());
+        assertTrue(controller.state().grants().canFilesWrite());
+        assertFalse(controller.state().hasLiveControlAttachment());
+        assertFalse(controller.state().canSendClipboardFiles());
+        assertFalse(controller.state().canAcceptClipboardFiles());
+
+        java.io.File stage = java.io.File.createTempFile("viewer-clip", ".part",
+                app.getCacheDir());
+        assertFalse(controller.state().sendClipboardFile("out.txt", 3, sha,
+                stage.getAbsolutePath(), controller.state().currentAttachmentIdentity()));
+        assertFalse(stage.exists());
+        assertTrue(bridge.copiedClipboardFiles.isEmpty());
+        assertTrue(bridge.clipboardFileBegins.isEmpty());
+
+        bridge.incomingClipboardFileOffers.add(new WorkSessionBridge.ClipboardFileOffer(
+                5L, Collections.singletonList(new WorkSessionBridge.ClipboardFileEntry(
+                        3L, 44L, 2L, 128L, sha, "viewer-clip.txt"))));
+        controller.pollLive();
+        assertTrue("Viewer must not surface clipboard file offers over the wire",
+                controller.state().fileOffers().isEmpty());
+        controller.state().upsertClipboardFileOffer(new WorkSessionBridge.ClipboardFileOffer(
+                6L, Collections.singletonList(new WorkSessionBridge.ClipboardFileEntry(
+                        3L, 45L, 2L, 128L, sha, "retained-offer.txt"))));
+        WorkHostState.FileOffer offer = controller.state().fileOffers().get(0);
+        android.net.Uri safTarget = android.net.Uri.parse(
+                "content://com.android.externalstorage.documents/document/primary:retained-offer.txt");
+        assertFalse(controller.state().acceptFileOffer(offer.id, true, safTarget));
+        assertTrue(bridge.clipboardFileBegins.isEmpty());
+        assertTrue(controller.state().lastError().contains("control"));
+
+        java.io.File ordinary = java.io.File.createTempFile("viewer-up", ".part",
+                app.getCacheDir());
+        controller.state().prepareUpload(3L, null, "up.txt", 3, sha, ordinary.getAbsolutePath(),
+                controller.state().currentAttachmentIdentity());
+        assertFalse(ordinary.exists());
+        assertTrue(bridge.fileBegins.isEmpty());
+        controller.state().setTransfers(Collections.singletonList(
+                new WorkHostState.FileTransfer("9", "up.txt", "upload", 0, 3,
+                        "resumable", true, false)));
+        assertFalse(controller.state().resumeTransfer("9", true));
+        assertTrue(bridge.resumedFiles.isEmpty());
+    }
+
+    @Test
+    public void lossOfControlAfterPickerRetiresPendingClipboardUploadAndDeletesOnlyOwnedStaging()
+            throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        String both = STATUS_ACTIVE
+                .replace("\"clipboard_write\":false", "\"clipboard_write\":true")
+                .replace("\"files_write\":false", "\"files_write\":true");
+        WorkSessionController controller = controller();
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(both));
+        controller.refresh(true);
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        controller.start();
+        assertTrue(controller.state().hasLiveControlAttachment());
+        bridge.clipboardFilesWriteLive = false;
+
+        java.io.File dir = new java.io.File(app.getCacheDir(), "work-files");
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        java.io.File owned = java.io.File.createTempFile("owned-clip-", ".part", dir);
+        java.io.File unrelated = java.io.File.createTempFile("unrelated-", ".part", dir);
+        java.nio.file.Files.write(owned.toPath(), "abc".getBytes(StandardCharsets.UTF_8));
+        java.nio.file.Files.write(unrelated.toPath(), "keep".getBytes(StandardCharsets.UTF_8));
+        assertTrue(controller.state().sendClipboardFile("owned.txt", 3, sha,
+                owned.getAbsolutePath(), controller.state().currentAttachmentIdentity()));
+        assertTrue(owned.exists());
+        assertTrue(unrelated.exists());
+        assertTrue(bridge.copiedClipboardFiles.isEmpty());
+        assertTrue(bridge.clipboardFileBegins.isEmpty());
+
+        int errorsBefore = host.errors.size();
+        String viewerSavedControl = both.replace("\"role\":\"control\"", "\"role\":\"viewer\"");
+        controller.applyStatusJson(Json.parseObject(viewerSavedControl));
+        assertTrue(controller.state().grants().control);
+        assertTrue(controller.state().grants().canClipboardWrite());
+        assertTrue(controller.state().grants().canFilesWrite());
+        assertFalse(controller.state().canSendClipboardFiles());
+        assertFalse("Retired pending upload must delete its owned staging", owned.exists());
+        assertTrue("Unrelated staging files must remain untouched", unrelated.exists());
+        assertTrue(bridge.copiedClipboardFiles.isEmpty());
+        assertTrue(bridge.clipboardFileBegins.isEmpty());
+        assertEquals(errorsBefore + 1, host.errors.size());
+        assertEquals("clipboard upload", host.errors.get(host.errors.size() - 1)[0]);
+        assertTrue(String.valueOf(host.errors.get(host.errors.size() - 1)[1]).contains("control"));
+
+        // Restoring control cannot revive the retired operation; a fresh upload succeeds.
+        controller.applyStatusJson(Json.parseObject(both));
+        controller.pollLive();
+        assertTrue(bridge.copiedClipboardFiles.isEmpty());
+        assertTrue(bridge.clipboardFileBegins.isEmpty());
+        bridge.clipboardFilesWriteLive = true;
+        java.io.File fresh = java.io.File.createTempFile("fresh-clip-", ".part", dir);
+        java.nio.file.Files.write(fresh.toPath(), "xyz".getBytes(StandardCharsets.UTF_8));
+        assertTrue(controller.state().sendClipboardFile("fresh.txt", 3, sha,
+                fresh.getAbsolutePath(), controller.state().currentAttachmentIdentity()));
+        assertEquals(1, bridge.copiedClipboardFiles.size());
+        assertEquals(1, bridge.clipboardFileBegins.size());
+        fresh.delete();
+        unrelated.delete();
+    }
+
+    @Test
+    public void clipboardUploadCancelDuringPreparationNeverAnnouncesOrBindsAndDeletesStaging()
+            throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        String both = STATUS_ACTIVE
+                .replace("\"clipboard_write\":false", "\"clipboard_write\":true")
+                .replace("\"files_write\":false", "\"files_write\":true");
+        final List<Runnable> deferredWorker = new ArrayList<>();
+        final WorkSessionController[] holder = new WorkSessionController[1];
+        WorkTestBridge preparationBridge = new WorkTestBridge() {
+            @Override
+            public boolean prepareClipboardUpload(long transferId, long share, long source,
+                                                  long version, long destination, long size,
+                                                  @NonNull String sha256,
+                                                  @NonNull String stagingPath,
+                                                  @NonNull String name) {
+                calls.add("prepareClipboardUpload");
+                holder[0].state().cancelTransfer(Long.toUnsignedString(transferId));
+                return false;
+            }
+        };
+        WorkSessionController controller = new WorkSessionController(
+                client(), preparationBridge, certDer, host, deferredWorker::add, Runnable::run);
+        holder[0] = controller;
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(both));
+        controller.refresh(true);
+        while (!deferredWorker.isEmpty()) deferredWorker.remove(0).run();
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        controller.start();
+        while (!deferredWorker.isEmpty()) deferredWorker.remove(0).run();
+        assertTrue(controller.isConnected());
+
+        java.io.File staging = java.io.File.createTempFile("cancel-prep", ".part",
+                app.getCacheDir());
+        java.nio.file.Files.write(staging.toPath(), "abc".getBytes(StandardCharsets.UTF_8));
+        assertTrue(controller.state().sendClipboardFile("cancel.txt", 3, sha,
+                staging.getAbsolutePath(), controller.state().currentAttachmentIdentity()));
+        assertEquals(1, deferredWorker.size());
+        deferredWorker.remove(0).run();
+
+        assertFalse("Cancelled upload staging must be removed", staging.exists());
+        assertTrue("Must never announce a cancelled clipboard upload",
+                preparationBridge.copiedClipboardFiles.isEmpty());
+        assertTrue("Must never negotiate a cancelled clipboard upload",
+                preparationBridge.clipboardFileBegins.isEmpty());
+        assertEquals(Collections.singletonList(1L), preparationBridge.cancelledFiles);
+        assertTrue(controller.state().transfers().get(0).isCancelled());
+    }
+
+    private void assertClipboardCopyFailureCancelsPreparedUploadBeforeStagingCleanup(
+            boolean throwsFailure) throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        String both = STATUS_ACTIVE
+                .replace("\"clipboard_write\":false", "\"clipboard_write\":true")
+                .replace("\"files_write\":false", "\"files_write\":true");
+        final java.io.File[] stagingRef = new java.io.File[1];
+        final boolean[] stagingPresentAtCancel = new boolean[1];
+        WorkTestBridge failingBridge = new WorkTestBridge() {
+            @Override
+            public boolean cancelFile(long transferId) {
+                stagingPresentAtCancel[0] = stagingRef[0] != null && stagingRef[0].exists();
+                return super.cancelFile(transferId);
+            }
+        };
+        failingBridge.copyClipboardFilesThrows = throwsFailure;
+        failingBridge.copyClipboardFilesResult = false;
+        WorkSessionController controller = new WorkSessionController(
+                client(), failingBridge, certDer, host, Runnable::run, Runnable::run);
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(both));
+        controller.refresh(true);
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        controller.start();
+        assertTrue(controller.isConnected());
+
+        java.io.File staging = java.io.File.createTempFile("copy-fail", ".part",
+                app.getCacheDir());
+        java.nio.file.Files.write(staging.toPath(), "abc".getBytes(StandardCharsets.UTF_8));
+        stagingRef[0] = staging;
+        int errorsBefore = host.errors.size();
+        assertTrue(controller.state().sendClipboardFile("clip.txt", 3, sha,
+                staging.getAbsolutePath(), controller.state().currentAttachmentIdentity()));
+
+        assertEquals("Prepared native upload must be cancelled exactly once",
+                Collections.singletonList(1L), failingBridge.cancelledFiles);
+        assertTrue("Native cancellation must precede Java staging cleanup",
+                stagingPresentAtCancel[0]);
+        assertFalse("Java staging must be removed after native cancellation", staging.exists());
+        assertEquals("Failed announcement must never reach beginClipboardFile",
+                0, failingBridge.clipboardFileBegins.size());
+        assertEquals(1, failingBridge.copiedClipboardFiles.size());
+        assertTrue(host.errors.size() > errorsBefore);
+        assertEquals("clipboard upload", host.errors.get(host.errors.size() - 1)[0]);
+        WorkHostState.FileTransfer failed = controller.state().transfers().get(0);
+        assertEquals("failed", failed.state);
+        controller.release();
+    }
+
+    @Test
+    public void clipboardUploadCopyRejectionCancelsPreparedNativeUploadBeforeStagingCleanup()
+            throws Exception {
+        assertClipboardCopyFailureCancelsPreparedUploadBeforeStagingCleanup(false);
+    }
+
+    @Test
+    public void clipboardUploadCopyExceptionCancelsPreparedNativeUploadBeforeStagingCleanup()
+            throws Exception {
+        assertClipboardCopyFailureCancelsPreparedUploadBeforeStagingCleanup(true);
+    }
+
+    @Test
+    public void rejectedClipboardUploadPreparationDoesNotCancelOrResurrectTransfer()
+            throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        String both = STATUS_ACTIVE
+                .replace("\"clipboard_write\":false", "\"clipboard_write\":true")
+                .replace("\"files_write\":false", "\"files_write\":true");
+        WorkTestBridge rejectedBridge = new WorkTestBridge();
+        rejectedBridge.prepareClipboardUploadResult = false;
+        WorkSessionController controller = new WorkSessionController(
+                client(), rejectedBridge, certDer, host, Runnable::run, Runnable::run);
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(both));
+        controller.refresh(true);
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        controller.start();
+        assertTrue(controller.isConnected());
+
+        java.io.File staging = java.io.File.createTempFile("rejected-prep", ".part",
+                app.getCacheDir());
+        java.nio.file.Files.write(staging.toPath(), "abc".getBytes(StandardCharsets.UTF_8));
+        int errorsBefore = host.errors.size();
+        assertTrue(controller.state().sendClipboardFile("rejected.txt", 3, sha,
+                staging.getAbsolutePath(), controller.state().currentAttachmentIdentity()));
+
+        assertFalse("Rejected preparation staging must be removed", staging.exists());
+        assertTrue("Rejected preparation must not issue a native cancellation",
+                rejectedBridge.cancelledFiles.isEmpty());
+        assertTrue(rejectedBridge.copiedClipboardFiles.isEmpty());
+        assertTrue(rejectedBridge.clipboardFileBegins.isEmpty());
+        assertTrue(host.errors.size() > errorsBefore);
+        assertEquals("clipboard upload", host.errors.get(host.errors.size() - 1)[0]);
+        WorkHostState.FileTransfer failed = controller.state().transfers().get(0);
+        assertEquals("failed", failed.state);
+        controller.release();
+    }
+
+    @Test
+    public void hostUploadPublicationFailureAfterClipboardUploadFailsWithoutFalseSuccess()
+            throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        String both = STATUS_ACTIVE
+                .replace("\"clipboard_write\":false", "\"clipboard_write\":true")
+                .replace("\"files_write\":false", "\"files_write\":true");
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(both));
+        WorkSessionController controller = controller();
+        controller.refresh(true);
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        controller.start();
+        assertTrue(controller.isConnected());
+
+        java.io.File dir = new java.io.File(app.getCacheDir(), "work-files");
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        java.io.File first = java.io.File.createTempFile("pub-fail", ".part", dir);
+        java.io.File unrelated = java.io.File.createTempFile("pub-keep", ".part", dir);
+        java.nio.file.Files.write(first.toPath(), "abc".getBytes(StandardCharsets.UTF_8));
+        java.nio.file.Files.write(unrelated.toPath(), "keep".getBytes(StandardCharsets.UTF_8));
+        assertTrue(controller.state().sendClipboardFile("clip.txt", 3, sha,
+                first.getAbsolutePath(), controller.state().currentAttachmentIdentity()));
+        assertEquals(1, bridge.copiedClipboardFiles.size());
+        assertEquals(1, bridge.clipboardFileBegins.size());
+
+        // The host replaced the clipboard destination after staging the final byte.
+        bridge.fileEvents.add(new WorkSessionBridge.FileEvent(
+                1L, "clip.txt", "upload", "failed", 0, 3, "upload_publication_failed"));
+        controller.pollLive();
+
+        assertFalse("Failed publication must delete only its owned staging", first.exists());
+        assertTrue("Unrelated staging must survive", unrelated.exists());
+        WorkHostState.FileTransfer failed = controller.state().transfers().get(0);
+        assertEquals("failed", failed.state);
+        assertFalse("Publication failure must never be reported as success",
+                "done".equals(failed.state));
+        assertEquals(app.getString(com.limelight.R.string.ws_err_upload_publication_failed),
+                controller.state().lastError());
+
+        // A fresh clipboard upload is not wedged by the failed publication.
+        java.io.File second = java.io.File.createTempFile("pub-next", ".part", dir);
+        java.nio.file.Files.write(second.toPath(), "xyz".getBytes(StandardCharsets.UTF_8));
+        assertTrue(controller.state().sendClipboardFile("next.txt", 3, sha,
+                second.getAbsolutePath(), controller.state().currentAttachmentIdentity()));
+        assertEquals(2, bridge.copiedClipboardFiles.size());
+        assertEquals(2, bridge.clipboardFileBegins.size());
+        bridge.fileEvents.add(new WorkSessionBridge.FileEvent(
+                2L, "next.txt", "upload", "done", 3, 3, null));
+        controller.pollLive();
+        assertFalse(second.exists());
+        assertEquals("done", controller.state().transfers().get(1).state);
+        unrelated.delete();
+    }
+
+    @Test
+    public void lossOfControlDuringDeferredWorkerClipboardUploadCancelsAndRetiresWithoutWire()
+            throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        String both = STATUS_ACTIVE
+                .replace("\"clipboard_write\":false", "\"clipboard_write\":true")
+                .replace("\"files_write\":false", "\"files_write\":true");
+        final List<Runnable> deferredWorker = new ArrayList<>();
+        WorkTestBridge deferredBridge = new WorkTestBridge();
+        RecordingHost deferredHost = new RecordingHost();
+        deferredHost.context = app;
+        WorkSessionController controller = new WorkSessionController(
+                client(), deferredBridge, certDer, deferredHost,
+                deferredWorker::add, Runnable::run);
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(both));
+        controller.refresh(true);
+        while (!deferredWorker.isEmpty()) deferredWorker.remove(0).run();
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        controller.start();
+        while (!deferredWorker.isEmpty()) deferredWorker.remove(0).run();
+        assertTrue(controller.isConnected());
+
+        java.io.File dir = new java.io.File(app.getCacheDir(), "work-files");
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        java.io.File owned = java.io.File.createTempFile("worker-clip-", ".part", dir);
+        java.io.File unrelated = java.io.File.createTempFile("worker-other-", ".part", dir);
+        java.nio.file.Files.write(owned.toPath(), "abc".getBytes(StandardCharsets.UTF_8));
+        java.nio.file.Files.write(unrelated.toPath(), "keep".getBytes(StandardCharsets.UTF_8));
+        deferredBridge.clipboardFilesWriteLive = true;
+        assertTrue(controller.state().sendClipboardFile("worker.txt", 3, sha,
+                owned.getAbsolutePath(), controller.state().currentAttachmentIdentity()));
+        assertEquals(1, deferredWorker.size());
+        assertTrue(owned.exists());
+        assertTrue(deferredBridge.copiedClipboardFiles.isEmpty());
+
+        controller.applyStatusJson(Json.parseObject(
+                both.replace("\"role\":\"control\"", "\"role\":\"viewer\"")));
+        assertFalse(owned.exists());
+        assertTrue(unrelated.exists());
+        assertEquals(Collections.singletonList(1L), deferredBridge.cancelledFiles);
+        assertTrue(controller.state().transfers().stream()
+                .anyMatch(t -> t.clipboard && "failed".equals(t.state)));
+        while (!deferredWorker.isEmpty()) deferredWorker.remove(0).run();
+        assertTrue("Lost-control worker must not announce clipboard files",
+                deferredBridge.copiedClipboardFiles.isEmpty());
+        assertTrue("Lost-control worker must not begin clipboard files",
+                deferredBridge.clipboardFileBegins.isEmpty());
+        unrelated.delete();
     }
 
     @Test
@@ -949,6 +1459,160 @@ public class WorkSessionControllerTest {
     }
 
     @Test
+    public void confirmedSwitchRebindsPendingStagingAndBridgeTicketAcrossAppsAndDesktop()
+            throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        String binding1 = "fee1471200c4413891d90e8c64980b17";
+        String binding2 = "b59e25a0250d4c6997dc645da1169197";
+        String binding3 = "0102030405060708090a0b0c0d0e0f10";
+        String status = STATUS_ACTIVE
+                .replace("\"files_write\":false", "\"files_write\":true")
+                .replace("\"clipboard_write\":false", "\"clipboard_write\":true")
+                .replace("\"displays\":2", "\"capabilities\":{\"files_download\":true,"
+                        + "\"desktop_presentation\":true},\"displays\":2");
+        final String[] currentScope = {"apps"};
+        final String[] currentBinding = {binding1};
+        NativeApiTransport dynamic = (ep, op, arg) -> {
+            if ("workstation.session".equals(op)) {
+                Json.Obj req = Json.parseObject(arg);
+                Json.Obj action = req.optObject("action");
+                if (action != null && "switch_presentation".equals(action.getString("action"))) {
+                    String target = action.getString("target");
+                    currentBinding[0] = "desktop".equals(target) ? binding2 : binding3;
+                    currentScope[0] = target;
+                    long requestId = req.getUnsignedLong("request_id");
+                    return NativeApiFixtures.ok("{\"result\":\"ticket\",\"request_id\":"
+                            + requestId + ",\"ticket\":{\"attachment_token\":\"opaque-attachment\","
+                            + "\"generation\":2,\"role\":\"control\",\"scope\":\"" + target
+                            + "\",\"resume_binding\":\"" + currentBinding[0]
+                            + "\",\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}");
+                }
+                return NativeApiFixtures.ok("{\"result\":\"ticket\",\"request_id\":1,"
+                        + "\"ticket\":{\"attachment_token\":\"opaque-attachment\","
+                        + "\"generation\":2,\"role\":\"control\",\"scope\":\"apps\","
+                        + "\"resume_binding\":\"" + binding1 + "\","
+                        + "\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}");
+            }
+            return transport.request(ep, op, arg);
+        };
+        ComputerDetails hostPc = NativeApiFixtures.nativeHost("pc", "PC", true);
+        HostEndpoint endpoint = HostEndpoint.of(hostPc, "unique", NativeApiFixtures.crypto());
+        WorkTestBridge switchBridge = new WorkTestBridge() {
+            @Override public boolean controlChannel(@NonNull String opJson) {
+                calls.add("controlChannel");
+                return true;
+            }
+        };
+        WorkSessionController controller = new WorkSessionController(
+                new NativeApiClient(dynamic, endpoint), switchBridge, certDer, host,
+                Runnable::run, Runnable::run);
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(status));
+        controller.refresh(true);
+        controller.start();
+        assertEquals("apps", controller.state().currentAttachmentIdentity().scope);
+
+        // Start one active direct download (pending map + staging file).
+        transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                "{\"revision\":4,\"generation\":2,\"request_id\":3,\"policy_revision\":9,"
+                        + "\"shares\":[{\"share_id\":3,\"name\":\"Docs\",\"read_only\":false}]}"));
+        controller.state().refreshShares();
+        transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                "{\"revision\":5,\"generation\":2,\"request_id\":4,\"policy_revision\":9,"
+                        + "\"entries\":[{\"entry_id\":55,\"name\":\"report.txt\","
+                        + "\"is_dir\":false,\"size\":3,\"version\":4,\"sha256\":\"" + sha + "\"}]}"));
+        controller.state().openShare(controller.state().shares().get(0));
+        NativeWorkstation.FileEntrySummary entry = controller.state().directoryEntries().get(0);
+        transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                "{\"revision\":5,\"generation\":2,\"request_id\":5,\"policy_revision\":9,"
+                        + "\"entry\":{\"entry_id\":55,\"name\":\"report.txt\",\"is_dir\":false,"
+                        + "\"size\":3,\"version\":4,\"sha256\":\"" + sha + "\"}}"));
+        android.net.Uri safTarget = android.net.Uri.parse(
+                "content://com.android.externalstorage.documents/document/primary:report.txt");
+        controller.state().downloadEntry(entry, safTarget);
+        assertEquals(1, switchBridge.fileBegins.size());
+        java.io.File downloadStage = new java.io.File(switchBridge.fileBegins.get(0).split("\\|")[9]);
+        java.nio.file.Files.write(downloadStage.toPath(), new byte[0]);
+        assertTrue(downloadStage.isFile());
+        assertTrue(controller.state().transfers().get(0).isInProgress());
+
+        WorkHostState.AttachmentIdentity initial = controller.state().currentAttachmentIdentity();
+        assertNotNull(initial);
+        controller.state().switchToFullDesktopDisconnectingViewers(
+                Collections.emptySet(), initial);
+        assertEquals(1, switchBridge.applyPresentationSwitchCount);
+        assertEquals("desktop", switchBridge.appliedPresentationScope);
+        assertEquals(binding2, switchBridge.appliedPresentationBinding);
+        WorkHostState.AttachmentIdentity desktop = controller.state().currentAttachmentIdentity();
+        assertNotNull(desktop);
+        assertEquals(initial.instanceId, desktop.instanceId);
+        assertEquals(initial.epoch, desktop.epoch);
+        assertEquals("desktop", desktop.scope);
+        assertTrue("Active download staging must survive the confirmed switch",
+                downloadStage.isFile());
+        assertTrue("Active download state must survive the confirmed switch",
+                controller.state().transfers().get(0).isInProgress());
+
+        // Matching video bind commits Desktop, then the active download pauses.
+        switchBridge.videoWorkspace = true;
+        switchBridge.transportEvents.add(new String[]{"video_bound", "video"});
+        controller.pollLive();
+        assertEquals(WorkHostState.PresentationKind.FULL_DESKTOP,
+                controller.state().presentationKind());
+        switchBridge.fileEvents.add(new WorkSessionBridge.FileEvent(
+                1L, "report.txt", "download", "resumable", 0, 3, null));
+        controller.pollLive();
+        assertFalse(controller.state().transfers().get(0).isInProgress());
+        assertTrue(downloadStage.isFile());
+
+        // Hold one pending clipboard upload because its route is not live yet, then switch back
+        // to Apps and verify its staging and the paused download staging both survive.
+        switchBridge.clipboardFilesWriteLive = false;
+        java.io.File pendingUpload = java.io.File.createTempFile("switch-pending", ".part",
+                app.getCacheDir());
+        assertTrue(controller.state().sendClipboardFile("pending.txt", 3, sha,
+                pendingUpload.getAbsolutePath(), controller.state().currentAttachmentIdentity()));
+        assertTrue(pendingUpload.isFile());
+        assertTrue(switchBridge.clipboardFileBegins.isEmpty());
+        controller.state().setPresentationKind(WorkHostState.PresentationKind.APPS);
+        assertEquals(2, switchBridge.applyPresentationSwitchCount);
+        assertEquals("apps", switchBridge.appliedPresentationScope);
+        assertEquals(binding3, switchBridge.appliedPresentationBinding);
+        WorkHostState.AttachmentIdentity apps = controller.state().currentAttachmentIdentity();
+        assertNotNull(apps);
+        assertEquals(initial.epoch, apps.epoch);
+        assertEquals("apps", apps.scope);
+        assertTrue("Paused download staging must survive the confirmed switch",
+                downloadStage.isFile());
+        assertTrue("Pending clipboard upload staging must survive the confirmed switch",
+                pendingUpload.isFile());
+
+        // Rebind the pending clipboard upload route: queued staging must still dispatch and
+        // survive under the new identity instead of being deleted as stale.
+        switchBridge.clipboardFilesWriteLive = true;
+        controller.pollLive();
+        assertEquals(1, switchBridge.clipboardFileBegins.size());
+        assertTrue(pendingUpload.isFile());
+
+        // A terminal event for the paused download still finds its rebound pending map entry,
+        // deletes only that owned staging and projects the cancellation.
+        switchBridge.fileEvents.add(new WorkSessionBridge.FileEvent(
+                1L, "report.txt", "download", "cancelled", 0, 3, null));
+        controller.pollLive();
+        assertFalse("Cancelled download staging must be deleted via the rebound map",
+                downloadStage.exists());
+        assertTrue("The still-active clipboard upload staging must remain",
+                pendingUpload.isFile());
+        // Cleanup owned upload staging through its own cancel event.
+        switchBridge.fileEvents.add(new WorkSessionBridge.FileEvent(
+                2L, "pending.txt", "upload", "cancelled", 0, 3, null));
+        controller.pollLive();
+        assertFalse(pendingUpload.exists());
+        controller.release();
+    }
+
+    @Test
     public void fullDesktopRefusalFallbackAndAudienceDriftKeepAppsAndReconcileHostScope() {
         String statusWithDesktop = STATUS_ACTIVE.replace("\"displays\":2",
                 "\"capabilities\":{\"desktop_presentation\":true},\"displays\":2");
@@ -957,8 +1621,7 @@ public class WorkSessionControllerTest {
                 return true;
             }
         };
-        WorkSessionController controller = new WorkSessionController(
-                client(), videoCapableBridge, certDer, host, Runnable::run, Runnable::run);
+        WorkSessionController controller = controllerEchoingSwitchRequestIds(videoCapableBridge);
         transport.reply("pc", "workstation.status", NativeApiFixtures.ok(statusWithDesktop));
         controller.refresh(true);
         transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
@@ -967,13 +1630,13 @@ public class WorkSessionControllerTest {
 
         // 1. Captured viewer audience drift refuses locally and refreshes viewers (no switch_presentation!).
         transport.reply("pc", "workstation.viewers", NativeApiFixtures.ok(
-                "{\"revision\":8,\"generation\":2,\"viewers\":["
+                "{\"revision\":8,\"generation\":2,\"request_id\":2,\"viewers\":["
                         + "{\"device_id\":\"tablet-1\",\"device_name\":\"Tablet\",\"visit\":10,"
                         + "\"scope\":\"apps\",\"active\":true}]}"));
         controller.state().refreshViewers();
         java.util.Set<String> capturedAudience = controller.state().captureViewerAudienceSnapshot();
         transport.reply("pc", "workstation.viewers", NativeApiFixtures.ok(
-                "{\"revision\":9,\"generation\":2,\"viewers\":["
+                "{\"revision\":9,\"generation\":2,\"request_id\":3,\"viewers\":["
                         + "{\"device_id\":\"tablet-1\",\"device_name\":\"Tablet\",\"visit\":10,"
                         + "\"scope\":\"apps\",\"active\":true},"
                         + "{\"device_id\":\"phone-2\",\"device_name\":\"Phone\",\"visit\":11,"
@@ -982,7 +1645,7 @@ public class WorkSessionControllerTest {
 
         int callsBeforeDrift = transport.calls.size();
         transport.reply("pc", "workstation.viewers", NativeApiFixtures.ok(
-                "{\"revision\":9,\"generation\":2,\"viewers\":["
+                "{\"revision\":9,\"generation\":2,\"request_id\":4,\"viewers\":["
                         + "{\"device_id\":\"tablet-1\",\"device_name\":\"Tablet\",\"visit\":10,"
                         + "\"scope\":\"apps\",\"active\":true},"
                         + "{\"device_id\":\"phone-2\",\"device_name\":\"Phone\",\"visit\":11,"
@@ -998,7 +1661,7 @@ public class WorkSessionControllerTest {
 
         int callsBeforeReauthDrift = transport.calls.size();
         transport.reply("pc", "workstation.viewers", NativeApiFixtures.ok(
-                "{\"revision\":9,\"generation\":2,\"viewers\":[]}"));
+                "{\"revision\":9,\"generation\":2,\"request_id\":5,\"viewers\":[]}"));
         controller.state().switchToFullDesktopReauthorizingViewers(
                 Collections.singletonList(10L), controller.state().currentAttachmentIdentity());
         assertEquals(WorkHostState.PresentationKind.APPS, controller.state().presentationKind());
@@ -1587,7 +2250,9 @@ public class WorkSessionControllerTest {
             WorkTestBridge bgBridge = new WorkTestBridge();
             WorkSessionController bg = new WorkSessionController(
                     client(), bgBridge, certDer, host, bgWorker, Runnable::run);
-            String statusWrite = STATUS_ACTIVE.replace("\"files_write\":false", "\"files_write\":true");
+            String statusWrite = STATUS_ACTIVE
+                    .replace("\"clipboard_write\":false", "\"clipboard_write\":true")
+                    .replace("\"files_write\":false", "\"files_write\":true");
             transport.reply("pc", "workstation.status", NativeApiFixtures.ok(statusWrite));
             bg.refresh(true);
             bgWorker.submit(() -> { }).get();
@@ -2084,6 +2749,314 @@ public class WorkSessionControllerTest {
         assertEquals("Late native download done must keep cancelled state without SAF publish",
                 "cancelled", controller.state().transfers().get(0).state);
         assertEquals("Orphan native committed fd must be adopted/closed", 1, orphanFdClosed[0]);
+    }
+
+
+    private static String boundTicket(String token, long generation, String role, String scope,
+                                      @Nullable String binding) {
+        String bindingJson = binding == null ? "" : ",\"resume_binding\":\"" + binding + "\"";
+        return "{\"result\":\"ticket\",\"request_id\":1,\"ticket\":{"
+                + "\"attachment_token\":\"" + token + "\",\"generation\":" + generation
+                + ",\"role\":\"" + role + "\",\"scope\":\"" + scope + "\""
+                + bindingJson
+                + ",\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}";
+    }
+
+    private static String downloadStatus() {
+        return STATUS_ACTIVE.replace("\"displays\":2",
+                "\"capabilities\":{\"files_download\":true},\"displays\":2");
+    }
+
+    private static void scriptDownload(WorkSessionController controller,
+                                       NativeApiFixtures.FakeTransport transport,
+                                       String sha, String name, String target) {
+        transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                "{\"revision\":4,\"generation\":2,\"request_id\":2,\"policy_revision\":9,"
+                        + "\"shares\":[{\"share_id\":3,\"name\":\"Docs\",\"read_only\":false}]}"));
+        controller.state().refreshShares();
+        transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                "{\"revision\":5,\"generation\":2,\"request_id\":3,\"policy_revision\":9,"
+                        + "\"entries\":[{\"entry_id\":55,\"name\":\"" + name + "\","
+                        + "\"is_dir\":false,\"size\":3,\"version\":4,\"sha256\":\"" + sha + "\"}]}"));
+        controller.state().openShare(controller.state().shares().get(0));
+        transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                "{\"revision\":5,\"generation\":2,\"request_id\":4,\"policy_revision\":9,"
+                        + "\"entry\":{\"entry_id\":55,\"name\":\"" + name + "\",\"is_dir\":false,"
+                        + "\"size\":3,\"version\":4,\"sha256\":\"" + sha + "\"}}"));
+        controller.state().downloadEntry(controller.state().directoryEntries().get(0),
+                android.net.Uri.parse(target));
+    }
+
+    @Test
+    public void boundPlusOneDownloadSurvivesDeliberateDisconnectAndNeedsExplicitConsent()
+            throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        bridge.reconnectSupported = true;
+        String binding = "fee1471200c4413891d90e8c64980b17";
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(downloadStatus()));
+        WorkSessionController controller = controller();
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("first-token", 2, "control", "e3f9c2a1b6d548e0", binding)));
+        controller.refresh(true);
+        controller.start();
+        assertEquals(1, bridge.attachCount);
+        scriptDownload(controller, transport, sha, "report.bin",
+                "content://com.limelight.test.resume/doc/1");
+        assertEquals(1, bridge.fileBegins.size());
+        String stagePath = bridge.fileBegins.get(0).split("\\|")[9];
+        java.io.File stage = new java.io.File(stagePath);
+        assertTrue(stage.isFile());
+        bridge.fileEvents.add(new WorkSessionBridge.FileEvent(
+                1L, "report.bin", "download", "resumable", 12, 3, null));
+        controller.pollLive();
+        assertTrue(controller.state().transfers().get(0).isResumable());
+
+        // Explicit Disconnect keeps the retained handle and staged file for a later resume.
+        transport.reply("pc", "workstation.session",
+                NativeApiFixtures.ok(HANDOFF_RELEASED_JSON));
+        controller.disconnect();
+        assertFalse(controller.isConnected());
+        assertEquals("Explicit disconnect must suspend, not destroy, the native handle",
+                1, bridge.suspendCount);
+        assertEquals(0, bridge.detachCount);
+        assertTrue("Staged file must survive deliberate disconnect", stage.isFile());
+        assertTrue(controller.state().isDetached());
+        assertTrue(controller.state().hasRetainedResumeState());
+
+        // Same host/pairing, control scope, exact +1 generation and matching binding.
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("second-token", 3, "control", "e3f9c2a1b6d548e0", binding)));
+        controller.resume();
+        assertTrue(controller.isConnected());
+        assertTrue(controller.state().hasAttachment());
+        assertEquals(3L, controller.state().generation());
+        assertTrue(controller.state().transfers().get(0).isResumable());
+        assertTrue(stage.isFile());
+
+        // No auto-replay or auto-publish without explicit fresh consent.
+        assertFalse(controller.resumeTransfer("1", false));
+        assertTrue(bridge.resumedFiles.isEmpty());
+        assertTrue(controller.state().transfers().get(0).isResumable());
+        assertTrue(controller.resumeTransfer("1", true));
+        assertEquals(Collections.singletonList(1L), bridge.resumedFiles);
+        assertFalse(controller.toString().contains(binding));
+        assertFalse(controller.state().toString().contains(binding));
+        assertFalse(controller.state().lastTicket().toString().contains(binding));
+    }
+
+    @Test
+    public void uiDisconnectThroughStateKeepsResumableTransfersLikeTheControllerPath()
+            throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        bridge.reconnectSupported = true;
+        String binding = "fee1471200c4413891d90e8c64980b17";
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(downloadStatus()));
+        WorkSessionController controller = controller();
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("first-token", 2, "control", "e3f9c2a1b6d548e0", binding)));
+        controller.refresh(true);
+        controller.start();
+        scriptDownload(controller, transport, sha, "report.bin",
+                "content://com.limelight.test.resume/doc/1");
+        String stagePath = bridge.fileBegins.get(0).split("\\|")[9];
+        java.io.File stage = new java.io.File(stagePath);
+        bridge.fileEvents.add(new WorkSessionBridge.FileEvent(
+                1L, "report.bin", "download", "resumable", 12, 3, null));
+        controller.pollLive();
+        assertTrue(controller.state().transfers().get(0).isResumable());
+
+        // WorkOverviewView and WorkToolbar call WorkHostState.disconnect() directly.
+        transport.reply("pc", "workstation.session",
+                NativeApiFixtures.ok(HANDOFF_RELEASED_JSON));
+        controller.state().disconnect();
+        assertFalse(controller.isConnected());
+        assertEquals("UI Disconnect must suspend, not destroy, the native handle",
+                1, bridge.suspendCount);
+        assertEquals(0, bridge.detachCount);
+        assertTrue("Staged file must survive a UI Disconnect", stage.isFile());
+        assertTrue(controller.state().isDetached());
+        assertTrue(controller.state().hasRetainedResumeState());
+        assertTrue(controller.state().transfers().get(0).isResumable());
+    }
+
+    @Test
+    public void boundPlusOneUploadSurvivesDeliberateDisconnectAndResumesAfterConsent()
+            throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        bridge.reconnectSupported = true;
+        String binding = "fee1471200c4413891d90e8c64980b17";
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        String status = STATUS_ACTIVE.replace("\"files_write\":false", "\"files_write\":true");
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(status));
+        WorkSessionController controller = controller();
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("first-token", 2, "control", "e3f9c2a1b6d548e0", binding)));
+        controller.refresh(true);
+        controller.start();
+        java.io.File stage = java.io.File.createTempFile("bound-upload", ".part",
+                app.getCacheDir());
+        transport.reply("pc", "workstation.files", NativeApiFixtures.ok(
+                "{\"revision\":6,\"generation\":2,\"request_id\":6,\"policy_revision\":9,"
+                        + "\"upload\":{\"share_id\":3,\"source_id\":11,\"destination_id\":12,"
+                        + "\"version\":6,\"policy_revision\":9}}"));
+        controller.state().prepareUpload(3, null, "new.txt", 3, sha, stage.getAbsolutePath());
+        assertEquals(1, bridge.fileBegins.size());
+        assertTrue(stage.isFile());
+        bridge.fileEvents.add(new WorkSessionBridge.FileEvent(
+                1L, "new.txt", "upload", "resumable", 10, 3, null));
+        controller.pollLive();
+        assertTrue(controller.state().transfers().get(0).isResumable());
+
+        transport.reply("pc", "workstation.session",
+                NativeApiFixtures.ok(HANDOFF_RELEASED_JSON));
+        controller.disconnect();
+        assertEquals(1, bridge.suspendCount);
+        assertTrue(stage.isFile());
+
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("second-token", 3, "control", "e3f9c2a1b6d548e0", binding)));
+        controller.resume();
+        assertTrue(controller.isConnected());
+        assertTrue(stage.isFile());
+        assertFalse(controller.resumeTransfer("1", false));
+        assertTrue(bridge.resumedFiles.isEmpty());
+        assertTrue(controller.resumeTransfer("1", true));
+        assertEquals(Collections.singletonList(1L), bridge.resumedFiles);
+    }
+
+    @Test
+    public void changedBindingOnPlusOneDeletesStagedDownloadAndCannotResume() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        bridge.reconnectSupported = true;
+        String binding = "fee1471200c4413891d90e8c64980b17";
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(downloadStatus()));
+        WorkSessionController controller = controller();
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("first-token", 2, "control", "e3f9c2a1b6d548e0", binding)));
+        controller.refresh(true);
+        controller.start();
+        scriptDownload(controller, transport, sha, "secret.bin",
+                "content://com.limelight.test.mismatch/doc/1");
+        String stagePath = bridge.fileBegins.get(0).split("\\|")[9];
+        java.io.File stage = new java.io.File(stagePath);
+        assertTrue(stage.isFile());
+        bridge.fileEvents.add(new WorkSessionBridge.FileEvent(
+                1L, "secret.bin", "download", "resumable", 12, 3, null));
+        controller.pollLive();
+        transport.reply("pc", "workstation.session",
+                NativeApiFixtures.ok(HANDOFF_RELEASED_JSON));
+        controller.disconnect();
+        assertTrue(stage.isFile());
+
+        // A different binding must discard retained state and staged files.
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("second-token", 3, "control", "e3f9c2a1b6d548e0",
+                        "b59e25a0250d4c6997dc645da1169197")));
+        controller.resume();
+        assertTrue(controller.isConnected());
+        assertFalse("Mismatched binding must delete staged file", stage.exists());
+        assertTrue(controller.state().transfers().isEmpty());
+        assertFalse(controller.resumeTransfer("1", true));
+        assertTrue(bridge.resumedFiles.isEmpty());
+    }
+
+    @Test
+    public void lostPermissionWhileDetachedDeletesStagingAndRegrantCannotRevive()
+            throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        bridge.reconnectSupported = true;
+        String binding = "fee1471200c4413891d90e8c64980b17";
+        String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(downloadStatus()));
+        WorkSessionController controller = controller();
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("first-token", 2, "control", "e3f9c2a1b6d548e0", binding)));
+        controller.refresh(true);
+        controller.start();
+        scriptDownload(controller, transport, sha, "regrant.bin",
+                "content://com.limelight.test.regrant/doc/1");
+        String stagePath = bridge.fileBegins.get(0).split("\\|")[9];
+        java.io.File stage = new java.io.File(stagePath);
+        assertTrue(stage.isFile());
+        bridge.fileEvents.add(new WorkSessionBridge.FileEvent(
+                1L, "regrant.bin", "download", "resumable", 12, 3, null));
+        bridge.connected = false;
+        bridge.transportEvents.add(new String[]{"connection_lost", null});
+        controller.pollLive();
+        assertTrue(controller.state().isDetached());
+        assertTrue(controller.state().hasRetainedResumeState());
+
+        String detachedNoRead = downloadStatus()
+                .replace("\"revision\":7", "\"revision\":8")
+                .replace("\"phase\":\"active\"", "\"phase\":\"detached\"")
+                .replace("\"controller\":{\"role\":\"control\",\"device\":\"Laptop\",\"since_unix_ms\":1792303200000},", "")
+                .replace("\"files_read\":true", "\"files_read\":false");
+        controller.applyStatusJson(Json.parseObject(detachedNoRead));
+        assertFalse("Lost permission must delete retained staging", stage.exists());
+        assertTrue(controller.state().transfers().isEmpty());
+        assertFalse(controller.state().hasRetainedResumeState());
+
+        String regranted = detachedNoRead
+                .replace("\"revision\":8", "\"revision\":9")
+                .replace("\"files_read\":false", "\"files_read\":true");
+        controller.applyStatusJson(Json.parseObject(regranted));
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("second-token", 3, "control", "e3f9c2a1b6d548e0", binding)));
+        controller.resume();
+        assertTrue(controller.state().transfers().isEmpty());
+        assertFalse(controller.resumeTransfer("1", true));
+        assertTrue(bridge.resumedFiles.isEmpty());
+    }
+
+    @Test
+    public void staleResumeWorkerCannotActOnANewerAttachment() {
+        String binding = "fee1471200c4413891d90e8c64980b17";
+        List<Runnable> deferredWorker = new ArrayList<>();
+        WorkTestBridge staleBridge = new WorkTestBridge();
+        WorkSessionController controller = new WorkSessionController(
+                client(), staleBridge, certDer, host, deferredWorker::add, Runnable::run);
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(STATUS_ACTIVE
+                .replace("\"files_write\":false", "\"files_write\":true")));
+        controller.refresh(true);
+        while (!deferredWorker.isEmpty()) deferredWorker.remove(0).run();
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("first-token", 2, "control", "e3f9c2a1b6d548e0", binding)));
+        controller.start();
+        while (!deferredWorker.isEmpty()) deferredWorker.remove(0).run();
+        assertTrue(controller.isConnected());
+        controller.state().setTransfers(Collections.singletonList(
+                new WorkHostState.FileTransfer("7", "draft.txt", "upload", 10, 100,
+                        "resumable", true, false)));
+        assertTrue(controller.state().resumeTransfer("7", true));
+        assertEquals(1, deferredWorker.size());
+        Runnable staleResume = deferredWorker.remove(0);
+
+        // Replace the attachment before the old worker runs.
+        transport.reply("pc", "workstation.session",
+                NativeApiFixtures.ok(HANDOFF_RELEASED_JSON));
+        controller.disconnect();
+        while (!deferredWorker.isEmpty()) deferredWorker.remove(0).run();
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                boundTicket("new-token", 2, "control", "e3f9c2a1b6d548e0", binding)));
+        controller.resume();
+        while (!deferredWorker.isEmpty()) deferredWorker.remove(0).run();
+        assertTrue(controller.isConnected());
+        controller.state().setTransfers(Collections.singletonList(
+                new WorkHostState.FileTransfer("7", "draft.txt", "upload", 10, 100,
+                        "resumable", true, false)));
+
+        staleResume.run();
+        assertTrue("Stale resume callback must not resume on the newer attachment",
+                staleBridge.resumedFiles.isEmpty());
+        assertTrue(controller.state().transfers().get(0).isResumable());
     }
 
 }

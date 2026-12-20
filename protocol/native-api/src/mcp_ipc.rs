@@ -25,8 +25,125 @@ pub const IPC_PROTOCOL_VERSION: u32 = 1;
 pub const MAX_IPC_REQUEST_BYTES: usize = 64 * 1024;
 /// Hard upper bound on a serialized IPC response frame (16 MiB).
 pub const MAX_IPC_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+/// Default deadline in milliseconds for control, input, clipboard, and diagnostic commands.
+pub const DEFAULT_CONTROL_DEADLINE_MS: u64 = 2_000;
+/// Default deadline in milliseconds for screen capture commands.
+pub const DEFAULT_CAPTURE_DEADLINE_MS: u64 = 5_000;
 /// Default global panic kill-switch hotkey chord.
 pub const DEFAULT_PANIC_HOTKEY: &str = "Ctrl+Alt+Esc";
+
+/// Sanitizes a Windows pipe scope token (e.g., SID or username) so it is safe
+/// as a named-pipe suffix. Returns `None` if no valid ASCII characters remain.
+pub fn sanitize_windows_pipe_scope(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut out = String::with_capacity(trimmed.len().min(96));
+    let mut prev_dash = false;
+    for ch in trimmed.chars() {
+        if out.len() >= 96 {
+            break;
+        }
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '.' {
+            out.push(ch);
+            prev_dash = false;
+        } else if !prev_dash && !out.is_empty() {
+            out.push('-');
+            prev_dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    if out.is_empty() { None } else { Some(out) }
+}
+
+/// Builds the canonical Windows named-pipe path for an MCP bridge endpoint.
+///
+/// Format: `\\.\pipe\rubylight-mcp-<kind>` (unscoped) or
+/// `\\.\pipe\rubylight-mcp-<kind>-<scope>` (scoped to the current user).
+pub fn windows_pipe_name(kind: &str, scope: Option<&str>) -> String {
+    let clean_kind = sanitize_windows_pipe_scope(kind)
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_else(|| "host".to_owned());
+    match scope.and_then(sanitize_windows_pipe_scope) {
+        Some(clean_scope) => format!(r"\\.\pipe\rubylight-mcp-{clean_kind}-{clean_scope}"),
+        None => format!(r"\\.\pipe\rubylight-mcp-{clean_kind}"),
+    }
+}
+
+/// Returns a sanitized per-user Windows named-pipe scope derived from the
+/// current account environment, matching across `rubylight-mcp`, Desktop, and Host.
+// Windows account scoping via environment variables (no extra crate deps).
+#[cfg(windows)]
+pub fn current_windows_pipe_scope() -> Option<String> {
+    for key in ["RUBYLIGHT_MCP_PIPE_SCOPE", "USERNAME", "USER"] {
+        if let Ok(val) = std::env::var(key)
+            && let Some(scope) = sanitize_windows_pipe_scope(&val)
+        {
+            return Some(scope);
+        }
+    }
+    None
+}
+
+/// Non-Windows platforms use Unix domain sockets rather than named pipes.
+// Non-Windows fallback returning None for Windows pipe scoping.
+#[cfg(not(windows))]
+pub fn current_windows_pipe_scope() -> Option<String> {
+    None
+}
+
+/// Returns the canonical default IPC endpoint for Nightjar Desktop.
+pub fn default_desktop_endpoint() -> String {
+    #[cfg(windows)]
+    {
+        windows_pipe_name("desktop", current_windows_pipe_scope().as_deref())
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
+            && !runtime.is_empty()
+        {
+            return std::path::PathBuf::from(runtime)
+                .join("nightjar-mcp")
+                .join("mcp.sock")
+                .to_string_lossy()
+                .into_owned();
+        }
+        std::env::temp_dir()
+            .join("nightjar-mcp")
+            .join("mcp.sock")
+            .to_string_lossy()
+            .into_owned()
+    }
+}
+
+/// Returns the canonical default IPC endpoint for Rubylight Host.
+pub fn default_host_endpoint() -> String {
+    #[cfg(windows)]
+    {
+        windows_pipe_name("host", current_windows_pipe_scope().as_deref())
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
+            && !runtime.is_empty()
+        {
+            return std::path::PathBuf::from(runtime)
+                .join("rubylight")
+                .join("mcp.sock")
+                .to_string_lossy()
+                .into_owned();
+        }
+        std::env::temp_dir()
+            .join("rubylight-mcp")
+            .join("mcp.sock")
+            .to_string_lossy()
+            .into_owned()
+    }
+}
 
 /// Formats a redacted audit summary for clipboard operations so secret values
 /// are never persisted in the audit ring buffer or HUD snapshots.
@@ -100,6 +217,261 @@ pub struct McpIpcRequest {
     pub version: u32,
     pub profile: McpProfile,
     pub op: McpOp,
+}
+
+/// Additive deadline-aware envelope wrapping [`McpIpcRequest`] so bridges can
+/// reject stale or expired commands before execution.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct McpEnvelope {
+    pub request: McpIpcRequest,
+    /// Optional deadline budget in milliseconds relative to `sent_at_ms`.
+    /// Defaults to [`DEFAULT_CONTROL_DEADLINE_MS`] for control actions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline_ms: Option<u64>,
+    /// Optional sender monotonic/epoch timestamp in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_at_ms: Option<u64>,
+}
+
+impl McpEnvelope {
+    /// Returns the default deadline budget in milliseconds for `op`.
+    pub fn default_deadline_ms(op: &McpOp) -> u64 {
+        match op {
+            McpOp::ScreenCapture { .. } => DEFAULT_CAPTURE_DEADLINE_MS,
+            _ => DEFAULT_CONTROL_DEADLINE_MS,
+        }
+    }
+
+    /// Constructs a new deadline-aware envelope with sensible defaults.
+    pub fn new(request: McpIpcRequest, sent_at_ms: u64, deadline_ms: Option<u64>) -> Self {
+        let budget = deadline_ms.unwrap_or_else(|| Self::default_deadline_ms(&request.op));
+        Self {
+            request,
+            deadline_ms: Some(budget),
+            sent_at_ms: Some(sent_at_ms),
+        }
+    }
+
+    /// Returns remaining milliseconds before expiry at `now_ms`, if a deadline is set.
+    pub fn remaining_ms(&self, now_ms: u64) -> Option<u64> {
+        let sent = self.sent_at_ms?;
+        let budget = self.deadline_ms?;
+        let expires_at = sent.saturating_add(budget);
+        Some(expires_at.saturating_sub(now_ms))
+    }
+
+    /// Returns `true` when the envelope has exceeded its deadline at `now_ms`.
+    pub fn is_expired(&self, now_ms: u64) -> bool {
+        matches!(self.remaining_ms(now_ms), Some(0))
+    }
+}
+
+/// Bridge identity and capability metadata surfaced by `--doctor` and bridges.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BridgeInfo {
+    pub target: McpTarget,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_guard_config: Option<AgentGuardConfig>,
+    #[serde(default)]
+    pub endpoint: String,
+}
+
+/// Bounded screen-capture request descriptor shared by server and bridges.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaptureRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_height: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<CaptureCrop>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<CaptureFormat>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<u8>,
+    #[serde(default)]
+    pub raw_rgba: bool,
+    #[serde(default)]
+    pub prefer_compressed: bool,
+}
+
+/// Extended bounded screen-capture response descriptor carrying optional
+/// compressed format metadata, frame sequence number, and capture timestamp.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CaptureResponse {
+    pub width: u32,
+    pub height: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rgba_base64: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoded_format: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoded_base64: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<CaptureFormat>,
+    pub geometry: DisplayGeometry,
+    #[serde(default)]
+    pub frame_seq: u64,
+    #[serde(default)]
+    pub timestamp_ms: u64,
+    #[serde(default)]
+    pub frame_hash: u64,
+}
+
+impl From<FrameCaptureResult> for CaptureResponse {
+    fn from(value: FrameCaptureResult) -> Self {
+        let encoded_format = value.format.map(|f| match f {
+            CaptureFormat::Webp => "webp".to_owned(),
+            CaptureFormat::Jpeg => "jpeg".to_owned(),
+            CaptureFormat::Png => "png".to_owned(),
+        });
+        Self {
+            width: value.width,
+            height: value.height,
+            rgba_base64: value.rgba_base64,
+            encoded_format,
+            encoded_base64: value.encoded_base64,
+            format: value.format,
+            geometry: value.geometry,
+            frame_seq: value.seq,
+            timestamp_ms: 0,
+            frame_hash: value.frame_hash,
+        }
+    }
+}
+
+impl From<CaptureResponse> for FrameCaptureResult {
+    fn from(value: CaptureResponse) -> Self {
+        Self {
+            width: value.width,
+            height: value.height,
+            rgba_base64: value.rgba_base64,
+            encoded_base64: value.encoded_base64,
+            format: value.format,
+            geometry: value.geometry,
+            seq: value.frame_seq,
+            frame_hash: value.frame_hash,
+        }
+    }
+}
+
+/// Crops and aspect-preservingly downscales an RGBA8 pixel buffer BEFORE
+/// base64 encoding so 1440p/4K captures stay safely within
+/// [`MAX_IPC_RESPONSE_BYTES`].
+pub fn crop_and_scale_rgba(
+    rgba: &[u8],
+    src_w: u32,
+    src_h: u32,
+    crop: Option<CaptureCrop>,
+    max_width: Option<u32>,
+    max_height: Option<u32>,
+) -> Result<(Vec<u8>, u32, u32), &'static str> {
+    if src_w == 0 || src_h == 0 {
+        return Err("source dimensions must be nonzero");
+    }
+    let expected_len = (src_w as usize)
+        .checked_mul(src_h as usize)
+        .and_then(|px| px.checked_mul(4))
+        .ok_or("source dimensions overflow RGBA buffer size")?;
+    if rgba.len() != expected_len {
+        return Err("RGBA buffer length does not match source dimensions");
+    }
+
+    let (cx, cy, cw, ch) = match crop {
+        Some(rect) => {
+            if rect.width == 0 || rect.height == 0 {
+                return Err("crop width and height must be nonzero");
+            }
+            let end_x = rect
+                .x
+                .checked_add(rect.width)
+                .ok_or("crop x + width overflow")?;
+            let end_y = rect
+                .y
+                .checked_add(rect.height)
+                .ok_or("crop y + height overflow")?;
+            if end_x > src_w || end_y > src_h {
+                return Err("crop rectangle exceeds source frame bounds");
+            }
+            (rect.x, rect.y, rect.width, rect.height)
+        }
+        None => (0, 0, src_w, src_h),
+    };
+
+    let mut scale = 1.0_f64;
+    if let Some(mw) = max_width {
+        if mw == 0 {
+            return Err("max_width must be nonzero");
+        }
+        if cw > mw {
+            scale = scale.min(f64::from(mw) / f64::from(cw));
+        }
+    }
+    if let Some(mh) = max_height {
+        if mh == 0 {
+            return Err("max_height must be nonzero");
+        }
+        if ch > mh {
+            scale = scale.min(f64::from(mh) / f64::from(ch));
+        }
+    }
+
+    let dst_w = if scale < 1.0 {
+        (f64::from(cw) * scale).round().max(1.0) as u32
+    } else {
+        cw
+    };
+    let dst_h = if scale < 1.0 {
+        (f64::from(ch) * scale).round().max(1.0) as u32
+    } else {
+        ch
+    };
+
+    let dst_len = (dst_w as usize)
+        .checked_mul(dst_h as usize)
+        .and_then(|px| px.checked_mul(4))
+        .ok_or("destination dimensions overflow RGBA buffer size")?;
+
+    let src_stride = (src_w as usize) * 4;
+    if dst_w == cw && dst_h == ch {
+        let mut out = Vec::with_capacity(dst_len);
+        let row_bytes = (cw as usize) * 4;
+        for row in 0..ch {
+            let start = ((cy + row) as usize) * src_stride + (cx as usize) * 4;
+            out.extend_from_slice(&rgba[start..start + row_bytes]);
+        }
+        return Ok((out, dst_w, dst_h));
+    }
+
+    // Nearest-center sampling over the cropped region (fast, allocation-minimal, zero deps).
+    let mut out = vec![0u8; dst_len];
+    let dst_stride = (dst_w as usize) * 4;
+    for dy in 0..dst_h {
+        let sy =
+            cy + ((u64::from(dy) * u64::from(ch)) / u64::from(dst_h)).min(u64::from(ch - 1)) as u32;
+        let src_row = (sy as usize) * src_stride;
+        let dst_row = (dy as usize) * dst_stride;
+        for dx in 0..dst_w {
+            let sx = cx
+                + ((u64::from(dx) * u64::from(cw)) / u64::from(dst_w)).min(u64::from(cw - 1))
+                    as u32;
+            let si = src_row + (sx as usize) * 4;
+            let di = dst_row + (dx as usize) * 4;
+            out[di..di + 4].copy_from_slice(&rgba[si..si + 4]);
+        }
+    }
+
+    Ok((out, dst_w, dst_h))
 }
 
 /// Response envelope returned over localhost MCP IPC.
@@ -842,5 +1214,137 @@ mod tests {
     fn request_rejects_unknown_top_level_fields() {
         let bad = r#"{"id":1,"version":1,"profile":"computer_use","op":{"op":"session_status"},"extra":true}"#;
         assert!(serde_json::from_str::<McpIpcRequest>(bad).is_err());
+    }
+
+    #[test]
+    fn canonical_windows_pipe_name_and_scope_sanitization() {
+        assert_eq!(
+            windows_pipe_name("desktop", None),
+            r"\\.\pipe\rubylight-mcp-desktop"
+        );
+        assert_eq!(
+            windows_pipe_name("host", Some("S-1-5-21-1000")),
+            r"\\.\pipe\rubylight-mcp-host-S-1-5-21-1000"
+        );
+        assert_eq!(
+            windows_pipe_name("desktop", Some("Alice Smith\\Work")),
+            r"\\.\pipe\rubylight-mcp-desktop-Alice-Smith-Work"
+        );
+        assert_eq!(sanitize_windows_pipe_scope("   "), None);
+        assert_eq!(sanitize_windows_pipe_scope("///"), None);
+        assert!(!default_desktop_endpoint().is_empty());
+        assert!(!default_host_endpoint().is_empty());
+    }
+
+    #[test]
+    fn envelope_deadline_and_bridge_info_round_trip() {
+        let req = McpIpcRequest {
+            id: 7,
+            version: IPC_PROTOCOL_VERSION,
+            profile: McpProfile::ComputerUse,
+            op: McpOp::SessionStatus,
+        };
+        let env = McpEnvelope::new(req, 1_000, None);
+        assert_eq!(env.deadline_ms, Some(DEFAULT_CONTROL_DEADLINE_MS));
+        assert!(!env.is_expired(2_999));
+        assert_eq!(env.remaining_ms(2_500), Some(500));
+        assert!(env.is_expired(3_000));
+        assert!(env.is_expired(5_000));
+
+        let json = serde_json::to_string(&env).expect("serialize envelope");
+        let back: McpEnvelope = serde_json::from_str(&json).expect("deserialize envelope");
+        assert_eq!(back, env);
+
+        let info = BridgeInfo {
+            target: McpTarget::Host,
+            version: "8.0.0".to_owned(),
+            build_sha: Some("abc1234".to_owned()),
+            run_id: Some("run-42".to_owned()),
+            session_id: Some("sess-1".to_owned()),
+            capabilities: vec!["screen_capture".to_owned(), "compressed".to_owned()],
+            effective_guard_config: Some(AgentGuardConfig::default()),
+            endpoint: r"\\.\pipe\rubylight-mcp-host-dev".to_owned(),
+        };
+        let info_json = serde_json::to_string(&info).expect("serialize BridgeInfo");
+        let info_back: BridgeInfo =
+            serde_json::from_str(&info_json).expect("deserialize BridgeInfo");
+        assert_eq!(info_back, info);
+    }
+
+    #[test]
+    fn crop_and_scale_rgba_bounds_1440p_and_4k_under_ipc_limit() {
+        // 2560x1440 RGBA (~14.7 MiB raw, ~19.7 MiB base64 -> exceeds 16 MiB IPC limit if unscaled).
+        let w = 2560u32;
+        let h = 1440u32;
+        let mut src = vec![0u8; (w * h * 4) as usize];
+        src[0] = 255;
+        src[3] = 255;
+
+        let (scaled, sw, sh) = crop_and_scale_rgba(
+            &src,
+            w,
+            h,
+            Some(CaptureCrop {
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 720,
+            }),
+            Some(640),
+            None,
+        )
+        .expect("crop and scale 1440p");
+        assert_eq!((sw, sh), (640, 360));
+        // Base64 expansion is ~4/3x; assert well below MAX_IPC_RESPONSE_BYTES.
+        assert!((scaled.len() * 4 / 3) < MAX_IPC_RESPONSE_BYTES / 8);
+
+        // Invalid crop rejected.
+        assert!(
+            crop_and_scale_rgba(
+                &src,
+                w,
+                h,
+                Some(CaptureCrop {
+                    x: 2500,
+                    y: 0,
+                    width: 100,
+                    height: 100,
+                }),
+                None,
+                None,
+            )
+            .is_err()
+        );
+
+        let cap_req = CaptureRequest {
+            max_width: Some(1280),
+            max_height: None,
+            crop: None,
+            format: Some(CaptureFormat::Webp),
+            quality: Some(80),
+            raw_rgba: false,
+            prefer_compressed: true,
+        };
+        let cap_json = serde_json::to_string(&cap_req).expect("serialize CaptureRequest");
+        let cap_back: CaptureRequest =
+            serde_json::from_str(&cap_json).expect("deserialize CaptureRequest");
+        assert_eq!(cap_back, cap_req);
+
+        let cap_resp = CaptureResponse {
+            width: sw,
+            height: sh,
+            rgba_base64: None,
+            encoded_format: Some("webp".to_owned()),
+            encoded_base64: Some("AAAA".to_owned()),
+            format: Some(CaptureFormat::Webp),
+            geometry: sample_geometry(w, h, 1280, 720, 2.0),
+            frame_seq: 9,
+            timestamp_ms: 123_456,
+            frame_hash: 99,
+        };
+        let resp_json = serde_json::to_string(&cap_resp).expect("serialize CaptureResponse");
+        let resp_back: CaptureResponse =
+            serde_json::from_str(&resp_json).expect("deserialize CaptureResponse");
+        assert_eq!(resp_back, cap_resp);
     }
 }

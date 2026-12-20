@@ -860,7 +860,7 @@ pub const SHARED_SETTINGS: &[SharedSetting] = &[
     SharedSetting {
         android_key: "list_fec_choice",
         desktop_key: "error_correction",
-        tier: "more",
+        tier: "main",
         scope: "global",
     },
 ];

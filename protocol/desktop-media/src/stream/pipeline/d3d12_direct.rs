@@ -36,7 +36,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use nightjar_core::session::{self, DecodeStatus, VideoSetup};
-use nightjar_core::video::{Frame, FrameType};
+use nightjar_core::video::Frame;
 
 use super::native_common::{
     AllCodecParsers, ParseErrorCtx, Parsed, arm_stall_since, check_stall, finish_rebuild,

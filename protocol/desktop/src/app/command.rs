@@ -5,13 +5,17 @@ use super::*;
 /// Remember the explicit retry before its worker can answer on the next drain.
 /// Background polls never come here, and online refreshes keep their own progress.
 pub(super) fn refresh_pc(hosts: &mut Hosts, launcher: &mut Launcher, id: u64) -> bool {
-    let Some(pc) = hosts.get(id) else { return false };
+    let Some(pc) = hosts.get(id) else {
+        return false;
+    };
     let retry = pc.reach != hosts::Reach::Online;
     if retry && pc.checking {
         return false;
     }
     if retry && hosts.identity().is_none() {
-        launcher.toast(tr("This device’s pairing key is not ready yet. Try again in a moment."));
+        launcher.toast(tr(
+            "This device’s pairing key is not ready yet. Try again in a moment.",
+        ));
         return false;
     }
     hosts.check_now(id);
@@ -23,6 +27,14 @@ pub(super) fn refresh_pc(hosts: &mut Hosts, launcher: &mut Launcher, id: u64) ->
         launcher.pc_recheck_started(id, &pc.record.unique_id);
     }
     true
+}
+
+pub(super) fn library_running_for_quit(pc: Option<&hosts::Host>) -> bool {
+    // Another device's game is in the library alone: serverinfo names it to its owner.
+    // Only trust the live library with no native error (matching `hero_stage`).
+    pc.filter(|h| h.native.library_live && h.native.error.is_none())
+        .and_then(hosts::Host::library)
+        .is_some_and(|library| library.games.iter().any(|g| g.running))
 }
 
 impl App {
@@ -129,10 +141,7 @@ impl App {
             Command::QuitApp { host, named } => {
                 let pc = self.hosts.get(host);
                 let now = pc.and_then(|h| h.running_app());
-                // Another device's game is in the library alone: serverinfo names it to its owner.
-                let library_running = pc
-                    .and_then(|h| h.library())
-                    .is_some_and(|library| library.games.iter().any(|g| g.running));
+                let library_running = library_running_for_quit(pc);
                 match console::recheck_quit(named, now, library_running) {
                     console::Running::Changed => self.launcher.message(
                         tr("The running app changed"),
@@ -171,8 +180,10 @@ impl App {
                     return;
                 }
                 // The PC may run another app than the prompt named: look again before closing anything.
-                let now = self.hosts.get(host).and_then(|h| h.running_app());
-                match console::recheck_running(named, now) {
+                let pc = self.hosts.get(host);
+                let now = pc.and_then(|h| h.running_app());
+                let library_running = library_running_for_quit(pc);
+                match console::recheck_quit(named, now, library_running) {
                     console::Running::Changed => self.launcher.message(
                         tr("The running app changed"),
                         tr("The PC runs another app now. Check the screen and try again."),
@@ -206,7 +217,9 @@ impl App {
                 }
             }
             Command::Pair(host) => {
-                let Some(pc) = self.hosts.get(host).filter(|pc| !pc.paired()) else { return };
+                let Some(pc) = self.hosts.get(host).filter(|pc| !pc.paired()) else {
+                    return;
+                };
                 if let Some(why) = pc.pairing_blocked() {
                     self.launcher.pair_failed(host, why, false);
                     return;
@@ -223,7 +236,9 @@ impl App {
                 pin,
                 passphrase,
             } => {
-                let Some(pc) = self.hosts.get(host).filter(|pc| !pc.paired()) else { return };
+                let Some(pc) = self.hosts.get(host).filter(|pc| !pc.paired()) else {
+                    return;
+                };
                 if let Some(why) = pc.pairing_blocked() {
                     self.launcher.pair_failed(host, why, true);
                     return;
@@ -246,7 +261,8 @@ impl App {
                 name,
             } => self.hosts.deny_pairing(host, request, name),
             Command::Wake(host) => {
-                self.hosts.set_wake_on_lan(self.launcher.wake_enabled_for(None));
+                self.hosts
+                    .set_wake_on_lan(self.launcher.wake_enabled_for(None));
                 let host_record = self.hosts.get(host).map(|h| &h.record);
                 if !self.launcher.wake_enabled_for(host_record) {
                     self.launcher.notify(
@@ -400,7 +416,8 @@ impl App {
                     self.launcher
                         .message(tr("Could not save profiles"), e.to_string());
                 }
-                self.hosts.set_wake_on_lan(self.launcher.wake_enabled_for(None));
+                self.hosts
+                    .set_wake_on_lan(self.launcher.wake_enabled_for(None));
             }
             Command::NetworkTest {
                 host: id,
@@ -434,7 +451,8 @@ impl App {
                             .kind(&self.launcher.profiles.home_wifi),
                     ),
                 );
-                let (_, _, fps, bitrate) = stream::stream_mode(&settings, stream_display_of(self.window));
+                let (_, _, fps, bitrate) =
+                    stream::stream_mode(&settings, stream_display_of(self.window));
                 self.network_test = Some(network_test::Test::start(
                     id,
                     client,
@@ -890,7 +908,8 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                 self.hosts.request_art(host, app, &version, &self.store)
             }
             Command::RequestHeroArt { host, app, version } => {
-                self.hosts.request_hero_art(host, app, &version, &self.store)
+                self.hosts
+                    .request_hero_art(host, app, &version, &self.store)
             }
             Command::CloseGame(host) => self.hosts.session_action(host, ActionId::CloseGame),
             Command::LoadApps(host) => {
@@ -919,7 +938,8 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                 if self.streaming.is_none() && wanted_launcher != self.launcher_window_mode {
                     self.apply_launcher_window_mode();
                 }
-                self.hosts.set_wake_on_lan(self.launcher.wake_enabled_for(None));
+                self.hosts
+                    .set_wake_on_lan(self.launcher.wake_enabled_for(None));
                 self.sync_wake_relay();
                 self.sync_tray();
             }
@@ -975,5 +995,60 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn host_with_running_library(library_live: bool, error: Option<&str>, running: bool) -> Hosts {
+        use nightjar_core::http::native_api::library::{Artwork, Game, Library};
+
+        let mut hosts = Hosts::without_discovery(
+            vec![config::HostRecord {
+                address: "192.0.2.10".into(),
+                manual: true,
+                ..Default::default()
+            }],
+            Arc::new(|| {}),
+        );
+        let host = &mut hosts.list[0];
+        host.native.library_live = library_live;
+        host.native.error = error.map(str::to_owned);
+        host.native.library = Some(Arc::new(Library {
+            revision: "r1".into(),
+            games: vec![Game {
+                install_id: "install-1".into(),
+                app_id: 1001,
+                title: "Test Game".into(),
+                game_id: Some("steam:1".into()),
+                store: None,
+                installed: Some(true),
+                running,
+                artwork: Artwork {
+                    cover: None,
+                    hero: None,
+                    version: String::new(),
+                },
+                last_played: None,
+                playtime_minutes: None,
+                collections: Vec::new(),
+            }],
+        }));
+        hosts
+    }
+
+    #[test]
+    fn library_running_for_quit_requires_live_error_free_library() {
+        assert!(!library_running_for_quit(None));
+        let stale = host_with_running_library(false, None, true);
+        assert!(!library_running_for_quit(stale.list.first()));
+        let errored = host_with_running_library(true, Some("offline"), true);
+        assert!(!library_running_for_quit(errored.list.first()));
+        let idle = host_with_running_library(true, None, false);
+        assert!(!library_running_for_quit(idle.list.first()));
+        let live = host_with_running_library(true, None, true);
+        assert!(library_running_for_quit(live.list.first()));
     }
 }

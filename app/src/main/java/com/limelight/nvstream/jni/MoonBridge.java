@@ -775,6 +775,13 @@ public class MoonBridge implements MoonBridgeConstants {
         return wifiKeepAwakeRequested && NightjarJni.isAvailable() && NightjarJni.wifiKeepAwakeActive();
     }
 
+    /** Toggles uplink Wi-Fi keep-awake datagrams live for Stream Doctor apply/undo. */
+    public static void setWifiKeepAwakeUplink(boolean enabled) {
+        if (NightjarJni.isAvailable()) {
+            NightjarJni.setWifiKeepAwakeUplink(enabled);
+        }
+    }
+
     /**
      * Whether the running stream draws with Frame Warp: asked for, the host announced it, and no
      * renderer declined it. Known from the end of the RTSP handshake, so while the renderers start.

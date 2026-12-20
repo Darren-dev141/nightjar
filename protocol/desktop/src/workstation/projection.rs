@@ -77,18 +77,13 @@ pub fn project_if_offered(
     status: Option<&Status>,
     previous: Option<&WorkHostState>,
     extras: &WorkExtras,
-    local_device_name: &str,
+    _local_device_name: &str,
 ) -> Option<WorkHostState> {
     if !offers_workstation_control {
         return None;
     }
     let status = status?;
-    Some(project_work_host_state(
-        previous,
-        status,
-        extras,
-        local_device_name,
-    ))
+    Some(project_work_host_state(previous, status, extras))
 }
 
 /// Outcome of applying a `FilesOperation::ListDirectory` reply to the UI
@@ -111,11 +106,16 @@ pub fn project_work_host_state(
     previous: Option<&WorkHostState>,
     status: &Status,
     extras: &WorkExtras,
-    local_device_name: &str,
 ) -> WorkHostState {
     let phase = map_phase(status.phase, status.generation, status.ready);
     let grants = map_grants(&status.caller, previous.map(|p| &p.grants));
     let capabilities = map_capabilities(status.capabilities);
+    // Only a live Active/Detached attachment has an authoritative local participant role.
+    let local_role = if matches!(phase, WorkSessionPhase::Active | WorkSessionPhase::Detached) {
+        extras.local_role
+    } else {
+        None
+    };
 
     // Never carry session-scoped state (transfers, offers, file browser,
     // shares, apps, displays) across generation changes or into Ended/Idle.
@@ -128,8 +128,8 @@ pub fn project_work_host_state(
         .filter(|_| matches!(phase, WorkSessionPhase::Active | WorkSessionPhase::Detached));
 
     let controller = status.controller.as_ref().map(|member| {
-        let is_self = extras.local_role == Some(WorkRole::Control)
-            || (!local_device_name.is_empty() && member.device == local_device_name);
+        // Device names are display labels. Two paired clients can share one.
+        let is_self = local_role == Some(WorkRole::Control);
         WorkMember {
             visit_id: 0,
             device: member.device.clone(),
@@ -139,12 +139,7 @@ pub fn project_work_host_state(
         }
     });
 
-    let viewers = project_viewers(
-        status,
-        extras.viewers.as_ref(),
-        local_device_name,
-        extras.local_role,
-    );
+    let viewers = project_viewers(status, extras.viewers.as_ref());
     let displays = project_displays(
         extras.displays.as_ref(),
         same_generation,
@@ -248,6 +243,15 @@ pub fn project_work_host_state(
         .map(|p| p.transfers.clone())
         .unwrap_or_default();
 
+    let viewer_choices = same_generation
+        .filter(|_| {
+            phase == WorkSessionPhase::Active
+                && grants.can_control()
+                && controller.as_ref().is_some_and(|c| c.is_self)
+        })
+        .map(|w| w.viewer_choices.clone())
+        .unwrap_or_default();
+
     WorkHostState {
         generation: status.generation,
         revision: status.revision,
@@ -256,6 +260,8 @@ pub fn project_work_host_state(
         grants,
         controller,
         viewers,
+        local_role: local_role.unwrap_or(WorkRole::None),
+        viewer_choices,
         presentation,
         active_display_id,
         recent_workspaces: previous
@@ -613,17 +619,15 @@ fn map_grants(caller: &CallerStatus, previous: Option<&WorkGrants>) -> WorkGrant
     }
 }
 
-fn project_viewers(
-    status: &Status,
-    detailed: Option<&Viewers>,
-    local_device_name: &str,
-    local_role: Option<WorkRole>,
-) -> Vec<WorkMember> {
+fn project_viewers(status: &Status, detailed: Option<&Viewers>) -> Vec<WorkMember> {
     // B5: Never resurrect disconnected viewers from a stale cached `Viewers` reply once
     // authoritative `status.viewers` is empty or has advanced past `detailed.revision`.
     if status.viewers.is_empty() {
         return Vec::new();
     }
+    // Device labels are not identities: paired clients can share a label and a device can be
+    // renamed. Viewer rows therefore never claim to be this device from a display-name match;
+    // the local participant identity comes only from the authoritative attachment ticket role.
     if let Some(viewers) = detailed
         && viewers.generation == status.generation
         && viewers.revision >= status.revision
@@ -635,9 +639,7 @@ fn project_viewers(
                 visit_id: entry.visit,
                 device: entry.device.clone(),
                 role: map_role(entry.role),
-                is_self: local_role == Some(WorkRole::Viewer)
-                    && !local_device_name.is_empty()
-                    && entry.device == local_device_name,
+                is_self: false,
                 since_label: format_since(entry.since_unix_ms),
             })
             .collect();
@@ -649,9 +651,7 @@ fn project_viewers(
             visit_id: 0,
             device: member.device.clone(),
             role: map_role(member.role),
-            is_self: local_role == Some(WorkRole::Viewer)
-                && !local_device_name.is_empty()
-                && member.device == local_device_name,
+            is_self: false,
             since_label: format_since(member.since_unix_ms),
         })
         .collect()
@@ -944,7 +944,7 @@ mod tests {
         assert_eq!(projected.generation, 42);
         assert_eq!(projected.revision, 7);
         assert_eq!(projected.phase, WorkSessionPhase::Active);
-        assert!(projected.self_is_controller());
+        assert!(!projected.self_is_controller());
         assert!(projected.grants.can_control());
         assert!(!projected.grants.can_open_terminal());
         assert!(projected.grants.has_peripheral(PeripheralClass::Playback));
@@ -956,9 +956,124 @@ mod tests {
     }
 
     #[test]
+    fn a_matching_device_name_never_substitutes_for_the_attached_role() {
+        let status = sample_status(WorkPhase::Active, true, true);
+        for role in [None, Some(WorkRole::Viewer), Some(WorkRole::Control)] {
+            let extras = WorkExtras {
+                local_role: role,
+                ..Default::default()
+            };
+            let work = project_work_host_state(None, &status, &extras);
+            assert_eq!(work.self_is_controller(), role == Some(WorkRole::Control));
+        }
+    }
+
+    #[test]
+    fn viewer_rows_never_derive_self_identity_from_duplicate_or_renamed_labels() {
+        use nightjar_core::http::native_api::workstation::{ViewerEntry, Viewers};
+        use nightjar_desktop_ui::ui::work::WorkRole as UiRole;
+
+        let mut status = sample_status(WorkPhase::Active, true, false);
+        status.viewers = vec![
+            MemberSummary {
+                role: WireRole::Viewer,
+                device: "Retroid".into(),
+                since_unix_ms: 1_700_000_005_000,
+            },
+            MemberSummary {
+                role: WireRole::Viewer,
+                device: "Retroid".into(),
+                since_unix_ms: 1_700_000_006_000,
+            },
+        ];
+        let detailed = Viewers {
+            revision: status.revision,
+            generation: status.generation,
+            request_id: 1,
+            invitees: None,
+            viewers: vec![
+                ViewerEntry {
+                    visit: 41,
+                    role: WireRole::Viewer,
+                    device: "Retroid".into(),
+                    since_unix_ms: 1_700_000_005_000,
+                },
+                ViewerEntry {
+                    visit: 42,
+                    role: WireRole::Viewer,
+                    device: "Retroid".into(),
+                    since_unix_ms: 1_700_000_015_000,
+                },
+            ],
+        };
+        let extras = WorkExtras {
+            local_role: Some(WorkRole::Viewer),
+            viewers: Some(detailed),
+            ..Default::default()
+        };
+        let work = project_work_host_state(None, &status, &extras);
+        assert_eq!(work.local_role, UiRole::Viewer);
+        assert!(work.self_is_viewer());
+        assert_eq!(work.viewers.len(), 2);
+        assert!(
+            work.viewers.iter().all(|viewer| !viewer.is_self),
+            "duplicate labels or renamed devices must never fabricate a self viewer row"
+        );
+        // Without an authoritative viewer role, matching names never create a viewer role or row.
+        for role in [None, Some(WorkRole::Control)] {
+            let extras = WorkExtras {
+                local_role: role,
+                viewers: None,
+                ..Default::default()
+            };
+            let work = project_work_host_state(None, &status, &extras);
+            assert!(!work.self_is_viewer());
+            assert!(work.viewers.iter().all(|viewer| !viewer.is_self));
+        }
+        for (phase, ready) in [(WorkPhase::Ended, false), (WorkPhase::Blocked, false)] {
+            let mut terminal = sample_status(phase, ready, false);
+            terminal.viewers.clear();
+            let work = project_work_host_state(
+                None,
+                &terminal,
+                &WorkExtras {
+                    local_role: Some(WorkRole::Viewer),
+                    ..Default::default()
+                },
+            );
+            assert!(
+                !work.self_is_viewer(),
+                "a retired/blocked ticket role must not leave a spurious viewer role"
+            );
+        }
+    }
+
+    #[test]
+    fn paired_choices_do_not_cross_a_role_grant_or_generation_change() {
+        use nightjar_desktop_ui::ui::work::ViewerChoices;
+        let mut status = sample_status(WorkPhase::Active, true, true);
+        let mut extras = WorkExtras {
+            local_role: Some(WorkRole::Control),
+            ..Default::default()
+        };
+        let mut prev = project_work_host_state(None, &status, &extras);
+        prev.viewer_choices = ViewerChoices::Devices(Vec::new());
+        let project =
+            |s: &Status, e: &WorkExtras| project_work_host_state(Some(&prev), s, e).viewer_choices;
+        assert_eq!(project(&status, &extras), prev.viewer_choices);
+        extras.local_role = Some(WorkRole::Viewer);
+        assert_eq!(project(&status, &extras), ViewerChoices::Unloaded);
+        extras.local_role = Some(WorkRole::Control);
+        status.generation += 1;
+        assert_eq!(project(&status, &extras), ViewerChoices::Unloaded);
+        let no_control = sample_status(WorkPhase::Active, true, false);
+        assert_eq!(project(&no_control, &extras), ViewerChoices::Unloaded);
+    }
+
+    #[test]
     fn viewer_role_never_gains_control_or_peripheral_grants() {
         let status = sample_status(WorkPhase::Active, true, false);
-        let projected = project_work_host_state(None, &status, &WorkExtras::default(), "Retroid");
+        let projected = project_work_host_state(None, &status, &WorkExtras::default());
         assert!(!projected.grants.can_control());
         assert!(projected.grants.can_watch());
         assert!(projected.grants.peripherals.is_empty());
@@ -969,8 +1084,7 @@ mod tests {
     #[test]
     fn blocked_and_refusal_preserve_truthful_status_without_fallback() {
         let status = sample_status(WorkPhase::Blocked, false, true);
-        let mut projected =
-            project_work_host_state(None, &status, &WorkExtras::default(), "ThinkPad");
+        let mut projected = project_work_host_state(None, &status, &WorkExtras::default());
         assert_eq!(projected.phase, WorkSessionPhase::Blocked);
         assert!(!projected.readiness.isolation_verified);
 
@@ -997,7 +1111,7 @@ mod tests {
         status.caller.peripherals.push(WirePeripheral::SecurityKey);
         status.capabilities.security_key = false;
         assert!(!security_key_channel_ready(&status));
-        let unverified = project_work_host_state(None, &status, &WorkExtras::default(), "ThinkPad");
+        let unverified = project_work_host_state(None, &status, &WorkExtras::default());
         assert!(
             unverified
                 .grants
@@ -1009,7 +1123,7 @@ mod tests {
 
         status.capabilities.security_key = true;
         assert!(security_key_channel_ready(&status));
-        let verified = project_work_host_state(None, &status, &WorkExtras::default(), "ThinkPad");
+        let verified = project_work_host_state(None, &status, &WorkExtras::default());
         assert!(verified.grants.has_peripheral(PeripheralClass::SecurityKey));
         assert!(verified.capabilities.security_key);
         assert!(verified.readiness.checks.is_empty());
@@ -1022,8 +1136,7 @@ mod tests {
             .push(WirePeripheral::SecurityKey);
         viewer_status.capabilities.security_key = true;
         assert!(!security_key_channel_ready(&viewer_status));
-        let viewer =
-            project_work_host_state(None, &viewer_status, &WorkExtras::default(), "Retroid");
+        let viewer = project_work_host_state(None, &viewer_status, &WorkExtras::default());
         assert!(!viewer.grants.has_peripheral(PeripheralClass::SecurityKey));
     }
 
@@ -1035,8 +1148,7 @@ mod tests {
         };
 
         let status_gen1 = sample_status(WorkPhase::Active, true, true);
-        let mut gen1 =
-            project_work_host_state(None, &status_gen1, &WorkExtras::default(), "ThinkPad");
+        let mut gen1 = project_work_host_state(None, &status_gen1, &WorkExtras::default());
         assert!(gen1.device_settings.privacy_verified);
         let telemetry = gen1.telemetry.as_ref().expect("telemetry");
         assert!(telemetry.cpu_pct.is_none());
@@ -1127,6 +1239,7 @@ mod tests {
             transfer_id: 1,
             name: "secret.pdf".into(),
             direction: TransferDirection::Download,
+            origin: nightjar_desktop_ui::ui::work::TransferOrigin::Direct,
             bytes_done: 64,
             bytes_total: 128,
             status: TransferStatus::InProgress,
@@ -1138,12 +1251,7 @@ mod tests {
         // Generation change discards all prior session offers/transfers/shares/browser.
         let mut status_gen2 = sample_status(WorkPhase::Active, true, true);
         status_gen2.generation = 43;
-        let gen2 = project_work_host_state(
-            Some(&gen1),
-            &status_gen2,
-            &WorkExtras::default(),
-            "ThinkPad",
-        );
+        let gen2 = project_work_host_state(Some(&gen1), &status_gen2, &WorkExtras::default());
         assert!(gen2.file_offers.is_empty());
         assert!(gen2.transfers.is_empty());
         assert!(gen2.shared_folders.is_empty());
@@ -1151,12 +1259,7 @@ mod tests {
 
         // Blocked status marks privacy_verified = false.
         let blocked_status = sample_status(WorkPhase::Blocked, false, true);
-        let blocked = project_work_host_state(
-            Some(&gen1),
-            &blocked_status,
-            &WorkExtras::default(),
-            "ThinkPad",
-        );
+        let blocked = project_work_host_state(Some(&gen1), &blocked_status, &WorkExtras::default());
         assert!(!blocked.device_settings.privacy_verified);
         assert!(blocked.file_offers.is_empty());
         assert!(blocked.transfers.is_empty());

@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 
 use nightjar_core::input::InputQueue;
 use nightjar_policy::sc26_hid::{self, AttributesBuilder, InputReport, TrackpadTracker};
-use rubylight_protocol::steam_controller::LI_CTYPE_STEAM;
+use rubylight_protocol::steam_controller::{
+    LEFT_PAD_CLICK_FLAG, LI_CTYPE_STEAM, RIGHT_PAD_CLICK_FLAG,
+};
 use sdl3_sys::everything::*;
 
 use crate::gamepad_types::{BUTTON_MAP, MAX_PADS, invert};
@@ -16,9 +18,7 @@ use super::mapping::{
     init_and_probe, restore_lizard_mode, synth_axis_event, synth_button_event,
     trigger_u8_to_sdl_i16,
 };
-use super::{
-    Sc26ChordState, moonlight_buttons_to_sdl_mask, sc26_arrival_spec, sc26_joystick_id,
-};
+use super::{Sc26ChordState, moonlight_buttons_to_sdl_mask, sc26_arrival_spec, sc26_joystick_id};
 
 pub(crate) struct Sc26Controller {
     pub(super) info: HidDeviceInfo,
@@ -46,6 +46,8 @@ pub(crate) struct Sc26Controller {
     pub(super) imu_enabled: bool,
     pub(super) prev_local_buttons: u32,
     pub(super) prev_local_axes: [i16; 4],
+    pub(super) prev_local_pad_pos: [Option<(f32, f32)>; 2],
+    pub(super) prev_local_pad_clicks: u32,
     pub(crate) chord: Sc26ChordState,
 }
 
@@ -76,6 +78,136 @@ pub enum Sc26QueuedEvent {
     },
 }
 
+/// Local menu pointer delta or trackpad click emitted by physical SC26 trackpads outside
+/// live stream input (`send_live == false`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sc26PointerEvent {
+    /// Relative normalized trackpad movement (`+dx` right, `+dy` down, each in `[-1.0, 1.0]`).
+    Move { dx: f32, dy: f32 },
+    /// Trackpad click (`primary == true` for right pad / left click; `false` for left pad / right click).
+    Button { primary: bool, down: bool },
+}
+
+/// Window-space mouse action produced by [`Sc26MenuCursor`] for Nightjar's launcher menus.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sc26MenuMouseAction {
+    Motion {
+        x: f32,
+        y: f32,
+        xrel: f32,
+        yrel: f32,
+    },
+    Button {
+        x: f32,
+        y: f32,
+        primary: bool,
+        down: bool,
+    },
+}
+
+/// Translates relative [`Sc26PointerEvent`] deltas and pad clicks into clamped window-space cursor
+/// positions, staying synchronized with physical mouse motion while ignoring self-triggered warps.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sc26MenuCursor {
+    pos: Option<(f32, f32)>,
+    last_warped: Option<(f32, f32)>,
+}
+
+impl Sc26MenuCursor {
+    /// Isotropic pixels-per-full-pad-swipe scale relative to the window's shorter dimension so
+    /// 1080p, 1440p, 4K TVs, and handhelds share identical physical trackpad travel.
+    const PAD_SPAN_FACTOR: f32 = 1.2;
+    const MIN_SHORT_SIDE: f32 = 480.0;
+    const WARP_ECHO_SLOP: f32 = 1.5;
+
+    /// Synchronizes the tracked cursor to a physical mouse position while ignoring the echo of our
+    /// own most recent `SDL_WarpMouseInWindow` call.
+    pub fn sync(&mut self, x: f32, y: f32) {
+        if !x.is_finite() || !y.is_finite() {
+            return;
+        }
+        if let Some((wx, wy)) = self.last_warped
+            && (x - wx).abs() <= Self::WARP_ECHO_SLOP
+            && (y - wy).abs() <= Self::WARP_ECHO_SLOP
+        {
+            self.last_warped = None;
+            return;
+        }
+        self.last_warped = None;
+        self.pos = Some((x, y));
+    }
+
+    /// Current tracked window-space position, if initialized.
+    pub fn position(&self) -> Option<(f32, f32)> {
+        self.pos
+    }
+
+    /// Applies one [`Sc26PointerEvent`] within `window_size` (`(width, height)` in SDL window
+    /// coordinates), seeding from `seed_mouse` (if non-zero and inside the window) or window
+    /// center on first use.
+    pub fn apply(
+        &mut self,
+        event: Sc26PointerEvent,
+        window_size: (f32, f32),
+        seed_mouse: Option<(f32, f32)>,
+    ) -> Option<Sc26MenuMouseAction> {
+        let (w, h) = window_size;
+        if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
+            return None;
+        }
+        let max_x = (w - 1.0).max(0.0);
+        let max_y = (h - 1.0).max(0.0);
+        let was_unseeded = self.pos.is_none();
+        let (cx, cy) = match self.pos {
+            Some((x, y)) => (x.clamp(0.0, max_x), y.clamp(0.0, max_y)),
+            None => match seed_mouse {
+                Some((x, y))
+                    if x.is_finite()
+                        && y.is_finite()
+                        && (x > 0.0 || y > 0.0)
+                        && x <= w
+                        && y <= h =>
+                {
+                    (x.clamp(0.0, max_x), y.clamp(0.0, max_y))
+                }
+                _ => (w * 0.5, h * 0.5),
+            },
+        };
+        match event {
+            Sc26PointerEvent::Move { dx, dy } => {
+                if !dx.is_finite() || !dy.is_finite() {
+                    return None;
+                }
+                let span = w.min(h).max(Self::MIN_SHORT_SIDE) * Self::PAD_SPAN_FACTOR;
+                let nx = (cx + dx * span).clamp(0.0, max_x);
+                let ny = (cy + dy * span).clamp(0.0, max_y);
+                let xrel = nx - cx;
+                let yrel = ny - cy;
+                self.pos = Some((nx, ny));
+                if !was_unseeded && xrel == 0.0 && yrel == 0.0 {
+                    return None;
+                }
+                self.last_warped = Some((nx, ny));
+                Some(Sc26MenuMouseAction::Motion {
+                    x: nx,
+                    y: ny,
+                    xrel,
+                    yrel,
+                })
+            }
+            Sc26PointerEvent::Button { primary, down } => {
+                self.pos = Some((cx, cy));
+                Some(Sc26MenuMouseAction::Button {
+                    x: cx,
+                    y: cy,
+                    primary,
+                    down,
+                })
+            }
+        }
+    }
+}
+
 /// Result of draining SC26 HID handles outside the `InputQueue` mutex.
 #[derive(Default)]
 pub struct Sc26Drained {
@@ -83,6 +215,7 @@ pub struct Sc26Drained {
     pub cancelled_touches: Vec<(u8, sc26_hid::TrackpadEvent)>,
     pub events: Vec<Sc26QueuedEvent>,
     pub local_events: Vec<SDL_Event>,
+    pub local_pointer: Vec<Sc26PointerEvent>,
     /// True when an idle wireless puck transitioned to linked during this drain.
     pub linked_any: bool,
 }
@@ -182,7 +315,13 @@ impl Sc26Controller {
     /// Sends `ControllerIdentity`, `0x5500_0008` (`SteamAttributes`, when announcing as Steam and
     /// probe succeeded), and controller arrival in order with zero HID I/O under the `InputQueue`
     /// mutex.
-    pub(super) fn announce(&mut self, active_mask: u16, motion: bool, forced_ctype: u8, queue: &mut InputQueue) {
+    pub(super) fn announce(
+        &mut self,
+        active_mask: u16,
+        motion: bool,
+        forced_ctype: u8,
+        queue: &mut InputQueue,
+    ) {
         if !self.linked || self.refused || usize::from(self.sent_as) >= MAX_PADS {
             return;
         }
@@ -202,13 +341,32 @@ impl Sc26Controller {
         }
     }
 
+    pub(super) fn release_local_pointer(&mut self, local_pointer: &mut Vec<Sc26PointerEvent>) {
+        self.prev_local_pad_pos = [None; 2];
+        if self.prev_local_pad_clicks == 0 {
+            return;
+        }
+        const LOCAL_PAD_CLICKS: [(u32, bool); 2] =
+            [(RIGHT_PAD_CLICK_FLAG, true), (LEFT_PAD_CLICK_FLAG, false)];
+        let held = self.prev_local_pad_clicks;
+        self.prev_local_pad_clicks = 0;
+        for (flag, primary) in LOCAL_PAD_CLICKS {
+            if held & flag != 0 {
+                local_pointer.push(Sc26PointerEvent::Button {
+                    primary,
+                    down: false,
+                });
+            }
+        }
+    }
+
     pub(super) fn apply_input_report(
         &mut self,
         decoded: InputReport,
         motion: bool,
+        emit_local_pointer: bool,
         now: Instant,
-        out: &mut Vec<Sc26QueuedEvent>,
-        local_events: &mut Vec<SDL_Event>,
+        drained: &mut Sc26Drained,
     ) {
         if !self.linked {
             return;
@@ -223,7 +381,9 @@ impl Sc26Controller {
                 for bit in 0..BUTTON_MAP.len() {
                     if changed & (1u32 << bit) != 0 {
                         let down = sdl_buttons & (1u32 << bit) != 0;
-                        local_events.push(synth_button_event(which, bit as u8, down));
+                        drained
+                            .local_events
+                            .push(synth_button_event(which, bit as u8, down));
                     }
                 }
             }
@@ -244,16 +404,65 @@ impl Sc26Controller {
         for (idx, axis) in LOCAL_AXES.into_iter().enumerate() {
             if axes[idx] != self.prev_local_axes[idx] {
                 if has_local_id {
-                    local_events.push(synth_axis_event(which, axis, axes[idx]));
+                    drained
+                        .local_events
+                        .push(synth_axis_event(which, axis, axes[idx]));
                 }
                 self.prev_local_axes[idx] = axes[idx];
             }
+        }
+        if emit_local_pointer && has_local_id {
+            for (pad_idx, pad) in [decoded.left_pad, decoded.right_pad]
+                .into_iter()
+                .enumerate()
+            {
+                if pad.touched {
+                    if let Some((px, py)) = self.prev_local_pad_pos[pad_idx] {
+                        let dx = pad.x - px;
+                        let dy = pad.y - py;
+                        if dx != 0.0 || dy != 0.0 {
+                            if let Some(Sc26PointerEvent::Move {
+                                dx: prev_dx,
+                                dy: prev_dy,
+                            }) = drained.local_pointer.last_mut()
+                            {
+                                *prev_dx += dx;
+                                *prev_dy += dy;
+                            } else {
+                                drained
+                                    .local_pointer
+                                    .push(Sc26PointerEvent::Move { dx, dy });
+                            }
+                        }
+                    }
+                    self.prev_local_pad_pos[pad_idx] = Some((pad.x, pad.y));
+                } else {
+                    self.prev_local_pad_pos[pad_idx] = None;
+                }
+            }
+            const LOCAL_PAD_CLICKS: [(u32, bool); 2] =
+                [(RIGHT_PAD_CLICK_FLAG, true), (LEFT_PAD_CLICK_FLAG, false)];
+            let pad_clicks = decoded.buttons & (RIGHT_PAD_CLICK_FLAG | LEFT_PAD_CLICK_FLAG);
+            let click_changed = pad_clicks ^ self.prev_local_pad_clicks;
+            if click_changed != 0 {
+                for (flag, primary) in LOCAL_PAD_CLICKS {
+                    if click_changed & flag != 0 {
+                        drained.local_pointer.push(Sc26PointerEvent::Button {
+                            primary,
+                            down: (pad_clicks & flag) != 0,
+                        });
+                    }
+                }
+                self.prev_local_pad_clicks = pad_clicks;
+            }
+        } else {
+            self.release_local_pointer(&mut drained.local_pointer);
         }
         if !self.refused && self.announced {
             let touches = self.trackpads.update(decoded.left_pad, decoded.right_pad);
             let send_accel = motion && motion_due(&mut self.last_accel_at, self.accel_rate_hz, now);
             let send_gyro = motion && motion_due(&mut self.last_gyro_at, self.gyro_rate_hz, now);
-            out.push(Sc26QueuedEvent::Input {
+            drained.events.push(Sc26QueuedEvent::Input {
                 index: self.index,
                 slot: self.sent_as,
                 decoded,
@@ -306,18 +515,20 @@ impl Sc26Controller {
         }
     }
 
+    /// Physical `(buttons, axes)` in SDL3's `1 << SDL_GamepadButton` and Y-down axis convention
+    /// so Controller Studio's `Mapping::apply` and `stop_test` read SC26 identically to SDL pads
+    /// (`nightjar#417`).
     pub(super) fn preview_raw(&self) -> (u32, [i16; 6]) {
         let r = self.last_input;
-        let trig = |v: u8| ((i32::from(v) * 32767) / 255) as i16;
         (
-            r.buttons,
+            moonlight_buttons_to_sdl_mask(r.buttons),
             [
                 r.left_stick.0,
-                r.left_stick.1,
+                invert(r.left_stick.1),
                 r.right_stick.0,
-                r.right_stick.1,
-                trig(r.left_trigger),
-                trig(r.right_trigger),
+                invert(r.right_stick.1),
+                trigger_u8_to_sdl_i16(r.left_trigger),
+                trigger_u8_to_sdl_i16(r.right_trigger),
             ],
         )
     }

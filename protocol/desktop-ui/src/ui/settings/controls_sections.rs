@@ -10,7 +10,7 @@ pub(super) fn draw_controls_sections(
     rows: &mut Rows<'_>,
     ctx: &mut SectionsCtx<'_, '_>,
 ) {
-    let screen_keyboard = ctx.screen_keyboard;
+    let _ = ctx.screen_keyboard;
     let layered = ctx.layered;
     let links = &mut *ctx.links;
     let jumbo_offered = ctx.jumbo_offered;
@@ -109,9 +109,6 @@ pub(super) fn draw_controls_sections(
     setting_row(ui, s, rows, &["mouse_nav_buttons"], "Mouse back/forward buttons", "Forward side Back and Forward mouse buttons to the PC.", |ui, s| toggle(ui, &mut s.mouse_nav_buttons));
     setting_row(ui, s, rows, &["native_touchpad"], "Native touchpad gestures", "Send multi-finger touchpad gestures directly to Windows (scrolling and 3/4-finger swipes). Falls back to mouse movement if unsupported.", |ui, s| toggle(ui, &mut s.native_touchpad));
     rows.group(en("Keyboard"));
-    if !screen_keyboard {
-        rows.note(tr("Not used: this computer has no on-screen keyboard").to_owned(), *ON_SURFACE_VARIANT);
-    }
     setting_row(ui, s, rows, &["keyboard_follows_text_fields"], "Auto-open keyboard for text fields", "Automatically opens the on-screen keyboard when a text box is focused on the PC and closes it afterward. Requires PC support.", |ui, s| {
         toggle(ui, &mut s.keyboard_follows_text_fields)
     });

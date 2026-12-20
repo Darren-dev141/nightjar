@@ -107,7 +107,7 @@ pub(super) fn presenter_wired() -> bool {
 }
 
 /// The native rung's pure gate (see [`super::native_common::dmabuf_rung_eligible`]).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 pub(super) use super::native_common::dmabuf_rung_eligible as rung_eligible;
 
 /// The decoder name the rung announces.
@@ -503,6 +503,7 @@ impl V4l2Direct {
                 }
                 // Same capture format, new parameters (profile/level): flush the stateful
                 // session and drop the attribution FIFO with its stale pictures.
+                let is_keyframe = parsed_is_keyframe(&parsed, frame.frame_type);
                 if let Some(session) = self.session.as_ref() {
                     session.flush().map_err(|error| {
                         format!("native V4l2 flush on parameter change failed: {error}")
@@ -510,6 +511,12 @@ impl V4l2Direct {
                 }
                 self.pending.clear();
                 self.opened_key = Some(key);
+                if !is_keyframe {
+                    eprintln!(
+                        "nightjar: native V4L2 parameters changed at {size:?} on non-keyframe; flushed decoder queues and asking for a key frame"
+                    );
+                    return Ok(DecodeStatus::NeedIdr);
+                }
                 eprintln!(
                     "nightjar: native V4L2 parameters changed at {size:?}; flushed decoder queues"
                 );

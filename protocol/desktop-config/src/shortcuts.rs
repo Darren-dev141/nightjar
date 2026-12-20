@@ -13,9 +13,11 @@ use crate::config::GamepadQuitCombo;
 use crate::gamepad_types::{quit_mask, sdl_button_index};
 use crate::strings::{en, tr, trf};
 
-pub use nightjar_policy::shortcuts::{key_code, Shortcut, ShortcutError, Shortcuts, HOLD_MS, MAX_BYTES};
 use nightjar_policy::http::HostPlatform;
 use nightjar_policy::shortcuts::{self as policy, Bound, Client, HotkeyBindings, HotkeyError};
+pub use nightjar_policy::shortcuts::{
+    HOLD_MS, MAX_BYTES, Shortcut, ShortcutError, Shortcuts, key_code,
+};
 
 type LayoutCharHook = fn(u16) -> Option<char>;
 
@@ -59,7 +61,9 @@ pub fn error_text(error: &ShortcutError) -> String {
         ShortcutError::Version => tr("Unsupported shortcut file version.").into(),
         ShortcutError::TooMany => tr("You can save up to 32 shortcuts.").into(),
         ShortcutError::BadId => tr("Invalid or repeated shortcut ID.").into(),
-        ShortcutError::BadName => tr("Use a name between 1 and 80 characters without control characters.").into(),
+        ShortcutError::BadName => {
+            tr("Use a name between 1 and 80 characters without control characters.").into()
+        }
         ShortcutError::ChordTooLong => tr("Use a chord of at most 256 characters.").into(),
         ShortcutError::ChordLength => tr("Use between 1 and 8 keys in each chord.").into(),
         ShortcutError::UnsupportedKey(key) => trf("Unsupported key: {}", &[key]),
@@ -75,14 +79,24 @@ pub fn parse(text: &str) -> Result<Shortcuts, String> {
 pub fn read(path: &Path) -> Result<Shortcuts, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut text = String::new();
-    file.take((MAX_BYTES + 1) as u64).read_to_string(&mut text).map_err(|e| e.to_string())?;
+    file.take((MAX_BYTES + 1) as u64)
+        .read_to_string(&mut text)
+        .map_err(|e| e.to_string())?;
     parse(&text)
 }
 
 /// Saves a chord typed in the launcher's editor (`CTRL + SHIFT + ESC`) over `id`, or as a new
 /// shortcut.
-pub fn save(shortcuts: &mut Shortcuts, id: Option<&str>, name: &str, chord: &str) -> Result<(), String> {
-    shortcuts.save_chord(id, name, chord, "desktop").map(drop).map_err(|e| error_text(&e))
+pub fn save(
+    shortcuts: &mut Shortcuts,
+    id: Option<&str>,
+    name: &str,
+    chord: &str,
+) -> Result<(), String> {
+    shortcuts
+        .save_chord(id, name, chord, "desktop")
+        .map(drop)
+        .map_err(|e| error_text(&e))
 }
 
 /// What one of Nightjar's keys or buttons does.
@@ -114,6 +128,7 @@ pub enum Action {
     SendClipboard,
     FetchClipboard,
     Minimize,
+    PcKeyboard,
     ControllerMouse,
 }
 
@@ -146,17 +161,21 @@ impl Action {
             Self::SendClipboard => en("Send clipboard to PC"),
             Self::FetchClipboard => en("Copy PC clipboard here"),
             Self::Minimize => en("Minimize the window"),
+            Self::PcKeyboard => en("PC keyboard"),
             Self::ControllerMouse => en("Controller mouse"),
         }
     }
 
     pub fn from_hotkey(id: &str) -> Option<Action> {
-        HOTKEY_ACTIONS.iter().find(|(hotkey, _)| *hotkey == id).map(|(_, action)| *action)
+        HOTKEY_ACTIONS
+            .iter()
+            .find(|(hotkey, _)| *hotkey == id)
+            .map(|(_, action)| *action)
     }
 }
 
 /// The desktop's stream hotkeys by their ID in nightjar-policy's table.
-pub const HOTKEY_ACTIONS: [(&str, Action); 11] = [
+pub const HOTKEY_ACTIONS: [(&str, Action); 12] = [
     ("stream_menu", Action::StreamControls),
     ("help", Action::StreamShortcuts),
     ("quit", Action::Disconnect),
@@ -168,6 +187,7 @@ pub const HOTKEY_ACTIONS: [(&str, Action); 11] = [
     ("fetch_clipboard", Action::FetchClipboard),
     ("fullscreen", Action::Fullscreen),
     ("minimize", Action::Minimize),
+    ("pc_keyboard", Action::PcKeyboard),
 ];
 
 /// Where a key or button works.
@@ -226,8 +246,20 @@ impl Key {
             Key::Minus => "−",
             Key::Zero => "0",
             Key::Escape => "Esc",
-            Key::Enter => if macos { "Return" } else { en("Enter") },
-            Key::Delete => if macos { "Fwd Del" } else { en("Del") },
+            Key::Enter => {
+                if macos {
+                    "Return"
+                } else {
+                    en("Enter")
+                }
+            }
+            Key::Delete => {
+                if macos {
+                    "Fwd Del"
+                } else {
+                    en("Del")
+                }
+            }
             Key::Arrows => en("Arrow keys"),
             Key::Vk(code) => return Cow::Owned(vk_cap_for(code, macos)),
         })
@@ -257,7 +289,9 @@ pub fn vk_cap_for(code: u16, macos: bool) -> String {
         HostPlatform::Windows
     };
     let named = policy::key_label_for_platform(&policy::key_name(code), platform);
-    let Some(usual) = qwerty_character(code) else { return named };
+    let Some(usual) = qwerty_character(code) else {
+        return named;
+    };
     match layout_char(code) {
         Some(there) if capital(there) != capital(usual) => capital(there),
         _ => named,
@@ -307,25 +341,47 @@ pub struct Chord {
 
 impl Chord {
     pub const fn key(key: Key) -> Self {
-        Self { ctrl: false, alt: false, shift: false, command: false, key }
+        Self {
+            ctrl: false,
+            alt: false,
+            shift: false,
+            command: false,
+            key,
+        }
     }
 
     pub const fn ctrl(key: Key) -> Self {
-        Self { ctrl: true, ..Self::key(key) }
+        Self {
+            ctrl: true,
+            ..Self::key(key)
+        }
     }
 
     /// Launcher command shortcut (`Cmd` on macOS, `Ctrl` on Windows/Linux).
     pub const fn command(key: Key) -> Self {
-        Self { ctrl: true, command: true, ..Self::key(key) }
+        Self {
+            ctrl: true,
+            command: true,
+            ..Self::key(key)
+        }
     }
 
     pub const fn shift(key: Key) -> Self {
-        Self { shift: true, ..Self::key(key) }
+        Self {
+            shift: true,
+            ..Self::key(key)
+        }
     }
 
     /// Ctrl+Alt+Shift and the key: Nightjar's own chords in a stream, which never reach the PC.
     pub const fn nightjar(key: Key) -> Self {
-        Self { ctrl: true, alt: true, shift: true, command: false, key }
+        Self {
+            ctrl: true,
+            alt: true,
+            shift: true,
+            command: false,
+            key,
+        }
     }
 
     pub fn is_nightjar(self) -> bool {
@@ -334,8 +390,12 @@ impl Chord {
 
     /// Whether the chord types a character into a text field: a printable key without Ctrl or Alt.
     pub fn types(self) -> bool {
-        !self.ctrl && !self.alt && matches!(self.key, Key::N | Key::F
-            | Key::Question | Key::Plus | Key::Minus | Key::Zero)
+        !self.ctrl
+            && !self.alt
+            && matches!(
+                self.key,
+                Key::N | Key::F | Key::Question | Key::Plus | Key::Minus | Key::Zero
+            )
     }
 
     /// A stream hotkey's chord in nightjar-policy's saved form (Ctrl, Alt and Shift, then the key).
@@ -365,7 +425,9 @@ impl Chord {
         if self.alt {
             caps.push(Cow::Borrowed(if macos { "Option" } else { "Alt" }));
         }
-        if self.shift { caps.push(Cow::Borrowed(en("Shift"))); }
+        if self.shift {
+            caps.push(Cow::Borrowed(en("Shift")));
+        }
         caps.push(self.key.cap_for(macos));
         caps
     }
@@ -381,7 +443,11 @@ impl Chord {
 
     /// The chord as text in the language in use: "Ctrl+Alt+Shift+Q" ("Strg+Alt+Umschalt+Q").
     pub fn text(self) -> String {
-        self.caps().iter().map(|cap| tr(cap)).collect::<Vec<_>>().join("+")
+        self.caps()
+            .iter()
+            .map(|cap| tr(cap))
+            .collect::<Vec<_>>()
+            .join("+")
     }
 }
 
@@ -394,22 +460,54 @@ pub struct KeyBinding {
 }
 
 const fn keys(action: Action, scope: Scope, chords: &'static [Chord]) -> KeyBinding {
-    KeyBinding { action, scope, chords: Cow::Borrowed(chords) }
+    KeyBinding {
+        action,
+        scope,
+        chords: Cow::Borrowed(chords),
+    }
 }
 
 /// Every key Nightjar answers to itself besides the stream hotkeys ([`keys_in`] adds them), in
 /// the order the lists show them.
 pub const KEYS: &[KeyBinding] = &[
-    keys(Action::Help, Scope::Launcher, &[Chord::key(Key::F1), Chord::key(Key::Question)]),
-    keys(Action::Move, Scope::Launcher, &[Chord::key(Key::Arrows), Chord::key(Key::Tab)]),
+    keys(
+        Action::Help,
+        Scope::Launcher,
+        &[Chord::key(Key::F1), Chord::key(Key::Question)],
+    ),
+    keys(
+        Action::Move,
+        Scope::Launcher,
+        &[Chord::key(Key::Arrows), Chord::key(Key::Tab)],
+    ),
     keys(Action::Select, Scope::Launcher, &[Chord::key(Key::Enter)]),
     keys(Action::Back, Scope::Launcher, &[Chord::key(Key::Escape)]),
-    keys(Action::Options, Scope::Launcher, &[Chord::key(Key::F), Chord::key(Key::F2), Chord::shift(Key::F10)]),
+    keys(
+        Action::Options,
+        Scope::Launcher,
+        &[
+            Chord::key(Key::F),
+            Chord::key(Key::F2),
+            Chord::shift(Key::F10),
+        ],
+    ),
     keys(Action::AddPc, Scope::Launcher, &[Chord::command(Key::N)]),
     keys(Action::Unstar, Scope::Launcher, &[Chord::key(Key::Delete)]),
-    keys(Action::ZoomIn, Scope::Launcher, &[Chord::command(Key::Plus)]),
-    keys(Action::ZoomOut, Scope::Launcher, &[Chord::command(Key::Minus)]),
-    keys(Action::ZoomReset, Scope::Launcher, &[Chord::command(Key::Zero)]),
+    keys(
+        Action::ZoomIn,
+        Scope::Launcher,
+        &[Chord::command(Key::Plus)],
+    ),
+    keys(
+        Action::ZoomOut,
+        Scope::Launcher,
+        &[Chord::command(Key::Minus)],
+    ),
+    keys(
+        Action::ZoomReset,
+        Scope::Launcher,
+        &[Chord::command(Key::Zero)],
+    ),
     keys(Action::Fullscreen, Scope::Launcher, &[Chord::key(Key::F11)]),
     keys(Action::Screenshot, Scope::Launcher, &[Chord::key(Key::F12)]),
 ];
@@ -435,12 +533,18 @@ impl HotkeyState {
         for b in &bound {
             for keys in &b.old {
                 let code = policy::hotkey_code(keys);
-                if let Some(action) = Action::from_hotkey(b.id).filter(|_| !table.iter().any(|(c, _)| *c == code)) {
+                if let Some(action) =
+                    Action::from_hotkey(b.id).filter(|_| !table.iter().any(|(c, _)| *c == code))
+                {
                     table.push((code, action));
                 }
             }
         }
-        Self { bindings, bound, table }
+        Self {
+            bindings,
+            bound,
+            table,
+        }
     }
 }
 
@@ -510,7 +614,8 @@ pub fn set_hotkeys(bindings: HotkeyBindings) {
 /// why (another action's chord names that action).
 pub fn record_hotkey(id: &str, keys: &[String]) -> Result<(), String> {
     let mut bindings = hotkey_bindings();
-    let keys = policy::check_hotkey(Client::Desktop, id, keys, &bindings).map_err(|e| hotkey_error_text(&e))?;
+    let keys = policy::check_hotkey(Client::Desktop, id, keys, &bindings)
+        .map_err(|e| hotkey_error_text(&e))?;
     bindings.insert(id.to_string(), policy::binding_text(Some(&keys)));
     set_hotkeys(bindings);
     Ok(())
@@ -559,8 +664,12 @@ pub fn hotkey_error_text_for(error: &HotkeyError, macos: bool) -> String {
             trf("Already used by {}", &[&action])
         }
         HotkeyError::Length => tr("Use 2 to 4 keys.").into(),
-        HotkeyError::Modifier if macos => tr("Use Control, Option or Shift, without Command.").into(),
-        HotkeyError::Modifier => tr("Use Ctrl, Alt or Shift, without the Windows or Super key.").into(),
+        HotkeyError::Modifier if macos => {
+            tr("Use Control, Option or Shift, without Command.").into()
+        }
+        HotkeyError::Modifier => {
+            tr("Use Ctrl, Alt or Shift, without the Windows or Super key.").into()
+        }
         HotkeyError::OneKey if macos => tr("Use one key besides Control, Option and Shift.").into(),
         HotkeyError::OneKey => tr("Use one key besides Ctrl, Alt and Shift.").into(),
         HotkeyError::Reserved if macos => tr("macOS keeps this combination.").into(),
@@ -580,8 +689,17 @@ fn hotkey_bindings_of(bound: &[Bound]) -> Vec<KeyBinding> {
         .iter()
         .filter_map(|b| {
             let action = Action::from_hotkey(b.id)?;
-            let chords: Vec<Chord> = b.keys.iter().chain(&b.old).map(|keys| Chord::of_keys(keys)).collect();
-            (!chords.is_empty()).then_some(KeyBinding { action, scope: Scope::Stream, chords: Cow::Owned(chords) })
+            let chords: Vec<Chord> = b
+                .keys
+                .iter()
+                .chain(&b.old)
+                .map(|keys| Chord::of_keys(keys))
+                .collect();
+            (!chords.is_empty()).then_some(KeyBinding {
+                action,
+                scope: Scope::Stream,
+                chords: Cow::Owned(chords),
+            })
         })
         .collect()
 }
@@ -589,7 +707,11 @@ fn hotkey_bindings_of(bound: &[Bound]) -> Vec<KeyBinding> {
 /// The bindings that work in `scope`, in list order: in a stream, the stream hotkeys after the
 /// keys that work anywhere.
 pub fn keys_in(scope: Scope) -> Vec<KeyBinding> {
-    let mut list: Vec<KeyBinding> = KEYS.iter().filter(|b| b.scope.covers(scope)).cloned().collect();
+    let mut list: Vec<KeyBinding> = KEYS
+        .iter()
+        .filter(|b| b.scope.covers(scope))
+        .cloned()
+        .collect();
     if scope == Scope::Stream {
         read_hotkeys(|state| list.extend(hotkey_bindings_of(&state.bound)));
     }
@@ -671,22 +793,62 @@ pub struct PadBinding {
 }
 
 const fn pad(action: Action, scope: Scope, press: Press) -> PadBinding {
-    PadBinding { action, scope, press }
+    PadBinding {
+        action,
+        scope,
+        press,
+    }
 }
 
 /// Every controller button and combo Nightjar answers to itself, in the order the lists show them.
 /// A and B trade places with the Nintendo layout setting ([`pad_action`]).
 pub const PAD: &[PadBinding] = &[
-    pad(Action::Move, Scope::Launcher, Press::Any(&[Button::DPad, Button::LeftStick])),
-    pad(Action::Select, Scope::Launcher, Press::Any(&[Button::South])),
-    pad(Action::Back, Scope::Launcher, Press::Any(&[Button::East, Button::Back])),
-    pad(Action::Options, Scope::Launcher, Press::Any(&[Button::North, Button::West])),
-    pad(Action::OpenSettings, Scope::Launcher, Press::Any(&[Button::Start])),
-    pad(Action::PreviousTab, Scope::Launcher, Press::Any(&[Button::LeftShoulder])),
-    pad(Action::NextTab, Scope::Launcher, Press::Any(&[Button::RightShoulder])),
-    pad(Action::StreamControls, Scope::Stream, Press::Together(&[Button::Start, Button::Back])),
+    pad(
+        Action::Move,
+        Scope::Launcher,
+        Press::Any(&[Button::DPad, Button::LeftStick]),
+    ),
+    pad(
+        Action::Select,
+        Scope::Launcher,
+        Press::Any(&[Button::South]),
+    ),
+    pad(
+        Action::Back,
+        Scope::Launcher,
+        Press::Any(&[Button::East, Button::Back]),
+    ),
+    pad(
+        Action::Options,
+        Scope::Launcher,
+        Press::Any(&[Button::North, Button::West]),
+    ),
+    pad(
+        Action::OpenSettings,
+        Scope::Launcher,
+        Press::Any(&[Button::Start]),
+    ),
+    pad(
+        Action::PreviousTab,
+        Scope::Launcher,
+        Press::Any(&[Button::LeftShoulder]),
+    ),
+    pad(
+        Action::NextTab,
+        Scope::Launcher,
+        Press::Any(&[Button::RightShoulder]),
+    ),
+    pad(
+        Action::StreamControls,
+        Scope::Stream,
+        Press::Together(&[Button::Start, Button::Back]),
+    ),
     pad(Action::Disconnect, Scope::Stream, Press::QuitCombo),
-    pad(Action::ControllerMouse, Scope::Stream, Press::Hold(Button::Start)),
+    pad(
+        Action::ControllerMouse,
+        Scope::Stream,
+        Press::Hold(Button::Start),
+    ),
 ];
 
 pub fn pad_in(scope: Scope) -> impl Iterator<Item = &'static PadBinding> {
@@ -701,14 +863,18 @@ pub fn pad_action(button: Button, swap: bool) -> Option<Action> {
         (true, Button::East) => Button::South,
         _ => button,
     };
-    pad_in(Scope::Launcher).find(|b| matches!(b.press, Press::Any(buttons) if buttons.contains(&button))).map(|b| b.action)
+    pad_in(Scope::Launcher)
+        .find(|b| matches!(b.press, Press::Any(buttons) if buttons.contains(&button)))
+        .map(|b| b.action)
 }
 
 /// The buttons that open the stream controls together, as a `1 << SDL_GamepadButton` mask.
 pub fn stream_controls_mask() -> u32 {
     pad_in(Scope::Stream)
         .find_map(|b| match (b.action, b.press) {
-            (Action::StreamControls, Press::Together(buttons)) => Some(buttons.iter().map(|b| b.bit()).fold(0, |a, b| a | b)),
+            (Action::StreamControls, Press::Together(buttons)) => {
+                Some(buttons.iter().map(|b| b.bit()).fold(0, |a, b| a | b))
+            }
             _ => None,
         })
         .unwrap_or(0)
@@ -717,10 +883,19 @@ pub fn stream_controls_mask() -> u32 {
 /// The buttons of a quit combo, in the order the lists name them.
 pub fn quit_buttons(combo: GamepadQuitCombo) -> Vec<Button> {
     let mask = quit_mask(combo);
-    [Button::Start, Button::Back, Button::LeftShoulder, Button::RightShoulder, Button::South, Button::East, Button::West, Button::North]
-        .into_iter()
-        .filter(|b| mask & b.bit() != 0)
-        .collect()
+    [
+        Button::Start,
+        Button::Back,
+        Button::LeftShoulder,
+        Button::RightShoulder,
+        Button::South,
+        Button::East,
+        Button::West,
+        Button::North,
+    ]
+    .into_iter()
+    .filter(|b| mask & b.bit() != 0)
+    .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -741,7 +916,10 @@ pub const fn default_work_release_chord() -> Chord {
 }
 
 fn default_work_release_keys() -> Vec<String> {
-    WORK_RELEASE_DEFAULT_KEYS.iter().map(|k| (*k).to_owned()).collect()
+    WORK_RELEASE_DEFAULT_KEYS
+        .iter()
+        .map(|k| (*k).to_owned())
+        .collect()
 }
 
 fn default_true() -> bool {
@@ -831,7 +1009,11 @@ impl WorkShortcutPolicy {
     /// Rejects empty chords, `"off"`, typing chords, OS-reserved chords, and `Win/Super` chords
     /// so the local release shortcut always remains usable and cannot be disabled.
     pub fn set_release_keys(&mut self, keys: &[String]) -> Result<(), HotkeyError> {
-        if keys.is_empty() || keys.iter().any(|k| k.trim().eq_ignore_ascii_case(policy::OFF)) {
+        if keys.is_empty()
+            || keys
+                .iter()
+                .any(|k| k.trim().eq_ignore_ascii_case(policy::OFF))
+        {
             return Err(HotkeyError::LastWayOut);
         }
         let normalized = policy::hotkey_keys(keys)?;
@@ -899,7 +1081,10 @@ impl WorkShortcutPolicy {
         }
 
         // 2. Nightjar's own stream hotkeys stay local and can never be swallowed by capture.
-        if let Some((_, action)) = nightjar_hotkeys.iter().find(|(code, _)| *code == (mods, vk)) {
+        if let Some((_, action)) = nightjar_hotkeys
+            .iter()
+            .find(|(code, _)| *code == (mods, vk))
+        {
             if *action == Action::Capture && self.accept_capture_hotkey_as_release {
                 return WorkKeyRoute::ReleaseInput;
             }
@@ -1052,39 +1237,99 @@ mod workstation_tests {
             mode: WorkShortcutMode::Workstation,
             ..Default::default()
         };
-        assert_eq!(ws.route_work_key(ALT, VK_TAB, true, true, &table), WorkKeyRoute::RemoteWorkstation);
-        assert_eq!(ws.route_work_key(WIN, VK_D, true, true, &table), WorkKeyRoute::RemoteWorkstation);
-        assert_eq!(ws.route_work_key(0, VK_LWIN, true, true, &table), WorkKeyRoute::RemoteWorkstation);
-        assert_eq!(ws.route_work_key(ALT, VK_F4, true, true, &table), WorkKeyRoute::RemoteWorkstation);
-        assert_eq!(ws.route_work_key(CTRL | SHIFT, VK_ESC, true, true, &table), WorkKeyRoute::RemoteWorkstation);
-        assert_eq!(ws.route_work_key(CTRL | ALT, VK_DELETE, true, true, &table), WorkKeyRoute::LocalOs);
+        assert_eq!(
+            ws.route_work_key(ALT, VK_TAB, true, true, &table),
+            WorkKeyRoute::RemoteWorkstation
+        );
+        assert_eq!(
+            ws.route_work_key(WIN, VK_D, true, true, &table),
+            WorkKeyRoute::RemoteWorkstation
+        );
+        assert_eq!(
+            ws.route_work_key(0, VK_LWIN, true, true, &table),
+            WorkKeyRoute::RemoteWorkstation
+        );
+        assert_eq!(
+            ws.route_work_key(ALT, VK_F4, true, true, &table),
+            WorkKeyRoute::RemoteWorkstation
+        );
+        assert_eq!(
+            ws.route_work_key(CTRL | SHIFT, VK_ESC, true, true, &table),
+            WorkKeyRoute::RemoteWorkstation
+        );
+        assert_eq!(
+            ws.route_work_key(CTRL | ALT, VK_DELETE, true, true, &table),
+            WorkKeyRoute::LocalOs
+        );
         // When not captured, system shortcuts return to local OS while app chords still follow focus.
-        assert_eq!(ws.route_work_key(ALT, VK_TAB, false, true, &table), WorkKeyRoute::LocalOs);
-        assert_eq!(ws.route_work_key(CTRL, VK_C, false, true, &table), WorkKeyRoute::RemoteWorkstation);
+        assert_eq!(
+            ws.route_work_key(ALT, VK_TAB, false, true, &table),
+            WorkKeyRoute::LocalOs
+        );
+        assert_eq!(
+            ws.route_work_key(CTRL, VK_C, false, true, &table),
+            WorkKeyRoute::RemoteWorkstation
+        );
 
         // Smart mode while captured: window/task-manager shortcuts go remote; local OS switchers stay local.
         let smart = WorkShortcutPolicy {
             mode: WorkShortcutMode::Smart,
             ..Default::default()
         };
-        assert_eq!(smart.route_work_key(ALT, VK_F4, true, true, &table), WorkKeyRoute::RemoteWorkstation);
-        assert_eq!(smart.route_work_key(ALT, VK_SPACE, true, true, &table), WorkKeyRoute::RemoteWorkstation);
-        assert_eq!(smart.route_work_key(CTRL | SHIFT, VK_ESC, true, true, &table), WorkKeyRoute::RemoteWorkstation);
-        assert_eq!(smart.route_work_key(ALT, VK_TAB, true, true, &table), WorkKeyRoute::LocalOs);
-        assert_eq!(smart.route_work_key(WIN, VK_D, true, true, &table), WorkKeyRoute::LocalOs);
-        assert_eq!(smart.route_work_key(CTRL, VK_ESC, true, true, &table), WorkKeyRoute::LocalOs);
-        assert_eq!(smart.route_work_key(CTRL, VK_C, true, true, &table), WorkKeyRoute::RemoteWorkstation);
+        assert_eq!(
+            smart.route_work_key(ALT, VK_F4, true, true, &table),
+            WorkKeyRoute::RemoteWorkstation
+        );
+        assert_eq!(
+            smart.route_work_key(ALT, VK_SPACE, true, true, &table),
+            WorkKeyRoute::RemoteWorkstation
+        );
+        assert_eq!(
+            smart.route_work_key(CTRL | SHIFT, VK_ESC, true, true, &table),
+            WorkKeyRoute::RemoteWorkstation
+        );
+        assert_eq!(
+            smart.route_work_key(ALT, VK_TAB, true, true, &table),
+            WorkKeyRoute::LocalOs
+        );
+        assert_eq!(
+            smart.route_work_key(WIN, VK_D, true, true, &table),
+            WorkKeyRoute::LocalOs
+        );
+        assert_eq!(
+            smart.route_work_key(CTRL, VK_ESC, true, true, &table),
+            WorkKeyRoute::LocalOs
+        );
+        assert_eq!(
+            smart.route_work_key(CTRL, VK_C, true, true, &table),
+            WorkKeyRoute::RemoteWorkstation
+        );
 
         // Local mode while captured: all OS/window shortcuts stay local; app chords go remote.
         let local = WorkShortcutPolicy {
             mode: WorkShortcutMode::Local,
             ..Default::default()
         };
-        assert_eq!(local.route_work_key(ALT, VK_TAB, true, true, &table), WorkKeyRoute::LocalOs);
-        assert_eq!(local.route_work_key(WIN, VK_D, true, true, &table), WorkKeyRoute::LocalOs);
-        assert_eq!(local.route_work_key(ALT, VK_F4, true, true, &table), WorkKeyRoute::LocalOs);
-        assert_eq!(local.route_work_key(CTRL | SHIFT, VK_ESC, true, true, &table), WorkKeyRoute::LocalOs);
-        assert_eq!(local.route_work_key(CTRL, VK_C, true, true, &table), WorkKeyRoute::RemoteWorkstation);
+        assert_eq!(
+            local.route_work_key(ALT, VK_TAB, true, true, &table),
+            WorkKeyRoute::LocalOs
+        );
+        assert_eq!(
+            local.route_work_key(WIN, VK_D, true, true, &table),
+            WorkKeyRoute::LocalOs
+        );
+        assert_eq!(
+            local.route_work_key(ALT, VK_F4, true, true, &table),
+            WorkKeyRoute::LocalOs
+        );
+        assert_eq!(
+            local.route_work_key(CTRL | SHIFT, VK_ESC, true, true, &table),
+            WorkKeyRoute::LocalOs
+        );
+        assert_eq!(
+            local.route_work_key(CTRL, VK_C, true, true, &table),
+            WorkKeyRoute::RemoteWorkstation
+        );
     }
 
     #[test]
@@ -1094,11 +1339,23 @@ mod workstation_tests {
             mode: WorkShortcutMode::Workstation,
             ..Default::default()
         };
-        assert_eq!(ws.route_work_key(CTRL, VK_C, true, false, &table), WorkKeyRoute::LocalOs);
-        assert_eq!(ws.route_work_key(ALT, VK_TAB, true, false, &table), WorkKeyRoute::LocalOs);
-        assert_eq!(ws.route_work_key(CAS, VK_R, true, false, &table), WorkKeyRoute::ReleaseInput);
+        assert_eq!(
+            ws.route_work_key(CTRL, VK_C, true, false, &table),
+            WorkKeyRoute::LocalOs
+        );
+        assert_eq!(
+            ws.route_work_key(ALT, VK_TAB, true, false, &table),
+            WorkKeyRoute::LocalOs
+        );
+        assert_eq!(
+            ws.route_work_key(CAS, VK_R, true, false, &table),
+            WorkKeyRoute::ReleaseInput
+        );
         // Nightjar's default Capture hotkey (Ctrl+Alt+Shift+Z) also maps to ReleaseInput when enabled.
-        assert_eq!(ws.route_work_key(CAS, VK_Z, true, true, &table), WorkKeyRoute::ReleaseInput);
+        assert_eq!(
+            ws.route_work_key(CAS, VK_Z, true, true, &table),
+            WorkKeyRoute::ReleaseInput
+        );
         // Disconnect (Ctrl+Alt+Shift+Q) stays a local Nightjar hotkey even when captured.
         assert_eq!(
             ws.route_work_key(CAS, 0x51, true, true, &table),
@@ -1111,9 +1368,21 @@ mod workstation_tests {
         let mut policy = WorkShortcutPolicy::default();
         assert!(policy.set_release_keys(&[]).is_err());
         assert!(policy.set_release_keys(&["off".into()]).is_err());
-        assert!(policy.set_release_keys(&["ALT".into(), "TAB".into()]).is_err());
-        assert!(policy.set_release_keys(&["WIN".into(), "R".into()]).is_err());
-        assert!(policy.set_release_keys(&["CTRL".into(), "C".into()]).is_err());
+        assert!(
+            policy
+                .set_release_keys(&["ALT".into(), "TAB".into()])
+                .is_err()
+        );
+        assert!(
+            policy
+                .set_release_keys(&["WIN".into(), "R".into()])
+                .is_err()
+        );
+        assert!(
+            policy
+                .set_release_keys(&["CTRL".into(), "C".into()])
+                .is_err()
+        );
 
         policy
             .set_release_keys(&["CTRL".into(), "ALT".into(), "SHIFT".into(), "E".into()])

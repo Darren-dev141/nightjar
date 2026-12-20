@@ -107,6 +107,12 @@ final class AppViewChrome {
         updateLibraryState();
     }
 
+    void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (destinations != null) {
+            destinations.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        }
+    }
+
     void onPause() {
         destinations.pause();
         if (libraryMenu != null) libraryMenu.dismiss();

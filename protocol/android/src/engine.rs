@@ -429,12 +429,13 @@ pub fn start(bridge: Arc<Bridge>, params: StartParams) -> i32 {
     let outcome = session.outcome();
     let query_quick_suspend = should_query_quick_suspend(&outcome.host_control_messages);
     platform::info(&format!(
-        "Stream negotiated: format=0x{:x} {}x{} packet={} encryption=0x{:x} control messages {:x?}",
+        "Stream negotiated: format=0x{:x} {}x{} packet={} encryption=0x{:x} wifi_keepawake_ms={} control messages {:x?}",
         outcome.negotiated_video_format,
         outcome.config.width,
         outcome.config.height,
         outcome.config.packet_size,
         outcome.encryption_enabled,
+        outcome.wifi_keepawake_ms,
         outcome.host_control_messages
     ));
     let microphone_state = match outcome.microphone {

@@ -17,8 +17,12 @@ import com.limelight.nativeapi.NativeWorkstation;
 import com.limelight.nvstream.jni.Json;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -100,7 +104,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
     private boolean focusRegainedWhilePaused;
     private boolean refreshStatusAfterTransitions;
     @Nullable private volatile String attachedTicket;
-    @Nullable private String attachingTicket;
+    @Nullable private volatile String attachingTicket;
     @Nullable private String suppressedTicket;
     private long attachedRevision;
     @Nullable private String attachedPhase;
@@ -133,6 +137,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
     private boolean lastGrantedClipboardFilesWrite;
     private boolean playbackHostStopped;
     private boolean clipboardHostStopped;
+    /** Main-thread local copy epoch captured by drain callbacks; any newer explicit copy invalidates them. */
+    private volatile long localClipboardFence;
     private boolean webAuthnRequested;
     private boolean lastGrantedWebAuthn;
     private boolean webAuthnHostStopped;
@@ -147,8 +153,52 @@ public final class WorkSessionController implements WorkHostState.Listener {
     private final AtomicLong nextTransferId = new AtomicLong(1);
     private final Map<Long, PendingDownload> pendingDownloads = new HashMap<>();
     private final Map<Long, PendingUpload> pendingUploads = new HashMap<>();
+    private static final int MAX_CANCELLED_TRANSFER_IDS = 64;
+    private final Object transferCancelLock = new Object();
+    private final LinkedHashMap<Long, Boolean> cancelledTransferIds =
+            new LinkedHashMap<Long, Boolean>(16, 0.75f, false) {
+                @Override protected boolean removeEldestEntry(Map.Entry<Long, Boolean> eldest) {
+                    return size() > MAX_CANCELLED_TRANSFER_IDS;
+                }
+            };
     @Nullable private PendingClipboardFileOp pendingClipboardFileOp;
     private boolean flushingClipboardFileOp;
+
+    private boolean isTransferCancelledOrCancelling(long transferId) {
+        synchronized (transferCancelLock) {
+            return cancelledTransferIds.containsKey(transferId);
+        }
+    }
+
+    private void rememberCancelledTransfer(long transferId) {
+        synchronized (transferCancelLock) {
+            cancelledTransferIds.put(transferId, Boolean.TRUE);
+        }
+    }
+
+    private boolean cancelNativeTransfer(long transferId) {
+        rememberCancelledTransfer(transferId);
+        try {
+            return bridge.cancelFile(transferId);
+        } catch (RuntimeException failure) {
+            return false;
+        }
+    }
+
+    private boolean workerFileAllowed(long transferId,
+                                      @Nullable WorkHostState.AttachmentIdentity identity,
+                                      boolean upload, boolean clipboard) {
+        if (isTransferCancelledOrCancelling(transferId)) return false;
+        if (released || identity == null || !bridge.isConnected()
+                || !state.matchesAttachment(identity)) return false;
+        return upload ? (clipboard ? state.canSendClipboardFiles() : state.canWriteFiles())
+                : (clipboard ? state.canAcceptClipboardFiles() : state.canReadFiles());
+    }
+
+    private void discardPendingUpload(long transferId, @NonNull File fallback) {
+        PendingUpload removed = pendingUploads.remove(transferId);
+        WorkFileStore.deleteQuietly(removed != null ? removed.staging : fallback);
+    }
 
     private static final class PendingClipboardFileOp {
         final WorkHostState.AttachmentIdentity identity;
@@ -194,11 +244,51 @@ public final class WorkSessionController implements WorkHostState.Listener {
         }
     }
 
+    /**
+     * Private continuity baseline for one paused transfer. It binds the paused staging to an
+     * exact host/pairing, role, scope, generation, ticket token, optional resume binding and
+     * authorized grant snapshot. Never logged or shown.
+     */
+    private static final class TransferOrigin {
+        final long instanceId;
+        final String hostFingerprint;
+        final long generation;
+        final String role;
+        final String scope;
+        final boolean bindingPresent;
+        final boolean bindingValid;
+        @Nullable final String binding;
+        final String tokenFingerprint;
+        final boolean control;
+        final boolean filesRead;
+        final boolean filesWrite;
+        final boolean clipboardRead;
+        final boolean clipboardWrite;
+
+        TransferOrigin(long instanceId, String hostFingerprint, long generation, String role,
+                       String scope, boolean bindingPresent, boolean bindingValid,
+                       @Nullable String binding, String tokenFingerprint,
+                       WorkHostState.Grants grants) {
+            this.instanceId = instanceId;
+            this.hostFingerprint = hostFingerprint;
+            this.generation = generation;
+            this.role = role;
+            this.scope = scope;
+            this.bindingPresent = bindingPresent;
+            this.bindingValid = bindingValid;
+            this.binding = binding;
+            this.tokenFingerprint = tokenFingerprint;
+            this.control = grants.control;
+            this.filesRead = grants.filesRead;
+            this.filesWrite = grants.filesWrite;
+            this.clipboardRead = grants.clipboardRead;
+            this.clipboardWrite = grants.clipboardWrite;
+        }
+    }
+
     private static final class PendingDownload {
         final WorkHostState.AttachmentIdentity identity;
-        final long originInstanceId;
-        final long originGeneration;
-        @NonNull final String originRole;
+        final TransferOrigin origin;
         final String name;
         final File staging;
         final Uri targetUri;
@@ -206,20 +296,11 @@ public final class WorkSessionController implements WorkHostState.Listener {
         final boolean resumable;
         final boolean clipboard;
 
-        PendingDownload(WorkHostState.AttachmentIdentity identity, String name, File staging,
-                        Uri targetUri, long expectedSize, boolean clipboard) {
-            this(identity, identity.instanceId, identity.generation, identity.role, name, staging,
-                    targetUri, expectedSize, false, clipboard);
-        }
-
-        private PendingDownload(WorkHostState.AttachmentIdentity identity, long originInstanceId,
-                                long originGeneration, @NonNull String originRole, String name,
-                                File staging, Uri targetUri, long expectedSize, boolean resumable,
-                                boolean clipboard) {
+        PendingDownload(WorkHostState.AttachmentIdentity identity, TransferOrigin origin,
+                        String name, File staging, Uri targetUri, long expectedSize,
+                        boolean resumable, boolean clipboard) {
             this.identity = identity;
-            this.originInstanceId = originInstanceId;
-            this.originGeneration = originGeneration;
-            this.originRole = originRole;
+            this.origin = origin;
             this.name = name;
             this.staging = staging;
             this.targetUri = targetUri;
@@ -229,26 +310,34 @@ public final class WorkSessionController implements WorkHostState.Listener {
         }
 
         PendingDownload markResumable() {
-            return resumable ? this : new PendingDownload(identity, originInstanceId,
-                    originGeneration, originRole, name, staging, targetUri, expectedSize, true,
-                    clipboard);
+            return resumable ? this : new PendingDownload(identity, origin, name, staging,
+                    targetUri, expectedSize, true, clipboard);
         }
 
-        PendingDownload reboundTo(@NonNull WorkHostState.AttachmentIdentity nextIdentity) {
-            return new PendingDownload(nextIdentity, originInstanceId, originGeneration,
-                    originRole, name, staging, targetUri, expectedSize, false, clipboard);
+        PendingDownload reboundTo(@NonNull WorkHostState.AttachmentIdentity nextIdentity,
+                                  @NonNull TransferOrigin nextOrigin) {
+            return new PendingDownload(nextIdentity, nextOrigin, name, staging, targetUri,
+                    expectedSize, false, clipboard);
         }
     }
 
     private static final class PendingUpload {
         final WorkHostState.AttachmentIdentity identity;
+        final TransferOrigin origin;
         final File staging;
         final boolean clipboard;
 
-        PendingUpload(WorkHostState.AttachmentIdentity identity, File staging, boolean clipboard) {
+        PendingUpload(WorkHostState.AttachmentIdentity identity, TransferOrigin origin,
+                      File staging, boolean clipboard) {
             this.identity = identity;
+            this.origin = origin;
             this.staging = staging;
             this.clipboard = clipboard;
+        }
+
+        PendingUpload reboundTo(@NonNull WorkHostState.AttachmentIdentity nextIdentity,
+                                @NonNull TransferOrigin nextOrigin) {
+            return new PendingUpload(nextIdentity, nextOrigin, staging, clipboard);
         }
     }
 
@@ -341,6 +430,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 : (context.getApplicationContext() == null ? context
                         : context.getApplicationContext());
         this.state = new WorkHostState(client, worker, main);
+        this.state.setLocalClipboardCopyHandler(this::noteLocalBrowserCodeCopied);
         if (this.appContext != null) {
             final Context textContext = this.appContext;
             this.state.setTextProvider((key, args) -> {
@@ -909,6 +999,26 @@ public final class WorkSessionController implements WorkHostState.Listener {
         act("browser grant", state::clearIssuedBrowserGrant);
     }
 
+    /**
+     * Fences already-queued inbound Work clipboard text/images after an explicit local browser
+     * invitation copy succeeded for the exact live attachment. Does not export the invitation
+     * token, read the clipboard, or touch explicit clipboard file offers.
+     */
+    void noteLocalBrowserCodeCopied(@NonNull WorkHostState.AttachmentIdentity identity) {
+        if (released || identity == null) return;
+        if (!state.matchesAttachment(identity) || !state.hasLiveControlAttachment()) return;
+        localClipboardFence = localClipboardFence + 1;
+        long fenceRevision;
+        try {
+            fenceRevision = bridge.noteLocalClipboardChange();
+        } catch (RuntimeException failure) {
+            fenceRevision = 0L;
+        }
+        if (fenceRevision != 0L) {
+            clipboardBridge.noteLocalClipboardChange(fenceRevision);
+        }
+    }
+
     public void setPeripheralClassEnabled(@NonNull String peripheralClass, boolean enabled) {
         act("peripheral", () -> state.setPeripheralClassEnabled(peripheralClass, enabled));
     }
@@ -1227,16 +1337,32 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 }
                 return;
             }
+            final boolean clipboardDownload = download.clipboard;
+            if (released || download.resumable || !state.matchesAttachment(download.identity)
+                    || !downloadAllowed(clipboardDownload)
+                    || state.isTransferCancelled(event.id)) {
+                // A stale or unconsented "done" must never auto-publish retained staging.
+                int staleFd = bridge.takeCommittedDownloadFd(event.id);
+                if (staleFd >= 0) {
+                    WorkFileStore.closeQuietly(fdAdopter.adopt(staleFd));
+                }
+                WorkFileStore.deleteQuietly(download.staging);
+                state.completeTransferPublication(event.id, false, true,
+                        str("ws_err_download_aborted",
+                                "Download was cancelled before saving."));
+                return;
+            }
             // Keep the download in a non-terminal "finishing" state until SAF publication and
             // destination verification succeed; never claim "done" prematurely.
             state.applyFileEvent(new WorkSessionBridge.FileEvent(
                     event.id, event.name, event.direction, "finishing",
-                    event.bytesDone, event.totalBytes, null));
+                    event.bytesDone, event.totalBytes, null), clipboardDownload);
             {
                 int rawFd = bridge.takeCommittedDownloadFd(event.id);
                 ParcelFileDescriptor adopted = rawFd >= 0 ? fdAdopter.adopt(rawFd) : null;
                 if (released || !state.matchesAttachment(download.identity)
-                        || !state.grants().filesRead || state.isTransferCancelled(event.id)) {
+                        || !downloadAllowed(clipboardDownload)
+                        || state.isTransferCancelled(event.id)) {
                     WorkFileStore.closeQuietly(adopted);
                     WorkFileStore.deleteQuietly(download.staging);
                     state.completeTransferPublication(event.id, false, true,
@@ -1266,7 +1392,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                     try {
                         worker.execute(() -> {
                             if (released || !state.matchesAttachment(identity)
-                                    || !state.grants().filesRead
+                                    || !downloadAllowed(clipboardDownload)
                                     || state.isTransferCancelled(event.id)) {
                                 WorkFileStore.closeQuietly(sourcePfd);
                                 WorkFileStore.deleteQuietly(staging);
@@ -1293,7 +1419,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                             }
                             runOnMain(() -> {
                                 if (released || !state.matchesAttachment(identity)
-                                        || !state.grants().filesRead
+                                        || !downloadAllowed(clipboardDownload)
                                         || state.isTransferCancelled(event.id)) {
                                     state.completeTransferPublication(event.id, false, true,
                                             str("ws_err_download_aborted",
@@ -1319,22 +1445,51 @@ public final class WorkSessionController implements WorkHostState.Listener {
         }
         if ("resumable".equals(event.state)) {
             PendingDownload pausedDownload = pendingDownloads.get(event.id);
+            boolean clipboard = false;
             if (pausedDownload != null) {
                 pendingDownloads.put(event.id, pausedDownload.markResumable());
+                clipboard = pausedDownload.clipboard;
+            } else {
+                PendingUpload upload = pendingUploads.get(event.id);
+                clipboard = upload != null && upload.clipboard;
             }
-            state.applyFileEvent(event);
+            state.applyFileEvent(event, clipboard);
             return;
         }
+        boolean clipboard = false;
         if ("done".equals(event.state)) {
             PendingUpload upload = pendingUploads.remove(event.id);
-            if (upload != null) WorkFileStore.deleteQuietly(upload.staging);
+            if (upload != null) {
+                clipboard = upload.clipboard;
+                WorkFileStore.deleteQuietly(upload.staging);
+            }
         } else if ("failed".equals(event.state) || "cancelled".equals(event.state)) {
             PendingDownload download = pendingDownloads.remove(event.id);
-            if (download != null) WorkFileStore.deleteQuietly(download.staging);
+            if (download != null) {
+                clipboard = download.clipboard;
+                WorkFileStore.deleteQuietly(download.staging);
+            }
             PendingUpload upload = pendingUploads.remove(event.id);
-            if (upload != null) WorkFileStore.deleteQuietly(upload.staging);
+            if (upload != null) {
+                clipboard = clipboard || upload.clipboard;
+                WorkFileStore.deleteQuietly(upload.staging);
+            }
+        } else {
+            PendingDownload download = pendingDownloads.get(event.id);
+            if (download != null) clipboard = download.clipboard;
+            PendingUpload upload = pendingUploads.get(event.id);
+            if (upload != null) clipboard = clipboard || upload.clipboard;
         }
-        state.applyFileEvent(event);
+        if ("failed".equals(event.state) && "upload".equals(event.direction)
+                && "upload_publication_failed".equals(event.message)) {
+            state.applyFileEvent(new WorkSessionBridge.FileEvent(event.id, event.name,
+                    event.direction, event.state, event.bytesDone, event.totalBytes,
+                    str("ws_err_upload_publication_failed",
+                            "The host could not save this file. Check the destination and send it again.")),
+                    clipboard);
+            return;
+        }
+        state.applyFileEvent(event, clipboard);
     }
 
     private void runOnMain(@NonNull Runnable action) {
@@ -1351,6 +1506,201 @@ public final class WorkSessionController implements WorkHostState.Listener {
     // Shared-folder & clipboard file transfers (RWBN kind 11 / kind 7 / kind 8)
     // ------------------------------------------------------------------
 
+    private String controlUnavailableMessage() {
+        return str("ws_err_control_unavailable",
+                "Workstation control is not advertised or is unavailable on this host.");
+    }
+
+    private String transferDeniedMessage(boolean upload, boolean clipboard) {
+        if (!state.hasLiveControlAttachment()) return controlUnavailableMessage();
+        if (clipboard) {
+            if (upload) {
+                if (!state.grants().canClipboardWrite()) {
+                    return str("ws_err_clipboard_write_denied",
+                            "Clipboard write is not granted on the host.");
+                }
+                return str("ws_err_files_write_denied",
+                        "Files write access is not granted on the host.");
+            }
+            if (!state.grants().canClipboardRead()) {
+                return str("ws_err_clipboard_read_denied",
+                        "Clipboard read is not granted on the host.");
+            }
+            return str("ws_err_files_read_denied",
+                    "Files read access is not granted on the host.");
+        }
+        return upload
+                ? str("ws_err_files_write_denied",
+                        "Files write access is not granted on the host.")
+                : str("ws_err_files_read_denied",
+                        "Files read access is not granted on the host.");
+    }
+
+    private boolean downloadAllowed(boolean clipboard) {
+        return clipboard ? state.canAcceptClipboardFiles() : state.canReadFiles();
+    }
+
+    private boolean uploadAllowed(boolean clipboard) {
+        return clipboard ? state.canSendClipboardFiles() : state.canWriteFiles();
+    }
+
+    private boolean resumeAllowed(boolean download, boolean clipboard) {
+        if (!state.hasLiveControlAttachment()) return false;
+        if (download) return downloadAllowed(clipboard);
+        return uploadAllowed(clipboard);
+    }
+
+    private TransferOrigin captureOrigin(@NonNull WorkHostState.AttachmentIdentity identity) {
+        return captureOrigin(identity, state.lastTicket());
+    }
+
+    private TransferOrigin captureOrigin(@NonNull WorkHostState.AttachmentIdentity identity,
+                                         @Nullable NativeWorkstation.AttachmentTicket ticket) {
+        WorkHostState.Grants grants = state.grants();
+        boolean present = ticket != null && ticket.resumeBindingPresent;
+        boolean valid = ticket != null && ticket.resumeBindingValid;
+        String binding = valid ? ticket.resumeBinding : null;
+        String tokenFingerprint = ticket != null && ticket.token != null
+                && !ticket.token.isEmpty() ? fingerprintText(ticket.token) : "";
+        return new TransferOrigin(identity.instanceId, state.hostPairingFingerprint(),
+                identity.generation, identity.role, identity.scope, present, valid, binding,
+                tokenFingerprint, grants);
+    }
+
+    /**
+     * Rebinds every pending transfer and staged clipboard operation from the previous live
+     * attachment identity to the confirmed replacement scope/binding without deleting staging.
+     */
+    private void rebindPendingStateForConfirmedSwitch(
+            @NonNull WorkHostState.AttachmentIdentity previousIdentity,
+            @NonNull WorkHostState.AttachmentIdentity updatedIdentity,
+            @NonNull NativeWorkstation.AttachmentTicket ticket) {
+        TransferOrigin nextOrigin = captureOrigin(updatedIdentity, ticket);
+        for (Map.Entry<Long, PendingDownload> entry : pendingDownloads.entrySet()) {
+            PendingDownload download = entry.getValue();
+            if (!download.identity.equals(previousIdentity)) continue;
+            entry.setValue(new PendingDownload(updatedIdentity, nextOrigin, download.name,
+                    download.staging, download.targetUri, download.expectedSize,
+                    download.resumable, download.clipboard));
+        }
+        for (Map.Entry<Long, PendingUpload> entry : pendingUploads.entrySet()) {
+            PendingUpload upload = entry.getValue();
+            if (!upload.identity.equals(previousIdentity)) continue;
+            entry.setValue(upload.reboundTo(updatedIdentity, nextOrigin));
+        }
+        PendingClipboardFileOp clipboardOp = pendingClipboardFileOp;
+        if (clipboardOp != null && clipboardOp.identity.equals(previousIdentity)) {
+            pendingClipboardFileOp = new PendingClipboardFileOp(updatedIdentity,
+                    clipboardOp.isUpload, clipboardOp.offer, clipboardOp.targetUri,
+                    clipboardOp.name, clipboardOp.size, clipboardOp.sha256,
+                    clipboardOp.stagingPath);
+        }
+    }
+
+    private boolean originMatchesNewAttachment(@Nullable TransferOrigin origin,
+                                              @NonNull WorkHostState.AttachmentIdentity current,
+                                              @Nullable NativeWorkstation.AttachmentTicket ticket,
+                                              boolean requireNewTicket) {
+        if (origin == null || ticket == null || ticket.token == null || ticket.token.isEmpty()) {
+            return false;
+        }
+        if (origin.instanceId != current.instanceId) return false;
+        String hostFingerprint = state.hostPairingFingerprint();
+        if (hostFingerprint.isEmpty() || !hostFingerprint.equals(origin.hostFingerprint)) {
+            return false;
+        }
+        if (!"control".equals(origin.role) || !"control".equals(current.role)
+                || !"control".equals(ticket.role)) return false;
+        if (!origin.scope.equals(current.scope) || !origin.scope.equals(ticket.scope)) {
+            return false;
+        }
+        if (ticket.generation != current.generation || ticket.generation == 0) return false;
+        if (requireNewTicket) {
+            if (!WorkHostState.continuationGeneration(origin.generation, current.generation)) {
+                return false;
+            }
+        } else if (origin.generation != current.generation) {
+            return false;
+        }
+        String tokenFingerprint = fingerprintText(ticket.token);
+        if (tokenFingerprint.isEmpty()) return false;
+        if (requireNewTicket) {
+            if (tokenFingerprint.equals(origin.tokenFingerprint)) return false;
+        } else if (!tokenFingerprint.equals(origin.tokenFingerprint)) {
+            return false;
+        }
+        if (origin.bindingPresent != ticket.resumeBindingPresent) return false;
+        if (origin.bindingPresent) {
+            if (!origin.bindingValid || !ticket.resumeBindingValid
+                    || !Objects.equals(origin.binding, ticket.resumeBinding)) {
+                return false;
+            }
+        } else if (ticket.generation != origin.generation) {
+            return false;
+        }
+        return grantsMatchOrigin(origin, state.grants());
+    }
+
+    private static boolean grantsMatchOrigin(TransferOrigin origin, WorkHostState.Grants current) {
+        return origin.control == current.control
+                && "control".equals(current.role)
+                && origin.filesRead == current.filesRead
+                && origin.filesWrite == current.filesWrite
+                && origin.clipboardRead == current.clipboardRead
+                && origin.clipboardWrite == current.clipboardWrite;
+    }
+
+    private static String fingerprintText(@NonNull String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8));
+            final char[] digits = "0123456789abcdef".toCharArray();
+            char[] out = new char[digest.length * 2];
+            for (int i = 0; i < digest.length; i++) {
+                int b = digest[i] & 0xFF;
+                out[i * 2] = digits[b >>> 4];
+                out[i * 2 + 1] = digits[b & 0x0F];
+            }
+            return new String(out);
+        } catch (java.security.NoSuchAlgorithmException unavailable) {
+            return "";
+        }
+    }
+
+    private void reconcilePendingTransfers(
+            @Nullable WorkHostState.AttachmentIdentity identity,
+            @Nullable NativeWorkstation.AttachmentTicket ticket) {
+        if (identity == null) return;
+        boolean continued = state.attachmentContinuedRetainedState(identity);
+        TransferOrigin nextOrigin = captureOrigin(identity);
+        java.util.Iterator<Map.Entry<Long, PendingDownload>> downloads =
+                pendingDownloads.entrySet().iterator();
+        while (downloads.hasNext()) {
+            Map.Entry<Long, PendingDownload> entry = downloads.next();
+            PendingDownload download = entry.getValue();
+            if (continued && originMatchesNewAttachment(download.origin, identity, ticket, true)) {
+                entry.setValue(new PendingDownload(identity, nextOrigin, download.name,
+                        download.staging, download.targetUri, download.expectedSize,
+                        true, download.clipboard));
+            } else {
+                WorkFileStore.deleteQuietly(download.staging);
+                downloads.remove();
+            }
+        }
+        java.util.Iterator<Map.Entry<Long, PendingUpload>> uploads =
+                pendingUploads.entrySet().iterator();
+        while (uploads.hasNext()) {
+            Map.Entry<Long, PendingUpload> entry = uploads.next();
+            PendingUpload upload = entry.getValue();
+            if (continued && originMatchesNewAttachment(upload.origin, identity, ticket, true)) {
+                entry.setValue(upload.reboundTo(identity, nextOrigin));
+            } else {
+                WorkFileStore.deleteQuietly(upload.staging);
+                uploads.remove();
+            }
+        }
+    }
+
     private void startDownload(long shareId, @NonNull NativeWorkstation.FileEntrySummary entry,
                                long policyRevision, @Nullable Uri targetUri) {
         WorkHostState.AttachmentIdentity identity = state.currentAttachmentIdentity();
@@ -1359,6 +1709,12 @@ public final class WorkSessionController implements WorkHostState.Listener {
                     NativeApiException.Kind.UNAVAILABLE,
                     str("ws_err_download_needs_session",
                             "Downloads require an attached workstation.")));
+            return;
+        }
+        if (!state.canReadFiles()) {
+            host.onWorkError("download", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE,
+                    transferDeniedMessage(false, false)));
             return;
         }
         if (targetUri == null || !WorkFileStore.isAuthorizedSafUri(targetUri)) {
@@ -1386,8 +1742,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
             return;
         }
         long id = nextTransferId.getAndIncrement();
-        pendingDownloads.put(id, new PendingDownload(identity, entry.name, staging, targetUri,
-                entry.size, false));
+        pendingDownloads.put(id, new PendingDownload(identity, captureOrigin(identity),
+                entry.name, staging, targetUri, entry.size, false, false));
         // Wire contract: direct downloads bind share + entry_id as both source and destination.
         boolean started = bridge.beginDirectFile(id, "download", shareId, entry.entryId,
                 entry.version, entry.entryId, entry.size, entry.sha256, policyRevision,
@@ -1418,18 +1774,36 @@ public final class WorkSessionController implements WorkHostState.Listener {
                             "Uploads require an attached workstation.")));
             return;
         }
+        if (!state.canWriteFiles()) {
+            WorkFileStore.deleteQuietly(staging);
+            host.onWorkError("upload", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE,
+                    transferDeniedMessage(true, false)));
+            return;
+        }
         final long id = nextTransferId.getAndIncrement();
-        pendingUploads.put(id, new PendingUpload(identity, staging, false));
+        pendingUploads.put(id, new PendingUpload(identity, captureOrigin(identity), staging,
+                false));
         state.applyFileEvent(new WorkSessionBridge.FileEvent(id, name, "upload",
                 "negotiating", 0, size, null));
         try {
             // Native upload negotiation verifies the staged file's SHA-256 digest before sending,
             // so always run it on the background worker rather than blocking the UI thread.
             worker.execute(() -> {
+                if (isTransferCancelledOrCancelling(id)) {
+                    runOnMain(() -> discardPendingUpload(id, staging));
+                    return;
+                }
                 if (released || !state.matchesAttachment(identity) || !bridge.isConnected()) {
                     runOnMain(() -> failPendingUpload(id, identity, name, size, staging,
                             str("ws_err_upload_needs_session",
                                     "Uploads require an attached workstation.")));
+                    return;
+                }
+                if (!state.canWriteFiles()) {
+                    final String failure = transferDeniedMessage(true, false);
+                    runOnMain(() -> failPendingUpload(id, identity, name, size, staging,
+                            failure));
                     return;
                 }
                 boolean started;
@@ -1442,17 +1816,31 @@ public final class WorkSessionController implements WorkHostState.Listener {
                     started = false;
                 }
                 if (!started) {
-                    runOnMain(() -> failPendingUpload(id, identity, name, size, staging,
-                            str("ws_err_direct_upload_failed",
-                                    "Could not start the direct file upload.")));
+                    runOnMain(() -> {
+                        if (isTransferCancelledOrCancelling(id)) {
+                            discardPendingUpload(id, staging);
+                        } else {
+                            failPendingUpload(id, identity, name, size, staging,
+                                    str("ws_err_direct_upload_failed",
+                                            "Could not start the direct file upload."));
+                        }
+                    });
                     return;
                 }
                 runOnMain(() -> {
                     if (released || !state.matchesAttachment(identity)
-                            || !pendingUploads.containsKey(id)) {
-                        bridge.cancelFile(id);
+                            || !pendingUploads.containsKey(id) || !state.canWriteFiles()) {
+                        cancelNativeTransfer(id);
                         PendingUpload removed = pendingUploads.remove(id);
                         WorkFileStore.deleteQuietly(removed != null ? removed.staging : staging);
+                        if (removed != null && !released && state.matchesAttachment(identity)
+                                && !state.canWriteFiles()) {
+                            String msg = transferDeniedMessage(true, false);
+                            state.applyFileEvent(new WorkSessionBridge.FileEvent(id, name,
+                                    "upload", "failed", 0, size, msg), false);
+                            host.onWorkError("upload", new NativeApiException(
+                                    NativeApiException.Kind.UNAVAILABLE, msg));
+                        }
                     }
                 });
             });
@@ -1468,7 +1856,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                                    @NonNull String message) {
         PendingUpload removed = pendingUploads.remove(id);
         WorkFileStore.deleteQuietly(removed != null ? removed.staging : staging);
-        if (released || !state.matchesAttachment(identity)) return;
+        if (removed == null || released || !state.matchesAttachment(identity)) return;
         state.applyFileEvent(new WorkSessionBridge.FileEvent(id, name, "upload",
                 "failed", 0, size, message));
         host.onWorkError("upload", new NativeApiException(
@@ -1483,6 +1871,12 @@ public final class WorkSessionController implements WorkHostState.Listener {
                     NativeApiException.Kind.UNAVAILABLE,
                     str("ws_err_clipboard_download_needs_session",
                             "Clipboard file downloads require an attached workstation.")));
+            return false;
+        }
+        if (!state.canAcceptClipboardFiles()) {
+            host.onWorkError("file offer", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE,
+                    transferDeniedMessage(false, true)));
             return false;
         }
         if (targetUri == null || !WorkFileStore.isAuthorizedSafUri(targetUri)) {
@@ -1523,6 +1917,12 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (released || paused || !state.matchesAttachment(identity) || !bridge.isConnected()) {
             return false;
         }
+        if (!state.canAcceptClipboardFiles()) {
+            host.onWorkError("file offer", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE,
+                    transferDeniedMessage(false, true)));
+            return false;
+        }
         Context context = appContext;
         File staging = context == null ? null : WorkFileStore.newDownloadStaging(context);
         if (staging == null) {
@@ -1532,8 +1932,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
             return false;
         }
         long id = nextTransferId.getAndIncrement();
-        pendingDownloads.put(id, new PendingDownload(identity, offer.name, staging, targetUri,
-                offer.sizeBytes, true));
+        pendingDownloads.put(id, new PendingDownload(identity, captureOrigin(identity),
+                offer.name, staging, targetUri, offer.sizeBytes, false, true));
         // Wire contract (RWBN kind 7): clipboard download sets destination_id = entry.source.
         boolean started = bridge.beginClipboardFile(id, "download", offer.shareId, offer.sourceId,
                 offer.version, offer.sourceId, offer.sizeBytes, offer.sha256,
@@ -1548,7 +1948,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
             return false;
         }
         state.applyFileEvent(new WorkSessionBridge.FileEvent(id, offer.name, "download",
-                "negotiating", 0, offer.sizeBytes, null));
+                "negotiating", 0, offer.sizeBytes, null), true);
         return true;
     }
 
@@ -1556,12 +1956,19 @@ public final class WorkSessionController implements WorkHostState.Listener {
                                              @NonNull String stagingPath) {
         WorkHostState.AttachmentIdentity identity = state.currentAttachmentIdentity();
         File staging = new File(stagingPath);
-        if (identity == null || !bridge.isConnected() || !state.grants().filesWrite) {
+        if (identity == null || !bridge.isConnected()) {
             WorkFileStore.deleteQuietly(staging);
             host.onWorkError("clipboard upload", new NativeApiException(
                     NativeApiException.Kind.UNAVAILABLE,
-                    str("ws_err_files_write_denied",
-                            "Clipboard file uploads require an attached workstation with file write access.")));
+                    str("ws_err_clipboard_upload_needs_session",
+                            "Clipboard file uploads require an attached workstation.")));
+            return false;
+        }
+        if (!state.canSendClipboardFiles()) {
+            WorkFileStore.deleteQuietly(staging);
+            host.onWorkError("clipboard upload", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE,
+                    transferDeniedMessage(true, true)));
             return false;
         }
         if (!canDispatchClipboardFileNow(true)) {
@@ -1585,24 +1992,68 @@ public final class WorkSessionController implements WorkHostState.Listener {
             @NonNull String name, long size, @NonNull String sha256,
             @NonNull String stagingPath) {
         final File staging = new File(stagingPath);
-        if (released || paused || !state.matchesAttachment(identity) || !bridge.isConnected()
-                || !state.grants().filesWrite) {
+        if (released || paused || !state.matchesAttachment(identity) || !bridge.isConnected()) {
             WorkFileStore.deleteQuietly(staging);
+            return false;
+        }
+        if (!state.canSendClipboardFiles()) {
+            WorkFileStore.deleteQuietly(staging);
+            String msg = transferDeniedMessage(true, true);
+            host.onWorkError("clipboard upload", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE, msg));
             return false;
         }
         final long id = nextTransferId.getAndIncrement();
         final WorkSessionBridge.ClipboardFileEntry announced =
                 new WorkSessionBridge.ClipboardFileEntry(1L, id, 1L, size, sha256, name);
-        pendingUploads.put(id, new PendingUpload(identity, staging, true));
+        pendingUploads.put(id, new PendingUpload(identity, captureOrigin(identity), staging,
+                true));
         state.applyFileEvent(new WorkSessionBridge.FileEvent(id, name, "upload",
-                "negotiating", 0, size, null));
+                "negotiating", 0, size, null), true);
         try {
-            // Announce and negotiate off the UI thread so SHA-256 verification never stalls UI.
+            // Verify/announce/negotiate off the UI thread so SHA-256 verification never stalls UI.
             worker.execute(() -> {
-                if (released || !state.matchesAttachment(identity) || !bridge.isConnected()) {
+                if (isTransferCancelledOrCancelling(id)) {
+                    runOnMain(() -> discardPendingUpload(id, staging));
+                    return;
+                }
+                if (!workerFileAllowed(id, identity, true, true)) {
+                    final String failure = (released || !state.matchesAttachment(identity)
+                            || !bridge.isConnected())
+                            ? str("ws_err_clipboard_upload_needs_session",
+                                    "Clipboard file uploads require an attached workstation.")
+                            : transferDeniedMessage(true, true);
                     runOnMain(() -> failPendingClipboardUpload(id, identity, name, size, staging,
-                            str("ws_err_clipboard_upload_needs_session",
-                                    "Clipboard file uploads require an attached workstation.")));
+                            failure));
+                    return;
+                }
+                boolean prepared;
+                try {
+                    prepared = bridge.prepareClipboardUpload(id, 1L, id, 1L, 1L, size,
+                            sha256, stagingPath, name);
+                } catch (RuntimeException failure) {
+                    prepared = false;
+                }
+                if (!prepared) {
+                    runOnMain(() -> {
+                        if (isTransferCancelledOrCancelling(id)) {
+                            discardPendingUpload(id, staging);
+                        } else {
+                            failPendingClipboardUpload(id, identity, name, size, staging,
+                                    str("ws_err_clipboard_upload_start_failed",
+                                            "Could not start the clipboard file upload."));
+                        }
+                    });
+                    return;
+                }
+                if (!workerFileAllowed(id, identity, true, true)) {
+                    final String failure = (released || !state.matchesAttachment(identity)
+                            || !bridge.isConnected())
+                            ? str("ws_err_clipboard_upload_needs_session",
+                                    "Clipboard file uploads require an attached workstation.")
+                            : transferDeniedMessage(true, true);
+                    runOnMain(() -> failPreparedClipboardUpload(id, identity, name, size, staging,
+                            failure));
                     return;
                 }
                 boolean announcedOk;
@@ -1612,9 +2063,19 @@ public final class WorkSessionController implements WorkHostState.Listener {
                     announcedOk = false;
                 }
                 if (!announcedOk) {
-                    runOnMain(() -> failPendingClipboardUpload(id, identity, name, size, staging,
+                    runOnMain(() -> failPreparedClipboardUpload(id, identity, name, size, staging,
                             str("ws_err_clipboard_upload_announce_failed",
                                     "Could not announce the clipboard file to the host.")));
+                    return;
+                }
+                if (!workerFileAllowed(id, identity, true, true)) {
+                    final String failure = (released || !state.matchesAttachment(identity)
+                            || !bridge.isConnected())
+                            ? str("ws_err_clipboard_upload_needs_session",
+                                    "Clipboard file uploads require an attached workstation.")
+                            : transferDeniedMessage(true, true);
+                    runOnMain(() -> failPreparedClipboardUpload(id, identity, name, size, staging,
+                            failure));
                     return;
                 }
                 boolean started;
@@ -1626,17 +2087,28 @@ public final class WorkSessionController implements WorkHostState.Listener {
                     started = false;
                 }
                 if (!started) {
-                    runOnMain(() -> failPendingClipboardUpload(id, identity, name, size, staging,
+                    runOnMain(() -> failPreparedClipboardUpload(id, identity, name, size, staging,
                             str("ws_err_clipboard_upload_start_failed",
                                     "Could not start the clipboard file upload.")));
                     return;
                 }
                 runOnMain(() -> {
-                    if (released || !state.matchesAttachment(identity)
-                            || !pendingUploads.containsKey(id)) {
-                        bridge.cancelFile(id);
+                    boolean allowed = !released && state.matchesAttachment(identity)
+                            && pendingUploads.containsKey(id) && state.canSendClipboardFiles();
+                    if (!allowed) {
+                        if (!isTransferCancelledOrCancelling(id)) {
+                            cancelNativeTransfer(id);
+                        }
                         PendingUpload removed = pendingUploads.remove(id);
                         WorkFileStore.deleteQuietly(removed != null ? removed.staging : staging);
+                        if (removed != null && !released && state.matchesAttachment(identity)
+                                && !state.canSendClipboardFiles()) {
+                            String msg = transferDeniedMessage(true, true);
+                            state.applyFileEvent(new WorkSessionBridge.FileEvent(id, name,
+                                    "upload", "failed", 0, size, msg), true);
+                            host.onWorkError("clipboard upload", new NativeApiException(
+                                    NativeApiException.Kind.UNAVAILABLE, msg));
+                        }
                     }
                 });
             });
@@ -1649,21 +2121,40 @@ public final class WorkSessionController implements WorkHostState.Listener {
         }
     }
 
+    /**
+     * Cancels any native clipboard-upload preparation before Java removes its staging
+     * file, without re-cancelling an operation the user already cancelled.
+     */
+    private void failPreparedClipboardUpload(long id,
+                                             @NonNull WorkHostState.AttachmentIdentity identity,
+                                             @NonNull String name, long size,
+                                             @NonNull File staging, @NonNull String message) {
+        if (isTransferCancelledOrCancelling(id)) {
+            discardPendingUpload(id, staging);
+            return;
+        }
+        cancelNativeTransfer(id);
+        failPendingClipboardUpload(id, identity, name, size, staging, message);
+    }
+
     private void failPendingClipboardUpload(long id,
                                             @NonNull WorkHostState.AttachmentIdentity identity,
                                             @NonNull String name, long size,
                                             @NonNull File staging, @NonNull String message) {
         PendingUpload removed = pendingUploads.remove(id);
         WorkFileStore.deleteQuietly(removed != null ? removed.staging : staging);
-        if (released || !state.matchesAttachment(identity)) return;
+        if (removed == null || released || !state.matchesAttachment(identity)) return;
         state.applyFileEvent(new WorkSessionBridge.FileEvent(id, name, "upload",
-                "failed", 0, size, message));
+                "failed", 0, size, message), true);
         host.onWorkError("clipboard upload", new NativeApiException(
                 NativeApiException.Kind.UNAVAILABLE, message));
     }
 
     private boolean canDispatchClipboardFileNow(boolean upload) {
         if (released || paused || !bridge.isConnected() || state.isInputReleased()) return false;
+        if (upload ? !state.canSendClipboardFiles() : !state.canAcceptClipboardFiles()) {
+            return false;
+        }
         if (bridge.isNegotiationInFlight()) return false;
         return upload ? bridge.isClipboardFilesWriteLive() : bridge.isClipboardFilesReadLive();
     }
@@ -1702,6 +2193,14 @@ public final class WorkSessionController implements WorkHostState.Listener {
             clearPendingClipboardFileOp();
             return;
         }
+        boolean allowed = pending.isUpload
+                ? state.canSendClipboardFiles() : state.canAcceptClipboardFiles();
+        if (!allowed) {
+            String msg = transferDeniedMessage(pending.isUpload, true);
+            clearPendingClipboardFileOp();
+            state.failLocal(pending.isUpload ? "clipboard upload" : "file offer", msg);
+            return;
+        }
         if (paused || !bridge.isConnected() || state.isInputReleased()) return;
         if (!canDispatchClipboardFileNow(pending.isUpload)) return;
         flushingClipboardFileOp = true;
@@ -1735,7 +2234,16 @@ public final class WorkSessionController implements WorkHostState.Listener {
                     NativeApiException.Kind.UNAVAILABLE, msg));
             return;
         }
+        if (!state.hasLiveControlAttachment()) {
+            String msg = controlUnavailableMessage();
+            state.clearResumeNegotiation(transferId, true, msg);
+            host.onWorkError("file transfer", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE, msg));
+            return;
+        }
+        final NativeWorkstation.AttachmentTicket currentTicket = state.lastTicket();
         final PendingDownload pendingDownload = pendingDownloads.get(transferId);
+        final PendingUpload pendingUpload = pendingUploads.get(transferId);
         boolean transferIsDownload = false;
         String idString = Long.toUnsignedString(transferId);
         for (WorkHostState.FileTransfer item : state.transfers()) {
@@ -1745,7 +2253,18 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 break;
             }
         }
+        final boolean downloadTransfer = transferIsDownload;
+        final boolean clipboardTransfer = pendingDownload != null
+                ? pendingDownload.clipboard : pendingUpload != null && pendingUpload.clipboard;
+        if (!resumeAllowed(downloadTransfer, clipboardTransfer)) {
+            String msg = transferDeniedMessage(!downloadTransfer, clipboardTransfer);
+            state.clearResumeNegotiation(transferId, true, msg);
+            host.onWorkError("file transfer", new NativeApiException(
+                    NativeApiException.Kind.UNAVAILABLE, msg));
+            return;
+        }
         if (transferIsDownload && pendingDownload == null) {
+            cancelNativeTransfer(transferId);
             String msg = str("ws_err_resume_missing_destination",
                     "Download cannot resume without its local destination binding.");
             state.clearResumeNegotiation(transferId, false, msg);
@@ -1755,18 +2274,35 @@ public final class WorkSessionController implements WorkHostState.Listener {
         }
         if (pendingDownload != null) {
             boolean continuous = pendingDownload.resumable
-                    && pendingDownload.originInstanceId == current.instanceId
-                    && pendingDownload.originGeneration == current.generation
-                    && current.generation != 0L
-                    && pendingDownload.originRole.equals(current.role)
+                    && state.matchesAttachment(pendingDownload.identity)
+                    && originMatchesNewAttachment(pendingDownload.origin, current,
+                            currentTicket, false)
                     && pendingDownload.staging != null
                     && pendingDownload.staging.isFile()
                     && WorkFileStore.isAuthorizedSafUri(pendingDownload.targetUri);
             if (!continuous) {
+                cancelNativeTransfer(transferId);
                 pendingDownloads.remove(transferId);
                 WorkFileStore.deleteQuietly(pendingDownload.staging);
                 String msg = str("ws_err_resume_different_session",
                         "Download cannot resume across a different workstation session.");
+                state.clearResumeNegotiation(transferId, false, msg);
+                host.onWorkError("file transfer", new NativeApiException(
+                        NativeApiException.Kind.UNAVAILABLE, msg));
+                return;
+            }
+        }
+        if (pendingUpload != null) {
+            boolean continuous = state.matchesAttachment(pendingUpload.identity)
+                    && originMatchesNewAttachment(pendingUpload.origin, current,
+                            currentTicket, false)
+                    && pendingUpload.staging != null && pendingUpload.staging.isFile();
+            if (!continuous) {
+                cancelNativeTransfer(transferId);
+                pendingUploads.remove(transferId);
+                WorkFileStore.deleteQuietly(pendingUpload.staging);
+                String msg = str("ws_err_resume_different_session",
+                        "Upload cannot resume across a different workstation session.");
                 state.clearResumeNegotiation(transferId, false, msg);
                 host.onWorkError("file transfer", new NativeApiException(
                         NativeApiException.Kind.UNAVAILABLE, msg));
@@ -1787,6 +2323,18 @@ public final class WorkSessionController implements WorkHostState.Listener {
                     });
                     return;
                 }
+                if (!resumeAllowed(downloadTransfer, clipboardTransfer)) {
+                    final String msg = transferDeniedMessage(!downloadTransfer,
+                            clipboardTransfer);
+                    runOnMain(() -> {
+                        if (!released && state.matchesAttachment(current)) {
+                            state.clearResumeNegotiation(transferId, true, msg);
+                            host.onWorkError("file transfer", new NativeApiException(
+                                    NativeApiException.Kind.UNAVAILABLE, msg));
+                        }
+                    });
+                    return;
+                }
                 boolean resumed;
                 try {
                     resumed = bridge.beginResumeFile(transferId);
@@ -1795,8 +2343,20 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 }
                 final boolean succeeded = resumed;
                 runOnMain(() -> {
-                    if (released || !state.matchesAttachment(current)) {
-                        if (succeeded) bridge.cancelFile(transferId);
+                    if (released || !state.matchesAttachment(current)
+                            || !resumeAllowed(downloadTransfer, clipboardTransfer)) {
+                        // Never cancel a newer attachment's transfer from a stale callback.
+                        if (succeeded && !released && state.matchesAttachment(current)) {
+                            cancelNativeTransfer(transferId);
+                        }
+                        if (!released && state.matchesAttachment(current)
+                                && !resumeAllowed(downloadTransfer, clipboardTransfer)) {
+                            String msg = transferDeniedMessage(!downloadTransfer,
+                                    clipboardTransfer);
+                            state.clearResumeNegotiation(transferId, true, msg);
+                            host.onWorkError("file transfer", new NativeApiException(
+                                    NativeApiException.Kind.UNAVAILABLE, msg));
+                        }
                         return;
                     }
                     if (!succeeded) {
@@ -1810,7 +2370,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
                     }
                     PendingDownload liveDownload = pendingDownloads.get(transferId);
                     if (liveDownload != null) {
-                        pendingDownloads.put(transferId, liveDownload.reboundTo(current));
+                        pendingDownloads.put(transferId, liveDownload.reboundTo(current,
+                                captureOrigin(current)));
                     }
                 });
             });
@@ -1824,7 +2385,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
     }
 
     void cancelFileTransfer(long transferId) {
-        bridge.cancelFile(transferId);
+        cancelNativeTransfer(transferId);
         PendingDownload download = pendingDownloads.remove(transferId);
         if (download != null) WorkFileStore.deleteQuietly(download.staging);
         PendingUpload upload = pendingUploads.remove(transferId);
@@ -1876,7 +2437,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 && state.isPeripheralClassEnabled("tablet");
         bridge.setCapabilities(state.supportsSecurityKeys(), state.supportsWheelInput(),
                 state.supportsPenInput(), state.supportsClipboardImages(),
-                state.supportsFilesDownload(), state.supportsMultiApp(),
+                state.supportsFilesDownload(), state.supportsFileCancel(), state.supportsMultiApp(),
                 state.supportsMicrophone(), state.supportsDesktopPresentation(),
                 tabletGranted);
     }
@@ -2053,15 +2614,18 @@ public final class WorkSessionController implements WorkHostState.Listener {
         }
 
         // 4. Clipboard (text, images, and bidirectional clipboard file offers).
-        boolean read = attached && !inputReleased && state.grants().clipboardRead
+        boolean liveControl = state.hasLiveControlAttachment();
+        boolean read = attached && liveControl && !inputReleased && state.grants().canClipboardRead()
                 && state.clipboardReadEnabled();
-        boolean write = attached && !inputReleased && state.grants().clipboardWrite
+        boolean write = attached && liveControl && !inputReleased && state.grants().canClipboardWrite()
                 && state.clipboardWriteEnabled();
         PendingClipboardFileOp pendingClip = pendingClipboardFileOp;
         boolean pendingClipDownload = pendingClip != null && !pendingClip.isUpload
-                && state.matchesAttachment(pendingClip.identity);
+                && state.matchesAttachment(pendingClip.identity)
+                && state.canAcceptClipboardFiles();
         boolean pendingClipUpload = pendingClip != null && pendingClip.isUpload
-                && state.matchesAttachment(pendingClip.identity);
+                && state.matchesAttachment(pendingClip.identity)
+                && state.canSendClipboardFiles();
         boolean activeClipDownload = hasActiveClipboardFileTransfer(false);
         boolean activeClipUpload = hasActiveClipboardFileTransfer(true);
         boolean clipFileReadNeeded = pendingClipDownload || activeClipDownload;
@@ -2069,12 +2633,16 @@ public final class WorkSessionController implements WorkHostState.Listener {
         // RWBN clipboard mask enforces: (read || write), (files_read => read), and
         // (files_write => write). Request directional wire clipboard access when a clipboard
         // file transfer needs it, while local text/image clipboard stays gated solely on read/write.
-        boolean wireRead = attached && !inputReleased
-                && (read || (clipFileReadNeeded && state.grants().clipboardRead && state.grants().filesRead));
-        boolean wireWrite = attached && !inputReleased
-                && (write || (clipFileWriteNeeded && state.grants().clipboardWrite && state.grants().filesWrite));
-        boolean filesRead = wireRead && state.grants().filesRead;
-        boolean filesWrite = wireWrite && state.grants().filesWrite;
+        boolean wireRead = attached && liveControl && !inputReleased
+                && ((state.grants().canClipboardRead() && state.clipboardReadEnabled())
+                        || (clipFileReadNeeded && state.grants().canClipboardRead()
+                                && state.grants().canFilesRead()));
+        boolean wireWrite = attached && liveControl && !inputReleased
+                && ((state.grants().canClipboardWrite() && state.clipboardWriteEnabled())
+                        || (clipFileWriteNeeded && state.grants().canClipboardWrite()
+                                && state.grants().canFilesWrite()));
+        boolean filesRead = wireRead && state.grants().canFilesRead();
+        boolean filesWrite = wireWrite && state.grants().canFilesWrite();
         if (wireRead != lastGrantedClipboardRead || wireWrite != lastGrantedClipboardWrite
                 || filesRead != lastGrantedClipboardFilesRead
                 || filesWrite != lastGrantedClipboardFilesWrite) {
@@ -2221,51 +2789,71 @@ public final class WorkSessionController implements WorkHostState.Listener {
         // Always pump pending decoded output even when no new input frame arrived this tick.
         videoDecoder.drainOutput();
         for (int i = 0; i < MAX_AUDIO_BLOCKS_PER_POLL; i++) {
-            short[] block;
+            WorkSessionBridge.AudioBlock block;
             try {
-                block = bridge.pollAudioBlock();
+                block = bridge.pollAudioBlockWithDeadline();
             } catch (RuntimeException failure) {
                 break;
             }
             if (block == null) break;
-            audioPlayer.playBlock(block);
-            java.util.Arrays.fill(block, (short) 0);
+            try {
+                audioPlayer.playBlock(block.samples, 0, block.samples.length,
+                        block.deadlineNanos);
+            } finally {
+                java.util.Arrays.fill(block.samples, (short) 0);
+            }
         }
+        // Retry a partially accepted final block even when native poll returned no new audio.
+        audioPlayer.retryPending();
         final WorkHostState.AttachmentIdentity clipIdentity = state.currentAttachmentIdentity();
+        final long textFenceBefore = localClipboardFence;
         WorkSessionBridge.ClipboardText incoming;
         try {
             incoming = bridge.pollClipboard();
         } catch (RuntimeException failure) {
             incoming = null;
         }
-        if (incoming != null && clipIdentity != null && state.grants().clipboardRead
+        final long textFenceAfter = localClipboardFence;
+        if (incoming != null && textFenceBefore == textFenceAfter
+                && clipIdentity != null && state.hasLiveControlAttachment()
+                && state.grants().canClipboardRead()
                 && state.clipboardReadEnabled() && !state.isInputReleased()) {
             final WorkSessionBridge.ClipboardText clip = incoming;
+            final long clipFence = textFenceAfter;
             runOnMain(() -> {
-                if (released || paused || !state.matchesAttachment(clipIdentity)
-                        || !state.grants().clipboardRead || !state.clipboardReadEnabled()
-                        || state.isInputReleased()) {
+                if (released || paused || localClipboardFence != clipFence
+                        || !state.matchesAttachment(clipIdentity)
+                        || !state.hasLiveControlAttachment()
+                        || !state.grants().canClipboardRead()
+                        || !state.clipboardReadEnabled() || state.isInputReleased()) {
                     return;
                 }
                 clipboardBridge.applyRemote(clip.revision, clip.text);
             });
         }
+        final long imageFenceBefore = localClipboardFence;
         WorkSessionBridge.ClipboardImage image;
         try {
             image = bridge.pollClipboardImage();
         } catch (RuntimeException failure) {
             image = null;
         }
+        final long imageFenceAfter = localClipboardFence;
         if (image != null) {
-            if (clipIdentity != null && state.grants().clipboardRead
+            if (imageFenceBefore == imageFenceAfter && clipIdentity != null
+                    && state.hasLiveControlAttachment()
+                    && state.grants().canClipboardRead()
                     && state.clipboardReadEnabled()
                     && !state.isInputReleased() && state.supportsClipboardImages()) {
                 final WorkSessionBridge.ClipboardImage delivered = image;
+                final long clipFence = imageFenceAfter;
                 runOnMain(() -> {
                     byte[] rgba = delivered.rgba();
                     try {
-                        if (released || paused || !state.matchesAttachment(clipIdentity)
-                                || !state.grants().clipboardRead
+                        if (released || paused || localClipboardFence != clipFence
+                                || !state.matchesAttachment(clipIdentity)
+                                || !state.hasLiveControlAttachment()
+                                || !state.grants().canClipboardRead()
                                 || !state.clipboardReadEnabled()
                                 || state.isInputReleased()
                                 || !state.supportsClipboardImages()) {
@@ -2288,12 +2876,12 @@ public final class WorkSessionController implements WorkHostState.Listener {
         } catch (RuntimeException failure) {
             fileOffer = null;
         }
-        if (fileOffer != null && clipIdentity != null && state.grants().filesRead
-                && !state.isInputReleased()) {
+        if (fileOffer != null && clipIdentity != null
+                && state.canAcceptClipboardFiles() && !state.isInputReleased()) {
             final WorkSessionBridge.ClipboardFileOffer deliveredOffer = fileOffer;
             runOnMain(() -> {
                 if (released || paused || !state.matchesAttachment(clipIdentity)
-                        || !state.grants().filesRead || state.isInputReleased()) {
+                        || !state.canAcceptClipboardFiles() || state.isInputReleased()) {
                     return;
                 }
                 state.upsertClipboardFileOffer(deliveredOffer);
@@ -2304,7 +2892,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
     private void sendLocalClipboardImage(@NonNull WorkClipboardBridge.Image image) {
         if (image == null) return;
         if (!bridge.isConnected() || state.isInputReleased()) return;
-        if (!state.grants().clipboardWrite || !state.clipboardWriteEnabled()) return;
+        if (!state.hasLiveControlAttachment() || !state.grants().canClipboardWrite()
+                || !state.clipboardWriteEnabled()) return;
         if (!state.supportsClipboardImages()) return;
         byte[] rgba = image.rgba();
         try {
@@ -2318,7 +2907,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
     private void sendLocalClipboardText(@NonNull String text) {
         if (text == null || text.isEmpty()) return;
         if (!bridge.isConnected() || state.isInputReleased()) return;
-        if (!state.grants().clipboardWrite || !state.clipboardWriteEnabled()) return;
+        if (!state.hasLiveControlAttachment() || !state.grants().canClipboardWrite()
+                || !state.clipboardWriteEnabled()) return;
         bridge.copyClipboardText(text);
     }
 
@@ -2535,6 +3125,31 @@ public final class WorkSessionController implements WorkHostState.Listener {
     // ------------------------------------------------------------------
 
     @Override
+    public boolean onPresentationSwitchConfirmed(
+            @NonNull NativeWorkstation.AttachmentTicket previousTicket,
+            @NonNull NativeWorkstation.AttachmentTicket ticket,
+            @NonNull WorkHostState.AttachmentIdentity previousIdentity,
+            @NonNull WorkHostState.AttachmentIdentity updatedIdentity,
+            long requestId, long generation) {
+        if (released || !state.matchesAttachment(previousIdentity)
+                || previousIdentity.generation != generation
+                || updatedIdentity.generation != generation
+                || updatedIdentity.instanceId != previousIdentity.instanceId
+                || updatedIdentity.epoch != previousIdentity.epoch
+                || !"control".equals(previousIdentity.role)
+                || !"control".equals(updatedIdentity.role)
+                || !Objects.equals(previousIdentity.scope, previousTicket.scope)
+                || !Objects.equals(updatedIdentity.scope, ticket.scope)) {
+            return false;
+        }
+        if (!bridge.applyConfirmedPresentationSwitch(previousTicket, ticket)) {
+            return false;
+        }
+        rebindPendingStateForConfirmedSwitch(previousIdentity, updatedIdentity, ticket);
+        return true;
+    }
+
+    @Override
     public void onWorkStateChanged(@NonNull WorkHostState changed) {
         if (changed != state) return;
         NativeWorkstation.Refused refusal = state.lastRefusal();
@@ -2558,6 +3173,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 && !state.matchesAttachment(pendingClipboardFileOp.identity)) {
             clearPendingClipboardFileOp();
         }
+        maybeFlushPendingClipboardFileOp();
+        enforceFileTransferGrants();
         if (!paused) {
             if (bridge.isConnected()) {
                 syncLiveMediaGrants();
@@ -2575,6 +3192,61 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (switcher != null) {
             switcher.setSelectionListener(switcherListener);
             switcher.render();
+        }
+    }
+
+    @Override
+    public void onRetainedFilesDiscarded() {
+        clearAllPendingStagingFiles();
+        if (!released && !bridge.isConnected() && bridge.supportsReconnect()
+                && attachedTicket == null) {
+            try {
+                bridge.detach();
+            } catch (RuntimeException ignored) {
+                // A failed close still dropped local staging and attachment authority.
+            }
+        }
+    }
+
+    /** Fails active file transfers immediately when control or a live directional grant is lost. */
+    private void enforceFileTransferGrants() {
+        if (released) return;
+        List<Long> uploadIds = new ArrayList<>();
+        for (Map.Entry<Long, PendingUpload> entry : pendingUploads.entrySet()) {
+            PendingUpload upload = entry.getValue();
+            if (state.matchesAttachment(upload.identity) && !uploadAllowed(upload.clipboard)) {
+                uploadIds.add(entry.getKey());
+            }
+        }
+        for (long id : uploadIds) {
+            PendingUpload removed = pendingUploads.remove(id);
+            if (removed != null) WorkFileStore.deleteQuietly(removed.staging);
+            if (removed == null || !state.matchesAttachment(removed.identity)) continue;
+            String msg = transferDeniedMessage(true, removed.clipboard);
+            cancelNativeTransfer(id);
+            state.applyFileEvent(new WorkSessionBridge.FileEvent(id, "", "upload",
+                    "failed", 0, 0, msg), removed.clipboard);
+            host.onWorkError(removed.clipboard ? "clipboard upload" : "upload",
+                    new NativeApiException(NativeApiException.Kind.UNAVAILABLE, msg));
+        }
+        List<Long> downloadIds = new ArrayList<>();
+        for (Map.Entry<Long, PendingDownload> entry : pendingDownloads.entrySet()) {
+            PendingDownload download = entry.getValue();
+            if (state.matchesAttachment(download.identity)
+                    && !downloadAllowed(download.clipboard)) {
+                downloadIds.add(entry.getKey());
+            }
+        }
+        for (long id : downloadIds) {
+            PendingDownload removed = pendingDownloads.remove(id);
+            if (removed != null) WorkFileStore.deleteQuietly(removed.staging);
+            if (removed == null || !state.matchesAttachment(removed.identity)) continue;
+            String msg = transferDeniedMessage(false, removed.clipboard);
+            cancelNativeTransfer(id);
+            state.applyFileEvent(new WorkSessionBridge.FileEvent(id, removed.name,
+                    "download", "failed", 0, removed.expectedSize, msg), removed.clipboard);
+            host.onWorkError(removed.clipboard ? "file offer" : "download",
+                    new NativeApiException(NativeApiException.Kind.UNAVAILABLE, msg));
         }
     }
 
@@ -2644,14 +3316,21 @@ public final class WorkSessionController implements WorkHostState.Listener {
 
     private void syncAttachment() {
         NativeWorkstation.AttachmentTicket ticket = state.lastTicket();
-        // Handoff releases control on the host and returns the retired visit as a 'released'
-        // acknowledgement (just like Disconnect). It never grants an attachment: detach and
-        // release local input instead of attaching the retired ticket.
+        // A caller-release handoff answers with a 'released' acknowledgement (just like
+        // Disconnect) and never grants an attachment. An unaffiliated Continue here handoff
+        // instead returns a fresh controller ticket and must attach like Start/Resume.
         boolean releasedAck = ticket != null && ("released".equals(ticket.role)
-                || "released".equals(state.phase()));
+                || "released".equals(ticket.scope) || "released".equals(state.phase()));
         boolean handoffOrDisconnect = "handoff".equals(pendingAction)
                 || "disconnect".equals(pendingAction) || "end".equals(pendingAction);
-        if (attachedTicket != null && revokedByStatus()) {
+        // The UI's Disconnect buttons call WorkHostState.disconnect() directly, so pendingAction
+        // cannot identify the release. Retained resume state is the source of truth: only a
+        // released Disconnect reply captures it (handoff and end discard it, and transport loss
+        // clears the released ticket), so it alone decides whether to suspend for resume.
+        boolean disconnectRetention = releasedAck
+                && state.isDetached() && bridge.supportsReconnect()
+                && state.hasRetainedResumeState();
+        if (attachedTicket != null && revokedByStatus() && !disconnectRetention) {
             suppressCurrentTicket();
             state.revokeAttachment();
             detachSession();
@@ -2668,6 +3347,34 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 && !ticket.token.isEmpty();
         if (!hold) {
             attachingTicket = null;
+            if (disconnectRetention && attachedTicket != null) {
+                stopPollLoop();
+                clearLiveMediaOnLoss();
+                inputRouter.releaseHeldInput();
+                try {
+                    bridge.releaseInput();
+                } catch (RuntimeException ignored) {
+                }
+                boolean suspended;
+                try {
+                    suspended = bridge.suspendForResume();
+                } catch (RuntimeException failure) {
+                    suspended = false;
+                }
+                if (suspended) {
+                    attachedTicket = null;
+                    attachedPhase = null;
+                    drainFileEvents();
+                    surfaceRefreshAfterDetach();
+                    if (refreshStatusAfterTransitions) state.refreshStatus();
+                    return;
+                }
+                state.revokeAttachment();
+                detachSession();
+                surfaceRefreshAfterDetach();
+                if (refreshStatusAfterTransitions) state.refreshStatus();
+                return;
+            }
             if (!bridge.isConnected() && bridge.supportsReconnect()
                     && !releasedAck && !handoffOrDisconnect && state.isDetached()) {
                 // Reconnectable transport loss: keep resumable downloads and native handle alive.
@@ -2702,6 +3409,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         final String token = ticket.token;
         attachingTicket = token;
         Runnable doAttach = () -> {
+            if (released || !Objects.equals(attachingTicket, token)) return;
             boolean attached;
             try {
                 attached = bridge.attach(ticket, cert);
@@ -2709,7 +3417,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 attached = false;
             }
             final boolean succeeded = attached;
-            runOnMain(() -> completeAttach(token, targetIdentity, succeeded));
+            runOnMain(() -> completeAttach(token, targetIdentity, ticket, succeeded));
         };
         if (autoPoll && transportExecutor != null && !transportExecutor.isShutdown()) {
             try {
@@ -2739,10 +3447,12 @@ public final class WorkSessionController implements WorkHostState.Listener {
 
     private void completeAttach(@NonNull String token,
                                 @Nullable WorkHostState.AttachmentIdentity identity,
+                                @NonNull NativeWorkstation.AttachmentTicket ticket,
                                 boolean attached) {
         if (released || !Objects.equals(attachingTicket, token)
                 || (identity != null && !state.matchesAttachment(identity))) {
-            if (attached) {
+            if (attached && (released || Objects.equals(attachedTicket, token)
+                    || (attachedTicket == null && attachingTicket == null))) {
                 executeTransportCleanup(bridge::detach);
             }
             return;
@@ -2762,7 +3472,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         suppressedTicket = null;
         attachedRevision = state.revision();
         attachedPhase = state.phase();
-        purgeIncompatiblePendingDownloads(identity);
+        reconcilePendingTransfers(identity, ticket);
         bridge.setPresentationMode(presentationMode);
         syncBridgeCapabilities();
         if (host.primarySurfaceHost() != null) {
@@ -2782,22 +3492,6 @@ public final class WorkSessionController implements WorkHostState.Listener {
         }
         if (refreshStatusAfterTransitions) {
             state.refreshStatus();
-        }
-    }
-
-    private void purgeIncompatiblePendingDownloads(
-            @Nullable WorkHostState.AttachmentIdentity current) {
-        if (current == null || pendingDownloads.isEmpty()) return;
-        java.util.Iterator<Map.Entry<Long, PendingDownload>> it =
-                pendingDownloads.entrySet().iterator();
-        while (it.hasNext()) {
-            PendingDownload dl = it.next().getValue();
-            if (dl.originInstanceId != current.instanceId
-                    || dl.originGeneration != current.generation
-                    || !dl.originRole.equals(current.role)) {
-                WorkFileStore.deleteQuietly(dl.staging);
-                it.remove();
-            }
         }
     }
 
@@ -2888,9 +3582,6 @@ public final class WorkSessionController implements WorkHostState.Listener {
             WorkFileStore.deleteQuietly(upload.staging);
         }
         pendingUploads.clear();
-        if (appContext != null) {
-            WorkFileStore.cleanupAllStaging(appContext);
-        }
     }
 
     private void disableProjection() {

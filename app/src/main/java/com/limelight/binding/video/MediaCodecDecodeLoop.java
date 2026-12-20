@@ -33,7 +33,10 @@ final class MediaCodecDecodeLoop {
     ByteBuffer nextInputBuffer;
     // When the decoder first had no input buffer for a frame since it last gave one, else -1.
     private volatile long noInputSinceMs = -1;
+    private static final int HANDED_UNIT_POOL_SLOTS = 16;
     private final SubmitHandoff.BytePool handoffPool = new SubmitHandoff.BytePool();
+    private final HandedUnit[] unitPool = new HandedUnit[HANDED_UNIT_POOL_SLOTS];
+    private int unitPoolCount;
     private boolean badUnitLogged;
 
     boolean needsSpsBitstreamFixup, isExynos4;
@@ -66,13 +69,19 @@ final class MediaCodecDecodeLoop {
 
     /** A unit as the worker thread takes it: the engine reuses its buffers once the call returns. */
     static final class HandedUnit {
-        final byte[] data;
-        final int length, type, frameNumber, frameType;
-        final char hostProcessingLatency;
-        final long receiveTimeUs, enqueueTimeUs, receiveTimeNs, presentationTimeUs;
+        byte[] data;
+        int length, type, frameNumber, frameType;
+        char hostProcessingLatency;
+        long receiveTimeUs, enqueueTimeUs, receiveTimeNs, presentationTimeUs;
 
         HandedUnit(byte[] data, int length, int type, int frameNumber, int frameType, char hostProcessingLatency,
                    long receiveTimeUs, long enqueueTimeUs, long receiveTimeNs, long presentationTimeUs) {
+            set(data, length, type, frameNumber, frameType, hostProcessingLatency,
+                    receiveTimeUs, enqueueTimeUs, receiveTimeNs, presentationTimeUs);
+        }
+
+        void set(byte[] data, int length, int type, int frameNumber, int frameType, char hostProcessingLatency,
+                 long receiveTimeUs, long enqueueTimeUs, long receiveTimeNs, long presentationTimeUs) {
             this.data = data;
             this.length = length;
             this.type = type;
@@ -83,6 +92,19 @@ final class MediaCodecDecodeLoop {
             this.enqueueTimeUs = enqueueTimeUs;
             this.receiveTimeNs = receiveTimeNs;
             this.presentationTimeUs = presentationTimeUs;
+        }
+
+        void clear() {
+            this.data = null;
+            this.length = 0;
+            this.type = 0;
+            this.frameNumber = 0;
+            this.frameType = 0;
+            this.hostProcessingLatency = 0;
+            this.receiveTimeUs = 0;
+            this.enqueueTimeUs = 0;
+            this.receiveTimeNs = 0;
+            this.presentationTimeUs = 0;
         }
     }
 
@@ -281,10 +303,43 @@ final class MediaCodecDecodeLoop {
                           long receiveTimeUs, long enqueueTimeUs, long receiveTimeNs, long presentationTimeUs,
                           int frames, boolean keyUnit) {
         byte[] bytes = copyOfUnit(decodeUnitData, decodeUnitLength);
-        HandedUnit unit = bytes == null ? null : new HandedUnit(bytes, decodeUnitLength, decodeUnitType,
+        HandedUnit unit = bytes == null ? null : acquireHandedUnit(bytes, decodeUnitLength, decodeUnitType,
                 frameNumber, frameType, frameHostProcessingLatency, receiveTimeUs, enqueueTimeUs,
                 receiveTimeNs, presentationTimeUs);
         return handoff.enqueue(unit, frames, keyUnit, frameNumber);
+    }
+
+    private HandedUnit acquireHandedUnit(byte[] data, int length, int type, int frameNumber, int frameType,
+                                         char hostProcessingLatency, long receiveTimeUs, long enqueueTimeUs,
+                                         long receiveTimeNs, long presentationTimeUs) {
+        HandedUnit unit;
+        synchronized (unitPool) {
+            if (unitPoolCount > 0) {
+                unit = unitPool[--unitPoolCount];
+                unitPool[unitPoolCount] = null;
+            } else {
+                unit = null;
+            }
+        }
+        if (unit == null) {
+            return new HandedUnit(data, length, type, frameNumber, frameType, hostProcessingLatency,
+                    receiveTimeUs, enqueueTimeUs, receiveTimeNs, presentationTimeUs);
+        }
+        unit.set(data, length, type, frameNumber, frameType, hostProcessingLatency,
+                receiveTimeUs, enqueueTimeUs, receiveTimeNs, presentationTimeUs);
+        return unit;
+    }
+
+    private void recycleHandedUnit(HandedUnit unit) {
+        if (unit == null) return;
+        byte[] data = unit.data;
+        unit.clear();
+        handoffPool.release(data);
+        synchronized (unitPool) {
+            if (unitPoolCount < unitPool.length) {
+                unitPool[unitPoolCount++] = unit;
+            }
+        }
     }
 
     private byte[] copyOfUnit(byte[] array, int length) {
@@ -317,7 +372,7 @@ final class MediaCodecDecodeLoop {
     void enableSubmitHandoff() {
         r.submitHandoff = new SubmitHandoff<>(15, "InputSubmit",
                 () -> Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY),
-                r::submitHanded, u -> handoffPool.release(u.data));
+                r::submitHanded, this::recycleHandedUnit);
     }
 
     boolean awaitSubmitWorker(SubmitHandoff<HandedUnit> handoff) {

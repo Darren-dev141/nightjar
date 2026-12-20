@@ -268,8 +268,12 @@ struct App {
     hdr_probed_for_settings: bool,
     /// A save failed this run and the player was told: the one notice a run gives for it.
     save_failed_told: bool,
-    /// Optional localhost MCP IPC bridge (None unless `--enable-mcp-bridge` is passed).
+    /// Optional localhost MCP IPC bridge (enabled by settings or `--enable-mcp-bridge`).
     mcp_bridge: Option<mcp_bridge::McpBridge>,
+    /// CLI flags controlling MCP bridge auto-start and opt-in override without mutating settings.
+    mcp_bridge_cli: cli::McpBridgeCli,
+    /// Last synced MCP settings tuple for zero-allocation hot-path change detection.
+    mcp_settings_sig: (bool, bool, u32, u32, bool),
     /// Events queued by iOS's `SDL_AppEvent` callback for the next `SDL_AppIterate` pass.
     #[cfg(any(target_os = "ios", target_os = "tvos"))]
     pending_ios_events: Vec<SDL_Event>,
@@ -1070,6 +1074,33 @@ fn init_app_inner(
     );
     let store_dir = store.dir().to_path_buf();
     let store_read_only = store.is_read_only();
+    let mut initial_mcp_cfg = settings.mcp_guard_config();
+    if mcp_bridge_cli.allow_control {
+        initial_mcp_cfg.enabled = true;
+    }
+    let mcp_settings_sig = (
+        settings.mcp_computer_use_enabled,
+        settings.mcp_require_session_approval,
+        settings.mcp_human_takeover_cooldown_ms,
+        settings.mcp_max_actions_per_sec,
+        settings.mcp_spectator_virtual_display,
+    );
+    let mcp_bridge = if settings.mcp_computer_use_enabled || mcp_bridge_cli.enabled {
+        match mcp_bridge::McpBridge::start_with_config(
+            initial_mcp_cfg,
+            mcp_bridge_cli.socket.as_deref(),
+            waker.clone(),
+        ) {
+            Ok(bridge) => Some(bridge),
+            Err(e) if mcp_bridge_cli.enabled => return Err(e),
+            Err(e) => {
+                eprintln!("nightjar: MCP bridge failed to start: {e}");
+                None
+            }
+        }
+    } else {
+        None
+    };
     let mut app = App {
         window,
         renderer,
@@ -1196,11 +1227,9 @@ fn init_app_inner(
         window_changed: true,
         hdr_probed_for_settings: false,
         save_failed_told,
-        mcp_bridge: if mcp_bridge_cli.enabled {
-            Some(mcp_bridge::McpBridge::start(&mcp_bridge_cli, waker)?)
-        } else {
-            None
-        },
+        mcp_bridge,
+        mcp_bridge_cli,
+        mcp_settings_sig,
         #[cfg(any(target_os = "ios", target_os = "tvos"))]
         pending_ios_events: Vec::new(),
     };
@@ -1230,6 +1259,7 @@ impl App {
     fn step(&mut self) {
         self.sync_wake_relay();
         self.sync_tray();
+        self.sync_mcp_bridge();
         self.handle_tray_events();
         if !self.running {
             return;

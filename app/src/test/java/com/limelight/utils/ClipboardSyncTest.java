@@ -1,6 +1,8 @@
 package com.limelight.utils;
 
 import android.app.Application;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 
 import com.limelight.R;
@@ -112,6 +114,17 @@ public class ClipboardSyncTest {
         clipboard.listener.run();
         assertEquals(Collections.singletonList("copied"), bridge.sent);
         assertTrue(messages.isEmpty());
+    }
+
+    @Test
+    public void aBrowserInvitationStaysLocalWhenGameClipboardSyncRegainsFocus() {
+        ClipboardManager manager = context.getSystemService(ClipboardManager.class);
+        ClipboardSync.AndroidClipboard local = new ClipboardSync.AndroidClipboard(context);
+        assertTrue(BrowserInviteClipboard.copy(context, "sample-invitation"));
+        assertEquals("", local.read());
+        assertNull(local.readSnapshot(true).clip);
+        manager.setPrimaryClip(ClipData.newPlainText("Example", "ordinary text"));
+        assertEquals("ordinary text", local.read());
     }
 
     // Only a focused app may read the clipboard: the start waits for focus.

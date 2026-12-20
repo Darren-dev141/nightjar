@@ -19,7 +19,8 @@ use crate::ui::work::{
     },
     displays::{APPLY_DISPLAYS_ID, MATCH_CLIENT_ID},
     files::{
-        FILES_LOAD_MORE_ID, FILES_REFRESH_SHARES_ID, FILES_UPLOAD_ID, transfer_progress_bar_colors,
+        FILES_CLIPBOARD_UPLOAD_ID, FILES_LOAD_MORE_ID, FILES_REFRESH_SHARES_ID, FILES_UPLOAD_ID,
+        transfer_progress_bar_colors,
     },
     model::*,
     overview::{
@@ -30,9 +31,10 @@ use crate::ui::work::{
     performance::{APPLY_CAPS_ID, BATTERY_SAVER_ID, RUN_DIAGNOSTICS_ID},
     toolbar::{
         TOOLBAR_CLIPBOARD_ID, TOOLBAR_DISCONNECT_ID, TOOLBAR_END_ID, TOOLBAR_FILES_ID,
-        TOOLBAR_HANDOFF_ID, TOOLBAR_MIC_MUTE_ID, TOOLBAR_MODE_APPS_ID, TOOLBAR_MODE_DESKTOP_ID,
-        TOOLBAR_PIN_ID, TOOLBAR_RELEASE_INPUT_ID, TOOLBAR_RESTART_ID, TOOLBAR_REVEAL_ID,
-        TOOLBAR_VIEWERS_ID, WorkToolbar, WorkToolbarState,
+        TOOLBAR_HANDOFF_CANCEL_ID, TOOLBAR_HANDOFF_CONFIRM_ID, TOOLBAR_HANDOFF_ID,
+        TOOLBAR_MIC_MUTE_ID, TOOLBAR_MODE_APPS_ID, TOOLBAR_MODE_DESKTOP_ID, TOOLBAR_PIN_ID,
+        TOOLBAR_RELEASE_INPUT_ID, TOOLBAR_RESTART_ID, TOOLBAR_REVEAL_ID, TOOLBAR_VIEWERS_ID,
+        WorkToolbar, WorkToolbarState,
     },
 };
 use rubylight_native_api::workspace::Template;
@@ -108,6 +110,7 @@ fn sample_work_state() -> WorkHostState {
             is_self: true,
             since_label: "4m ago".into(),
         }),
+        viewer_choices: Default::default(),
         viewers: vec![WorkMember {
             visit_id: 9,
             device: "Galaxy Tab".into(),
@@ -115,6 +118,7 @@ fn sample_work_state() -> WorkHostState {
             is_self: false,
             since_label: "1m ago".into(),
         }],
+        local_role: WorkRole::Control,
         presentation: PresentationMode::Desktop,
         active_display_id: Some(1),
         recent_workspaces: vec![RecentWorkspaceSummary {
@@ -283,6 +287,7 @@ fn sample_work_state() -> WorkHostState {
                 transfer_id: 77,
                 name: "archive.tar.zst".into(),
                 direction: TransferDirection::Download,
+                origin: TransferOrigin::Direct,
                 bytes_done: 512 * 1024,
                 bytes_total: 2 * 1024 * 1024,
                 status: TransferStatus::PausedResumable,
@@ -294,6 +299,7 @@ fn sample_work_state() -> WorkHostState {
                 transfer_id: 78,
                 name: "upload.bin".into(),
                 direction: TransferDirection::Upload,
+                origin: TransferOrigin::Direct,
                 bytes_done: 0,
                 bytes_total: 1024 * 1024,
                 status: TransferStatus::AwaitingConsent,
@@ -378,6 +384,155 @@ fn work_destination_preserves_truthful_placeholder_when_host_work_control_is_non
     assert!(!shows(&f, "Applications"));
     assert!(!shows(&f, "Performance"));
     assert!(f.l.take_work_intents().is_empty());
+}
+
+#[test]
+fn viewer_picker_requires_a_live_controller_and_uses_handles_instead_of_names() {
+    use crate::ui::work::ViewerChoices;
+    use rubylight_native_api::workstation::ViewerInvitee;
+
+    let mut work = sample_work_state();
+    let device = |id: &str, invited| ViewerInvitee {
+        device: id.into(),
+        name: "Study tablet".into(),
+        invited,
+    };
+    work.viewer_choices =
+        ViewerChoices::Devices(vec![device("hidden-a", true), device("hidden-b", false)]);
+    let mut f = work_frames(Some(work));
+    assert!(!shows(&f, "Invite viewer"));
+    let host = f.hosts.list[0].id;
+    let tag = WorkAttachmentTag {
+        host_id: host,
+        attachment_epoch: 6,
+        generation: 42,
+    };
+    f.l.work_ui.set_active_attachment(Some(tag));
+    f.settle();
+    assert!(shows(&f, "Invite viewer"));
+    assert!(!shows(&f, "Study tablet"));
+    let intent = |intent| HostWorkIntent {
+        host,
+        attachment: Some(tag),
+        intent,
+    };
+    assert_eq!(
+        click_id(&mut f, Id::unique("work-viewer-picker")),
+        vec![intent(WorkIntent::RefreshViewers)]
+    );
+    f.settle();
+    assert!(shows(&f, "Study tablet"));
+    assert!(shows(&f, "Invite again"));
+    assert!(!shows(&f, "hidden-a") && !shows(&f, "hidden-b"));
+    assert_eq!(
+        click_id(&mut f, Id::unique(("work-viewer-invite", "hidden-b"))),
+        vec![intent(WorkIntent::InviteViewer {
+            device: "hidden-b".into()
+        })]
+    );
+    f.hosts.list[0].native.work.as_mut().unwrap().viewer_choices = ViewerChoices::Devices(vec![]);
+    f.settle();
+    assert!(shows(&f, "No paired devices are available to invite."));
+    assert!(!shows(&f, "Paired device key to invite as viewer"));
+    f.hosts.list[0].native.work.as_mut().unwrap().viewer_choices = ViewerChoices::Manual;
+    f.settle();
+    assert!(shows(&f, "Paired device key to invite as viewer"));
+    f.l.work_ui.set_active_attachment(Some(WorkAttachmentTag {
+        attachment_epoch: 7,
+        ..tag
+    }));
+    f.settle();
+    assert!(!shows(&f, "Paired device key to invite as viewer"));
+    f.hosts.list[0]
+        .native
+        .work
+        .as_mut()
+        .unwrap()
+        .controller
+        .as_mut()
+        .unwrap()
+        .is_self = false;
+    f.settle();
+    assert!(!shows(&f, "Invite viewer"));
+}
+
+#[test]
+fn browser_invite_is_explicit_masked_and_bound_to_one_controller_visit() {
+    use crate::ui::work::browser::Invite;
+    use rubylight_native_api::workstation::BrowserGrant;
+    use std::time::{Duration, Instant};
+    let mut f = work_frames(Some(sample_work_state()));
+    assert!(!shows(&f, "Invite browser"));
+    let pc = &mut f.hosts.list[0];
+    pc.record.address = "pc.example".to_owned();
+    pc.record.http_port = 48523;
+    let host = pc.id;
+    let tag = WorkAttachmentTag {
+        host_id: host,
+        attachment_epoch: 6,
+        generation: 42,
+    };
+    f.l.work_ui.set_active_attachment(Some(tag));
+    let mut invite = Invite {
+        attachment: tag,
+        issued: None,
+        pending: false,
+        notice: None,
+    };
+    f.l.work_ui.set_browser_invite(Some(invite.clone()));
+    f.settle();
+    assert!(shows(&f, "Invite browser"));
+    assert!(click_id(&mut f, Id::unique("work-browser-panel")).is_empty());
+    f.settle();
+    assert!(shows(&f, "https://pc.example:48525/work/"));
+    assert!(click_id(&mut f, Id::unique("work-browser-copy-address")).is_empty());
+    f.settle();
+    assert!(shows(&f, "Address copied."));
+    let intent = |action| HostWorkIntent {
+        host,
+        attachment: Some(tag),
+        intent: WorkIntent::Browser(action),
+    };
+    assert_eq!(
+        click_id(&mut f, Id::unique("work-browser-issue")),
+        vec![intent(BrowserAction::Issue)]
+    );
+    invite.pending = true;
+    f.l.work_ui.set_browser_invite(Some(invite.clone()));
+    f.settle();
+    assert!(click_id(&mut f, Id::unique("work-browser-issue")).is_empty());
+    invite.pending = false;
+    invite.issued = Some((
+        std::sync::Arc::new(BrowserGrant {
+            token: "private-token".to_owned(),
+            expires_unix_ms: u64::MAX,
+        }),
+        Instant::now() + Duration::from_secs(60),
+    ));
+    f.l.work_ui.set_browser_invite(Some(invite.clone()));
+    f.settle();
+    assert!(!shows(&f, "private-token"));
+    assert!(!format!("{:?}", f.l.work_ui).contains("private-token"));
+    assert!(click_id(&mut f, Id::unique("work-browser-reveal")).is_empty());
+    f.settle();
+    assert!(shows(&f, "private-token"));
+    assert_eq!(
+        click_id(&mut f, Id::unique("work-browser-copy")),
+        vec![intent(BrowserAction::Copy)]
+    );
+    assert_eq!(
+        click_id(&mut f, Id::unique("work-browser-revoke")),
+        vec![intent(BrowserAction::Revoke)]
+    );
+    f.l.work_ui.set_active_attachment(Some(WorkAttachmentTag {
+        attachment_epoch: 7,
+        ..tag
+    }));
+    f.l.work_ui.set_browser_invite(Some(invite));
+    f.settle();
+    assert!(!shows(&f, "private-token"));
+    assert!(!shows(&f, "Copy code"));
+    assert!(!shows(&f, "Invite browser"));
 }
 
 #[test]
@@ -781,6 +936,138 @@ fn devices_peripherals_and_clipboard_enforce_live_host_grants() {
 }
 
 #[test]
+fn clipboard_transfer_resume_requires_directional_clipboard_and_files_grants_in_ui() {
+    let mut work = sample_work_state();
+    work.grants.clipboard_read = true;
+    work.grants.clipboard_write = false;
+    work.grants.files_read = true;
+    work.grants.files_write = false;
+    work.transfers = vec![
+        WorkFileTransfer {
+            transfer_id: 91,
+            name: "clip-download.bin".into(),
+            direction: TransferDirection::Download,
+            origin: TransferOrigin::Clipboard,
+            bytes_done: 1,
+            bytes_total: 2,
+            status: TransferStatus::PausedResumable,
+            integrity_verified: false,
+            requires_fresh_consent: true,
+            detail: None,
+        },
+        WorkFileTransfer {
+            transfer_id: 92,
+            name: "clip-upload.bin".into(),
+            direction: TransferDirection::Upload,
+            origin: TransferOrigin::Clipboard,
+            bytes_done: 1,
+            bytes_total: 2,
+            status: TransferStatus::PausedResumable,
+            integrity_verified: false,
+            requires_fresh_consent: true,
+            detail: None,
+        },
+        WorkFileTransfer {
+            transfer_id: 93,
+            name: "direct-upload.bin".into(),
+            direction: TransferDirection::Upload,
+            origin: TransferOrigin::Direct,
+            bytes_done: 1,
+            bytes_total: 2,
+            status: TransferStatus::PausedResumable,
+            integrity_verified: false,
+            requires_fresh_consent: true,
+            detail: None,
+        },
+    ];
+    let mut f = work_frames(Some(work.clone()));
+    let host = f.hosts.list[0].id;
+    f.l.work_ui.select_tab(WorkTab::Files);
+    f.settle();
+    assert_eq!(
+        click_id(&mut f, Id::unique(("work-files-resume", 91u64))),
+        vec![HostWorkIntent {
+            host,
+            attachment: None,
+            intent: WorkIntent::ResumeTransfer { transfer_id: 91 }
+        }]
+    );
+    for id in [92u64, 93u64] {
+        assert!(
+            !f.ctx
+                .read_response(Id::unique(("work-files-resume", id)))
+                .unwrap()
+                .enabled()
+        );
+        assert!(click_id(&mut f, Id::unique(("work-files-resume", id))).is_empty());
+    }
+    assert!(shows(
+        &f,
+        "To send clipboard files, connect with Clipboard write and Files write enabled."
+    ));
+
+    // Files write alone still cannot unlock clipboard upload; both directional grants are needed.
+    work.grants.clipboard_write = true;
+    work.grants.files_write = false;
+    let mut f = work_frames(Some(work.clone()));
+    f.l.work_ui.select_tab(WorkTab::Files);
+    f.settle();
+    assert!(
+        !f.ctx
+            .read_response(Id::unique(("work-files-resume", 92u64)))
+            .unwrap()
+            .enabled()
+    );
+    assert!(shows(
+        &f,
+        "To send clipboard files, connect with Clipboard write and Files write enabled."
+    ));
+    work.grants.files_write = true;
+    let mut f = work_frames(Some(work.clone()));
+    f.l.work_ui.select_tab(WorkTab::Files);
+    f.settle();
+    assert_eq!(
+        click_id(&mut f, Id::unique(("work-files-resume", 92u64))),
+        vec![HostWorkIntent {
+            host,
+            attachment: None,
+            intent: WorkIntent::ResumeTransfer { transfer_id: 92 }
+        }]
+    );
+
+    // Clipboard download requires Clipboard read together with Files read.
+    work.grants.clipboard_read = false;
+    let mut f = work_frames(Some(work.clone()));
+    f.l.work_ui.select_tab(WorkTab::Files);
+    f.settle();
+    assert!(
+        !f.ctx
+            .read_response(Id::unique(("work-files-resume", 91u64)))
+            .unwrap()
+            .enabled()
+    );
+    assert!(shows(
+        &f,
+        "To receive clipboard files, connect with Clipboard read and Files read enabled."
+    ));
+    work.grants.clipboard_read = true;
+    work.grants.files_read = false;
+    let mut f = work_frames(Some(work));
+    f.l.work_ui.select_tab(WorkTab::Files);
+    f.settle();
+    assert!(
+        !f.ctx
+            .read_response(Id::unique(("work-files-resume", 91u64)))
+            .unwrap()
+            .enabled()
+    );
+    assert!(shows(
+        &f,
+        "To receive clipboard files, connect with Clipboard read and Files read enabled."
+    ));
+}
+
+#[test]
 fn displays_files_and_performance_sub_views_emit_typed_intents_and_enforce_constraints() {
     let mut work = sample_work_state();
     // Enable host-backed multi-display/quality/resource controls in this interaction test
@@ -1006,6 +1293,27 @@ fn subnav_supports_keyboard_arrow_navigation_across_all_work_tabs() {
 }
 
 #[test]
+fn handoff_needs_an_unattached_requester_or_the_current_controller() {
+    let mut work = sample_work_state();
+    assert!(WorkToolbarState::from(&work).can_handoff);
+    work.controller.as_mut().unwrap().is_self = false;
+    assert!(WorkToolbarState::from(&work).can_handoff);
+    work.viewers[0].is_self = true;
+    assert!(
+        WorkToolbarState::from(&work).can_handoff,
+        "a viewer row marker must not override the authoritative local ticket role"
+    );
+    work.viewers[0].is_self = false;
+    work.local_role = WorkRole::Viewer;
+    assert!(!WorkToolbarState::from(&work).can_handoff);
+    work.local_role = WorkRole::Control;
+    work.controller = None;
+    assert!(WorkToolbarState::from(&work).can_handoff);
+    work.phase = WorkSessionPhase::Detached;
+    assert!(!WorkToolbarState::from(&work).can_handoff);
+}
+
+#[test]
 fn compact_toolbar_auto_hides_keeps_input_release_reachable_and_confirms_lifecycle_actions() {
     crate::theme::own_palette();
     let ctx = egui::Context::default();
@@ -1201,6 +1509,21 @@ fn compact_toolbar_auto_hides_keeps_input_release_reachable_and_confirms_lifecyc
         &mut time,
         Id::unique(TOOLBAR_HANDOFF_ID),
     );
+    assert!(intents.is_empty());
+    assert!(toolbar.has_open_dialog());
+    let _ = run(&ctx, &mut toolbar, &state, &mut time, Vec::new());
+    let _ = run(&ctx, &mut toolbar, &state, &mut time, Vec::new());
+    assert_eq!(
+        ctx.memory(|m| m.focused()),
+        Some(Id::unique(TOOLBAR_HANDOFF_CANCEL_ID))
+    );
+    let (intents, _) = click_tb(
+        &ctx,
+        &mut toolbar,
+        &state,
+        &mut time,
+        Id::unique(TOOLBAR_HANDOFF_CONFIRM_ID),
+    );
     assert_eq!(intents, vec![WorkIntent::Handoff]);
     let (intents, _) = click_tb(
         &ctx,
@@ -1315,6 +1638,19 @@ fn rich_work_preview_state() -> WorkHostState {
     work.presentation = PresentationMode::AppWindows;
     work.controller.as_mut().unwrap().since_label = "Connected".into();
     work.viewers[0].since_label = "Connected".into();
+    work.viewer_choices = crate::ui::work::ViewerChoices::Devices(
+        [("Tablet", false), ("Office laptop", true)]
+            .into_iter()
+            .enumerate()
+            .map(
+                |(index, (name, invited))| rubylight_native_api::workstation::ViewerInvitee {
+                    name: name.into(),
+                    invited,
+                    device: format!("preview-device-{index}"),
+                },
+            )
+            .collect(),
+    );
     work.device_settings.clipboard_write_enabled = true;
     work.recent_workspaces = vec![
         RecentWorkspaceSummary {
@@ -1428,6 +1764,7 @@ fn rich_work_preview_state() -> WorkHostState {
             transfer_id: 76,
             name: "build-artifacts.zip".into(),
             direction: TransferDirection::Download,
+            origin: TransferOrigin::Direct,
             bytes_done: 18 * 1024 * 1024,
             bytes_total: 24 * 1024 * 1024,
             status: TransferStatus::InProgress,
@@ -1439,6 +1776,7 @@ fn rich_work_preview_state() -> WorkHostState {
             transfer_id: 77,
             name: "archive.tar.zst".into(),
             direction: TransferDirection::Download,
+            origin: TransferOrigin::Direct,
             bytes_done: 512 * 1024,
             bytes_total: 2 * 1024 * 1024,
             status: TransferStatus::PausedResumable,
@@ -1450,6 +1788,7 @@ fn rich_work_preview_state() -> WorkHostState {
             transfer_id: 78,
             name: "design-mockups.png".into(),
             direction: TransferDirection::Upload,
+            origin: TransferOrigin::Direct,
             bytes_done: 3 * 1024 * 1024,
             bytes_total: 3 * 1024 * 1024,
             status: TransferStatus::CompletedVerified,
@@ -1974,6 +2313,7 @@ fn m2_overview_readiness_badge_requires_controller_grant_and_bound_channel() {
     let mut viewer_work = work.clone();
     viewer_work.grants.control = false;
     viewer_work.grants.view = true;
+    viewer_work.local_role = WorkRole::Viewer;
     viewer_work.controller = Some(WorkMember {
         visit_id: 2,
         device: "OtherPC".into(),
@@ -2013,6 +2353,110 @@ fn m2_overview_readiness_badge_requires_controller_grant_and_bound_channel() {
     f_bound.l.work_ui.select_tab(WorkTab::Overview);
     f_bound.settle();
     assert!(shows(&f_bound, "Isolated child channel ready"));
+}
+
+#[test]
+fn clipboard_file_upload_requires_both_live_grants_and_emits_explicit_user_intent() {
+    let mut work = sample_work_state();
+    work.grants.clipboard_write = false;
+    work.grants.files_write = true;
+    let mut f = work_frames(Some(work.clone()));
+    let host = f.hosts.list[0].id;
+    f.l.work_ui.select_tab(WorkTab::Files);
+    f.settle();
+
+    let upload_id = Id::unique(FILES_CLIPBOARD_UPLOAD_ID);
+    assert!(shows(&f, "Send file via clipboard"));
+    assert!(shows(&f, "Requires Clipboard write grant on the PC."));
+    assert!(!f.ctx.read_response(upload_id).unwrap().enabled());
+    assert!(click_id(&mut f, upload_id).is_empty());
+
+    work.grants.clipboard_write = true;
+    work.grants.files_write = false;
+    f.hosts.list[0].native.work = Some(work.clone());
+    f.settle();
+    assert!(shows(
+        &f,
+        "Uploading files requires the Files write grant on this PC."
+    ));
+    assert!(!f.ctx.read_response(upload_id).unwrap().enabled());
+    assert!(click_id(&mut f, upload_id).is_empty());
+
+    work.grants.files_write = true;
+    f.hosts.list[0].native.work = Some(work);
+    f.settle();
+    assert!(f.ctx.read_response(upload_id).unwrap().enabled());
+    assert_eq!(
+        click_id(&mut f, upload_id),
+        vec![HostWorkIntent {
+            host,
+            attachment: None,
+            intent: WorkIntent::UploadClipboardFile,
+        }]
+    );
+
+    // A refusal/status notice from dispatch is surfaced directly on the Files view.
+    f.hosts.list[0].native.work.as_mut().unwrap().status_notice =
+        Some("Requires Clipboard write grant on the PC.".into());
+    f.settle();
+    assert!(shows(&f, "Requires Clipboard write grant on the PC."));
+}
+
+#[test]
+fn clipboard_offers_require_the_controller_and_both_read_permissions_even_on_retry() {
+    let mut work = sample_work_state();
+    work.grants.files_write = true;
+    work.grants.clipboard_write = true;
+    for (id, state) in [
+        (201, WorkFileOfferState::Pending),
+        (202, WorkFileOfferState::Failed(String::new())),
+    ] {
+        work.file_offers.push(WorkFileOffer {
+            offer_id: id,
+            name: format!("example-{id}.pdf"),
+            size_bytes: 4096,
+            source_label: String::new(),
+            accepted: false,
+            state,
+        });
+    }
+    let mut f = work_frames(Some(work.clone()));
+    f.l.work_ui.select_tab(WorkTab::Files);
+    for (controller, attached, clipboard, files) in [
+        (false, true, true, true),
+        (true, false, true, true),
+        (true, true, false, true),
+        (true, true, true, false),
+        (true, true, true, true),
+    ] {
+        work.controller.as_mut().unwrap().is_self = controller;
+        work.phase = if attached {
+            WorkSessionPhase::Active
+        } else {
+            WorkSessionPhase::Detached
+        };
+        work.grants.clipboard_read = clipboard;
+        work.grants.files_read = files;
+        f.hosts.list[0].native.work = Some(work.clone());
+        f.settle();
+        let can_send = controller && attached;
+        assert_eq!(
+            f.ctx
+                .read_response(Id::unique(FILES_CLIPBOARD_UPLOAD_ID))
+                .unwrap()
+                .enabled(),
+            can_send
+        );
+        for id in [201u64, 202] {
+            let accept = Id::unique(("work-files-accept-offer", id));
+            let decline = Id::unique(("work-files-decline-offer", id));
+            assert_eq!(
+                f.ctx.read_response(accept).unwrap().enabled(),
+                can_send && clipboard && files
+            );
+            assert!(f.ctx.read_response(decline).unwrap().enabled());
+        }
+    }
 }
 
 #[test]
@@ -2238,6 +2682,50 @@ fn wave19c_desktop_work_screenshots() {
         canvas.paint(&primitives, ppp);
         canvas.save(&dir.join(format!("{name}.png")));
     };
+
+    // The masked invitation must fit the member card in all four looks and at handheld widths.
+    for (theme, hc, lang, width, name) in [
+        (Theme::Dark, false, Lang::En, 1280.0, "night-browser"),
+        (Theme::Light, false, Lang::De, 960.0, "day-browser-de"),
+        (Theme::Oled, false, Lang::Ja, 720.0, "oled-browser-ja"),
+        (Theme::Dark, true, Lang::En, 720.0, "contrast-browser"),
+    ] {
+        let mut f = make_frames(theme, hc, lang, [width, 2200.0]);
+        let pc = &mut f.hosts.list[0];
+        pc.record.address = "studio.example".to_owned();
+        pc.record.http_port = 47989;
+        let tag = WorkAttachmentTag {
+            host_id: pc.id,
+            attachment_epoch: 1,
+            generation: pc.native.work.as_ref().unwrap().generation,
+        };
+        f.l.work_ui.set_active_attachment(Some(tag));
+        f.l.work_ui
+            .set_browser_invite(Some(crate::ui::work::browser::Invite {
+                attachment: tag,
+                issued: Some((
+                    std::sync::Arc::new(rubylight_native_api::workstation::BrowserGrant {
+                        token: "mock-invite".into(),
+                        expires_unix_ms: u64::MAX,
+                    }),
+                    std::time::Instant::now() + std::time::Duration::from_secs(3600),
+                )),
+                pending: false,
+                notice: None,
+            }));
+        f.settle();
+        assert!(click_id(&mut f, Id::unique("work-browser-panel")).is_empty());
+        f.settle();
+        assert!(shows(&f, "https://studio.example:47991/work/"));
+        assert!(!shows(&f, "mock-invite"));
+        f.shoot(&dir, name);
+        let _ = click_id(&mut f, Id::unique("work-browser-panel"));
+        let _ = click_id(&mut f, Id::unique("work-viewer-picker"));
+        f.settle();
+        assert!(shows(&f, "Office laptop"));
+        assert!(!shows(&f, "preview-device-1"));
+        f.shoot(&dir, &name.replace("browser", "viewers"));
+    }
 
     // 1. All 6 Work tabs + toolbar + viewer-sharing confirmation dialog in Night theme (English).
     shoot_tab(

@@ -183,8 +183,119 @@ pub(crate) struct StreamOverlay {
     pub(crate) agent_hud: Option<nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
     /// Whether the AI agent banner's last-5 actions mini-feed is currently expanded.
     pub(crate) agent_feed_open: bool,
+    /// Exact rendered screen-space rect of the interactive MCP agent banner (excluding the
+    /// non-interactable 2 px perimeter border), retained for local pointer hit-testing.
+    pub(crate) agent_banner_rect: Option<egui::Rect>,
+    /// True while a mouse button press sequence initiated inside `agent_banner_rect` is active,
+    /// consuming the full press-to-release sequence locally without reaching the remote stream.
+    pub(crate) agent_banner_pointer_active: bool,
+    /// Bitmask of mouse buttons currently held from a press that started inside `agent_banner_rect`.
+    agent_banner_pointer_buttons: u32,
+    /// True while egui last observed pointer hover inside `agent_banner_rect`.
+    agent_banner_hovered: bool,
+    /// Active direct-touch finger IDs whose `SDL_EVENT_FINGER_DOWN` started inside
+    /// `agent_banner_rect`; every subsequent event for these fingers is consumed locally.
+    agent_banner_fingers: Vec<u64>,
+    /// Primary banner-owned touch finger currently driving egui primary pointer press/release.
+    agent_banner_primary_finger: Option<u64>,
+    /// True while a synthetic SDL touch-mouse press (`SDL_TOUCH_MOUSEID`) initiated on the banner
+    /// is held, so duplicate mouse events are swallowed without reaching egui or the remote PC.
+    agent_banner_synth_touch_mouse: bool,
+    /// Active native SDL3 stylus/pen IDs whose `SDL_EVENT_PEN_DOWN` started inside
+    /// `agent_banner_rect`; the entire stroke is consumed locally and never reaches the remote PC.
+    agent_banner_pens: Vec<u32>,
+    /// Primary banner-owned pen ID currently driving egui primary pointer press/release.
+    agent_banner_primary_pen: Option<u32>,
+    /// Active `(pen_id, button)` barrel buttons pressed inside `agent_banner_rect` or mid-stroke.
+    agent_banner_pen_buttons: Vec<(u32, u8)>,
+    /// True while a native stylus hover last landed inside `agent_banner_rect`.
+    agent_banner_pen_hovered: bool,
+    /// True while a synthetic SDL pen-mouse press (`SDL_PEN_MOUSEID`) initiated on the banner
+    /// is held, so duplicate mouse events are swallowed without reaching egui or the remote PC.
+    agent_banner_synth_pen_mouse: bool,
     /// Pending action clicked on the AI agent HUD banner, consumed by `poll_mcp_bridge_streaming`.
     pub(crate) pending_agent_action: Option<ui::stream_hud::AgentBannerAction>,
+}
+
+/// Classification of a stream-window mouse event for [`StreamOverlay::route_agent_banner_mouse`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AgentBannerMouseEvent {
+    Motion { pos: egui::Pos2, buttons_down: bool },
+    ButtonDown { pos: egui::Pos2, button: u8 },
+    ButtonUp { pos: egui::Pos2, button: u8 },
+    Wheel { pos: egui::Pos2 },
+}
+
+/// Classification of a direct-touch finger event for [`StreamOverlay::route_agent_banner_touch`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum AgentBannerTouchEvent {
+    Down { finger_id: u64, pos: egui::Pos2 },
+    Motion { finger_id: u64, pos: egui::Pos2 },
+    Up { finger_id: u64, pos: egui::Pos2 },
+    Canceled { finger_id: u64 },
+}
+
+/// Classification of a native SDL3 stylus/pen event for [`StreamOverlay::route_agent_banner_pen`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum AgentBannerPenEvent {
+    ProximityIn { pen_id: u32 },
+    ProximityOut { pen_id: u32 },
+    Motion {
+        pen_id: u32,
+        pos: egui::Pos2,
+        tip_down: bool,
+    },
+    Down { pen_id: u32, pos: egui::Pos2 },
+    Up { pen_id: u32, pos: egui::Pos2 },
+    Axis {
+        pen_id: u32,
+        pos: egui::Pos2,
+        tip_down: bool,
+    },
+    ButtonDown {
+        pen_id: u32,
+        pos: egui::Pos2,
+        button: u8,
+    },
+    ButtonUp {
+        pen_id: u32,
+        pos: egui::Pos2,
+        button: u8,
+    },
+}
+
+/// Local egui pointer side effect emitted when the MCP agent banner consumes a touch/pen event.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum AgentBannerLocalPointer {
+    /// Swallow event locally without synthesizing an egui pointer change.
+    SwallowOnly,
+    /// Move egui pointer to `pos`.
+    Move(egui::Pos2),
+    /// Move egui pointer to `pos` and press the primary button.
+    Press(egui::Pos2),
+    /// Move egui pointer to `pos`, release the primary button, and optionally clear hover.
+    Release { pos: egui::Pos2, pointer_gone: bool },
+    /// Clear egui pointer hover/press state.
+    PointerGone,
+}
+
+/// How the stream event loop routes a touch or pen event while the MCP agent banner is visible.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum AgentBannerContactRouting {
+    PassToStream,
+    PassToStreamAndClearHover,
+    ConsumeLocally(AgentBannerLocalPointer),
+}
+
+/// How the stream event loop routes a pointer event while the MCP agent banner is visible.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AgentBannerPointerRouting {
+    /// Forward the event straight to the floating orb, curtain, and remote stream.
+    PassToStream,
+    /// Inject `egui::Event::PointerGone` + redraw to clear banner hover, then forward.
+    PassToStreamAndClearHover,
+    /// Route the event locally to egui and consume it (never reach orb/curtain/remote stream).
+    ConsumeLocally,
 }
 
 impl StreamOverlay {
@@ -274,6 +385,525 @@ impl StreamOverlay {
             .session_page
             .as_ref()
             .is_some_and(session_page::Page::busy);
+    }
+
+    /// Whether the MCP AI agent safety/approval/killed banner is visible on this frame.
+    pub(crate) fn agent_banner_visible(&self) -> bool {
+        self.agent_hud.as_ref().is_some_and(|hud| {
+            hud.active
+                || hud.paused
+                || matches!(
+                    hud.state,
+                    nightjar_core::http::native_api::mcp_ipc::AgentState::AwaitingApproval
+                        | nightjar_core::http::native_api::mcp_ipc::AgentState::Killed
+                )
+        })
+    }
+
+    /// Whether the MCP agent banner currently requires direct local pointer interaction
+    /// (`AwaitingApproval`, where Approve/Deny are pointer-only decisions).
+    pub(crate) fn agent_banner_requires_local_pointer(&self) -> bool {
+        self.agent_hud.as_ref().is_some_and(|hud| {
+            hud.state == nightjar_core::http::native_api::mcp_ipc::AgentState::AwaitingApproval
+        })
+    }
+
+    /// Whether any mouse, touch, or pen sequence started inside `agent_banner_rect` is still active.
+    pub(crate) fn agent_banner_any_pointer_active(&self) -> bool {
+        self.agent_banner_pointer_active
+            || !self.agent_banner_fingers.is_empty()
+            || !self.agent_banner_pens.is_empty()
+            || !self.agent_banner_pen_buttons.is_empty()
+            || self.agent_banner_synth_touch_mouse
+            || self.agent_banner_synth_pen_mouse
+    }
+
+    /// Resets transient mouse pointer-capture / hover state for the MCP agent banner.
+    /// Returns `true` if egui should receive `PointerGone` to clear hover/press state.
+    pub(crate) fn reset_agent_banner_pointer(&mut self) -> bool {
+        let had = self.agent_banner_pointer_active
+            || self.agent_banner_pointer_buttons != 0
+            || self.agent_banner_hovered;
+        self.agent_banner_pointer_active = false;
+        self.agent_banner_pointer_buttons = 0;
+        self.agent_banner_hovered = false;
+        had
+    }
+
+    /// Clears transient banner hover state when the banner hides while preserving any in-flight
+    /// held mouse/touch/pen contacts so their trailing release events are still swallowed locally.
+    pub(crate) fn clear_agent_banner_hover(&mut self) -> bool {
+        let had = self.agent_banner_hovered || self.agent_banner_pen_hovered;
+        self.agent_banner_hovered = false;
+        self.agent_banner_pen_hovered = false;
+        had && !self.agent_banner_any_pointer_active()
+    }
+
+    /// Resets all mouse, touch, and pen banner tracking (e.g. on focus loss or stream end).
+    /// Returns `true` if egui should receive `PointerGone` to clear hover/press state.
+    pub(crate) fn reset_agent_banner_all(&mut self) -> bool {
+        let had = self.reset_agent_banner_pointer()
+            || !self.agent_banner_fingers.is_empty()
+            || self.agent_banner_primary_finger.is_some()
+            || self.agent_banner_synth_touch_mouse
+            || !self.agent_banner_pens.is_empty()
+            || self.agent_banner_primary_pen.is_some()
+            || !self.agent_banner_pen_buttons.is_empty()
+            || self.agent_banner_pen_hovered
+            || self.agent_banner_synth_pen_mouse;
+        self.agent_banner_fingers.clear();
+        self.agent_banner_primary_finger = None;
+        self.agent_banner_synth_touch_mouse = false;
+        self.agent_banner_pens.clear();
+        self.agent_banner_primary_pen = None;
+        self.agent_banner_pen_buttons.clear();
+        self.agent_banner_pen_hovered = false;
+        self.agent_banner_synth_pen_mouse = false;
+        had
+    }
+
+    /// Swallows SDL3's synthesized touch-mouse (`SDL_TOUCH_MOUSEID`) or pen-mouse
+    /// (`SDL_PEN_MOUSEID`) events targeting `agent_banner_rect` or belonging to an active
+    /// banner-owned touch/pen sequence so native touch/pen handlers drive egui cleanly once
+    /// without double-clicks or leaking synthetic clicks to the remote stream.
+    pub(crate) fn route_agent_banner_synthetic_mouse(
+        &mut self,
+        is_pen: bool,
+        event: AgentBannerMouseEvent,
+    ) -> bool {
+        let rect = self.agent_banner_rect;
+        let has_native_active = if is_pen {
+            !self.agent_banner_pens.is_empty()
+                || !self.agent_banner_pen_buttons.is_empty()
+                || self.agent_banner_pen_hovered
+        } else {
+            !self.agent_banner_fingers.is_empty()
+        };
+        let synth_active = if is_pen {
+            &mut self.agent_banner_synth_pen_mouse
+        } else {
+            &mut self.agent_banner_synth_touch_mouse
+        };
+        match event {
+            AgentBannerMouseEvent::ButtonDown { pos, .. } => {
+                let inside = rect.is_some_and(|r| r.contains(pos));
+                if inside || *synth_active || has_native_active {
+                    *synth_active = true;
+                    true
+                } else {
+                    false
+                }
+            }
+            AgentBannerMouseEvent::ButtonUp { .. } => {
+                if *synth_active || has_native_active {
+                    *synth_active = false;
+                    true
+                } else {
+                    false
+                }
+            }
+            AgentBannerMouseEvent::Motion { pos, buttons_down } => {
+                let inside = rect.is_some_and(|r| r.contains(pos));
+                if *synth_active {
+                    if !buttons_down {
+                        *synth_active = false;
+                    }
+                    true
+                } else if has_native_active {
+                    true
+                } else {
+                    !buttons_down && inside
+                }
+            }
+            AgentBannerMouseEvent::Wheel { pos } => {
+                let inside = rect.is_some_and(|r| r.contains(pos));
+                inside || *synth_active || has_native_active
+            }
+        }
+    }
+
+    /// Pure touch-routing decision for direct-touch `SDL_EVENT_FINGER_*` events. Any touch
+    /// sequence starting inside `agent_banner_rect` is tracked by finger ID and consumed locally
+    /// through lift/cancel so it never reaches `input.rs` or the remote PC, while touches starting
+    /// outside the banner pass straight to the stream.
+    pub(crate) fn route_agent_banner_touch(
+        &mut self,
+        event: AgentBannerTouchEvent,
+    ) -> AgentBannerContactRouting {
+        let rect = self.agent_banner_rect;
+        match event {
+            AgentBannerTouchEvent::Down { finger_id, pos } => {
+                if rect.is_some_and(|r| r.contains(pos)) {
+                    if !self.agent_banner_fingers.contains(&finger_id) {
+                        self.agent_banner_fingers.push(finger_id);
+                    }
+                    if self.agent_banner_primary_finger.is_none() {
+                        self.agent_banner_primary_finger = Some(finger_id);
+                        AgentBannerContactRouting::ConsumeLocally(AgentBannerLocalPointer::Press(
+                            pos,
+                        ))
+                    } else {
+                        AgentBannerContactRouting::ConsumeLocally(
+                            AgentBannerLocalPointer::SwallowOnly,
+                        )
+                    }
+                } else {
+                    AgentBannerContactRouting::PassToStream
+                }
+            }
+            AgentBannerTouchEvent::Motion { finger_id, pos } => {
+                if self.agent_banner_fingers.contains(&finger_id) {
+                    if self.agent_banner_primary_finger == Some(finger_id) {
+                        AgentBannerContactRouting::ConsumeLocally(AgentBannerLocalPointer::Move(
+                            pos,
+                        ))
+                    } else {
+                        AgentBannerContactRouting::ConsumeLocally(
+                            AgentBannerLocalPointer::SwallowOnly,
+                        )
+                    }
+                } else {
+                    AgentBannerContactRouting::PassToStream
+                }
+            }
+            AgentBannerTouchEvent::Up { finger_id, pos } => {
+                if let Some(idx) = self
+                    .agent_banner_fingers
+                    .iter()
+                    .position(|&id| id == finger_id)
+                {
+                    self.agent_banner_fingers.swap_remove(idx);
+                    if self.agent_banner_primary_finger == Some(finger_id) {
+                        self.agent_banner_primary_finger = None;
+                        AgentBannerContactRouting::ConsumeLocally(AgentBannerLocalPointer::Release {
+                            pos,
+                            pointer_gone: true,
+                        })
+                    } else {
+                        AgentBannerContactRouting::ConsumeLocally(
+                            AgentBannerLocalPointer::SwallowOnly,
+                        )
+                    }
+                } else {
+                    AgentBannerContactRouting::PassToStream
+                }
+            }
+            AgentBannerTouchEvent::Canceled { finger_id } => {
+                if let Some(idx) = self
+                    .agent_banner_fingers
+                    .iter()
+                    .position(|&id| id == finger_id)
+                {
+                    self.agent_banner_fingers.swap_remove(idx);
+                    if self.agent_banner_primary_finger == Some(finger_id) {
+                        self.agent_banner_primary_finger = None;
+                        AgentBannerContactRouting::ConsumeLocally(
+                            AgentBannerLocalPointer::PointerGone,
+                        )
+                    } else {
+                        AgentBannerContactRouting::ConsumeLocally(
+                            AgentBannerLocalPointer::SwallowOnly,
+                        )
+                    }
+                } else {
+                    AgentBannerContactRouting::PassToStream
+                }
+            }
+        }
+    }
+
+    fn has_banner_pen_button(&self, pen_id: u32) -> bool {
+        self.agent_banner_pen_buttons
+            .iter()
+            .any(|&(id, _)| id == pen_id)
+    }
+
+    /// Pure stylus-routing decision for native SDL3 pen events (`SDL_EVENT_PEN_*`). Tracks
+    /// banner-owned pen strokes and barrel buttons starting inside `agent_banner_rect` and
+    /// consumes hover/press/motion/axis/button/release/proximity-out locally so stylus input on
+    /// the banner never reaches `input.rs` or the remote PC.
+    pub(crate) fn route_agent_banner_pen(
+        &mut self,
+        event: AgentBannerPenEvent,
+    ) -> AgentBannerContactRouting {
+        let rect = self.agent_banner_rect;
+        match event {
+            AgentBannerPenEvent::ProximityIn { .. } => AgentBannerContactRouting::PassToStream,
+            AgentBannerPenEvent::ProximityOut { pen_id } => {
+                let mut owned = false;
+                if let Some(idx) = self.agent_banner_pens.iter().position(|&id| id == pen_id) {
+                    self.agent_banner_pens.swap_remove(idx);
+                    owned = true;
+                }
+                let before_btns = self.agent_banner_pen_buttons.len();
+                self.agent_banner_pen_buttons
+                    .retain(|&(id, _)| id != pen_id);
+                if self.agent_banner_pen_buttons.len() != before_btns {
+                    owned = true;
+                }
+                if self.agent_banner_primary_pen == Some(pen_id) {
+                    self.agent_banner_primary_pen = None;
+                    owned = true;
+                }
+                if owned {
+                    self.agent_banner_pen_hovered = false;
+                    AgentBannerContactRouting::ConsumeLocally(AgentBannerLocalPointer::PointerGone)
+                } else if std::mem::take(&mut self.agent_banner_pen_hovered) {
+                    AgentBannerContactRouting::PassToStreamAndClearHover
+                } else {
+                    AgentBannerContactRouting::PassToStream
+                }
+            }
+            AgentBannerPenEvent::Down { pen_id, pos } => {
+                if rect.is_some_and(|r| r.contains(pos)) {
+                    if !self.agent_banner_pens.contains(&pen_id) {
+                        self.agent_banner_pens.push(pen_id);
+                    }
+                    self.agent_banner_pen_hovered = true;
+                    if self.agent_banner_primary_pen.is_none() {
+                        self.agent_banner_primary_pen = Some(pen_id);
+                        AgentBannerContactRouting::ConsumeLocally(AgentBannerLocalPointer::Press(
+                            pos,
+                        ))
+                    } else {
+                        AgentBannerContactRouting::ConsumeLocally(
+                            AgentBannerLocalPointer::SwallowOnly,
+                        )
+                    }
+                } else if self.has_banner_pen_button(pen_id) {
+                    if !self.agent_banner_pens.contains(&pen_id) {
+                        self.agent_banner_pens.push(pen_id);
+                    }
+                    AgentBannerContactRouting::ConsumeLocally(AgentBannerLocalPointer::SwallowOnly)
+                } else if std::mem::take(&mut self.agent_banner_pen_hovered) {
+                    AgentBannerContactRouting::PassToStreamAndClearHover
+                } else {
+                    AgentBannerContactRouting::PassToStream
+                }
+            }
+            AgentBannerPenEvent::Up { pen_id, pos } => {
+                let inside = rect.is_some_and(|r| r.contains(pos));
+                if let Some(idx) = self.agent_banner_pens.iter().position(|&id| id == pen_id) {
+                    self.agent_banner_pens.swap_remove(idx);
+                    self.agent_banner_pen_hovered = inside;
+                    if self.agent_banner_primary_pen == Some(pen_id) {
+                        self.agent_banner_primary_pen = None;
+                        AgentBannerContactRouting::ConsumeLocally(AgentBannerLocalPointer::Release {
+                            pos,
+                            pointer_gone: !inside,
+                        })
+                    } else {
+                        AgentBannerContactRouting::ConsumeLocally(
+                            AgentBannerLocalPointer::SwallowOnly,
+                        )
+                    }
+                } else if self.has_banner_pen_button(pen_id) {
+                    AgentBannerContactRouting::ConsumeLocally(AgentBannerLocalPointer::SwallowOnly)
+                } else if std::mem::take(&mut self.agent_banner_pen_hovered) {
+                    AgentBannerContactRouting::PassToStreamAndClearHover
+                } else {
+                    AgentBannerContactRouting::PassToStream
+                }
+            }
+            AgentBannerPenEvent::Motion {
+                pen_id,
+                pos,
+                tip_down,
+            } => {
+                let inside = rect.is_some_and(|r| r.contains(pos));
+                if self.agent_banner_pens.contains(&pen_id) || self.has_banner_pen_button(pen_id) {
+                    self.agent_banner_pen_hovered = inside;
+                    if self.agent_banner_primary_pen == Some(pen_id) {
+                        AgentBannerContactRouting::ConsumeLocally(AgentBannerLocalPointer::Move(
+                            pos,
+                        ))
+                    } else {
+                        AgentBannerContactRouting::ConsumeLocally(
+                            AgentBannerLocalPointer::SwallowOnly,
+                        )
+                    }
+                } else if tip_down {
+                    // External remote stroke started outside the banner: never steal mid-stroke.
+                    if std::mem::take(&mut self.agent_banner_pen_hovered) {
+                        AgentBannerContactRouting::PassToStreamAndClearHover
+                    } else {
+                        AgentBannerContactRouting::PassToStream
+                    }
+                } else if inside {
+                    self.agent_banner_pen_hovered = true;
+                    AgentBannerContactRouting::ConsumeLocally(AgentBannerLocalPointer::Move(pos))
+                } else if std::mem::take(&mut self.agent_banner_pen_hovered) {
+                    AgentBannerContactRouting::PassToStreamAndClearHover
+                } else {
+                    AgentBannerContactRouting::PassToStream
+                }
+            }
+            AgentBannerPenEvent::Axis {
+                pen_id,
+                pos,
+                tip_down,
+            } => {
+                let inside = rect.is_some_and(|r| r.contains(pos));
+                if self.agent_banner_pens.contains(&pen_id)
+                    || self.has_banner_pen_button(pen_id)
+                    || (!tip_down && inside)
+                {
+                    AgentBannerContactRouting::ConsumeLocally(AgentBannerLocalPointer::SwallowOnly)
+                } else {
+                    AgentBannerContactRouting::PassToStream
+                }
+            }
+            AgentBannerPenEvent::ButtonDown {
+                pen_id,
+                pos,
+                button,
+            } => {
+                let inside = rect.is_some_and(|r| r.contains(pos));
+                if inside
+                    || self.agent_banner_pens.contains(&pen_id)
+                    || self.has_banner_pen_button(pen_id)
+                {
+                    if !self.agent_banner_pen_buttons.contains(&(pen_id, button)) {
+                        self.agent_banner_pen_buttons.push((pen_id, button));
+                    }
+                    AgentBannerContactRouting::ConsumeLocally(AgentBannerLocalPointer::SwallowOnly)
+                } else {
+                    AgentBannerContactRouting::PassToStream
+                }
+            }
+            AgentBannerPenEvent::ButtonUp { pen_id, button, .. } => {
+                if let Some(idx) = self
+                    .agent_banner_pen_buttons
+                    .iter()
+                    .position(|&b| b == (pen_id, button))
+                {
+                    self.agent_banner_pen_buttons.swap_remove(idx);
+                    AgentBannerContactRouting::ConsumeLocally(AgentBannerLocalPointer::SwallowOnly)
+                } else if self.agent_banner_pens.contains(&pen_id)
+                    || self.has_banner_pen_button(pen_id)
+                {
+                    AgentBannerContactRouting::ConsumeLocally(AgentBannerLocalPointer::SwallowOnly)
+                } else {
+                    AgentBannerContactRouting::PassToStream
+                }
+            }
+        }
+    }
+
+    /// Pure pointer-routing decision for stream mouse events while the MCP agent banner is
+    /// visible. Consumes hover, wheel, and the entire press-to-release sequence initiated inside
+    /// `agent_banner_rect` locally without leaking clicks to the floating orb, curtain, or stream.
+    pub(crate) fn route_agent_banner_mouse(
+        &mut self,
+        event: AgentBannerMouseEvent,
+    ) -> AgentBannerPointerRouting {
+        let Some(rect) = self.agent_banner_rect else {
+            if self.agent_banner_pointer_active {
+                let mask = |button: u8| 1u32 << u32::from(button.min(31));
+                match event {
+                    AgentBannerMouseEvent::ButtonDown { button, .. } => {
+                        self.agent_banner_pointer_buttons |= mask(button);
+                        return AgentBannerPointerRouting::ConsumeLocally;
+                    }
+                    AgentBannerMouseEvent::ButtonUp { button, .. } => {
+                        self.agent_banner_pointer_buttons &= !mask(button);
+                        self.agent_banner_pointer_active = self.agent_banner_pointer_buttons != 0;
+                        return AgentBannerPointerRouting::ConsumeLocally;
+                    }
+                    AgentBannerMouseEvent::Motion { buttons_down, .. } => {
+                        if !buttons_down {
+                            self.agent_banner_pointer_buttons = 0;
+                            self.agent_banner_pointer_active = false;
+                            self.agent_banner_hovered = false;
+                            return AgentBannerPointerRouting::PassToStreamAndClearHover;
+                        }
+                        return AgentBannerPointerRouting::ConsumeLocally;
+                    }
+                    AgentBannerMouseEvent::Wheel { .. } => {
+                        return AgentBannerPointerRouting::ConsumeLocally;
+                    }
+                }
+            }
+            return if self.reset_agent_banner_pointer() {
+                AgentBannerPointerRouting::PassToStreamAndClearHover
+            } else {
+                AgentBannerPointerRouting::PassToStream
+            };
+        };
+        let mask = |button: u8| 1u32 << u32::from(button.min(31));
+        match event {
+            AgentBannerMouseEvent::ButtonDown { pos, button } => {
+                let inside = rect.contains(pos);
+                if inside || self.agent_banner_pointer_active {
+                    self.agent_banner_pointer_buttons |= mask(button);
+                    self.agent_banner_pointer_active = true;
+                    self.agent_banner_hovered = inside;
+                    AgentBannerPointerRouting::ConsumeLocally
+                } else if std::mem::take(&mut self.agent_banner_hovered) {
+                    AgentBannerPointerRouting::PassToStreamAndClearHover
+                } else {
+                    AgentBannerPointerRouting::PassToStream
+                }
+            }
+            AgentBannerMouseEvent::ButtonUp { pos, button } => {
+                let inside = rect.contains(pos);
+                if self.agent_banner_pointer_active {
+                    self.agent_banner_pointer_buttons &= !mask(button);
+                    self.agent_banner_pointer_active = self.agent_banner_pointer_buttons != 0;
+                    self.agent_banner_hovered = inside;
+                    AgentBannerPointerRouting::ConsumeLocally
+                } else if std::mem::take(&mut self.agent_banner_hovered) {
+                    AgentBannerPointerRouting::PassToStreamAndClearHover
+                } else {
+                    AgentBannerPointerRouting::PassToStream
+                }
+            }
+            AgentBannerMouseEvent::Motion { pos, buttons_down } => {
+                let inside = rect.contains(pos);
+                if self.agent_banner_pointer_active {
+                    if !buttons_down {
+                        self.agent_banner_pointer_buttons = 0;
+                        self.agent_banner_pointer_active = false;
+                        if inside {
+                            self.agent_banner_hovered = true;
+                            AgentBannerPointerRouting::ConsumeLocally
+                        } else {
+                            self.agent_banner_hovered = false;
+                            AgentBannerPointerRouting::PassToStreamAndClearHover
+                        }
+                    } else {
+                        self.agent_banner_hovered = inside;
+                        AgentBannerPointerRouting::ConsumeLocally
+                    }
+                } else if buttons_down {
+                    // External drag started on the remote stream crossing over the banner:
+                    // never steal it mid-drag so the remote game never gets stuck buttons.
+                    if std::mem::take(&mut self.agent_banner_hovered) {
+                        AgentBannerPointerRouting::PassToStreamAndClearHover
+                    } else {
+                        AgentBannerPointerRouting::PassToStream
+                    }
+                } else if inside {
+                    self.agent_banner_hovered = true;
+                    AgentBannerPointerRouting::ConsumeLocally
+                } else if std::mem::take(&mut self.agent_banner_hovered) {
+                    AgentBannerPointerRouting::PassToStreamAndClearHover
+                } else {
+                    AgentBannerPointerRouting::PassToStream
+                }
+            }
+            AgentBannerMouseEvent::Wheel { pos } => {
+                let inside = rect.contains(pos);
+                if inside || self.agent_banner_pointer_active {
+                    self.agent_banner_hovered = inside;
+                    AgentBannerPointerRouting::ConsumeLocally
+                } else if std::mem::take(&mut self.agent_banner_hovered) {
+                    AgentBannerPointerRouting::PassToStreamAndClearHover
+                } else {
+                    AgentBannerPointerRouting::PassToStream
+                }
+            }
+        }
     }
 }
 
@@ -365,12 +995,14 @@ pub(crate) fn draw_overlay(
         && !s.menu_visible
         && curtain.is_none()
         && !mic_only
-        && !overlay.osc_editor.active;
+        && !overlay.osc_editor.active
+        && !overlay.pc_keyboard.visible;
     if s.mobile.osc_was_active && !osc_visible {
         s.release_virtual_pad(pads);
     }
     s.mobile.osc_was_active = osc_visible;
     let floating_orb_shown = !overlay.osc_editor.active
+        && !overlay.pc_keyboard.visible
         && ui::stream_hud::floating_button_visible_for(
             cfg!(target_os = "ios"),
             s.floating_button_enabled(),
@@ -385,10 +1017,14 @@ pub(crate) fn draw_overlay(
         overlay.floating_orb.last_rect = None;
         overlay.floating_orb_finger = None;
     }
-    let agent_banner_shown = overlay
-        .agent_hud
-        .as_ref()
-        .is_some_and(|hud| hud.active || hud.paused);
+    let agent_banner_shown = overlay.agent_banner_visible();
+    if !agent_banner_shown {
+        overlay.agent_banner_rect = None;
+        if overlay.clear_agent_banner_hover() {
+            gui.pointer_gone();
+        }
+    }
+    s.set_interactive_hud_visible(overlay.pc_keyboard.visible, agent_banner_shown);
     let has_sw_fallback = s.decoder_fallback_notice().is_some();
     if !s.overlay_visible
         && toast.is_none()
@@ -475,8 +1111,8 @@ pub(crate) fn draw_overlay(
     let (anchor, offset) = overlay_anchor(s.overlay_corner, clear_of);
     let visible = s.overlay_visible;
     let _ = overlay.formatted_title(&s.facts.app_name, &s.facts.host_name);
-    // Screen readers get the menu and the Remote Input screen, not every frame of the overlay.
-    gui.set_readable(s.menu_visible || input_only);
+    // Screen readers get the menu, PC keyboard, and Remote Input screen, not every stats frame.
+    gui.set_readable(s.menu_visible || input_only || overlay.pc_keyboard.visible);
     // The menu and the screens that take input always run egui. The overlay repaints the shapes it
     // drew while what it shows is unchanged: its lines change once a second, not every present.
     let live = s.menu_visible
@@ -720,11 +1356,19 @@ pub(crate) fn draw_overlay(
         {
             ui::stream_hud::sw_decode_badge(&ctx, notice);
         }
-        if let Some(hud) = &overlay.agent_hud
-            && let Some(action) =
-                ui::stream_hud::agent_banner(&ctx, hud, &mut overlay.agent_feed_open)
-        {
-            overlay.pending_agent_action = Some(action);
+        if let Some(hud) = &overlay.agent_hud {
+            let (action, rect) = ui::stream_hud::agent_banner_with_rect(
+                &ctx,
+                hud,
+                &mut overlay.agent_feed_open,
+                12.0,
+            );
+            overlay.agent_banner_rect = rect;
+            if let Some(action) = action {
+                overlay.pending_agent_action = Some(action);
+            }
+        } else {
+            overlay.agent_banner_rect = None;
         }
         if osc_visible || overlay.osc_editor.active {
             let screen = ctx.content_rect();
@@ -794,7 +1438,12 @@ pub(crate) fn draw_overlay(
                 );
             }
         }
-        if overlay.pc_keyboard.visible {
+        if overlay.pc_keyboard.visible && !s.menu_visible && curtain.is_none() {
+            overlay.pc_keyboard.pad_style = match overlay.input {
+                input_source::InputSource::Pad(style) => Some(style),
+                _ => None,
+            };
+            overlay.pc_keyboard.swap_face_buttons = pads.swap_face_buttons;
             let events = ui::pc_keyboard::draw(&ctx, &mut overlay.pc_keyboard);
             if !events.is_empty() {
                 let keys: Vec<(u16, bool, u8, u8)> = events
@@ -818,7 +1467,7 @@ pub(crate) fn draw_overlay(
         gui.pointer_gone();
         s.needs_redraw = true;
     }
-    if s.menu_visible || overlay.menu_was_visible {
+    if s.menu_visible || overlay.menu_was_visible || overlay.pc_keyboard.visible {
         gui.platform(window, &output.platform_output);
     }
     if std::mem::take(&mut overlay.open_soft_keyboard) {

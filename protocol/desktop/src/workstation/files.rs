@@ -34,7 +34,8 @@ use nightjar_core::work_files::{self, Direction, File as WireFile, Negotiation, 
 use nightjar_desktop_config::strings::en;
 use nightjar_desktop_media::workstation::volatile_zero_bytes;
 use nightjar_desktop_ui::ui::work::{
-    TransferDirection, TransferStatus, WorkFileTransfer, WorkRole,
+    TransferDirection, TransferOrigin as UiTransferOrigin, TransferStatus, WorkFileTransfer,
+    WorkRole,
 };
 
 use crate::config::HostRecord;
@@ -1420,6 +1421,7 @@ pub enum PendingFileNegotiation {
     Resume {
         transfer_id: u64,
         pending: PendingDirectFile,
+        previous_stream: Option<[u8; 16]>,
         cancelled: bool,
     },
     /// `RWBN` kind `7` (`work_files::Pending::negotiate` for clipboard offers).
@@ -1444,6 +1446,15 @@ impl PendingFileNegotiation {
         match self {
             Self::Clipboard { offer_id, .. } => *offer_id,
             Self::Direct { .. } | Self::Resume { .. } => None,
+        }
+    }
+
+    pub fn previous_stream(&self) -> Option<[u8; 16]> {
+        match self {
+            Self::Resume {
+                previous_stream, ..
+            } => *previous_stream,
+            Self::Direct { .. } | Self::Clipboard { .. } => None,
         }
     }
 
@@ -1472,6 +1483,8 @@ pub struct ManagedFileTransfer {
     pub origin: TransferOrigin,
     pub wire_file: WireFile,
     pub transfer: Option<Transfer>,
+    /// Last host-authenticated stream id for this transfer (including while paused).
+    pub stream_id: Option<[u8; 16]>,
     pub staging_path: Option<PathBuf>,
     pub staging_reservation: Option<StagingReservation>,
     pub download_dest_dir: Option<PathBuf>,
@@ -1504,13 +1517,13 @@ impl fmt::Debug for ManagedFileTransfer {
 impl Drop for ManagedFileTransfer {
     fn drop(&mut self) {
         self.transfer = None;
-        self.staging_reservation = None;
         if let Some(path) = self.staging_path.take()
             && !self.integrity_verified
             && !self.publishing_in_background
         {
             remove_staging_file(&path);
         }
+        self.staging_reservation = None;
     }
 }
 
@@ -1527,6 +1540,14 @@ impl ManagedFileTransfer {
             transfer_id: self.transfer_id,
             name: self.display_name.clone(),
             direction: self.direction(),
+            origin: match self.origin {
+                TransferOrigin::ClipboardDownload | TransferOrigin::ClipboardUpload => {
+                    UiTransferOrigin::Clipboard
+                }
+                TransferOrigin::DirectDownload | TransferOrigin::DirectUpload => {
+                    UiTransferOrigin::Direct
+                }
+            },
             bytes_done: self.bytes_done,
             bytes_total: self.bytes_total,
             status: self.status,
@@ -1557,10 +1578,37 @@ impl ManagedFileTransfer {
         }
     }
 
-    /// Cancels this transfer and removes any uncommitted private staging file immediately.
-    pub fn cancel(&mut self) {
-        self.transfer = None;
+    /// Removes an uncommitted private staging file after its owning handle has
+    /// been dropped, then releases its staging budget reservation.
+    pub fn discard_uncommitted_staging(&mut self) {
+        if let Some(path) = self.staging_path.take() {
+            remove_staging_file(&path);
+        }
         self.staging_reservation = None;
+    }
+
+    /// Fails a resume attempt truthfully, dropping any consumed `Transfer`
+    /// handle, releasing its staging-file reservation immediately, and removing
+    /// the uncommitted private staging file so no orphan or retry loop remains.
+    pub fn fail_resume(&mut self, detail: String) {
+        self.transfer = None;
+        self.stream_id = None;
+        self.awaiting_ack = false;
+        self.awaiting_commit = false;
+        self.publishing_in_background = false;
+        self.pending_download_ack = None;
+        self.user_paused = false;
+        self.requires_fresh_consent = false;
+        self.status = TransferStatus::FailedIntegrity;
+        self.detail = Some(detail);
+        self.discard_uncommitted_staging();
+    }
+
+    /// Marks a pending negotiation cancelled while retaining its staging path
+    /// until the outstanding negotiation drops its open staging handle.
+    pub fn mark_pending_cancelled(&mut self) {
+        self.transfer = None;
+        self.stream_id = None;
         self.awaiting_ack = false;
         self.awaiting_commit = false;
         self.publishing_in_background = false;
@@ -1569,9 +1617,21 @@ impl ManagedFileTransfer {
         self.requires_fresh_consent = false;
         self.status = TransferStatus::Cancelled;
         self.detail = Some(en("Transfer cancelled.").to_owned());
-        if let Some(path) = self.staging_path.take() {
-            remove_staging_file(&path);
-        }
+    }
+
+    /// Cancels this transfer and removes any uncommitted private staging file immediately.
+    pub fn cancel(&mut self) {
+        self.transfer = None;
+        self.stream_id = None;
+        self.awaiting_ack = false;
+        self.awaiting_commit = false;
+        self.publishing_in_background = false;
+        self.pending_download_ack = None;
+        self.user_paused = false;
+        self.requires_fresh_consent = false;
+        self.status = TransferStatus::Cancelled;
+        self.detail = Some(en("Transfer cancelled.").to_owned());
+        self.discard_uncommitted_staging();
     }
 }
 
@@ -1620,6 +1680,20 @@ pub enum WorkFilesWorkerEvent {
         operation_id: u64,
         target: ApprovedUploadTarget,
         paths: Vec<PathBuf>,
+    },
+    ClipboardFilesPicked {
+        identity: AttachmentIdentity,
+        operation_id: u64,
+        paths: Vec<PathBuf>,
+    },
+    ClipboardUploadPrepared {
+        identity: AttachmentIdentity,
+        operation_id: u64,
+        display_name: String,
+        local_file: Option<FsFile>,
+        size: u64,
+        sha256: [u8; 32],
+        result: Result<(), String>,
     },
     DownloadPublished {
         identity: AttachmentIdentity,
@@ -1699,6 +1773,29 @@ impl fmt::Debug for WorkFilesWorkerEvent {
                 .field("target", target)
                 .field("count", &paths.len())
                 .finish(),
+            Self::ClipboardFilesPicked {
+                identity,
+                operation_id,
+                paths,
+            } => f
+                .debug_struct("ClipboardFilesPicked")
+                .field("identity", identity)
+                .field("operation_id", operation_id)
+                .field("count", &paths.len())
+                .finish(),
+            Self::ClipboardUploadPrepared {
+                identity,
+                operation_id,
+                size,
+                result,
+                ..
+            } => f
+                .debug_struct("ClipboardUploadPrepared")
+                .field("identity", identity)
+                .field("operation_id", operation_id)
+                .field("size", size)
+                .field("ok", &result.is_ok())
+                .finish_non_exhaustive(),
             Self::DownloadPublished {
                 identity,
                 operation_id,
@@ -1762,6 +1859,16 @@ pub struct PrepareUploadJob {
     pub local_path: PathBuf,
 }
 
+/// Parameters for hashing one explicitly selected local file for a clipboard file upload
+/// (`RWBN` kind `7`). Never calls `POST /workstation/files`; only opens and hashes the file the
+/// user picked off the UI thread.
+pub struct PrepareClipboardUploadJob {
+    pub attachment_identity: AttachmentIdentity,
+    pub operation_id: u64,
+    pub cancel: Arc<AtomicBool>,
+    pub local_path: PathBuf,
+}
+
 /// Parameters for off-main-thread handle-preserving download verification & atomic publish (B4 + M3).
 pub struct PublishDownloadJob {
     pub attachment_identity: AttachmentIdentity,
@@ -1810,6 +1917,7 @@ enum WorkerTask {
     ListDirectory(ListDirectoryJob),
     StatForDownload(StatForDownloadJob),
     PrepareUpload(PrepareUploadJob),
+    PrepareClipboardUpload(PrepareClipboardUploadJob),
     PublishDownload(PublishDownloadJob),
 }
 
@@ -1919,6 +2027,14 @@ impl WorkFilesWorker {
             .is_ok()
     }
 
+    /// Opens and hashes one user-picked clipboard upload source off the UI thread. Never reads
+    /// the OS clipboard or sends any host request before the explicit clipboard offer.
+    pub fn spawn_prepare_clipboard_upload(&self, job: PrepareClipboardUploadJob) -> bool {
+        self.jobs_tx
+            .try_send(WorkerTask::PrepareClipboardUpload(job))
+            .is_ok()
+    }
+
     /// Publishes a committed, verified download handle on the bounded worker pool off the SDL
     /// event loop (B4 + M3). On queue saturation or disconnection, returns `Err(job)` so the
     /// caller cleans up the verified staging handle/file BEFORE releasing its budget reservation.
@@ -1963,6 +2079,32 @@ impl WorkFilesWorker {
                         paths,
                     });
                 }
+            }),
+        );
+    }
+
+    /// Opens the native SDL3 file picker for one explicit clipboard file upload, binding the
+    /// callback to `identity`, `operation_id`, and `cancel`. No OS clipboard content is read.
+    pub fn open_clipboard_file_picker(
+        &self,
+        identity: AttachmentIdentity,
+        operation_id: u64,
+        cancel: Arc<AtomicBool>,
+        parent_window: *mut sdl3_sys::everything::SDL_Window,
+    ) {
+        let tx = self.tx.clone();
+        nightjar_desktop_media::sdl::choose_files(
+            parent_window,
+            Box::new(move |result| {
+                if cancel.load(Ordering::SeqCst) {
+                    return;
+                }
+                let paths = result.unwrap_or_default();
+                let _ = tx.send(WorkFilesWorkerEvent::ClipboardFilesPicked {
+                    identity,
+                    operation_id,
+                    paths,
+                });
             }),
         );
     }
@@ -2114,6 +2256,63 @@ fn run_worker_task(task: WorkerTask, tx: &Sender<WorkFilesWorkerEvent>) {
                 size,
                 sha256,
                 result,
+            });
+        }
+        WorkerTask::PrepareClipboardUpload(job) => {
+            if job.cancel.load(Ordering::SeqCst) || job.attachment_identity.host_id == 0 {
+                return;
+            }
+            let raw_name = job
+                .local_path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("");
+            let Some(display_name) = safe_file_basename(raw_name) else {
+                let _ = tx.send(WorkFilesWorkerEvent::ClipboardUploadPrepared {
+                    identity: job.attachment_identity,
+                    operation_id: job.operation_id,
+                    display_name: "file".to_owned(),
+                    local_file: None,
+                    size: 0,
+                    sha256: [0; 32],
+                    result: Err(en(
+                        "The selected filename is not permitted by workstation policy.",
+                    )
+                    .to_owned()),
+                });
+                return;
+            };
+            let (local_file, sha256, size) =
+                match open_and_hash_local_file(&job.local_path, &job.cancel) {
+                    Ok(triple) => triple,
+                    Err(err) => {
+                        if job.cancel.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        let _ = tx.send(WorkFilesWorkerEvent::ClipboardUploadPrepared {
+                            identity: job.attachment_identity,
+                            operation_id: job.operation_id,
+                            display_name,
+                            local_file: None,
+                            size: 0,
+                            sha256: [0; 32],
+                            result: Err(err),
+                        });
+                        return;
+                    }
+                };
+            if job.cancel.load(Ordering::SeqCst) {
+                drop(local_file);
+                return;
+            }
+            let _ = tx.send(WorkFilesWorkerEvent::ClipboardUploadPrepared {
+                identity: job.attachment_identity,
+                operation_id: job.operation_id,
+                display_name,
+                local_file: Some(local_file),
+                size,
+                sha256,
+                result: Ok(()),
             });
         }
         WorkerTask::PublishDownload(mut job) => {
@@ -2464,6 +2663,7 @@ mod tests {
                 sha256: [1; 32],
             },
             transfer: None,
+            stream_id: None,
             staging_path: Some(PathBuf::from("/secret/local/path/staging.part")),
             staging_reservation: None,
             download_dest_dir: None,

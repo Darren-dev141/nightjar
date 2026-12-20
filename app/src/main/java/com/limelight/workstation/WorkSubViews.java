@@ -5,6 +5,8 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.Presentation;
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.pm.PackageManager;
 import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Looper;
@@ -21,6 +23,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -31,7 +34,9 @@ import androidx.core.content.ContextCompat;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.limelight.R;
+import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeWorkstation;
+import com.limelight.ui.WrapRow;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -52,6 +57,7 @@ public final class WorkSubViews extends LinearLayout {
     public static final String TAB_DEVICES = "Devices";
     public static final String TAB_FILES = "Files";
     public static final String TAB_PERFORMANCE = "Performance";
+    public static final int REQUEST_MICROPHONE_PERMISSION = 73;
 
     private static final String[] TABS = {
             TAB_OVERVIEW, TAB_APPLICATIONS, TAB_DISPLAYS,
@@ -81,10 +87,12 @@ public final class WorkSubViews extends LinearLayout {
     private long pendingDownloadShare;
     @Nullable private WorkHostState.AttachmentIdentity pendingDownloadIdentity;
     @Nullable private String uploadStatus;
+    @Nullable private WorkHostState.AttachmentIdentity filePageOwner;
     private final MaterialButton fullDesktopButton;
     private final MaterialButton appsPresentationButton;
     private final TextView presentationHint;
     private final TextView microphoneHint;
+    private boolean microphonePermissionDenied;
 
     private final EditText appSearch;
     private final LinearLayout appsList;
@@ -104,9 +112,97 @@ public final class WorkSubViews extends LinearLayout {
 
     private final WorkHostState.Listener stateListener = new WorkHostState.Listener() {
         @Override public void onWorkStateChanged(@NonNull WorkHostState ignored) {
+            retireStaleDownloadSelection();
             render();
         }
+
+        @Override public void onWorkError(@NonNull String action, @NonNull NativeApiException error) {
+            if (("clipboard upload".equals(action) || "file offer".equals(action)
+                    || "upload".equals(action) || "download".equals(action)
+                    || "files".equals(action) || "file transfer".equals(action))
+                    && error.getMessage() != null) {
+                uploadStatus = error.getMessage();
+                runOnUi(WorkSubViews.this::render);
+            }
+        }
     };
+
+    private void retireStaleDownloadSelection() {
+        if (pendingDownloadIdentity != null
+                && (!state.matchesAttachment(pendingDownloadIdentity) || !state.canReadFiles())) {
+            pendingDownloadEntry = null;
+            pendingDownloadShare = 0;
+            pendingDownloadIdentity = null;
+        }
+    }
+
+    private void clearPendingDownloadSelection() {
+        pendingDownloadEntry = null;
+        pendingDownloadShare = 0;
+        pendingDownloadIdentity = null;
+    }
+
+    private String controlUnavailableMessage() {
+        return getContext().getString(R.string.ws_err_control_unavailable);
+    }
+
+    private String clipboardUploadDeniedMessage() {
+        if (!state.hasLiveControlAttachment()) return controlUnavailableMessage();
+        return getContext().getString(!state.grants().canClipboardWrite()
+                ? R.string.ws_err_clipboard_write_denied
+                : R.string.ws_err_files_write_denied);
+    }
+
+    private String clipboardDownloadDeniedMessage() {
+        if (!state.hasLiveControlAttachment()) return controlUnavailableMessage();
+        return getContext().getString(!state.grants().canClipboardRead()
+                ? R.string.ws_err_clipboard_read_denied
+                : R.string.ws_err_files_read_denied);
+    }
+
+    private String filesReadDeniedMessage() {
+        if (!state.hasLiveControlAttachment()) return controlUnavailableMessage();
+        return getContext().getString(R.string.ws_files_read_denied);
+    }
+
+    private String filesWriteDeniedMessage() {
+        if (!state.hasLiveControlAttachment()) return controlUnavailableMessage();
+        return getContext().getString(R.string.ws_files_write_denied);
+    }
+
+    private String filesBrowseDeniedMessage() {
+        if (!state.hasLiveControlAttachment()) return controlUnavailableMessage();
+        return getContext().getString(R.string.ws_files_no_grant);
+    }
+
+    private String transferDeniedMessage(@NonNull WorkHostState.FileTransfer transfer) {
+        boolean upload = WorkHostState.isUploadDirection(transfer.direction);
+        if (!state.hasLiveControlAttachment()) return controlUnavailableMessage();
+        if (transfer.clipboard) {
+            if (upload) {
+                return getContext().getString(!state.grants().canClipboardWrite()
+                        ? R.string.ws_err_clipboard_write_denied
+                        : R.string.ws_err_files_write_denied);
+            }
+            return getContext().getString(!state.grants().canClipboardRead()
+                    ? R.string.ws_err_clipboard_read_denied
+                    : R.string.ws_err_files_read_denied);
+        }
+        return getContext().getString(upload
+                ? R.string.ws_files_write_denied : R.string.ws_files_read_denied);
+    }
+
+    private boolean canAcceptOffer(@NonNull WorkHostState.FileOffer offer) {
+        if (offer.isWireBacked()) return state.canAcceptClipboardFiles();
+        return WorkHostState.isUploadDirection(offer.direction)
+                ? state.canWriteFiles() : state.canReadFiles();
+    }
+
+    private String offerDeniedMessage(@NonNull WorkHostState.FileOffer offer) {
+        if (offer.isWireBacked()) return clipboardDownloadDeniedMessage();
+        return WorkHostState.isUploadDirection(offer.direction)
+                ? filesWriteDeniedMessage() : filesReadDeniedMessage();
+    }
 
     private final WorkWebAuthnBridge.Listener webAuthnListener = ignored -> runOnUi(this::renderWebAuthnBanner);
     @Nullable private WorkWebAuthnBridge boundWebAuthnBridge;
@@ -367,6 +463,16 @@ public final class WorkSubViews extends LinearLayout {
 
     private final WorkFilePickerFragment.Listener pickerListener =
             new WorkFilePickerFragment.Listener() {
+                @Override public long accessRevision(@NonNull WorkFilePickerFragment.PendingOperation.Kind kind) {
+                    switch (kind) {
+                        case UPLOAD: return state.fileAccessRevision(true, false);
+                        case DOWNLOAD: return state.fileAccessRevision(false, false);
+                        case CLIPBOARD_UPLOAD: return state.fileAccessRevision(true, true);
+                        case CLIPBOARD_DOWNLOAD: return state.fileAccessRevision(false, true);
+                        default: throw new IllegalArgumentException("Unknown file selection");
+                    }
+                }
+
                 @Override
                 public void onUploadPicked(@Nullable Uri uri) {
                     WorkSubViews.this.onUploadPicked(uri);
@@ -425,29 +531,68 @@ public final class WorkSubViews extends LinearLayout {
 
     private void onPickerOperationResult(@NonNull WorkFilePickerFragment.PendingOperation op,
                                          @Nullable Uri uri) {
-        if (disposed || uri == null) return;
+        if (disposed) return;
+        if (uri == null) {
+            if (op.kind == WorkFilePickerFragment.PendingOperation.Kind.DOWNLOAD) {
+                clearPendingDownloadSelection();
+            }
+            return;
+        }
         if (!WorkFileStore.isAuthorizedSafUri(uri)) {
+            clearPendingDownloadSelection();
             uploadStatus = getContext().getString(R.string.ws_err_file_uri_not_allowed);
             renderFilesPage();
             return;
         }
         if (!state.matchesAttachment(op.attachmentIdentity)) {
+            clearPendingDownloadSelection();
             // Attachment ended or changed while the external picker was open: drop stale result.
+            return;
+        }
+        if (op.accessRevision != pickerListener.accessRevision(op.kind)) {
+            clearPendingDownloadSelection();
+            if (!state.hasLiveControlAttachment()) {
+                uploadStatus = getContext().getString(R.string.ws_err_control_unavailable);
+            } else {
+                uploadStatus = getContext().getString(R.string.ws_files_state_cancelled);
+            }
+            renderFilesPage();
             return;
         }
         switch (op.kind) {
             case UPLOAD:
+                if (!state.canWriteFiles() || !writableShare(op.shareId)) {
+                    uploadStatus = filesWriteDeniedMessage();
+                    renderFilesPage();
+                    return;
+                }
                 stageAndPrepareUpload(op.attachmentIdentity, op.shareId, op.parentEntryId, uri);
                 break;
             case DOWNLOAD:
                 completeSafDownload(op.attachmentIdentity, op.shareId, op.downloadEntry, uri);
                 break;
             case CLIPBOARD_UPLOAD:
+                if (!state.canSendClipboardFiles()) {
+                    uploadStatus = clipboardUploadDeniedMessage();
+                    renderFilesPage();
+                    return;
+                }
                 stageAndSendClipboardUpload(op.attachmentIdentity, uri);
                 break;
             case CLIPBOARD_DOWNLOAD:
+                if (!state.canAcceptClipboardFiles()) {
+                    uploadStatus = clipboardDownloadDeniedMessage();
+                    renderFilesPage();
+                    return;
+                }
                 if (op.clipboardOfferId != null) {
-                    state.acceptFileOffer(op.clipboardOfferId, true, uri);
+                    boolean accepted = state.acceptFileOffer(op.clipboardOfferId, true, uri);
+                    if (!accepted && !disposed) {
+                        String error = state.lastError();
+                        uploadStatus = error == null || error.isEmpty()
+                                ? clipboardDownloadDeniedMessage() : error;
+                        renderFilesPage();
+                    }
                 }
                 break;
         }
@@ -457,6 +602,7 @@ public final class WorkSubViews extends LinearLayout {
                                        long shareId, @Nullable Long parentDirId,
                                        @NonNull Uri uri) {
         Context context = getContext();
+        long selected = state.fileAccessRevision(true, false);
         WorkFileStore.stageUpload(context, uri, WorkFileStore.ioExecutor(),
                 WorkSubViews::runOnUi, new WorkFileStore.UploadCallback() {
                     @Override public void onStaged(@NonNull WorkFileStore.StagedUpload upload) {
@@ -464,16 +610,28 @@ public final class WorkSubViews extends LinearLayout {
                             WorkFileStore.deleteQuietly(new java.io.File(upload.path));
                             return;
                         }
+                        if (!state.canWriteFiles() || !writableShare(shareId)
+                                || selected != state.fileAccessRevision(true, false)) {
+                            WorkFileStore.deleteQuietly(new java.io.File(upload.path));
+                            if (!disposed) {
+                                uploadStatus = state.canWriteFiles()
+                                        ? context.getString(R.string.ws_files_state_cancelled)
+                                        : filesWriteDeniedMessage();
+                                renderFilesPage();
+                            }
+                            return;
+                        }
                         uploadStatus = getContext().getString(R.string.ws_files_preparing,
                                 upload.name);
                         renderFilesPage();
                         state.prepareUpload(shareId, parentDirId, upload.name, upload.size,
-                                upload.sha256, upload.path);
+                                upload.sha256, upload.path, identity);
                     }
 
                     @Override public void onFailed(@NonNull String message) {
                         if (disposed || !state.matchesAttachment(identity)) return;
-                        uploadStatus = message;
+                        uploadStatus = state.canWriteFiles() ? message
+                                : filesWriteDeniedMessage();
                         renderFilesPage();
                     }
                 });
@@ -482,6 +640,7 @@ public final class WorkSubViews extends LinearLayout {
     private void stageAndSendClipboardUpload(@NonNull WorkHostState.AttachmentIdentity identity,
                                              @NonNull Uri uri) {
         Context context = getContext();
+        long selected = state.fileAccessRevision(true, true);
         WorkFileStore.stageUpload(context, uri, WorkFileStore.ioExecutor(),
                 WorkSubViews::runOnUi, new WorkFileStore.UploadCallback() {
                     @Override public void onStaged(@NonNull WorkFileStore.StagedUpload upload) {
@@ -489,16 +648,36 @@ public final class WorkSubViews extends LinearLayout {
                             WorkFileStore.deleteQuietly(new java.io.File(upload.path));
                             return;
                         }
+                        if (!state.canSendClipboardFiles()
+                                || selected != state.fileAccessRevision(true, true)) {
+                            WorkFileStore.deleteQuietly(new java.io.File(upload.path));
+                            if (!disposed) {
+                                uploadStatus = state.canSendClipboardFiles()
+                                        ? context.getString(R.string.ws_files_state_cancelled)
+                                        : clipboardUploadDeniedMessage();
+                                renderFilesPage();
+                            }
+                            return;
+                        }
                         uploadStatus = getContext().getString(R.string.ws_files_preparing,
                                 upload.name);
                         renderFilesPage();
-                        state.sendClipboardFile(upload.name, upload.size, upload.sha256,
-                                upload.path, identity);
+                        boolean started = state.sendClipboardFile(upload.name, upload.size,
+                                upload.sha256, upload.path, identity);
+                        if (!started && !disposed) {
+                            String error = state.lastError();
+                            uploadStatus = error == null || error.isEmpty()
+                                    ? getContext().getString(
+                                            R.string.ws_err_clipboard_file_failed)
+                                    : error;
+                            renderFilesPage();
+                        }
                     }
 
                     @Override public void onFailed(@NonNull String message) {
                         if (disposed || !state.matchesAttachment(identity)) return;
-                        uploadStatus = message;
+                        uploadStatus = state.canSendClipboardFiles() ? message
+                                : clipboardUploadDeniedMessage();
                         renderFilesPage();
                     }
                 });
@@ -512,11 +691,14 @@ public final class WorkSubViews extends LinearLayout {
         if (entry == null && pendingDownloadEntry != null && pendingDownloadShare == shareId) {
             entry = pendingDownloadEntry;
         }
-        pendingDownloadEntry = null;
-        pendingDownloadShare = 0;
-        pendingDownloadIdentity = null;
+        clearPendingDownloadSelection();
         if (entry == null || !state.matchesAttachment(identity)) return;
-        state.downloadEntry(shareId, entry, uri);
+        if (!state.canReadFiles()) {
+            uploadStatus = filesReadDeniedMessage();
+            renderFilesPage();
+            return;
+        }
+        state.downloadEntry(shareId, entry, uri, identity);
     }
 
     private void onUploadPicked(@Nullable Uri uri) {
@@ -524,6 +706,11 @@ public final class WorkSubViews extends LinearLayout {
         WorkHostState.AttachmentIdentity identity = state.currentAttachmentIdentity();
         Long share = state.currentShareId();
         if (identity == null || share == null) return;
+        if (!state.canWriteFiles() || !writableShare(share)) {
+            uploadStatus = filesWriteDeniedMessage();
+            renderFilesPage();
+            return;
+        }
         Long parent = state.browseTrail().isEmpty() ? null
                 : state.browseTrail().get(state.browseTrail().size() - 1).directoryEntryId;
         stageAndPrepareUpload(identity, share, parent, uri);
@@ -533,12 +720,15 @@ public final class WorkSubViews extends LinearLayout {
         NativeWorkstation.FileEntrySummary entry = pendingDownloadEntry;
         long share = pendingDownloadShare;
         WorkHostState.AttachmentIdentity identity = pendingDownloadIdentity;
-        pendingDownloadEntry = null;
-        pendingDownloadShare = 0;
-        pendingDownloadIdentity = null;
+        clearPendingDownloadSelection();
         if (uri == null || entry == null) return;
         if (identity != null && !state.matchesAttachment(identity)) return;
-        state.downloadEntry(share, entry, uri);
+        if (!state.canReadFiles()) {
+            uploadStatus = filesReadDeniedMessage();
+            renderFilesPage();
+            return;
+        }
+        state.downloadEntry(share, entry, uri, identity);
     }
 
     /** Test/preview entry point mirroring the SAF download destination callback. */
@@ -621,6 +811,14 @@ public final class WorkSubViews extends LinearLayout {
     protected void onDetachedFromWindow() {
         unlisten();
         super.onDetachedFromWindow();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (hasWindowFocus && !disposed) {
+            renderDevicesPage();
+        }
     }
 
     private MaterialSwitch addSwitchRow(LinearLayout parent, String labelText) {
@@ -892,7 +1090,7 @@ public final class WorkSubViews extends LinearLayout {
         }
     }
 
-    private static void addAction(LinearLayout row, View action) {
+    private static void addAction(ViewGroup row, View action) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.setMarginStart(WorkStyle.dp(row.getContext(), 6));
@@ -1111,25 +1309,58 @@ public final class WorkSubViews extends LinearLayout {
                 if ("tablet".equals(cls)) granted = granted && state.supportsPenInput();
                 toggle.setOnCheckedChangeListener(null);
                 toggle.setEnabled(granted);
-                toggle.setChecked(granted && state.isPeripheralClassEnabled(cls));
+                boolean checkedState = granted && state.isPeripheralClassEnabled(cls);
+                if ("microphone".equals(cls) && !WorkMicrophoneCapture.hasPermission(getContext())) {
+                    checkedState = false;
+                }
+                toggle.setChecked(checkedState);
                 toggle.setAlpha(granted ? 1f : 0.5f);
                 toggle.setOnCheckedChangeListener((button, checked) -> {
                     if (renderingDevices) return;
-                    if ("microphone".equals(cls) && checked && getContext() instanceof Activity
+                    if ("microphone".equals(cls) && checked
                             && !WorkMicrophoneCapture.hasPermission(getContext())) {
-                        ActivityCompat.requestPermissions((Activity) getContext(),
-                                new String[]{Manifest.permission.RECORD_AUDIO}, 73);
+                        microphonePermissionDenied = false;
+                        renderingDevices = true;
+                        try {
+                            button.setChecked(false);
+                        } finally {
+                            renderingDevices = false;
+                        }
+                        Activity activity = findActivity(getContext());
+                        if (activity != null) {
+                            ActivityCompat.requestPermissions(activity,
+                                    new String[]{Manifest.permission.RECORD_AUDIO},
+                                    REQUEST_MICROPHONE_PERMISSION);
+                        } else {
+                            microphonePermissionDenied = true;
+                            microphoneHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+                            Toast.makeText(getContext(),
+                                    getContext().getString(R.string.ws_microphone_permission),
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                        renderDevicesPage();
+                        return;
+                    }
+                    if ("microphone".equals(cls)) {
+                        microphonePermissionDenied = false;
                     }
                     state.setPeripheralClassEnabled(cls, checked);
                 });
             }
             if (!state.supportsMicrophone()) {
+                microphonePermissionDenied = false;
                 microphoneHint.setText(context.getString(R.string.ws_microphone_unavailable));
             } else if (state.grants().hasPeripheral("microphone")) {
-                microphoneHint.setText(WorkMicrophoneCapture.hasPermission(getContext())
-                        ? context.getString(R.string.ws_microphone_ready)
-                        : context.getString(R.string.ws_microphone_permission));
+                if (WorkMicrophoneCapture.hasPermission(getContext())) {
+                    microphonePermissionDenied = false;
+                    microphoneHint.setText(context.getString(R.string.ws_microphone_ready));
+                } else {
+                    microphoneHint.setText(context.getString(microphonePermissionDenied
+                            ? R.string.mic_permission_denied
+                            : R.string.ws_microphone_permission));
+                }
             } else {
+                microphonePermissionDenied = false;
                 microphoneHint.setText(context.getString(R.string.ws_microphone_not_granted));
             }
             microphoneHint.setVisibility(View.VISIBLE);
@@ -1143,6 +1374,57 @@ public final class WorkSubViews extends LinearLayout {
         } finally {
             renderingDevices = false;
         }
+    }
+
+    /** Handles runtime permission results for Work controls (microphone capture). */
+    public boolean onRequestPermissionsResult(int requestCode, @Nullable String[] permissions,
+                                              @Nullable int[] grantResults) {
+        if (requestCode != REQUEST_MICROPHONE_PERMISSION || disposed) return false;
+        boolean granted = false;
+        if (permissions != null && grantResults != null) {
+            for (int i = 0; i < permissions.length && i < grantResults.length; i++) {
+                if (Manifest.permission.RECORD_AUDIO.equals(permissions[i])) {
+                    granted = grantResults[i] == PackageManager.PERMISSION_GRANTED;
+                    break;
+                }
+            }
+        }
+        if (granted) {
+            microphonePermissionDenied = false;
+            if (state.supportsMicrophone() && state.grants().hasPeripheral("microphone")) {
+                state.setPeripheralClassEnabled("microphone", true);
+            }
+        } else {
+            microphonePermissionDenied = true;
+            if (state.grants().hasPeripheral("microphone")
+                    && state.isPeripheralClassEnabled("microphone")) {
+                state.setPeripheralClassEnabled("microphone", false);
+            }
+            Activity activity = findActivity(getContext());
+            boolean permanentlyDenied = activity != null
+                    && !ActivityCompat.shouldShowRequestPermissionRationale(
+                            activity, Manifest.permission.RECORD_AUDIO);
+            microphoneHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            Toast.makeText(getContext(),
+                    getContext().getString(permanentlyDenied
+                            ? R.string.mic_permission_denied
+                            : R.string.ws_microphone_permission),
+                    Toast.LENGTH_SHORT).show();
+        }
+        renderDevicesPage();
+        return true;
+    }
+
+    @Nullable
+    private static Activity findActivity(@Nullable Context context) {
+        Context current = context;
+        while (current instanceof ContextWrapper) {
+            if (current instanceof Activity) return (Activity) current;
+            Context base = ((ContextWrapper) current).getBaseContext();
+            if (base == current) break;
+            current = base;
+        }
+        return null;
     }
 
     private void configureGrantSwitch(MaterialSwitch toggle, boolean granted, boolean checked,
@@ -1173,8 +1455,47 @@ public final class WorkSubViews extends LinearLayout {
     // Files
     // ------------------------------------------------------------------
 
+    private MaterialButton uploadButton(long shareId, @Nullable Long parent) {
+        Context context = getContext();
+        WorkHostState.AttachmentIdentity owner = state.currentAttachmentIdentity();
+        MaterialButton upload = WorkStyle.smallButton(context,
+                context.getString(R.string.ws_files_upload), true);
+        upload.setOnClickListener(v -> {
+            if (owner == null || !state.matchesAttachment(owner)) return;
+            if (!state.canWriteFiles() || !writableShare(shareId)) {
+                uploadStatus = filesWriteDeniedMessage();
+            } else {
+                WorkFilePickerFragment picker = pickerFragment();
+                if (picker != null) {
+                    uploadStatus = null;
+                    picker.pickUpload(owner, shareId, parent);
+                    return;
+                }
+                uploadStatus = context.getString(R.string.ws_files_picker_unavailable);
+            }
+            renderFilesPage();
+        });
+        return upload;
+    }
+
+    private boolean writableShare(long shareId) {
+        for (NativeWorkstation.ShareSummary share : state.shares()) {
+            if (share.shareId == shareId) return !share.readOnly;
+        }
+        return false;
+    }
+
     private void renderFilesPage() {
         Context context = getContext();
+        WorkHostState.AttachmentIdentity owner = state.currentAttachmentIdentity();
+        if (!java.util.Objects.equals(owner, filePageOwner)) {
+            uploadStatus = null;
+            filePageOwner = owner;
+        }
+        boolean liveControl = state.hasLiveControlAttachment();
+        boolean canBrowse = state.canBrowseFiles();
+        boolean canReadFiles = state.canReadFiles();
+        boolean canWriteFiles = state.canWriteFiles();
         filesPage.removeAllViews();
         filesPage.addView(WorkStyle.sectionTitle(context,
                 context.getString(R.string.ws_tab_files)));
@@ -1182,15 +1503,16 @@ public final class WorkSubViews extends LinearLayout {
         // Shared-folder browser (POST /workstation/files + RWBN kind 11 / kind 8).
         filesPage.addView(WorkStyle.sectionTitle(context,
                 context.getString(R.string.ws_files_shared_folders)));
-        LinearLayout shareActions = WorkStyle.row(context);
+        WrapRow shareActions = new WrapRow(context);
         MaterialButton refreshShares = WorkStyle.smallButton(context,
                 context.getString(R.string.ws_files_refresh_shares), false);
+        refreshShares.setEnabled(canBrowse);
         refreshShares.setOnClickListener(v -> state.refreshShares());
         shareActions.addView(refreshShares);
-        if (state.currentShareId() != null) {
+        if (canReadFiles && state.currentShareId() != null) {
             MaterialButton up = WorkStyle.smallButton(context,
                     context.getString(R.string.ws_files_up), false);
-            up.setEnabled(state.browseTrail().size() > 1);
+            up.setEnabled(canReadFiles && state.browseTrail().size() > 1);
             up.setOnClickListener(v -> state.navigateUp());
             addAction(shareActions, up);
             MaterialButton refreshFolder = WorkStyle.smallButton(context,
@@ -1200,28 +1522,36 @@ public final class WorkSubViews extends LinearLayout {
         }
         WorkStyle.addWithTopMargin(filesPage, shareActions, 6);
 
-        if (!state.grants().filesRead && !state.grants().filesWrite) {
-            filesPage.addView(WorkStyle.supporting(context,
-                    context.getString(R.string.ws_files_no_grant)));
+        if (!canBrowse) {
+            filesPage.addView(WorkStyle.supporting(context, filesBrowseDeniedMessage()));
         } else if (state.shares().isEmpty()) {
             filesPage.addView(WorkStyle.supporting(context,
                     context.getString(R.string.ws_files_no_shares)));
         } else {
             for (NativeWorkstation.ShareSummary share : state.shares()) {
                 LinearLayout card = WorkStyle.card(context);
-                card.addView(WorkStyle.text(context, share.name
-                        + " · " + context.getString(share.readOnly
-                                ? R.string.ws_files_read_only : R.string.ws_files_read_write)));
-                MaterialButton open = WorkStyle.smallButton(context,
-                        context.getString(R.string.ws_files_open),
-                        state.currentShareId() != null && state.currentShareId() == share.shareId);
-                open.setOnClickListener(v -> state.openShare(share));
-                WorkStyle.addWithTopMargin(card, open, 6);
+                boolean uploadOnly = !canReadFiles && canWriteFiles && !share.readOnly;
+                int access = uploadOnly ? R.string.ws_files_direction_upload
+                        : share.readOnly || !canWriteFiles
+                        ? R.string.ws_files_read_only : R.string.ws_files_read_write;
+                card.addView(WorkStyle.text(context, share.name + " · " + context.getString(access)));
+                if (uploadOnly) {
+                    // A write-only grant permits an explicit root upload without a listing.
+                    WorkStyle.addWithTopMargin(card, uploadButton(share.shareId, null), 6);
+                } else {
+                    MaterialButton open = WorkStyle.smallButton(context,
+                            context.getString(R.string.ws_files_open),
+                            state.currentShareId() != null && state.currentShareId() == share.shareId);
+                    open.setEnabled(liveControl && canReadFiles);
+                    open.setAlpha(liveControl && canReadFiles ? 1f : 0.5f);
+                    open.setOnClickListener(v -> state.openShare(share));
+                    WorkStyle.addWithTopMargin(card, open, 6);
+                }
                 WorkStyle.addWithTopMargin(filesPage, card, 6);
             }
         }
 
-        if (state.currentShareId() != null) {
+        if (canReadFiles && state.currentShareId() != null) {
             StringBuilder trail = new StringBuilder();
             List<WorkHostState.BrowseCrumb> crumbs = state.browseTrail();
             for (int i = 0; i < crumbs.size(); i++) {
@@ -1230,10 +1560,7 @@ public final class WorkSubViews extends LinearLayout {
             }
             TextView path = WorkStyle.text(context, trail.toString());
             WorkStyle.addWithTopMargin(filesPage, path, 8);
-            if (!state.grants().filesRead) {
-                filesPage.addView(WorkStyle.supporting(context,
-                        context.getString(R.string.ws_files_read_denied)));
-            } else if (state.directoryEntries().isEmpty()) {
+            if (state.directoryEntries().isEmpty()) {
                 filesPage.addView(WorkStyle.supporting(context,
                         context.getString(R.string.ws_files_empty)));
             } else {
@@ -1247,17 +1574,23 @@ public final class WorkSubViews extends LinearLayout {
                     if (entry.isDir) {
                         MaterialButton open = WorkStyle.smallButton(context,
                                 context.getString(R.string.ws_files_open), false);
+                        open.setEnabled(liveControl && canReadFiles);
+                        open.setAlpha(liveControl && canReadFiles ? 1f : 0.5f);
                         open.setOnClickListener(v -> state.openDirectory(entry));
                         WorkStyle.addWithTopMargin(card, open, 6);
                     } else {
                         boolean canDownload = state.supportsFilesDownload()
-                                && state.grants().filesRead;
+                                && canReadFiles;
                         MaterialButton download = WorkStyle.smallButton(context,
                                 context.getString(R.string.ws_files_download), canDownload);
                         download.setEnabled(canDownload);
                         download.setAlpha(canDownload ? 1f : 0.5f);
                         download.setOnClickListener(v -> {
-                            if (!canDownload) return;
+                            if (!state.canReadFiles()) {
+                                uploadStatus = filesReadDeniedMessage();
+                                renderFilesPage();
+                                return;
+                            }
                             WorkHostState.AttachmentIdentity identity =
                                     state.currentAttachmentIdentity();
                             long shareId = state.currentShareId() == null
@@ -1290,44 +1623,36 @@ public final class WorkSubViews extends LinearLayout {
                 more.setOnClickListener(v -> state.loadMoreDirectoryEntries());
                 WorkStyle.addWithTopMargin(filesPage, more, 6);
             }
-            if (!state.currentShareReadOnly() && state.grants().filesWrite) {
-                MaterialButton upload = WorkStyle.smallButton(context,
-                        context.getString(R.string.ws_files_upload), true);
-                upload.setOnClickListener(v -> {
-                    WorkHostState.AttachmentIdentity identity = state.currentAttachmentIdentity();
-                    Long shareId = state.currentShareId();
-                    if (identity == null || shareId == null) return;
-                    Long parent = state.browseTrail().isEmpty() ? null
-                            : state.browseTrail().get(state.browseTrail().size() - 1)
-                                    .directoryEntryId;
-                    WorkFilePickerFragment picker = pickerFragment();
-                    if (picker != null) {
-                        picker.pickUpload(identity, shareId, parent);
-                    } else {
-                        uploadStatus = context.getString(
-                                R.string.ws_files_picker_unavailable);
-                        renderFilesPage();
-                    }
-                });
-                WorkStyle.addWithTopMargin(filesPage, upload, 8);
+            if (!state.currentShareReadOnly() && canWriteFiles) {
+                Long parent = crumbs.isEmpty() ? null : crumbs.get(crumbs.size() - 1).directoryEntryId;
+                WorkStyle.addWithTopMargin(filesPage, uploadButton(state.currentShareId(), parent), 8);
             } else if (!state.currentShareReadOnly()) {
-                filesPage.addView(WorkStyle.supporting(context,
-                        context.getString(R.string.ws_files_write_denied)));
+                filesPage.addView(WorkStyle.supporting(context, filesWriteDeniedMessage()));
             } else {
                 filesPage.addView(WorkStyle.supporting(context,
                         context.getString(R.string.ws_files_read_only_hint)));
             }
-            if (uploadStatus != null && !uploadStatus.isEmpty()) {
-                filesPage.addView(WorkStyle.supporting(context, uploadStatus));
-            }
+        }
+        if (uploadStatus != null && !uploadStatus.isEmpty()) {
+            TextView notice = WorkStyle.supporting(context, uploadStatus);
+            notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            WorkStyle.addWithTopMargin(filesPage, notice, 6);
         }
 
         WorkStyle.addWithTopMargin(filesPage, WorkStyle.sectionTitle(context,
                 context.getString(R.string.ws_files_offers_title)), 14);
-        if (state.grants().filesWrite && state.hasAttachment()) {
+        if (state.hasAttachment()) {
+            boolean canClipUpload = state.canSendClipboardFiles();
             MaterialButton clipUpload = WorkStyle.smallButton(context,
                     context.getString(R.string.ws_files_clipboard_upload), false);
+            clipUpload.setEnabled(canClipUpload);
+            clipUpload.setAlpha(canClipUpload ? 1f : 0.5f);
             clipUpload.setOnClickListener(v -> {
+                if (!state.canSendClipboardFiles()) {
+                    uploadStatus = clipboardUploadDeniedMessage();
+                    renderFilesPage();
+                    return;
+                }
                 WorkHostState.AttachmentIdentity identity = state.currentAttachmentIdentity();
                 if (identity == null) return;
                 WorkFilePickerFragment picker = pickerFragment();
@@ -1339,6 +1664,9 @@ public final class WorkSubViews extends LinearLayout {
                 }
             });
             WorkStyle.addWithTopMargin(filesPage, clipUpload, 6);
+            if (!canClipUpload) {
+                filesPage.addView(WorkStyle.supporting(context, clipboardUploadDeniedMessage()));
+            }
         }
         if (state.fileOffers().isEmpty()) {
             filesPage.addView(WorkStyle.supporting(context,
@@ -1354,26 +1682,62 @@ public final class WorkSubViews extends LinearLayout {
                     card.addView(WorkStyle.supporting(context,
                             context.getString(R.string.ws_files_consent_entry_only)));
                 }
+                boolean canAcceptOffer = canAcceptOffer(offer);
                 MaterialButton accept = WorkStyle.smallButton(context,
                         context.getString(R.string.ws_files_accept), true);
-                accept.setOnClickListener(v -> WorkLifecycleDialogs.confirmFileTransfer(context,
-                        offer.name, false, () -> {
-                            if (offer.isWireBacked()) {
-                                WorkHostState.AttachmentIdentity identity =
-                                        state.currentAttachmentIdentity();
-                                WorkFilePickerFragment picker = pickerFragment();
-                                if (identity != null && picker != null) {
-                                    picker.pickClipboardDownload(identity, offer.id, offer.name);
-                                } else {
-                                    uploadStatus = context.getString(
-                                            R.string.ws_files_picker_unavailable);
+                accept.setEnabled(canAcceptOffer);
+                accept.setAlpha(canAcceptOffer ? 1f : 0.5f);
+                accept.setOnClickListener(v -> {
+                    if (!canAcceptOffer(offer)) {
+                        uploadStatus = offerDeniedMessage(offer);
+                        renderFilesPage();
+                        return;
+                    }
+                    WorkLifecycleDialogs.confirmFileTransfer(context,
+                            offer.name, false, () -> {
+                                if (!canAcceptOffer(offer)) {
+                                    uploadStatus = offerDeniedMessage(offer);
                                     renderFilesPage();
+                                    return;
                                 }
-                            } else {
-                                state.acceptFileOffer(offer.id, true);
-                            }
-                        }));
-                WorkStyle.addWithTopMargin(card, accept, 6);
+                                if (offer.isWireBacked()) {
+                                    WorkHostState.AttachmentIdentity identity =
+                                            state.currentAttachmentIdentity();
+                                    if (identity == null || !canAcceptOffer(offer)) {
+                                        uploadStatus = offerDeniedMessage(offer);
+                                        renderFilesPage();
+                                        return;
+                                    }
+                                    WorkFilePickerFragment picker = pickerFragment();
+                                    if (picker != null) {
+                                        picker.pickClipboardDownload(identity, offer.id,
+                                                offer.name);
+                                    } else {
+                                        uploadStatus = context.getString(
+                                                R.string.ws_files_picker_unavailable);
+                                        renderFilesPage();
+                                    }
+                                } else {
+                                    boolean accepted = state.acceptFileOffer(offer.id, true);
+                                    if (!accepted && !disposed) {
+                                        String error = state.lastError();
+                                        uploadStatus = error == null || error.isEmpty()
+                                                ? offerDeniedMessage(offer) : error;
+                                        renderFilesPage();
+                                    }
+                                }
+                            });
+                });
+                MaterialButton decline = WorkStyle.smallButton(context,
+                        context.getString(R.string.ws_files_decline), false);
+                decline.setOnClickListener(v -> state.declineFileOffer(offer));
+                WrapRow actions = new WrapRow(context);
+                actions.addView(accept);
+                addAction(actions, decline);
+                WorkStyle.addWithTopMargin(card, actions, 6);
+                if (!canAcceptOffer) {
+                    card.addView(WorkStyle.supporting(context, offerDeniedMessage(offer)));
+                }
                 WorkStyle.addWithTopMargin(filesPage, card, 6);
             }
         }
@@ -1408,18 +1772,47 @@ public final class WorkSubViews extends LinearLayout {
                 card.addView(WorkStyle.supporting(context, context.getString(
                         R.string.ws_files_transfer_progress,
                         transfer.bytesDone, transfer.totalBytes)));
-                LinearLayout actions = WorkStyle.row(context);
+                WrapRow actions = new WrapRow(context);
                 if (transfer.isResumable() && !transfer.isCancelled()) {
+                    boolean canResume = state.canResumeTransfer(transfer);
                     MaterialButton resume = WorkStyle.smallButton(context,
-                            context.getString(R.string.ws_files_resume), true);
-                    resume.setOnClickListener(v -> WorkLifecycleDialogs.confirmFileTransfer(context,
-                            transfer.name, true, () -> state.resumeTransfer(transfer.id, true)));
+                            context.getString(R.string.ws_files_resume), canResume);
+                    resume.setEnabled(canResume);
+                    resume.setAlpha(canResume ? 1f : 0.5f);
+                    resume.setOnClickListener(v -> {
+                        if (!state.canResumeTransfer(transfer)) {
+                            uploadStatus = transferDeniedMessage(transfer);
+                            renderFilesPage();
+                            return;
+                        }
+                        WorkLifecycleDialogs.confirmFileTransfer(context,
+                                transfer.name, true, () -> {
+                                    if (!state.canResumeTransfer(transfer)) {
+                                        uploadStatus = transferDeniedMessage(transfer);
+                                        renderFilesPage();
+                                        return;
+                                    }
+                                    boolean resumed = state.resumeTransfer(transfer.id, true);
+                                    if (!resumed && !disposed) {
+                                        String error = state.lastError();
+                                        uploadStatus = error == null || error.isEmpty()
+                                                ? transferDeniedMessage(transfer) : error;
+                                        renderFilesPage();
+                                    }
+                                });
+                    });
                     actions.addView(resume);
+                    if (!canResume) {
+                        card.addView(WorkStyle.supporting(context,
+                                transferDeniedMessage(transfer)));
+                    }
                 }
-                if (!transfer.isCancelled()) {
+                if (transfer.canCancel()) {
                     MaterialButton cancel = WorkStyle.smallButton(context,
                             context.getString(R.string.ws_dialog_cancel), false);
-                    cancel.setOnClickListener(v -> state.cancelTransfer(transfer.id));
+                    cancel.setOnClickListener(v -> {
+                        if (state.transfers().contains(transfer)) state.cancelTransfer(transfer.id);
+                    });
                     if (actions.getChildCount() > 0) addAction(actions, cancel);
                     else actions.addView(cancel);
                 }

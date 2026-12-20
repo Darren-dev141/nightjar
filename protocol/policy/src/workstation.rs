@@ -18,6 +18,7 @@
 //! carry device or account names, titles, file names, clipboard text or other user content.
 
 pub mod audio;
+pub mod browser;
 pub mod catalog;
 pub mod files;
 pub mod home;

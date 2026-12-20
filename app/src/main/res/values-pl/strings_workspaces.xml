@@ -43,7 +43,7 @@
     <string name="ws_toolbar_agent_active_hotkey">AGENT AI AKTYWNY · %1$s</string>
     <string name="ws_toolbar_agent_paused">AGENT AI WSTRZYMANY</string>
     <string name="ws_toolbar_agent_take_over">Przejmij</string>
-    <string name="ws_toolbar_agent_take_over_desc">Wstrzymaj agenta AI i przejmij sterowanie</string>
+    <string name="ws_toolbar_agent_take_over_desc">Zwolnij lokalne sterowanie stacją roboczą</string>
     <string name="ws_toolbar_agent_actions">Działania</string>
     <string name="ws_toolbar_agent_actions_desc">Pokaż lub ukryj ostatnie działania agenta AI</string>
     <string name="ws_toolbar_agent_feed_empty">Brak ostatnich działań agenta</string>

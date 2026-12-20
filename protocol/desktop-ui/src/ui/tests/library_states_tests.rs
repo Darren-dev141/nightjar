@@ -217,6 +217,7 @@ fn another_devices_running_game_offers_play_and_quit_not_a_resume_the_pc_refuses
     let mut f = home_with_games(1);
     let pc = &mut f.hosts.list[0];
     let id = pc.id;
+    pc.native.library_live = true;
     Arc::make_mut(pc.native.library.as_mut().unwrap()).games[0].running = true;
     pc.info = Some(answer(true, 0));
     pc.apps = Apps::Loaded(Arc::new(vec![nightjar_policy::http::App {
@@ -244,6 +245,7 @@ fn a_stale_running_flag_never_offers_to_quit_a_different_game() {
     let mut f = home_with_games(2);
     let pc = &mut f.hosts.list[0];
     let id = pc.id;
+    pc.native.library_live = true;
     Arc::make_mut(pc.native.library.as_mut().unwrap()).games[0].running = true;
     pc.info = Some(answer(true, 1001));
     pc.apps = Apps::Loaded(Arc::new(

@@ -43,7 +43,7 @@
     <string name="ws_toolbar_agent_active_hotkey">AGENTE IA ACTIVO · %1$s</string>
     <string name="ws_toolbar_agent_paused">AGENTE IA EN PAUSA</string>
     <string name="ws_toolbar_agent_take_over">Tomar control</string>
-    <string name="ws_toolbar_agent_take_over_desc">Pausar el agente IA y tomar el control</string>
+    <string name="ws_toolbar_agent_take_over_desc">Liberar la entrada local de la estación de trabajo</string>
     <string name="ws_toolbar_agent_actions">Acciones</string>
     <string name="ws_toolbar_agent_actions_desc">Mostrar u ocultar las acciones recientes del agente IA</string>
     <string name="ws_toolbar_agent_feed_empty">Sin acciones recientes del agente</string>

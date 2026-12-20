@@ -232,8 +232,8 @@ pub(in crate::ui) const MAIN_KEYS: [(&str, &[&str]); SECTION_COUNT] = [
     ("audio", &["list_audio_config", "checkbox_host_audio", "checkbox_enable_mic", "checkbox_mic_button"]),
     ("streaming", &["checkbox_enable_perf_overlay", "performance_overlay_position", "performance_overlay_opacity", "network_tests"]),
     ("app", &["theme", "list_languages", "list_open_on_start", "help", "report_problem", "check_updates_now"]),
-    ("advanced", &[]),
-    ("debug", &[]),
+    ("advanced", &["checkbox_phone_performance_hints", "list_decoder_cpu_warmup", "gpu_driver"]),
+    ("debug", &["list_fec_choice"]),
 ];
 
 /// Every desktop row on both platforms and the Android preference it is: a setting's first key or

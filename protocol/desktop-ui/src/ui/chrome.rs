@@ -285,24 +285,40 @@ impl Launcher {
                 {
                     self.open_search();
                 }
+                let show_power = !self.ios && !self.tv;
+                let right_edge = if show_power {
+                    bar.right() - BAR_H - CAPSULE_GAP
+                } else {
+                    bar.right()
+                };
+                let power_rect = Rect::from_min_size(
+                    pos2(bar.right() - BAR_H, bar.top()),
+                    vec2(BAR_H, BAR_H),
+                );
                 // On PCs the right end is where a PC is added: there is no PC to speak of or game to find.
                 if self.screen == Screen::Hosts && first_run::first_run_of(view.hosts).is_some() {
                     // The first run: Add PC is the page's own.
                     if !use_bottom_tabs {
-                        self.nav_capsule(ui, x, bar.right(), bar, sense, commands);
+                        self.nav_capsule(ui, x, right_edge, bar, sense, commands);
+                    }
+                    if show_power {
+                        self.power_capsule(ui, power_rect, sense);
                     }
                     return brand;
                 }
                 if self.screen == Screen::Hosts {
                     let add_w = add_pc_width(ui);
                     if !use_bottom_tabs {
-                        self.nav_capsule(ui, x, bar.right() - add_w - CAPSULE_GAP, bar, sense, commands);
+                        self.nav_capsule(ui, x, right_edge - add_w - CAPSULE_GAP, bar, sense, commands);
                     }
                     let add = Rect::from_min_max(
-                        pos2(bar.right() - add_w, bar.top()),
-                        bar.right_bottom(),
+                        pos2(right_edge - add_w, bar.top()),
+                        pos2(right_edge, bar.bottom()),
                     );
                     self.add_pc_capsule(ui, add, sense);
+                    if show_power {
+                        self.power_capsule(ui, power_rect, sense);
+                    }
                     return brand;
                 }
                 // Settings has its own search. The game search would take the user out of the
@@ -316,7 +332,10 @@ impl Launcher {
                     let tool = |right| Rect::from_min_size(
                         pos2(right - BAR_H, bar.top()), Vec2::splat(BAR_H));
                     if home_footer_height(ctx) > 0.0 {
-                        self.search_capsule(ui, tool(bar.right()), true, sense);
+                        self.search_capsule(ui, tool(right_edge), true, sense);
+                        if show_power {
+                            self.power_capsule(ui, power_rect, sense);
+                        }
                         if let Some(host) = pc_choice {
                             let tabs = Rect::from_min_size(
                                 bar.min + vec2(0.0, BAR_H + CAPSULE_GAP),
@@ -326,8 +345,8 @@ impl Launcher {
                         }
                         return brand;
                     }
-                    let settings = tool(bar.right());
-                    let pc_right = if use_bottom_tabs { bar.right() } else { settings.left() - CAPSULE_GAP };
+                    let settings = tool(right_edge);
+                    let pc_right = if use_bottom_tabs { right_edge } else { settings.left() - CAPSULE_GAP };
                     let management = !use_bottom_tabs && bar.width() >= 540.0;
                     let shortcuts = if management { 2.0 } else { 1.0 };
                     let tools_w = shortcuts * (BAR_H + CAPSULE_GAP);
@@ -359,17 +378,20 @@ impl Launcher {
                     if !use_bottom_tabs {
                         self.navigation_tool(ui, settings, Screen::Settings, sense, commands);
                     }
+                    if show_power {
+                        self.power_capsule(ui, power_rect, sense);
+                    }
                     if let Some((host, rect)) = tabs.filter(|_| below) {
                         self.destination_tabs(ui, host, rect, sense, commands);
                     }
                     return brand;
                 }
-                let controls = bar;
+                let controls = Rect::from_min_max(bar.min, pos2(right_edge, bar.bottom()));
                 let reserve = if hide_top_search { 0.0 } else { BAR_H + CAPSULE_GAP };
-                let room = bar.right() - x - reserve - if use_bottom_tabs { 0.0 } else { 204.0 };
+                let room = right_edge - x - reserve - if use_bottom_tabs { 0.0 } else { 204.0 };
                 let pc_w = if room < 96.0 && self.capsule_host(view).is_some() { BAR_H } else { pc_w.min(room.max(96.0)) };
                 if !use_bottom_tabs {
-                    let end = bar.right() - pc_w - reserve - CAPSULE_GAP;
+                    let end = right_edge - pc_w - reserve - CAPSULE_GAP;
                     x = self.nav_capsule(ui, x, end, bar, sense, commands) + CAPSULE_GAP;
                 }
                 let pc = Rect::from_min_max(pos2(controls.right() - pc_w, controls.top()), controls.right_bottom());
@@ -384,6 +406,9 @@ impl Launcher {
                     self.search_capsule(ui, search, folds, sense);
                 }
                 self.pc_capsule(ui, pc, view, sense);
+                if show_power {
+                    self.power_capsule(ui, power_rect, sense);
+                }
                 brand
             })
             .inner

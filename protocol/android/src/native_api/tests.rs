@@ -1,6 +1,6 @@
 use super::*;
-use nightjar_core::http::native_api::error::{ApiError, ErrorCode};
 use nightjar_core::http::PairingRequest;
+use nightjar_core::http::native_api::error::{ApiError, ErrorCode};
 use std::sync::Mutex;
 
 #[derive(Default)]
@@ -20,7 +20,11 @@ impl Fake {
         if let Some(code) = self.fail {
             return Err(Error::Api {
                 status: code.status(),
-                error: Box::new(ApiError::new(code, "Turn on Host control for this device.").for_setting("chill.enabled").retry_after(250)),
+                error: Box::new(
+                    ApiError::new(code, "Turn on Host control for this device.")
+                        .for_setting("chill.enabled")
+                        .retry_after(250),
+                ),
             });
         }
         Ok(serde_json::from_str(
@@ -80,6 +84,7 @@ impl Host for Fake {
         Ok(workstation::SessionReply::Ticket {
             request_id: request.request_id,
             ticket: workstation::AttachmentTicket {
+                resume_binding: None,
                 attachment_token: "issued_ticket_tok".into(),
                 generation: request.generation.max(1),
                 role: workstation::WorkRole::Control,
@@ -95,6 +100,7 @@ impl Host for Fake {
     ) -> Result<workstation::Viewers, Error> {
         self.note("workstation.viewers");
         Ok(workstation::Viewers {
+            invitees: None,
             revision: 11,
             generation: request.generation,
             request_id: request.request_id,
@@ -232,7 +238,10 @@ impl Host for Fake {
         if let Some(code) = self.fail {
             return Err(Error::Api {
                 status: code.status(),
-                error: Box::new(ApiError::new(code, "Turn on “Can join co-op games” for this device in the Rubylight console.")),
+                error: Box::new(ApiError::new(
+                    code,
+                    "Turn on “Can join co-op games” for this device in the Rubylight console.",
+                )),
             });
         }
         Ok(CoopJoined {
@@ -316,14 +325,19 @@ impl Host for Fake {
         if pin == "0000" {
             return Err(Error::Api {
                 status: 422,
-                error: Box::new(ApiError::new(ErrorCode::Unknown, "That is not the PIN TV shows.")),
+                error: Box::new(ApiError::new(
+                    ErrorCode::Unknown,
+                    "That is not the PIN TV shows.",
+                )),
             });
         }
         Ok(PairingApproved { name: "TV".into() })
     }
     fn deny_pairing(&self, id: &str) -> Result<PairingRequests, Error> {
         self.note(&format!("deny {id}"));
-        Ok(PairingRequests { requests: Vec::new() })
+        Ok(PairingRequests {
+            requests: Vec::new(),
+        })
     }
     fn session_guests(&self) -> Result<SessionGuests, Error> {
         self.note("guests");
@@ -357,11 +371,17 @@ impl Host for Fake {
         Ok(serde_json::from_str(AUDIO).unwrap())
     }
     fn write_audio(&self, write: &AudioWrite) -> Result<Audio, Error> {
-        self.note(&format!("write audio {}", serde_json::to_string(write).unwrap()));
+        self.note(&format!(
+            "write audio {}",
+            serde_json::to_string(write).unwrap()
+        ));
         if let Some(code) = self.fail {
             return Err(Error::Api {
                 status: code.status(),
-                error: Box::new(ApiError::new(code, "This session belongs to another device.")),
+                error: Box::new(ApiError::new(
+                    code,
+                    "This session belongs to another device.",
+                )),
             });
         }
         Ok(serde_json::from_str(AUDIO).unwrap())
@@ -377,13 +397,20 @@ fn audio_reads_and_writes_reach_the_host_and_bad_writes_do_not() {
     assert_eq!(read["ok"]["settings"][0]["id"], "audio.night_mode");
     assert_eq!(read["ok"]["settings"][0]["value"], true);
     let write = r#"{"changes":[{"id":"audio.night_mode","value":false}]}"#;
-    assert_eq!(parse(&execute(&fake, "audio_write", write))["ok"]["revision"], 3);
+    assert_eq!(
+        parse(&execute(&fake, "audio_write", write))["ok"]["revision"],
+        3
+    );
     let written = format!("write audio {write}");
     assert_eq!(
         fake.calls.lock().unwrap().clone(),
         ["audio", written.as_str()]
     );
-    for bad in ["", "{}", r#"{"changes":[{"id":"audio.night_mode","value":true,"scope":"host"}]}"#] {
+    for bad in [
+        "",
+        "{}",
+        r#"{"changes":[{"id":"audio.night_mode","value":true,"scope":"host"}]}"#,
+    ] {
         let reply = parse(&execute(&fake, "audio_write", bad));
         assert_eq!(reply["error"]["kind"], "invalid_argument", "{bad}");
     }
@@ -600,19 +627,40 @@ fn other_errors_have_a_kind_and_the_status_when_the_host_answered() {
 
 #[test]
 fn the_hosts_plain_english_parts_reach_java_only_when_sent() {
-    let mut error = ApiError::new(ErrorCode::DriverRejected, "wrote 3 and the driver reads back 1");
+    let mut error = ApiError::new(
+        ErrorCode::DriverRejected,
+        "wrote 3 and the driver reads back 1",
+    );
     error.title = Some("The graphics driver refused the change".into());
     error.next_step = Some("Choose another value.".into());
     error.technical_detail = Some("ADLX_FAIL".into());
-    let explained = Error::Api { status: 409, error: Box::new(error) };
-    for envelope in [error_envelope(&explained), crate::http::error_json(&explained)] {
+    let explained = Error::Api {
+        status: 409,
+        error: Box::new(error),
+    };
+    for envelope in [
+        error_envelope(&explained),
+        crate::http::error_json(&explained),
+    ] {
         let body = parse(&envelope);
-        assert_eq!(body["error"]["message"], "wrote 3 and the driver reads back 1");
-        assert_eq!(body["error"]["title"], "The graphics driver refused the change");
+        assert_eq!(
+            body["error"]["message"],
+            "wrote 3 and the driver reads back 1"
+        );
+        assert_eq!(
+            body["error"]["title"],
+            "The graphics driver refused the change"
+        );
         assert_eq!(body["error"]["next_step"], "Choose another value.");
         assert_eq!(body["error"]["technical_detail"], "ADLX_FAIL");
     }
-    let old = Error::Api { status: 409, error: Box::new(ApiError::new(ErrorCode::HostInUse, "TV is streaming from this PC.")) };
+    let old = Error::Api {
+        status: 409,
+        error: Box::new(ApiError::new(
+            ErrorCode::HostInUse,
+            "TV is streaming from this PC.",
+        )),
+    };
     for envelope in [error_envelope(&old), crate::http::error_json(&old)] {
         let body = parse(&envelope);
         for part in ["title", "next_step", "technical_detail"] {
@@ -683,10 +731,21 @@ const GUESTS: &str = r#"{"policy":"ask","default_permission":"controller","manag
 #[test]
 fn guests_reach_the_host_and_bad_actions_do_not() {
     let fake = Fake::default();
-    assert_eq!(parse(&execute(&fake, "guests", ""))["ok"]["waiting"][0]["name"], "TV");
-    let approved = parse(&execute(&fake, "guests.action", r#"{"action":"approve","id":3}"#));
+    assert_eq!(
+        parse(&execute(&fake, "guests", ""))["ok"]["waiting"][0]["name"],
+        "TV"
+    );
+    let approved = parse(&execute(
+        &fake,
+        "guests.action",
+        r#"{"action":"approve","id":3}"#,
+    ));
     assert_eq!(approved["ok"]["owner"], "Fold7");
-    let bad = parse(&execute(&fake, "guests.action", r#"{"action":"permission","id":3,"permission":"admin"}"#));
+    let bad = parse(&execute(
+        &fake,
+        "guests.action",
+        r#"{"action":"permission","id":3,"permission":"admin"}"#,
+    ));
     assert_eq!(bad["error"]["kind"], "invalid_argument");
     assert_eq!(
         *fake.calls.lock().unwrap(),
@@ -721,7 +780,10 @@ fn pairing_requests_reach_the_host_and_a_bad_pin_never_leaves_this_device() {
     assert_eq!(list["ok"]["requests"][0]["name"], "TV");
     assert_eq!(list["ok"]["requests"][0].get("certificate"), None);
     let approve = |pin: &str| json!({ "id": "a1", "pin": pin }).to_string();
-    assert_eq!(parse(&execute(&fake, "pairing.approve", &approve("1234")))["ok"]["name"], "TV");
+    assert_eq!(
+        parse(&execute(&fake, "pairing.approve", &approve("1234")))["ok"]["name"],
+        "TV"
+    );
     let wrong = parse(&execute(&fake, "pairing.approve", &approve("0000")));
     assert_eq!(wrong["error"]["message"], "That is not the PIN TV shows.");
     assert_eq!(wrong["error"]["http_status"], 422);
@@ -733,10 +795,18 @@ fn pairing_requests_reach_the_host_and_a_bad_pin_never_leaves_this_device() {
         parse(&execute(&fake, "pairing.approve", "nonsense"))["error"]["kind"],
         "invalid_argument"
     );
-    assert_eq!(parse(&execute(&fake, "pairing.deny", "a1"))["ok"]["requests"], json!([]));
+    assert_eq!(
+        parse(&execute(&fake, "pairing.deny", "a1"))["ok"]["requests"],
+        json!([])
+    );
     assert_eq!(
         *fake.calls.lock().unwrap(),
-        ["pairing requests", "approve a1 1234", "approve a1 0000", "deny a1"]
+        [
+            "pairing requests",
+            "approve a1 1234",
+            "approve a1 0000",
+            "deny a1"
+        ]
     );
 }
 
@@ -748,15 +818,24 @@ fn restart_shut_down_and_update_reach_the_host_and_refusals_keep_its_words() {
     assert_eq!(offer["ok"]["restart"]["available"], true);
     assert_eq!(offer["ok"]["wake_from_off"], false);
     assert_eq!(offer["ok"]["last_refusal_unconfirmed"], false);
-    assert_eq!(parse(&execute(&fake, "pc_power.restart", TOKEN)), json!({ "ok": {} }));
-    assert_eq!(parse(&execute(&fake, "pc_power.shutdown", TOKEN)), json!({ "ok": {} }));
+    assert_eq!(
+        parse(&execute(&fake, "pc_power.restart", TOKEN)),
+        json!({ "ok": {} })
+    );
+    assert_eq!(
+        parse(&execute(&fake, "pc_power.shutdown", TOKEN)),
+        json!({ "ok": {} })
+    );
     let refused = parse(&execute(&fake, "pc_power.shutdown", "spent"));
     let error = &refused["error"];
     assert_eq!(
         (error["kind"].as_str(), error["http_status"].as_u64()),
         (Some("api"), Some(409))
     );
-    assert_eq!(error["message"], "Living room TV is streaming from this PC.");
+    assert_eq!(
+        error["message"],
+        "Living room TV is streaming from this PC."
+    );
     let update = parse(&execute(&fake, "update", ""));
     assert_eq!(update["ok"]["latest_version"], "v3.4.0");
     // The shared rules' verdicts ride along, so Java decides as desktop does.
@@ -770,10 +849,16 @@ fn restart_shut_down_and_update_reach_the_host_and_refusals_keep_its_words() {
     );
     assert!(update["ok"].get("gave_up").is_none() && update["ok"].get("arrived").is_none());
     let following = parse(&execute(&fake, "update", "3.4.0"));
-    assert_eq!((&following["ok"]["gave_up"], &following["ok"]["arrived"]), (&json!(true), &json!(false)));
+    assert_eq!(
+        (&following["ok"]["gave_up"], &following["ok"]["arrived"]),
+        (&json!(true), &json!(false))
+    );
     // Back on the target, by the shared rule: trimmed, one leading v.
     let back = parse(&execute(&fake, "update", " v3.3.0 "));
-    assert_eq!((&back["ok"]["gave_up"], &back["ok"]["arrived"]), (&json!(false), &json!(true)));
+    assert_eq!(
+        (&back["ok"]["gave_up"], &back["ok"]["arrived"]),
+        (&json!(false), &json!(true))
+    );
     let install = parse(&execute(&fake, "update.install", ""));
     assert_eq!(
         (&install["ok"]["phase"], &install["ok"]["in_progress"]),
@@ -896,11 +981,12 @@ fn neural_reads_by_app_and_writes_without_a_program_path() {
         r#"{"app":"game","switch":"frame_generation","on":true,"accept_notice":true}"#,
     ));
     assert_eq!(reply["ok"]["app"], "game");
-    assert!(fake
-        .calls
-        .lock()
-        .unwrap()
-        .contains(&"neural.write game true true".to_owned()));
+    assert!(
+        fake.calls
+            .lock()
+            .unwrap()
+            .contains(&"neural.write game true true".to_owned())
+    );
     let calls = fake.calls.lock().unwrap().len();
     let refused = parse(&execute(
         &fake,

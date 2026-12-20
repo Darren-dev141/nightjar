@@ -199,6 +199,7 @@ impl Pending {
                     receiver,
                     pending: None,
                     last: None,
+                    in_flight: None,
                 },
             );
             surfaces.push(Surface {
@@ -215,10 +216,18 @@ impl Pending {
                 scale_pct: track.scale_pct,
             });
         }
+        // Keep a still-present focused surface, and only default to the
+        // single track when there is no ambiguity. With several tracks the
+        // platform's real focus gesture selects one instead of guessing the
+        // first window in host order.
+        let focused = controller
+            .focused()
+            .filter(|key| surfaces.iter().any(|s| s.key == *key))
+            .or_else(|| (surfaces.len() == 1).then(|| surfaces[0].key));
         let snapshot = SurfaceSnapshot {
             stamp,
             revision: self.request.revision,
-            focused: surfaces.first().map(|s| s.key),
+            focused,
             surfaces,
         };
         let (binding, slots, release) = self
@@ -232,7 +241,14 @@ impl Pending {
                 },
             )
             .map_err(|_| Error::Stale)?;
-        Ok((Video { binding, slots }, release))
+        Ok((
+            Video {
+                binding,
+                slots,
+                events: Vec::new(),
+            },
+            release,
+        ))
     }
 }
 
@@ -280,6 +296,7 @@ struct Slot {
     // renderer never keep the payload or the decryptor alive.
     pending: Option<Frame>,
     last: Option<u32>,
+    in_flight: Option<u32>,
 }
 // Topology and application identities expire with their decryptors.
 struct Slots {
@@ -290,6 +307,7 @@ struct Slots {
 pub struct Video {
     binding: VideoBinding,
     slots: Weak<Slots>,
+    events: Vec<VideoEvent>,
 }
 
 pub struct Picture {
@@ -345,14 +363,40 @@ impl Video {
         Ok((revision, scene))
     }
 
+    /// Returns `(track_count, any_unpresented)` for the live video slot table so callers can
+    /// skip rebuilding `workspace_scene` once every track has presented a frame.
+    pub fn track_presentation_state(&self) -> Option<(usize, bool)> {
+        let resources = self.slots.upgrade()?;
+        let slots = resources.data.lock().ok()?;
+        let any_unpresented = slots.values().any(|slot| slot.last.is_none());
+        Some((slots.len(), any_unpresented))
+    }
+
     /// A routing hint selects exactly one decryptor. Never try another key
     /// after a failure or deliver data based on the clear video header.
+    /// Reuses an internal `Vec<VideoEvent>` across calls.
     pub fn receive(
         &mut self,
         controller: &WindowController,
         key: SurfaceKey,
         packet: &[u8],
         now_us: u64,
+    ) -> Result<Received, Error> {
+        let mut events = std::mem::take(&mut self.events);
+        let result = self.receive_into(controller, key, packet, now_us, &mut events);
+        events.clear();
+        self.events = events;
+        result
+    }
+
+    /// Like [`Self::receive`], reusing the caller-provided `events` scratch vector.
+    pub fn receive_into(
+        &mut self,
+        controller: &WindowController,
+        key: SurfaceKey,
+        packet: &[u8],
+        now_us: u64,
+        events: &mut Vec<VideoEvent>,
     ) -> Result<Received, Error> {
         let stamp = self.binding.check(controller).map_err(|_| Error::Stale)?;
         let resources = self.slots.upgrade().ok_or(Error::Stale)?;
@@ -362,14 +406,14 @@ impl Video {
             return Err(Error::Invalid);
         }
         let before = slot.receiver.stats().decrypt_failures;
-        let mut events = Vec::new();
-        slot.receiver
-            .receive_in_batch(packet, now_us, false, &mut events);
+        events.clear();
+        slot.receiver.receive_in_batch(packet, now_us, false, events);
         if slot.receiver.stats().decrypt_failures != before {
+            events.clear();
             return Err(Error::Invalid);
         }
         let mut received = Received::default();
-        for event in events {
+        for event in events.drain(..) {
             match event {
                 VideoEvent::Frame(frame) => {
                     if !(1..=0x7fff_ffff).contains(&frame.number) {
@@ -384,12 +428,14 @@ impl Video {
                     self.binding
                         .check_frame(controller, tag)
                         .map_err(|_| Error::Stale)?;
+                    let expected_prev = slot.in_flight.or(slot.last);
                     if frame.frame_type != FrameType::Idr
-                        && slot.last.and_then(|n| n.checked_add(1)) != Some(frame.number)
+                        && expected_prev.and_then(|n| n.checked_add(1)) != Some(frame.number)
                     {
                         // This also covers a renderer which skipped an outstanding
                         // submission. Never hand a decoder an orphaned delta.
                         slot.last = None;
+                        slot.in_flight = None;
                         slot.pending = None;
                         received.picture = None;
                         received.request_keyframe = true;
@@ -410,6 +456,101 @@ impl Video {
             }
         }
         Ok(received)
+    }
+
+    /// Validates `picture` and takes its pending encoded [`Frame`] for off-thread decode
+    /// without recording a presentation receipt yet. Call [`Self::complete_present`] only
+    /// after native presentation succeeds, or [`Self::abort_present`] on failure.
+    pub fn begin_present(
+        &mut self,
+        controller: &WindowController,
+        picture: Picture,
+        require_idr: bool,
+    ) -> Result<(Track, Frame, Picture), Error> {
+        if !self.slots.ptr_eq(&picture.slots) {
+            return Err(Error::Stale);
+        }
+        let tag = picture.frame;
+        self.binding
+            .check_frame(controller, tag)
+            .map_err(|_| Error::Stale)?;
+        let resources = self.slots.upgrade().ok_or(Error::Stale)?;
+        let mut slots = resources.data.lock().map_err(|_| Error::Unavailable)?;
+        let slot = slots.get_mut(&tag.surface).ok_or(Error::Stale)?;
+        let Some(pending) = slot.pending.as_ref() else {
+            return Err(Error::Stale);
+        };
+        if slot.track.base + u64::from(pending.number) != tag.revision {
+            return Err(Error::Stale);
+        }
+        if require_idr && pending.frame_type != FrameType::Idr {
+            return Err(Error::Unavailable);
+        }
+        let frame = slot.pending.take().ok_or(Error::Stale)?;
+        slot.in_flight = Some(frame.number);
+        Ok((slot.track, frame, picture))
+    }
+
+    /// Records the presentation receipt for a previously taken async decode `picture`
+    /// strictly after decoded pixels reached the native window.
+    pub fn complete_present(
+        &mut self,
+        controller: &mut WindowController,
+        picture: Picture,
+        frame_number: u32,
+        frame_type: FrameType,
+    ) -> Result<(), Error> {
+        if !self.slots.ptr_eq(&picture.slots) {
+            return Err(Error::Stale);
+        }
+        let tag = picture.frame;
+        if self.binding.check_frame(controller, tag).is_err()
+            || self.binding.present(controller, tag).is_err()
+        {
+            self.clear_failed_slot(&picture, frame_number);
+            return Err(Error::Stale);
+        }
+        let Some(resources) = self.slots.upgrade() else {
+            return Err(Error::Stale);
+        };
+        let Ok(mut slots) = resources.data.lock() else {
+            return Err(Error::Unavailable);
+        };
+        let Some(slot) = slots.get_mut(&tag.surface) else {
+            return Err(Error::Stale);
+        };
+        slot.last = Some(frame_number);
+        if slot.in_flight == Some(frame_number) {
+            slot.in_flight = None;
+        }
+        slot.receiver.frame_decoded(frame_type);
+        Ok(())
+    }
+
+    fn clear_failed_slot(&self, picture: &Picture, frame_number: u32) {
+        let Some(resources) = self.slots.upgrade() else {
+            return;
+        };
+        let Ok(mut slots) = resources.data.lock() else {
+            return;
+        };
+        if let Some(slot) = slots.get_mut(&picture.frame.surface) {
+            if slot.in_flight == Some(frame_number) {
+                slot.in_flight = None;
+            }
+            if slot.last.is_none_or(|n| n <= frame_number) {
+                slot.last = None;
+            }
+        }
+    }
+
+    /// Clears in-flight/last state after an async decode or presentation failure so the
+    /// next non-IDR delta frame is rejected until a fresh IDR arrives.
+    pub fn abort_present(&mut self, picture: Picture, frame_number: u32) {
+        if !self.slots.ptr_eq(&picture.slots) {
+            return;
+        }
+        self.clear_failed_slot(&picture, frame_number);
     }
 
     /// The callback decodes and displays this frame on its specified surface.
@@ -440,6 +581,7 @@ impl Video {
                 return Err(Error::Stale);
             }
             slot.last = None;
+            slot.in_flight = None;
             (slot.track, slot.pending.take().ok_or(Error::Stale)?)
         };
         if !render(track, &frame) {
@@ -453,5 +595,108 @@ impl Video {
         slot.last = Some(frame.number);
         slot.receiver.frame_decoded(frame.frame_type);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nightjar_policy::workstation::{
+        AttachmentResponse, AttachmentResult, FrameStamp, PresentationId, Role, Scope, WorkOffer,
+        windows::{Incarnation, WindowId},
+    };
+
+    fn attached() -> (WindowController, FrameStamp) {
+        let mut controller = WindowController::new();
+        controller.negotiate(WorkOffer::Compatible);
+        let scope = Scope {
+            presentation: PresentationId::new(7),
+            role: Role::Control,
+        };
+        let begin = controller.begin_attach(scope).unwrap();
+        let accepted = controller
+            .receive_attachment(AttachmentResponse {
+                request: begin.request.request,
+                selection_revision: begin.request.selection_revision,
+                result: AttachmentResult::Affirmative {
+                    generation: 11,
+                    isolation_verified: true,
+                    scope,
+                },
+            })
+            .unwrap();
+        let stamp = FrameStamp {
+            generation: accepted.generation,
+            selection_revision: accepted.selection_revision,
+            presentation: accepted.scope.presentation,
+        };
+        (controller, stamp)
+    }
+
+    fn track(window: u64) -> Track {
+        Track {
+            window,
+            incarnation: 1,
+            base: 1,
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 720,
+            scale_pct: 100,
+            video_width: 1280,
+            video_height: 720,
+            format: 0x0100,
+            colorspace: 1,
+            hdr: false,
+            packing: 0,
+            full_range: false,
+        }
+    }
+
+    fn accept_tracks(
+        controller: &mut WindowController,
+        stamp: FrameStamp,
+        revision: u64,
+        tracks: &[Track],
+    ) -> Video {
+        let pending = Pending::new(controller, stamp, revision).unwrap();
+        let request = pending.request();
+        let mut secret = [0x5A; 32];
+        let (_streams, invitation) = rubylight_wire::work_video::Invitation::issue(
+            &mut secret,
+            [0x33; 16],
+            "work_tok",
+            stamp.generation,
+            request,
+            tracks,
+        )
+        .unwrap();
+        pending
+            .accept(controller, "work_tok", invitation)
+            .map(|(video, _)| video)
+            .unwrap()
+    }
+
+    #[test]
+    fn video_focus_defaults_only_when_unambiguous_for_multi_track_layouts() {
+        let (mut controller, stamp) = attached();
+        let single = [track(10)];
+        let _single_video = accept_tracks(&mut controller, stamp, 1, &single);
+        let only = SurfaceKey::new(WindowId::new(10), Incarnation::new(1));
+        assert_eq!(controller.focused(), Some(only));
+        assert_eq!(controller.snapshot().unwrap().focused, Some(only));
+
+        let (mut controller, stamp) = attached();
+        let tracks = [track(10), track(20)];
+        let _multi_video = accept_tracks(&mut controller, stamp, 1, &tracks);
+        assert_eq!(
+            controller.focused(),
+            None,
+            "2+ tracks without an explicit focus hint must not guess the first track"
+        );
+        assert_eq!(controller.snapshot().unwrap().focused, None);
+        let second = SurfaceKey::new(WindowId::new(20), Incarnation::new(1));
+        controller.focus_surface(second).unwrap();
+        assert_eq!(controller.focused(), Some(second));
     }
 }

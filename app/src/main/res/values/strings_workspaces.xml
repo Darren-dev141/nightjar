@@ -43,7 +43,7 @@
     <string name="ws_toolbar_agent_active_hotkey">AI AGENT ACTIVE · %1$s</string>
     <string name="ws_toolbar_agent_paused">AI AGENT PAUSED</string>
     <string name="ws_toolbar_agent_take_over">Take over</string>
-    <string name="ws_toolbar_agent_take_over_desc">Pause the AI agent and take over input</string>
+    <string name="ws_toolbar_agent_take_over_desc">Release local workstation input</string>
     <string name="ws_toolbar_agent_actions">Actions</string>
     <string name="ws_toolbar_agent_actions_desc">Show or hide recent AI agent actions</string>
     <string name="ws_toolbar_agent_feed_empty">No recent agent actions</string>

@@ -12,7 +12,10 @@
 //! immediately wipes every buffered frame and decoder context so stale pixels
 //! are never left visible on focus loss, detach, handoff, or revocation.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::{self, JoinHandle};
 
 use nightjar_core::video::{
     COLORSPACE_REC_601, COLORSPACE_REC_2020, Frame, FrameType, VIDEO_FORMAT_MASK_AV1,
@@ -22,13 +25,24 @@ use nightjar_core::work_video::{Error as VideoError, Picture, Track, Video};
 use nightjar_policy::workstation::windows::{SurfaceKey, WindowController};
 
 use super::volatile_zero_bytes;
+use crate::media::ffi::{
+    AV_PIX_FMT_NV12, AV_PIX_FMT_P010LE, AV_PIX_FMT_YUV420P, AV_PIX_FMT_YUV420P10LE,
+    AV_PIX_FMT_YUV444P, AV_PIX_FMT_YUV444P10LE, AV_PIX_FMT_YUV444P16LE, AV_PIX_FMT_YUVJ420P,
+    AV_PIX_FMT_YUVJ444P, AVFrame, AVPixelFormat, av_frame_alloc, av_frame_copy_props,
+    av_frame_free, av_hwframe_transfer_data,
+};
 use crate::media::{
     AGAIN, Codec, FRAME_NV12, FRAME_P010, FRAME_YUV420P, FRAME_YUV420P10, FRAME_YUV444P,
-    FRAME_YUV444P10, FRAME_YUV444P16, Frame as DecodedMediaFrame, Hardware, Received, VideoDecoder,
+    FRAME_YUV444P10, FRAME_YUV444P16, Frame as DecodedMediaFrame, Hardware, Pictures, Received,
+    VideoDecoder,
 };
 
 /// Maximum decoded frame payload retained per surface (32 MiB ceiling).
 pub const MAX_SURFACE_FRAME_BYTES: usize = 32 * 1024 * 1024;
+/// Maximum queued encoded access units per surface on the async decode worker.
+const MAX_QUEUED_DECODE_JOBS_PER_SURFACE: usize = 8;
+/// Global ceiling across all surfaces on the async decode worker queue.
+const MAX_TOTAL_QUEUED_DECODE_JOBS: usize = 64;
 
 /// Maps a negotiated `rubylight-work/1` `VIDEO_FORMAT_*` mask into Nightjar's decoder codec.
 pub fn codec_for_work_format(format: u32) -> Option<Codec> {
@@ -144,22 +158,672 @@ impl DecodedWorkFrame {
 struct SurfaceDecoderSlot {
     codec: Codec,
     decoder: VideoDecoder,
+    using_hw: bool,
 }
 
-/// Real per-surface H.264 / HEVC / AV1 software-decoding [`WorkVideoSink`].
+/// Outcome of one job processed by the background Work decode worker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DecodeOutcomeKind {
+    Ready,
+    Superseded,
+    Failed,
+}
+
+/// Completion metadata emitted when an async Work decode job finishes, is superseded,
+/// or fails (ordered by `job_id`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CompletedDecode {
+    pub job_id: u64,
+    pub surface: SurfaceKey,
+    pub frame_number: u32,
+    pub is_idr: bool,
+    pub width: u32,
+    pub height: u32,
+    pub format: u32,
+    pub hdr: bool,
+    pub full_range: bool,
+    pub kind: DecodeOutcomeKind,
+}
+
+impl CompletedDecode {
+    fn status(job_id: u64, surface: SurfaceKey, frame_number: u32, is_idr: bool, kind: DecodeOutcomeKind) -> Self {
+        Self {
+            job_id,
+            surface,
+            frame_number,
+            is_idr,
+            width: 0,
+            height: 0,
+            format: 0,
+            hdr: false,
+            full_range: false,
+            kind,
+        }
+    }
+}
+
+struct DecodeJob {
+    job_id: u64,
+    global_epoch: u64,
+    surface_epoch: u64,
+    surface: SurfaceKey,
+    track: Track,
+    frame_number: u32,
+    is_idr: bool,
+    bitstream: Vec<u8>,
+}
+
+impl Drop for DecodeJob {
+    fn drop(&mut self) {
+        volatile_zero_bytes(&mut self.bitstream);
+        self.bitstream.clear();
+    }
+}
+
+struct MailboxEntry {
+    job_id: u64,
+    global_epoch: u64,
+    surface_epoch: u64,
+    frame: DecodedWorkFrame,
+}
+
+impl Drop for MailboxEntry {
+    fn drop(&mut self) {
+        self.frame.wipe();
+    }
+}
+
+#[derive(Default)]
+struct SharedDecodeState {
+    shutdown: bool,
+    global_epoch: u64,
+    surface_epochs: BTreeMap<SurfaceKey, u64>,
+    pending_jobs: VecDeque<DecodeJob>,
+    clear_all_decoders: bool,
+    clear_surface_decoders: BTreeSet<SurfaceKey>,
+    mailbox: BTreeMap<SurfaceKey, MailboxEntry>,
+    failed_jobs: Vec<CompletedDecode>,
+    spare_frames: BTreeMap<SurfaceKey, DecodedWorkFrame>,
+    overflowed_surfaces: BTreeSet<SurfaceKey>,
+}
+
+struct DecodeWorkerShared {
+    state: Mutex<SharedDecodeState>,
+    wake: Condvar,
+    active_decoders: AtomicUsize,
+}
+
+struct WorkDecodeWorker {
+    shared: Arc<DecodeWorkerShared>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl WorkDecodeWorker {
+    fn spawn() -> Result<Self, String> {
+        let shared = Arc::new(DecodeWorkerShared {
+            state: Mutex::new(SharedDecodeState::default()),
+            wake: Condvar::new(),
+            active_decoders: AtomicUsize::new(0),
+        });
+        let worker_shared = Arc::clone(&shared);
+        let thread = thread::Builder::new()
+            .name("nightjar-work-decode".into())
+            .spawn(move || run_decode_worker(worker_shared))
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            shared,
+            thread: Some(thread),
+        })
+    }
+
+    fn active_decoder_count(&self) -> usize {
+        self.shared.active_decoders.load(Ordering::Acquire)
+    }
+
+    fn enqueue(
+        &self,
+        job_id: u64,
+        surface: SurfaceKey,
+        track: Track,
+        frame_number: u32,
+        is_idr: bool,
+        bitstream: &[u8],
+    ) -> bool {
+        let mut state = self
+            .shared
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if state.shutdown {
+            return false;
+        }
+        if is_idr {
+            let mut kept = VecDeque::with_capacity(state.pending_jobs.len());
+            let mut superseded = Vec::new();
+            for old_job in state.pending_jobs.drain(..) {
+                if old_job.surface == surface {
+                    superseded.push(CompletedDecode::status(
+                        old_job.job_id,
+                        surface,
+                        old_job.frame_number,
+                        old_job.is_idr,
+                        DecodeOutcomeKind::Superseded,
+                    ));
+                    // `old_job` drops here, volatile-zeroing its bitstream immediately.
+                } else {
+                    kept.push_back(old_job);
+                }
+            }
+            state.failed_jobs.extend(superseded);
+            state.pending_jobs = kept;
+            state.overflowed_surfaces.remove(&surface);
+        } else {
+            if state.overflowed_surfaces.contains(&surface) {
+                return false;
+            }
+            let queued_for_surface = state
+                .pending_jobs
+                .iter()
+                .filter(|job| job.surface == surface)
+                .count();
+            if queued_for_surface >= MAX_QUEUED_DECODE_JOBS_PER_SURFACE
+                || state.pending_jobs.len() >= MAX_TOTAL_QUEUED_DECODE_JOBS
+            {
+                state.overflowed_surfaces.insert(surface);
+                return false;
+            }
+        }
+        let global_epoch = state.global_epoch;
+        let surface_epoch = *state.surface_epochs.entry(surface).or_insert(0);
+        state.pending_jobs.push_back(DecodeJob {
+            job_id,
+            global_epoch,
+            surface_epoch,
+            surface,
+            track,
+            frame_number,
+            is_idr,
+            bitstream: bitstream.to_vec(),
+        });
+        drop(state);
+        self.shared.wake.notify_one();
+        true
+    }
+
+    fn clear_surface(&self, surface: SurfaceKey) {
+        let mut state = self
+            .shared
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let next = state
+            .surface_epochs
+            .get(&surface)
+            .copied()
+            .unwrap_or(0)
+            .wrapping_add(1);
+        state.surface_epochs.insert(surface, next);
+        state.clear_surface_decoders.insert(surface);
+        state.pending_jobs.retain(|job| job.surface != surface);
+        if let Some(mut entry) = state.mailbox.remove(&surface) {
+            entry.frame.wipe();
+        }
+        if let Some(mut spare) = state.spare_frames.remove(&surface) {
+            spare.wipe();
+        }
+        state.failed_jobs.retain(|done| done.surface != surface);
+        state.overflowed_surfaces.remove(&surface);
+        drop(state);
+        self.shared.wake.notify_one();
+    }
+
+    fn clear_all(&self) {
+        let mut state = self
+            .shared
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        state.global_epoch = state.global_epoch.wrapping_add(1);
+        state.surface_epochs.clear();
+        state.clear_all_decoders = true;
+        state.clear_surface_decoders.clear();
+        state.pending_jobs.clear();
+        for (_, mut entry) in std::mem::take(&mut state.mailbox) {
+            entry.frame.wipe();
+        }
+        for (_, mut spare) in std::mem::take(&mut state.spare_frames) {
+            spare.wipe();
+        }
+        state.failed_jobs.clear();
+        state.overflowed_surfaces.clear();
+        drop(state);
+        self.shared.wake.notify_one();
+    }
+
+    fn return_spare_frame(&self, surface: SurfaceKey, mut frame: DecodedWorkFrame) {
+        let mut state = self
+            .shared
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if state.shutdown {
+            frame.wipe();
+            return;
+        }
+        if let Some(mut old) = state.spare_frames.insert(surface, frame) {
+            old.wipe();
+        }
+    }
+}
+
+impl Drop for WorkDecodeWorker {
+    fn drop(&mut self) {
+        {
+            let mut state = self
+                .shared
+                .state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            state.shutdown = true;
+            state.global_epoch = state.global_epoch.wrapping_add(1);
+            state.surface_epochs.clear();
+            state.clear_all_decoders = true;
+            state.clear_surface_decoders.clear();
+            state.pending_jobs.clear();
+            for (_, mut entry) in std::mem::take(&mut state.mailbox) {
+                entry.frame.wipe();
+            }
+            for (_, mut spare) in std::mem::take(&mut state.spare_frames) {
+                spare.wipe();
+            }
+            state.failed_jobs.clear();
+            state.overflowed_surfaces.clear();
+        }
+        self.shared.wake.notify_all();
+        if let Some(handle) = self.thread.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn empty_work_frame(surface: SurfaceKey) -> DecodedWorkFrame {
+    DecodedWorkFrame {
+        surface,
+        width: 0,
+        height: 0,
+        format: 0,
+        hdr: false,
+        full_range: false,
+        colorspace: 0,
+        frame_number: 0,
+        is_idr: false,
+        pixels: DecodedWorkPixels::Rgba32 {
+            bytes: Vec::new(),
+            pitch: 0,
+        },
+    }
+}
+
+fn is_job_stale(state: &SharedDecodeState, job: &DecodeJob) -> bool {
+    state.shutdown
+        || job.global_epoch != state.global_epoch
+        || state.surface_epochs.get(&job.surface).copied().unwrap_or(0) != job.surface_epoch
+}
+
+fn run_decode_worker(shared: Arc<DecodeWorkerShared>) {
+    let mut decoders: BTreeMap<SurfaceKey, SurfaceDecoderSlot> = BTreeMap::new();
+    let mut hw_fallback_surfaces: BTreeSet<SurfaceKey> = BTreeSet::new();
+    loop {
+        let (shutdown, clear_all, clear_surfaces, next_job, mut reuse_frame) = {
+            let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+            while !state.shutdown
+                && !state.clear_all_decoders
+                && state.clear_surface_decoders.is_empty()
+                && state.pending_jobs.is_empty()
+            {
+                state = shared.wake.wait(state).unwrap_or_else(|e| e.into_inner());
+            }
+            let shutdown = state.shutdown;
+            let clear_all = std::mem::replace(&mut state.clear_all_decoders, false);
+            let clear_surfaces = std::mem::take(&mut state.clear_surface_decoders);
+            let next_job = if shutdown {
+                None
+            } else {
+                state.pending_jobs.pop_front()
+            };
+            let reuse_frame = next_job
+                .as_ref()
+                .and_then(|job| state.spare_frames.remove(&job.surface));
+            (shutdown, clear_all, clear_surfaces, next_job, reuse_frame)
+        };
+
+        if clear_all || shutdown {
+            decoders.clear();
+            hw_fallback_surfaces.clear();
+            shared.active_decoders.store(0, Ordering::Release);
+            if shutdown {
+                if let Some(mut frame) = reuse_frame.take() {
+                    frame.wipe();
+                }
+                break;
+            }
+        } else if !clear_surfaces.is_empty() {
+            for surface in clear_surfaces {
+                decoders.remove(&surface);
+                hw_fallback_surfaces.remove(&surface);
+            }
+            shared
+                .active_decoders
+                .store(decoders.len(), Ordering::Release);
+        }
+
+        let Some(job) = next_job else {
+            continue;
+        };
+
+        let stale_before = {
+            let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+            is_job_stale(&state, &job)
+        };
+        if stale_before {
+            if let Some(mut frame) = reuse_frame.take() {
+                frame.wipe();
+            }
+            decoders.remove(&job.surface);
+            shared
+                .active_decoders
+                .store(decoders.len(), Ordering::Release);
+            continue;
+        }
+
+        let ok = decode_bitstream_into(
+            &mut decoders,
+            &mut hw_fallback_surfaces,
+            &mut reuse_frame,
+            job.surface,
+            job.track,
+            job.frame_number,
+            job.is_idr,
+            &job.bitstream,
+        );
+        shared
+            .active_decoders
+            .store(decoders.len(), Ordering::Release);
+
+        let mut drop_stale_decoder = false;
+        {
+            let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+            if is_job_stale(&state, &job) {
+                if let Some(mut frame) = reuse_frame.take() {
+                    frame.wipe();
+                }
+                drop_stale_decoder = true;
+            } else if ok
+                && let Some(frame) = reuse_frame.take()
+            {
+                let entry = MailboxEntry {
+                    job_id: job.job_id,
+                    global_epoch: job.global_epoch,
+                    surface_epoch: job.surface_epoch,
+                    frame,
+                };
+                if let Some(mut prev) = state.mailbox.insert(job.surface, entry) {
+                    state.failed_jobs.push(CompletedDecode::status(
+                        prev.job_id,
+                        job.surface,
+                        prev.frame.frame_number,
+                        prev.frame.is_idr,
+                        DecodeOutcomeKind::Superseded,
+                    ));
+                    // Recycle the replaced frame's buffers instead of reallocating next frame.
+                    let recycled = std::mem::replace(
+                        &mut prev.frame,
+                        empty_work_frame(job.surface),
+                    );
+                    if let Some(mut old_spare) = state.spare_frames.insert(job.surface, recycled) {
+                        old_spare.wipe();
+                    }
+                }
+            } else {
+                if let Some(mut frame) = reuse_frame.take() {
+                    frame.wipe();
+                }
+                state.failed_jobs.push(CompletedDecode::status(
+                    job.job_id,
+                    job.surface,
+                    job.frame_number,
+                    job.is_idr,
+                    DecodeOutcomeKind::Failed,
+                ));
+            }
+        }
+        if drop_stale_decoder {
+            decoders.remove(&job.surface);
+            hw_fallback_surfaces.remove(&job.surface);
+            shared
+                .active_decoders
+                .store(decoders.len(), Ordering::Release);
+        }
+        // `job` drops here, volatile-zeroing `job.bitstream`.
+    }
+}
+
+fn open_work_decoder(codec: Codec, allow_hw: bool) -> Result<(VideoDecoder, bool), String> {
+    if allow_hw {
+        // Note: on Windows, `media::d3d11::open_device_context` requires a non-null renderer
+        // `ID3D11Device` and `Hardware::Auto(null, None).order()` omits D3D11VA accordingly, so
+        // standalone Work decoding falls back safely to software (`Hardware::None`) until a
+        // dedicated/shared D3D11 device handle is wired into this worker.
+        let order: Vec<Hardware> = Hardware::Auto(std::ptr::null_mut(), None)
+            .order()
+            .into_iter()
+            .filter(|hw| {
+                !matches!(hw, Hardware::Vulkan(gpu) if gpu.is_null())
+                    && !matches!(hw, Hardware::V4l2m2m)
+                    && !matches!(hw, Hardware::D3d11(dev) if dev.is_null())
+            })
+            .collect();
+        if !order.is_empty()
+            && let Ok(decoder) = VideoDecoder::open_any(
+                codec,
+                Pictures::default(),
+                order,
+                false,
+                |_hw, _why| {},
+            )
+        {
+            return Ok((decoder, true));
+        }
+    }
+    let decoder = VideoDecoder::open(codec, Hardware::None, 2, false)?;
+    Ok((decoder, false))
+}
+
+fn ensure_surface_decoder<'a>(
+    decoders: &'a mut BTreeMap<SurfaceKey, SurfaceDecoderSlot>,
+    hw_fallback_surfaces: &mut BTreeSet<SurfaceKey>,
+    surface: SurfaceKey,
+    codec: Codec,
+) -> Result<&'a mut SurfaceDecoderSlot, String> {
+    let needs_open = decoders
+        .get(&surface)
+        .is_none_or(|slot| slot.codec != codec);
+    if needs_open {
+        // Drop any previous codec's decoder before opening the new one so old
+        // reference pictures never survive a codec switch.
+        if let Some(prev) = decoders.remove(&surface)
+            && prev.codec != codec
+        {
+            hw_fallback_surfaces.remove(&surface);
+        }
+        let allow_hw = !hw_fallback_surfaces.contains(&surface);
+        let (decoder, using_hw) = open_work_decoder(codec, allow_hw)?;
+        decoders.insert(
+            surface,
+            SurfaceDecoderSlot {
+                codec,
+                decoder,
+                using_hw,
+            },
+        );
+    }
+    Ok(decoders.get_mut(&surface).expect("inserted slot"))
+}
+
+fn decode_once(
+    slot: &mut SurfaceDecoderSlot,
+    target: &mut Option<DecodedWorkFrame>,
+    surface: SurfaceKey,
+    track: Track,
+    frame_number: u32,
+    is_idr: bool,
+    bitstream: &[u8],
+) -> Result<bool, ()> {
+    let pts = i64::from(frame_number);
+    let mut status = slot.decoder.send(bitstream, pts);
+    if status == AGAIN {
+        // Drain any held picture and retry the packet once.
+        while matches!(slot.decoder.receive(), Received::Frame(_)) {}
+        status = slot.decoder.send(bitstream, pts);
+    }
+    if status < 0 {
+        return Err(());
+    }
+    let mut latest: Option<DecodedMediaFrame> = None;
+    loop {
+        match slot.decoder.receive() {
+            Received::Frame(pic) => latest = Some(pic),
+            Received::None => break,
+            Received::Error => return Err(()),
+        }
+    }
+    let Some(decoded_pic) = latest else {
+        return Err(());
+    };
+    if !extract_decoded_frame_into(surface, track, frame_number, is_idr, &decoded_pic, target) {
+        return Err(());
+    }
+    Ok(slot.decoder.refused())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn decode_bitstream_into(
+    decoders: &mut BTreeMap<SurfaceKey, SurfaceDecoderSlot>,
+    hw_fallback_surfaces: &mut BTreeSet<SurfaceKey>,
+    target: &mut Option<DecodedWorkFrame>,
+    surface: SurfaceKey,
+    track: Track,
+    frame_number: u32,
+    is_idr: bool,
+    bitstream: &[u8],
+) -> bool {
+    let Some(codec) = codec_for_work_format(track.format) else {
+        return false;
+    };
+    if bitstream.is_empty() || track.video_width == 0 || track.video_height == 0 {
+        return false;
+    }
+    let Ok(slot) = ensure_surface_decoder(decoders, hw_fallback_surfaces, surface, codec) else {
+        return false;
+    };
+    let was_hw = slot.using_hw;
+    match decode_once(slot, target, surface, track, frame_number, is_idr, bitstream) {
+        Ok(refused) => {
+            if was_hw && refused {
+                hw_fallback_surfaces.insert(surface);
+                if is_idr {
+                    // Reopen a multi-threaded software decoder cleanly on an IDR frame.
+                    decoders.remove(&surface);
+                    if let Ok((decoder, using_hw)) = open_work_decoder(codec, false) {
+                        decoders.insert(
+                            surface,
+                            SurfaceDecoderSlot {
+                                codec,
+                                decoder,
+                                using_hw,
+                            },
+                        );
+                        let sw_slot = decoders.get_mut(&surface).expect("inserted sw slot");
+                        if decode_once(
+                            sw_slot,
+                            target,
+                            surface,
+                            track,
+                            frame_number,
+                            is_idr,
+                            bitstream,
+                        )
+                        .is_err()
+                        {
+                            decoders.remove(&surface);
+                            if let Some(mut frame) = target.take() {
+                                frame.wipe();
+                            }
+                            return false;
+                        }
+                    }
+                }
+            }
+            true
+        }
+        Err(()) => {
+            decoders.remove(&surface);
+            if was_hw {
+                hw_fallback_surfaces.insert(surface);
+                if is_idr {
+                    // Fall back immediately to software on an independent keyframe.
+                    if let Ok((decoder, using_hw)) = open_work_decoder(codec, false) {
+                        decoders.insert(
+                            surface,
+                            SurfaceDecoderSlot {
+                                codec,
+                                decoder,
+                                using_hw,
+                            },
+                        );
+                        let sw_slot = decoders.get_mut(&surface).expect("inserted sw slot");
+                        if decode_once(
+                            sw_slot,
+                            target,
+                            surface,
+                            track,
+                            frame_number,
+                            is_idr,
+                            bitstream,
+                        )
+                        .is_ok()
+                        {
+                            return true;
+                        }
+                        decoders.remove(&surface);
+                    }
+                }
+            }
+            if let Some(mut frame) = target.take() {
+                frame.wipe();
+            }
+            false
+        }
+    }
+}
+
+/// Real per-surface H.264 / HEVC / AV1 decoding [`WorkVideoSink`].
 ///
-/// Decodes incoming whole-frame `rubylight-work/1` pictures via Nightjar Desktop's
-/// `media::VideoDecoder` (FFmpeg with rav1d / libde265 / openh264 software floors),
-/// stages bounded zero-on-clear [`DecodedWorkFrame`]s per [`SurfaceKey`], and tracks
-/// dirty/cleared surfaces so the SDL3 multi-window presenter uploads or blanks each
-/// window immediately.
+/// Prefers platform hardware decode (`Hardware::Auto`) with graceful automatic fallback
+/// to multi-threaded software (`Hardware::None`, FFmpeg / rav1d / libde265 / openh264),
+/// stages bounded zero-on-clear [`DecodedWorkFrame`]s per [`SurfaceKey`] with buffer
+/// reuse, and supports off-UI-thread decoding via a bounded epoch-guarded worker.
 #[derive(Default)]
 pub struct DecodingWorkVideoSink {
     decoders: BTreeMap<SurfaceKey, SurfaceDecoderSlot>,
+    hw_fallback_surfaces: BTreeSet<SurfaceKey>,
     frames: BTreeMap<SurfaceKey, DecodedWorkFrame>,
     dirty_surfaces: BTreeSet<SurfaceKey>,
     pending_clears: BTreeSet<SurfaceKey>,
     clear_all_pending: bool,
+    worker: Option<WorkDecodeWorker>,
+    worker_spawn_failed: bool,
+    sync_completions: Vec<CompletedDecode>,
     presented_count: u64,
     decode_failure_count: u64,
     clear_count: u64,
@@ -180,6 +844,10 @@ impl DecodingWorkVideoSink {
 
     pub fn active_decoder_count(&self) -> usize {
         self.decoders.len()
+            + self
+                .worker
+                .as_ref()
+                .map_or(0, WorkDecodeWorker::active_decoder_count)
     }
 
     pub fn presented_count(&self) -> u64 {
@@ -202,6 +870,11 @@ impl DecodingWorkVideoSink {
             .collect()
     }
 
+    /// Clears a single surface's dirty marker after direct upload/presentation.
+    pub fn clear_dirty_surface(&mut self, surface: SurfaceKey) {
+        self.dirty_surfaces.remove(&surface);
+    }
+
     /// Returns and clears pending window clear directives: `(clear_all, surfaces)`.
     pub fn take_pending_clears(&mut self) -> (bool, Vec<SurfaceKey>) {
         let all = std::mem::replace(&mut self.clear_all_pending, false);
@@ -211,33 +884,136 @@ impl DecodingWorkVideoSink {
         (all, surfaces)
     }
 
-    fn ensure_decoder(
+    /// Enqueues an encoded access unit onto the background decode worker without blocking
+    /// the UI thread. Falls back to synchronous decoding if thread spawning fails.
+    pub fn enqueue_bitstream(
         &mut self,
+        job_id: u64,
         surface: SurfaceKey,
-        codec: Codec,
-    ) -> Result<&mut VideoDecoder, String> {
-        let needs_open = self
-            .decoders
-            .get(&surface)
-            .is_none_or(|slot| slot.codec != codec);
-        if needs_open {
-            // Drop any previous codec's decoder before opening the new one so old
-            // reference pictures never survive a codec switch.
-            self.decoders.remove(&surface);
-            let decoder = VideoDecoder::open(codec, Hardware::None, 2, false)?;
-            self.decoders
-                .insert(surface, SurfaceDecoderSlot { codec, decoder });
+        track: Track,
+        frame_number: u32,
+        is_idr: bool,
+        bitstream: &[u8],
+    ) -> bool {
+        if codec_for_work_format(track.format).is_none()
+            || bitstream.is_empty()
+            || track.video_width == 0
+            || track.video_height == 0
+            || bitstream.len() > MAX_SURFACE_FRAME_BYTES
+        {
+            self.decode_failure_count += 1;
+            return false;
         }
-        Ok(&mut self
-            .decoders
-            .get_mut(&surface)
-            .expect("inserted slot")
-            .decoder)
+        if self.worker.is_none() && !self.worker_spawn_failed {
+            match WorkDecodeWorker::spawn() {
+                Ok(worker) => self.worker = Some(worker),
+                Err(_) => self.worker_spawn_failed = true,
+            }
+        }
+        if let Some(worker) = self.worker.as_ref() {
+            let queued = worker.enqueue(job_id, surface, track, frame_number, is_idr, bitstream);
+            if !queued {
+                self.decode_failure_count += 1;
+            }
+            return queued;
+        }
+        if self.decode_bitstream(surface, track, frame_number, is_idr, bitstream) {
+            if let Some(frame) = self.frames.get(&surface) {
+                self.sync_completions.push(CompletedDecode {
+                    job_id,
+                    surface,
+                    frame_number: frame.frame_number,
+                    is_idr: frame.is_idr,
+                    width: frame.width,
+                    height: frame.height,
+                    format: frame.format,
+                    hdr: frame.hdr,
+                    full_range: frame.full_range,
+                    kind: DecodeOutcomeKind::Ready,
+                });
+            }
+            true
+        } else {
+            self.sync_completions.push(CompletedDecode::status(
+                job_id,
+                surface,
+                frame_number,
+                is_idr,
+                DecodeOutcomeKind::Failed,
+            ));
+            false
+        }
     }
 
-    /// Decodes one whole-frame H.264 / HEVC / AV1 bitstream picture for `surface` and
-    /// stages the decoded pixel buffer for SDL3 presentation. Returns `false` on any
-    /// decode or format error so the caller requests an IDR.
+    /// Drains all newly completed, superseded, or failed jobs from the background decode
+    /// worker (ordered by `job_id`), moving decoded frames into `self.frames` and recycling
+    /// replaced buffers back to the worker.
+    pub fn drain_async_completions(&mut self) -> Vec<CompletedDecode> {
+        let mut out = std::mem::take(&mut self.sync_completions);
+        let Some(worker) = self.worker.as_ref() else {
+            out.sort_unstable_by_key(|done| done.job_id);
+            return out;
+        };
+        let (failed, ready): (Vec<CompletedDecode>, Vec<(SurfaceKey, MailboxEntry)>) = {
+            let mut state = worker.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+            let failed = std::mem::take(&mut state.failed_jobs);
+            let mut ready = Vec::new();
+            for (surface, mut entry) in std::mem::take(&mut state.mailbox) {
+                let stale = state.shutdown
+                    || entry.global_epoch != state.global_epoch
+                    || state.surface_epochs.get(&surface).copied().unwrap_or(0)
+                        != entry.surface_epoch;
+                if stale {
+                    entry.frame.wipe();
+                    out.push(CompletedDecode::status(
+                        entry.job_id,
+                        surface,
+                        entry.frame.frame_number,
+                        entry.frame.is_idr,
+                        DecodeOutcomeKind::Superseded,
+                    ));
+                } else {
+                    ready.push((surface, entry));
+                }
+            }
+            (failed, ready)
+        };
+        for done in failed {
+            if done.kind == DecodeOutcomeKind::Failed {
+                self.decode_failure_count += 1;
+            }
+            out.push(done);
+        }
+        for (surface, mut entry) in ready {
+            let meta = CompletedDecode {
+                job_id: entry.job_id,
+                surface,
+                frame_number: entry.frame.frame_number,
+                is_idr: entry.frame.is_idr,
+                width: entry.frame.width,
+                height: entry.frame.height,
+                format: entry.frame.format,
+                hdr: entry.frame.hdr,
+                full_range: entry.frame.full_range,
+                kind: DecodeOutcomeKind::Ready,
+            };
+            let frame = std::mem::replace(&mut entry.frame, empty_work_frame(surface));
+            if let Some(prev) = self.frames.insert(surface, frame) {
+                worker.return_spare_frame(surface, prev);
+            }
+            self.pending_clears.remove(&surface);
+            self.dirty_surfaces.insert(surface);
+            self.presented_count += 1;
+            out.push(meta);
+        }
+        out.sort_unstable_by_key(|done| done.job_id);
+        out
+    }
+
+    /// Decodes one whole-frame H.264 / HEVC / AV1 bitstream picture synchronously for
+    /// `surface` and stages the decoded pixel buffer for SDL3 presentation (reusing
+    /// existing per-surface pixel buffers). Returns `false` on any decode or format error
+    /// so the caller requests an IDR.
     pub fn decode_bitstream(
         &mut self,
         surface: SurfaceKey,
@@ -246,65 +1022,30 @@ impl DecodingWorkVideoSink {
         is_idr: bool,
         bitstream: &[u8],
     ) -> bool {
-        let Some(codec) = codec_for_work_format(track.format) else {
-            self.decode_failure_count += 1;
-            return false;
-        };
-        if bitstream.is_empty() || track.video_width == 0 || track.video_height == 0 {
-            self.decode_failure_count += 1;
-            return false;
-        }
-        let Ok(decoder) = self.ensure_decoder(surface, codec) else {
-            self.decode_failure_count += 1;
-            return false;
-        };
-
-        let pts = i64::from(frame_number);
-        let mut status = decoder.send(bitstream, pts);
-        if status == AGAIN {
-            // Drain any held picture and retry the packet once.
-            while matches!(decoder.receive(), Received::Frame(_)) {}
-            status = decoder.send(bitstream, pts);
-        }
-        if status < 0 {
-            // Drop decoder context on stream/decode error so next IDR starts clean.
-            self.decoders.remove(&surface);
-            self.decode_failure_count += 1;
-            return false;
-        }
-
-        let mut latest: Option<DecodedMediaFrame> = None;
-        loop {
-            match decoder.receive() {
-                Received::Frame(pic) => latest = Some(pic),
-                Received::None => break,
-                Received::Error => {
-                    self.decoders.remove(&surface);
-                    self.decode_failure_count += 1;
-                    return false;
-                }
+        let mut target = self.frames.remove(&surface);
+        let ok = decode_bitstream_into(
+            &mut self.decoders,
+            &mut self.hw_fallback_surfaces,
+            &mut target,
+            surface,
+            track,
+            frame_number,
+            is_idr,
+            bitstream,
+        );
+        if ok && let Some(frame) = target {
+            self.frames.insert(surface, frame);
+            self.pending_clears.remove(&surface);
+            self.dirty_surfaces.insert(surface);
+            self.presented_count += 1;
+            true
+        } else {
+            if let Some(mut stale) = target {
+                stale.wipe();
             }
-        }
-
-        let Some(decoded_pic) = latest else {
             self.decode_failure_count += 1;
-            return false;
-        };
-
-        let Some(decoded_frame) =
-            extract_decoded_frame(surface, track, frame_number, is_idr, &decoded_pic)
-        else {
-            self.decode_failure_count += 1;
-            return false;
-        };
-
-        if let Some(mut old) = self.frames.insert(surface, decoded_frame) {
-            old.wipe();
+            false
         }
-        self.pending_clears.remove(&surface);
-        self.dirty_surfaces.insert(surface);
-        self.presented_count += 1;
-        true
     }
 }
 
@@ -324,6 +1065,11 @@ impl WorkVideoSink for DecodingWorkVideoSink {
             old.wipe();
         }
         self.decoders.remove(&surface);
+        self.hw_fallback_surfaces.remove(&surface);
+        self.sync_completions.retain(|done| done.surface != surface);
+        if let Some(worker) = self.worker.as_ref() {
+            worker.clear_surface(surface);
+        }
         self.dirty_surfaces.remove(&surface);
         self.pending_clears.insert(surface);
         self.clear_count += 1;
@@ -334,6 +1080,11 @@ impl WorkVideoSink for DecodingWorkVideoSink {
             old.wipe();
         }
         self.decoders.clear();
+        self.hw_fallback_surfaces.clear();
+        self.sync_completions.clear();
+        if let Some(worker) = self.worker.as_ref() {
+            worker.clear_all();
+        }
         self.dirty_surfaces.clear();
         self.pending_clears.clear();
         self.clear_all_pending = true;
@@ -347,84 +1098,124 @@ impl Drop for DecodingWorkVideoSink {
     }
 }
 
-fn copy_plane_rows(
+fn prepare_reuse_buf(buf: &mut Vec<u8>, total: usize) {
+    if buf.len() > total {
+        volatile_zero_bytes(&mut buf[total..]);
+        buf.truncate(total);
+    } else if buf.capacity() < total {
+        // Zero existing pixels before dropping/reallocating the old backing buffer.
+        volatile_zero_bytes(buf);
+        buf.clear();
+        buf.reserve_exact(total);
+    }
+}
+
+fn copy_plane_rows_into(
     src: *const u8,
     stride: i32,
     row_bytes: usize,
     height: usize,
-) -> Option<Vec<u8>> {
+    dst: &mut Vec<u8>,
+) -> bool {
     if src.is_null() || stride <= 0 || row_bytes == 0 || height == 0 {
-        return None;
+        return false;
     }
     let stride = stride as usize;
     if stride < row_bytes {
-        return None;
+        return false;
     }
-    let total = row_bytes.checked_mul(height)?;
-    if total > MAX_SURFACE_FRAME_BYTES {
-        return None;
-    }
-    let mut out = vec![0u8; total];
-    for row in 0..height {
-        // SAFETY: FFmpeg guarantees `src` holds at least `height * stride` readable bytes.
-        let src_row = unsafe { std::slice::from_raw_parts(src.add(row * stride), row_bytes) };
-        let dst_start = row * row_bytes;
-        out[dst_start..dst_start + row_bytes].copy_from_slice(src_row);
-    }
-    Some(out)
-}
-
-#[inline]
-fn ycbcr_to_rgba(y_norm: f32, cb_norm: f32, cr_norm: f32, colorspace: u8) -> [u8; 4] {
-    let (kr, kb) = match colorspace {
-        COLORSPACE_REC_601 => (0.299f32, 0.114f32),
-        COLORSPACE_REC_2020 => (0.2627f32, 0.0593f32),
-        _ => (0.2126f32, 0.0722f32), // Rec. 709 default
+    let Some(total) = row_bytes.checked_mul(height) else {
+        return false;
     };
-    let kg = 1.0 - kr - kb;
-    let r = y_norm + 2.0 * (1.0 - kr) * cr_norm;
-    let b = y_norm + 2.0 * (1.0 - kb) * cb_norm;
-    let g =
-        y_norm - (2.0 * kb * (1.0 - kb) / kg) * cb_norm - (2.0 * kr * (1.0 - kr) / kg) * cr_norm;
-    [
-        (r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
-        (g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
-        (b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
-        255,
-    ]
-}
-
-#[inline]
-fn normalize_8bit(y: u8, u: u8, v: u8, full_range: bool) -> (f32, f32, f32) {
-    if full_range {
-        (
-            f32::from(y) / 255.0,
-            (f32::from(u) - 128.0) / 255.0,
-            (f32::from(v) - 128.0) / 255.0,
-        )
-    } else {
-        (
-            (f32::from(y) - 16.0) / 219.0,
-            (f32::from(u) - 128.0) / 224.0,
-            (f32::from(v) - 128.0) / 224.0,
-        )
+    if total > MAX_SURFACE_FRAME_BYTES {
+        return false;
     }
+    prepare_reuse_buf(dst, total);
+    if stride == row_bytes {
+        // SAFETY: FFmpeg guarantees `src` holds at least `height * stride` readable bytes,
+        // and `stride == row_bytes` so `height * stride == total`.
+        let src_all = unsafe { std::slice::from_raw_parts(src, total) };
+        if dst.len() == total {
+            dst.copy_from_slice(src_all);
+        } else {
+            dst.clear();
+            dst.extend_from_slice(src_all);
+        }
+        return true;
+    }
+    if dst.len() == total {
+        for row in 0..height {
+            // SAFETY: FFmpeg guarantees `src` holds at least `height * stride` readable bytes.
+            let src_row = unsafe { std::slice::from_raw_parts(src.add(row * stride), row_bytes) };
+            let off = row * row_bytes;
+            dst[off..off + row_bytes].copy_from_slice(src_row);
+        }
+    } else {
+        dst.clear();
+        for row in 0..height {
+            // SAFETY: FFmpeg guarantees `src` holds at least `height * stride` readable bytes.
+            let src_row = unsafe { std::slice::from_raw_parts(src.add(row * stride), row_bytes) };
+            dst.extend_from_slice(src_row);
+        }
+    }
+    true
 }
 
-#[inline]
-fn normalize_10bit(y: u16, u: u16, v: u16, full_range: bool) -> (f32, f32, f32) {
-    if full_range {
-        (
-            f32::from(y) / 1023.0,
-            (f32::from(u) - 512.0) / 1023.0,
-            (f32::from(v) - 512.0) / 1023.0,
-        )
-    } else {
-        (
-            (f32::from(y) - 64.0) / 876.0,
-            (f32::from(u) - 512.0) / 896.0,
-            (f32::from(v) - 512.0) / 896.0,
-        )
+const YUV_FP_SHIFT: i32 = 14;
+const YUV_FP_SCALE: f64 = (1 << YUV_FP_SHIFT) as f64;
+const YUV_FP_HALF: i32 = 1 << (YUV_FP_SHIFT - 1);
+
+#[derive(Clone, Copy)]
+struct YuvToRgbaCoeffs {
+    y_bias: i32,
+    c_bias: i32,
+    cy: i32,
+    cr_r: i32,
+    cb_g: i32,
+    cr_g: i32,
+    cb_b: i32,
+}
+
+impl YuvToRgbaCoeffs {
+    fn new(colorspace: u8, full_range: bool, ten_bit: bool) -> Self {
+        let (kr, kb): (f64, f64) = match colorspace {
+            COLORSPACE_REC_601 => (0.299, 0.114),
+            COLORSPACE_REC_2020 => (0.2627, 0.0593),
+            _ => (0.2126, 0.0722), // Rec. 709 default
+        };
+        let kg = 1.0 - kr - kb;
+        let (y_bias, c_bias, y_range, c_range) = match (ten_bit, full_range) {
+            (false, true) => (0, 128, 255.0, 255.0),
+            (false, false) => (16, 128, 219.0, 224.0),
+            (true, true) => (0, 512, 1023.0, 1023.0),
+            (true, false) => (64, 512, 876.0, 896.0),
+        };
+        let fp = |v: f64| (v * YUV_FP_SCALE).round() as i32;
+        Self {
+            y_bias,
+            c_bias,
+            cy: fp(255.0 / y_range),
+            cr_r: fp(255.0 * 2.0 * (1.0 - kr) / c_range),
+            cb_g: fp(-255.0 * (2.0 * kb * (1.0 - kb) / kg) / c_range),
+            cr_g: fp(-255.0 * (2.0 * kr * (1.0 - kr) / kg) / c_range),
+            cb_b: fp(255.0 * 2.0 * (1.0 - kb) / c_range),
+        }
+    }
+
+    #[inline(always)]
+    fn convert(self, y: u16, u: u16, v: u16) -> [u8; 4] {
+        let yv = (i32::from(y) - self.y_bias) * self.cy + YUV_FP_HALF;
+        let cb = i32::from(u) - self.c_bias;
+        let cr = i32::from(v) - self.c_bias;
+        let r = (yv + self.cr_r * cr) >> YUV_FP_SHIFT;
+        let g = (yv + self.cb_g * cb + self.cr_g * cr) >> YUV_FP_SHIFT;
+        let b = (yv + self.cb_b * cb) >> YUV_FP_SHIFT;
+        [
+            r.clamp(0, 255) as u8,
+            g.clamp(0, 255) as u8,
+            b.clamp(0, 255) as u8,
+            255,
+        ]
     }
 }
 
@@ -438,11 +1229,12 @@ struct PlanarSpec {
     colorspace: u8,
 }
 
-fn convert_planar_to_rgba32(
+fn convert_planar_to_rgba32_into(
     spec: PlanarSpec,
     data: [*mut u8; 3],
     linesize: [i32; 3],
-) -> Option<DecodedWorkPixels> {
+    rgba: &mut Vec<u8>,
+) -> Option<usize> {
     let PlanarSpec {
         width,
         height,
@@ -478,11 +1270,13 @@ fn convert_planar_to_rgba32(
         return None;
     }
 
-    let mut rgba = vec![0u8; total];
+    prepare_reuse_buf(rgba, total);
+    let coeffs = YuvToRgbaCoeffs::new(colorspace, full_range, ten_bit);
     let shift = if high_bits_16 { 6 } else { 0 };
+    let dst_ptr = rgba.as_mut_ptr();
     for y in 0..height {
-        let cy = if chroma444 { y } else { y / 2 };
-        let dst_row = &mut rgba[y * pitch..(y + 1) * pitch];
+        let cy = if chroma444 { y } else { y >> 1 };
+        let row_off = y * pitch;
         if ten_bit {
             // SAFETY: FFmpeg guarantees plane 0 (`data[0]`) holds at least `height * y_stride` readable bytes,
             // and `y_stride >= width * 2` was checked above.
@@ -496,13 +1290,15 @@ fn convert_planar_to_rgba32(
             let v_row =
                 unsafe { std::slice::from_raw_parts(data[2].add(cy * v_stride), chroma_w * 2) };
             for x in 0..width {
-                let cx = if chroma444 { x } else { x / 2 };
-                let yv = u16::from_le_bytes([y_row[x * 2], y_row[x * 2 + 1]]) >> shift;
-                let uv = u16::from_le_bytes([u_row[cx * 2], u_row[cx * 2 + 1]]) >> shift;
-                let vv = u16::from_le_bytes([v_row[cx * 2], v_row[cx * 2 + 1]]) >> shift;
-                let (yn, cb, cr) = normalize_10bit(yv & 0x3FF, uv & 0x3FF, vv & 0x3FF, full_range);
-                let px = ycbcr_to_rgba(yn, cb, cr, colorspace);
-                dst_row[x * 4..x * 4 + 4].copy_from_slice(&px);
+                let cx = if chroma444 { x } else { x >> 1 };
+                let yv = (u16::from_le_bytes([y_row[x * 2], y_row[x * 2 + 1]]) >> shift) & 0x3FF;
+                let uv = (u16::from_le_bytes([u_row[cx * 2], u_row[cx * 2 + 1]]) >> shift) & 0x3FF;
+                let vv = (u16::from_le_bytes([v_row[cx * 2], v_row[cx * 2 + 1]]) >> shift) & 0x3FF;
+                let px = coeffs.convert(yv, uv, vv);
+                // SAFETY: `prepare_reuse_buf` ensured `rgba.capacity() >= total`, and `row_off + x * 4 + 4 <= total`.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(px.as_ptr(), dst_ptr.add(row_off + x * 4), 4);
+                }
             }
         } else {
             // SAFETY: FFmpeg guarantees plane 0 (`data[0]`) holds at least `height * y_stride` readable bytes,
@@ -514,25 +1310,34 @@ fn convert_planar_to_rgba32(
             // SAFETY: FFmpeg guarantees plane 2 (`data[2]`) holds at least `chroma_h * v_stride` readable bytes,
             // and `v_stride >= chroma_w` was checked above.
             let v_row = unsafe { std::slice::from_raw_parts(data[2].add(cy * v_stride), chroma_w) };
-            for x in 0..width {
-                let cx = if chroma444 { x } else { x / 2 };
-                let (yn, cb, cr) = normalize_8bit(y_row[x], u_row[cx], v_row[cx], full_range);
-                let px = ycbcr_to_rgba(yn, cb, cr, colorspace);
-                dst_row[x * 4..x * 4 + 4].copy_from_slice(&px);
+            for (x, &yv) in y_row.iter().enumerate().take(width) {
+                let cx = if chroma444 { x } else { x >> 1 };
+                let px = coeffs.convert(
+                    u16::from(yv),
+                    u16::from(u_row[cx]),
+                    u16::from(v_row[cx]),
+                );
+                // SAFETY: `prepare_reuse_buf` ensured `rgba.capacity() >= total`, and `row_off + x * 4 + 4 <= total`.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(px.as_ptr(), dst_ptr.add(row_off + x * 4), 4);
+                }
             }
         }
     }
-    Some(DecodedWorkPixels::Rgba32 { bytes: rgba, pitch })
+    // SAFETY: every byte in `0..total` was unconditionally initialized above.
+    unsafe { rgba.set_len(total) };
+    Some(pitch)
 }
 
-fn convert_p010_to_rgba32(
+fn convert_p010_to_rgba32_into(
     width: usize,
     height: usize,
     data: [*mut u8; 3],
     linesize: [i32; 3],
     full_range: bool,
     colorspace: u8,
-) -> Option<DecodedWorkPixels> {
+    rgba: &mut Vec<u8>,
+) -> Option<usize> {
     if data[0].is_null() || data[1].is_null() || linesize[0] <= 0 || linesize[1] <= 0 {
         return None;
     }
@@ -547,10 +1352,12 @@ fn convert_p010_to_rgba32(
     if y_stride < width * 2 || uv_stride < chroma_w * 4 {
         return None;
     }
-    let mut rgba = vec![0u8; total];
+    prepare_reuse_buf(rgba, total);
+    let coeffs = YuvToRgbaCoeffs::new(colorspace, full_range, true);
+    let dst_ptr = rgba.as_mut_ptr();
     for y in 0..height {
-        let cy = y / 2;
-        let dst_row = &mut rgba[y * pitch..(y + 1) * pitch];
+        let cy = y >> 1;
+        let row_off = y * pitch;
         // SAFETY: FFmpeg guarantees P010 luma plane (`data[0]`) holds at least `height * y_stride` readable bytes,
         // and `y_stride >= width * 2` was checked above.
         let y_row = unsafe { std::slice::from_raw_parts(data[0].add(y * y_stride), width * 2) };
@@ -559,47 +1366,211 @@ fn convert_p010_to_rgba32(
         let uv_row =
             unsafe { std::slice::from_raw_parts(data[1].add(cy * uv_stride), chroma_w * 4) };
         for x in 0..width {
-            let cx = x / 2;
+            let cx = x >> 1;
             let yv = u16::from_le_bytes([y_row[x * 2], y_row[x * 2 + 1]]) >> 6;
             let uv = u16::from_le_bytes([uv_row[cx * 4], uv_row[cx * 4 + 1]]) >> 6;
             let vv = u16::from_le_bytes([uv_row[cx * 4 + 2], uv_row[cx * 4 + 3]]) >> 6;
-            let (yn, cb, cr) = normalize_10bit(yv, uv, vv, full_range);
-            let px = ycbcr_to_rgba(yn, cb, cr, colorspace);
-            dst_row[x * 4..x * 4 + 4].copy_from_slice(&px);
+            let px = coeffs.convert(yv, uv, vv);
+            // SAFETY: `prepare_reuse_buf` ensured `rgba.capacity() >= total`, and `row_off + x * 4 + 4 <= total`.
+            unsafe {
+                std::ptr::copy_nonoverlapping(px.as_ptr(), dst_ptr.add(row_off + x * 4), 4);
+            }
         }
     }
-    Some(DecodedWorkPixels::Rgba32 { bytes: rgba, pitch })
+    // SAFETY: every byte in `0..total` was unconditionally initialized above.
+    unsafe { rgba.set_len(total) };
+    Some(pitch)
 }
 
-fn extract_decoded_frame(
+struct TransferredAvFrame(*mut AVFrame);
+
+impl Drop for TransferredAvFrame {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: `self.0` was allocated by `av_frame_alloc` and is exclusively owned here.
+            unsafe { av_frame_free(&mut self.0) };
+        }
+    }
+}
+
+fn frame_kind_from_av_pix_fmt(format: AVPixelFormat) -> Option<i32> {
+    match format {
+        AV_PIX_FMT_YUV420P | AV_PIX_FMT_YUVJ420P => Some(FRAME_YUV420P),
+        AV_PIX_FMT_NV12 => Some(FRAME_NV12),
+        AV_PIX_FMT_P010LE => Some(FRAME_P010),
+        AV_PIX_FMT_YUV444P | AV_PIX_FMT_YUVJ444P => Some(FRAME_YUV444P),
+        AV_PIX_FMT_YUV420P10LE => Some(FRAME_YUV420P10),
+        AV_PIX_FMT_YUV444P10LE => Some(FRAME_YUV444P10),
+        AV_PIX_FMT_YUV444P16LE => Some(FRAME_YUV444P16),
+        _ => None,
+    }
+}
+
+type CpuTransferredFrame = (
+    TransferredAvFrame,
+    i32,
+    usize,
+    usize,
+    [*mut u8; 3],
+    [i32; 3],
+    i32,
+    bool,
+);
+
+fn is_yuvj_full_range(format: AVPixelFormat) -> bool {
+    matches!(format, AV_PIX_FMT_YUVJ420P | AV_PIX_FMT_YUVJ444P)
+}
+
+fn transfer_hw_frame_to_cpu(decoded: &DecodedMediaFrame) -> Option<CpuTransferredFrame> {
+    let raw = decoded.raw_ptr()?;
+    // SAFETY: `raw` is a live `AVFrame` owned by `decoded`.
+    let has_hw_ctx = unsafe { !(*raw).hw_frames_ctx.is_null() };
+    if !has_hw_ctx {
+        return None;
+    }
+    // SAFETY: allocates an empty `AVFrame` immediately wrapped in `TransferredAvFrame` for RAII free.
+    let dst = TransferredAvFrame(unsafe { av_frame_alloc() });
+    if dst.0.is_null() {
+        return None;
+    }
+    // SAFETY: `dst.0` is an empty `AVFrame` and `raw` is a live hardware `AVFrame`.
+    let status = unsafe { av_hwframe_transfer_data(dst.0, raw, 0) };
+    if status < 0 {
+        return None;
+    }
+    // SAFETY: both `dst.0` and `raw` are live `AVFrame`s; copy color range/space and metadata props.
+    if unsafe { av_frame_copy_props(dst.0, raw) } < 0 {
+        return None;
+    }
+    // SAFETY: `av_hwframe_transfer_data` succeeded and populated `dst.0` with CPU plane pointers.
+    let (width, height, format, data, linesize, color_range) = unsafe {
+        let f = &*dst.0;
+        (
+            f.width,
+            f.height,
+            f.format as AVPixelFormat,
+            [f.data[0], f.data[1], f.data[2]],
+            [f.linesize[0], f.linesize[1], f.linesize[2]],
+            f.color_range as i32,
+        )
+    };
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let kind = frame_kind_from_av_pix_fmt(format)?;
+    let yuvj_full_range = is_yuvj_full_range(format);
+    Some((
+        dst,
+        kind,
+        width as usize,
+        height as usize,
+        data,
+        linesize,
+        color_range,
+        yuvj_full_range,
+    ))
+}
+
+fn take_reusable_rgba(target: &mut Option<DecodedWorkFrame>) -> Vec<u8> {
+    match target.take() {
+        Some(mut old) => match &mut old.pixels {
+            DecodedWorkPixels::Rgba32 { bytes, .. } => std::mem::take(bytes),
+            other => {
+                other.wipe();
+                Vec::new()
+            }
+        },
+        None => Vec::new(),
+    }
+}
+
+fn extract_decoded_frame_into(
     surface: SurfaceKey,
     track: Track,
     frame_number: u32,
     is_idr: bool,
     decoded: &DecodedMediaFrame,
-) -> Option<DecodedWorkFrame> {
+    target: &mut Option<DecodedWorkFrame>,
+) -> bool {
     let info = decoded.info();
-    if info.width <= 0 || info.height <= 0 {
-        return None;
-    }
-    let width = info.width as usize;
-    let height = info.height as usize;
-    let full_range = track.full_range || info.color_range == 2;
+    let (_transferred, kind, width, height, data, linesize, color_range, yuvj_full_range) =
+        match info.kind {
+            FRAME_YUV420P | FRAME_NV12 | FRAME_P010 | FRAME_YUV444P | FRAME_YUV420P10
+            | FRAME_YUV444P10 | FRAME_YUV444P16 => {
+                if info.width <= 0 || info.height <= 0 {
+                    return false;
+                }
+                let raw_yuvj = decoded.raw_ptr().is_some_and(|raw| {
+                    // SAFETY: `raw` is a live `AVFrame` owned by `decoded`.
+                    let format = unsafe { (*raw).format as AVPixelFormat };
+                    is_yuvj_full_range(format)
+                });
+                (
+                    None,
+                    info.kind,
+                    info.width as usize,
+                    info.height as usize,
+                    info.data,
+                    info.linesize,
+                    info.color_range,
+                    raw_yuvj,
+                )
+            }
+            _ => {
+                let Some((dst, kind, w, h, data, linesize, cr, yuvj)) =
+                    transfer_hw_frame_to_cpu(decoded)
+                else {
+                    return false;
+                };
+                (
+                    Some(dst),
+                    kind,
+                    w,
+                    h,
+                    data,
+                    linesize,
+                    if cr != 0 { cr } else { info.color_range },
+                    yuvj,
+                )
+            }
+        };
+    let full_range = track.full_range || color_range == 2 || yuvj_full_range;
     let colorspace = track.colorspace;
 
-    let pixels = match info.kind {
+    let pixels = match kind {
         FRAME_YUV420P => {
             let cw = width.div_ceil(2);
             let ch = height.div_ceil(2);
-            let total = width
-                .checked_mul(height)?
-                .checked_add(cw.checked_mul(ch)?.checked_mul(2)?)?;
+            let Some(total) = width
+                .checked_mul(height)
+                .and_then(|y| cw.checked_mul(ch)?.checked_mul(2)?.checked_add(y))
+            else {
+                return false;
+            };
             if total > MAX_SURFACE_FRAME_BYTES {
-                return None;
+                return false;
             }
-            let y = copy_plane_rows(info.data[0], info.linesize[0], width, height)?;
-            let u = copy_plane_rows(info.data[1], info.linesize[1], cw, ch)?;
-            let v = copy_plane_rows(info.data[2], info.linesize[2], cw, ch)?;
+            let (mut y, mut u, mut v) = match target.take() {
+                Some(mut old) => match &mut old.pixels {
+                    DecodedWorkPixels::Yuv420p { y, u, v, .. } => {
+                        (std::mem::take(y), std::mem::take(u), std::mem::take(v))
+                    }
+                    other => {
+                        other.wipe();
+                        (Vec::new(), Vec::new(), Vec::new())
+                    }
+                },
+                None => (Vec::new(), Vec::new(), Vec::new()),
+            };
+            if !copy_plane_rows_into(data[0], linesize[0], width, height, &mut y)
+                || !copy_plane_rows_into(data[1], linesize[1], cw, ch, &mut u)
+                || !copy_plane_rows_into(data[2], linesize[2], cw, ch, &mut v)
+            {
+                volatile_zero_bytes(&mut y);
+                volatile_zero_bytes(&mut u);
+                volatile_zero_bytes(&mut v);
+                return false;
+            }
             DecodedWorkPixels::Yuv420p {
                 y,
                 u,
@@ -612,15 +1583,37 @@ fn extract_decoded_frame(
         }
         FRAME_NV12 => {
             let ch = height.div_ceil(2);
-            let uv_row_bytes = width.div_ceil(2).checked_mul(2)?;
-            let total = width
-                .checked_mul(height)?
-                .checked_add(uv_row_bytes.checked_mul(ch)?)?;
+            let Some(uv_row_bytes) = width.div_ceil(2).checked_mul(2) else {
+                return false;
+            };
+            let Some(total) = width
+                .checked_mul(height)
+                .and_then(|y| uv_row_bytes.checked_mul(ch)?.checked_add(y))
+            else {
+                return false;
+            };
             if total > MAX_SURFACE_FRAME_BYTES {
-                return None;
+                return false;
             }
-            let y = copy_plane_rows(info.data[0], info.linesize[0], width, height)?;
-            let uv = copy_plane_rows(info.data[1], info.linesize[1], uv_row_bytes, ch)?;
+            let (mut y, mut uv) = match target.take() {
+                Some(mut old) => match &mut old.pixels {
+                    DecodedWorkPixels::Nv12 { y, uv, .. } => {
+                        (std::mem::take(y), std::mem::take(uv))
+                    }
+                    other => {
+                        other.wipe();
+                        (Vec::new(), Vec::new())
+                    }
+                },
+                None => (Vec::new(), Vec::new()),
+            };
+            if !copy_plane_rows_into(data[0], linesize[0], width, height, &mut y)
+                || !copy_plane_rows_into(data[1], linesize[1], uv_row_bytes, ch, &mut uv)
+            {
+                volatile_zero_bytes(&mut y);
+                volatile_zero_bytes(&mut uv);
+                return false;
+            }
             DecodedWorkPixels::Nv12 {
                 y,
                 uv,
@@ -630,73 +1623,50 @@ fn extract_decoded_frame(
                 colorspace,
             }
         }
-        FRAME_P010 => convert_p010_to_rgba32(
-            width,
-            height,
-            info.data,
-            info.linesize,
-            full_range,
-            colorspace,
-        )?,
-        FRAME_YUV444P => convert_planar_to_rgba32(
-            PlanarSpec {
-                width,
-                height,
-                chroma444: true,
-                ten_bit: false,
-                high_bits_16: false,
-                full_range,
-                colorspace,
-            },
-            info.data,
-            info.linesize,
-        )?,
-        FRAME_YUV420P10 => convert_planar_to_rgba32(
-            PlanarSpec {
-                width,
-                height,
-                chroma444: false,
-                ten_bit: true,
-                high_bits_16: false,
-                full_range,
-                colorspace,
-            },
-            info.data,
-            info.linesize,
-        )?,
-        FRAME_YUV444P10 => convert_planar_to_rgba32(
-            PlanarSpec {
-                width,
-                height,
-                chroma444: true,
-                ten_bit: true,
-                high_bits_16: false,
-                full_range,
-                colorspace,
-            },
-            info.data,
-            info.linesize,
-        )?,
-        FRAME_YUV444P16 => convert_planar_to_rgba32(
-            PlanarSpec {
-                width,
-                height,
-                chroma444: true,
-                ten_bit: true,
-                high_bits_16: true,
-                full_range,
-                colorspace,
-            },
-            info.data,
-            info.linesize,
-        )?,
-        _ => return None,
+        FRAME_P010 => {
+            let mut rgba = take_reusable_rgba(target);
+            let Some(pitch) =
+                convert_p010_to_rgba32_into(width, height, data, linesize, full_range, colorspace, &mut rgba)
+            else {
+                volatile_zero_bytes(&mut rgba);
+                return false;
+            };
+            DecodedWorkPixels::Rgba32 { bytes: rgba, pitch }
+        }
+        FRAME_YUV444P | FRAME_YUV420P10 | FRAME_YUV444P10 | FRAME_YUV444P16 => {
+            let (chroma444, ten_bit, high_bits_16) = match kind {
+                FRAME_YUV444P => (true, false, false),
+                FRAME_YUV420P10 => (false, true, false),
+                FRAME_YUV444P10 => (true, true, false),
+                _ => (true, true, true),
+            };
+            let mut rgba = take_reusable_rgba(target);
+            let Some(pitch) = convert_planar_to_rgba32_into(
+                PlanarSpec {
+                    width,
+                    height,
+                    chroma444,
+                    ten_bit,
+                    high_bits_16,
+                    full_range,
+                    colorspace,
+                },
+                data,
+                linesize,
+                &mut rgba,
+            ) else {
+                volatile_zero_bytes(&mut rgba);
+                return false;
+            };
+            DecodedWorkPixels::Rgba32 { bytes: rgba, pitch }
+        }
+        _ => return false,
     };
 
-    Some(DecodedWorkFrame {
+    *target = Some(DecodedWorkFrame {
         surface,
-        width: info.width as u32,
-        height: info.height as u32,
+        width: width as u32,
+        height: height as u32,
         format: track.format,
         hdr: track.hdr,
         full_range,
@@ -704,7 +1674,8 @@ fn extract_decoded_frame(
         frame_number,
         is_idr,
         pixels,
-    })
+    });
+    true
 }
 
 /// Metadata and pixel/bitstream state for one presented workstation surface.
@@ -719,8 +1690,15 @@ pub struct PresentedSurfaceFrame {
     pub full_range: bool,
     pub frame_number: u32,
     pub is_idr: bool,
-    /// Last decoded/staged frame payload bytes; wiped immediately on clear/detach.
+    /// Last decoded/staged frame payload bytes; wiped immediately on clear/detach/drop.
     pub payload: Vec<u8>,
+}
+
+impl Drop for PresentedSurfaceFrame {
+    fn drop(&mut self) {
+        volatile_zero_bytes(&mut self.payload);
+        self.payload.clear();
+    }
 }
 
 /// Sink notified when a workstation video frame is presented or cleared on a surface.
@@ -728,6 +1706,12 @@ pub trait WorkVideoSink {
     /// Decodes/uploads a frame for `surface` with negotiated `track` parameters.
     /// Returning `false` reports decode/present failure so the caller requests an IDR.
     fn present_frame(&mut self, surface: SurfaceKey, track: Track, frame: &Frame) -> bool;
+
+    /// Whether [`WorkVideoAdapter`] should retain a copy of the encoded bitstream in
+    /// [`PresentedSurfaceFrame::payload`]. Decoding sinks hold pixels and do not read it.
+    fn retains_encoded_payload(&self) -> bool {
+        false
+    }
 
     /// Immediately clears any presented pixels on `surface` (e.g. black/blank frame).
     fn clear_surface(&mut self, surface: SurfaceKey);
@@ -787,6 +1771,7 @@ impl WorkVideoAdapter {
         let mut staged: Option<PresentedSurfaceFrame> = None;
 
         let needs_idr = self.needs_idr(surface);
+        let retain_payload = sink.retains_encoded_payload();
         let result = video.present(controller, picture, |track, frame| {
             // H2: When a keyframe was requested (e.g. after focus-loss clearing), reject
             // non-IDR delta frames until an independent IDR frame arrives cleanly.
@@ -797,7 +1782,7 @@ impl WorkVideoAdapter {
                 return false;
             }
             let data = frame.data();
-            let payload = if data.len() <= MAX_SURFACE_FRAME_BYTES {
+            let payload = if retain_payload && data.len() <= MAX_SURFACE_FRAME_BYTES {
                 data.to_vec()
             } else {
                 Vec::new()
@@ -863,6 +1848,11 @@ impl WorkVideoAdapter {
     /// Marks `surface` as needing a keyframe.
     pub fn mark_idr_needed(&mut self, surface: SurfaceKey) {
         self.idr_requested.insert(surface, true);
+    }
+
+    /// Clears the keyframe-needed flag for `surface` after a frame presents cleanly.
+    pub fn clear_idr_needed(&mut self, surface: SurfaceKey) {
+        self.idr_requested.remove(&surface);
     }
 
     /// Immediately wipes and drops the buffered frame for `surface` and notifies `sink`.

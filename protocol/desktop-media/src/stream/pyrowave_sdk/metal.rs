@@ -23,7 +23,12 @@ unsafe extern "C" {
     fn nj_pyrowave_clear(handle: *mut c_void);
     fn nj_pyrowave_push(handle: *mut c_void, data: *const u8, size: usize) -> i32;
     fn nj_pyrowave_ready(handle: *mut c_void, partial: bool) -> bool;
-    fn nj_pyrowave_decode(handle: *mut c_void, planes: *const *mut c_void) -> i32;
+    fn nj_pyrowave_decode(
+        handle: *mut c_void,
+        device: *mut SDL_GPUDevice,
+        gpu_textures: *const *mut SDL_GPUTexture,
+        for_write: TextureForWrite,
+    ) -> i32;
 }
 
 struct Decoder(*mut c_void);
@@ -191,17 +196,17 @@ impl GpuDecoder {
     }
 
     pub fn decode(&mut self, set: usize) -> Result<(), String> {
-        // SAFETY: The caller holds the lease. SDL cycles any texture still in use by an
-        // earlier draw. The command buffer retains all three Metal textures on submission.
+        // SAFETY: The caller holds the lease. The bridge waits for an available decode slot
+        // before calling `for_write` so SDL never cycles a texture ahead of the semaphore
+        // wait. The command buffer retains all three Metal textures on submission.
         let result = unsafe {
-            let planes = self
-                .textures
-                .set(set)
-                .map(|texture| (self.for_write)(self.textures.device, texture));
-            if planes.iter().any(|texture| texture.is_null()) {
-                return Err("SDL could not prepare the PyroWave Metal textures".into());
-            }
-            nj_pyrowave_decode(self.decoder.0, planes.as_ptr())
+            let gpu_textures = self.textures.set(set);
+            nj_pyrowave_decode(
+                self.decoder.0,
+                self.textures.device,
+                gpu_textures.as_ptr(),
+                self.for_write,
+            )
         };
         if result != 0 {
             self.stalled = true;

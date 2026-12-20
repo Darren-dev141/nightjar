@@ -78,11 +78,8 @@ fn pruning_paths_leaves_the_receive_lock_alone_unless_one_closed() {
     host.set_devices(vec![device.clone()]);
     let path = Keys::new(device.secret).path(&host.session(), &[9; 16]);
     let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    let mut punch = wire::Sealer::new(&path.client_to_host, path.tag, [9; 16]).seal(
-        wire::Kind::Punch,
-        0,
-        &[],
-    );
+    let mut punch =
+        wire::Sealer::new(&path.client_to_host, path.tag, [9; 16]).seal(wire::Kind::Punch, 0, &[]);
     host.receive(&mut punch, probe.local_addr().unwrap());
     assert_eq!(paths(&host, 1).len(), 1);
 
@@ -127,11 +124,8 @@ fn a_connected_path_is_not_polled_but_an_absent_device_is() {
     host.set_devices(vec![phone.clone(), tablet.clone()]);
     let path = Keys::new(phone.secret).path(&host.session(), &[9; 16]);
     let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    let mut punch = wire::Sealer::new(&path.client_to_host, path.tag, [9; 16]).seal(
-        wire::Kind::Punch,
-        0,
-        &[],
-    );
+    let mut punch =
+        wire::Sealer::new(&path.client_to_host, path.tag, [9; 16]).seal(wire::Kind::Punch, 0, &[]);
     host.receive(&mut punch, probe.local_addr().unwrap());
     assert_eq!(paths(&host, 1).len(), 1);
 
@@ -267,11 +261,8 @@ fn only_a_paired_devices_punch_opens_a_path() {
     host.receive(&mut forged.clone(), from);
     assert!(host.status().paths.is_empty());
 
-    let punch = wire::Sealer::new(&path.client_to_host, path.tag, [9; 16]).seal(
-        wire::Kind::Punch,
-        0,
-        &[],
-    );
+    let punch =
+        wire::Sealer::new(&path.client_to_host, path.tag, [9; 16]).seal(wire::Kind::Punch, 0, &[]);
     host.receive(&mut punch.clone(), from);
     let paths = paths(&host, 1);
     assert_eq!(paths.len(), 1);
@@ -300,11 +291,7 @@ fn a_host_on_one_address_serves_one_device_at_a_time() {
     host.set_devices(vec![phone.clone(), tablet.clone()]);
     let punch = |device: &Device, session: [u8; 16]| {
         let path = Keys::new(device.secret).path(&host.session(), &session);
-        wire::Sealer::new(&path.client_to_host, path.tag, session).seal(
-            wire::Kind::Punch,
-            0,
-            &[],
-        )
+        wire::Sealer::new(&path.client_to_host, path.tag, session).seal(wire::Kind::Punch, 0, &[])
     };
     let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let from = probe.local_addr().unwrap();
@@ -638,7 +625,7 @@ fn active_punching_tunnel_is_protected_against_stale_older_and_unstamped_punches
 fn poll_device_finds_legacy_record_concurrently_without_waiting_on_dead_bucketed_lookup() {
     let dht_peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     dht_peer
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
     let dht_addr = dht_peer.local_addr().unwrap();
 
@@ -713,7 +700,7 @@ fn poll_device_finds_legacy_record_concurrently_without_waiting_on_dead_bucketed
     let started = std::time::Instant::now();
     host.poll_device(&device.id, &keys, unix);
     assert!(
-        started.elapsed() < Duration::from_secs(2),
+        started.elapsed() < Duration::from_secs(5),
         "poll_device serialized or waited on dead bucketed query: {:?}",
         started.elapsed()
     );

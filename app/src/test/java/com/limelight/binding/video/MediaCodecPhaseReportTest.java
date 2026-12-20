@@ -281,19 +281,28 @@ public class MediaCodecPhaseReportTest {
             assertEquals("no extra hold beyond earliest reachable V+4p",
                     f3, renderer.vsyncPacer.refreshSlotHandoffNs(f3, stamp3));
 
-            // Subsequent on-time turns must shed back to immediate releaseNs rather than
-            // self-sustaining future targets indefinitely once the held frame clears.
+            // Subsequent on-time turns whose previous planned target is still ahead of releaseNs
+            // (because presentation deadline > one refresh) must keep stamping distinct vsync
+            // turns instead of clamping to previousTargetNs + 1 and colliding in SurfaceFlinger.
             long sync3 = VSYNC_NS + 2 * period;
             renderer.onFrameTimeline(sync3, sync3 + 2 * period, sync3 + 2 * period - leadNs);
             long f4 = sync3 + 6_700_000L;
+            assertTrue("expected3 is still ahead of f4", expected3 > f4);
             long stamp4 = renderer.vsyncPacer.latencyDisplayNs(f4);
-            assertEquals(expected3 + 1, stamp4);
+            long expected4 = VSYNC_NS + 5 * period - period / 2;
+            assertEquals("must keep distinct V+5p turn instead of colliding with V+4p", expected4, stamp4);
+            assertEquals("no extra hold beyond earliest reachable V+5p",
+                    f4, renderer.vsyncPacer.refreshSlotHandoffNs(f4, stamp4));
 
             long sync4 = VSYNC_NS + 3 * period;
             renderer.onFrameTimeline(sync4, sync4 + 2 * period, sync4 + 2 * period - leadNs);
             long f5 = sync4 + 6_700_000L;
-            assertEquals("must return to immediate releaseNs after clearing pending held turn",
-                    f5, renderer.vsyncPacer.latencyDisplayNs(f5));
+            assertTrue("expected4 is still ahead of f5", expected4 > f5);
+            long stamp5 = renderer.vsyncPacer.latencyDisplayNs(f5);
+            long expected5 = VSYNC_NS + 6 * period - period / 2;
+            assertEquals("must keep distinct V+6p turn instead of colliding with V+5p", expected5, stamp5);
+            assertTrue("stamped turns stay strictly spaced by one refresh",
+                    stamp4 - stamp3 == period && stamp5 - stamp4 == period);
         }
     }
 

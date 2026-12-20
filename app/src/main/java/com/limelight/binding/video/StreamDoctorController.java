@@ -67,6 +67,9 @@ public final class StreamDoctorController {
         /** The host's doctor set the bitrate to {@code kbps}. */
         void hostBitrateApplied(int kbps);
 
+        /** The host's doctor toggled Wi-Fi keep-awake live ({@code enabled}). */
+        default void hostWifiKeepAwakeApplied(boolean enabled) {}
+
         /** A refusal in the host's words. */
         String describe(NativeApiException error);
     }
@@ -368,6 +371,8 @@ public final class StreamDoctorController {
                         // nothing (such as its limit) held it lower.
                         int kbps = undo || done.bitrateTrial == null ? done.liveBitrateKbps : done.bitrateTrial.appliedKbps;
                         if (kbps > 0) host.hostBitrateApplied(kbps);
+                    } else if (NativeStreamDoctor.WIFI_KEEP_AWAKE.equals(remedy)) {
+                        host.hostWifiKeepAwakeApplied(!undo);
                     }
                 } else {
                     LimeLog.warning("Stream doctor: the PC refused " + remedy + " " + (undo ? "undo" : "apply") + ": " + why);

@@ -63,7 +63,14 @@ impl HostClient {
     /// `POST /workstation/browser`: issues or revokes an explicit, expiring
     /// browser attach grant. The token is answered exactly once.
     pub fn workstation_browser(&self, request: &BrowserRequest) -> Result<Browser, Error> {
-        self.workstation_post(super::native_api::workstation::BROWSER_PATH, request)
+        request
+            .validate()
+            .map_err(|msg| Error::InvalidArgument(msg.into()))?;
+        let reply = self.workstation_post(super::native_api::workstation::BROWSER_PATH, request)?;
+        if !nightjar_policy::workstation::browser::matches_request(request, &reply) {
+            return Err(Error::Malformed("invalid workstation browser reply".into()));
+        }
+        Ok(reply)
     }
 
     /// `POST /workstation/files`: lists approved shared folders, browses

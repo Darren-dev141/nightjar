@@ -43,7 +43,9 @@ pub(crate) use backend::{
     linux_hidiocgfeature, linux_hidiocsfeature, parse_hex_interface, parse_hid_id_uevent,
 };
 pub(crate) use controller::Sc26Controller;
-pub use controller::{Sc26Drained, Sc26QueuedEvent};
+pub use controller::{
+    Sc26Drained, Sc26MenuCursor, Sc26MenuMouseAction, Sc26PointerEvent, Sc26QueuedEvent,
+};
 #[cfg(test)]
 pub(crate) use hid::is_macos_hid_permission_error;
 pub use hid::{
@@ -51,11 +53,11 @@ pub use hid::{
     select_sc26_interfaces,
 };
 pub use manager::Sc26Manager;
+pub use mapping::{SC26_JOYSTICK_ID_BASE, sc26_joystick_id};
 pub(crate) use mapping::{
     Sc26ChordState, moonlight_buttons_to_sdl_mask, sc26_arrival_spec, sdl_button_bit_to_moonlight,
     synth_removed_event,
 };
-pub use mapping::{SC26_JOYSTICK_ID_BASE, sc26_joystick_id};
 
 /// How often the manager rescans for hotplugged physical SC26 HID endpoints.
 const RESCAN_INTERVAL: Duration = Duration::from_secs(1);

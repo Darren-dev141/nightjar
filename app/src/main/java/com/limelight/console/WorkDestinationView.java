@@ -459,8 +459,25 @@ final class WorkDestinationView {
         root.setSaveFromParentEnabled(false);
         root.setPadding(0, television ? spaceXs : spaceS, 0, television ? spaceS : spaceL);
 
-        WorkToolbar toolbar = new WorkToolbar(context, state, () -> {
-            if (boundSwitcher != null) boundSwitcher.toggle();
+        WorkToolbar toolbar = new WorkToolbar(context, state, new WorkToolbar.Callbacks() {
+            @Override
+            public void onToggleWindowSwitcher() {
+                if (boundSwitcher != null) boundSwitcher.toggle();
+            }
+
+            @Override
+            public void onAgentTakeOver() {
+                // Immediately release local held input without falsely clearing the
+                // host-reported agent badge until a live host transport confirms revocation.
+                state.releaseLocalInput();
+                if (boundToolbar != null) boundToolbar.render();
+            }
+
+            @Override
+            public void onAgentPause() {
+                state.releaseLocalInput();
+                if (boundToolbar != null) boundToolbar.render();
+            }
         });
         root.addView(toolbar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

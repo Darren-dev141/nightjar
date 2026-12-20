@@ -43,7 +43,7 @@
     <string name="ws_toolbar_agent_active_hotkey">YZ ARACISI ETKİN · %1$s</string>
     <string name="ws_toolbar_agent_paused">YZ ARACISI DURAKLATILDI</string>
     <string name="ws_toolbar_agent_take_over">Devral</string>
-    <string name="ws_toolbar_agent_take_over_desc">YZ aracısını duraklat ve girişi devral</string>
+    <string name="ws_toolbar_agent_take_over_desc">Yerel iş istasyonu girişini serbest bırak</string>
     <string name="ws_toolbar_agent_actions">Eylemler</string>
     <string name="ws_toolbar_agent_actions_desc">Son YZ aracısı eylemlerini göster veya gizle</string>
     <string name="ws_toolbar_agent_feed_empty">Son aracı eylemi yok</string>

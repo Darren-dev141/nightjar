@@ -733,6 +733,12 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
     }
 
     @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        viewChrome.onRequestPermissionsResult(requestCode, permissions, grantResults);
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
 

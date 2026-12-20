@@ -100,6 +100,13 @@ fn validate_prefix(
         return Err(FrameError::Invalid);
     }
     match &prefix[..4] {
+        b"RWFC" => {
+            let origin = if sender == Peer::Host { 1 } else { 2 };
+            if length != 64 || prefix[5..8] != [origin, 0, 0] {
+                return Err(FrameError::Invalid);
+            }
+            Ok(PREFIX)
+        }
         b"RWST" => {
             let origin = if sender == Peer::Host { 1 } else { 2 };
             if length != 72

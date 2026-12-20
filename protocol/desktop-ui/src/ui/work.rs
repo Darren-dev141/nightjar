@@ -8,6 +8,7 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 pub mod apps;
+pub mod browser;
 pub mod devices;
 pub mod dialogs;
 pub mod displays;
@@ -42,7 +43,8 @@ pub use webauthn::{WebAuthnBannerAction, show_banner as show_webauthn_banner};
 pub struct WorkUiState {
     pub tab: WorkTab,
     pub app_search: String,
-    pub viewer_invite_input: String,
+    viewers: overview::ViewerPicker,
+    browser: browser::Panel,
     pub dialog: WorkDialogState,
     active_host: Option<u64>,
     /// Live attachment identity synchronized by `WorkCoordinator` (B2).
@@ -65,7 +67,8 @@ impl WorkUiState {
     pub fn reset(&mut self) {
         self.tab = WorkTab::Overview;
         self.app_search.clear();
-        self.viewer_invite_input.clear();
+        self.viewers = overview::ViewerPicker::default();
+        self.browser.collapse();
         self.dialog.close();
         self.dialog_attachment = None;
         self.active_host = None;
@@ -103,6 +106,8 @@ impl WorkUiState {
     pub fn set_active_attachment(&mut self, attachment: Option<WorkAttachmentTag>) {
         if self.active_attachment != attachment {
             self.active_attachment = attachment;
+            self.viewers = overview::ViewerPicker::default();
+            self.browser = browser::Panel::default();
             if self.dialog.is_open() && self.dialog_attachment != attachment {
                 self.dialog.close();
                 self.dialog_attachment = None;
@@ -112,6 +117,12 @@ impl WorkUiState {
 
     pub fn active_attachment(&self) -> Option<WorkAttachmentTag> {
         self.active_attachment
+    }
+
+    /// Only the active controller sees an invite. No code goes into saved host state.
+    pub fn set_browser_invite(&mut self, invite: Option<browser::Invite>) -> bool {
+        self.browser
+            .update(invite.filter(|i| Some(i.attachment) == self.active_attachment))
     }
 
     pub fn dialog_attachment(&self) -> Option<WorkAttachmentTag> {
@@ -190,6 +201,9 @@ impl WorkUiState {
 
         let mut subview_intents = Vec::new();
         self.show_subnav(ui, tv);
+        if self.tab != WorkTab::Overview {
+            self.browser.collapse();
+        }
         if let Some(action) = webauthn::show_banner(ui, &self.webauthn_state, tv) {
             self.last_webauthn_action = Some(action);
         }

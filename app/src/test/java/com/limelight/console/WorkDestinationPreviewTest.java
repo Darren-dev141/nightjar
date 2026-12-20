@@ -308,8 +308,137 @@ public class WorkDestinationPreviewTest extends HomeShellCase {
         }
     }
 
+    private WorkHostState connectedWork(ComputerDetails pc, NativeApiFixtures.FakeTransport transport)
+            throws Exception {
+        HostEndpoint endpoint = HostEndpoint.of(pc, "unique", NativeApiFixtures.crypto());
+        NativeApiClient client = new NativeApiClient(transport, endpoint);
+        WorkHostState state = new WorkHostState(client, Runnable::run, Runnable::run);
+        state.setTextProvider((key, args) -> {
+            int resource = context.getResources().getIdentifier(key, "string", context.getPackageName());
+            assertTrue("Missing Work message " + key, resource != 0);
+            return context.getString(resource, args);
+        });
+        state.applyStatusJson(Json.parseObject("{"
+                + "\"revision\":7,\"generation\":2,\"phase\":\"active\",\"ready\":true,"
+                + "\"controller\":{\"role\":\"control\",\"device\":\"Laptop\",\"since_unix_ms\":1},"
+                + "\"caller\":{\"role\":\"control\",\"wan\":false,\"control\":true,\"terminal\":true,"
+                + "\"clipboard_read\":true,\"clipboard_write\":true,\"files_read\":true,\"files_write\":true,"
+                + "\"notifications\":true,\"approval_required\":false,\"peripherals\":[\"playback\"]},"
+                + "\"capabilities\":{\"files_download\":true,\"desktop_presentation\":true,"
+                + "\"clipboard_image\":true,\"multi_app\":true},\"displays\":1,\"apps\":2}"));
+        transport.reply("studio", "workstation.session", NativeApiFixtures.ok(
+                "{\"result\":\"ticket\",\"request_id\":1,\"ticket\":{"
+                        + "\"attachment_token\":\"preview-token\",\"generation\":2,\"role\":\"control\","
+                        + "\"scope\":\"1\",\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}"));
+        state.start();
+        assertTrue(state.hasAttachment());
+        return state;
+    }
+
+    private void browserInvite(String name) throws Exception {
+        try (var controller = home()) {
+            HomeShellTest.Home screen = controller.get();
+            ComputerDetails pc = nativeHost("studio", "Studio PC", true);
+            WorkDestinationView work = open(screen, pc).workView();
+            NativeApiFixtures.FakeTransport transport = new NativeApiFixtures.FakeTransport();
+            WorkHostState state = connectedWork(pc, transport);
+            work.bindHostState(state);
+            DisplayMetrics size = screen.getResources().getDisplayMetrics();
+            ScreenShots.fit(screen, size.widthPixels, size.heightPixels);
+            View toggle = WorkDestinationTest.panelButton(work, R.string.ws_browser_invite);
+            assertTrue(toggle.performClick());
+            ScreenShots.fit(screen, size.widthPixels, size.heightPixels);
+            View create = WorkDestinationTest.panelButton(work, R.string.ws_browser_create);
+            assertTrue(create.isEnabled());
+            View panel = (View) toggle.getParent();
+            panel.requestRectangleOnScreen(new Rect(0, 0, panel.getWidth(), panel.getHeight()), true);
+            capture(screen, name);
+            transport.reply("studio", "workstation.browser", NativeApiFixtures.ok(
+                    "{\"generation\":2,\"revision\":8,\"request_id\":2,\"grants\":[],"
+                            + "\"issued\":{\"token\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"expires_unix_ms\":"
+                            + (System.currentTimeMillis() + 3_600_000L) + "}}"));
+            assertTrue(create.performClick());
+            ScreenShots.fit(screen, size.widthPixels, size.heightPixels);
+            View reveal = WorkDestinationTest.panelButton(work, R.string.ws_browser_show);
+            assertTrue(reveal.isEnabled());
+            assertTrue(reveal.performClick());
+            ScreenShots.fit(screen, size.widthPixels, size.heightPixels);
+            work.contentSlot().getViewTreeObserver().dispatchOnPreDraw();
+            java.util.ArrayList<View> codes = new java.util.ArrayList<>();
+            work.contentSlot().findViewsWithText(codes, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", View.FIND_VIEWS_WITH_TEXT);
+            assertEquals(1, codes.size());
+            View code = codes.get(0);
+            Rect visible = new Rect();
+            assertTrue(code.getGlobalVisibleRect(visible));
+            assertEquals(code.getHeight(), visible.height());
+            capture(screen, name + "-revealed");
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofHours(1));
+            work.workSubViews().overviewView().render();
+            ScreenShots.fit(screen, size.widthPixels, size.heightPixels);
+            assertNull(state.issuedBrowserGrant());
+            assertFalse(code.isShown());
+            assertEquals("", ((TextView) code).getText().toString());
+            assertTrue(WorkDestinationTest.panelButton(work, R.string.ws_browser_create).isEnabled());
+            capture(screen, name + "-expired");
+            assertTrue(toggle.performClick());
+            transport.reply("studio", "workstation.viewers", NativeApiFixtures.ok(
+                    "{\"revision\":9,\"generation\":2,\"request_id\":3,"
+                            + "\"viewers\":[{\"visit\":9,\"role\":\"viewer\",\"device\":\"Tablet\",\"since_unix_ms\":1}],"
+                            + "\"invitees\":[{\"device\":\"preview-one\",\"name\":\"Studio laptop\"},"
+                            + "{\"device\":\"preview-two\",\"name\":\"Alex’s office desktop\",\"invited\":true}]}"));
+            assertTrue(WorkDestinationTest.panelButton(work, R.string.ws_viewers_invite).performClick());
+            assertEquals(2, state.invitees().size());
+            ScreenShots.fit(screen, size.widthPixels, size.heightPixels);
+            View invited = WorkDestinationTest.panelButton(work, R.string.ws_viewers_invited);
+            invited.requestRectangleOnScreen(new Rect(0, 0, invited.getWidth(), invited.getHeight()), true);
+            capture(screen, name + "-viewers");
+        }
+    }
+
+    @Test @Config(qualifiers = PHONE + "-night-xhdpi")
+    public void phoneWorkInvite() throws Exception {
+        browserInvite("phone-work-invite");
+    }
+
+    @Test @Config(qualifiers = "de-" + PHONE + "-notnight-xhdpi")
+    public void phoneWorkInviteGerman() throws Exception {
+        RuntimeEnvironment.setFontScale(1.3f);
+        browserInvite("phone-work-invite-de");
+    }
+
+    @Test @Config(qualifiers = "ja-" + HANDHELD + "-night-xhdpi")
+    public void handheldWorkInviteJapanese() throws Exception {
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putString(AppTheme.THEME, AppTheme.THEME_OLED_BLACK).commit();
+        browserInvite("handheld-work-invite-ja");
+    }
+
+    @Test @Config(qualifiers = HANDHELD + "-television-night-xhdpi")
+    public void tvWorkInvite() throws Exception {
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putBoolean(AppTheme.HIGH_CONTRAST, true).commit();
+        browserInvite("tv-work-invite-hc");
+    }
+
     @Test @Config(qualifiers = PHONE + "-night-xhdpi")
     public void phoneWorkFilesWorkflow() throws Exception {
+        filesWorkflow("phone-work-files");
+    }
+
+    @Test @Config(qualifiers = "de-" + PHONE + "-notnight-xhdpi")
+    public void phoneWorkFilesWorkflowGerman() throws Exception {
+        RuntimeEnvironment.setFontScale(2f);
+        filesWorkflow("phone-work-files-de");
+    }
+
+    @Test @Config(qualifiers = HANDHELD + "-television-night-xhdpi")
+    public void phoneWorkFilesWorkflowTv() throws Exception {
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putBoolean(AppTheme.HIGH_CONTRAST, true).commit();
+        filesWorkflow("tv-work-files-hc");
+    }
+
+    private void filesWorkflow(String name) throws Exception {
         try (var controller = home()) {
             HomeShellTest.Home screen = controller.get();
             ComputerDetails pc = nativeHost("studio", "Studio PC", true);
@@ -317,23 +446,8 @@ public class WorkDestinationPreviewTest extends HomeShellCase {
             WorkDestinationView workView = destinations.workView();
 
             NativeApiFixtures.FakeTransport transport = new NativeApiFixtures.FakeTransport();
-            HostEndpoint endpoint = HostEndpoint.of(pc, "unique", NativeApiFixtures.crypto());
-            NativeApiClient client = new NativeApiClient(transport, endpoint);
-            WorkHostState state = new WorkHostState(client, Runnable::run, Runnable::run);
+            WorkHostState state = connectedWork(pc, transport);
             String sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-            state.applyStatusJson(Json.parseObject("{"
-                    + "\"revision\":7,\"generation\":2,\"phase\":\"active\",\"ready\":true,"
-                    + "\"controller\":{\"role\":\"control\",\"device\":\"Laptop\",\"since_unix_ms\":1},"
-                    + "\"caller\":{\"role\":\"control\",\"wan\":false,\"control\":true,\"terminal\":true,"
-                    + "\"clipboard_read\":true,\"clipboard_write\":true,\"files_read\":true,\"files_write\":true,"
-                    + "\"notifications\":true,\"approval_required\":false,\"peripherals\":[\"playback\"]},"
-                    + "\"capabilities\":{\"files_download\":true,\"desktop_presentation\":true,"
-                    + "\"clipboard_image\":true,\"multi_app\":true},\"displays\":1,\"apps\":2}"));
-            transport.reply("studio", "workstation.session", NativeApiFixtures.ok(
-                    "{\"result\":\"ticket\",\"request_id\":1,\"ticket\":{"
-                            + "\"attachment_token\":\"preview-token\",\"generation\":2,\"role\":\"control\","
-                            + "\"scope\":\"1\",\"work_alpn\":\"rubylight-work/1\",\"work_port\":47991}}"));
-            state.start();
             transport.reply("studio", "workstation.files", NativeApiFixtures.ok(
                     "{\"revision\":4,\"generation\":2,\"request_id\":2,\"policy_revision\":9,"
                             + "\"shares\":[{\"share_id\":3,\"name\":\"Project Docs\",\"read_only\":false}]}"));
@@ -360,12 +474,12 @@ public class WorkDestinationPreviewTest extends HomeShellCase {
             filesPage.requestRectangleOnScreen(
                     new Rect(0, 0, filesPage.getWidth(), Math.min(filesPage.getHeight(), size.heightPixels)),
                     true);
-            capture(screen, "phone-work-files-workflow");
+            capture(screen, name + "-workflow");
             int bottom = filesPage.getHeight();
             filesPage.requestRectangleOnScreen(
                     new Rect(0, Math.max(0, bottom - size.heightPixels / 2), filesPage.getWidth(), bottom),
                     true);
-            capture(screen, "phone-work-files-transfers");
+            capture(screen, name + "-transfers");
         }
     }
 

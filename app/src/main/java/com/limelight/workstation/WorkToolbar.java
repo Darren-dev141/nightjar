@@ -72,6 +72,8 @@ public final class WorkToolbar extends LinearLayout {
     private boolean agentFeedExpanded;
     private int lastAgentVisualState = -1;
     private boolean lastHighContrast;
+    @Nullable private Runnable agentTakeOverHandler;
+    @Nullable private Runnable agentPauseHandler;
 
     public WorkToolbar(@NonNull Context context, @NonNull WorkHostState state,
                        @NonNull Callbacks callbacks) {
@@ -125,7 +127,14 @@ public final class WorkToolbar extends LinearLayout {
         agentTakeOverButton.setContentDescription(
                 context.getString(R.string.ws_toolbar_agent_take_over_desc));
         agentTakeOverButton.setVisibility(View.GONE);
-        agentTakeOverButton.setOnClickListener(v -> callbacks.onAgentTakeOver());
+        agentTakeOverButton.setOnClickListener(v -> {
+            Runnable handler = agentTakeOverHandler;
+            if (handler != null) {
+                handler.run();
+            } else {
+                callbacks.onAgentTakeOver();
+            }
+        });
         LayoutParams takeOverParams = new LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         takeOverParams.setMarginStart(WorkStyle.dp(context, 6));
@@ -390,7 +399,7 @@ public final class WorkToolbar extends LinearLayout {
         }
         agentFeedContainer.setVisibility(View.VISIBLE);
         int ink = WorkStyle.agentInk(context, paused);
-        int secondary = WorkStyle.onSurfaceVariant(context);
+        int secondary = (ink & 0x00FFFFFF) | 0xD9000000;
         List<WorkHostState.AgentActionItem> actions = hud.recentActions();
         if (actions.isEmpty()) {
             TextView empty = WorkStyle.supporting(context,
@@ -460,6 +469,27 @@ public final class WorkToolbar extends LinearLayout {
                 },
                 new int[]{ring, border}));
         button.setStrokeWidth(WorkStyle.dp(context, 1));
+    }
+
+    /**
+     * Installs optional live session-transport handlers for agent takeover and pause.
+     * When set, clicking the Take over chip invokes {@code onTakeOver} directly instead
+     * of the fallback {@link Callbacks#onAgentTakeOver()} hook.
+     */
+    public void setAgentControlHandlers(@Nullable Runnable onTakeOver,
+                                        @Nullable Runnable onPause) {
+        this.agentTakeOverHandler = onTakeOver;
+        this.agentPauseHandler = onPause;
+    }
+
+    /** Triggers the active agent pause callback (preferring the live transport handler). */
+    public void requestAgentPause() {
+        Runnable handler = agentPauseHandler;
+        if (handler != null) {
+            handler.run();
+        } else {
+            callbacks.onAgentPause();
+        }
     }
 
     /** True while an AI agent is actively driving or paused; parent viewports draw a 2dp border. */

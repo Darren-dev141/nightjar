@@ -384,5 +384,27 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarUiPolicyJni_contr
     new_jstring(&env, &answer)
 }
 
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarUiPolicyJni_workBrowserAddress(
+    mut env: JNIEnv,
+    _: JClass,
+    host: JString,
+    port: jint,
+) -> jstring {
+    text(&mut env, &host)
+        .and_then(|host| {
+            nightjar_policy::workstation::browser::address(&host, port.try_into().ok()?)
+        })
+        .map_or(std::ptr::null_mut(), |s| new_jstring(&env, &s))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarUiPolicyJni_workBrowserSeconds(
+    _: JNIEnv,
+    _: JClass,
+) -> jint {
+    nightjar_policy::workstation::browser::VISIT_SECONDS as jint
+}
+
 #[cfg(test)]
 mod tests;

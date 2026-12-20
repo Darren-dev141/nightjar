@@ -4,6 +4,7 @@ package com.limelight.workstation;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.limelight.LimeLog;
 import com.limelight.nativeapi.HostEndpoint;
 import com.limelight.nativeapi.NativeWorkstation;
 import com.limelight.nvstream.http.HostCapabilities;
@@ -17,13 +18,17 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 /**
  * {@link WorkSessionBridge} backed by the Rust {@code work_session} handle slab. Every session is
  * referenced from Java by its opaque monotonic {@code i64} handle; the attachment token is passed
  * to the native open call only and is never stored, logged or included in {@link #toString()}.
- * Native replies are JSON envelopes ({@code {"ok": ...}} or {@code {"error": ...}}); malformed or
- * refused replies fail closed without claiming a connection.
+ * Native control replies are JSON envelopes ({@code {"ok": ...}} or {@code {"error": ...}});
+ * malformed or refused replies fail closed without claiming a connection. Hot media and input
+ * paths (video drain, audio drain, key, pointer, wheel and pen) use primitive/reusable-array JNI
+ * signatures to avoid per-call JSON allocation and parsing.
  *
  * <p>Attaching as controller with workspace support makes the native session register its
  * workspace panel; the resulting handle is exposed through {@link #workspaceHandle()} and
@@ -38,6 +43,18 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                     String attachmentToken, long generation, String role, String scope,
                     boolean workspacesOffered);
 
+        default String openWithBinding(String address, int httpPort, int httpsPort, int workPort,
+                                       String serverCertificatePem, String uniqueId,
+                                       byte[] clientCertificateDer,
+                                       byte[] clientPrivateKeyPkcs8,
+                                       String attachmentToken, long generation, String role,
+                                       String scope, boolean workspacesOffered,
+                                       String resumeBinding) {
+            return open(address, httpPort, httpsPort, workPort, serverCertificatePem, uniqueId,
+                    clientCertificateDer, clientPrivateKeyPkcs8, attachmentToken, generation,
+                    role, scope, workspacesOffered);
+        }
+
         String close(long handle, String reason);
 
         String surfaces(long handle);
@@ -46,10 +63,10 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
 
         String focusSurface(long handle, long windowId, long incarnation);
 
-        String sendKey(long handle, int hidCode, boolean down);
+        boolean sendKey(long handle, int hidCode, boolean down);
 
-        String sendPointer(long handle, long windowId, long incarnation, int viewWidth,
-                           int viewHeight, float x, float y, int actionCode, int button);
+        boolean sendPointer(long handle, long windowId, long incarnation, int viewWidth,
+                            int viewHeight, float x, float y, int actionCode, int button);
 
         String releaseInput(long handle);
 
@@ -57,15 +74,28 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
 
         String controlChannel(long handle, String opJson);
 
-        String peekVideoFrame(long handle);
+        /**
+         * Combined peek/drain for the oldest queued video access unit.
+         * Writes metadata into {@code metaOut} (length {@link #VIDEO_META_LEN}) and returns
+         * {@link #VIDEO_DRAIN_EMPTY}, {@link #VIDEO_DRAIN_OK}, {@link #VIDEO_DRAIN_NEED_BUFFER},
+         * or {@link #VIDEO_DRAIN_ERROR}.
+         */
+        int drainVideoFrame(long handle, @Nullable byte[] out, long[] metaOut);
 
-        String drainVideoFrame(long handle, byte[] out);
-
-        String drainAudioBlock(long handle, short[] out);
+        /**
+         * Drains the oldest queued 5 ms stereo playback block into {@code out}.
+         * Returns {@code 0} when empty, {@code -1} on error/rejection, or
+         * {@code (remainingNanos << 16) | sampleCount} when populated.
+         */
+        long drainAudioBlock(long handle, short[] out);
 
         String pollClipboard(long handle);
 
         String copyClipboardText(long handle, String text);
+
+        default String noteLocalClipboardChange(long handle) {
+            return null;
+        }
 
         String pollWebAuthn(long handle);
 
@@ -75,21 +105,21 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
 
         default String setCapabilities(long handle, boolean securityKey, boolean wheelInput,
                                        boolean penInput, boolean clipboardImage,
-                                       boolean filesDownload, boolean multiApp,
+                                       boolean filesDownload, boolean fileCancel, boolean multiApp,
                                        boolean microphone, boolean desktopPresentation,
                                        boolean tabletGranted) {
             return null;
         }
 
-        default String sendWheel(long handle, long windowId, long incarnation,
-                                 int x, int y, int dx, int dy) {
-            return null;
+        default boolean sendWheel(long handle, long windowId, long incarnation,
+                                  int x, int y, int dx, int dy) {
+            return false;
         }
 
-        default String sendPen(long handle, long windowId, long incarnation,
-                               int x, int y, int pressure, int tiltX, int tiltY,
-                               int buttons, int flags) {
-            return null;
+        default boolean sendPen(long handle, long windowId, long incarnation,
+                                int x, int y, int pressure, int tiltX, int tiltY,
+                                int buttons, int flags) {
+            return false;
         }
 
         default String releasePen(long handle) {
@@ -120,6 +150,13 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                                           long share, long source, long version, long destination,
                                           long size, String sha256, String stagingPath,
                                           String name) {
+            return null;
+        }
+
+        default String prepareClipboardUpload(long handle, long transferId, long share,
+                                              long source, long version, long destination,
+                                              long size, String sha256, String stagingPath,
+                                              String name) {
             return null;
         }
 
@@ -166,12 +203,44 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                                  long generation, String role, String scope) {
             return null;
         }
+
+        default String reconnectWithBinding(long handle, int workPort, String attachmentToken,
+                                            long generation, String role, String scope,
+                                            String resumeBinding) {
+            return reconnect(handle, workPort, attachmentToken, generation, role, scope);
+        }
+
+        default String applyPresentationSwitch(long handle, String attachmentToken,
+                                               long generation, String role, String scope,
+                                               String resumeBinding) {
+            return null;
+        }
+
+        default String suspend(long handle) {
+            return null;
+        }
     }
 
     /** Notified on the calling thread whenever the native workspace panel handle appears or drops. */
     public interface WorkspaceListener {
         void onWorkspaceHandleChanged(long handle);
     }
+
+    static final int VIDEO_META_WINDOW = 0;
+    static final int VIDEO_META_INCARNATION = 1;
+    static final int VIDEO_META_CODEC = 2;
+    static final int VIDEO_META_WIDTH = 3;
+    static final int VIDEO_META_HEIGHT = 4;
+    static final int VIDEO_META_TIMESTAMP_US = 5;
+    static final int VIDEO_META_IDR = 6;
+    static final int VIDEO_META_REVISION = 7;
+    static final int VIDEO_META_FRAME_NUMBER = 8;
+    static final int VIDEO_META_LENGTH = 9;
+    static final int VIDEO_META_LEN = 10;
+    static final int VIDEO_DRAIN_ERROR = -1;
+    static final int VIDEO_DRAIN_EMPTY = 0;
+    static final int VIDEO_DRAIN_OK = 1;
+    static final int VIDEO_DRAIN_NEED_BUFFER = 2;
 
     private static final String CLOSE_DISCONNECT = "disconnect";
     private static final String CLOSE_CONNECTION_LOST = "connection_lost";
@@ -187,6 +256,20 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                     serverCertificatePem, uniqueId, clientCertificateDer,
                     clientPrivateKeyPkcs8, attachmentToken, generation, role, scope,
                     workspacesOffered);
+        }
+
+        @Override
+        public String openWithBinding(String address, int httpPort, int httpsPort, int workPort,
+                                      String serverCertificatePem, String uniqueId,
+                                      byte[] clientCertificateDer,
+                                      byte[] clientPrivateKeyPkcs8,
+                                      String attachmentToken, long generation, String role,
+                                      String scope, boolean workspacesOffered,
+                                      String resumeBinding) {
+            return NightjarJni.workSessionOpen(address, httpPort, httpsPort, workPort,
+                    serverCertificatePem, uniqueId, clientCertificateDer,
+                    clientPrivateKeyPkcs8, attachmentToken, generation, role, scope,
+                    workspacesOffered, resumeBinding);
         }
 
         @Override
@@ -210,13 +293,13 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         }
 
         @Override
-        public String sendKey(long handle, int hidCode, boolean down) {
+        public boolean sendKey(long handle, int hidCode, boolean down) {
             return NightjarJni.workSessionSendKey(handle, hidCode, down);
         }
 
         @Override
-        public String sendPointer(long handle, long windowId, long incarnation, int viewWidth,
-                                  int viewHeight, float x, float y, int actionCode, int button) {
+        public boolean sendPointer(long handle, long windowId, long incarnation, int viewWidth,
+                                   int viewHeight, float x, float y, int actionCode, int button) {
             return NightjarJni.workSessionSendPointer(handle, windowId, incarnation, viewWidth,
                     viewHeight, x, y, actionCode, button);
         }
@@ -237,17 +320,12 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         }
 
         @Override
-        public String peekVideoFrame(long handle) {
-            return NightjarJni.workSessionPeekVideoFrame(handle);
+        public int drainVideoFrame(long handle, @Nullable byte[] out, long[] metaOut) {
+            return NightjarJni.workSessionDrainVideoFrame(handle, out, metaOut);
         }
 
         @Override
-        public String drainVideoFrame(long handle, byte[] out) {
-            return NightjarJni.workSessionDrainVideoFrame(handle, out);
-        }
-
-        @Override
-        public String drainAudioBlock(long handle, short[] out) {
+        public long drainAudioBlock(long handle, short[] out) {
             return NightjarJni.workSessionDrainAudioBlock(handle, out);
         }
 
@@ -259,6 +337,11 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         @Override
         public String copyClipboardText(long handle, String text) {
             return NightjarJni.workSessionCopyClipboardText(handle, text);
+        }
+
+        @Override
+        public String noteLocalClipboardChange(long handle) {
+            return NightjarJni.workSessionNoteLocalClipboardChange(handle);
         }
 
         @Override
@@ -279,24 +362,24 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         @Override
         public String setCapabilities(long handle, boolean securityKey, boolean wheelInput,
                                       boolean penInput, boolean clipboardImage,
-                                      boolean filesDownload, boolean multiApp,
+                                      boolean filesDownload, boolean fileCancel, boolean multiApp,
                                       boolean microphone, boolean desktopPresentation,
                                       boolean tabletGranted) {
             return NightjarJni.workSessionSetCapabilities(handle, securityKey, wheelInput,
-                    penInput, clipboardImage, filesDownload, multiApp, microphone,
+                    penInput, clipboardImage, filesDownload, fileCancel, multiApp, microphone,
                     desktopPresentation, tabletGranted);
         }
 
         @Override
-        public String sendWheel(long handle, long windowId, long incarnation,
-                                int x, int y, int dx, int dy) {
+        public boolean sendWheel(long handle, long windowId, long incarnation,
+                                 int x, int y, int dx, int dy) {
             return NightjarJni.workSessionSendWheel(handle, windowId, incarnation, x, y, dx, dy);
         }
 
         @Override
-        public String sendPen(long handle, long windowId, long incarnation,
-                              int x, int y, int pressure, int tiltX, int tiltY,
-                              int buttons, int flags) {
+        public boolean sendPen(long handle, long windowId, long incarnation,
+                               int x, int y, int pressure, int tiltX, int tiltY,
+                               int buttons, int flags) {
             return NightjarJni.workSessionSendPen(handle, windowId, incarnation, x, y, pressure,
                     tiltX, tiltY, buttons, flags);
         }
@@ -338,6 +421,15 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                                          String name) {
             return NightjarJni.workSessionBeginClipboardFile(handle, transferId, direction,
                     share, source, version, destination, size, sha256, stagingPath, name);
+        }
+
+        @Override
+        public String prepareClipboardUpload(long handle, long transferId, long share,
+                                             long source, long version, long destination,
+                                             long size, String sha256, String stagingPath,
+                                             String name) {
+            return NightjarJni.workSessionPrepareClipboardUpload(handle, transferId, share,
+                    source, version, destination, size, sha256, stagingPath, name);
         }
 
         @Override
@@ -396,11 +488,35 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             return NightjarJni.workSessionReconnect(handle, workPort, attachmentToken,
                     generation, role, scope);
         }
+
+        @Override
+        public String reconnectWithBinding(long handle, int workPort, String attachmentToken,
+                                           long generation, String role, String scope,
+                                           String resumeBinding) {
+            return NightjarJni.workSessionReconnect(handle, workPort, attachmentToken,
+                    generation, role, scope, resumeBinding);
+        }
+
+        @Override
+        public String applyPresentationSwitch(long handle, String attachmentToken,
+                                              long generation, String role, String scope,
+                                              String resumeBinding) {
+            return NightjarJni.workSessionApplyPresentationSwitch(handle, attachmentToken,
+                    generation, role, scope, resumeBinding);
+        }
+
+        @Override
+        public String suspend(long handle) {
+            return NightjarJni.workSessionSuspend(handle);
+        }
     };
 
     private final HostEndpoint endpoint;
     private final boolean workspacesOffered;
     private final NativeBridge nativeBridge;
+    private static final long INPUT_REFUSED_LOG_INTERVAL_NS = 2_000_000_000L;
+    private final AtomicLong lastInputRefusedLogNs = new AtomicLong(Long.MIN_VALUE);
+    private final LongSupplier nanoClock;
     private final Object lock = new Object();
 
     private volatile long handle;
@@ -411,6 +527,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     private List<Surface> surfaces = Collections.emptyList();
     private final Map<Long, Long> incarnations = new HashMap<>();
     @Nullable private byte[] videoBuffer;
+    private final long[] videoMeta = new long[VIDEO_META_LEN];
     private final short[] audioBuffer = new short[WorkAudioPlayer.MAX_BLOCK_SAMPLES];
     @Nullable private volatile String lastEvent;
     @Nullable private volatile String lastService;
@@ -431,6 +548,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     private boolean capabilityPenInput;
     private boolean capabilityClipboardImage;
     private boolean capabilityFilesDownload;
+    private boolean capabilityFileCancel;
     private boolean capabilityMultiApp;
     private boolean capabilityMicrophone;
     private boolean capabilityDesktopPresentation;
@@ -438,17 +556,25 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
 
     /** Uses {@code nightjar_core}'s JNI work-session exports. */
     public JniWorkSessionBridge(@NonNull HostEndpoint endpoint, boolean workspacesOffered) {
-        this(endpoint, workspacesOffered, NIGHTJAR);
+        this(endpoint, workspacesOffered, NIGHTJAR, System::nanoTime);
     }
 
     /** Test/preview constructor with an injectable native boundary. */
     public JniWorkSessionBridge(@NonNull HostEndpoint endpoint, boolean workspacesOffered,
                                 @NonNull NativeBridge nativeBridge) {
+        this(endpoint, workspacesOffered, nativeBridge, System::nanoTime);
+    }
+
+    /** Test/preview constructor with an injectable native boundary and monotonic clock. */
+    JniWorkSessionBridge(@NonNull HostEndpoint endpoint, boolean workspacesOffered,
+                         @NonNull NativeBridge nativeBridge, @NonNull LongSupplier nanoClock) {
         if (endpoint == null) throw new IllegalArgumentException("endpoint");
         if (nativeBridge == null) throw new IllegalArgumentException("nativeBridge");
+        if (nanoClock == null) throw new IllegalArgumentException("nanoClock");
         this.endpoint = endpoint;
         this.workspacesOffered = workspacesOffered;
         this.nativeBridge = nativeBridge;
+        this.nanoClock = nanoClock;
     }
 
     /** True when the host's caps offer {@code workstation.control.v1} and {@code nightjar_core} is loaded. */
@@ -495,9 +621,11 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             long notify = -1;
             String reply;
             try {
-                reply = nativeBridge.reconnect(retained, ticket.workPort, ticket.token,
-                        ticket.generation, ticket.role == null ? "control" : ticket.role,
-                        ticket.scope == null ? "1" : ticket.scope);
+                reply = nativeBridge.reconnectWithBinding(retained, ticket.workPort,
+                        ticket.token, ticket.generation,
+                        ticket.role == null ? "control" : ticket.role,
+                        ticket.scope == null ? "1" : ticket.scope,
+                        nativeResumeBinding(ticket));
             } catch (LinkageError | RuntimeException unavailable) {
                 reply = null;
             }
@@ -538,13 +666,14 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         }
         String reply;
         try {
-            reply = nativeBridge.open(endpoint.address, endpoint.httpPort, endpoint.httpsPort,
-                    ticket.workPort, endpoint.serverCertificatePem,
+            reply = nativeBridge.openWithBinding(endpoint.address, endpoint.httpPort,
+                    endpoint.httpsPort, ticket.workPort, endpoint.serverCertificatePem,
                     endpoint.uniqueId == null ? "" : endpoint.uniqueId,
                     endpoint.clientCertificateDer, endpoint.clientPrivateKeyPkcs8,
                     ticket.token, ticket.generation,
                     ticket.role == null ? "control" : ticket.role,
-                    ticket.scope == null ? "1" : ticket.scope, workspacesOffered);
+                    ticket.scope == null ? "1" : ticket.scope, workspacesOffered,
+                    nativeResumeBinding(ticket));
         } catch (LinkageError | RuntimeException unavailable) {
             return false;
         }
@@ -623,6 +752,11 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                 Arrays.fill(clipboardImageBuffer, (byte) 0);
                 clipboardImageBuffer = null;
             }
+            if (videoBuffer != null) {
+                Arrays.fill(videoBuffer, (byte) 0);
+                videoBuffer = null;
+            }
+            Arrays.fill(audioBuffer, (short) 0);
             if (workspaceHandle != 0) {
                 workspaceHandle = 0;
                 notify = true;
@@ -742,7 +876,9 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         long current = currentHandle();
         if (current == 0) return;
         try {
-            nativeBridge.sendKey(current, usage, action == INPUT_DOWN);
+            if (!nativeBridge.sendKey(current, usage, action == INPUT_DOWN)) {
+                logInputRefused("key");
+            }
         } catch (LinkageError | RuntimeException unavailable) {
             // Input is best-effort and never crashes the UI thread.
         }
@@ -794,7 +930,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
 
     @Override
     public void setCapabilities(boolean securityKey, boolean wheelInput, boolean penInput,
-                                boolean clipboardImage, boolean filesDownload, boolean multiApp,
+                                boolean clipboardImage, boolean filesDownload, boolean fileCancel, boolean multiApp,
                                 boolean microphone, boolean desktopPresentation,
                                 boolean tabletGranted) {
         synchronized (lock) {
@@ -803,6 +939,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             capabilityPenInput = penInput;
             capabilityClipboardImage = clipboardImage;
             capabilityFilesDownload = filesDownload;
+            capabilityFileCancel = fileCancel;
             capabilityMultiApp = multiApp;
             capabilityMicrophone = microphone;
             capabilityDesktopPresentation = desktopPresentation;
@@ -821,6 +958,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         boolean penInput;
         boolean clipboardImage;
         boolean filesDownload;
+        boolean fileCancel;
         boolean multiApp;
         boolean microphone;
         boolean desktopPresentation;
@@ -831,6 +969,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             penInput = capabilityPenInput;
             clipboardImage = capabilityClipboardImage;
             filesDownload = capabilityFilesDownload;
+            fileCancel = capabilityFileCancel;
             multiApp = capabilityMultiApp;
             microphone = capabilityMicrophone;
             desktopPresentation = capabilityDesktopPresentation;
@@ -838,7 +977,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         }
         try {
             nativeBridge.setCapabilities(target, securityKey, wheelInput, penInput,
-                    clipboardImage, filesDownload, multiApp, microphone, desktopPresentation,
+                    clipboardImage, filesDownload, fileCancel, multiApp, microphone, desktopPresentation,
                     tabletGranted);
         } catch (LinkageError | RuntimeException unavailable) {
             // Capability sync is best-effort; the host still enforces its own limits.
@@ -847,6 +986,91 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
 
     @Override
     public boolean supportsReconnect() {
+        return true;
+    }
+
+    private static String nativeResumeBinding(@NonNull NativeWorkstation.AttachmentTicket ticket) {
+        if (!ticket.resumeBindingPresent) return null;
+        String binding = ticket.resumeBinding;
+        // A present but non-string field is malformed; pass a shape-invalid marker so the native
+        // continuity check fails closed instead of treating it as an omitted legacy field.
+        return binding == null ? "invalid" : binding;
+    }
+
+    @Override
+    public boolean applyConfirmedPresentationSwitch(
+            @NonNull NativeWorkstation.AttachmentTicket previousTicket,
+            @NonNull NativeWorkstation.AttachmentTicket ticket) {
+        if (!WorkHostState.validPresentationTicketTransition(previousTicket, ticket)) {
+            return false;
+        }
+        long current;
+        synchronized (lock) {
+            current = handle;
+            if (current == 0 || !connected) return false;
+        }
+        String reply;
+        try {
+            reply = nativeBridge.applyPresentationSwitch(current, ticket.token,
+                    ticket.generation, ticket.role, ticket.scope, nativeResumeBinding(ticket));
+        } catch (LinkageError | RuntimeException unavailable) {
+            return false;
+        }
+        Json.Obj updated = okObject(parse(reply));
+        if (updated == null) return false;
+        // The exact matched transition is already validated above; reject a malformed native
+        // snapshot rather than silently reporting success for a stale handle.
+        try {
+            if (updated.optLong("generation", 0L) != ticket.generation
+                    || !"control".equals(updated.optString("role", ""))
+                    || !"attached".equals(updated.optString("phase", ""))) {
+                return false;
+            }
+        } catch (RuntimeException malformed) {
+            return false;
+        }
+        return true;
+    }
+
+    @Override
+    public boolean suspendForResume() {
+        long current;
+        synchronized (lock) {
+            current = handle;
+            if (current == 0 || !connected) return false;
+        }
+        Json.Obj reply;
+        try {
+            reply = okObject(parse(nativeBridge.suspend(current)));
+        } catch (LinkageError | RuntimeException unavailable) {
+            return false;
+        }
+        if (reply == null) return false;
+        long notify = -1;
+        synchronized (lock) {
+            if (handle != current || !connected) return false;
+            connected = false;
+            surfaces = Collections.emptyList();
+            incarnations.clear();
+            lastEvent = null;
+            lastService = null;
+            lastKeyframeRequested = false;
+            videoLive = false;
+            videoWorkspace = false;
+            inputLive = false;
+            clipboardFilesReadLive = false;
+            clipboardFilesWriteLive = false;
+            negotiationInFlight = false;
+            channelBeginInFlight = false;
+            channelBeginService = null;
+            activeChannelBeginToken = 0L;
+            channelBeginSeq++;
+            if (workspaceHandle != 0) {
+                workspaceHandle = 0;
+                notify = 0;
+            }
+        }
+        if (notify >= 0) notifyWorkspace(notify);
         return true;
     }
 
@@ -875,7 +1099,9 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             resolvedInc = known.longValue();
         }
         try {
-            nativeBridge.sendWheel(current, windowId, resolvedInc, x, y, dx, dy);
+            if (!nativeBridge.sendWheel(current, windowId, resolvedInc, x, y, dx, dy)) {
+                logInputRefused("wheel");
+            }
         } catch (LinkageError | RuntimeException unavailable) {
             // Wheel input is best-effort and never crashes the UI thread.
         }
@@ -913,8 +1139,10 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         int tx = Math.max(-90, Math.min(90, tiltX));
         int ty = Math.max(-90, Math.min(90, tiltY));
         try {
-            nativeBridge.sendPen(current, windowId, resolvedInc, px, py, p, tx, ty,
-                    buttons & 0xFF, flags & 0xFF);
+            if (!nativeBridge.sendPen(current, windowId, resolvedInc, px, py, p, tx, ty,
+                    buttons & 0xFF, flags & 0xFF)) {
+                logInputRefused("pen");
+            }
         } catch (LinkageError | RuntimeException unavailable) {
             // Pen input is best-effort and never crashes the UI thread.
         }
@@ -1046,6 +1274,25 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             Json.Obj reply = parse(nativeBridge.beginClipboardFile(current, transferId,
                     direction, share, source, version, destination, size, sha256,
                     stagingPath, name));
+            Json.Obj snapshot = okObject(reply);
+            if (snapshot != null) applySnapshot(current, snapshot);
+            return isOk(reply);
+        } catch (LinkageError | RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean prepareClipboardUpload(long transferId, long share, long source, long version,
+                                          long destination, long size, @NonNull String sha256,
+                                          @NonNull String stagingPath, @NonNull String name) {
+        if (transferId == 0 || sha256 == null || stagingPath == null || name == null
+                || size < 0) return false;
+        long current = currentHandle();
+        if (current == 0) return false;
+        try {
+            Json.Obj reply = parse(nativeBridge.prepareClipboardUpload(current, transferId,
+                    share, source, version, destination, size, sha256, stagingPath, name));
             Json.Obj snapshot = okObject(reply);
             if (snapshot != null) applySnapshot(current, snapshot);
             return isOk(reply);
@@ -1552,38 +1799,62 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         }
     }
 
+    @Nullable
+    private static String videoCodecName(long codecId) {
+        if (codecId == 1L) return "h264";
+        if (codecId == 2L) return "hevc";
+        if (codecId == 3L) return "av1";
+        return null;
+    }
+
     @Override
     @Nullable
     public WorkVideoDecoder.Frame pollVideoFrame() {
         long current = currentHandle();
         if (current == 0) return null;
         try {
-            Json.Obj peekRoot = parse(nativeBridge.peekVideoFrame(current));
-            if (peekRoot == null || !peekRoot.has("ok")) return null;
-            Json.Obj peek = peekRoot.optObject("ok");
-            if (peek == null) return null;
-            int length = peek.optInt("length", 0);
-            if (length <= 0 || length > WorkVideoDecoder.MAX_FRAME_BYTES) return null;
-            if (videoBuffer == null || videoBuffer.length < length) {
-                videoBuffer = new byte[length];
+            int status = nativeBridge.drainVideoFrame(current, videoBuffer, videoMeta);
+            if (status == VIDEO_DRAIN_NEED_BUFFER) {
+                if (videoBuffer != null) Arrays.fill(videoBuffer, (byte) 0);
+                long required = videoMeta[VIDEO_META_LENGTH];
+                if (required <= 0L || required > WorkVideoDecoder.MAX_FRAME_BYTES) return null;
+                videoBuffer = new byte[(int) required];
+                status = nativeBridge.drainVideoFrame(current, videoBuffer, videoMeta);
             }
-            Json.Obj drainRoot = parse(nativeBridge.drainVideoFrame(current, videoBuffer));
-            if (drainRoot == null || !drainRoot.has("ok")) return null;
-            Json.Obj meta = drainRoot.optObject("ok");
-            if (meta == null) return null;
-            int drainedLength = meta.optInt("length", 0);
-            if (drainedLength <= 0 || drainedLength > videoBuffer.length) return null;
-            long window = meta.getUnsignedLong("window");
-            long incarnation = meta.getUnsignedLong("incarnation");
-            String codec = meta.optString("codec", "");
-            int width = meta.optInt("width", 0);
-            int height = meta.optInt("height", 0);
-            if (codec.isEmpty() || width <= 0 || height <= 0) return null;
+            if (status != VIDEO_DRAIN_OK) {
+                if (videoBuffer != null) {
+                    Arrays.fill(videoBuffer, (byte) 0);
+                }
+                return null;
+            }
+            long rawLength = videoMeta[VIDEO_META_LENGTH];
+            if (rawLength <= 0L || rawLength > WorkVideoDecoder.MAX_FRAME_BYTES
+                    || videoBuffer == null || rawLength > videoBuffer.length) {
+                if (videoBuffer != null) Arrays.fill(videoBuffer, (byte) 0);
+                return null;
+            }
+            int drainedLength = (int) rawLength;
+            long window = videoMeta[VIDEO_META_WINDOW];
+            long incarnation = videoMeta[VIDEO_META_INCARNATION];
+            String codec = videoCodecName(videoMeta[VIDEO_META_CODEC]);
+            long rawWidth = videoMeta[VIDEO_META_WIDTH];
+            long rawHeight = videoMeta[VIDEO_META_HEIGHT];
+            if (codec == null || rawWidth <= 0L || rawWidth > Integer.MAX_VALUE
+                    || rawHeight <= 0L || rawHeight > Integer.MAX_VALUE) {
+                Arrays.fill(videoBuffer, 0, drainedLength, (byte) 0);
+                return null;
+            }
+            int width = (int) rawWidth;
+            int height = (int) rawHeight;
+            long timestampUs = videoMeta[VIDEO_META_TIMESTAMP_US];
+            boolean idr = videoMeta[VIDEO_META_IDR] != 0L;
+            long revision = videoMeta[VIDEO_META_REVISION];
+            int frameNumber = (int) videoMeta[VIDEO_META_FRAME_NUMBER];
             return new WorkVideoDecoder.Frame(window, incarnation, codec, width, height,
-                    meta.optLong("timestamp_us", 0L), meta.optBoolean("idr", false),
-                    meta.optLong("revision", 0L), meta.optInt("frame_number", 0),
+                    timestampUs, idr, revision, frameNumber,
                     videoBuffer, 0, drainedLength);
         } catch (LinkageError | RuntimeException unavailable) {
+            if (videoBuffer != null) Arrays.fill(videoBuffer, (byte) 0);
             return null;
         }
     }
@@ -1591,18 +1862,39 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     @Override
     @Nullable
     public short[] pollAudioBlock() {
+        AudioBlock block = pollAudioBlockWithDeadline();
+        return block == null ? null : block.samples;
+    }
+
+    @Override
+    @Nullable
+    public AudioBlock pollAudioBlockWithDeadline() {
         long current = currentHandle();
         if (current == 0) return null;
+        // Measure before the JNI call in the sink's monotonic clock. The native
+        // remaining budget is conservative at its drain instant; anchoring it to this earlier
+        // timestamp subtracts the JNI/call overhead instead of adding a new 50 ms deadline.
+        long javaStart = nanoClock.getAsLong();
         try {
-            Json.Obj reply = parse(nativeBridge.drainAudioBlock(current, audioBuffer));
-            if (reply == null || !reply.has("ok")) return null;
-            Object raw = reply.raw("ok");
-            if (!(raw instanceof Number)) return null;
-            int count = ((Number) raw).intValue();
-            if (count <= 0 || count > audioBuffer.length) return null;
+            long packed = nativeBridge.drainAudioBlock(current, audioBuffer);
+            if (packed <= 0L) {
+                Arrays.fill(audioBuffer, (short) 0);
+                return null;
+            }
+            int count = (int) (packed & 0xFFFFL);
+            long remainingNanos = packed >>> 16;
+            if (count <= 0 || count > audioBuffer.length) {
+                Arrays.fill(audioBuffer, (short) 0);
+                return null;
+            }
+            if (remainingNanos < 0L
+                    || remainingNanos > WorkAudioPlayer.PENDING_DEADLINE_NANOS) {
+                Arrays.fill(audioBuffer, (short) 0);
+                return null;
+            }
             short[] copy = Arrays.copyOf(audioBuffer, count);
             Arrays.fill(audioBuffer, 0, count, (short) 0);
-            return copy;
+            return new AudioBlock(copy, javaStart + remainingNanos);
         } catch (LinkageError | RuntimeException unavailable) {
             Arrays.fill(audioBuffer, (short) 0);
             return null;
@@ -1638,6 +1930,19 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             return isOk(reply);
         } catch (LinkageError | RuntimeException unavailable) {
             return false;
+        }
+    }
+
+    @Override
+    public long noteLocalClipboardChange() {
+        long current = currentHandle();
+        if (current == 0) return 0L;
+        try {
+            Json.Obj reply = parse(nativeBridge.noteLocalClipboardChange(current));
+            if (reply == null || !reply.has("ok")) return 0L;
+            return reply.getUnsignedLong("ok");
+        } catch (LinkageError | RuntimeException unavailable) {
+            return 0L;
         }
     }
 
@@ -1796,10 +2101,23 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         }
         int button = eraser ? 2 : pointerButton(actionCode, buttons);
         try {
-            nativeBridge.sendPointer(current, windowId, incarnation, viewWidth, viewHeight,
-                    x, y, actionCode, button);
+            if (!nativeBridge.sendPointer(current, windowId, incarnation, viewWidth, viewHeight,
+                    x, y, actionCode, button)) {
+                logInputRefused("pointer");
+            }
         } catch (LinkageError | RuntimeException unavailable) {
             // Pointer input is best-effort and never crashes the UI thread.
+        }
+    }
+
+    private void logInputRefused(String kind) {
+        long now = nanoClock.getAsLong();
+        long prev = lastInputRefusedLogNs.get();
+        if (prev != Long.MIN_VALUE && now - prev < INPUT_REFUSED_LOG_INTERVAL_NS) {
+            return;
+        }
+        if (lastInputRefusedLogNs.compareAndSet(prev, now)) {
+            LimeLog.warning("Work session refused " + kind + " input event");
         }
     }
 

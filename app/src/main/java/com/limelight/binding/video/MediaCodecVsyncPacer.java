@@ -15,6 +15,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Process;
 import android.view.Choreographer;
+import android.view.Display;
 
 import com.limelight.LimeLog;
 import com.limelight.binding.audio.AvSyncOffset;
@@ -175,6 +176,7 @@ final class MediaCodecVsyncPacer {
     private boolean holdStampActive;
     private int holdStampGen;
     private boolean refreshSlotsActive;
+    private boolean previousTargetStamped;
 
     private static final long SAFE_LATCH_BOUND = 1L << 59;
 
@@ -248,7 +250,8 @@ final class MediaCodecVsyncPacer {
             @Override public void onDisplayAdded(int displayId) { }
             @Override public void onDisplayRemoved(int displayId) { }
             @Override public void onDisplayChanged(int displayId) {
-                if (r.streamDisplay.getDisplayId() == displayId) updateDisplayTiming();
+                Display display = r.streamDisplay;
+                if (display != null && display.getDisplayId() == displayId) updateDisplayTiming();
             }
         };
     }
@@ -393,10 +396,14 @@ final class MediaCodecVsyncPacer {
     }
 
     void updateDisplayTiming() {
+        Display display = r.streamDisplay;
+        if (display == null || !display.isValid()) return;
+        Display.Mode mode = display.getMode();
+        if (mode == null || mode.getRefreshRate() <= 0f) return;
         // ARR capability belongs to the active output mode; a fold or mode change always
         // invalidates the previous fixed-refresh latch estimate until a fresh vsync arrives.
-        boolean arrSupported = DisplayFrameRatePolicy.arrDisplay(r.streamDisplay);
-        float physicalRefreshRate = r.streamDisplay.getMode().getRefreshRate();
+        boolean arrSupported = DisplayFrameRatePolicy.arrDisplay(display);
+        float physicalRefreshRate = mode.getRefreshRate();
         r.reconfigure.updateUpscalingFrameRate(physicalRefreshRate);
         long intervalNs;
         synchronized (r.vsyncMonitor) {
@@ -404,9 +411,9 @@ final class MediaCodecVsyncPacer {
             r.telemetry.phaseLockOff = adaptiveInUse() ? "adaptive screen" : null;
             intervalNs = (long) (1000000000.0 / physicalRefreshRate);
             r.vsyncIntervalNs = intervalNs;
-            r.vsyncPresentationDeadlineNs = r.streamDisplay.getPresentationDeadlineNanos();
+            r.vsyncPresentationDeadlineNs = display.getPresentationDeadlineNanos();
             reportedPresentationDeadlineNs = r.vsyncPresentationDeadlineNs;
-            r.appVsyncOffsetNs = r.streamDisplay.getAppVsyncOffsetNanos();
+            r.appVsyncOffsetNs = display.getAppVsyncOffsetNanos();
             // Wait for a sample from the new mode before reporting its phase.
             invalidateHeldTimingLocked();
             r.vsyncTimeNs = 0;
@@ -416,6 +423,7 @@ final class MediaCodecVsyncPacer {
                 r.refreshSlots.reset();
                 refreshSlotsActive = false;
             }
+            previousTargetStamped = false;
             r.pyroWaveDisplayClock.reset(r.vsyncIntervalNs);
         }
         if (arrSupported && r.prefs.vrr) {
@@ -746,6 +754,7 @@ final class MediaCodecVsyncPacer {
     // Guarded by vsyncMonitor. A new timeline must not inherit a pending turn.
     private void resetLatencySamples() {
         previousFastReleaseNs = 0;
+        previousTargetStamped = false;
         latchConflicts.reset();
     }
 
@@ -757,6 +766,7 @@ final class MediaCodecVsyncPacer {
     }
 
     private void forgetDecoderSlot() {
+        previousTargetStamped = false;
         if (refreshSlot.vsyncNs != 0 || refreshSlotsActive) {
             r.refreshSlots.reset();
             refreshSlotsActive = false;
@@ -825,7 +835,7 @@ final class MediaCodecVsyncPacer {
 
     private long fastDisplayNs(long releaseNs, long vsyncNs, long intervalNs, long leadNs, boolean restart) {
         long previousTurnNs = restart ? 0 : refreshSlot.vsyncNs;
-        long previousHoldNs = restart ? 0 : refreshSlot.holdNs;
+        boolean wasTargetStamped = !restart && previousTargetStamped;
         long previousTargetNs = refreshSlot.vsyncNs != 0 ? refreshSlot.targetNs : 0;
         long slackNs = latchSlackNs(releaseNs, vsyncNs, intervalNs, leadNs);
         // A frame arriving early can still take its predecessor's turn. Keep the
@@ -833,7 +843,10 @@ final class MediaCodecVsyncPacer {
         if (restart) forgetDecoderSlot();
         refreshSlotsActive = true;
         r.refreshSlots.plan(releaseNs, vsyncNs, intervalNs, leadNs, refreshSlot);
-        if (refreshSlot.vsyncNs == 0) return releaseNs;
+        if (refreshSlot.vsyncNs == 0) {
+            previousTargetStamped = false;
+            return releaseNs;
+        }
         // A shorter live deadline can move the earliest reachable refresh back
         // under an existing claim. Never hold for two refreshes to preserve it;
         // intentionally abandon the slot to immediate releaseNs (covered by
@@ -845,25 +858,30 @@ final class MediaCodecVsyncPacer {
 
         // A release just past the predicted latch can still replace the previous
         // buffer. Also on high-refresh panels whose presentation deadline exceeds
-        // one refresh (e.g. 10.4 ms lead on 120 Hz / 8.33 ms), a previously held
+        // one refresh (e.g. 10.4 ms lead on 120 Hz / 8.33 ms), a previously stamped
         // turn's targetNs is still ahead of releaseNs when the next turn arrives;
         // clamping to previousTargetNs + 1 would stamp this frame onto the
-        // previous held turn's vsync and replace it in SurfaceFlinger's queue.
-        // Gate on previousHoldNs > 0 so shedding back to immediate timestamps
-        // cannot self-sustain forever once the hold ends.
+        // previous turn's vsync and replace it in SurfaceFlinger's queue.
+        // Gate on previousTargetStamped (true only when the prior frame emitted the
+        // planned vsync - iv/2 target and was not shared) so immediate fallbacks
+        // never trigger protection while stamped turns cannot chain-collide.
         boolean atEdge = previousTurnNs != 0 && slackNs > intervalNs - intervalNs / 16 &&
                 Math.abs(refreshSlot.vsyncNs - previousTurnNs - intervalNs) < intervalNs / 2;
-        boolean protectsPendingHeldTurn = !restart && previousHoldNs > 0 && previousTurnNs != 0 &&
+        boolean protectsPendingHeldTurn = !restart && wasTargetStamped && previousTurnNs != 0 &&
                 previousTargetNs >= releaseNs && refreshSlot.vsyncNs > previousTurnNs;
         if (refreshSlot.holdNs == 0 && !atEdge && !protectsPendingHeldTurn) {
             // Return to immediate timestamps without reversing a pending pair,
             // including when a tight burst restarts right after a held frame.
             refreshSlot.targetNs = Math.max(releaseNs, previousTargetNs + 1);
+            previousTargetStamped = false;
         } else if (previousTargetNs != 0 && refreshSlot.targetNs <= previousTargetNs) {
             // Enforce monotonic timestamps across held/edge/protected plans too
             // (e.g., when a live presentation-deadline drop pulls the next held
             // target back under a previously emitted floor).
             refreshSlot.targetNs = previousTargetNs + 1;
+            previousTargetStamped = false;
+        } else {
+            previousTargetStamped = !refreshSlot.shared;
         }
         return refreshSlot.targetNs;
     }
@@ -1000,6 +1018,7 @@ final class MediaCodecVsyncPacer {
                 r.refreshSlots.reset();
                 refreshSlotsActive = false;
             }
+            previousTargetStamped = false;
             slot.vsyncNs = 0;
             slot.shared = false;
             slot.holdNs = 0;

@@ -203,7 +203,11 @@ is never sent.
 
 Stream content, input, clipboard text, files, shared-folder transfers, USB
 traffic and the microphone go only between this computer and the PC you
-stream from, as on Android. Apart from your PCs, the desktop client contacts:
+stream from, as on Android. The one opt-in exception is **MCP Computer Use**
+(disabled by default): when you explicitly enable the local MCP bridge and
+connect a local MCP client, that MCP client receives screen captures and
+clipboard contents from your session and may forward them to the external AI
+provider you configure. Apart from your PCs, the desktop client contacts:
 
 - `api.github.com` on Windows, on a Mac and in the AppImage, once per launch, to check
   for a newer Nightjar release when **Check for updates automatically** is on,

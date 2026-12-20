@@ -227,12 +227,13 @@ public class GameWindowRefreshModeTest {
             assertFalse(activity.getWindow().getAttributes().isFrameRatePowerSavingsBalanced());
             assertEquals(120f, view.getChildAt(0).getRequestedFrameRate(), 0f);
 
-            // Switching to ARR clears the window pin and restores ARR power-savings balance.
+            // Switching to ARR clears the window pin while keeping power-savings frame-rate
+            // balancing disabled so One UI / Android 16 ARR does not throttle active game streams.
             ReflectionHelpers.setField(activity, "useArr", true);
             vote(activity, surface);
             assertEquals(0, activity.getWindow().getAttributes().preferredDisplayModeId);
             assertEquals(0f, activity.getWindow().getAttributes().preferredRefreshRate, 0f);
-            assertTrue(activity.getWindow().getAttributes().isFrameRatePowerSavingsBalanced());
+            assertFalse(activity.getWindow().getAttributes().isFrameRatePowerSavingsBalanced());
             assertEquals(View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT,
                     view.getChildAt(0).getRequestedFrameRate(), 0f);
             assertEquals(View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT, view.getRequestedFrameRate(), 0f);
@@ -587,15 +588,23 @@ public class GameWindowRefreshModeTest {
                     activity.videoOutput.compositorHeartbeat);
 
             // If the OS stays locked at 60 Hz for another settle window despite the heartbeat,
-            // recovery stops the heartbeat instead of burning CPU/oscillating forever (nightjar#168).
+            // recovery pauses the heartbeat instead of burning CPU/oscillating forever (nightjar#168),
+            // then re-arms after the bounded cooldown if the drop persists.
             ShadowSystemClock.advanceBy(Duration.ofMillis(com.limelight.binding.video.RefreshSwitchDiagnosis.Watcher.SETTLE_MS));
             activity.videoOutput.refresh.pollRefreshSwitchTick();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             assertNull("Ineffective #168 refreshHeartbeat should stop after another settle window",
                     activity.videoOutput.refresh.refreshHeartbeat);
+            assertEquals(3, (int) ReflectionHelpers.getField(activity.videoOutput.refresh, "refreshRecoveryStage"));
             assertNotNull("Keepalive should resume once #168 refreshHeartbeat stops",
                     activity.videoOutput.compositorHeartbeat);
             assertTrue(activity.videoOutput.compositorHeartbeat.running());
+
+            ShadowSystemClock.advanceBy(Duration.ofMillis(18_000L));
+            activity.videoOutput.refresh.pollRefreshSwitchTick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertEquals("Recovery should re-arm after cooldown on a persistent drop",
+                    1, (int) ReflectionHelpers.getField(activity.videoOutput.refresh, "refreshRecoveryStage"));
 
             ReflectionHelpers.callInstanceMethod(activity.videoOutput, "stopRefreshSwitchPolling");
             Shadows.shadowOf(Looper.getMainLooper()).idle();
@@ -725,6 +734,10 @@ public class GameWindowRefreshModeTest {
         assertEquals(none, ((View) activity.findViewById(R.id.performanceOverlayColumn2)).getRequestedFrameRate(), 0f);
         assertEquals(none, ((View) activity.findViewById(R.id.streamMenuHint)).getRequestedFrameRate(), 0f);
         assertEquals(none, ((View) activity.findViewById(R.id.notificationOverlay)).getRequestedFrameRate(), 0f);
+        assertEquals(none, ((View) activity.findViewById(R.id.backgroundTouchView)).getRequestedFrameRate(), 0f);
+        assertEquals(none, ((View) activity.findViewById(R.id.localCursor)).getRequestedFrameRate(), 0f);
+        assertEquals(none, ((View) activity.findViewById(R.id.overlaySnapGuides)).getRequestedFrameRate(), 0f);
+        assertEquals(none, ((View) activity.findViewById(R.id.inputOnlyStatus)).getRequestedFrameRate(), 0f);
     }
 
     private static void attachOverlayViews(Game activity, android.widget.FrameLayout holder) {

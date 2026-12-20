@@ -134,3 +134,46 @@ fn nonblock_commit_retains_previous_picture_and_retired_fbs_until_next_commit() 
     assert_eq!(retention.prev_fb, 0);
     assert_eq!(dropped_b.load(Ordering::Relaxed), 1);
 }
+
+#[test]
+fn late_commit_only_runs_for_fixed_refresh_blocking_flips() {
+    assert!(should_late_commit(false, false));
+    assert!(!should_late_commit(true, false));
+    assert!(!should_late_commit(false, true));
+    assert!(!should_late_commit(true, true));
+}
+
+#[test]
+fn gpu_dmabuf_overlay_plane_alternates_double_buffered_fbs_and_describes_backing() {
+    let overlay = OverlayPlane {
+        plane: 64,
+        backing: OverlayBacking::GpuDmabuf {
+            fbs: [Framebuffer::test_dummy(201), Framebuffer::test_dummy(202)],
+            format: plan::fourcc(b"AB24"),
+            modifier: 0x0100_0000_0000_0002,
+        },
+        front: 0,
+        shown: false,
+        change: None,
+    };
+    assert_eq!(overlay.fb_id(0), 201);
+    assert_eq!(overlay.fb_id(1), 202);
+    assert_eq!(overlay.fb_id(2), 201);
+    assert_eq!(
+        overlay.description(true),
+        "GPU DMA-BUF AB24 modifier 0x100000000000002"
+    );
+
+    let dumb = OverlayPlane {
+        plane: 64,
+        backing: OverlayBacking::Dumb {
+            buffers: Vec::new(),
+            buffer_dirty: [None, None],
+        },
+        front: 0,
+        shown: false,
+        change: None,
+    };
+    assert_eq!(dumb.description(true), "GPU readback");
+    assert_eq!(dumb.description(false), "software");
+}

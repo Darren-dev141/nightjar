@@ -72,6 +72,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
     private final AudioDiagnostics.Paced trimLog = new AudioDiagnostics.Paced();
     private final AudioDiagnostics.Paced lateLog = new AudioDiagnostics.Paced();
     private short[] trimHead = new short[0];
+    private short[] rawHeadScratch = new short[0];
     private int trimHeadSamples;
     // AAudio reopens after a disconnect: when the last one was, and how many came right after the one before.
     private long lastReopenAt = Long.MIN_VALUE / 2;
@@ -81,6 +82,9 @@ public class AndroidAudioRenderer implements AudioRenderer {
     // (about 300 ms of buffers dropped) the stream is taken for stopped and reopened.
     private int nativeStalls;
     static final int MAX_NATIVE_STALLS = 3;
+    // Bounded backoff when AAudio disconnects (e.g. BT/USB-C reconnect): retry before falling back.
+    static final int REOPEN_MAX_ATTEMPTS = 3;
+    static final long REOPEN_RETRY_DELAY_MS = 100;
 
     private static native long nativeOpenAudio(int sampleRate, int channels, int channelMask, long concealer, int preferredDeviceId);
     /**
@@ -244,13 +248,27 @@ public class AndroidAudioRenderer implements AudioRenderer {
     void abortNativeAudio() {
         synchronized (nativeLock) {
             if (nativeAudio != 0) nativeAbortAudio(nativeAudio);
+            nativeLock.notifyAll();
+        }
+    }
+
+    private boolean waitBeforeReopenRetry() {
+        synchronized (nativeLock) {
+            if (stopRequested) return false;
+            try {
+                nativeLock.wait(REOPEN_RETRY_DELAY_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+            return !stopRequested;
         }
     }
 
     /**
      * AAudio disconnected, as a route change (headphones, Bluetooth, a USB DAC) does: AAudio again on the
      * new route, keeping low latency, stall concealment and late skips. AudioTrack only when it does not
-     * reopen, or keeps dying right after reopening (AudioBufferPolicy.reopenAAudio).
+     * reopen after bounded retries, or keeps dying right after reopening (AudioBufferPolicy.reopenAAudio).
      */
     boolean reopenAudio(String reason) {
         long now = uptimeMillis();
@@ -262,7 +280,12 @@ public class AndroidAudioRenderer implements AudioRenderer {
         LimeLog.warning(reason + "; reopening AAudio on the current route");
         closeNativeAudio();
         driftTrim.reset();
-        if (openNativeAudio()) return true;
+        for (int attempt = 0; attempt < REOPEN_MAX_ATTEMPTS; attempt++) {
+            if (stopRequested) return false;
+            if (attempt > 0 && !waitBeforeReopenRetry()) return false;
+            if (openNativeAudio()) return true;
+        }
+        if (stopRequested) return false;
         return fallbackToAudioTrack(reason + " and AAudio did not reopen");
     }
 
@@ -442,7 +465,8 @@ public class AndroidAudioRenderer implements AudioRenderer {
             // If this packet is itself drift-trimmed, its saved head is the packet's own start.
             rawHeadSamples = channels > 0 ? Math.min(length, sampleRate / 200 * channels) : 0;
             if (rawHeadSamples > 0) {
-                rawHead = new short[rawHeadSamples];
+                if (rawHeadScratch.length < rawHeadSamples) rawHeadScratch = new short[rawHeadSamples];
+                rawHead = rawHeadScratch;
                 System.arraycopy(audioData, 0, rawHead, 0, rawHeadSamples);
             }
             crossfade(trimHead, trimHeadSamples, audioData, length, channels);

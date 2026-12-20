@@ -747,3 +747,88 @@ fn set_min_interval_us_propagates_to_present_clock() {
         "HostTimes uses updated 240 Hz floor, not initial 60 Hz"
     );
 }
+
+#[test]
+fn kms_late_commit_absorbs_single_jitter_crossing_and_drains_sustained_queue() {
+    let mut pacer = Pacer::new(PacingMode::Vsync, 16_667).with_frame_pacing(FramePacing::Latency, 60);
+
+    // A single transient 2-deep arrival at commit_at shows both frames in turn (0 drops).
+    pacer.accept(decoded(100_000));
+    pacer.accept(decoded(112_000));
+    let (pic, dropped) = pacer.take_due_for_kms(112_667, true);
+    assert_eq!((pic.unwrap().decoded.ready_us, dropped), (100_000, 0));
+    // Next refresh has only the second frame left -> streak resets cleanly.
+    let (pic, dropped) = pacer.take_due_for_kms(129_334, true);
+    assert_eq!((pic.unwrap().decoded.ready_us, dropped), (112_000, 0));
+
+    // A sustained 2-deep standing queue drains on the 4th consecutive refresh.
+    let mut t = 200_000u64;
+    pacer.accept(decoded(t));
+    for step in 1..=4u64 {
+        t += 16_000;
+        pacer.accept(decoded(t));
+        let now = t + 200;
+        let (pic, dropped) = pacer.take_due_for_kms(now, true);
+        if step < 4 {
+            assert_eq!(dropped, 0, "transient step {step} keeps FIFO");
+            assert_eq!(pic.unwrap().decoded.ready_us, t - 16_000);
+        } else {
+            assert_eq!(dropped, 1, "sustained 4th refresh drains standing queue");
+            assert_eq!(pic.unwrap().decoded.ready_us, t);
+        }
+    }
+
+    // A 3-deep backlog always drains immediately.
+    pacer.accept(decoded(400_000));
+    pacer.accept(decoded(401_000));
+    pacer.accept(decoded(402_000));
+    let (pic, dropped) = pacer.take_due_for_kms(403_000, true);
+    assert_eq!((pic.unwrap().decoded.ready_us, dropped), (402_000, 2));
+}
+
+#[test]
+fn link_profile_selection_and_pacer_propagation() {
+    assert_eq!(
+        select_link_profile(false, false, Some(2_000)),
+        LinkProfile::Lan
+    );
+    assert_eq!(select_link_profile(false, false, None), LinkProfile::Lan);
+    assert_eq!(
+        select_link_profile(false, true, Some(2_000)),
+        LinkProfile::Lan
+    );
+    assert_eq!(select_link_profile(false, true, None), LinkProfile::Default);
+    assert_eq!(
+        select_link_profile(true, false, Some(1_000)),
+        LinkProfile::WanWifi
+    );
+    assert_eq!(
+        select_link_profile(false, false, Some(WAN_RTT_THRESHOLD_US)),
+        LinkProfile::WanWifi
+    );
+
+    let mut pacer = Pacer::new(PacingMode::HostTimes, 8_333);
+    assert_eq!(pacer.link_profile(), LinkProfile::Default);
+    pacer.set_link_profile(select_link_profile(false, false, Some(1_500)));
+    assert_eq!(pacer.link_profile(), LinkProfile::Lan);
+    assert_eq!(
+        pacer.clock.settings.margin_us,
+        rubylight_protocol::present_clock::LAN_MARGIN_US
+    );
+    assert_eq!(
+        pacer.clock.settings.max_spread_us,
+        Some(rubylight_protocol::present_clock::LAN_SPREAD_US)
+    );
+    pacer.set_link_profile(select_link_profile(true, false, Some(1_500)));
+    assert_eq!(pacer.link_profile(), LinkProfile::WanWifi);
+    assert_eq!(
+        pacer.clock.settings.max_spread_us,
+        Some(rubylight_protocol::present_clock::WAN_WIFI_SPREAD_US)
+    );
+    pacer.set_link_profile(select_link_profile(false, true, None));
+    assert_eq!(pacer.link_profile(), LinkProfile::Default);
+    assert_eq!(
+        pacer.clock.settings.max_spread_us,
+        Some(rubylight_protocol::present_clock::ADAPTIVE_SPREAD_US)
+    );
+}

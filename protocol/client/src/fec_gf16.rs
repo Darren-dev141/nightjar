@@ -412,6 +412,7 @@ pub struct Gf16FrameAssembler {
     blocks: Vec<Option<Block>>,
     recycled: Vec<Block>,
     finished: bool,
+    failed: bool,
     decoder: Gf16Decoder,
     capture_timing: bool,
     pyrowave_chunk_cap: usize,
@@ -556,11 +557,12 @@ impl Gf16FrameAssembler {
             }
             Some(current) if is_before(index, current) => return Ok(None),
             _ => {
-                if self.frame.is_some() && !self.finished {
+                if self.frame.is_some() && (!self.finished || self.failed) {
                     self.frames_dropped += 1;
                 }
                 self.frame = Some(index);
                 self.finished = false;
+                self.failed = false;
                 self.recycle_blocks(&header, payload.len());
                 self.blocks
                     .resize_with(usize::from(header.block_count), || None);
@@ -586,11 +588,20 @@ impl Gf16FrameAssembler {
         let mut recovered = 0;
         let mut total_raw = 0usize;
         for block in self.blocks.iter_mut().flatten() {
-            recovered += block.finish(&mut self.decoder)?;
+            match block.finish(&mut self.decoder) {
+                Ok(n) => recovered += n,
+                Err(err) => {
+                    self.finished = true;
+                    self.failed = true;
+                    return Err(err);
+                }
+            }
             total_raw += block.data_len;
         }
         let slice = payload.len();
         if total_raw < header_len {
+            self.finished = true;
+            self.failed = true;
             return Err(FecError::BadShards);
         }
         let mut header_buf = [0u8; 16];
@@ -606,10 +617,14 @@ impl Gf16FrameAssembler {
         }
         let last = usize::from(u16::from_le_bytes([header_buf[4], header_buf[5]]));
         if header_buf[0] != 1 || last == 0 || last > slice {
+            self.finished = true;
+            self.failed = true;
             return Err(FecError::BadShards);
         }
         let total = total_raw - slice + last;
         if total < header_len {
+            self.finished = true;
+            self.failed = true;
             return Err(FecError::BadShards);
         }
         let (frame_type, host_latency) = (
@@ -617,11 +632,14 @@ impl Gf16FrameAssembler {
             u16::from_le_bytes([header_buf[1], header_buf[2]]),
         );
         let capture_start_host_us = if self.capture_timing {
-            u64::from_le_bytes(
-                header_buf[8..16]
-                    .try_into()
-                    .map_err(|_| FecError::BadShards)?,
-            )
+            match header_buf[8..16].try_into() {
+                Ok(bytes) => u64::from_le_bytes(bytes),
+                Err(_) => {
+                    self.finished = true;
+                    self.failed = true;
+                    return Err(FecError::BadShards);
+                }
+            }
         } else {
             0
         };
@@ -673,3 +691,44 @@ impl Gf16FrameAssembler {
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+#[cfg(test)]
+mod bad_shards_tests {
+    use super::*;
+
+    #[test]
+    fn bad_header_marks_frame_finished_so_trailing_shards_are_ignored() {
+        let mut packets = tests::frame_packets(42, &[1u8; 32], 16, 4, 50);
+        // Corrupt the frame header version byte (must be 1) in shard 0.
+        packets[0][rubylight_protocol::fec_gf16::PAYLOAD_OFFSET] = 0;
+        let mut assembler = Gf16FrameAssembler::default();
+        let mut out = Vec::new();
+        let mut errs = 0;
+        let mut trailing_ok_none = 0;
+        let mut hit_err = false;
+        for pkt in &packets {
+            match assembler.push_into(pkt, &mut out) {
+                Err(FecError::BadShards) => {
+                    assert!(
+                        !hit_err,
+                        "must not retry RS decode on trailing shards after BadShards"
+                    );
+                    hit_err = true;
+                    errs += 1;
+                }
+                Ok(None) => {
+                    if hit_err {
+                        trailing_ok_none += 1;
+                    }
+                }
+                other => panic!("unexpected result: {other:?}"),
+            }
+        }
+        assert_eq!(errs, 1);
+        assert!(
+            trailing_ok_none > 0,
+            "expected trailing parity shards after BadShards"
+        );
+        assert!(assembler.finished);
+    }
+}

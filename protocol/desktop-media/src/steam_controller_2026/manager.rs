@@ -213,7 +213,12 @@ impl Sc26Manager {
             .map(|c| c.index)
     }
 
-    pub(super) fn update_slot_context(&mut self, sdl_used_indices: &[u8], one_player: bool, limit: u8) {
+    pub(super) fn update_slot_context(
+        &mut self,
+        sdl_used_indices: &[u8],
+        one_player: bool,
+        limit: u8,
+    ) {
         let mut taken = [false; MAX_PADS];
         for &slot in sdl_used_indices {
             if let Some(entry) = taken.get_mut(usize::from(slot)) {
@@ -292,6 +297,8 @@ impl Sc26Manager {
         c.imu_enabled = false;
         c.prev_local_buttons = 0;
         c.prev_local_axes = [0; 4];
+        c.prev_local_pad_pos = [None; 2];
+        c.prev_local_pad_clicks = 0;
         c.chord = Sc26ChordState::default();
         drained.linked_any = true;
     }
@@ -303,6 +310,7 @@ impl Sc26Manager {
         if !c.linked {
             return;
         }
+        c.release_local_pointer(&mut drained.local_pointer);
         if usize::from(c.index) < MAX_PADS {
             drained
                 .local_events
@@ -331,6 +339,8 @@ impl Sc26Manager {
         c.imu_enabled = false;
         c.prev_local_buttons = 0;
         c.prev_local_axes = [0; 4];
+        c.prev_local_pad_pos = [None; 2];
+        c.prev_local_pad_clicks = 0;
         c.chord = Sc26ChordState::default();
     }
 

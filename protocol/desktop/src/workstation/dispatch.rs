@@ -14,8 +14,9 @@ use nightjar_core::http::native_api::workstation::{
 };
 use nightjar_desktop_config::strings::{en, tr, trf};
 use nightjar_desktop_ui::ui::work::{
-    CustomResourceCaps, PeripheralClass, PresentationMode, WorkHostState, WorkIntent,
-    WorkQualityMode, WorkResourceProfile, WorkTab,
+    BrowserAction, CustomResourceCaps, PeripheralClass, PresentationMode, TransferDirection,
+    TransferOrigin, ViewerChoices, WorkHostState, WorkIntent, WorkQualityMode, WorkResourceProfile,
+    WorkSessionPhase, WorkTab,
 };
 
 use super::projection::entry_to_workspace_display;
@@ -78,13 +79,13 @@ pub enum WorkApiRequest {
     Apps(AppsRequest),
     Manage(ManageRequest),
     Files(FilesRequest),
-    #[allow(dead_code)]
     Browser(BrowserRequest),
 }
 
 /// One local runtime or UI preference action handled without a host POST.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkLocalAction {
+    Browser(BrowserAction),
     SwitchPresentation(PresentationMode),
     ConfirmDesktopSwitch {
         target: PresentationMode,
@@ -131,6 +132,7 @@ pub enum WorkLocalAction {
         share_id: u64,
         parent_entry: Option<u64>,
     },
+    UploadClipboardFile,
     ToggleDriveMount {
         mount_id: String,
         mount: bool,
@@ -251,18 +253,25 @@ pub fn translate_intent(
             )
         }
 
-        // Session lifecycle requiring live attachment
+        // Continue here: an unaffiliated authorized controller needs no
+        // attachment, while an attached controller keeps the old caller-release
+        // form with its exact live attachment token.
         WorkIntent::Handoff => {
             if let Err(msg) = require_control(ctx) {
                 return DispatchedWorkAction::RefusedLocally(msg);
             }
-            let (token, generation) = match require_attachment(ctx) {
-                Ok(pair) => pair,
-                Err(msg) => return DispatchedWorkAction::RefusedLocally(msg),
+            let (token, generation) = match ctx.attachment_token.filter(|t| !t.is_empty()) {
+                Some(token) => (
+                    token.to_owned(),
+                    ctx.attachment_generation
+                        .unwrap_or(ctx.work.generation)
+                        .max(1),
+                ),
+                None => (String::new(), ctx.work.generation.max(1)),
             };
             build_session_request(
                 ids,
-                token.to_owned(),
+                token,
                 generation,
                 ctx.work.generation,
                 ctx.work.revision,
@@ -327,38 +336,51 @@ pub fn translate_intent(
         }
 
         // Viewers
-        WorkIntent::InviteViewer { device } => {
-            if let Err(msg) = require_control(ctx) {
-                return DispatchedWorkAction::RefusedLocally(msg);
+        WorkIntent::Browser(action) => {
+            if let Err(message) = require_control(ctx).and_then(|_| require_attachment(ctx)) {
+                return DispatchedWorkAction::RefusedLocally(message);
             }
-            let (token, generation) = match require_attachment(ctx) {
-                Ok(pair) => pair,
-                Err(msg) => return DispatchedWorkAction::RefusedLocally(msg),
-            };
-            let request_id = match ids.next_id() {
-                Ok(id) => id,
-                Err(msg) => return DispatchedWorkAction::RefusedLocally(msg.to_owned()),
-            };
-            let req = ViewersRequest {
-                attachment: token.to_owned(),
-                generation,
-                request_id,
-                operation: ViewersOperation::Invite {
-                    device: device.trim().to_owned(),
-                },
-            };
-            match req.validate() {
-                Ok(()) => DispatchedWorkAction::Api(WorkApiRequest::Viewers(req)),
-                Err(msg) => DispatchedWorkAction::RefusedLocally(msg.to_owned()),
-            }
+            DispatchedWorkAction::Local(WorkLocalAction::Browser(action))
         }
-        WorkIntent::RemoveViewer { visit_id } => {
+        WorkIntent::RefreshViewers
+        | WorkIntent::InviteViewer { .. }
+        | WorkIntent::RemoveViewer { .. } => {
             if let Err(msg) = require_control(ctx) {
                 return DispatchedWorkAction::RefusedLocally(msg);
             }
             let (token, generation) = match require_attachment(ctx) {
                 Ok(pair) => pair,
                 Err(msg) => return DispatchedWorkAction::RefusedLocally(msg),
+            };
+            if ctx.work.phase != WorkSessionPhase::Active
+                || !ctx.work.self_is_controller()
+                || ctx.attachment_generation != Some(ctx.work.generation)
+            {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Attach to the workstation before performing this action.").to_owned(),
+                );
+            }
+            let operation = match intent {
+                WorkIntent::InviteViewer { device } => {
+                    let device = device.trim().to_owned();
+                    let eligible = match &ctx.work.viewer_choices {
+                        ViewerChoices::Unloaded => false,
+                        ViewerChoices::Manual => true,
+                        ViewerChoices::Devices(choices) => {
+                            choices.iter().any(|c| c.device == device)
+                        }
+                    };
+                    if !eligible {
+                        return DispatchedWorkAction::RefusedLocally(
+                            en("No paired devices are available to invite.").to_owned(),
+                        );
+                    }
+                    ViewersOperation::Invite { device }
+                }
+                WorkIntent::RemoveViewer { visit_id } => {
+                    ViewersOperation::Remove { viewer: visit_id }
+                }
+                _ => ViewersOperation::List {},
             };
             let request_id = match ids.next_id() {
                 Ok(id) => id,
@@ -368,7 +390,7 @@ pub fn translate_intent(
                 attachment: token.to_owned(),
                 generation,
                 request_id,
-                operation: ViewersOperation::Remove { viewer: visit_id },
+                operation,
             };
             match req.validate() {
                 Ok(()) => DispatchedWorkAction::Api(WorkApiRequest::Viewers(req)),
@@ -720,6 +742,27 @@ pub fn translate_intent(
                 parent_entry,
             })
         }
+        WorkIntent::UploadClipboardFile => {
+            if !nightjar_desktop_ui::device::HAS_FILES {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("This device cannot send files via the clipboard.").to_owned(),
+                );
+            }
+            if !ctx.work.grants.can_clipboard_write() {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Requires Clipboard write grant on the PC.").to_owned(),
+                );
+            }
+            if !ctx.work.grants.can_files_write() {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Uploading files requires the Files write grant on this PC.").to_owned(),
+                );
+            }
+            if let Err(msg) = require_attachment(ctx) {
+                return DispatchedWorkAction::RefusedLocally(msg);
+            }
+            DispatchedWorkAction::Local(WorkLocalAction::UploadClipboardFile)
+        }
         WorkIntent::ToggleDriveMount { mount_id, mount } => {
             if !ctx.work.capabilities.drive_mounts {
                 return DispatchedWorkAction::RefusedLocally(
@@ -730,6 +773,19 @@ pub fn translate_intent(
             DispatchedWorkAction::Local(WorkLocalAction::ToggleDriveMount { mount_id, mount })
         }
         WorkIntent::AcceptFileOffer { offer_id } => {
+            if !ctx.work.grants.can_clipboard_read() {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Requires Clipboard read grant on the PC.").to_owned(),
+                );
+            }
+            if !ctx.work.grants.can_files_read() {
+                return DispatchedWorkAction::RefusedLocally(
+                    en("Downloading files requires the Files read grant on this PC.").to_owned(),
+                );
+            }
+            if let Err(msg) = require_attachment(ctx) {
+                return DispatchedWorkAction::RefusedLocally(msg);
+            }
             DispatchedWorkAction::Local(WorkLocalAction::AcceptFileOffer { offer_id })
         }
         WorkIntent::DeclineFileOffer { offer_id } => {
@@ -739,6 +795,52 @@ pub fn translate_intent(
             DispatchedWorkAction::Local(WorkLocalAction::PauseTransfer { transfer_id })
         }
         WorkIntent::ResumeTransfer { transfer_id } => {
+            let Some(transfer) = ctx
+                .work
+                .transfers
+                .iter()
+                .find(|transfer| transfer.transfer_id == transfer_id)
+            else {
+                return DispatchedWorkAction::RefusedLocally(en("Transfer not found.").to_owned());
+            };
+            let refusal = match (transfer.origin, transfer.direction) {
+                (TransferOrigin::Clipboard, TransferDirection::Download) => {
+                    if !(ctx.work.grants.can_clipboard_read() && ctx.work.grants.can_files_read()) {
+                        Some(en(
+                            "To receive clipboard files, connect with Clipboard read and Files read enabled.",
+                        ))
+                    } else {
+                        None
+                    }
+                }
+                (TransferOrigin::Clipboard, TransferDirection::Upload) => {
+                    if !(ctx.work.grants.can_clipboard_write() && ctx.work.grants.can_files_write())
+                    {
+                        Some(en(
+                            "To send clipboard files, connect with Clipboard write and Files write enabled.",
+                        ))
+                    } else {
+                        None
+                    }
+                }
+                (TransferOrigin::Direct, TransferDirection::Download) => {
+                    if !ctx.work.grants.can_files_read() {
+                        Some(en("Files read grant is required to resume downloads."))
+                    } else {
+                        None
+                    }
+                }
+                (TransferOrigin::Direct, TransferDirection::Upload) => {
+                    if !ctx.work.grants.can_files_write() {
+                        Some(en("Files write grant is required to resume uploads."))
+                    } else {
+                        None
+                    }
+                }
+            };
+            if let Some(msg) = refusal {
+                return DispatchedWorkAction::RefusedLocally(msg.to_owned());
+            }
             DispatchedWorkAction::Local(WorkLocalAction::ResumeTransfer { transfer_id })
         }
         WorkIntent::CancelTransfer { transfer_id } => {
@@ -1036,6 +1138,65 @@ mod tests {
     }
 
     #[test]
+    fn viewer_picker_checks_the_exact_controller_generation_and_current_handle() {
+        use nightjar_core::http::native_api::workstation::ViewerInvitee;
+        use nightjar_desktop_ui::ui::work::{WorkMember, WorkRole};
+
+        let mut work = control_state();
+        work.phase = WorkSessionPhase::Active;
+        work.controller = Some(WorkMember {
+            visit_id: 0,
+            device: "Laptop".into(),
+            role: WorkRole::Control,
+            is_self: true,
+            since_label: String::new(),
+        });
+        work.viewer_choices = ViewerChoices::Devices(vec![ViewerInvitee {
+            name: "Tablet".into(),
+            device: "selected".into(),
+            invited: false,
+        }]);
+        let mut ids = RequestIdGenerator::new();
+        let mut send = |work: &WorkHostState, generation: u64, intent| {
+            translate_intent(
+                &mut ids,
+                &DispatchContext {
+                    work,
+                    attachment_token: Some("current"),
+                    attachment_generation: Some(generation),
+                    presentation_id: 1,
+                    client_display: client_display(),
+                },
+                intent,
+            )
+        };
+        let invite = |device: &str| WorkIntent::InviteViewer {
+            device: device.into(),
+        };
+        assert!(matches!(
+            send(&work, 9, WorkIntent::RefreshViewers),
+            DispatchedWorkAction::Api(WorkApiRequest::Viewers(ViewersRequest {
+                operation: ViewersOperation::List {},
+                ..
+            }))
+        ));
+        for (generation, key) in [(8, "selected"), (9, "expired"), (9, "Tablet")] {
+            assert!(matches!(
+                send(&work, generation, invite(key)),
+                DispatchedWorkAction::RefusedLocally(_)
+            ));
+        }
+        assert!(matches!(send(&work, 9, invite("selected")),
+            DispatchedWorkAction::Api(WorkApiRequest::Viewers(ViewersRequest {
+                operation: ViewersOperation::Invite { device }, .. })) if device == "selected"));
+        work.controller.as_mut().unwrap().is_self = false;
+        assert!(matches!(
+            send(&work, 9, invite("selected")),
+            DispatchedWorkAction::RefusedLocally(_)
+        ));
+    }
+
+    #[test]
     fn session_intents_assign_monotonic_request_ids_and_explicit_confirm_flags() {
         let work = control_state();
         let mut ids = RequestIdGenerator::new();
@@ -1091,6 +1252,57 @@ mod tests {
         assert_eq!(end.expected_generation, 9);
         assert_eq!(end.expected_revision, 14);
         assert_eq!(end.action, SessionAction::End { confirm_end: true });
+    }
+
+    #[test]
+    fn continue_here_handoff_omits_attachment_for_unaffiliated_and_keeps_it_for_release() {
+        let work = control_state();
+        let mut ids = RequestIdGenerator::new();
+        let unaffiliated = DispatchContext {
+            work: &work,
+            attachment_token: None,
+            attachment_generation: None,
+            presentation_id: 1,
+            client_display: client_display(),
+        };
+        let DispatchedWorkAction::Api(WorkApiRequest::Session(handoff)) =
+            translate_intent(&mut ids, &unaffiliated, WorkIntent::Handoff)
+        else {
+            panic!("expected handoff session request");
+        };
+        assert!(handoff.validate().is_ok());
+        assert!(handoff.attachment.is_empty());
+        assert_eq!(handoff.generation, 9);
+        assert_eq!(handoff.expected_generation, 9);
+        assert_eq!(handoff.expected_revision, 14);
+        assert_eq!(handoff.action, SessionAction::Handoff {});
+
+        let attached = DispatchContext {
+            work: &work,
+            attachment_token: Some("tok-live-1"),
+            attachment_generation: Some(9),
+            ..unaffiliated
+        };
+        let DispatchedWorkAction::Api(WorkApiRequest::Session(release)) =
+            translate_intent(&mut ids, &attached, WorkIntent::Handoff)
+        else {
+            panic!("expected caller-release handoff request");
+        };
+        assert_eq!(release.attachment, "tok-live-1");
+        assert_eq!(release.generation, 9);
+        assert_eq!(release.action, SessionAction::Handoff {});
+        assert_eq!(release.request_id, 2);
+
+        let mut ungranted = work.clone();
+        ungranted.grants.control = false;
+        let no_control = DispatchContext {
+            work: &ungranted,
+            ..unaffiliated
+        };
+        assert!(matches!(
+            translate_intent(&mut ids, &no_control, WorkIntent::Handoff),
+            DispatchedWorkAction::RefusedLocally(_)
+        ));
     }
 
     #[test]
@@ -1344,6 +1556,246 @@ mod tests {
             ),
             DispatchedWorkAction::RefusedLocally(_)
         ));
+    }
+
+    #[test]
+    fn clipboard_file_upload_and_offer_accept_gate_on_live_grants_and_attachment() {
+        let mut work = control_state();
+        work.grants.clipboard_write = true;
+        work.grants.files_write = true;
+        work.grants.clipboard_read = true;
+        work.grants.files_read = true;
+        let mut ids = RequestIdGenerator::new();
+        let attached = DispatchContext {
+            work: &work,
+            attachment_token: Some("tok_clip"),
+            attachment_generation: Some(9),
+            presentation_id: 1,
+            client_display: client_display(),
+        };
+        assert!(matches!(
+            translate_intent(&mut ids, &attached, WorkIntent::UploadClipboardFile),
+            DispatchedWorkAction::Local(WorkLocalAction::UploadClipboardFile)
+        ));
+        assert!(matches!(
+            translate_intent(
+                &mut ids,
+                &attached,
+                WorkIntent::AcceptFileOffer { offer_id: 44 }
+            ),
+            DispatchedWorkAction::Local(WorkLocalAction::AcceptFileOffer { offer_id: 44 })
+        ));
+
+        let unattached = DispatchContext {
+            attachment_token: None,
+            attachment_generation: None,
+            ..attached
+        };
+        assert!(matches!(
+            translate_intent(&mut ids, &unattached, WorkIntent::UploadClipboardFile),
+            DispatchedWorkAction::RefusedLocally(_)
+        ));
+        assert!(matches!(
+            translate_intent(
+                &mut ids,
+                &unattached,
+                WorkIntent::AcceptFileOffer { offer_id: 44 }
+            ),
+            DispatchedWorkAction::RefusedLocally(_)
+        ));
+
+        let mut no_clipboard_write = work.clone();
+        no_clipboard_write.grants.clipboard_write = false;
+        let ctx = DispatchContext {
+            work: &no_clipboard_write,
+            ..attached
+        };
+        match translate_intent(&mut ids, &ctx, WorkIntent::UploadClipboardFile) {
+            DispatchedWorkAction::RefusedLocally(msg) => {
+                assert!(msg.contains("Clipboard write"), "{msg}");
+            }
+            other => panic!("expected local refusal, got {other:?}"),
+        }
+
+        let mut no_files_write = work.clone();
+        no_files_write.grants.files_write = false;
+        let ctx = DispatchContext {
+            work: &no_files_write,
+            ..attached
+        };
+        match translate_intent(&mut ids, &ctx, WorkIntent::UploadClipboardFile) {
+            DispatchedWorkAction::RefusedLocally(msg) => {
+                assert!(msg.contains("Files write"), "{msg}");
+            }
+            other => panic!("expected local refusal, got {other:?}"),
+        }
+
+        let mut no_clipboard_read = work.clone();
+        no_clipboard_read.grants.clipboard_read = false;
+        let ctx = DispatchContext {
+            work: &no_clipboard_read,
+            ..attached
+        };
+        match translate_intent(&mut ids, &ctx, WorkIntent::AcceptFileOffer { offer_id: 44 }) {
+            DispatchedWorkAction::RefusedLocally(msg) => {
+                assert!(msg.contains("Clipboard read"), "{msg}");
+            }
+            other => panic!("expected local refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn clipboard_resume_requires_live_directional_clipboard_and_files_grants() {
+        use nightjar_desktop_ui::ui::work::{
+            TransferDirection, TransferOrigin, TransferStatus, WorkFileTransfer,
+        };
+
+        let mut work = control_state();
+        work.grants.clipboard_read = true;
+        work.grants.files_read = true;
+        work.transfers = vec![
+            WorkFileTransfer {
+                transfer_id: 1,
+                name: "clip-down.bin".into(),
+                direction: TransferDirection::Download,
+                origin: TransferOrigin::Clipboard,
+                bytes_done: 1,
+                bytes_total: 2,
+                status: TransferStatus::PausedResumable,
+                integrity_verified: false,
+                requires_fresh_consent: true,
+                detail: None,
+            },
+            WorkFileTransfer {
+                transfer_id: 2,
+                name: "clip-up.bin".into(),
+                direction: TransferDirection::Upload,
+                origin: TransferOrigin::Clipboard,
+                bytes_done: 1,
+                bytes_total: 2,
+                status: TransferStatus::PausedResumable,
+                integrity_verified: false,
+                requires_fresh_consent: true,
+                detail: None,
+            },
+            WorkFileTransfer {
+                transfer_id: 3,
+                name: "direct-down.bin".into(),
+                direction: TransferDirection::Download,
+                origin: TransferOrigin::Direct,
+                bytes_done: 1,
+                bytes_total: 2,
+                status: TransferStatus::PausedResumable,
+                integrity_verified: false,
+                requires_fresh_consent: true,
+                detail: None,
+            },
+        ];
+        let mut ids = RequestIdGenerator::new();
+        let ctx = DispatchContext {
+            work: &work,
+            attachment_token: Some("tok_resume"),
+            attachment_generation: Some(9),
+            presentation_id: 1,
+            client_display: client_display(),
+        };
+        assert!(matches!(
+            translate_intent(
+                &mut ids,
+                &ctx,
+                WorkIntent::ResumeTransfer { transfer_id: 1 }
+            ),
+            DispatchedWorkAction::Local(WorkLocalAction::ResumeTransfer { transfer_id: 1 })
+        ));
+        assert!(matches!(
+            translate_intent(
+                &mut ids,
+                &ctx,
+                WorkIntent::ResumeTransfer { transfer_id: 3 }
+            ),
+            DispatchedWorkAction::Local(WorkLocalAction::ResumeTransfer { transfer_id: 3 })
+        ));
+        match translate_intent(
+            &mut ids,
+            &ctx,
+            WorkIntent::ResumeTransfer { transfer_id: 2 },
+        ) {
+            DispatchedWorkAction::RefusedLocally(msg) => {
+                assert!(msg.contains("Clipboard write"), "{msg}");
+                assert!(msg.contains("Files write"), "{msg}");
+            }
+            other => panic!("expected clipboard upload refusal, got {other:?}"),
+        }
+
+        let mut no_clipboard_read = work.clone();
+        no_clipboard_read.grants.clipboard_read = false;
+        let ctx = DispatchContext {
+            work: &no_clipboard_read,
+            ..ctx
+        };
+        match translate_intent(
+            &mut ids,
+            &ctx,
+            WorkIntent::ResumeTransfer { transfer_id: 1 },
+        ) {
+            DispatchedWorkAction::RefusedLocally(msg) => {
+                assert!(msg.contains("Clipboard read"), "{msg}");
+                assert!(msg.contains("Files read"), "{msg}");
+            }
+            other => panic!("expected clipboard download refusal, got {other:?}"),
+        }
+
+        let mut no_files_read = work.clone();
+        no_files_read.grants.files_read = false;
+        let ctx = DispatchContext {
+            work: &no_files_read,
+            ..ctx
+        };
+        match translate_intent(
+            &mut ids,
+            &ctx,
+            WorkIntent::ResumeTransfer { transfer_id: 1 },
+        ) {
+            DispatchedWorkAction::RefusedLocally(msg) => {
+                assert!(msg.contains("Clipboard read"), "{msg}");
+                assert!(msg.contains("Files read"), "{msg}");
+            }
+            other => panic!("expected clipboard files refusal, got {other:?}"),
+        }
+        match translate_intent(
+            &mut ids,
+            &ctx,
+            WorkIntent::ResumeTransfer { transfer_id: 3 },
+        ) {
+            DispatchedWorkAction::RefusedLocally(msg) => {
+                assert!(msg.contains("Files read"), "{msg}");
+            }
+            other => panic!("expected direct files refusal, got {other:?}"),
+        }
+
+        let mut upload_grants = work.clone();
+        upload_grants.grants.clipboard_write = true;
+        upload_grants.grants.files_write = true;
+        let ctx = DispatchContext {
+            work: &upload_grants,
+            ..ctx
+        };
+        assert!(matches!(
+            translate_intent(
+                &mut ids,
+                &ctx,
+                WorkIntent::ResumeTransfer { transfer_id: 2 }
+            ),
+            DispatchedWorkAction::Local(WorkLocalAction::ResumeTransfer { transfer_id: 2 })
+        ));
+        match translate_intent(
+            &mut ids,
+            &ctx,
+            WorkIntent::ResumeTransfer { transfer_id: 99 },
+        ) {
+            DispatchedWorkAction::RefusedLocally(msg) => assert_eq!(msg, en("Transfer not found.")),
+            other => panic!("expected missing transfer refusal, got {other:?}"),
+        }
     }
 
     #[test]

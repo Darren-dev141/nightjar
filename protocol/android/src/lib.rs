@@ -359,6 +359,17 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_wifiKeepAwake
     jbool(engine::with_session(false, |s| s.outcome().wifi_keepawake_ms > 0))
 }
 
+/// Toggles client-to-host uplink `RLKA` Wi-Fi keep-awake datagrams live when Stream Doctor
+/// applies or undoes the `wifi_keep_awake` remedy.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_setWifiKeepAwakeUplink(
+    _: JNIEnv,
+    _: JClass,
+    enabled: jboolean,
+) {
+    engine::with_session((), |s| s.set_wifi_keepawake_uplink(enabled == JNI_TRUE));
+}
+
 /// The address of the C table the native renderers call (`frame_warp_api.h`).
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_frameWarpApi(

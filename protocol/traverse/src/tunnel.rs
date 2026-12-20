@@ -621,14 +621,14 @@ impl Tunnel {
         }
         // Authenticated datagrams move the path to where they came from so a NAT that changed
         // the peer's port keeps working. Skip overwriting `inner.peer` on `Kind::Close`, and on
-        // `Kind::Punch` once already connected to a different address (still answer `PunchAck`
-        // so the sender can proceed; `Stream`/`Media`/`Keepalive` migrate the peer).
+        // `Kind::Punch` / `Kind::PunchAck` once already connected when the packet arrives from a
+        // different address than the current published `inner.peer` (which tracks NAT migrations,
+        // unlike `punch::State::Connected(_)`). Still answer `Punch` with `PunchAck` so the
+        // sender can proceed; `Stream`/`Media`/`Keepalive` migrate the peer.
         let keep_peer = matches!(kind, Kind::Close)
-            || (kind == Kind::Punch
-                && matches!(
-                    inner.puncher.state(),
-                    punch::State::Connected(current) if from != current
-                ));
+            || (matches!(kind, Kind::Punch | Kind::PunchAck)
+                && matches!(inner.puncher.state(), punch::State::Connected(_))
+                && inner.peer.is_some_and(|current| from != current));
         if !keep_peer {
             inner.peer = Some(from);
         }
@@ -895,6 +895,95 @@ mod peer_guard_tests {
         tunnel.receive(&mut close_pkt, alternate);
         assert_eq!(tunnel.shared.inner.lock().unwrap().peer, Some(primary));
         assert!(tunnel.is_closed());
+        node.stop();
+    }
+
+    #[test]
+    fn delayed_punch_ack_and_stale_punch_after_nat_migration_do_not_revert_peer() {
+        let node = Node::bind(SocketAddr::from(([127, 0, 0, 1], 0)), Vec::new()).unwrap();
+        let old_sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        old_sock
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let migrated_sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let third_sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let old_addr = old_sock.local_addr().unwrap();
+        let migrated_addr = migrated_sock.local_addr().unwrap();
+        let third_addr = third_sock.local_addr().unwrap();
+        let keys = crate::record::Keys::new([0x55; 32]).path(&[3; 16], &[4; 16]);
+        let client_sealer = wire::Sealer::new(&keys.client_to_host, keys.tag, [4; 16]);
+        let bridge = Bridge::Host {
+            service: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+            source: loopback_for(78, "peer-migration-test"),
+            ports: crate::record::Ports {
+                http: 47989,
+                https: 47984,
+                rtsp: 48010,
+                control: 47999,
+                video: 47998,
+                audio: 48000,
+                mic: 0,
+            },
+            device: "peer-migration-test".into(),
+        };
+        let tunnel = Tunnel::start(
+            node.clone(),
+            Role::Host,
+            keys,
+            [4; 16],
+            vec![old_addr],
+            bridge,
+        )
+        .unwrap();
+
+        // Connect initially from `old_addr`.
+        let mut punch = client_sealer.seal(Kind::Punch, 0, &[]);
+        tunnel.receive(&mut punch, old_addr);
+        assert_eq!(tunnel.state(), State::Connected(old_addr));
+        assert_eq!(tunnel.shared.inner.lock().unwrap().peer, Some(old_addr));
+
+        // Simulate NAT migration via an authenticated Media datagram from `migrated_addr`.
+        let mut media = client_sealer.seal(Kind::Media, 0, &[1, 2, 3, 4]);
+        tunnel.receive(&mut media, migrated_addr);
+        assert_eq!(
+            tunnel.shared.inner.lock().unwrap().peer,
+            Some(migrated_addr)
+        );
+        // Puncher still holds the original Connected(old_addr), so guard must check `inner.peer`.
+        assert_eq!(
+            tunnel.shared.inner.lock().unwrap().puncher.state(),
+            punch::State::Connected(old_addr)
+        );
+        assert_eq!(tunnel.state(), State::Connected(migrated_addr));
+
+        // Delayed PunchAck from the old address must NOT revert `inner.peer`.
+        let mut delayed_ack = client_sealer.seal(Kind::PunchAck, 0, &[]);
+        tunnel.receive(&mut delayed_ack, old_addr);
+        assert_eq!(
+            tunnel.shared.inner.lock().unwrap().peer,
+            Some(migrated_addr)
+        );
+
+        // PunchAck from an unrelated third address must NOT overwrite `inner.peer`.
+        let mut other_ack = client_sealer.seal(Kind::PunchAck, 0, &[]);
+        tunnel.receive(&mut other_ack, third_addr);
+        assert_eq!(
+            tunnel.shared.inner.lock().unwrap().peer,
+            Some(migrated_addr)
+        );
+
+        // Stale Punch from the old address must NOT revert `inner.peer` (still sends PunchAck).
+        let mut stale_punch = client_sealer.seal(Kind::Punch, 0, &[]);
+        tunnel.receive(&mut stale_punch, old_addr);
+        assert_eq!(
+            tunnel.shared.inner.lock().unwrap().peer,
+            Some(migrated_addr)
+        );
+        let mut ack_buf = [0u8; 256];
+        let (len, _) = old_sock.recv_from(&mut ack_buf).unwrap();
+        assert!(len > 0);
+
+        tunnel.close("done");
         node.stop();
     }
 }

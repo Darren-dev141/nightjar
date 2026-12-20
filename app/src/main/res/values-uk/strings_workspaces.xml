@@ -43,7 +43,7 @@
     <string name="ws_toolbar_agent_active_hotkey">ШІ-АГЕНТ АКТИВНИЙ · %1$s</string>
     <string name="ws_toolbar_agent_paused">ШІ-АГЕНТ ПРИЗУПИНЕНИЙ</string>
     <string name="ws_toolbar_agent_take_over">Перехопити</string>
-    <string name="ws_toolbar_agent_take_over_desc">Призупинити ШІ-агент і перехопити керування</string>
+    <string name="ws_toolbar_agent_take_over_desc">Звільнити локальний ввід робочої станції</string>
     <string name="ws_toolbar_agent_actions">Дії</string>
     <string name="ws_toolbar_agent_actions_desc">Показати або приховати недавні дії ШІ-агента</string>
     <string name="ws_toolbar_agent_feed_empty">Немає недавніх дій агента</string>

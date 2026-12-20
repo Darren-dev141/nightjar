@@ -7,7 +7,12 @@ use super::super::*;
 /// then.
 pub(crate) enum FolderPick {
     /// The folder to save the PC's file `name` in.
-    Download { host: u64, at: folders_page::Place, name: String, size: u64 },
+    Download {
+        host: u64,
+        at: folders_page::Place,
+        name: String,
+        size: u64,
+    },
     /// The file to upload.
     Upload { host: u64, at: folders_page::Place },
 }
@@ -78,7 +83,11 @@ impl TriggerNav {
     pub(crate) fn update(&mut self, pad: u32, slot: usize, value: i16) -> bool {
         let prev = self.held.get(&pad).is_some_and(|t| t[slot]);
         let v = i32::from(value);
-        let next = if prev { v > Self::RELEASE } else { v > Self::ENGAGE };
+        let next = if prev {
+            v > Self::RELEASE
+        } else {
+            v > Self::ENGAGE
+        };
         if next != prev {
             let entry = self.held.entry(pad).or_insert([false, false]);
             entry[slot] = next;
@@ -110,8 +119,15 @@ pub(crate) const fn ui_gamepad_navigation_allowed(
 }
 
 /// The launcher's target window mode from the Window and Windowed launcher settings.
-pub(crate) fn effective_launcher_window_mode(window_mode: WindowMode, windowed_launcher: bool) -> WindowMode {
-    if windowed_launcher { WindowMode::Windowed } else { window_mode }
+pub(crate) fn effective_launcher_window_mode(
+    window_mode: WindowMode,
+    windowed_launcher: bool,
+) -> WindowMode {
+    if windowed_launcher {
+        WindowMode::Windowed
+    } else {
+        window_mode
+    }
 }
 
 pub(crate) fn apply_screenshot_results(
@@ -151,7 +167,9 @@ impl App {
         }
         let keys = self.nav_repeat.due(Instant::now(), |pad, input| {
             let sc26_held = match input {
-                nav_repeat::Input::Button(button) => self.pads.sc26_nav_held(pad, Some(button), None),
+                nav_repeat::Input::Button(button) => {
+                    self.pads.sc26_nav_held(pad, Some(button), None)
+                }
                 nav_repeat::Input::Axis(axis, positive) => {
                     self.pads.sc26_nav_held(pad, None, Some((axis, positive)))
                 }
@@ -166,10 +184,19 @@ impl App {
                     return false;
                 }
                 match input {
-                    nav_repeat::Input::Button(button) => SDL_GetGamepadButton(gamepad, SDL_GamepadButton(i32::from(button))),
+                    nav_repeat::Input::Button(button) => {
+                        SDL_GetGamepadButton(gamepad, SDL_GamepadButton(i32::from(button)))
+                    }
                     nav_repeat::Input::Axis(axis, positive) => {
-                        let value = i32::from(SDL_GetGamepadAxis(gamepad, SDL_GamepadAxis(i32::from(axis))));
-                        if positive { value > 12000 } else { value < -12000 }
+                        let value = i32::from(SDL_GetGamepadAxis(
+                            gamepad,
+                            SDL_GamepadAxis(i32::from(axis)),
+                        ));
+                        if positive {
+                            value > 12000
+                        } else {
+                            value < -12000
+                        }
                     }
                 }
             }
@@ -190,7 +217,10 @@ impl App {
             && !egui::Popup::is_any_open(&self.gui.ctx)
             && matches!(
                 key,
-                egui::Key::ArrowUp | egui::Key::ArrowDown | egui::Key::ArrowLeft | egui::Key::ArrowRight
+                egui::Key::ArrowUp
+                    | egui::Key::ArrowDown
+                    | egui::Key::ArrowLeft
+                    | egui::Key::ArrowRight
             )
         {
             gui::tap(egui::Key::Tab).to_vec()
@@ -225,7 +255,9 @@ impl App {
             if windowed && fullscreen {
                 SDL_SetWindowFullscreenMode(self.window, std::ptr::null());
                 SDL_SetWindowFullscreen(self.window, false);
-            } else if !windowed && (!fullscreen || !SDL_GetWindowFullscreenMode(self.window).is_null()) {
+            } else if !windowed
+                && (!fullscreen || !SDL_GetWindowFullscreenMode(self.window).is_null())
+            {
                 SDL_SetWindowFullscreenMode(self.window, std::ptr::null());
                 SDL_SetWindowFullscreen(self.window, true);
             }
@@ -237,7 +269,9 @@ impl App {
     pub(crate) fn track_visibility(&mut self, event: &SDL_Event) {
         // SAFETY: reading the event type.
         let kind = SDL_EventType(unsafe { event.r#type });
-        let Some(pin) = self.launcher.pin.as_mut() else { return };
+        let Some(pin) = self.launcher.pin.as_mut() else {
+            return;
+        };
         match kind {
             SDL_EVENT_WINDOW_MINIMIZED | SDL_EVENT_WINDOW_HIDDEN => pin.left(),
             SDL_EVENT_WINDOW_RESTORED | SDL_EVENT_WINDOW_SHOWN => pin.returned(),
@@ -291,27 +325,48 @@ impl App {
         too: bool,
         read: Option<nightjar_core::http::StreamMove>,
     ) {
-                    if self.streaming.is_some() || self.launch_pending() {
-                        eprintln!("nightjar: another stream started while the PC said who plays; this start is dropped");
-                        return;
-                    }
-                    let playing = read.as_ref().and_then(|read| self.hosts.get(id).and_then(|h| ui::playing_elsewhere(&h.ui_view(), app, read)));
-                    let press_failed = read.as_ref().is_some_and(|read| read.press_failed);
-                    let known = self.hosts.get(id).and_then(|h| match &h.apps {
-                        hosts::Apps::Loaded(apps) => apps.iter().find(|known| known.id == app),
-                        _ => None,
-                    });
-                    let playing_on = read.as_ref().and_then(|read| read.playing_on.as_ref());
-                    let target = ui::join_target(known, app, playing_on);
-                    let (asked, asked_resume) = ui::asked_start(known, app, resume, playing_on);
-                    match select_step(resume, too, playing, press_failed) {
-                        SelectStep::Ask(name, device) => {
-                            let join = self.hosts.offers_session_guests(id);
-                            self.launcher.ask_after(Dialog::ContinueHere { host: id, app: asked, resume: asked_resume, name, device, join })
-                        }
-                        SelectStep::Join => self.launch(id, target, true, LaunchKind::JoinRunning, LaunchFrom::Launcher),
-                        SelectStep::Start => self.launch(id, app, resume, LaunchKind::Stream, LaunchFrom::Launcher),
-                    }
+        if self.streaming.is_some() || self.launch_pending() {
+            eprintln!(
+                "nightjar: another stream started while the PC said who plays; this start is dropped"
+            );
+            return;
+        }
+        let playing = read.as_ref().and_then(|read| {
+            self.hosts
+                .get(id)
+                .and_then(|h| ui::playing_elsewhere(&h.ui_view(), app, read))
+        });
+        let press_failed = read.as_ref().is_some_and(|read| read.press_failed);
+        let known = self.hosts.get(id).and_then(|h| match &h.apps {
+            hosts::Apps::Loaded(apps) => apps.iter().find(|known| known.id == app),
+            _ => None,
+        });
+        let playing_on = read.as_ref().and_then(|read| read.playing_on.as_ref());
+        let target = ui::join_target(known, app, playing_on);
+        let (asked, asked_resume) = ui::asked_start(known, app, resume, playing_on);
+        match select_step(resume, too, playing, press_failed) {
+            SelectStep::Ask(name, device) => {
+                let join = self.hosts.offers_session_guests(id);
+                self.launcher.ask_after(Dialog::ContinueHere {
+                    host: id,
+                    app: asked,
+                    resume: asked_resume,
+                    name,
+                    device,
+                    join,
+                })
+            }
+            SelectStep::Join => self.launch(
+                id,
+                target,
+                true,
+                LaunchKind::JoinRunning,
+                LaunchFrom::Launcher,
+            ),
+            SelectStep::Start => {
+                self.launch(id, app, resume, LaunchKind::Stream, LaunchFrom::Launcher)
+            }
+        }
     }
 
     /// Handles a move-watch poll answer while the "Now playing on" dialog is open.
@@ -322,24 +377,24 @@ impl App {
         token: u64,
         read: Result<nightjar_core::http::StreamMove, String>,
     ) {
-                    if self.move_watch.answered(token) {
-                        match read {
-                            // Still moved, as far as the PC says.
-                            Ok(read) if read.moved_to.is_some() => {}
-                            Ok(read) => {
-                                self.move_watch.done();
-                                if nightjar_policy::continue_here::came_back(false, read.owns_game) {
-                                    eprintln!("nightjar: the move failed; the game is this device's again");
-                                    self.launcher.game_came_back(id, app);
-                                } else if read.press_failed {
-                                    eprintln!("nightjar: the move failed; the game stayed with another device");
-                                    self.launcher.move_failed(id, app);
-                                }
-                            }
-                            Err(e) => eprintln!("nightjar: could not ask the PC whether the move failed: {e}"),
-                        }
-                        self.watch_moved_prompt();
+        if self.move_watch.answered(token) {
+            match read {
+                // Still moved, as far as the PC says.
+                Ok(read) if read.moved_to.is_some() => {}
+                Ok(read) => {
+                    self.move_watch.done();
+                    if nightjar_policy::continue_here::came_back(false, read.owns_game) {
+                        eprintln!("nightjar: the move failed; the game is this device's again");
+                        self.launcher.game_came_back(id, app);
+                    } else if read.press_failed {
+                        eprintln!("nightjar: the move failed; the game stayed with another device");
+                        self.launcher.move_failed(id, app);
                     }
+                }
+                Err(e) => eprintln!("nightjar: could not ask the PC whether the move failed: {e}"),
+            }
+            self.watch_moved_prompt();
+        }
     }
 
     /// The latency benchmark's part of a launcher frame (`latency_bench`): leaving its page, or a
@@ -358,7 +413,13 @@ impl App {
         }
         self.latency_bench.step(Instant::now());
         if self.latency_bench.timing() {
-            let vblank = stream::phase::timing(self.renderer, display_of(self.window).refresh_hz, 1, &mut Default::default()).map(|(latch_us, _)| latch_us.saturating_mul(1000));
+            let vblank = stream::phase::timing(
+                self.renderer,
+                display_of(self.window).refresh_hz,
+                1,
+                &mut Default::default(),
+            )
+            .map(|(latch_us, _)| latch_us.saturating_mul(1000));
             self.latency_bench.frame(vblank, session_now_ns());
         }
         self.launcher.latency_bench = self.latency_bench.state();
@@ -372,7 +433,11 @@ impl App {
         let gpu = gpu_adapters::renderer_gpu(self.renderer_device());
         #[cfg(not(windows))]
         let gpu = None;
-        latency_bench_state::Device { panel_hz: display.refresh_reported.then_some(display.refresh_hz), audio: latency_bench::audio_format(), gpu }
+        latency_bench_state::Device {
+            panel_hz: display.refresh_reported.then_some(display.refresh_hz),
+            audio: latency_bench::audio_format(),
+            gpu,
+        }
     }
 
     /// An input event's age for the latency benchmark while its test runs: SDL stamps events in
@@ -385,9 +450,20 @@ impl App {
         let (kind, stamp) = unsafe { (SDL_EventType(event.r#type), event.common.timestamp) };
         let input = matches!(
             kind,
-            SDL_EVENT_KEY_DOWN | SDL_EVENT_KEY_UP | SDL_EVENT_MOUSE_MOTION | SDL_EVENT_MOUSE_BUTTON_DOWN | SDL_EVENT_MOUSE_BUTTON_UP
-                | SDL_EVENT_MOUSE_WHEEL | SDL_EVENT_GAMEPAD_AXIS_MOTION | SDL_EVENT_GAMEPAD_BUTTON_DOWN | SDL_EVENT_GAMEPAD_BUTTON_UP
-                | SDL_EVENT_FINGER_DOWN | SDL_EVENT_FINGER_UP | SDL_EVENT_FINGER_MOTION | SDL_EVENT_PEN_DOWN | SDL_EVENT_PEN_UP
+            SDL_EVENT_KEY_DOWN
+                | SDL_EVENT_KEY_UP
+                | SDL_EVENT_MOUSE_MOTION
+                | SDL_EVENT_MOUSE_BUTTON_DOWN
+                | SDL_EVENT_MOUSE_BUTTON_UP
+                | SDL_EVENT_MOUSE_WHEEL
+                | SDL_EVENT_GAMEPAD_AXIS_MOTION
+                | SDL_EVENT_GAMEPAD_BUTTON_DOWN
+                | SDL_EVENT_GAMEPAD_BUTTON_UP
+                | SDL_EVENT_FINGER_DOWN
+                | SDL_EVENT_FINGER_UP
+                | SDL_EVENT_FINGER_MOTION
+                | SDL_EVENT_PEN_DOWN
+                | SDL_EVENT_PEN_UP
                 | SDL_EVENT_PEN_MOTION
         );
         if input && stamp > 0 {
@@ -416,7 +492,9 @@ impl App {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
-        let path = self.screenshot_dir.join(format!("nightjar-{label}-{stamp}.png"));
+        let path = self
+            .screenshot_dir
+            .join(format!("nightjar-{label}-{stamp}.png"));
         // Only the pixels are copied here; the PNG encodes on a background thread and wakes the
         // main loop via `self.waker` as soon as the result lands.
         let wake = self.waker.clone();
@@ -444,7 +522,11 @@ pub(crate) fn pointer_input(event: &SDL_Event) -> handheld::Input {
     unsafe {
         match SDL_EventType(event.r#type) {
             SDL_EVENT_GAMEPAD_BUTTON_DOWN => handheld::Input::Controller,
-            SDL_EVENT_GAMEPAD_AXIS_MOTION if event.gaxis.value.unsigned_abs() > POINTER_AXIS_THRESHOLD as u16 => handheld::Input::Controller,
+            SDL_EVENT_GAMEPAD_AXIS_MOTION
+                if event.gaxis.value.unsigned_abs() > POINTER_AXIS_THRESHOLD as u16 =>
+            {
+                handheld::Input::Controller
+            }
             SDL_EVENT_MOUSE_MOTION if !synthetic(event.motion.which) => handheld::Input::Mouse,
             SDL_EVENT_MOUSE_BUTTON_DOWN if !synthetic(event.button.which) => handheld::Input::Mouse,
             SDL_EVENT_MOUSE_WHEEL if !synthetic(event.wheel.which) => handheld::Input::Mouse,
@@ -456,12 +538,56 @@ pub(crate) fn pointer_input(event: &SDL_Event) -> handheld::Input {
 /// Whether anyone can see the launcher animate: its window shown, not minimized or covered, and in
 /// front. Otherwise no animation asks for frames.
 pub(crate) fn animations_seen(flags: SDL_WindowFlags) -> bool {
-    flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED) == 0 && flags & SDL_WINDOW_INPUT_FOCUS != 0
+    flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED) == 0
+        && flags & SDL_WINDOW_INPUT_FOCUS != 0
 }
 
 /// Whether the window is on screen at all: not minimized or hidden.
 pub(crate) fn window_shown(flags: SDL_WindowFlags) -> bool {
     flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN) == 0
+}
+
+/// Builds a synthetic SDL mouse-motion event for SC26 trackpad launcher cursor movement
+/// (`nightjar#418`).
+pub(crate) fn synth_sc26_mouse_motion(x: f32, y: f32, xrel: f32, yrel: f32) -> SDL_Event {
+    // SAFETY: an all-zero SDL_Event is a valid value of the C union.
+    let mut ev: SDL_Event = unsafe { std::mem::zeroed() };
+    ev.motion = SDL_MouseMotionEvent {
+        r#type: SDL_EVENT_MOUSE_MOTION,
+        which: SDL_MouseID(0),
+        x,
+        y,
+        xrel,
+        yrel,
+        ..Default::default()
+    };
+    ev
+}
+
+/// Builds a synthetic SDL mouse-button event for SC26 trackpad clicks in launcher menus
+/// (`nightjar#418`).
+pub(crate) fn synth_sc26_mouse_button(x: f32, y: f32, primary: bool, down: bool) -> SDL_Event {
+    // SAFETY: an all-zero SDL_Event is a valid value of the C union.
+    let mut ev: SDL_Event = unsafe { std::mem::zeroed() };
+    ev.button = SDL_MouseButtonEvent {
+        r#type: if down {
+            SDL_EVENT_MOUSE_BUTTON_DOWN
+        } else {
+            SDL_EVENT_MOUSE_BUTTON_UP
+        },
+        which: SDL_MouseID(0),
+        button: if primary {
+            SDL_BUTTON_LEFT as u8
+        } else {
+            SDL_BUTTON_RIGHT as u8
+        },
+        down,
+        clicks: 1,
+        x,
+        y,
+        ..Default::default()
+    };
+    ev
 }
 
 #[cfg(test)]

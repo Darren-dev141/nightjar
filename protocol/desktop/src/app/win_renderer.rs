@@ -24,8 +24,8 @@ pub(crate) fn windows_sdr10_uses_scrgb(
     env_override: Option<&str>,
 ) -> bool {
     match env_override.map(str::trim) {
-        Some("1") | Some("true") => return true,
-        Some("0") | Some("false") => return false,
+        Some(v) if v == "1" || v.eq_ignore_ascii_case("true") => return true,
+        Some(v) if v == "0" || v.eq_ignore_ascii_case("false") => return false,
         _ => {}
     }
     display_hdr && !hybrid_without_desktop_hdr
@@ -62,19 +62,26 @@ impl App {
     /// displays avoid DWM scRGB composition overhead and desktop washout.
     pub(crate) fn switch_for_stream(&mut self, settings: &config::Settings) {
         let display_hdr = sdl::window_display_hdr(self.window);
-        let device = sdl::renderer_pointer(self.renderer, SDL_PROP_RENDERER_D3D11_DEVICE_POINTER);
-        let swapchain =
-            sdl::renderer_pointer(self.renderer, SDL_PROP_RENDERER_D3D11_SWAPCHAIN_POINTER);
-        let caps = gpu_adapters::swapchain_output_caps(device, swapchain);
-        let hybrid_without_desktop_hdr = caps
-            .as_ref()
-            .is_some_and(|c| c.hybrid_optimus && !c.desktop_hdr_colorspace);
-        let env_override = std::env::var(WINDOWS_SDR10_SCRGB_ENV).ok();
-        let sdr10_scrgb = windows_sdr10_uses_scrgb(
-            display_hdr,
-            hybrid_without_desktop_hdr,
-            env_override.as_deref(),
-        );
+        let (caps, sdr10_scrgb) = if settings.sdr_10bit && !settings.hdr {
+            let device =
+                sdl::renderer_pointer(self.renderer, SDL_PROP_RENDERER_D3D11_DEVICE_POINTER);
+            let swapchain =
+                sdl::renderer_pointer(self.renderer, SDL_PROP_RENDERER_D3D11_SWAPCHAIN_POINTER);
+            let caps = gpu_adapters::swapchain_output_caps(device, swapchain);
+            let desktop_hdr_colorspace = caps.as_ref().is_some_and(|c| c.desktop_hdr_colorspace);
+            let hybrid_without_desktop_hdr = caps
+                .as_ref()
+                .is_some_and(|c| c.hybrid_optimus && !c.desktop_hdr_colorspace);
+            let env_override = std::env::var(WINDOWS_SDR10_SCRGB_ENV).ok();
+            let sdr10_scrgb = windows_sdr10_uses_scrgb(
+                display_hdr && desktop_hdr_colorspace,
+                hybrid_without_desktop_hdr,
+                env_override.as_deref(),
+            );
+            (caps, sdr10_scrgb)
+        } else {
+            (None, false)
+        };
         let linear = windows_needs_linear_with(settings, display_hdr, sdr10_scrgb);
         if settings.sdr_10bit && !settings.hdr && !linear {
             match &caps {
@@ -90,10 +97,7 @@ impl App {
                 Some(c) => eprintln!(
                     "nightjar: 10-bit SDR keeps 8-bit sRGB swapchain with ordered dithering \
                      (display_hdr={}, adapter={}, dxgi_colorspace={}, {} bpc)",
-                    display_hdr,
-                    c.output_adapter,
-                    c.color_space,
-                    c.bits_per_color,
+                    display_hdr, c.output_adapter, c.color_space, c.bits_per_color,
                 ),
                 None => eprintln!(
                     "nightjar: 10-bit SDR keeps 8-bit sRGB swapchain with ordered dithering \
@@ -108,8 +112,8 @@ impl App {
     /// calibration page is open on an HDR-enabled display, and back to 8-bit sRGB once left.
     /// Returns `true` when the renderer was recreated for the new colorspace.
     pub(crate) fn sync_hdr_calibration_swapchain(&mut self) -> bool {
-        let wants_linear = self.launcher.screen == Screen::HdrCalibration
-            && sdl::window_display_hdr(self.window);
+        let wants_linear =
+            self.launcher.screen == Screen::HdrCalibration && sdl::window_display_hdr(self.window);
         self.switch_swapchain_linear(wants_linear, "HDR calibration")
     }
 

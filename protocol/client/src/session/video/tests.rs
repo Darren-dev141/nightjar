@@ -5,7 +5,7 @@ mod backlog;
 mod direct_and_refresh;
 mod staging;
 
-use super::queue::{CHUNK_QUEUE_BOUND, SKIP_BACKLOG, SKIP_HOLD_US};
+use super::queue::{CHUNK_QUEUE_BOUND, MAX_SPARE_BATCHES, SKIP_BACKLOG, SKIP_HOLD_US};
 use super::*;
 use crate::video::tests::early_chunks::{records, Blocks};
 use std::sync::mpsc;
@@ -141,13 +141,13 @@ fn returned_buffers_come_back_in_batches_and_are_reused() {
         "an offered chunk reuses a returned buffer"
     );
     // The spares are bounded.
-    let mut many: Vec<ChunkBatch> = (0..CHUNK_QUEUE_BOUND + 10)
+    let mut many: Vec<ChunkBatch> = (0..MAX_SPARE_BATCHES + 10)
         .map(|_| ChunkBatch::default())
         .collect();
     queue.offer_chunk(false, 0, &[8]);
     queue.wait_one(&mut many, &mut Vec::new());
     assert!(many.is_empty());
-    assert_eq!(spares(), CHUNK_QUEUE_BOUND);
+    assert_eq!(spares(), MAX_SPARE_BATCHES);
 }
 
 #[test]

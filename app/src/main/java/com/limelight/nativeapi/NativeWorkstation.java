@@ -1,6 +1,8 @@
 /** Nightjar's typed Paired Work session control transport. */
 package com.limelight.nativeapi;
 
+import androidx.annotation.Nullable;
+
 import com.limelight.nvstream.jni.Json;
 
 import java.math.BigInteger;
@@ -105,7 +107,11 @@ public final class NativeWorkstation {
                     expectedGeneration, expectedRevision, Json.obj().put("action", "watch"));
         }
 
-        /** Releases control so another granted device can take it; work and viewers stay. */
+        /**
+         * Releases control when this device is attached, or asks to continue the live
+         * workstation here when unaffiliated (the empty attachment omits the token). Work and
+         * viewers stay throughout.
+         */
         public static SessionRequest handoff(String attachment, long generation, long requestId,
                                              long expectedGeneration, long expectedRevision) {
             return new SessionRequest(attachment, generation, requestId,
@@ -280,6 +286,28 @@ public final class NativeWorkstation {
         }
     }
 
+    /**
+     * True only for the optional host resume binding: exactly 32 lowercase hexadecimal
+     * characters and not all zeroes. It is an opaque equality hint, never a credential.
+     */
+    public static boolean isValidResumeBinding(@Nullable String binding) {
+        if (binding == null || binding.length() != RESUME_BINDING_LENGTH) return false;
+        boolean nonzero = false;
+        for (int i = 0; i < binding.length(); i++) {
+            char c = binding.charAt(i);
+            if (c >= '0' && c <= '9') {
+                if (c != '0') nonzero = true;
+            } else if (c >= 'a' && c <= 'f') {
+                nonzero = true;
+            } else {
+                return false;
+            }
+        }
+        return nonzero;
+    }
+
+    private static final int RESUME_BINDING_LENGTH = 32;
+
     /** The attachment ticket from a session action. */
     public static final class AttachmentTicket {
         /** Opaque; never logged or cached. */
@@ -291,6 +319,15 @@ public final class NativeWorkstation {
         public final String scope;
         public final String workAlpn;
         public final int workPort;
+        /**
+         * Optional opaque equality hint for local resume state. Never a credential and never
+         * included in {@link #toString()}; null when omitted or not a JSON string.
+         */
+        @Nullable public final String resumeBinding;
+        /** True when the host included the optional {@code resume_binding} field at all. */
+        public final boolean resumeBindingPresent;
+        /** True only when {@link #resumeBinding} has the contract's 32 lowercase hex shape. */
+        public final boolean resumeBindingValid;
 
         AttachmentTicket(Json.Obj json) {
             this.token = json.getString("attachment_token");
@@ -299,6 +336,11 @@ public final class NativeWorkstation {
             this.scope = json.getString("scope");
             this.workAlpn = json.getString("work_alpn");
             this.workPort = json.getInt("work_port");
+            this.resumeBindingPresent = json.has("resume_binding");
+            Object rawBinding = json.raw("resume_binding");
+            this.resumeBinding = rawBinding instanceof String ? (String) rawBinding : null;
+            this.resumeBindingValid = resumeBindingPresent
+                    && isValidResumeBinding(resumeBinding);
         }
 
         @Override
@@ -373,6 +415,8 @@ public final class NativeWorkstation {
         public final boolean clipboardImage;
         /** Host file service supports outbound shared-folder downloads. */
         public final boolean filesDownload;
+        /** Host accepts authenticated cancellation of individual Work transfers. */
+        public final boolean fileCancel;
         /** Host can run and stream multiple approved app windows concurrently. */
         public final boolean multiApp;
         /** Host isolated audio worker supports client-to-host microphone forwarding. */
@@ -386,6 +430,7 @@ public final class NativeWorkstation {
             this.penInput = raw != null && raw.optBoolean("pen_input", false);
             this.clipboardImage = raw != null && raw.optBoolean("clipboard_image", false);
             this.filesDownload = raw != null && raw.optBoolean("files_download", false);
+            this.fileCancel = raw != null && raw.optBoolean("file_cancel", false);
             this.multiApp = raw != null && raw.optBoolean("multi_app", false);
             this.microphone = raw != null && raw.optBoolean("microphone", false);
             this.desktopPresentation = raw != null && raw.optBoolean("desktop_presentation", false);
@@ -397,7 +442,7 @@ public final class NativeWorkstation {
         }
 
         public boolean isEmpty() {
-            return !securityKey && !wheelInput && !penInput && !clipboardImage && !filesDownload
+            return !securityKey && !wheelInput && !penInput && !clipboardImage && !filesDownload && !fileCancel
                     && !multiApp && !microphone && !desktopPresentation;
         }
     }

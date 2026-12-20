@@ -276,15 +276,20 @@ impl VtDirect {
             }
             let ready = session::now_us();
             let own = {
+                const IN_FLIGHT_EXPIRE_US: u64 = 2_000_000;
                 let mut queue = in_flight.lock().unwrap_or_else(|e| e.into_inner());
-                let mut found = None;
+                let pos = queue.iter().position(|&(s, _)| s == seq);
+                let found = pos
+                    .and_then(|idx| queue.remove(idx))
+                    .map(|(_, entry)| entry);
+                // Keep earlier uncompleted entries alive for out-of-order callbacks; expire only
+                // past the reorder distance, age, or in-flight limit.
                 while let Some(&(front_seq, entry)) = queue.front() {
-                    if front_seq > seq {
-                        break;
-                    }
-                    queue.pop_front();
-                    if front_seq == seq {
-                        found = Some(entry);
+                    let too_old = ready.saturating_sub(entry.input_us) > IN_FLIGHT_EXPIRE_US;
+                    let too_far = seq.saturating_sub(front_seq) > IN_FLIGHT_LIMIT as u64;
+                    if too_old || too_far || queue.len() > IN_FLIGHT_LIMIT {
+                        queue.pop_front();
+                    } else {
                         break;
                     }
                 }
@@ -357,8 +362,8 @@ impl Drop for VtDirect {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::native_common::SILENT_STALL_US;
+    use super::*;
 
     #[test]
     fn stall_clock_is_cleared_only_on_decoded_frame_progress() {

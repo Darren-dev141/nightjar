@@ -388,14 +388,16 @@ fn a_long_word_on_a_tile_stays_whole() {
 /// first their padding, then their words, and each keeps its name for a screen reader and the pointer.
 #[test]
 fn the_tabs_never_run_under_the_search_button_in_a_narrow_window() {
-    for (width, worded) in [(1280.0, true), (900.0, true), (760.0, true), (506.0, false)] {
+    for (width, worded) in [(1280.0, true), (900.0, true), (760.0, false), (506.0, false)] {
         let mut f = demo_frames(vec2(width, 700.0));
         // The global navigation remains available on the full library.
         // Home has its own Games / Work tabs, covered by destination_tests.
         f.l.go(Screen::AllGames);
         f.settle();
         let in_bar = |rect: &&Rect| rect.top() < 60.0;
-        let pc = f.placed.iter().filter(|(text, ..)| text.contains("Living Room PC")).map(|(_, rect, _)| rect).rfind(in_bar).copied().expect("the PC capsule");
+        let pc = f.placed.iter().filter(|(text, ..)| text.contains("Living Room PC")).map(|(_, rect, _)| rect).rfind(in_bar).copied()
+            .or_else(|| f.ctx.read_response(Id::unique("top-pc")).map(|r| r.rect))
+            .expect("the PC capsule");
         let help = f.placed.iter().filter(|(text, ..)| text == "Help").map(|(_, rect, _)| rect).find(in_bar).copied();
         assert_eq!(help.is_some(), worded, "{width}: the tabs' words");
         if let Some(help) = help {

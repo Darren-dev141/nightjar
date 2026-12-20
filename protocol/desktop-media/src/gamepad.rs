@@ -115,6 +115,11 @@ pub struct Gamepads {
     /// Synthetic SDL gamepad events emitted from physical SC26 button/stick/trigger transitions
     /// (and unplugs) for Launcher, Control Center, and Launch Curtain routing.
     sc26_events: Vec<SDL_Event>,
+    /// Local menu pointer deltas and pad clicks produced by physical SC26 trackpads outside live
+    /// stream input (`nightjar#418`).
+    sc26_pointer_events: Vec<crate::steam_controller_2026::Sc26PointerEvent>,
+    /// Window-space cursor position tracked across physical mouse motion and SC26 trackpads.
+    sc26_menu_cursor: crate::steam_controller_2026::Sc26MenuCursor,
     /// Backoff state for failed Steam Deck `hidraw` IMU probes so repeated `assign_slots()` calls
     /// never rescan `/sys/class/hidraw` or stall in `/dev/hidraw*` `poll()`.
     deck_imu_probe: steam_deck_imu::DeckImuProbeBackoff,
@@ -170,10 +175,7 @@ pub(crate) fn launched_in_steam_for(
     steam_game_id: Option<&str>,
     enable_steam_input: Option<&str>,
 ) -> bool {
-    let active = |v: Option<&str>| {
-        v.map(str::trim)
-            .is_some_and(|s| !s.is_empty() && s != "0")
-    };
+    let active = |v: Option<&str>| v.map(str::trim).is_some_and(|s| !s.is_empty() && s != "0");
     active(steam_app_id) || active(steam_game_id) || active(enable_steam_input)
 }
 
@@ -395,6 +397,7 @@ impl Gamepads {
         if self.sc26_disabled {
             self.sc26.close_all();
             self.sc26_events.clear();
+            self.sc26_pointer_events.clear();
         }
         self.swap_face_buttons = settings.swap_face_buttons;
         self.motion = settings.controller_motion;
@@ -467,6 +470,30 @@ impl Gamepads {
         std::mem::take(&mut self.sc26_events)
     }
 
+    /// Drains queued local menu pointer deltas and pad-click transitions produced by physical SC26
+    /// trackpads outside live stream input (`nightjar#418`).
+    pub fn take_sc26_pointer_events(
+        &mut self,
+    ) -> Vec<crate::steam_controller_2026::Sc26PointerEvent> {
+        std::mem::take(&mut self.sc26_pointer_events)
+    }
+
+    /// Synchronizes the SC26 launcher cursor to physical mouse motion (ignoring self-triggered warps).
+    pub fn sync_sc26_menu_cursor(&mut self, x: f32, y: f32) {
+        self.sc26_menu_cursor.sync(x, y);
+    }
+
+    /// Translates one [`crate::steam_controller_2026::Sc26PointerEvent`] into a clamped window-space
+    /// mouse motion or button action for Nightjar's launcher menus.
+    pub fn apply_sc26_menu_pointer(
+        &mut self,
+        event: crate::steam_controller_2026::Sc26PointerEvent,
+        window_size: (f32, f32),
+        seed_mouse: Option<(f32, f32)>,
+    ) -> Option<crate::steam_controller_2026::Sc26MenuMouseAction> {
+        self.sc26_menu_cursor.apply(event, window_size, seed_mouse)
+    }
+
     /// Queries held button/axis state for a synthetic SC26 joystick ID (for `nav_repeat`);
     /// returns `None` when `pad_id` is not an open SC26 so the caller falls through to SDL.
     pub fn sc26_nav_held(
@@ -481,7 +508,11 @@ impl Gamepads {
         }
         if let Some((ax, positive)) = axis {
             let value = i32::from(self.sc26.nav_axis_value(id, ax)?);
-            return Some(if positive { value > 12000 } else { value < -12000 });
+            return Some(if positive {
+                value > 12000
+            } else {
+                value < -12000
+            });
         }
         None
     }
@@ -493,8 +524,12 @@ impl Gamepads {
             return Ok(());
         }
         // SAFETY: read-only SDL query by joystick instance id before opening.
-        let (pre_vid, pre_pid) =
-            unsafe { (SDL_GetGamepadVendorForID(id), SDL_GetGamepadProductForID(id)) };
+        let (pre_vid, pre_pid) = unsafe {
+            (
+                SDL_GetGamepadVendorForID(id),
+                SDL_GetGamepadProductForID(id),
+            )
+        };
         let steam_virtual =
             is_steam_virtual_gamepad(pre_vid, pre_pid) || is_steam_virtual_gamepad_id(id);
         if !steam_virtual
@@ -943,7 +978,8 @@ impl Gamepads {
                         }
                         let held = pad.raw_buttons | flag;
                         if held != quit && held != menu && held != menu_combo {
-                            pad.back_waiting = pad.raw_buttons != 0 && (held & !quit == 0 || waits_for(held, menu_combo));
+                            pad.back_waiting = pad.raw_buttons != 0
+                                && (held & !quit == 0 || waits_for(held, menu_combo));
                             return (!pad.back_waiting).then_some(Action::Menu);
                         }
                         pad.back_waiting = true;
@@ -958,7 +994,9 @@ impl Gamepads {
                         } else {
                             0
                         };
-                    if b.down && (held == quit || held == menu || (menu_combo != 0 && held == menu_combo)) {
+                    if b.down
+                        && (held == quit || held == menu || (menu_combo != 0 && held == menu_combo))
+                    {
                         let action = if held == quit {
                             Action::Quit
                         } else {

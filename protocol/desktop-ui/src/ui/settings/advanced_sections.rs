@@ -135,9 +135,9 @@ pub(super) fn draw_advanced_sections(
                         &mut s.mcp_max_actions_per_sec,
                         1..=60,
                         1.0,
-                        |v| format!("{v}"),
+                        |v| format!("{v}/s"),
                         |rail| rail,
-                        |field| field,
+                        |field| field.suffix("/s"),
                     )
                 })
                 .inner

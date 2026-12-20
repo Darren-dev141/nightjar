@@ -102,6 +102,54 @@ struct SdlManagedWindow {
     texture: Option<SdlWindowTexture>,
     last_dst: Option<SDL_FRect>,
     parent: Option<NativeWindowId>,
+    last_remote_bounds: Rect,
+    /// Previous SDL logical window size `(w, h)` applied for `last_remote_bounds`,
+    /// used to distinguish ordinary remote resizes from genuine local user resizes.
+    last_remote_logical: (i32, i32),
+    last_modal: bool,
+    last_minimized: bool,
+}
+
+/// Converts remote physical pixel bounds to SDL logical window points using pixel density.
+fn logical_window_size(bounds: Rect, density: f32) -> (i32, i32) {
+    let scale = if density.is_finite() && density > 0.0 {
+        1.0 / density
+    } else {
+        1.0
+    };
+    let w = (bounds.width as f32 * scale).round().clamp(160.0, 16_384.0) as i32;
+    let h = (bounds.height as f32 * scale)
+        .round()
+        .clamp(120.0, 16_384.0) as i32;
+    (w, h)
+}
+
+/// Decides whether `update_window` should resize the native SDL window:
+/// decoupled from `modal`/`scale_pct`/`minimized` changes and skipped when the user
+/// resized locally (comparing the current viewport and window size against the **previous**
+/// remote logical dimensions, never against the newly arriving remote bounds).
+fn should_resize_on_update(
+    prev_bounds: Rect,
+    prev_remote_logical: (i32, i32),
+    desc: &SurfaceWindowDescriptor,
+    cur_logical_size: Option<(i32, i32)>,
+) -> bool {
+    if desc.bounds == prev_bounds {
+        return false;
+    }
+    let view_matches_prev = (desc.view_size.width as i32 == prev_remote_logical.0
+        && desc.view_size.height as i32 == prev_remote_logical.1)
+        || (desc.view_size.width == prev_bounds.width
+            && desc.view_size.height == prev_bounds.height);
+    if !view_matches_prev {
+        return false;
+    }
+    if let Some((cur_w, cur_h)) = cur_logical_size
+        && (cur_w != prev_remote_logical.0 || cur_h != prev_remote_logical.1)
+    {
+        return false;
+    }
+    true
 }
 
 /// Real SDL3 multi-window backend creating separate top-level `SDL_Window`s +
@@ -172,6 +220,21 @@ impl SdlWindowBackend {
 
     pub fn open_count(&self) -> usize {
         self.windows.len()
+    }
+
+    /// Whether at least one SDL window ID is managed by Work (matches `open_count() > 0` in
+    /// production and also recognizes headless test window-ID bindings).
+    pub fn has_managed_sdl_windows(&self) -> bool {
+        !self.windows.is_empty() || !self.sdl_id_to_handle.is_empty()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn register_headless_sdl_window_id_for_test(
+        &mut self,
+        sdl_id: u32,
+        handle: NativeWindowId,
+    ) {
+        self.sdl_id_to_handle.insert(sdl_id, handle);
     }
 }
 
@@ -422,7 +485,12 @@ impl NativeWindowBackend for SdlWindowBackend {
             return Err(nightjar_desktop_media::sdl::error());
         }
         // SAFETY: `win` is non-null and owned by this backend until `destroy_window`.
-        let renderer = unsafe {
+        let (renderer, initial_logical) = unsafe {
+            let density = SDL_GetWindowPixelDensity(win);
+            let logical = logical_window_size(desc.bounds, density);
+            if density.is_finite() && (density - 1.0).abs() > 0.01 {
+                let _ = SDL_SetWindowSize(win, logical.0, logical.1);
+            }
             SDL_SetWindowPosition(win, desc.bounds.x, desc.bounds.y);
             if let Some(parent_id) = parent
                 && let Some(parent_win) = self.windows.get(&parent_id).map(|m| m.window)
@@ -437,12 +505,14 @@ impl NativeWindowBackend for SdlWindowBackend {
                 r = SDL_CreateRenderer(win, c"software".as_ptr());
             }
             if !r.is_null() {
+                // Disable per-window V-Sync on auxiliary Work surface renderers to avoid N×V-Sync stalls.
+                let _ = SDL_SetRenderVSync(r, 0);
                 // Present opaque black immediately so zero uninitialized pixels ever appear.
                 let _ = SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
                 let _ = SDL_RenderClear(r);
                 let _ = SDL_RenderPresent(r);
             }
-            r
+            (r, logical)
         };
         // SAFETY: `win` is a live main-thread `SDL_Window` just created above.
         let sdl_id = unsafe { SDL_GetWindowID(win) }.0;
@@ -457,6 +527,10 @@ impl NativeWindowBackend for SdlWindowBackend {
                 texture: None,
                 last_dst: None,
                 parent: actual_parent,
+                last_remote_bounds: desc.bounds,
+                last_remote_logical: initial_logical,
+                last_modal: desc.modal,
+                last_minimized: desc.minimized,
             },
         );
         if sdl_id != 0 {
@@ -466,20 +540,43 @@ impl NativeWindowBackend for SdlWindowBackend {
     }
 
     fn update_window(&mut self, handle: NativeWindowId, desc: &SurfaceWindowDescriptor) {
-        let Some(managed) = self.windows.get(&handle) else {
+        let Some(managed) = self.windows.get_mut(&handle) else {
             return;
         };
         let win = managed.window;
-        let width = desc.bounds.width.clamp(160, 16_384) as i32;
-        let height = desc.bounds.height.clamp(120, 16_384) as i32;
+        let prev_bounds = managed.last_remote_bounds;
+        let prev_remote_logical = managed.last_remote_logical;
+        let prev_modal = managed.last_modal;
+        let prev_minimized = managed.last_minimized;
         // SAFETY: live main-thread SDL_Window owned by this backend.
-        unsafe {
-            SDL_SetWindowSize(win, width, height);
-            let _ = SDL_SetWindowModal(win, desc.modal);
-            if desc.minimized {
-                let _ = SDL_MinimizeWindow(win);
+        let resized_logical = unsafe {
+            let density = SDL_GetWindowPixelDensity(win);
+            let (mut cur_w, mut cur_h) = (0, 0);
+            let cur_size = SDL_GetWindowSize(win, &mut cur_w, &mut cur_h).then_some((cur_w, cur_h));
+            let next_logical =
+                if should_resize_on_update(prev_bounds, prev_remote_logical, desc, cur_size) {
+                    let (width, height) = logical_window_size(desc.bounds, density);
+                    let _ = SDL_SetWindowSize(win, width, height);
+                    Some((width, height))
+                } else {
+                    None
+                };
+            if desc.modal != prev_modal {
+                let _ = SDL_SetWindowModal(win, desc.modal);
             }
+            if desc.minimized && !prev_minimized {
+                let _ = SDL_MinimizeWindow(win);
+            } else if !desc.minimized && prev_minimized {
+                let _ = SDL_RestoreWindow(win);
+            }
+            next_logical
+        };
+        managed.last_remote_bounds = desc.bounds;
+        if let Some(logical) = resized_logical {
+            managed.last_remote_logical = logical;
         }
+        managed.last_modal = desc.modal;
+        managed.last_minimized = desc.minimized;
     }
 
     fn set_parent(&mut self, handle: NativeWindowId, parent: Option<NativeWindowId>) {
@@ -859,23 +956,32 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
             if let Some(existing) = self.surfaces.get_mut(&surface.key) {
                 let parent_changed = existing.desc.parent != surface.parent;
                 let visibility_changed = existing.desc.visible != visible;
-                let geom_changed = existing.desc.bounds != surface.bounds
+                let prev_bounds = existing.desc.bounds;
+                let geom_changed = prev_bounds != surface.bounds
                     || existing.desc.scale_pct != surface.scale_pct
                     || existing.desc.modal != surface.modal;
+                let view_was_remote_default = existing.desc.view_size.width == prev_bounds.width
+                    && existing.desc.view_size.height == prev_bounds.height;
                 existing.desc.kind = surface.kind;
                 existing.desc.parent = surface.parent;
                 existing.desc.modal = surface.modal;
                 existing.desc.bounds = surface.bounds;
                 existing.desc.scale_pct = surface.scale_pct;
-                // Preserve the user's locally resized viewport across remote
-                // geometry updates; only recompute letterbox layout against it.
-                existing.desc.layout = surface.fit_in(existing.desc.view_size).ok();
                 existing.desc.visible = visible;
                 existing.desc.focused = is_focused;
                 if geom_changed {
                     existing.desc.presented_revision = None;
+                    // Pass `existing.desc` while `view_size` still reflects the current
+                    // viewport before this remote resize so backends compare it against the
+                    // previous remote logical size (not the newly arriving remote bounds).
                     self.backend.update_window(existing.handle, &existing.desc);
                 }
+                // Preserve a locally resized viewport across remote updates; advance
+                // `view_size` automatically only when it still matched the previous remote bounds.
+                if view_was_remote_default {
+                    existing.desc.view_size = view_size;
+                }
+                existing.desc.layout = surface.fit_in(existing.desc.view_size).ok();
                 if parent_changed {
                     self.backend.set_parent(existing.handle, parent_handle);
                 }
@@ -1843,5 +1949,312 @@ mod tests {
         assert_eq!(desc.view_size, local_size);
         assert_eq!(desc.bounds, resized_remote.bounds);
         assert_eq!(desc.layout, resized_remote.fit_in(local_size).ok());
+    }
+
+    #[test]
+    fn hidpi_bounds_and_update_window_resize_guards() {
+        let base = Rect {
+            x: 0,
+            y: 0,
+            width: 2560,
+            height: 1440,
+        };
+        assert_eq!(logical_window_size(base, 2.0), (1280, 720));
+        assert_eq!(logical_window_size(base, 1.0), (2560, 1440));
+        assert_eq!(logical_window_size(base, 0.0), (2560, 1440));
+
+        let mut desc = SurfaceWindowDescriptor {
+            key: key(1, 1),
+            kind: SurfaceKind::Application,
+            parent: None,
+            modal: false,
+            bounds: base,
+            scale_pct: 100,
+            view_size: ViewSize {
+                width: 2560,
+                height: 1440,
+            },
+            layout: None,
+            visible: true,
+            minimized: false,
+            focused: false,
+            presented_revision: None,
+            frame_cleared: false,
+            title: String::new(),
+        };
+        // Modal/scale_pct change with unchanged bounds must not resize.
+        desc.modal = true;
+        desc.scale_pct = 150;
+        assert!(!should_resize_on_update(
+            base,
+            (1280, 720),
+            &desc,
+            Some((1280, 720)),
+        ));
+
+        // Ordinary remote bounds change where viewport still matches previous remote logical
+        // (or previous physical bounds) resizes cleanly instead of comparing against new bounds!
+        let grown = Rect {
+            x: 0,
+            y: 0,
+            width: 3200,
+            height: 1800,
+        };
+        desc.bounds = grown;
+        // Case A: viewport still equals previous physical bounds (before SDL resize event).
+        desc.view_size = ViewSize {
+            width: 2560,
+            height: 1440,
+        };
+        assert!(should_resize_on_update(
+            base,
+            (1280, 720),
+            &desc,
+            Some((1280, 720)),
+        ));
+        // Case B: viewport equals previous HiDPI logical size (after SDL resize event).
+        desc.view_size = ViewSize {
+            width: 1280,
+            height: 720,
+        };
+        assert!(should_resize_on_update(
+            base,
+            (1280, 720),
+            &desc,
+            Some((1280, 720)),
+        ));
+
+        // Locally resized window keeps its user-chosen size even when remote bounds change.
+        assert!(!should_resize_on_update(
+            base,
+            (1280, 720),
+            &desc,
+            Some((1100, 650)),
+        ));
+        desc.view_size = ViewSize {
+            width: 900,
+            height: 600,
+        };
+        assert!(!should_resize_on_update(
+            base,
+            (1280, 720),
+            &desc,
+            Some((1280, 720)),
+        ));
+    }
+
+    #[test]
+    fn reconcile_successive_snapshots_applies_remote_resize_and_preserves_local_resize() {
+        /// Simulates `SdlWindowBackend`'s per-window `last_remote_bounds` + `last_remote_logical`
+        /// + current SDL logical window size driven end-to-end by `MultiWindowManager`.
+        struct TrackedWindow {
+            last_bounds: Rect,
+            last_logical: (i32, i32),
+            cur_logical: (i32, i32),
+            resizes: u32,
+        }
+
+        struct ResizeTrackingBackend {
+            density: f32,
+            next: u64,
+            windows: BTreeMap<NativeWindowId, TrackedWindow>,
+        }
+
+        impl ResizeTrackingBackend {
+            fn new(density: f32) -> Self {
+                Self {
+                    density,
+                    next: 0,
+                    windows: BTreeMap::new(),
+                }
+            }
+
+            fn simulate_local_user_resize(&mut self, handle: NativeWindowId, w: i32, h: i32) {
+                if let Some(entry) = self.windows.get_mut(&handle) {
+                    entry.cur_logical = (w, h);
+                }
+            }
+
+            fn logical_size(&self, handle: NativeWindowId) -> (i32, i32) {
+                self.windows[&handle].cur_logical
+            }
+
+            fn resize_count(&self, handle: NativeWindowId) -> u32 {
+                self.windows[&handle].resizes
+            }
+        }
+
+        impl NativeWindowBackend for ResizeTrackingBackend {
+            fn create_window(
+                &mut self,
+                desc: &SurfaceWindowDescriptor,
+                _parent: Option<NativeWindowId>,
+            ) -> Result<NativeWindowId, String> {
+                self.next += 1;
+                let id = NativeWindowId(self.next);
+                let logical = logical_window_size(desc.bounds, self.density);
+                self.windows.insert(
+                    id,
+                    TrackedWindow {
+                        last_bounds: desc.bounds,
+                        last_logical: logical,
+                        cur_logical: logical,
+                        resizes: 0,
+                    },
+                );
+                Ok(id)
+            }
+
+            fn update_window(&mut self, handle: NativeWindowId, desc: &SurfaceWindowDescriptor) {
+                if let Some(win) = self.windows.get_mut(&handle) {
+                    if should_resize_on_update(
+                        win.last_bounds,
+                        win.last_logical,
+                        desc,
+                        Some(win.cur_logical),
+                    ) {
+                        let next_logical = logical_window_size(desc.bounds, self.density);
+                        win.cur_logical = next_logical;
+                        win.last_logical = next_logical;
+                        win.resizes += 1;
+                    }
+                    win.last_bounds = desc.bounds;
+                }
+            }
+
+            fn set_parent(&mut self, _handle: NativeWindowId, _parent: Option<NativeWindowId>) {}
+            fn set_visible(&mut self, _handle: NativeWindowId, _visible: bool) {}
+            fn focus_window(&mut self, _handle: NativeWindowId) {}
+            fn clear_window_frame(&mut self, _handle: NativeWindowId) {}
+            fn destroy_window(&mut self, handle: NativeWindowId) {
+                self.windows.remove(&handle);
+            }
+        }
+
+        let (mut controller, stamp) = attached_controller();
+        let mut manager = MultiWindowManager::new(ResizeTrackingBackend::new(2.0));
+        manager.set_presentation_mode(PresentationMode::AppWindows);
+
+        // Snapshot 1: initial 2560x1440 surface on 2x HiDPI -> logical (1280, 720).
+        let s1 = Surface {
+            key: key(88, 1),
+            kind: SurfaceKind::Application,
+            parent: None,
+            modal: false,
+            bounds: Rect {
+                x: 0,
+                y: 0,
+                width: 2560,
+                height: 1440,
+            },
+            scale_pct: 200,
+        };
+        manager
+            .reconcile_snapshot(
+                &mut controller,
+                SurfaceSnapshot {
+                    stamp,
+                    revision: 1,
+                    surfaces: vec![s1],
+                    focused: Some(s1.key),
+                },
+            )
+            .unwrap();
+        let handle = manager.handle_for(s1.key).unwrap();
+        assert_eq!(manager.backend().logical_size(handle), (1280, 720));
+        // SDL delivers the initial logical window size back into `update_local_viewport`.
+        manager.update_local_viewport(s1.key, 1280, 720);
+
+        // Snapshot 2: ordinary remote resize to 3200x1800 -> MUST recognize as remote and resize to (1600, 900)!
+        let s2 = Surface {
+            bounds: Rect {
+                x: 0,
+                y: 0,
+                width: 3200,
+                height: 1800,
+            },
+            ..s1
+        };
+        manager
+            .reconcile_snapshot(
+                &mut controller,
+                SurfaceSnapshot {
+                    stamp,
+                    revision: 2,
+                    surfaces: vec![s2],
+                    focused: Some(s1.key),
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            manager.backend().logical_size(handle),
+            (1600, 900),
+            "ordinary remote resize must update native window logical size"
+        );
+        assert_eq!(manager.backend().resize_count(handle), 1);
+        manager.update_local_viewport(s1.key, 1600, 900);
+
+        // User locally resizes window to (1024, 640).
+        manager
+            .backend_mut()
+            .simulate_local_user_resize(handle, 1024, 640);
+        manager.update_local_viewport(s1.key, 1024, 640);
+
+        // Snapshot 3: unchanged remote bounds (only scale_pct change) -> MUST preserve local resize!
+        let s3 = Surface {
+            scale_pct: 175,
+            ..s2
+        };
+        manager
+            .reconcile_snapshot(
+                &mut controller,
+                SurfaceSnapshot {
+                    stamp,
+                    revision: 3,
+                    surfaces: vec![s3],
+                    focused: Some(s1.key),
+                },
+            )
+            .unwrap();
+        assert_eq!(manager.backend().logical_size(handle), (1024, 640));
+        assert_eq!(manager.backend().resize_count(handle), 1);
+        assert_eq!(
+            manager.descriptor(s1.key).unwrap().view_size,
+            ViewSize {
+                width: 1024,
+                height: 640
+            }
+        );
+
+        // Snapshot 4: subsequent remote bounds change -> STILL preserves genuine local user resize!
+        let s4 = Surface {
+            bounds: Rect {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+            },
+            ..s3
+        };
+        manager
+            .reconcile_snapshot(
+                &mut controller,
+                SurfaceSnapshot {
+                    stamp,
+                    revision: 4,
+                    surfaces: vec![s4],
+                    focused: Some(s1.key),
+                },
+            )
+            .unwrap();
+        assert_eq!(manager.backend().logical_size(handle), (1024, 640));
+        assert_eq!(manager.backend().resize_count(handle), 1);
+        assert_eq!(
+            manager.descriptor(s1.key).unwrap().view_size,
+            ViewSize {
+                width: 1024,
+                height: 640
+            }
+        );
     }
 }

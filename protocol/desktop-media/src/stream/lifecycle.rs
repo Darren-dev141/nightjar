@@ -387,6 +387,11 @@ impl Streaming {
             keeper_repeats: lfc_repeats,
             flip_guard: present::FlipGuard::default(),
             overlay_visible: settings.overlay,
+            virtual_keyboard_visible: false,
+            agent_banner_visible: false,
+            agent_approval_holds_cursor: false,
+            agent_banner_pointer_active: false,
+            overlay_capture: OverlayCaptureState::default(),
             #[cfg(target_os = "linux")]
             kms: None,
             overlay_mode: settings.overlay_mode,
@@ -693,10 +698,7 @@ impl Streaming {
         // `Session::stop` joins the receive, decode and audio threads, which can wait on a socket
         // timeout or a decoder call: a reaper thread stops it while the launcher comes back.
         let session = self.session;
-        (
-            self.host_abr_stop.take(),
-            reap_session(session),
-        )
+        (self.host_abr_stop.take(), reap_session(session))
     }
 
     /// Advances mobile touch momentum, Audio-to-Haptics DSP -> CoreHaptics, CoreMotion gyro
@@ -725,10 +727,9 @@ impl Streaming {
         let (mut win_w, mut win_h) = (0, 0);
         // SAFETY: `window` is the live stream window on the main thread.
         unsafe { SDL_GetWindowSize(window, &mut win_w, &mut win_h) };
-        let viewport = self.mobile.video_viewport(
-            None,
-            ((win_w.max(1)) as f32, (win_h.max(1)) as f32),
-        );
+        let viewport = self
+            .mobile
+            .video_viewport(None, ((win_w.max(1)) as f32, (win_h.max(1)) as f32));
         let ref_size = (
             self.facts.width.clamp(1, i32::from(i16::MAX)) as i16,
             self.facts.height.clamp(1, i32::from(i16::MAX)) as i16,

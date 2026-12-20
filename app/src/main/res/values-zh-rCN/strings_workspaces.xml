@@ -43,7 +43,7 @@
     <string name="ws_toolbar_agent_active_hotkey">AI 代理运行中 · %1$s</string>
     <string name="ws_toolbar_agent_paused">AI 代理已暂停</string>
     <string name="ws_toolbar_agent_take_over">接管</string>
-    <string name="ws_toolbar_agent_take_over_desc">暂停 AI 代理并接管输入</string>
+    <string name="ws_toolbar_agent_take_over_desc">释放本地工作站输入</string>
     <string name="ws_toolbar_agent_actions">操作</string>
     <string name="ws_toolbar_agent_actions_desc">显示或隐藏最近的 AI 代理操作</string>
     <string name="ws_toolbar_agent_feed_empty">暂无近期代理操作</string>

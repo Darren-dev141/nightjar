@@ -350,11 +350,8 @@ public final class SimpleProfile {
                     .putBoolean(VRR_LAST, writeVrr)
                     .putBoolean("checkbox_reduce_refresh_rate", values.reduceRefresh)
                     .putBoolean(PreferenceConfiguration.CONTENT_RATE_FRAME_RATE_PREF_STRING, values.contentRate);
-            if (values.latencySwitches) {
-                for (String switchKey : StreamPreset.LATENCY_SWITCHES) {
-                    if (StreamPreset.setsLatencySwitch(switchKey)) editor.putBoolean(switchKey, true);
-                }
-            }
+            // Phone performance hints (StreamPreset.LATENCY_SWITCHES) is opt-in and off by default,
+            // so Recommended profiles do not turn it on behind the player's back.
         }
 
         if (writePicture) {
@@ -427,10 +424,9 @@ public final class SimpleProfile {
         }
         Integer fps = storedFps == panelRate ? null : storedFps;
         String pacing = pacing(FramePacingChoice.read(prefs));
+        // Phone performance hints is opt-in (off by default in preferences.xml and PreferenceReader),
+        // so its state does not mark the Recommended Smoothness row as Custom.
         boolean latencySwitches = true;
-        for (String key : StreamPreset.LATENCY_SWITCHES) {
-            if (StreamPreset.setsLatencySwitch(key) && !prefs.getBoolean(key, true)) latencySwitches = false;
-        }
         Integer bitrateMilli = null;
         if (prefs.getBoolean(PreferenceConfiguration.BITRATE_USER_SET_PREF_STRING, false)) {
             String res = (nativeSize && nativeResolution != null) ? nativeResolution

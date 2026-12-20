@@ -25,7 +25,7 @@
   <sub>DEMO · Desktop and Android · Original artwork and a sample library</sub>
 </p>
 <p align="center">
-  <a href="#install">Install</a> · <a href="#get-started-in-three-steps">Pair a PC</a> · <a href="#games-and-work">Games and Work</a> · <a href="docs/index.md">Guides</a>
+  <a href="#install">Install</a> · <a href="#get-started-in-three-steps">Pair a PC</a> · <a href="#games-and-work">Games and Work</a> · <a href="#mcp-remote-computer-use">MCP Computer Use</a> · <a href="docs/index.md">Guides</a>
 </p>
 
 ## Games and Work
@@ -41,7 +41,65 @@
 - **Open your apps.** Nightjar Desktop and Android support multiple windows. Keyboard and pointer input stay pinned to Work. On desktop, **Ctrl+Alt+Shift+R** releases input locally. Clipboard, files and audio each need permission.
 - **Come back later.** Detach and resume your workspace, or use **Emergency disconnect** on the PC. A scoped browser session can use the separate **`/work/`** client.
 
-Native Work connections use mutual TLS 1.3. The host keeps session-isolated security key forwarding off until physical-key testing is complete. For the Windows desktop already in use at the PC, choose **Desktop** from Games.
+Native Work connections use mutual TLS 1.3. The host keeps session-isolated security key forwarding off until physical-key testing is complete. For the Windows desktop already in use at the PC, choose **Desktop** from Games. A scoped browser session in **`/work/`** includes its own **Diagnostics** drawer.
+
+## MCP Remote Computer Use
+
+**“Find Redline. I'll take it from here.”** Connect an MCP assistant to Nightjar Desktop or Rubylight Host through the standalone **`rubylight-mcp`** server — opt-in, zero-blur, and always subordinate to your hands.
+
+<p align="center">
+  <a href="docs/assets/readme/mcp-takeover.mp4"><picture>
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="docs/assets/readme/desktop-mcp-active-light.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/desktop-mcp-active-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/mcp-takeover-light.webp">
+    <img src="docs/assets/readme/mcp-takeover.webp" width="900" alt="Demo of an MCP agent searching the Games library for Redline under a teal AI AGENT ACTIVE border, opening the 5-row action feed, and immediately yielding to an amber AI AGENT PAUSED border when the human moves the pointer.">
+  </picture></a><br>
+  <sub><b>DEMO</b> · <a href="docs/assets/readme/mcp-takeover.mp4">Watch the takeover demo in MP4</a> · Simulated agent lease over the sample library</sub>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/desktop-mcp-active-dark.webp">
+    <img src="docs/assets/readme/desktop-mcp-active-light.webp" width="49%" alt="Nightjar Desktop HUD showing the teal AI AGENT ACTIVE perimeter border, Pause, Take over, and 5 recent actions.">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/desktop-mcp-paused-dark.webp">
+    <img src="docs/assets/readme/desktop-mcp-paused-light.webp" width="49%" alt="Nightjar Desktop HUD immediately after human pointer movement showing the amber AI AGENT PAUSED border and live 5.0s override countdown.">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/android-mcp-active-dark.webp">
+    <img src="docs/assets/readme/android-mcp-active-light.webp" width="49%" alt="Nightjar Android WorkToolbar showing the teal AI AGENT ACTIVE border, Take over chip, and expanded 5-row action feed.">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/android-mcp-paused-dark.webp">
+    <img src="docs/assets/readme/android-mcp-paused-light.webp" width="49%" alt="Nightjar Android WorkToolbar showing the amber AI AGENT PAUSED border and 5-row action feed with Take over hidden.">
+  </picture>
+</p>
+<p align="center">
+  <sub><b>DEMO</b> · Nightjar Desktop and Android zero-blur agent borders (teal active, amber paused)</sub>
+</p>
+
+- **Off by default, explicit approval.** Nightjar Desktop listens only when `mcp_computer_use_enabled` is on (or `--enable-mcp-bridge` is passed) and asks for **Approve session** / **Deny** before accepting input.
+- **Human always wins.** Local input immediately pauses the agent (default `5000 ms` cooldown), releases held keys and buttons, and switches the zero-blur perimeter border from teal to amber. Press **`Ctrl+Alt+Esc`** to trigger the panic kill switch (reset locally only).
+- **Standalone server, optional `--dev` tools.** `rubylight-mcp` stays outside Nightjar's binary dependencies. Default stdio registers 9 `computer-use` tools; **`--dev`** adds 8 diagnostic tools for isolated test runs (`dev_process`, `dev_telemetry`, `dev_logs`, `dev_config`, `dev_fault_inject`, `dev_watchdogs`, `dev_wait_for_state`, `dev_assert_frame`).
+
+From a [Rubylight repository](https://github.com/RamazanKara/Rubylight) checkout, build and stage `rubylight-mcp` with `python3 tools/mcp.py build` first, then launch via `tools/mcp.py` (or run `python3 tools/mcp.py print-config` to emit an absolute staged binary path for MCP clients outside the checkout):
+
+```json
+{
+  "mcpServers": {
+    "rubylight": {
+      "command": "python3",
+      "args": ["tools/mcp.py", "run", "--target", "auto"]
+    }
+  }
+}
+```
+
+[MCP Computer Use guide](https://github.com/RamazanKara/Rubylight/blob/main/docs/mcp-computer-use.md) · [`.mcp.json`](https://github.com/RamazanKara/Rubylight/blob/main/.mcp.json)
 
 ## Get started in three steps
 
@@ -128,7 +186,7 @@ The **Control Center** keeps shortcuts and picture controls over the game. With 
 
 With Rubylight, **Direct Driver Push** captures the virtual display and **Display Phase Lock** can align capture with a compatible fixed-refresh screen. [Real VRR](docs/real-vrr.md) follows the game’s timing on variable-refresh displays. [Frame Warp](docs/protocol/frame-warp.md) responds to camera turns between frames.
 
-If the picture stutters, open [Stream Doctor](docs/stream-health.md) to check the network, decoder and host. [Performance measurements](docs/measurements.md) · [Android engine comparison](docs/PARITY-MATRIX.md#october-23-rust-engine-against-the-c-engine-on-android-b8) · [Automatic recovery](docs/recovery-and-quality.md)
+If the picture stutters, open [Stream Doctor](docs/stream-health.md) to check the network, decoder and host. On Android, **Keep Wi-Fi awake** defaults on over Wi-Fi and syncs bidirectionally with the host's Stream Doctor to reduce wireless power-save frame batching, and the **customizable performance HUD** offers **Mini**, **Standard**, **Detailed** and **Classic** styles. [Performance measurements](docs/measurements.md) · [Android engine comparison](docs/PARITY-MATRIX.md#october-23-rust-engine-against-the-c-engine-on-android-b8) · [Automatic recovery](docs/recovery-and-quality.md)
 
 ### The picture and sound your setup can play
 
@@ -194,7 +252,7 @@ Nightjar supports discovery, PIN pairing, Wake-on-LAN, app lists, video, audio, 
 | Rubylight native API and stream extensions | [Rubylight](https://ramazankara.github.io/Rubylight/) 3.0 and later | Home with games from every store, the Session and graphics page with Radeon settings, QR pairing, clipboard sync, files, shared folders and USB forwarding, co-op sessions, HDR10+, HLG and Dolby Vision, 7.1.4 and audio passthrough, bitrate and frame-rate changes during a stream, host hardware readings |
 | Rubylight 6.5 extensions | Rubylight 6.5 and later | Frame Warp 2, Quick Suspend, Instant Replay (Stream DVR), the launch curtain, the PC's side of the Stream Doctor, waking the PC from away through a wake relay, the PC's video encoder load |
 | Rubylight 7.0 / 7.0.1 extensions | Rubylight 7.0 and later | Couch Party Audio (`0x554C`), Host Hub Sync (per-game profiles, ETag covers, override summaries), local cursor position sync (`0x5542`), Frame Warp 2 3D rotational projection and crosshair lock, per-game PC speaker routing (`play_audio_on_pc`), live monitor switching (`Ctrl+Alt+Shift+F1`–`F12`), one-tap host updates |
-| Rubylight 8.0 extensions | Rubylight 8.0 and later | Workstation Mode (isolated Windows apps over `rubylight-work/1` mutual TLS 1.3 on Windows Pro/Enterprise, per-device Work permissions, detach/resume, instant disconnect, and `/work/` browser access) |
+| Rubylight 8.0 extensions | Rubylight 8.0 and later | Workstation Mode (isolated Windows apps over `rubylight-work/1` mutual TLS 1.3 on Windows Pro/Enterprise, per-device Work permissions, detach/resume, instant disconnect, and `/work/` browser access with Diagnostics), the `Workstation` stream preset, bidirectional `Keep Wi-Fi awake`, and opt-in MCP Remote Computer Use via the standalone `rubylight-mcp` package |
 
 The **Error correction** setting and host-side automatic bitrate also work with Sunshine-based PCs that support them, PyroWave works with any host that offers it, and Dolby passthrough on Android also comes from other PCs that offer it. When a PC's host lacks a feature, Nightjar hides it or names the host setting or permission it requires. [Host feature support](docs/PARITY-MATRIX.md) lists every capability and the hosts known to provide it.
 
@@ -220,7 +278,7 @@ Explore the [Nightjar website](https://ramazankara.github.io/nightjar/) or find 
 | Topic | Pages |
 | --- | --- |
 | Setup | [Quick start](docs/quick-start.md), [pairing and permissions](docs/pairing.md), [play away from home](docs/remote-setup.md) |
-| Daily use | [Home and the session menu](docs/console.md), [the Control Center](docs/controls.md#the-control-center), [controls](docs/controls.md), [clipboard, files and USB devices](docs/sharing.md) |
+| Daily use | [Home and the session menu](docs/console.md), [the Control Center](docs/controls.md#the-control-center), [controls](docs/controls.md), [clipboard, files and USB devices](docs/sharing.md), [MCP Computer Use](https://github.com/RamazanKara/Rubylight/blob/main/docs/mcp-computer-use.md) |
 | Tuning | [Video and latency](docs/video-and-latency.md), [recovery and automatic quality](docs/recovery-and-quality.md), [settings reference](docs/settings.md) |
 | Problems | [Troubleshooting](docs/TROUBLESHOOTING.md), [stream health](docs/stream-health.md), [FAQ](docs/faq.md) |
 | Desktop | [Nightjar for macOS, Windows and Linux](protocol/desktop/README.md), [Android and desktop compared](docs/CLIENT-PARITY.md) |
@@ -263,7 +321,7 @@ Report bugs and request features in the [issue tracker](https://github.com/Ramaz
 
 ## Privacy
 
-Video, audio, input, clipboard contents and files travel only between your device and your PC. Nightjar contacts GitHub to check for updates (the Google Play build updates through Play instead) and Moonlight's STUN server (`stun.moonlight-stream.org`) to learn the network's public address, so it can tell whether the PC is reachable from outside. On Android it also uses Moonlight's connection-test server (`android.conntest.moonlight-stream.org`) to diagnose connection failures. Problem reports stay on the device until you share them. The [privacy policy](docs/PRIVACY.md) has the details.
+Video, audio, input, clipboard contents and files travel only between your device and your PC—except that when you explicitly enable opt-in **MCP Computer Use**, connected local MCP clients receive screen captures and clipboard contents from your session and may forward them to the external AI provider you choose to use. Nightjar contacts GitHub to check for updates (the Google Play build updates through Play instead) and Moonlight's STUN server (`stun.moonlight-stream.org`) to learn the network's public address, so it can tell whether the PC is reachable from outside. On Android it also uses Moonlight's connection-test server (`android.conntest.moonlight-stream.org`) to diagnose connection failures. Problem reports stay on the device until you share them. The [privacy policy](docs/PRIVACY.md) has the details.
 
 ## License and credits
 

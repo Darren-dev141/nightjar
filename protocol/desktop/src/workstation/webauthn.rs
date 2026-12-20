@@ -2545,6 +2545,17 @@ mod tests {
         assert_eq!(bridge.state(), &CeremonyState::Idle);
     }
 
+    fn wait_for_flag(flag: &AtomicBool, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        while !flag.load(Ordering::SeqCst) {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        true
+    }
+
     #[test]
     fn mid_ceremony_revoke_focus_loss_host_cancel_and_timeout_abort_and_drop_late_response() {
         // 1. Mid-ceremony grant revocation aborts worker, clears banner, and drops late response.
@@ -2575,8 +2586,7 @@ mod tests {
         assert_eq!(bridge.state(), &CeremonyState::Idle);
         // Late response arriving from worker is dropped silently.
         let _ = tx.send(BackendOutcome::Signed(vec![0x00, 0xA0]));
-        std::thread::sleep(Duration::from_millis(20));
-        assert!(cancel_seen.load(Ordering::SeqCst));
+        assert!(wait_for_flag(&cancel_seen, Duration::from_secs(2)));
         assert!(bridge.poll(Instant::now()).is_empty());
 
         // 2. Focus loss aborts in-flight ceremony immediately.
@@ -2603,8 +2613,7 @@ mod tests {
             })
         );
         assert_eq!(bridge.state(), &CeremonyState::Idle);
-        std::thread::sleep(Duration::from_millis(20));
-        assert!(cancel_seen2.load(Ordering::SeqCst));
+        assert!(wait_for_flag(&cancel_seen2, Duration::from_secs(2)));
 
         // 3. Host RWWA::Cancel aborts in-flight ceremony cleanly without echoing Cancel.
         let (backend3, _tx3, _, cancel_seen3) = BlockingMockBackend::gated();
@@ -2628,8 +2637,7 @@ mod tests {
         );
         assert!(host_cancel_out.is_empty());
         assert_eq!(bridge.state(), &CeremonyState::Idle);
-        std::thread::sleep(Duration::from_millis(20));
-        assert!(cancel_seen3.load(Ordering::SeqCst));
+        assert!(wait_for_flag(&cancel_seen3, Duration::from_secs(2)));
 
         // 4. Bounded deadline timeout aborts worker and sends RWWA::Cancel(Timeout).
         let (backend4, _tx4, _, cancel_seen4) = BlockingMockBackend::gated();
@@ -2656,8 +2664,7 @@ mod tests {
             }]
         );
         assert_eq!(bridge.state(), &CeremonyState::Idle);
-        std::thread::sleep(Duration::from_millis(20));
-        assert!(cancel_seen4.load(Ordering::SeqCst));
+        assert!(wait_for_flag(&cancel_seen4, Duration::from_secs(2)));
     }
 
     #[test]

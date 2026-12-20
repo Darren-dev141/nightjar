@@ -252,6 +252,11 @@ struct Shared {
     /// Touchpad contacts go to the PC: SDL's global mouse, where the touchpad's pointer comes
     /// from, stays on the main loop, which swallows it.
     touchpad: AtomicBool,
+    /// True while the MCP agent safety/approval banner holds cursor release or owns an active
+    /// pointer sequence: forces all mouse motion, clicks, and wheel turns onto the main loop so
+    /// the filter never forwards them directly to the remote PC or prematurely bumps
+    /// `human_input_epoch`.
+    banner_pointer_isolated: AtomicBool,
     remainder: Mutex<(f32, f32)>,
     /// Clicks and wheel turns the main loop has not sent yet.
     ordered: AtomicU32,
@@ -363,9 +368,15 @@ fn direct_key(
 }
 
 /// Whether a click or wheel turn leaves from the filter (`own`: a mouse's, not touch, pen or the
-/// touchpad's, which the main loop sorts out).
-fn direct_click(rules: Option<Rules>, held: (u32, u32), own: bool) -> Option<ClickRules> {
-    rules?.clicks.filter(|_| own && held == (0, 0))
+/// touchpad's, which the main loop sorts out; `banner_isolated`: true while the MCP agent banner
+/// holds cursor release or owns an active pointer sequence).
+fn direct_click(
+    rules: Option<Rules>,
+    held: (u32, u32),
+    own: bool,
+    banner_isolated: bool,
+) -> Option<ClickRules> {
+    rules?.clicks.filter(|_| own && !banner_isolated && held == (0, 0))
 }
 
 /// Whether a controller event goes to the lent controllers.
@@ -419,6 +430,7 @@ unsafe fn route(shared: &Shared, event: &mut SDL_Event) -> bool {
                 .saturating_add(shared.queued_pads.load(Ordering::Acquire)),
         );
         let touchpad = shared.touchpad.load(Ordering::Acquire);
+        let banner_isolated = shared.banner_pointer_isolated.load(Ordering::Acquire);
         let which = match kind {
             SDL_EVENT_MOUSE_MOTION => event.motion.which,
             _ => SDL_MouseID(0),
@@ -426,7 +438,7 @@ unsafe fn route(shared: &Shared, event: &mut SDL_Event) -> bool {
         match verdict(
             kind,
             which,
-            shared.active.load(Ordering::Acquire),
+            shared.active.load(Ordering::Acquire) && !banner_isolated,
             held.0,
             shared.touch,
             touchpad,
@@ -443,13 +455,12 @@ unsafe fn route(shared: &Shared, event: &mut SDL_Event) -> bool {
                 return false;
             }
             Verdict::Ordered => {
-                shared.human_input_epoch.fetch_add(1, Ordering::Release);
                 let own = !touchpad
                     && !(kind != SDL_EVENT_MOUSE_WHEEL
                         && shared.touch
                         && matches!(event.button.which, SDL_TOUCH_MOUSEID | SDL_PEN_MOUSEID));
                 let sent = shared.direct(|rules, _| {
-                    let clicks = direct_click(Some(rules), held, own)?;
+                    let clicks = direct_click(Some(rules), held, own, banner_isolated)?;
                     if kind == SDL_EVENT_MOUSE_WHEEL {
                         shared.input.input(|q| send_wheel(&event.wheel, q));
                     } else if let Some(button) =
@@ -467,6 +478,7 @@ unsafe fn route(shared: &Shared, event: &mut SDL_Event) -> bool {
                     Some(())
                 });
                 if sent.is_some() {
+                    shared.human_input_epoch.fetch_add(1, Ordering::Release);
                     shared.sent_input.fetch_add(1, Ordering::Relaxed);
                     mark(event, SENT, None);
                 } else {
@@ -1076,6 +1088,7 @@ impl DirectMotion {
             speed: AtomicU32::new(1.0f32.to_bits()),
             touch,
             touchpad: AtomicBool::new(false),
+            banner_pointer_isolated: AtomicBool::new(false),
             remainder: Mutex::new((0.0, 0.0)),
             ordered: AtomicU32::new(0),
             queued: AtomicU32::new(0),
@@ -1220,6 +1233,15 @@ impl DirectMotion {
     /// loop, which tells them from the mouse's.
     pub fn touchpad_contacts(&self) {
         self.shared.touchpad.store(true, Ordering::Release);
+    }
+
+    /// Isolates pointer motion, clicks, and wheel turns onto the main loop while the MCP agent
+    /// banner holds cursor release or owns an active pointer sequence so the filter never forwards
+    /// them directly to the remote PC.
+    pub fn set_banner_pointer_isolated(&self, isolated: bool) {
+        self.shared
+            .banner_pointer_isolated
+            .store(isolated, Ordering::Release);
     }
 
     /// Relative motion the main loop handles (the filter let it through).

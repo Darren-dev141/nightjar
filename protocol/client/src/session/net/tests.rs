@@ -170,6 +170,39 @@ fn ping_now_sends_immediately_without_waiting_out_the_interval() {
 }
 
 #[test]
+fn uplink_keepawake_emits_rlka_between_pings_and_stops_cleanly() {
+    let host = UdpSocket::bind("127.0.0.1:0").unwrap();
+    host.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let client = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let payload = Some(*b"0123456789abcdef");
+    let mut pinger = Pinger::start_with_keepawake(
+        "TestKeepAwake",
+        &client,
+        host.local_addr().unwrap(),
+        payload,
+        Some(Duration::from_millis(4)),
+    )
+    .unwrap();
+    let mut buffer = [0u8; 64];
+    let (n, _) = host.recv_from(&mut buffer).unwrap();
+    assert_eq!(&buffer[..n], ping_datagram(payload, 1));
+    let mut rlka_count = 0usize;
+    let started = Instant::now();
+    while rlka_count < 3 && started.elapsed() < Duration::from_secs(1) {
+        let (n, _) = host.recv_from(&mut buffer).unwrap();
+        if rubylight_protocol::wifi_keepawake::is_datagram(&buffer[..n]) {
+            rlka_count += 1;
+        }
+    }
+    assert!(rlka_count >= 3, "expected uplink RLKA datagrams, got {rlka_count}");
+    // Turning keepawake off live via handle stops further RLKA packets.
+    pinger.handle().set_keepawake(None);
+    let stopping = Instant::now();
+    pinger.stop();
+    assert!(stopping.elapsed() < PING_INTERVAL);
+}
+
+#[test]
 fn a_roam_wakes_an_idle_media_read_and_drains_the_new_burst() {
     for batched in [true, false] {
         let next = Arc::new(NextSocket::default());

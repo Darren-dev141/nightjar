@@ -331,6 +331,21 @@ public class SimpleProfileTest {
     }
 
     @Test
+    public void defaultOffPhonePerformanceHintsDoesNotMarkSmoothnessCustomOrFlipOnApply() {
+        prefs.edit()
+                .putBoolean("checkbox_phone_performance_hints", false)
+                .putInt(PreferenceConfiguration.PREFS_VERSION_PREF_STRING,
+                        PreferenceConfiguration.FOLLOW_SCREEN_VERSION)
+                .commit();
+
+        assertFalse("Default-off phone performance hints must keep Smoothness on Auto",
+                SimpleProfile.custom(context, SimpleProfile.SMOOTHNESS));
+        assertTrue(SimpleProfile.applyRecommended(context));
+        assertFalse("Applying Recommended must leave opt-in phone performance hints off",
+                prefs.getBoolean("checkbox_phone_performance_hints", true));
+    }
+
+    @Test
     @Config(sdk = 28, application = android.app.Application.class,
             shadows = com.limelight.PcViewLifecycleTest.NoNativeMoonBridge.class,
             instrumentedPackages = "com.limelight.nvstream.jni")
