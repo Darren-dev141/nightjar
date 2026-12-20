@@ -528,6 +528,13 @@ pub fn vt444_kernel_parameters(meta: &VtFrameMeta) -> [f32; 8] {
     ]
 }
 
+/// Whether `color_space` (`AVCOL_SPC_*` in [`VtFrameMeta::color_space`]) carries BT.2020
+/// primaries (`AVCOL_SPC_BT2020_NCL = 9` or `AVCOL_SPC_BT2020_CL = 10`) so the Metal
+/// biplanar 4:4:4 presenter inverts the BT.2020 10-bit OETF and converts primaries to sRGB.
+pub const fn vt444_is_bt2020(color_space: i32) -> bool {
+    matches!(color_space, 9 | 10)
+}
+
 /// One NAL unit slice extracted from an Annex-B bitstream (start code stripped).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AnnexBUnit<'a> {
@@ -1039,7 +1046,11 @@ fn parse_av1_sequence_header(payload: &[u8]) -> Option<ParsedSeqHeader> {
         chroma_subsampling_x,
         chroma_subsampling_y,
         chroma_sample_position,
-        color: [color_primaries, transfer_characteristics, matrix_coefficients],
+        color: [
+            color_primaries,
+            transfer_characteristics,
+            matrix_coefficients,
+        ],
     })
 }
 
@@ -1302,6 +1313,7 @@ pub mod native {
             shared_queue: *mut c_void,
             pixel_buffer: *mut c_void,
             parameters: *const f32,
+            bt2020: bool,
             out_slot_buffer: *mut *mut c_void,
         ) -> i32;
         // Read-only plane access for the `"gpu"` renderer's plane-shader presenter
@@ -1373,11 +1385,20 @@ pub mod native {
         shared_queue: *mut c_void,
         buffer: *mut c_void,
         parameters: &[f32; 8],
+        bt2020: bool,
     ) -> Option<*mut c_void> {
         let mut slot = std::ptr::null_mut();
         // SAFETY: the caller guarantees the layer, queue, buffer and parameters above.
-        let drawn =
-            unsafe { nj_vt444_draw(layer, shared_queue, buffer, parameters.as_ptr(), &mut slot) };
+        let drawn = unsafe {
+            nj_vt444_draw(
+                layer,
+                shared_queue,
+                buffer,
+                parameters.as_ptr(),
+                bt2020,
+                &mut slot,
+            )
+        };
         (drawn == 0 && !slot.is_null()).then_some(slot)
     }
 
@@ -1714,6 +1735,20 @@ pub mod native {
                 unsafe { nj_vt_destroy(self.raw) };
                 self.raw = std::ptr::null_mut();
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod bt2020_tests {
+    use super::vt444_is_bt2020;
+
+    #[test]
+    fn vt444_bt2020_flag_matches_only_bt2020_color_spaces() {
+        assert!(vt444_is_bt2020(9), "AVCOL_SPC_BT2020_NCL");
+        assert!(vt444_is_bt2020(10), "AVCOL_SPC_BT2020_CL");
+        for other in [0, 1, 2, 5, 6, 7, 8, 11] {
+            assert!(!vt444_is_bt2020(other), "space {other} is not BT.2020");
         }
     }
 }

@@ -28,6 +28,7 @@ import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.PowerManager;
 import android.view.View;
+import android.view.ViewTreeObserver;
 
 import androidx.core.content.ContextCompat;
 
@@ -64,6 +65,12 @@ final class ControlCenterSurface {
     private MenuBlurWindow blur;
     private String kind;
     private boolean listening;
+    private boolean trackingPreDraw;
+    // Tracks window-origin shifts (e.g. immersive bars toggling) that do not fire a layout change on panel (#61).
+    private final ViewTreeObserver.OnPreDrawListener preDraw = () -> {
+        place();
+        return true;
+    };
 
     /** {@code panel} is the Control Center itself: the blur lies under exactly its bounds. */
     ControlCenterSurface(Activity owner, View panel, Glass glass) {
@@ -110,7 +117,24 @@ final class ControlCenterSurface {
         if (blur != null) {
             listening = true;
             signals.listen(this::changed);
+            attachPreDraw();
         }
+    }
+
+    private void attachPreDraw() {
+        if (trackingPreDraw) return;
+        ViewTreeObserver vto = panel.getViewTreeObserver();
+        if (vto.isAlive()) {
+            vto.addOnPreDrawListener(preDraw);
+            trackingPreDraw = true;
+        }
+    }
+
+    private void detachPreDraw() {
+        if (!trackingPreDraw) return;
+        trackingPreDraw = false;
+        ViewTreeObserver vto = panel.getViewTreeObserver();
+        if (vto.isAlive()) vto.removeOnPreDrawListener(preDraw);
     }
 
     private String decide() {
@@ -151,6 +175,7 @@ final class ControlCenterSurface {
     }
 
     private void removeBlur() {
+        detachPreDraw();
         if (blur == null) return;
         MenuBlurWindow open = blur;
         blur = null;

@@ -586,4 +586,396 @@ public class AndroidAudioRendererTest {
         assertEquals(2, renderer.recreations);
         assertEquals(3, renderer.nextResult);
     }
+
+    @Test public void passthroughLocalMutePausesFlushesDiscardsFramesAndResumesCleanly() {
+        List<String> events = new ArrayList<>();
+        AndroidAudioRenderer renderer = new AndroidAudioRenderer(null, false, null) {
+            @Override AudioTrack createEncodedTrack(int encoding, int channelMask, int bufferBytes) {
+                events.add("create");
+                return null;
+            }
+
+            @Override int writeEncoded(byte[] frame, int length) {
+                events.add("write:" + length);
+                return length;
+            }
+
+            @Override void pauseAndFlushEncodedTrack(AudioTrack track) {
+                events.add("pause+flush");
+            }
+
+            @Override void resumeEncodedTrack(AudioTrack track) {
+                events.add("resume");
+            }
+
+            @Override int pendingAudioMs() {
+                return 0;
+            }
+        };
+
+        // Before passthrough setup, linear local gain is supported.
+        assertTrue(renderer.supportsLocalGain());
+
+        // Set up AC-3 5.1 passthrough.
+        com.limelight.nvstream.jni.MoonBridge.AudioConfiguration config =
+                new com.limelight.nvstream.jni.MoonBridge.AudioConfiguration(6, 0x3F);
+        assertEquals(0, renderer.setupEncoded(config, com.limelight.nvstream.jni.MoonBridge.AUDIO_CODEC_AC3));
+        assertFalse("Compressed passthrough does not support linear local gain",
+                renderer.supportsLocalGain());
+
+        byte[] frame = new byte[256];
+        renderer.playEncodedAudio(frame, frame.length);
+        assertEquals(List.of("create", "write:256"), events);
+
+        // Local mute pauses & flushes immediately and discards complete compressed frames while muted.
+        renderer.setLocalMuted(true);
+        renderer.playEncodedAudio(frame, frame.length);
+        renderer.playEncodedAudio(frame, frame.length);
+        assertEquals(List.of("create", "write:256", "pause+flush"), events);
+
+        // Unmuting resumes cleanly on the next complete compressed frame.
+        renderer.setLocalMuted(false);
+        renderer.playEncodedAudio(frame, frame.length);
+        assertEquals(List.of("create", "write:256", "pause+flush", "resume", "write:256"), events);
+
+        // Setting local volume to 0 also mutes & discards encoded frames cleanly.
+        events.clear();
+        renderer.setLocalVolume(0.0f);
+        renderer.playEncodedAudio(frame, frame.length);
+        assertEquals(List.of("pause+flush"), events);
+        renderer.setLocalVolume(1.0f);
+        renderer.playEncodedAudio(frame, frame.length);
+        assertEquals(List.of("pause+flush", "resume", "write:256"), events);
+
+        renderer.cleanup();
+        assertTrue("After cleanup passthrough is inactive", renderer.supportsLocalGain());
+    }
+
+    @Test public void passthroughMuteToggleNeverRacesToResumeWhileMuted() throws Exception {
+        AtomicInteger resumedWhileMuted = new AtomicInteger();
+        CountDownLatch insidePause = new CountDownLatch(1);
+        CountDownLatch allowPauseFinish = new CountDownLatch(1);
+        AndroidAudioRenderer renderer = new AndroidAudioRenderer(null, false, null) {
+            @Override AudioTrack createEncodedTrack(int encoding, int channelMask, int bufferBytes) {
+                return null;
+            }
+
+            @Override int writeEncoded(byte[] frame, int length) {
+                return length;
+            }
+
+            @Override void pauseAndFlushEncodedTrack(AudioTrack track) {
+                insidePause.countDown();
+                try {
+                    allowPauseFinish.await(2, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+
+            @Override void resumeEncodedTrack(AudioTrack track) {
+                if (isEffectivelyMuted()) {
+                    resumedWhileMuted.incrementAndGet();
+                }
+            }
+
+            @Override int pendingAudioMs() {
+                return 0;
+            }
+        };
+
+        com.limelight.nvstream.jni.MoonBridge.AudioConfiguration config =
+                new com.limelight.nvstream.jni.MoonBridge.AudioConfiguration(6, 0x3F);
+        assertEquals(0, renderer.setupEncoded(config, com.limelight.nvstream.jni.MoonBridge.AUDIO_CODEC_AC3));
+
+        Thread muter = new Thread(() -> renderer.setLocalMuted(true));
+        muter.start();
+        assertTrue(insidePause.await(2, TimeUnit.SECONDS));
+
+        // playEncodedAudio waits on muteLock until pauseAndFlushEncodedTrack completes, then sees muted state.
+        byte[] frame = new byte[256];
+        Thread player = new Thread(() -> renderer.playEncodedAudio(frame, frame.length));
+        player.start();
+        allowPauseFinish.countDown();
+        muter.join(2000);
+        player.join(2000);
+
+        assertEquals("Encoded track must never resume while muted", 0, resumedWhileMuted.get());
+        renderer.cleanup();
+    }
+
+    @Test public void passthroughBuildTrackSynchronizesMuteStateWhenTrackPublishes() {
+        List<String> events = new ArrayList<>();
+        boolean[] leaveMuted = {false};
+        AndroidAudioRenderer renderer = new AndroidAudioRenderer(null, false, null) {
+            @Override AudioTrack createEncodedTrack(int encoding, int channelMask, int bufferBytes) {
+                events.add("create");
+                // Simulate concurrent UI mute toggle arriving while AudioTrack is being built.
+                setLocalMuted(true);
+                if (!leaveMuted[0]) {
+                    setLocalMuted(false);
+                }
+                return null;
+            }
+
+            @Override int writeEncoded(byte[] frame, int length) {
+                events.add("write:" + length);
+                return length;
+            }
+
+            @Override void pauseAndFlushEncodedTrack(AudioTrack track) {
+                events.add("pause+flush");
+            }
+
+            @Override void resumeEncodedTrack(AudioTrack track) {
+                events.add("resume");
+            }
+
+            @Override int pendingAudioMs() {
+                return 0;
+            }
+        };
+
+        com.limelight.nvstream.jni.MoonBridge.AudioConfiguration config =
+                new com.limelight.nvstream.jni.MoonBridge.AudioConfiguration(6, 0x3F);
+        assertEquals(0, renderer.setupEncoded(config, com.limelight.nvstream.jni.MoonBridge.AUDIO_CODEC_AC3));
+        byte[] frame = new byte[128];
+        renderer.playEncodedAudio(frame, frame.length);
+        assertEquals("Transient mute+unmute during createEncodedTrack must leave track playing",
+                List.of("create", "write:128"), events);
+        renderer.cleanup();
+
+        // When muted state remains active at track publication, buildTrack pauses immediately inside muteLock.
+        events.clear();
+        leaveMuted[0] = true;
+        assertEquals(0, renderer.setupEncoded(config, com.limelight.nvstream.jni.MoonBridge.AUDIO_CODEC_AC3));
+        renderer.playEncodedAudio(frame, frame.length);
+        assertEquals(List.of("create", "pause+flush"), events);
+        renderer.setLocalMuted(false);
+        renderer.playEncodedAudio(frame, frame.length);
+        assertEquals(List.of("create", "pause+flush", "resume", "write:128"), events);
+        renderer.cleanup();
+    }
+
+    @Test public void passthroughMuteDuringBlockingWriteFlushesAdmittedStaleFrame() throws Exception {
+        List<String> events = java.util.Collections.synchronizedList(new ArrayList<>());
+        CountDownLatch insideWrite = new CountDownLatch(1);
+        CountDownLatch muteDone = new CountDownLatch(1);
+        boolean[] interceptWrite = {true};
+        AndroidAudioRenderer renderer = new AndroidAudioRenderer(null, false, null) {
+            @Override AudioTrack createEncodedTrack(int encoding, int channelMask, int bufferBytes) {
+                events.add("create");
+                return null;
+            }
+
+            @Override int writeEncoded(byte[] frame, int length) {
+                if (interceptWrite[0]) {
+                    interceptWrite[0] = false;
+                    insideWrite.countDown();
+                    try {
+                        assertTrue(muteDone.await(2, TimeUnit.SECONDS));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                // Simulate Android AudioTrack.write admitting the stale frame into a paused flushed track.
+                events.add("write:" + length);
+                return length;
+            }
+
+            @Override void pauseAndFlushEncodedTrack(AudioTrack track) {
+                events.add("pause+flush");
+            }
+
+            @Override void resumeEncodedTrack(AudioTrack track) {
+                events.add("resume");
+            }
+
+            @Override int pendingAudioMs() {
+                return 0;
+            }
+        };
+
+        com.limelight.nvstream.jni.MoonBridge.AudioConfiguration config =
+                new com.limelight.nvstream.jni.MoonBridge.AudioConfiguration(6, 0x3F);
+        assertEquals(0, renderer.setupEncoded(config, com.limelight.nvstream.jni.MoonBridge.AUDIO_CODEC_AC3));
+
+        byte[] frame = new byte[256];
+        Thread player = new Thread(() -> renderer.playEncodedAudio(frame, frame.length));
+        player.start();
+        assertTrue(insideWrite.await(2, TimeUnit.SECONDS));
+
+        // UI mutes and flushes while the audio thread is between releasing muteLock and finishing writeEncoded.
+        renderer.setLocalMuted(true);
+        muteDone.countDown();
+        player.join(2000);
+
+        // Post-write generation check must immediately flush the stale admitted frame!
+        assertEquals(List.of("create", "pause+flush", "write:256", "pause+flush"), events);
+        assertEquals(Long.valueOf(0), ReflectionHelpers.<Long>getField(renderer, "droppedWrites"));
+
+        // Subsequent unmute + fresh frame resumes cleanly onto an empty track.
+        renderer.setLocalMuted(false);
+        renderer.playEncodedAudio(frame, frame.length);
+        assertEquals(List.of("create", "pause+flush", "write:256", "pause+flush", "resume", "write:256"), events);
+        renderer.cleanup();
+    }
+
+    @Test public void passthroughRapidMuteAndUnmuteDuringWriteStillFlushesStaleFrame() throws Exception {
+        List<String> events = java.util.Collections.synchronizedList(new ArrayList<>());
+        CountDownLatch insideWrite = new CountDownLatch(1);
+        CountDownLatch toggleDone = new CountDownLatch(1);
+        boolean[] interceptWrite = {true};
+        AndroidAudioRenderer renderer = new AndroidAudioRenderer(null, false, null) {
+            @Override AudioTrack createEncodedTrack(int encoding, int channelMask, int bufferBytes) {
+                events.add("create");
+                return null;
+            }
+
+            @Override int writeEncoded(byte[] frame, int length) {
+                if (interceptWrite[0]) {
+                    interceptWrite[0] = false;
+                    insideWrite.countDown();
+                    try {
+                        assertTrue(toggleDone.await(2, TimeUnit.SECONDS));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                events.add("write:" + length);
+                return length;
+            }
+
+            @Override void pauseAndFlushEncodedTrack(AudioTrack track) {
+                events.add("pause+flush");
+            }
+
+            @Override void resumeEncodedTrack(AudioTrack track) {
+                events.add("resume");
+            }
+
+            @Override int pendingAudioMs() {
+                return 0;
+            }
+        };
+
+        com.limelight.nvstream.jni.MoonBridge.AudioConfiguration config =
+                new com.limelight.nvstream.jni.MoonBridge.AudioConfiguration(6, 0x3F);
+        assertEquals(0, renderer.setupEncoded(config, com.limelight.nvstream.jni.MoonBridge.AUDIO_CODEC_AC3));
+
+        byte[] frame = new byte[256];
+        Thread player = new Thread(() -> renderer.playEncodedAudio(frame, frame.length));
+        player.start();
+        assertTrue(insideWrite.await(2, TimeUnit.SECONDS));
+
+        // Rapid mute followed immediately by unmute while writeEncoded is still running.
+        renderer.setLocalMuted(true);
+        renderer.setLocalMuted(false);
+        toggleDone.countDown();
+        player.join(2000);
+
+        // muteGeneration changed, so the admitted frame must still be flushed and track left paused until fresh resume.
+        assertEquals(List.of("create", "pause+flush", "write:256", "pause+flush"), events);
+
+        // Next fresh frame resumes cleanly.
+        renderer.playEncodedAudio(frame, frame.length);
+        assertEquals(List.of("create", "pause+flush", "write:256", "pause+flush", "resume", "write:256"), events);
+        renderer.cleanup();
+    }
+
+    @Test public void pcmAudioTrackRecreationSerializesConcurrentMuteWithoutStaleGain() throws Exception {
+        final List<Float> recordedVolumes = java.util.Collections.synchronizedList(new ArrayList<>());
+        final boolean[] muteDuringCreate = {false};
+        final boolean[] muteDuringPreferredDevice = {false};
+
+        class VolumeTrackingTrack extends AudioTrack {
+            VolumeTrackingTrack(int channelConfig, int sampleRate, int bufferSize) {
+                super(new android.media.AudioAttributes.Builder()
+                                .setUsage(android.media.AudioAttributes.USAGE_GAME)
+                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                                .build(),
+                        new android.media.AudioFormat.Builder()
+                                .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(channelConfig)
+                                .build(),
+                        bufferSize,
+                        AudioTrack.MODE_STREAM,
+                        android.media.AudioManager.AUDIO_SESSION_ID_GENERATE);
+            }
+
+            @Override public int setVolume(float gain) {
+                recordedVolumes.add(gain);
+                return super.setVolume(gain);
+            }
+        }
+
+        AndroidAudioRenderer renderer = new AndroidAudioRenderer(RuntimeEnvironment.getApplication(), true, null) {
+            @Override AudioTrack createAudioTrack(int channelConfig, int sampleRate, int bufferSize, boolean lowLatency) {
+                if (muteDuringCreate[0]) {
+                    setLocalMuted(true);
+                }
+                return new VolumeTrackingTrack(channelConfig, sampleRate, bufferSize);
+            }
+
+            @Override android.media.AudioDeviceInfo preferredOutputDevice() {
+                if (muteDuringPreferredDevice[0]) {
+                    setLocalMuted(true);
+                }
+                return null;
+            }
+        };
+
+        com.limelight.nvstream.jni.MoonBridge.AudioConfiguration stereo =
+                new com.limelight.nvstream.jni.MoonBridge.AudioConfiguration(2, 0x3);
+        assertEquals(0, renderer.setup(stereo, 48000, 240));
+
+        // 1) Mute arrives during createAudioTrack (before track is published): build() must apply 0.0f under gainLock.
+        recordedVolumes.clear();
+        renderer.setLocalVolume(0.75f);
+        renderer.setLocalMuted(false);
+        recordedVolumes.clear();
+        muteDuringCreate[0] = true;
+        assertTrue(renderer.recreateAudioTrack());
+        muteDuringCreate[0] = false;
+        assertFalse("Recreated track must receive muted gain", recordedVolumes.isEmpty());
+        assertEquals(0.0f, recordedVolumes.get(recordedVolumes.size() - 1), 0.0001f);
+
+        // 2) Mute arrives after track is published (during preferredOutputDevice before play()):
+        // build() must NOT overwrite 0.0f with a stale pre-mute snapshot.
+        renderer.setLocalMuted(false);
+        renderer.setLocalVolume(0.8f);
+        recordedVolumes.clear();
+        muteDuringPreferredDevice[0] = true;
+        assertTrue(renderer.recreateAudioTrack());
+        muteDuringPreferredDevice[0] = false;
+        assertEquals(List.of(0.8f, 0.0f), recordedVolumes);
+
+        // 3) Multi-threaded race: mute + volume changes concurrently with AudioTrack recreation never end with stale non-zero gain.
+        for (int round = 0; round < 30; round++) {
+            renderer.setLocalMuted(false);
+            renderer.setLocalVolume(0.9f);
+            recordedVolumes.clear();
+            CountDownLatch start = new CountDownLatch(1);
+            Thread recreator = new Thread(() -> {
+                try { start.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                renderer.recreateAudioTrack();
+            });
+            Thread muter = new Thread(() -> {
+                try { start.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                renderer.setLocalVolume(0.6f);
+                renderer.setLocalMuted(true);
+            });
+            recreator.start();
+            muter.start();
+            start.countDown();
+            recreator.join(2000);
+            muter.join(2000);
+            assertTrue(renderer.isLocalMuted());
+            assertFalse("Muted track must have had 0.0f applied", recordedVolumes.isEmpty());
+            assertEquals("Concurrent recreation must never overwrite mute with stale gain (round " + round + ")",
+                    0.0f, recordedVolumes.get(recordedVolumes.size() - 1), 0.0001f);
+        }
+        renderer.cleanup();
+    }
 }

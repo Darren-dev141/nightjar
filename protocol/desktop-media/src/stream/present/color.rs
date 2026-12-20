@@ -213,7 +213,10 @@ pub(super) fn colorspace_for(info: &FrameInfo, hdr: bool) -> SDL_Colorspace {
     // with no transfer signaled in an HDR session. An explicit transfer (HLG, or an SDR
     // transfer in an HDR-negotiated session, e.g. before the host's HDR mode arrives or
     // after it toggles back) keeps its own space below instead of being PQ-decoded.
-    if hdr && (info.color_trc == TRC_PQ || (info.color_trc == 0 && matches!(info.color_space, 9 | 10))) {
+    if hdr
+        && (info.color_trc == TRC_PQ
+            || (matches!(info.color_trc, 0 | 2) && matches!(info.color_space, 9 | 10)))
+    {
         return if full {
             SDL_COLORSPACE_BT2020_FULL
         } else {
@@ -235,7 +238,7 @@ pub(super) fn colorspace_for(info: &FrameInfo, hdr: bool) -> SDL_Colorspace {
 /// because the session negotiated HDR). An explicit HLG or SDR transfer is never PQ, even
 /// in an HDR session.
 pub(super) fn hdr_pq_frame(hdr: bool, info: &FrameInfo) -> bool {
-    hdr && (info.color_trc == TRC_PQ || (info.color_trc == 0 && info.ten_bit != 0))
+    hdr && (info.color_trc == TRC_PQ || (matches!(info.color_trc, 0 | 2) && info.ten_bit != 0))
 }
 
 /// FFmpeg's colour description as an SDL colorspace, inferring HDR from the frame's VUI transfer.
@@ -243,7 +246,7 @@ pub(super) fn hdr_pq_frame(hdr: bool, info: &FrameInfo) -> bool {
 pub(super) fn colorspace(info: &FrameInfo) -> SDL_Colorspace {
     let hdr = info.color_trc == TRC_PQ
         || info.color_trc == TRC_HLG
-        || (info.color_trc == 0 && matches!(info.color_space, 9 | 10));
+        || (matches!(info.color_trc, 0 | 2) && matches!(info.color_space, 9 | 10));
     colorspace_for(info, hdr)
 }
 
@@ -430,12 +433,25 @@ mod tests {
             "HLG headroom/white changes must update uniforms without destroying VideoTexture"
         );
 
-        let pq_info = FrameInfo { color_trc: TRC_PQ, ..info };
+        let pq_info = FrameInfo {
+            color_trc: TRC_PQ,
+            ..info
+        };
         let pq = planar_parameters(&pq_info, layout, true, 1.0, 2.5);
-        assert!(planar_format_changed(p_low, pq), "transfer change is structural");
+        assert!(
+            planar_format_changed(p_low, pq),
+            "transfer change is structural"
+        );
 
-        let resized = media::PlanarLayout { width: 1920, height: 1080, ..layout };
+        let resized = media::PlanarLayout {
+            width: 1920,
+            height: 1080,
+            ..layout
+        };
         let p_small = planar_parameters(&info, resized, true, 1.0, 2.5);
-        assert!(planar_format_changed(p_low, p_small), "dimensions change is structural");
+        assert!(
+            planar_format_changed(p_low, p_small),
+            "dimensions change is structural"
+        );
     }
 }

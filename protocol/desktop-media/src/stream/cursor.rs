@@ -255,28 +255,29 @@ impl OsOps for SdlOsOps {
         // image as an SDL alternate surface so the compositor renders a crisp native-DPI cursor
         // while keeping `(w, h)` as the logical pointer extent.
         let mut alt_copy: Vec<u8> = Vec::new();
-        let alt_surface = if let Some((alt_pixels, aw, ah)) = hidpi.filter(|&(_, aw, ah)| aw > w || ah > h) {
-            alt_copy.extend_from_slice(alt_pixels);
-            // SAFETY: `alt_copy` holds `aw * ah * 4` RGBA32 bytes and outlives `alt_surface`.
-            let alt = unsafe {
-                SDL_CreateSurfaceFrom(
-                    aw as i32,
-                    ah as i32,
-                    SDL_PIXELFORMAT_RGBA32,
-                    alt_copy.as_mut_ptr().cast(),
-                    (aw * 4) as i32,
-                )
-            };
-            if !alt.is_null() {
-                // SAFETY: both `surface` and `alt` are live SDL surfaces on the main thread.
-                unsafe {
-                    let _ = SDL_AddSurfaceAlternateImage(surface, alt);
+        let alt_surface =
+            if let Some((alt_pixels, aw, ah)) = hidpi.filter(|&(_, aw, ah)| aw > w || ah > h) {
+                alt_copy.extend_from_slice(alt_pixels);
+                // SAFETY: `alt_copy` holds `aw * ah * 4` RGBA32 bytes and outlives `alt_surface`.
+                let alt = unsafe {
+                    SDL_CreateSurfaceFrom(
+                        aw as i32,
+                        ah as i32,
+                        SDL_PIXELFORMAT_RGBA32,
+                        alt_copy.as_mut_ptr().cast(),
+                        (aw * 4) as i32,
+                    )
+                };
+                if !alt.is_null() {
+                    // SAFETY: both `surface` and `alt` are live SDL surfaces on the main thread.
+                    unsafe {
+                        let _ = SDL_AddSurfaceAlternateImage(surface, alt);
+                    }
                 }
-            }
-            alt
-        } else {
-            std::ptr::null_mut()
-        };
+                alt
+            } else {
+                std::ptr::null_mut()
+            };
         // SAFETY: `surface` (and any alternate image) is live and backed by slices until destroyed below.
         let cursor = unsafe { SDL_CreateColorCursor(surface, x as i32, y as i32) };
         // SAFETY: destroy `surface` before `alt_surface` and before `pixels`/`alt_copy` drop.
@@ -1094,7 +1095,13 @@ mod tests {
 
     #[derive(Debug, PartialEq, Eq)]
     enum Op {
-        Create { w: u32, h: u32, x: u32, y: u32, ptr: usize },
+        Create {
+            w: u32,
+            h: u32,
+            x: u32,
+            y: u32,
+            ptr: usize,
+        },
         Set(usize),
         Destroy(usize),
         Default,
@@ -1260,18 +1267,37 @@ mod tests {
         cursor.os_current = Some(1);
 
         // Same scale as `made`: no remake and no cache reordering.
-        let same = SDL_FRect { x: 0.0, y: 0.0, w: 1920.0, h: 1080.0 };
+        let same = SDL_FRect {
+            x: 0.0,
+            y: 0.0,
+            w: 1920.0,
+            h: 1080.0,
+        };
         cursor.set_picture_with(&same, (1920, 1080), 1.0, &mut ops);
         assert!(ops.log.is_empty(), "unchanged target size must not remake");
-        assert_eq!(cursor.cache[0].0, 1, "unchanged target size must not churn cache order");
+        assert_eq!(
+            cursor.cache[0].0, 1,
+            "unchanged target size must not churn cache order"
+        );
 
         // Half scale: creates new cursor, sets it active BEFORE destroying old_ptr.
-        let half = SDL_FRect { x: 0.0, y: 0.0, w: 960.0, h: 540.0 };
+        let half = SDL_FRect {
+            x: 0.0,
+            y: 0.0,
+            w: 960.0,
+            h: 540.0,
+        };
         cursor.set_picture_with(&half, (1920, 1080), 1.0, &mut ops);
         assert_eq!(
             ops.log,
             vec![
-                Op::Create { w: 32, h: 32, x: 2, y: 4, ptr: 0x1000 },
+                Op::Create {
+                    w: 32,
+                    h: 32,
+                    x: 2,
+                    y: 4,
+                    ptr: 0x1000
+                },
                 Op::Set(0x1000),
                 Op::Destroy(0x0800),
             ]
@@ -1301,25 +1327,48 @@ mod tests {
         ));
         cursor.os_current = Some(1);
 
-        let half = SDL_FRect { x: 0.0, y: 0.0, w: 960.0, h: 540.0 };
+        let half = SDL_FRect {
+            x: 0.0,
+            y: 0.0,
+            w: 960.0,
+            h: 540.0,
+        };
         cursor.set_picture_with(&half, (1920, 1080), 1.0, &mut ops);
         assert_eq!(ops.log.len(), 1, "first failure attempts once");
-        assert_eq!(cursor.cache[0].1.cursor, old_ptr, "old cursor stays intact on failure");
+        assert_eq!(
+            cursor.cache[0].1.cursor, old_ptr,
+            "old cursor stays intact on failure"
+        );
         assert_eq!(cursor.cache[0].1.failed_target, Some((32, 32, 2, 4)));
 
         // Repeated frames at the same target size must NOT retry.
         cursor.set_picture_with(&half, (1920, 1080), 1.0, &mut ops);
         cursor.set_picture_with(&half, (1920, 1080), 1.0, &mut ops);
-        assert_eq!(ops.log.len(), 1, "same failed target size must not retry per frame");
+        assert_eq!(
+            ops.log.len(),
+            1,
+            "same failed target size must not retry per frame"
+        );
 
         // Resizing to a different target size retries and succeeds when SDL recovers.
         ops.fail = false;
-        let quarter = SDL_FRect { x: 0.0, y: 0.0, w: 480.0, h: 270.0 };
+        let quarter = SDL_FRect {
+            x: 0.0,
+            y: 0.0,
+            w: 480.0,
+            h: 270.0,
+        };
         cursor.set_picture_with(&quarter, (1920, 1080), 1.0, &mut ops);
         assert_eq!(
             ops.log[1..],
             [
-                Op::Create { w: 16, h: 16, x: 1, y: 2, ptr: 0x1000 },
+                Op::Create {
+                    w: 16,
+                    h: 16,
+                    x: 1,
+                    y: 2,
+                    ptr: 0x1000
+                },
                 Op::Set(0x1000),
                 Op::Destroy(0x0800),
             ]
@@ -1579,33 +1628,83 @@ mod tests {
             original_height: 0,
             rgba: [255u8, 255, 255, 255].repeat(16),
         };
-        assert_eq!(cursor.apply_automatic(image(3), &mut ops), Ok(false), "no sprite drawn yet");
-        assert_eq!(ops.log, vec![Op::Create { w: 4, h: 4, x: 1, y: 1, ptr: 0x1000 }, Op::Set(0x1000)]);
-        assert_eq!((cursor.os_current, cursor.overlay_current), (Some(3), Some(3)));
+        assert_eq!(
+            cursor.apply_automatic(image(3), &mut ops),
+            Ok(false),
+            "no sprite drawn yet"
+        );
+        assert_eq!(
+            ops.log,
+            vec![
+                Op::Create {
+                    w: 4,
+                    h: 4,
+                    x: 1,
+                    y: 1,
+                    ptr: 0x1000
+                },
+                Op::Set(0x1000)
+            ]
+        );
+        assert_eq!(
+            (cursor.os_current, cursor.overlay_current),
+            (Some(3), Some(3))
+        );
         assert_eq!((cursor.cache.len(), cursor.overlay_cache.len()), (1, 1));
         // A hide changes nothing and waits for nothing.
-        assert_eq!(cursor.apply_automatic(CursorShape::Hide, &mut ops), Ok(false));
+        assert_eq!(
+            cursor.apply_automatic(CursorShape::Hide, &mut ops),
+            Ok(false)
+        );
         assert_eq!(cursor.hide_in(Instant::now()), None);
         // Absolute input with a visible cursor: the OS cursor shows the PC's shape.
         ops.log.clear();
         assert!(!cursor.show_automatic_with(true, false, &mut ops));
         assert_eq!(ops.log, vec![Op::Set(0x1000), Op::Show(true)]);
         // Relative input with a visible cursor: the sprite draws at the state's position.
-        let state = CursorState { visible: true, composited: false, x_norm: 100, y_norm: 200, clip: None, seq: 1 };
+        let state = CursorState {
+            visible: true,
+            composited: false,
+            x_norm: 100,
+            y_norm: 200,
+            clip: None,
+            seq: 1,
+        };
         assert!(!cursor.apply_state(&state), "the sprite is not on yet");
         ops.log.clear();
-        assert!(cursor.show_automatic_with(false, true, &mut ops), "the sprite appears");
+        assert!(
+            cursor.show_automatic_with(false, true, &mut ops),
+            "the sprite appears"
+        );
         assert_eq!(ops.log, vec![Op::Show(false)]);
         assert!(cursor.draws_overlay());
-        assert!(cursor.apply_state(&CursorState { x_norm: 101, seq: 2, ..state }), "a drawn sprite moved");
+        assert!(
+            cursor.apply_state(&CursorState {
+                x_norm: 101,
+                seq: 2,
+                ..state
+            }),
+            "a drawn sprite moved"
+        );
         // A cursor in the video is not drawn again.
-        assert!(cursor.apply_state(&CursorState { composited: true, seq: 3, ..state }));
+        assert!(cursor.apply_state(&CursorState {
+            composited: true,
+            seq: 3,
+            ..state
+        }));
         assert!(!cursor.draws_overlay());
         // A known image sets both cursors; an unknown one leaves SDL's arrow.
         ops.log.clear();
-        assert_eq!(cursor.apply_automatic(CursorShape::Show { id: 3 }, &mut ops), Ok(true));
+        assert_eq!(
+            cursor.apply_automatic(CursorShape::Show { id: 3 }, &mut ops),
+            Ok(true)
+        );
         assert_eq!(ops.log, vec![Op::Set(0x1000)]);
-        assert!(cursor.apply_automatic(CursorShape::Show { id: 9 }, &mut ops).is_err());
+        assert!(
+            cursor
+                .apply_automatic(CursorShape::Show { id: 9 }, &mut ops)
+                .is_err()
+        );
         assert_eq!((cursor.os_current, cursor.overlay_current), (None, None));
         assert_eq!(ops.log.last(), Some(&Op::Default));
         clear_mock_cursors(&mut cursor);

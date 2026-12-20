@@ -770,4 +770,139 @@ public class WorkSessionControllerMediaTest {
         assertTrue(countContaining(bridge.controlOps, "stop_audio") >= 1);
     }
 
+    @Test
+    public void distinguishesStoppedFromRefusedForBoundedClipboardRebindAndInputFocusRecovery() {
+        Fixture fixture = createController();
+        attach(fixture);
+        fixture.controller.pollLive();
+        assertTrue(fixture.clipboardBridge.isListening());
+
+        // 1. Clipboard "stopped" allows bounded rebind (up to 3 attempts), then latches on 4th.
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            int opsBefore = countContaining(bridge.controlOps, "begin_clipboard");
+            bridge.pollEvent = "stopped";
+            bridge.pollService = "clipboard";
+            fixture.controller.pollLive();
+            bridge.pollEvent = null;
+            bridge.pollService = null;
+            assertTrue("Bounded clipboard stop rebind attempt " + attempt + " must re-enable clipboard",
+                    fixture.clipboardBridge.isListening());
+            assertEquals("Attempt " + attempt + " must issue begin_clipboard",
+                    opsBefore + 1, countContaining(bridge.controlOps, "begin_clipboard"));
+        }
+        // 4th consecutive "stopped" without a successful "bound" latches clipboard stopped.
+        int opsBeforeLatch = countContaining(bridge.controlOps, "begin_clipboard");
+        bridge.pollEvent = "stopped";
+        bridge.pollService = "clipboard";
+        fixture.controller.pollLive();
+        bridge.pollEvent = null;
+        bridge.pollService = null;
+        assertFalse("Exceeding bounded clipboard rebind attempts must latch stopped",
+                fixture.clipboardBridge.isListening());
+        assertEquals(opsBeforeLatch, countContaining(bridge.controlOps, "begin_clipboard"));
+
+        // Explicit takeInput resets the latch, and "refused" latches immediately on 1st attempt.
+        fixture.controller.takeInput();
+        assertTrue(fixture.clipboardBridge.isListening());
+        int opsBeforeRefused = countContaining(bridge.controlOps, "begin_clipboard");
+        bridge.pollEvent = "refused";
+        bridge.pollService = "clipboard";
+        fixture.controller.pollLive();
+        bridge.pollEvent = null;
+        bridge.pollService = null;
+        assertFalse("Clipboard refused must latch immediately without auto-rebind",
+                fixture.clipboardBridge.isListening());
+        assertEquals(opsBeforeRefused, countContaining(bridge.controlOps, "begin_clipboard"));
+
+        // 2. Input "stopped" recovers on user focus/tap; "refused" stays latched until takeInput().
+        bridge.surfaces = Collections.singletonList(new WorkSessionBridge.Surface(
+                10L, 1L, WorkSessionBridge.SurfaceKind.APPLICATION, 1L, 0L, 1280, 720, true, true));
+        fixture.controller.pollSurfaces();
+        bridge.pollEvent = "stopped";
+        bridge.pollService = "input";
+        fixture.controller.pollLive();
+        bridge.pollEvent = null;
+        bridge.pollService = null;
+        int inputBindsBefore = bridge.inputBegins.size();
+        fixture.controller.pollLive();
+        assertEquals("Input stays stopped until explicit user focus or tap",
+                inputBindsBefore, bridge.inputBegins.size());
+
+        fixture.controller.onUserSurfaceInteraction();
+        assertEquals("User surface tap clears inputHostStopped when stopped (not refused)",
+                inputBindsBefore + 1, bridge.inputBegins.size());
+
+        bridge.pollEvent = "refused";
+        bridge.pollService = "input";
+        fixture.controller.pollLive();
+        bridge.pollEvent = null;
+        bridge.pollService = null;
+        int inputBindsAfterRefused = bridge.inputBegins.size();
+        fixture.controller.onUserSurfaceInteraction();
+        fixture.controller.onFocusGained();
+        assertEquals("Input refused must stay latched across tap and focus until takeInput()",
+                inputBindsAfterRefused, bridge.inputBegins.size());
+
+        fixture.controller.takeInput();
+        assertEquals("Explicit takeInput() clears refused input latch",
+                inputBindsAfterRefused + 1, bridge.inputBegins.size());
+    }
+
+    @Test
+    public void unexpectedMicrophoneWorkerExitLatchesStoppedInsteadOfRestartLoop() throws Exception {
+        Fixture fixture = createController();
+        String micStatus = STATUS_ACTIVE
+                .replace("\"peripherals\":[\"playback\"]", "\"peripherals\":[\"playback\",\"microphone\"]")
+                .replace("\"displays\":2", "\"capabilities\":{\"microphone\":true},\"displays\":2");
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(micStatus));
+        fixture.controller.refresh(true);
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        fixture.controller.start();
+        fixture.controller.state().setPeripheralClassEnabled("microphone", true);
+
+        java.util.concurrent.atomic.AtomicInteger startCount = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.CountDownLatch workerExited = new java.util.concurrent.CountDownLatch(1);
+        WorkMicrophoneCapture failingCapture = new WorkMicrophoneCapture(
+                new WorkMicrophoneCapture.Source() {
+                    @Override public boolean start() {
+                        startCount.incrementAndGet();
+                        return true;
+                    }
+                    @Override public int read(@NonNull short[] buffer, int offset, int length) {
+                        return -1; // Simulate AudioRecord.read() error on worker exit.
+                    }
+                    @Override public void stop() { }
+                    @Override public void release() {
+                        workerExited.countDown();
+                    }
+                }, true, pcm -> { });
+        fixture.controller.setMicrophoneCaptureForTest(failingCapture);
+
+        // Bind microphone and start capture once.
+        bridge.pollEvent = "bound";
+        bridge.pollService = "microphone";
+        fixture.controller.pollLive();
+        bridge.pollEvent = null;
+        bridge.pollService = null;
+
+        assertTrue("Capture worker must exit promptly on read() error",
+                workerExited.await(2, java.util.concurrent.TimeUnit.SECONDS));
+        // Wait briefly for the worker's finally block to finish setting active=false.
+        long deadline = System.currentTimeMillis() + 1000;
+        while (failingCapture.isActive() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(5);
+        }
+        assertFalse(failingCapture.isActive());
+        assertEquals(1, startCount.get());
+
+        // Subsequent poll ticks must detect unexpected exit and latch stopped (never restart in a loop).
+        for (int i = 0; i < 5; i++) {
+            fixture.controller.pollLive();
+        }
+        assertEquals("Unexpected capture worker exit must not restart in a tight loop",
+                1, startCount.get());
+        assertFalse(fixture.controller.state().isMicrophoneActive());
+        assertTrue(countContaining(bridge.controlOps, "\"op\":\"stop_audio\",\"direction\":\"microphone\"") >= 1);
+    }
+
 }

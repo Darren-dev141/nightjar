@@ -39,6 +39,7 @@ public final class StreamMenu {
         BITRATE, RATE_CHANGE, AUTOMATIC_QUALITY, AUTOMATIC_BITRATE,
         HOST_MENU, SERVER_COMMANDS, CLIPBOARD_SEND, CLIPBOARD_RECEIVE, IMAGE_CLIPBOARD_SEND, IMAGE_CLIPBOARD_RECEIVE,
         USB_DEVICES, CONTROLLER_SETTINGS, GUESTS, FILES, HOST_WEB_UI, HOST_STATUS, UPDATE_HOST,
+        PRIVACY_CURTAIN, STREAM_MUTE, SWITCH_DISPLAY, SCREENSHOT,
         RECONNECT, DISCONNECT, CONFIRM_DISCONNECT, QUIT_GAME, END_SESSION, END_HOST_SESSION, CLOSE_GAME,
         NATIVE_PAGE, NATIVE_RESUME, SUSPEND_GAME, RESUME_GAME, SAVE_CLIP, RECORD, SHORTCUTS, CLOSE,
         OVERLAY_OFF, OVERLAY_MICRO, OVERLAY_COMPACT, OVERLAY_STATISTICS, OVERLAY_DEBUG,
@@ -182,6 +183,24 @@ public final class StreamMenu {
         public StreamMenuDvrSection dvr;
         /** Newer host version installable in-app ({@code Feature.HOST_UPDATE}); null leaves out the update banner. */
         public String hostUpdateVersion;
+        /** Live physical monitor privacy curtain ({@code HostCapabilities.Feature.PRIVACY_CURTAIN}). */
+        public boolean privacyCurtainOffered;
+        public com.limelight.nativeapi.NativePrivacyCurtain.Status privacyCurtainStatus;
+        public boolean privacyCurtainUnread;
+        public boolean privacyCurtainBusy;
+        /** Client-side local stream audio volume (0..100) and mute (works on every host). */
+        public int streamVolumePct = 100;
+        public boolean streamAudioMuted;
+        /** False when compressed AC-3/E-AC-3 passthrough is active (disables volume slider; mute still works). */
+        public boolean streamVolumeSupported = true;
+        /** Applies client-side local stream volume (0..100); null hides the Stream volume slider. */
+        public java.util.function.IntConsumer streamVolumeChange;
+        /** Enables client-side local stream mute card in the Audio tab. */
+        public boolean streamMuteAvailable;
+        /** Live mid-stream monitor switcher snapshot ({@code HostCapabilities.Feature.MONITOR_SWITCH}). */
+        public com.limelight.nativeapi.NativeDisplays.Response monitorDisplays;
+        /** Enables in-stream pure video surface screenshot card in the Quick tab (API 26+). */
+        public boolean screenshotAvailable;
 
         public Options(NvApp.Role role, ComputerDetails host) {
             this.role = role;
@@ -215,7 +234,8 @@ public final class StreamMenu {
         /** Quick toggles change in place; everything else closes the menu or opens a page. */
         public boolean keepsMenuOpen() {
             return item == Item.OVERLAY || item == Item.MICROPHONE || item == Item.NIGHT_MODE
-                    || item == Item.HEADPHONE_SURROUND || item == Item.COLOR_LUT;
+                    || item == Item.HEADPHONE_SURROUND || item == Item.COLOR_LUT
+                    || item == Item.PRIVACY_CURTAIN || item == Item.STREAM_MUTE;
         }
 
         public boolean opensPage() {
@@ -401,12 +421,23 @@ public final class StreamMenu {
     public MaterialButton reveal(Item item) {
         if (rows.get(item) != null) return rows.get(item);
         String holder = model == null ? null : model.tabOf(StreamMenuCatalog.id(item));
+        if (holder == null) holder = localTabOf(item);
         if (holder == null || !modules.contains(holder)) return null;
         if (page != Page.MAIN || !holder.equals(module)) {
             module = holder;
             render(Page.MAIN, options.get(), null, false);
         }
         return rows.get(item);
+    }
+
+    private static String localTabOf(Item item) {
+        switch (item) {
+            case SCREENSHOT: return ControlCenterModel.QUICK;
+            case SWITCH_DISPLAY: return ControlCenterModel.PICTURE;
+            case STREAM_MUTE: return ControlCenterModel.AUDIO;
+            case PRIVACY_CURTAIN: return ControlCenterModel.CONTROLS_PC;
+            default: return null;
+        }
     }
 
     /** The Control Center as the shared model sorted it; null when the model failed. */
@@ -457,18 +488,14 @@ public final class StreamMenu {
 
     /** Steps across the shown 4-tab drawer tabs (LB/RB, triggers, tab arrows, swipe), clamping at both ends. */
     public void step(boolean forward) {
-        if (model == null) return;
-        try {
-            String next = model.stepTab(module, forward);
-            for (int guard = ControlCenterModel.TABS.size(); !modules.contains(next) && guard > 0; guard--) {
-                String further = model.stepTab(next, forward);
-                if (further.equals(next)) return;
-                next = further;
-            }
-            if (!next.equals(module)) select(next);
-        } catch (StreamMenuModel.Refused e) {
-            LimeLog.warning("Stream menu: the step failed: " + e.getMessage());
+        if (model == null || modules.isEmpty()) return;
+        int at = modules.indexOf(module);
+        if (at < 0) {
+            select(modules.get(0));
+            return;
         }
+        int to = forward ? Math.min(at + 1, modules.size() - 1) : Math.max(0, at - 1);
+        if (to != at) select(modules.get(to));
     }
 
     private void render(Page target, Options o, Item focus, boolean focusSlider) {
@@ -501,7 +528,7 @@ public final class StreamMenu {
         }
         modules = new ArrayList<>();
         if (model != null) {
-            for (String tab : model.tabs()) {
+            for (String tab : ControlCenterModel.TABS) {
                 if (StreamMenuModulePage.shows(model.tabPage(tab), offered, o)) modules.add(tab);
             }
         }
@@ -525,7 +552,7 @@ public final class StreamMenu {
         if (target == Page.NATIVE) addNativeFacts(o);
         addFooter(offered, model == null ? FALLBACK_FOOTER : model.footer, labels, o.disconnectQuits);
         dock.focusFirstAction();
-        StepSlider slider = modulePage.bitrateSlider();
+        StepSlider slider = modulePage.bitrateSlider() != null ? modulePage.bitrateSlider() : modulePage.volumeSlider();
         if (focusSlider && slider != null && !slider.isInTouchMode()) {
             slider.requestFocus();
         } else {
@@ -570,6 +597,11 @@ public final class StreamMenu {
     /** The bitrate slider of the page that shows; null when it has none. */
     StepSlider bitrateSlider() {
         return modulePage.bitrateSlider();
+    }
+
+    /** The local stream volume slider of the Audio page; null on other pages or when hidden. */
+    StepSlider volumeSlider() {
+        return modulePage.volumeSlider();
     }
 
     /** The string for a label key of the shared model ({@code stream_menu::label}), or 0 for a key this client lacks. */
@@ -775,16 +807,21 @@ public final class StreamMenu {
         Options o = options.get();
         List<Entry> currentOffered = offered(o);
         StepSlider slider = modulePage.bitrateSlider();
-        boolean sliding = slider != null && (slider.isTouching() || slider.isPressed());
+        StepSlider volSlider = modulePage.volumeSlider();
+        boolean sliding = (slider != null && (slider.isTouching() || slider.isPressed()))
+                || (volSlider != null && (volSlider.isTouching() || volSlider.isPressed()));
         if (StreamMenuCatalog.items(currentOffered).equals(offeredItems) && modulePage.notesMatch(module, o)) {
             if (!sliding) refreshToggles(currentOffered);
             showHeader(o);
             modulePage.showEncoderLoad(o.encoderLoad);
             if (ControlCenterModel.QUICK.equals(module)) modulePage.showDvr(o.dvr);
+            if (ControlCenterModel.AUDIO.equals(module)) modulePage.showLocalAudio(o, sliding);
+            if (ControlCenterModel.PICTURE.equals(module)) modulePage.showMonitorSwitch(o);
+            if (ControlCenterModel.CONTROLS_PC.equals(module)) modulePage.showPrivacyCurtain(o);
         } else if (!sliding) {
             int scrollY = view.scroll().getScrollY();
             boolean onRail = dock.railFocused();
-            boolean focusSlider = slider != null && slider.hasFocus();
+            boolean focusSlider = (slider != null && slider.hasFocus()) || (volSlider != null && volSlider.hasFocus());
             render(page, o, focusSlider ? null : currentFocusedItem(), focusSlider);
             if (onRail) dock.focusRail();
             view.scroll().scrollTo(0, scrollY);
@@ -859,7 +896,12 @@ public final class StreamMenu {
             return;
         }
         listener.onStreamMenuItem(entry.item);
-        if (entry.keepsMenuOpen()) refreshToggles(offered(options.get()));
+        if (entry.keepsMenuOpen()) {
+            Options updated = options.get();
+            refreshToggles(offered(updated));
+            if (entry.item == Item.STREAM_MUTE) modulePage.showLocalAudio(updated, false);
+            else if (entry.item == Item.PRIVACY_CURTAIN) modulePage.showPrivacyCurtain(updated);
+        }
     }
 
     // A switch changes in place: show its new state without rebuilding the page or moving focus.

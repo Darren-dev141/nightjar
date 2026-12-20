@@ -718,6 +718,16 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                     self.latency_csv_file = Some(sdl::choose_csv_file(self.window));
                 }
             }
+            Command::RetryMcpBridge => {
+                self.retry_mcp_bridge();
+            }
+            Command::TestControllerRumble { pad_key } => {
+                let feel = self.launcher.settings.rumble_feel;
+                let ok = self.pads.test_rumble_pad(pad_key.as_deref(), feel);
+                if !ok && let Some(key) = pad_key {
+                    self.launcher.pad_rumble_support.insert(key, false);
+                }
+            }
             Command::OpenSource => {
                 if let Err(e) = sdl::open_url(ui::ABOUT_SOURCE) {
                     self.launcher.message(tr("No browser could open the page. Its address is below, to open on another device."), format!("{}\n\n{e}", ui::ABOUT_SOURCE));
@@ -766,6 +776,16 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                     );
                 }
             }
+            Command::DvrClips(id) => {
+                if let Some(host) = self.hosts.get(id) {
+                    page_hosts::start_dvr_clips(
+                        &mut self.launcher.dvr_clips,
+                        self.hosts.identity(),
+                        host,
+                        self.waker.clone(),
+                    );
+                }
+            }
             Command::FolderDownload { host, name, size } => {
                 let window = self.window;
                 start_folder_pick(
@@ -797,18 +817,6 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                         &mut self.launcher.coop,
                         self.hosts.identity(),
                         host,
-                        self.waker.clone(),
-                    );
-                }
-            }
-            Command::Neural { host, game, app } => {
-                if let Some(host) = self.hosts.get(host) {
-                    page_hosts::start_neural(
-                        &mut self.launcher.neural,
-                        self.hosts.identity(),
-                        host,
-                        game,
-                        app,
                         self.waker.clone(),
                     );
                 }

@@ -175,6 +175,46 @@ impl WorkAudioSink for NoopWorkAudioSink {
     }
 }
 
+/// Finalizes an opened SDL3 audio stream by resuming its device; on failure destroys the stream
+/// and records the retry cooldown so a permanently paused stream is never cached.
+unsafe fn finish_open_stream(
+    stream: *mut SDL_AudioStream,
+    retry_after: &mut Option<Instant>,
+    now: Instant,
+) -> Result<*mut SDL_AudioStream, String> {
+    if stream.is_null() {
+        *retry_after = Some(now + AUDIO_OPEN_RETRY_COOLDOWN);
+        return Err(crate::sdl::error());
+    }
+    // SAFETY: `stream` is non-null and owned exclusively by the caller.
+    let resumed = unsafe { SDL_ResumeAudioStreamDevice(stream) };
+    if !resumed {
+        let err = crate::sdl::error();
+        // SAFETY: `stream` is owned exclusively here and failed to resume.
+        unsafe {
+            SDL_DestroyAudioStream(stream);
+        }
+        *retry_after = Some(now + AUDIO_OPEN_RETRY_COOLDOWN);
+        return Err(err);
+    }
+    *retry_after = None;
+    Ok(stream)
+}
+
+#[cfg(test)]
+fn finish_open_result(
+    resume_ok: bool,
+    retry_after: &mut Option<Instant>,
+    now: Instant,
+) -> Result<(), &'static str> {
+    if !resume_ok {
+        *retry_after = Some(now + AUDIO_OPEN_RETRY_COOLDOWN);
+        return Err("resume failed");
+    }
+    *retry_after = None;
+    Ok(())
+}
+
 /// Dedicated SDL3 audio playback stream for Workstation Mode (`48 kHz`, stereo `S16`).
 ///
 /// Created strictly when Work playback consent is active, bounded to 40 ms inside
@@ -234,15 +274,8 @@ impl SdlWorkAudioSink {
                 std::ptr::null_mut(),
             )
         };
-        if stream.is_null() {
-            self.retry_after = Some(now + AUDIO_OPEN_RETRY_COOLDOWN);
-            return Err(crate::sdl::error());
-        }
-        // SAFETY: `stream` is non-null and owned exclusively by `self`.
-        unsafe {
-            let _ = SDL_ResumeAudioStreamDevice(stream);
-        }
-        self.retry_after = None;
+        // SAFETY: `stream` is either null or owned exclusively by `self`.
+        let stream = unsafe { finish_open_stream(stream, &mut self.retry_after, now)? };
         self.stream = stream;
         Ok(stream)
     }
@@ -490,15 +523,8 @@ impl SdlWorkMicSource {
                 std::ptr::null_mut(),
             )
         };
-        if stream.is_null() {
-            self.retry_after = Some(now + AUDIO_OPEN_RETRY_COOLDOWN);
-            return Err(crate::sdl::error());
-        }
-        // SAFETY: `stream` is non-null and owned exclusively by `self`.
-        unsafe {
-            let _ = SDL_ResumeAudioStreamDevice(stream);
-        }
-        self.retry_after = None;
+        // SAFETY: `stream` is either null or owned exclusively by `self`.
+        let stream = unsafe { finish_open_stream(stream, &mut self.retry_after, now)? };
         self.stream = stream;
         Ok(stream)
     }
@@ -717,7 +743,10 @@ impl WorkAudioAdapter {
         while let Some(front) = self.playback_queue.front_mut() {
             if now.saturating_duration_since(front.received_at) >= PLAYBACK_EXPIRY {
                 volatile_zero_i16(&mut front.samples);
-                self.playback_queue.pop_front();
+                if let Some(popped) = self.playback_queue.pop_front() {
+                    // Slot in `VecDeque` was just volatile-zeroed in place; skip `Drop`'s duplicate wipe.
+                    std::mem::forget(popped);
+                }
                 self.dropped_expired += 1;
             } else {
                 break;
@@ -752,11 +781,13 @@ impl WorkAudioAdapter {
             if let Some(front) = self.playback_queue.front_mut() {
                 volatile_zero_i16(&mut front.samples);
             }
-            self.playback_queue.pop_front();
+            if let Some(popped) = self.playback_queue.pop_front() {
+                std::mem::forget(popped);
+            }
             self.dropped_overflow += 1;
         }
-        let mut inline = [0i16; WORK_PLAYBACK_BLOCK_SAMPLES];
-        inline.copy_from_slice(samples);
+        let inline: [i16; WORK_PLAYBACK_BLOCK_SAMPLES] =
+            samples.try_into().map_err(|_| AudioError::Invalid)?;
         self.playback_queue.push_back(BufferedBlock {
             received_at,
             samples: inline,
@@ -776,7 +807,9 @@ impl WorkAudioAdapter {
                 samples: front.samples,
             };
             volatile_zero_i16(&mut front.samples);
-            self.playback_queue.pop_front();
+            if let Some(popped) = self.playback_queue.pop_front() {
+                std::mem::forget(popped);
+            }
             Ok(copied)
         } else if had_any {
             Err(AudioError::Stale)
@@ -857,10 +890,12 @@ impl WorkAudioAdapter {
 
     /// Wipes and drops all queued playback PCM blocks immediately.
     pub fn clear_playback(&mut self) {
-        for block in &mut self.playback_queue {
-            volatile_zero_i16(&mut block.samples);
+        while let Some(front) = self.playback_queue.front_mut() {
+            volatile_zero_i16(&mut front.samples);
+            if let Some(popped) = self.playback_queue.pop_front() {
+                std::mem::forget(popped);
+            }
         }
-        self.playback_queue.clear();
     }
 
     /// Wipes the entire allocated staging and scratch capacities and clears all staged microphone samples.
@@ -977,9 +1012,24 @@ impl WorkAudioAdapter {
             return 0;
         }
         let mut delivered = 0;
-        while let Ok(mut block) = self.pop_buffered_block(now) {
-            let wrote = sink.write_playback_pcm(&block.samples).is_ok();
-            volatile_zero_i16(&mut block.samples);
+        while let Some(front) = self.playback_queue.front_mut() {
+            if now.saturating_duration_since(front.received_at) >= PLAYBACK_EXPIRY {
+                volatile_zero_i16(&mut front.samples);
+                if let Some(popped) = self.playback_queue.pop_front() {
+                    // Backing slot inside `VecDeque` was just volatile-zeroed in place; skip
+                    // `BufferedBlock::drop`'s redundant volatile wipe on the already-zeroed copy.
+                    std::mem::forget(popped);
+                }
+                self.dropped_expired += 1;
+                continue;
+            }
+            let wrote = sink.write_playback_pcm(&front.samples).is_ok();
+            volatile_zero_i16(&mut front.samples);
+            if let Some(popped) = self.playback_queue.pop_front() {
+                // Backing slot inside `VecDeque` was just volatile-zeroed in place; skip
+                // `BufferedBlock::drop`'s redundant volatile wipe on the already-zeroed copy.
+                std::mem::forget(popped);
+            }
             if wrote {
                 delivered += 1;
             } else {
@@ -1354,5 +1404,80 @@ mod tests {
             backing_after_wipe.iter().all(|&sample| sample == 0),
             "wiped PCM Vec spare capacity must contain zero residual samples"
         );
+    }
+
+    #[test]
+    fn finish_open_result_arms_cooldown_on_resume_failure() {
+        let now = Instant::now();
+        let mut retry_after = None;
+        assert!(finish_open_result(false, &mut retry_after, now).is_err());
+        assert_eq!(retry_after, Some(now + AUDIO_OPEN_RETRY_COOLDOWN));
+        assert!(finish_open_result(true, &mut retry_after, now).is_ok());
+        assert_eq!(retry_after, None);
+    }
+
+    #[test]
+    fn drain_playback_drops_out_of_order_expired_block_behind_fresh_front() {
+        #[derive(Default)]
+        struct RecordingSink {
+            active: bool,
+            blocks: Vec<Vec<i16>>,
+        }
+        impl WorkAudioSink for RecordingSink {
+            fn set_active(&mut self, active: bool) -> Result<(), String> {
+                self.active = active;
+                Ok(())
+            }
+            fn write_playback_pcm(&mut self, samples: &[i16]) -> Result<(), String> {
+                assert!(self.active);
+                self.blocks.push(samples.to_vec());
+                Ok(())
+            }
+            fn flush_and_stop(&mut self) {
+                self.active = false;
+            }
+        }
+
+        let mut audio = WorkAudioAdapter::new();
+        audio.set_playback_enabled(true);
+        let t0 = Instant::now();
+        let fresh1 = vec![11i16; WORK_PLAYBACK_BLOCK_SAMPLES];
+        let older_expired = vec![22i16; WORK_PLAYBACK_BLOCK_SAMPLES];
+        let fresh3 = vec![33i16; WORK_PLAYBACK_BLOCK_SAMPLES];
+
+        // Queue a fresh block (`t0 + 40 ms`), then an out-of-order older block (`t0 + 10 ms`,
+        // still fresh at `t0 + 40 ms`), then another fresh block (`t0 + 45 ms`).
+        audio
+            .push_playback_block(
+                &fresh1,
+                t0 + Duration::from_millis(40),
+                t0 + Duration::from_millis(40),
+            )
+            .unwrap();
+        audio
+            .push_playback_block(
+                &older_expired,
+                t0 + Duration::from_millis(10),
+                t0 + Duration::from_millis(40),
+            )
+            .unwrap();
+        audio
+            .push_playback_block(
+                &fresh3,
+                t0 + Duration::from_millis(45),
+                t0 + Duration::from_millis(45),
+            )
+            .unwrap();
+
+        // At `t0 + 65 ms`: `fresh1` (25 ms old) and `fresh3` (20 ms old) are fresh, while the
+        // middle out-of-order block is 55 ms old (>= 50 ms PLAYBACK_EXPIRY) and must be dropped.
+        let mut sink = RecordingSink::default();
+        let delivered = audio.drain_playback_to_sink(t0 + Duration::from_millis(65), &mut sink);
+        assert_eq!(delivered, 2);
+        assert_eq!(audio.queued_playback_blocks(), 0);
+        assert_eq!(audio.dropped_expired_blocks(), 1);
+        assert_eq!(sink.blocks.len(), 2);
+        assert!(sink.blocks[0].iter().all(|&s| s == 11));
+        assert!(sink.blocks[1].iter().all(|&s| s == 33));
     }
 }

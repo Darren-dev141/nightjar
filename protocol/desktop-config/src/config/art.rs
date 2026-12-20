@@ -27,7 +27,9 @@ impl ArtFiles {
                 self.folders_read += 1;
             }
         }
-        let Some(apps) = self.folders.get_mut(dir) else { return };
+        let Some(apps) = self.folders.get_mut(dir) else {
+            return;
+        };
         let files = apps.entry(app_id).or_default();
         let hero = is_hero_art(keep);
         let mut kept: Vec<PathBuf> = Vec::with_capacity(files.len() + 1);
@@ -52,7 +54,9 @@ impl ArtFiles {
 /// The cover files in `dir`, by the app each is of.
 fn art_files(dir: &Path) -> HashMap<i32, Vec<PathBuf>> {
     let mut apps: HashMap<i32, Vec<PathBuf>> = HashMap::new();
-    let Ok(entries) = std::fs::read_dir(dir) else { return apps };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return apps;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if let Some(app_id) = path.file_name().and_then(|n| n.to_str()).and_then(art_app) {
@@ -69,12 +73,17 @@ pub(super) fn art_app(name: &str) -> Option<i32> {
     stem.parse()
         .ok()
         .or_else(|| stem.split('-').next().and_then(|head| head.parse().ok()))
-        .or_else(|| stem.rsplit_once('-').and_then(|(head, _)| head.parse().ok()))
+        .or_else(|| {
+            stem.rsplit_once('-')
+                .and_then(|(head, _)| head.parse().ok())
+        })
 }
 
 /// Whether `path` is hero key art rather than box art, by its file name.
 fn is_hero_art(path: &Path) -> bool {
-    let Some(name) = path.file_name().and_then(|n| n.to_str()) else { return false };
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
     name.strip_suffix(".img")
         .and_then(|stem| stem.split_once('-'))
         .is_some_and(|(_, rest)| rest.starts_with("hero"))
@@ -85,7 +94,8 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("nightjar-art-files-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("nightjar-art-files-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

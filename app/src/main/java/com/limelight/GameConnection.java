@@ -297,6 +297,7 @@ final class GameConnection {
         game.streamRecovery.cancelAutomaticRecovery();
         if (game.gameTouchControls != null) game.gameTouchControls.releaseInput();
         game.overlays.stopHardwareMetricsPolling();
+        game.audioRenderer = null;
         game.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (game.lowLatencyWifiLock != null && game.lowLatencyWifiLock.isHeld()) game.lowLatencyWifiLock.release();
         if (game.highPerfWifiLock != null && game.highPerfWifiLock.isHeld()) game.highPerfWifiLock.release();
@@ -548,13 +549,12 @@ final class GameConnection {
             game.connecting = false;
             DualScreen.start(game);
             if (!game.streamRecovery.isRecoveryAttempt()) {
-                com.limelight.update.UpdateFlow.notifyForStream(game, game.conn.getHostDetails(),
-                        () -> game.foreground && game.connected, text -> game.messages.alert(text, Toast.LENGTH_LONG));
+                if (!game.prefConfig.disableWarnings) {
+                    com.limelight.update.UpdateFlow.notifyForStream(game, game.conn.getHostDetails(),
+                            () -> game.foreground && game.connected, text -> game.messages.alert(text, Toast.LENGTH_LONG));
+                }
                 // The PC's setup fallback, once per launch: a recovery's resume does not repeat it.
-                // A code this client knows keeps its alert; an unknown code's host text goes to the
-                // status line only, so a future host warning cannot toast on every connect until
-                // this client learns it. (No severity exists in the protocol yet: that is a
-                // separate host/client decision.)
+                // When warnings are hidden (default), launch warnings stay in the status line only.
                 String warningCode = game.conn.getLaunchWarningCode();
                 String warning = com.limelight.nvstream.http.LaunchWarning.text(
                         warningCode, game.conn.getLaunchWarningMessage(),
@@ -563,7 +563,7 @@ final class GameConnection {
                 if (warning != null) {
                     boolean known = com.limelight.nvstream.http.LaunchWarning.VIRTUAL_DISPLAY_UNAVAILABLE.equals(warningCode)
                             || com.limelight.nvstream.http.LaunchWarning.VIRTUAL_DISPLAY_DISABLED_BY_CLIENT.equals(warningCode);
-                    if (known) game.messages.alert(warning, Toast.LENGTH_LONG);
+                    if (known && !game.prefConfig.disableWarnings) game.messages.alert(warning, Toast.LENGTH_LONG);
                     else game.messages.note(warning);
                 }
             }
@@ -607,7 +607,7 @@ final class GameConnection {
             game.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             UiHelper.notifyStreamConnected(game);
             game.videoOutput.hideSystemUi(1000);
-            if (!StreamMenuHint.seen(game)) {
+            if (!game.prefConfig.disableWarnings && !StreamMenuHint.seen(game)) {
                 game.bitrateHandler.removeCallbacks(game.showStreamMenuHint);
                 game.bitrateHandler.postDelayed(game.showStreamMenuHint, 1500);
             }
@@ -685,6 +685,13 @@ final class GameConnection {
                     game.decoderRenderer, game, game.prefConfig.enableAudioFx,
                     game.prefConfig.usbDualSenseHaptics ? game.controllerHandler.headphoneAudioSink() : null,
                     game.prefConfig.audioOutputDevice);
+            AndroidAudioRenderer androidAudio = renderers.audio instanceof AndroidAudioRenderer
+                    ? (AndroidAudioRenderer) renderers.audio : null;
+            if (androidAudio != null) {
+                androidAudio.setLocalVolume(game.localStreamVolumePct / 100f);
+                androidAudio.setLocalMuted(game.localStreamMuted);
+            }
+            game.audioRenderer = androidAudio;
             game.conn.start(renderers.audio, renderers.video, game);
         }
     }

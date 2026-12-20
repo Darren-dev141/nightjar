@@ -17,7 +17,10 @@ fn exposed(f: &Frames) -> HashMap<NodeId, &Node> {
             stack.extend_from_slice(node.children());
         }
     }
-    assert!(visible.contains_key(&update.focus), "focus must stay outside hidden subtrees");
+    assert!(
+        visible.contains_key(&update.focus),
+        "focus must stay outside hidden subtrees"
+    );
     visible
 }
 
@@ -34,7 +37,9 @@ fn assert_dialog_title(shown: &HashMap<NodeId, &Node>, title: &str) {
     let mut dialogs = shown.values().filter(|n| n.role() == Role::Dialog);
     let dialog = dialogs.next().expect("a dialog is exposed");
     assert!(dialogs.next().is_none() && dialog.is_modal());
-    let [heading] = dialog.labelled_by() else { panic!("the dialog has one title") };
+    let [heading] = dialog.labelled_by() else {
+        panic!("the dialog has one title")
+    };
     assert_eq!(shown[heading].value(), Some(title));
 }
 
@@ -48,18 +53,37 @@ fn pairing_exposes_the_pin_and_cancel_without_the_first_runs_pair_action() {
     let pair = Id::unique(("found-card", host)).with("pair").accesskit_id();
     assert_eq!(exposed(&f)[&pair].label(), Some("Pair with Studio"));
     assert!(matches!(reader_click(&mut f, pair).as_slice(), [Command::Pair(pc)] if *pc == host));
-    f.l.ask(Dialog::Pairing { host, pin: "4071".into() });
+    f.l.ask(Dialog::Pairing {
+        host,
+        pin: "4071".into(),
+    });
     f.settle();
 
     let shown = exposed(&f);
     assert!(!shown.contains_key(&pair));
-    let buttons: Vec<_> = shown.values().filter(|n| n.role() == Role::Button).map(|n| n.label()).collect();
+    let buttons: Vec<_> = shown
+        .values()
+        .filter(|n| n.role() == Role::Button)
+        .map(|n| n.label())
+        .collect();
     assert_eq!(buttons, [Some("Cancel")]);
-    assert_eq!(shown[&f.access.as_ref().unwrap().focus].label(), Some("Cancel"));
-    assert_eq!(shown.values().filter(|n| n.value() == Some("4071")).count(), 1);
+    assert_eq!(
+        shown[&f.access.as_ref().unwrap().focus].label(),
+        Some("Cancel")
+    );
+    assert_eq!(
+        shown.values().filter(|n| n.value() == Some("4071")).count(),
+        1
+    );
     assert_dialog_title(&shown, "Pair with Studio");
-    assert!(reader_click(&mut f, pair).is_empty(), "a stale click cannot pair twice");
-    assert!(matches!(f.press(Key::Escape).as_slice(), [Command::CancelPair]));
+    assert!(
+        reader_click(&mut f, pair).is_empty(),
+        "a stale click cannot pair twice"
+    );
+    assert!(matches!(
+        f.press(Key::Escape).as_slice(),
+        [Command::CancelPair]
+    ));
     let shown = exposed(&f);
     assert_eq!(f.access.as_ref().unwrap().focus, pair);
     assert!(shown[&pair].supports_action(Action::Click));
@@ -80,7 +104,10 @@ fn add_pc_hides_discovery_and_navigation_until_the_reader_cancels() {
     assert!(reader_click(&mut f, add).is_empty());
     assert!(matches!(f.l.dialog, Dialog::AddHost { .. }));
     let opening = exposed(&f);
-    assert!(page.iter().all(|id| !opening.contains_key(id)), "the opening pass hides the page");
+    assert!(
+        page.iter().all(|id| !opening.contains_key(id)),
+        "the opening pass hides the page"
+    );
     f.settle();
     let shown = exposed(&f);
     assert!(page.iter().all(|id| !shown.contains_key(id)));
@@ -88,7 +115,11 @@ fn add_pc_hides_discovery_and_navigation_until_the_reader_cancels() {
     let edit = shown[&f.access.as_ref().unwrap().focus];
     assert_eq!(edit.role(), Role::TextInput);
     assert_eq!(edit.label(), Some("IP address or name"));
-    let cancel = *shown.iter().find(|(_, n)| n.label() == Some("Cancel")).unwrap().0;
+    let cancel = *shown
+        .iter()
+        .find(|(_, n)| n.label() == Some("Cancel"))
+        .unwrap()
+        .0;
     assert!(reader_click(&mut f, cancel).is_empty());
     f.settle();
     assert!(f.no_dialog());
@@ -102,9 +133,20 @@ fn the_sticky_back_button_and_compact_navigation_stay_behind_a_dialog() {
     use safe_area::{Duo, MobileContext, set_mobile_context};
     let mut f = app_grid(2, 0);
     f.ctx.enable_accesskit();
-    for (size, duo) in [(vec2(1280.0, 800.0), None), (vec2(480.0, 720.0), None), (vec2(951.0, 669.0), Some(Duo::default()))] {
+    for (size, duo) in [
+        (vec2(1280.0, 800.0), None),
+        (vec2(480.0, 720.0), None),
+        (vec2(951.0, 669.0), Some(Duo::default())),
+    ] {
         f.size = size;
-        set_mobile_context(&f.ctx, MobileContext { touch_device: duo.is_some(), duo, ..MobileContext::default() });
+        set_mobile_context(
+            &f.ctx,
+            MobileContext {
+                touch_device: duo.is_some(),
+                duo,
+                ..MobileContext::default()
+            },
+        );
         f.settle();
         let back = Id::unique("back").accesskit_id();
         assert!(exposed(&f).contains_key(&back));
@@ -113,7 +155,11 @@ fn the_sticky_back_button_and_compact_navigation_stay_behind_a_dialog() {
         let shown = exposed(&f);
         assert!(!shown.contains_key(&back));
         assert_dialog_title(&shown, "Notice");
-        let buttons: Vec<_> = shown.values().filter(|n| n.role() == Role::Button).map(|n| n.label()).collect();
+        let buttons: Vec<_> = shown
+            .values()
+            .filter(|n| n.role() == Role::Button)
+            .map(|n| n.label())
+            .collect();
         assert_eq!(buttons, [Some("OK")], "{size:?}");
         pad_press(&mut f, Key::Escape);
         assert!(exposed(&f).contains_key(&back));
@@ -132,7 +178,10 @@ fn a_centered_menu_and_the_numpad_hide_the_page_but_an_anchored_menu_keeps_it() 
         f.settle();
         let shown = exposed(&f);
         assert_eq!(shown.contains_key(&back), anchor != Anchor::Center);
-        assert_eq!(shown[&f.access.as_ref().unwrap().focus].label(), Some("Open library"));
+        assert_eq!(
+            shown[&f.access.as_ref().unwrap().focus].label(),
+            Some("Open library")
+        );
         pad_press(&mut f, Key::Escape);
         assert!(f.no_dialog() && exposed(&f).contains_key(&back));
     }
@@ -163,7 +212,18 @@ fn one_time_pairing_names_the_fields_without_disclosing_the_passphrase() {
     f.settle();
     let shown = exposed(&f);
     assert_dialog_title(&shown, "Pair with one-time PIN");
-    assert_eq!(shown[&f.access.as_ref().unwrap().focus].label(), Some("PIN"));
-    assert!(shown.values().any(|n| n.role() == Role::PasswordInput && n.label() == Some("Passphrase")));
-    assert!(!shown.values().any(|n| n.value() == Some("fixture passphrase")));
+    assert_eq!(
+        shown[&f.access.as_ref().unwrap().focus].label(),
+        Some("PIN")
+    );
+    assert!(
+        shown
+            .values()
+            .any(|n| n.role() == Role::PasswordInput && n.label() == Some("Passphrase"))
+    );
+    assert!(
+        !shown
+            .values()
+            .any(|n| n.value() == Some("fixture passphrase"))
+    );
 }

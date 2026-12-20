@@ -14,9 +14,9 @@ uniform highp samplerExternalOES source;
 uniform mat4 textureTransform;
 // xy: the shift of the picture's centre as fractions of its width and height; z: 1 to keep the mask's cells unshifted.
 uniform vec3 warp;
-// The lens terms the rest of the picture is turned through: xy = k, zw = n (0, 0, 1, 1 for a flat picture).
+// The lens terms the rest of the picture is turned through: xy = k, zw = [h00, h11] (0, 0, 1, 1 for a flat picture).
 uniform vec4 lens;
-// GlesFrameWarpV2: x = the edge fill's strength, y = how many mask cells the HUD probe looks back; z, w for information only.
+// GlesFrameWarpV2: x = the edge fill's strength, y = how many mask cells the HUD probe looks back, zw = off-diagonal homography [h01, h10].
 uniform vec4 uWarpV2;
 // One byte per cell, rows from the top: set where the HUD stays put. Nearest, clamped, as large as the PC's mask.
 uniform lowp sampler2D hudMask;

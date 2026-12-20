@@ -104,6 +104,9 @@ public final class ControllerMotionBridge {
     /** Stops a pad's rotation on the host, ordered after any sensor sample being sent. */
     void sendGyroAtRest(short controllerNumber) {
         synchronized (handler.motionSendLock) {
+            if (handler.gamepad.hasPendingControllerArrival(controllerNumber)) {
+                return;
+            }
             handler.conn.sendControllerMotionEvent((byte) controllerNumber, MoonBridge.LI_MOTION_TYPE_GYRO, 0, 0, 0);
         }
     }
@@ -138,7 +141,9 @@ public final class ControllerMotionBridge {
         }
         for (ControllerHandler.UsbDeviceContext context : handler.usbDeviceContexts.values()) {
             unregisterUsbDeviceMotion(context);
-            if (atRest && context.assignedControllerNumber && (context.capabilities() & MoonBridge.LI_CCAP_GYRO) != 0) {
+            if (atRest && handler.prefConfig.sendControllers && handler.prefConfig.gamepadMotionSensors
+                    && context.assignedControllerNumber && !context.arrivalPending
+                    && (context.capabilities() & MoonBridge.LI_CCAP_GYRO) != 0) {
                 sendGyroAtRest(context.controllerNumber);
             }
         }
@@ -435,7 +440,9 @@ public final class ControllerMotionBridge {
         short rate = gyro ? context.gyroReportRateHz : context.accelReportRateHz;
         Sensor sensor = gyro ? findGyroscopeSensor(context.deviceSensors)
                 : context.deviceSensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-        if (!handler.stopped && handler.sensorsEnabled && rate != 0 && sensor != null) {
+        if (!handler.stopped && handler.sensorsEnabled
+                && context.assignedControllerNumber && !context.arrivalPending
+                && rate != 0 && sensor != null) {
             listener = createSensorListener(context.controllerNumber, motionType, true, null);
             if (!registerMotionListener(context.deviceSensors, sensor, listener, NightjarInputJni.motionSamplingPeriodUs(rate))) {
                 listener = null;
@@ -563,7 +570,9 @@ public final class ControllerMotionBridge {
 
         @Override
         public void onSensorChanged(SensorEvent sensorEvent) {
-            if (closed || handler.stopped || !handler.sensorsEnabled || !handler.inputEnabled || !handler.prefConfig.sendControllers) {
+            if (closed || handler.stopped || !handler.sensorsEnabled || !handler.inputEnabled
+                    || !handler.prefConfig.sendControllers
+                    || handler.gamepad.hasPendingControllerArrival(controllerNumber)) {
                 return;
             }
             int rotation = needsDeviceOrientationCorrection ? displayRotation.rotation() : 0;
@@ -580,7 +589,9 @@ public final class ControllerMotionBridge {
             synchronized (handler.motionSendLock) {
                 // Asked again under the lock: the main thread may have ended this pad's motion and
                 // sent its stationary report since the check above, and this sample must not follow it.
-                if (closed || handler.stopped || !handler.sensorsEnabled || !handler.inputEnabled || !handler.prefConfig.sendControllers) {
+                if (closed || handler.stopped || !handler.sensorsEnabled || !handler.inputEnabled
+                        || !handler.prefConfig.sendControllers
+                        || handler.gamepad.hasPendingControllerArrival(controllerNumber)) {
                     return;
                 }
                 float mx = motionOut[0];

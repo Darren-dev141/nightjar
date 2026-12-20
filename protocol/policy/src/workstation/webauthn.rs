@@ -496,7 +496,10 @@ mod tests {
                 reason: CancelReason::GrantRevoked,
             })
         );
-        assert_eq!(ceremony.complete([4; 16], true, true), Err(CeremonyError::Stale));
+        assert_eq!(
+            ceremony.complete([4; 16], true, true),
+            Err(CeremonyError::Stale)
+        );
 
         // Host cancel matches exact ceremony ID only.
         ceremony

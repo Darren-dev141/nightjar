@@ -110,7 +110,8 @@ impl LateCommit {
     pub(crate) fn margin_us(&self, period_us: u64) -> u64 {
         let base = base_margin_us(period_us);
         let max = period_us / 2;
-        if self.margin_period_us == 0 || period_us.abs_diff(self.margin_period_us) * 50 > period_us {
+        if self.margin_period_us == 0 || period_us.abs_diff(self.margin_period_us) * 50 > period_us
+        {
             base
         } else {
             self.margin_us.clamp(base, max.max(base))
@@ -241,8 +242,7 @@ impl LateCommit {
     }
 
     fn sync_period(&mut self, period_us: u64) {
-        if self.margin_period_us == 0
-            || period_us.abs_diff(self.margin_period_us) * 50 > period_us
+        if self.margin_period_us == 0 || period_us.abs_diff(self.margin_period_us) * 50 > period_us
         {
             self.margin_period_us = period_us;
             self.margin_us = base_margin_us(period_us);
@@ -466,7 +466,11 @@ mod tests {
         assert!(late.should_defer(100_500, PERIOD_60));
         late.clear_held();
         late.note_submitting(116_000, PERIOD_60, true);
-        late.record_outcome(CommitOutcome::Blocking, 100_000 + 2 * PERIOD_60, Some(PERIOD_60));
+        late.record_outcome(
+            CommitOutcome::Blocking,
+            100_000 + 2 * PERIOD_60,
+            Some(PERIOD_60),
+        );
         assert_eq!(late.margin_us(PERIOD_60), 4_000);
     }
 }

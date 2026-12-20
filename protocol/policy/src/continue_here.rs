@@ -64,7 +64,9 @@ pub enum ResumeRefusal {
 pub fn resume_refusal(join: bool, code: i32, message: &str) -> Option<ResumeRefusal> {
     match (code, message.trim()) {
         (409, "The game running on this PC changed") => Some(ResumeRefusal::SessionChanged),
-        (503, "no application or remote monitor to resume") if join => Some(ResumeRefusal::SessionChanged),
+        (503, "no application or remote monitor to resume") if join => {
+            Some(ResumeRefusal::SessionChanged)
+        }
         (409, "Another device is streaming over WebRTC") => Some(ResumeRefusal::BrowserStream),
         _ => None,
     }

@@ -1,11 +1,14 @@
 /** Session-isolated WebAuthn / FIDO2 bridge for Nightjar Workstation Mode on Android. */
 package com.limelight.workstation;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.ContextWrapper;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -187,11 +190,15 @@ public final class WorkWebAuthnBridge {
         if (listener != null) listeners.add(listener);
     }
 
-    public synchronized void setPcName(@Nullable String pcName) {
-        String next = sanitizePcName(pcName);
-        if (next.equals(this.pcName)) return;
-        this.pcName = next;
-        if (state != State.IDLE) notifyChanged();
+    public void setPcName(@Nullable String pcName) {
+        boolean notify;
+        synchronized (this) {
+            String next = sanitizePcName(pcName);
+            if (next.equals(this.pcName)) return;
+            this.pcName = next;
+            notify = state != State.IDLE;
+        }
+        if (notify) notifyChanged();
     }
 
     /**
@@ -200,14 +207,16 @@ public final class WorkWebAuthnBridge {
      */
     public void setEnabled(boolean enabled) {
         boolean changed = false;
+        AbortEffects abort = null;
         synchronized (this) {
             if (this.enabled == enabled) return;
             this.enabled = enabled;
             if (!enabled && state != State.IDLE) {
-                abortActiveLocked(true, false);
+                abort = abortActiveLocked(true, false);
                 changed = true;
             }
         }
+        executeAbort(abort);
         if (changed) notifyChanged();
     }
 
@@ -240,6 +249,7 @@ public final class WorkWebAuthnBridge {
      */
     public void poll() {
         boolean changed = false;
+        AbortEffects abort = null;
         byte[] rejectId = null;
         synchronized (this) {
             if (!enabled) return;
@@ -248,7 +258,7 @@ public final class WorkWebAuthnBridge {
             if (message.kind == WorkSessionBridge.WebAuthnMessage.Kind.CANCEL) {
                 if (state != State.IDLE && ceremonyId != null
                         && Arrays.equals(ceremonyId, message.ceremonyId())) {
-                    abortActiveLocked(false, true);
+                    abort = abortActiveLocked(false, true);
                     changed = true;
                 }
             } else {
@@ -256,7 +266,12 @@ public final class WorkWebAuthnBridge {
                 String incomingRp = message.rpId;
                 byte[] incomingCbor = message.cbor();
                 int incomingTimeout = message.timeoutMs;
-                if (!validCeremonyId(incomingId) || !validRpId(incomingRp)
+                String cborRpId = (incomingCbor.length > 0 && incomingCbor.length <= MAX_PAYLOAD_BYTES)
+                        ? WorkWebAuthnPlatformAuthenticator.extractCborRpId(incomingCbor)
+                        : null;
+                boolean rpMatches = cborRpId != null && !cborRpId.isEmpty()
+                        && cborRpId.equals(incomingRp);
+                if (!validCeremonyId(incomingId) || !validRpId(incomingRp) || !rpMatches
                         || incomingTimeout <= 0 || incomingTimeout > MAX_TIMEOUT_MS
                         || incomingCbor.length == 0 || incomingCbor.length > MAX_PAYLOAD_BYTES) {
                     if (validCeremonyId(incomingId)) rejectId = incomingId;
@@ -275,6 +290,7 @@ public final class WorkWebAuthnBridge {
                 }
             }
         }
+        executeAbort(abort);
         if (rejectId != null) {
             try {
                 transport.cancelWebAuthn(rejectId);
@@ -325,13 +341,14 @@ public final class WorkWebAuthnBridge {
         boolean respond = false;
         byte[] sendId = null;
         byte[] sendResponse = null;
+        AbortEffects abort = null;
         synchronized (this) {
             if (state != State.IN_FLIGHT || callbackToken != token || !enabled
                     || ceremonyId == null || !Arrays.equals(ceremonyId, id)) {
                 return;
             }
             if (response == null || response.length == 0 || response.length > MAX_PAYLOAD_BYTES) {
-                abortActiveLocked(true, false);
+                abort = abortActiveLocked(true, false);
             } else {
                 byte[] currentId = ceremonyId.clone();
                 clearActiveLocked();
@@ -357,31 +374,36 @@ public final class WorkWebAuthnBridge {
             Arrays.fill(sendResponse, (byte) 0);
             notifyChanged();
         } else {
+            executeAbort(abort);
             notifyChanged();
         }
     }
 
     private void fail(long token, byte[] id) {
         boolean changed = false;
+        AbortEffects abort = null;
         synchronized (this) {
             if (state == State.IN_FLIGHT && callbackToken == token && ceremonyId != null
                     && Arrays.equals(ceremonyId, id)) {
-                abortActiveLocked(true, false);
+                abort = abortActiveLocked(true, false);
                 changed = true;
             }
         }
+        executeAbort(abort);
         if (changed) notifyChanged();
     }
 
     /** Explicit user cancellation from the RP ID banner. */
     public void cancel() {
         boolean changed = false;
+        AbortEffects abort = null;
         synchronized (this) {
             if (state != State.IDLE) {
-                abortActiveLocked(true, false);
+                abort = abortActiveLocked(true, false);
                 changed = true;
             }
         }
+        executeAbort(abort);
         if (changed) notifyChanged();
     }
 
@@ -398,13 +420,15 @@ public final class WorkWebAuthnBridge {
     /** Detach or session teardown: cancels any outstanding ceremony. */
     public void detach() {
         boolean changed = false;
+        AbortEffects abort = null;
         synchronized (this) {
             enabled = false;
             if (state != State.IDLE) {
-                abortActiveLocked(true, false);
+                abort = abortActiveLocked(true, false);
                 changed = true;
             }
         }
+        executeAbort(abort);
         if (changed) notifyChanged();
     }
 
@@ -430,31 +454,51 @@ public final class WorkWebAuthnBridge {
 
     private void abortAll() {
         boolean changed = false;
+        AbortEffects abort = null;
         synchronized (this) {
             if (state != State.IDLE) {
-                abortActiveLocked(true, false);
+                abort = abortActiveLocked(true, false);
                 changed = true;
             }
         }
+        executeAbort(abort);
         if (changed) notifyChanged();
     }
 
-    /** Must be called with the bridge lock held. */
-    private void abortActiveLocked(boolean sendCancel, boolean hostInitiated) {
+    /** Side effects returned by {@link #abortActiveLocked} to execute outside the bridge monitor. */
+    private static final class AbortEffects {
+        final boolean cancelAuth;
+        @Nullable final byte[] cancelId;
+
+        AbortEffects(boolean cancelAuth, @Nullable byte[] cancelId) {
+            this.cancelAuth = cancelAuth;
+            this.cancelId = cancelId;
+        }
+    }
+
+    /** Must be called with the bridge lock held. Mutates/zeroizes state only; no external calls. */
+    private AbortEffects abortActiveLocked(boolean sendCancel, boolean hostInitiated) {
         byte[] id = ceremonyId;
         boolean inFlight = state == State.IN_FLIGHT;
         callbackToken++;
         clearActiveLocked();
-        if (inFlight) {
+        byte[] cancelId = (sendCancel && id != null && !hostInitiated) ? id : null;
+        return new AbortEffects(inFlight, cancelId);
+    }
+
+    /** Executes authenticator and transport cancellation strictly outside {@code synchronized (this)}. */
+    private void executeAbort(@Nullable AbortEffects effects) {
+        if (effects == null) return;
+        if (effects.cancelAuth) {
             try {
                 authenticator.cancel();
             } catch (RuntimeException ignored) {
                 // A failing platform canceller never leaves the prompt active.
             }
         }
-        if (sendCancel && id != null && !hostInitiated) {
+        if (effects.cancelId != null) {
             try {
-                transport.cancelWebAuthn(id);
+                transport.cancelWebAuthn(effects.cancelId);
             } catch (RuntimeException ignored) {
                 // Best-effort cancel notification; local state is already cleared.
             }
@@ -514,15 +558,33 @@ public final class WorkWebAuthnBridge {
      * It never logs payloads or credentials and never signs without the user's banner approval.
      */
     public static final class AndroidAuthenticator implements Authenticator {
-        @Nullable private final Context context;
+        @Nullable private final WeakReference<Activity> activityRef;
 
         public AndroidAuthenticator(@Nullable Context context) {
-            this.context = context == null ? null : context.getApplicationContext();
+            Activity activity = unwrapActivity(context);
+            this.activityRef = activity == null ? null : new WeakReference<>(activity);
+        }
+
+        @Nullable
+        private static Activity unwrapActivity(@Nullable Context context) {
+            Context current = context;
+            while (current instanceof ContextWrapper) {
+                if (current instanceof Activity) return (Activity) current;
+                current = ((ContextWrapper) current).getBaseContext();
+            }
+            return null;
+        }
+
+        @Nullable
+        Activity activity() {
+            Activity activity = activityRef == null ? null : activityRef.get();
+            if (activity == null || activity.isFinishing() || activity.isDestroyed()) return null;
+            return activity;
         }
 
         @Override
         public void perform(@NonNull Request request, @NonNull Callback callback) {
-            WorkWebAuthnPlatformAuthenticator.perform(context, request, callback);
+            WorkWebAuthnPlatformAuthenticator.perform(activity(), request, callback);
         }
 
         @Override

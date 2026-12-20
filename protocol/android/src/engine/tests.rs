@@ -179,8 +179,11 @@ fn the_decoders_own_reads_do_not_wait_for_the_session() {
 fn session_owned_audio_gauges_read_pending_ms_without_engine_mutex() {
     let _serial = lock(&ENGINE_TESTS);
     let gauges = Arc::new(OnceLock::<AudioGauges>::new());
-    // Hold the global gauge mutex: the renderer's per-packet read must not wait on it.
-    let held = lock(&ENGINE.audio_gauges);
+    // Hold the global gauge write lock: the renderer's per-packet read must not wait on it.
+    let held = ENGINE
+        .audio_gauges
+        .write()
+        .unwrap_or_else(|p| p.into_inner());
     let (done, finished) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ = done.send(crate::renderers::pending_audio_ms(&gauges));
@@ -243,7 +246,9 @@ fn phase_lock_flush_and_release_serialize_and_preserve_reported_on_send_failure(
     use std::sync::{Arc, Barrier};
 
     let state = Arc::new(Mutex::new(PhaseLockState::default()));
-    let sent = Arc::new(Mutex::new(Vec::<rubylight_protocol::phase_lock::Report>::new()));
+    let sent = Arc::new(Mutex::new(
+        Vec::<rubylight_protocol::phase_lock::Report>::new(),
+    ));
 
     // 1) Enqueue failure on periodic report keeps reported = false; retry succeeds.
     {
@@ -269,7 +274,10 @@ fn phase_lock_flush_and_release_serialize_and_preserve_reported_on_send_failure(
     {
         let mut guard = lock(&state);
         assert!(!guard.release_with(true, |_| false));
-        assert!(guard.reported, "failed RELEASE enqueue must keep reported=true for retry");
+        assert!(
+            guard.reported,
+            "failed RELEASE enqueue must keep reported=true for retry"
+        );
         assert!(guard.release_with(true, |msg| {
             if let ClientMessage::PhaseLockReport(r) = msg {
                 lock(&sent).push(r);

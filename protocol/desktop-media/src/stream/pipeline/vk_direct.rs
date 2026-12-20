@@ -34,9 +34,9 @@ use sdl3_sys::everything::*;
 use super::native_common::{
     AllCodecParsers, ParseErrorCtx, Parsed, arm_stall_since, check_stall, finish_rebuild,
     frame_pts, handle_parse_error, meta_color_range_for, meta_color_space_for, meta_color_trc,
-    native_codec_of, parsed_coded_size, parsed_display_size, parsed_is_keyframe, parsed_sei,
-    parsed_transfer_characteristics, record_decode_window, record_pipeline_full_drop,
-    resolve_picture_geometry, sync_confirmed_decoded,
+    native_codec_of, parsed_centred_chroma, parsed_coded_size, parsed_display_size,
+    parsed_is_keyframe, parsed_sei, parsed_transfer_characteristics, record_decode_window,
+    record_pipeline_full_drop, resolve_picture_geometry, sync_confirmed_decoded,
 };
 use super::{Decoded, Shared};
 use crate::media::{Picture, VkMeta};
@@ -794,6 +794,7 @@ impl VkDirect {
                                 color_space: meta_color_space_for(&setup, parsed),
                                 color_range: meta_color_range_for(&setup, parsed),
                                 color_trc: meta_color_trc(transfer),
+                                centred_chroma: parsed_centred_chroma(parsed),
                                 hdr10_plus_peak: sei.hdr10_plus_peak,
                                 dolby_vision: sei.dolby_vision,
                                 session_generation: decoded.lease.generation(),

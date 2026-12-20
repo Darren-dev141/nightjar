@@ -15,7 +15,7 @@ use crate::gamepad_types::{
     CTYPE_UNKNOWN, MAX_PADS, drops_motion_and_touchpad_for, effective_connect_as,
 };
 
-use super::controller::{Sc26Drained, Sc26QueuedEvent};
+use super::controller::{Sc26Drained, Sc26PointerEvent, Sc26QueuedEvent};
 use super::manager::{Sc26Driver, Sc26Manager};
 use super::scan::SyncDrainOutcome;
 use super::worker::{WorkerCmd, WorkerEvent, WorkerReport};
@@ -92,9 +92,9 @@ impl Sc26Manager {
                     _ => break,
                 }
             }
-            let reports: Vec<WorkerReport> = pending_reports.drain(..).collect();
+            let mut reports = std::mem::take(pending_reports);
             let mut drained = Sc26Drained::default();
-            for report in reports {
+            for report in reports.drain(..) {
                 match report {
                     WorkerReport::Linked { path, attributes } => {
                         if let Some(pos) = self.controllers.iter().position(|c| c.info.path == path)
@@ -109,7 +109,10 @@ impl Sc26Manager {
                         }
                     }
                     WorkerReport::Input { path, decoded, at } => {
-                        if let Some(pos) = self.controllers.iter().position(|c| c.info.path == path)
+                        if let Some(pos) = self
+                            .controllers
+                            .iter()
+                            .position(|c| c.info.path.as_str() == path.as_ref())
                         {
                             if self.controllers[pos].is_puck() && !self.controllers[pos].linked {
                                 self.link_controller(pos, None, &mut drained);
@@ -144,9 +147,25 @@ impl Sc26Manager {
                                     .extend(gone.take_cancelled_contacts());
                                 drained.removed_slots.push(gone.sent_as);
                             }
+                        } else if drained.local_pointer.last() != Some(&Sc26PointerEvent::Cancel) {
+                            // Controller was already removed during `scan_ex_async` (`Paused` or
+                            // `Vanished`) or `arbitrate_hid`: still emit `Cancel` so any held
+                            // overlay pointer button clears without clicking (`nightjar#418`).
+                            drained.local_pointer.push(Sc26PointerEvent::Cancel);
                         }
                     }
                 }
+            }
+            if !emit_local_pointer {
+                for c in &mut self.controllers {
+                    c.suspend_local_pointer_for_live(&mut drained.local_pointer);
+                }
+            }
+            if let Sc26Driver::Async {
+                pending_reports, ..
+            } = &mut self.driver
+            {
+                *pending_reports = reports;
             }
             return drained;
         }
@@ -171,6 +190,11 @@ impl Sc26Manager {
                         drained.removed_slots.push(gone.sent_as);
                     }
                 }
+            }
+        }
+        if !emit_local_pointer {
+            for c in &mut self.controllers {
+                c.suspend_local_pointer_for_live(&mut drained.local_pointer);
             }
         }
         drained

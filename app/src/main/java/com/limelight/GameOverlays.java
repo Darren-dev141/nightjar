@@ -158,7 +158,8 @@ final class GameOverlays {
 
     // Once, on the first stream: how to open the stream menu with this device's own inputs.
     void showStreamMenuHint() {
-        if (!game.foreground || !game.connected || game.isFinishing() || game.streamMenu != null || game.streamMenuHint == null ||
+        if ((game.prefConfig != null && game.prefConfig.disableWarnings)
+                || !game.foreground || !game.connected || game.isFinishing() || game.streamMenu != null || game.streamMenuHint == null ||
                 game.isHidingOverlays || com.limelight.ui.StreamMenuHint.seen(game)) {
             return;
         }
@@ -330,7 +331,8 @@ final class GameOverlays {
         }
         config.layersText = com.limelight.preferences.StreamLayersText.applied(game, layers);
         if (config.layersText == null) return;
-        if (firstStart && layers.reason == com.limelight.preferences.StreamLayers.Reason.NETWORK) {
+        if (firstStart && layers.reason == com.limelight.preferences.StreamLayers.Reason.NETWORK
+                && !config.disableWarnings) {
             game.messages.countedNotice(config.layersText);
         } else {
             game.messages.note(config.layersText);

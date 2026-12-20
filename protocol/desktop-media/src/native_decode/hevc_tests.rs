@@ -1003,7 +1003,9 @@ fn hevc_rps_delta_idx_overflow_returns_none() {
     };
     // 2-byte NAL header + inter=1 bit, then overlong ue(v) (>=32 zero bits + 32 suffix bits ->
     // saturates to u32::MAX), then delta_rps_sign=1, abs_delta_rps_minus1=ue(0)=1.
-    let payload = [0x02, 0x01, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0];
+    let payload = [
+        0x02, 0x01, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0,
+    ];
     let mut r = RbspBits::new(&payload);
     assert_eq!(walk_slice_st_ref_pic_set(&mut r, &sps, 1), None);
 }

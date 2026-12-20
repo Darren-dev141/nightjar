@@ -16,16 +16,21 @@
 // Single producer (decoder), single consumer (AAudio callback), interleaved PCM16.
 typedef struct {
     int16_t* samples;
-    uint32_t capacity, channels;
+    uint32_t capacity, capacityMask, channels;
     atomic_uint readFrames, writtenFrames, targetFrames, underruns;
     atomic_uint waiters, wakeSeq;
     bool primed;
 } AudioQueue;
 
+static inline uint32_t audioQueueWrap(const AudioQueue* queue, uint32_t index) {
+    return queue->capacityMask ? (index & queue->capacityMask) : (index % queue->capacity);
+}
+
 static inline void audioQueueInitChannels(AudioQueue* queue, int16_t* samples, uint32_t capacity, uint32_t target,
         uint32_t channels) {
     queue->samples = samples;
     queue->capacity = capacity;
+    queue->capacityMask = (capacity > 1 && (capacity & (capacity - 1)) == 0) ? (capacity - 1) : 0;
     queue->channels = channels;
     queue->primed = false;
     atomic_init(&queue->readFrames, 0);
@@ -71,7 +76,7 @@ static inline uint32_t audioQueueWrite(AudioQueue* queue, const int16_t* samples
     uint32_t freeFrames = queued < queue->capacity ? queue->capacity - queued : 0;
     uint32_t count = frames < freeFrames ? frames : freeFrames;
     if (!count) return 0;
-    uint32_t offset = written % queue->capacity;
+    uint32_t offset = audioQueueWrap(queue, written);
     uint32_t first = count < queue->capacity - offset ? count : queue->capacity - offset;
     uint32_t channels = queue->channels;
     memcpy(queue->samples + (size_t)offset * channels, samples, (size_t)first * channels * sizeof(int16_t));
@@ -92,14 +97,14 @@ static inline uint32_t audioQueueRead(AudioQueue* queue, int16_t* samples, uint3
         // The target must be a reserve, not just a limit on the writer. Consuming
         // the first packet immediately leaves burst/packet timing differences as
         // recurring gaps, even after the underrun policy increases the target.
-        if (available < atomic_load(&queue->targetFrames)) {
+        if (available < atomic_load_explicit(&queue->targetFrames, memory_order_relaxed)) {
             memset(samples, 0, (size_t)frames * channels * sizeof(int16_t));
             return 0;
         }
         queue->primed = true;
     }
     uint32_t count = available < frames ? available : frames;
-    uint32_t offset = read % queue->capacity;
+    uint32_t offset = audioQueueWrap(queue, read);
     uint32_t first = count < queue->capacity - offset ? count : queue->capacity - offset;
     memcpy(samples, queue->samples + (size_t)offset * channels, (size_t)first * channels * sizeof(int16_t));
     if (count > first) {
@@ -112,9 +117,17 @@ static inline uint32_t audioQueueRead(AudioQueue* queue, int16_t* samples, uint3
         atomic_fetch_add_explicit(&queue->underruns, 1, memory_order_relaxed);
         queue->primed = false;
     }
-    atomic_store_explicit(&queue->readFrames, read + count, memory_order_release);
     if (count > 0) {
-        audioQueueWake(queue);
+        // Dekker pair with writeAudioFrames(): seq_cst store of readFrames followed by seq_cst
+        // load of waiters guarantees either the blocked writer observes the freed space or this
+        // callback observes waiters > 0 and wakes it, while avoiding a dirtying atomic RMW on
+        // wakeSeq in the common waiters == 0 real-time callback path.
+        atomic_store_explicit(&queue->readFrames, read + count, memory_order_seq_cst);
+        if (atomic_load_explicit(&queue->waiters, memory_order_seq_cst) > 0) {
+            audioQueueWake(queue);
+        }
+    } else {
+        atomic_store_explicit(&queue->readFrames, read, memory_order_release);
     }
     return count;
 }

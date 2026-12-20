@@ -2,7 +2,18 @@
 //! unit yielding each NAL payload with its exact byte range in the unit. VideoToolbox
 //! also uses this scanner when converting to length-prefixed samples.
 
+use std::borrow::Cow;
+use std::fmt::Debug;
+use std::io::Cursor;
+use std::marker::PhantomData;
 use std::ops::Range;
+use std::sync::LazyLock;
+
+use cros_codecs::codec::h264::nalu::{Header as CrosNaluHeader, Nalu as CrosNalu};
+
+/// Pre-built SIMD `00 00 01` finder shared across Annex-B scans.
+static START_CODE: LazyLock<memchr::memmem::Finder<'static>> =
+    LazyLock::new(|| memchr::memmem::Finder::new(&[0, 0, 1]));
 
 /// One NAL unit of an Annex-B access unit, start code stripped.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,16 +98,77 @@ impl<'a> AnnexB<'a> {
     }
 }
 
+/// Byte offset of the first `00 00 01` sequence at or after `from` in `data`.
+#[inline]
+pub(super) fn find_start_code_raw(data: &[u8], from: usize) -> Option<usize> {
+    START_CODE.find(&data[from..]).map(|rel| from + rel)
+}
+
 /// The first start code at or after `from`: its position and length (3 for `00 00 01`, 4 for
 /// `00 00 00 01`).
 fn find_start_code(data: &[u8], from: usize) -> Option<(usize, usize)> {
     // Both prefixes end in 00 00 01. Search for that suffix in bulk, then
     // include the optional zero only when it belongs to this search window.
-    let at = from + memchr::memmem::find(&data[from..], &[0, 0, 1])?;
+    let at = find_start_code_raw(data, from)?;
     if at > from && data[at - 1] == 0 {
         Some((at - 1, 4))
     } else {
         Some((at, 3))
+    }
+}
+
+/// Single-pass SIMD Annex-B iterator producing `cros-codecs` `Nalu` values identical to
+/// `while let Ok(nalu) = Nalu::next(&mut cursor)`, without `Nalu::next`'s scalar `windows(3)`
+/// search or double-scanning of every payload.
+pub(super) struct CrosAnnexB<'a, U> {
+    data: &'a [u8],
+    next_sc: Option<usize>,
+    _marker: PhantomData<U>,
+}
+
+impl<'a, U> CrosAnnexB<'a, U> {
+    pub(super) fn new(data: &'a [u8]) -> Self {
+        Self {
+            data,
+            next_sc: find_start_code_raw(data, 0),
+            _marker: PhantomData,
+        }
+    }
+}
+
+impl<'a, U: Debug + CrosNaluHeader> Iterator for CrosAnnexB<'a, U> {
+    type Item = CrosNalu<'a, U>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let sc_at = self.next_sc?;
+        let start_code_offset = if sc_at > 0 && self.data[sc_at - 1] == 0 {
+            sc_at - 1
+        } else {
+            sc_at
+        };
+        let nalu_offset = sc_at + 3;
+        let mut cursor = Cursor::new(&self.data[nalu_offset..]);
+        let Ok(hdr) = U::parse(&mut cursor) else {
+            self.next_sc = None;
+            return None;
+        };
+        let next_sc = find_start_code_raw(self.data, nalu_offset);
+        self.next_sc = next_sc;
+        let mut end = next_sc.unwrap_or(self.data.len());
+        while end > nalu_offset && self.data[end - 1] == 0 {
+            end -= 1;
+        }
+        let nal_size = if hdr.is_end() {
+            hdr.len()
+        } else {
+            end - nalu_offset
+        };
+        Some(CrosNalu {
+            header: hdr,
+            data: Cow::Borrowed(&self.data[start_code_offset..nalu_offset + nal_size]),
+            size: nal_size,
+            offset: nalu_offset - start_code_offset,
+        })
     }
 }
 

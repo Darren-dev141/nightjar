@@ -233,6 +233,7 @@ public class DualSenseController extends AbstractController {
     // input thread or the caller, which for rumble, LED and triggers is the shared controller lock.
     // Only the newest of each is sent.
     private void runOutput() {
+        byte[] reportBuf = new byte[DualSenseReport.Output.REPORT_SIZE];
         try {
             while (true) {
                 byte[] report;
@@ -244,7 +245,7 @@ public class DualSenseController extends AbstractController {
                         if (stopped) {
                             return;
                         }
-                        report = nextOutputReport();
+                        report = nextOutputReport(reportBuf);
                         if (report != null) {
                             break;
                         }
@@ -267,37 +268,37 @@ public class DualSenseController extends AbstractController {
     }
 
     // Builds the next report from what is pending, or null when that report would send nothing.
-    private byte[] nextOutputReport() {
+    private byte[] nextOutputReport(byte[] out) {
         if (waveformPending) {
             waveformPending = false;
-            return output.waveform(waveformEnabled);
+            return output.waveformInto(waveformEnabled, out);
         }
         if (audioPending) {
             audioPending = false;
-            return output.audio(audioHeadphones, audioMuted);
+            return output.audioInto(audioHeadphones, audioMuted, out);
         }
         byte[] control;
         synchronized (audioControls) {
             control = audioControls.pollFirst();
         }
         if (control != null) {
-            return output.audioControl(control);
+            return output.audioControlInto(control, out);
         }
         if (triggerSides != 0) {
             int sides = triggerSides;
             triggerSides = 0;
-            return output.adaptiveTriggers((byte) sides, triggerTypeLeft, triggerTypeRight, triggerLeft, triggerRight);
+            return output.adaptiveTriggersInto((byte) sides, triggerTypeLeft, triggerTypeRight, triggerLeft, triggerRight, out);
         }
         if (ledPending) {
             ledPending = false;
-            return output.led(ledRed, ledGreen, ledBlue);
+            return output.ledInto(ledRed, ledGreen, ledBlue, out);
         }
         if (playerPending) {
             playerPending = false;
-            return output.player(playerNumber);
+            return output.playerInto(playerNumber, out);
         }
         rumblePending = false;
-        return output.rumble(rumbleLow, rumbleHigh);
+        return output.rumbleInto(rumbleLow, rumbleHigh, out);
     }
 
     private void readInput() {
@@ -350,16 +351,18 @@ public class DualSenseController extends AbstractController {
                         batteryReported = true;
                     }
 
-                    long now = SystemClock.elapsedRealtimeNanos();
-                    if (accelIntervalNs != 0 && now - lastAccelNs >= accelIntervalNs) {
-                        listener.reportControllerMotion(getControllerId(), MoonBridge.LI_MOTION_TYPE_ACCEL,
-                                input.accel[0], input.accel[1], input.accel[2]);
-                        lastAccelNs = advanceMotionTimestamp(lastAccelNs, now, accelIntervalNs);
-                    }
-                    if (gyroIntervalNs != 0 && now - lastGyroNs >= gyroIntervalNs) {
-                        listener.reportControllerMotion(getControllerId(), MoonBridge.LI_MOTION_TYPE_GYRO,
-                                input.gyro[0], input.gyro[1], input.gyro[2]);
-                        lastGyroNs = advanceMotionTimestamp(lastGyroNs, now, gyroIntervalNs);
+                    if (accelIntervalNs != 0 || gyroIntervalNs != 0) {
+                        long now = SystemClock.elapsedRealtimeNanos();
+                        if (accelIntervalNs != 0 && now - lastAccelNs >= accelIntervalNs) {
+                            listener.reportControllerMotion(getControllerId(), MoonBridge.LI_MOTION_TYPE_ACCEL,
+                                    input.accel[0], input.accel[1], input.accel[2]);
+                            lastAccelNs = advanceMotionTimestamp(lastAccelNs, now, accelIntervalNs);
+                        }
+                        if (gyroIntervalNs != 0 && now - lastGyroNs >= gyroIntervalNs) {
+                            listener.reportControllerMotion(getControllerId(), MoonBridge.LI_MOTION_TYPE_GYRO,
+                                    input.gyro[0], input.gyro[1], input.gyro[2]);
+                            lastGyroNs = advanceMotionTimestamp(lastGyroNs, now, gyroIntervalNs);
+                        }
                     }
                     DualSenseReport.Input temp = previous;
                     previous = input;
@@ -472,9 +475,19 @@ public class DualSenseController extends AbstractController {
                 }
                 conn.releaseControllerMicrophone(owner);
             }
+            private byte[] micPacketBuf;
+
             public void samples(byte[] pcm, int length) {
-                if (enabled()) MoonBridge.sendControllerAudio(DualSenseAudioPacket.MICROPHONE,
-                        DualSenseAudioPacket.pcm(audioNumber, micSequence++, pcm, length));
+                if (!enabled() || pcm == null || length <= 0 || length > pcm.length || length > 960 || (length & 3) != 0) {
+                    return;
+                }
+                int total = DualSenseAudioPacket.HEADER_SIZE + length;
+                if (micPacketBuf == null || micPacketBuf.length != total) {
+                    micPacketBuf = new byte[total];
+                }
+                if (DualSenseAudioPacket.writePcm(audioNumber, micSequence++, pcm, length, micPacketBuf)) {
+                    MoonBridge.sendControllerAudio(DualSenseAudioPacket.MICROPHONE, micPacketBuf);
+                }
             }
         };
     }

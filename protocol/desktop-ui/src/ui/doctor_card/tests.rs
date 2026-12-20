@@ -243,10 +243,7 @@ fn numbers_are_written_as_the_language_writes_them() {
             copy::remedy(&BITRATE),
             "Lower bitrate to 36 Mbps (this stream)"
         );
-        assert_eq!(
-            copy::remedy(&KEEP_AWAKE),
-            "Keep Wi-Fi awake (this stream)"
-        );
+        assert_eq!(copy::remedy(&KEEP_AWAKE), "Keep Wi-Fi awake (this stream)");
         assert_eq!(
             copy::remedy(&RESIZE),
             "Lower resolution to 2176×1224 (this stream)"
@@ -523,7 +520,9 @@ fn platform_extra_advice_appears_in_card_and_report() {
     let ctx = context();
     let (_, texts) = with_lang(Lang::En, || frame(&ctx, &card, Vec::new()));
     assert!(
-        texts.iter().any(|(t, _)| t.contains("Steam Performance Overlay is off")),
+        texts
+            .iter()
+            .any(|(t, _)| t.contains("Steam Performance Overlay is off")),
         "extra advice bullet drawn: {texts:?}"
     );
     let rep = with_lang(Lang::En, || report(&card));
@@ -658,7 +657,12 @@ fn expanded_technical_drawer_renders_localized_measurements_without_english_fall
             card.technical = &technical;
             let (_, texts) = with_lang(lang, || frame(&ctx, &card, Vec::new()));
             let all: Vec<&str> = texts.iter().map(|(t, _)| t.as_str()).collect();
-            for english in ["Active samples:", "Largest observed values:", "Frame loss:", "Decode:"] {
+            for english in [
+                "Active samples:",
+                "Largest observed values:",
+                "Frame loss:",
+                "Decode:",
+            ] {
                 assert!(
                     !all.iter().any(|t| t.contains(english)),
                     "{lang:?}: unexpected English fallback {english:?} in {all:?}"

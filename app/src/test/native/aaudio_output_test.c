@@ -951,6 +951,256 @@ static void echoOutputMsHighBitPacksUnsigned(void) {
     assert((jlong)((uint64_t)packed >> 40) == (jlong)ms);
 }
 
+// H1: locally muted stereo AAudio must emit all zeros during stalls (without leaking Opus PLC or
+// pre-mute lastFrame/retained concealment tails on recovery crossfade), and fractional gain must
+// cleanly attenuate both concealment output and recovery crossfade tails.
+static void mutedAndAttenuatedConcealmentRespectsLocalGain(void) {
+    static AudioOutput output;
+    static int16_t ring[16384 * 2], loudInput[1728 * 2], silentInput[1728 * 2], halfInput[1728 * 2], pcm[864 * 2];
+    for (int i = 0; i < 1728 * 2; i++) {
+        loudInput[i] = 2000;
+        silentInput[i] = 0;
+        halfInput[i] = 500;
+    }
+
+    // 1) Audible playback followed by local mute -> stall must emit all zeros (no Opus PLC, no lastFrame ramp).
+    memset(&output, 0, sizeof(output));
+    audioQueueInit(&output.queue, ring, 16384, 1728);
+    output.rate = 48000;
+    output.conceal = fakeConceal;
+    jlong handle = (jlong)(intptr_t)&output;
+    concealCalls = 0;
+    concealResult = -1;
+
+    assert(audioQueueWrite(&output.queue, loudInput, 1728) == 1728);
+    audioFill(&output, pcm, 864);
+    audioFill(&output, pcm, 864);
+    assert(allEqual(pcm, 864 * 2, 2000));
+    assert(output.lastFrame[0] == 2000 && output.lastFrame[1] == 2000);
+
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 0.0f);
+    assert(audioLocalGainQ15(&output) == 0u);
+    for (int i = 0; i < 4; i++) {
+        audioFill(&output, pcm, 864);
+        assert(allEqual(pcm, 864 * 2, 0));
+    }
+    assert(concealCalls == 0);
+    assert(atomic_load(&output.concealedFrames) == 0);
+    assert(atomic_load(&output.lateFrames) == 4 * 864);
+    assert(output.lastFrame[0] == 0 && output.lastFrame[1] == 0);
+
+    // Recovery while muted with muted ring packets stays all zeros.
+    assert(audioQueueWrite(&output.queue, silentInput, 1728) == 1728);
+    audioFill(&output, pcm, 864);
+    assert(!output.concealing);
+    assert(allEqual(pcm, 864 * 2, 0));
+    audioFill(&output, pcm, 864);
+    assert(allEqual(pcm, 864 * 2, 0));
+
+    // 2) Stall begins while unmuted (retaining 96 samples in concealPcm), then user mutes RIGHT BEFORE recovery.
+    // Recovery crossfade must NOT leak retained pre-mute concealPcm samples!
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 1.0f);
+    assert(audioLocalGainQ15(&output) == LOCAL_GAIN_UNITY_Q15);
+    audioFill(&output, pcm, 864);
+    assert(concealCalls == 1);
+    assert(allEqual(pcm, 864 * 2, 1000));
+    assert(output.concealCount == 96); // 960 (8 * 120) - 864 = 96 retained pre-mute samples
+
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 0.0f);
+    assert(audioQueueWrite(&output.queue, silentInput, 1728) == 1728);
+    audioFill(&output, pcm, 864);
+    assert(!output.concealing);
+    assert(output.concealCount == 0);
+    assert(allEqual(pcm, 864 * 2, 0));
+    audioFill(&output, pcm, 864);
+    assert(allEqual(pcm, 864 * 2, 0));
+
+    // 3) Stall begins while unmuted (96 retained samples), then muted mid-stall -> next stall callback is all zeros.
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 1.0f);
+    audioFill(&output, pcm, 864);
+    assert(allEqual(pcm, 864 * 2, 1000));
+    assert(output.concealCount == 96);
+    int callsBeforeMute = concealCalls;
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 0.0f);
+    audioFill(&output, pcm, 864);
+    assert(allEqual(pcm, 864 * 2, 0));
+    assert(output.concealCount == 0);
+    assert(concealCalls == callsBeforeMute);
+
+    // 4) Fractional local gain (0.5f): concealment outputs 500 (half of 1000), and recovery crossfade tail is scaled to 500 too.
+    assert(audioQueueWrite(&output.queue, halfInput, 1728) == 1728);
+    audioFill(&output, pcm, 864);
+    audioFill(&output, pcm, 864);
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 0.5f);
+    assert(audioLocalGainQ15(&output) == LOCAL_GAIN_UNITY_Q15 / 2u);
+    audioFill(&output, pcm, 864);
+    assert(allEqual(pcm, 864 * 2, 500));
+    assert(output.concealCount == 96);
+    // Refill with zeros so recovery crossfade isolates the retained tail contribution (must be 500 -> 0, never 1000).
+    assert(audioQueueWrite(&output.queue, silentInput, 1728) == 1728);
+    audioFill(&output, pcm, 864);
+    assert(!output.concealing);
+    assert(pcm[0] == 500 && pcm[1] == 500);
+    assert(pcm[48 * 2] == 400 && pcm[48 * 2 + 1] == 400);
+    assert(pcm[96 * 2] == 0 && pcm[96 * 2 + 1] == 0);
+    audioFill(&output, pcm, 864); // drain remaining 864 frames from ring
+
+    // 5) fade == 1 edge case with muted and attenuated gain.
+    assert(audioQueueWrite(&output.queue, halfInput, 1728) == 1728);
+    audioFill(&output, pcm, 864);
+    audioFill(&output, pcm, 864);
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 1.0f);
+    audioFill(&output, pcm, 864);
+    assert(output.concealCount == 96);
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 0.5f);
+    assert(audioQueueWrite(&output.queue, silentInput, 1728) == 1728);
+    audioFill(&output, pcm, 1);
+    assert(pcm[0] == 500 && pcm[1] == 500);
+
+    // Also verify fade == 1 with muted gain (0.0f) emits silence without tail leak.
+    audioFill(&output, pcm, 864);
+    audioFill(&output, pcm, 863);
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 1.0f);
+    audioFill(&output, pcm, 864);
+    assert(output.concealCount == 96);
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 0.0f);
+    assert(audioQueueWrite(&output.queue, silentInput, 1728) == 1728);
+    audioFill(&output, pcm, 1);
+    assert(pcm[0] == 0 && pcm[1] == 0);
+
+    // 6) Invalid inputs (null handle, NaN, out-of-range) clamp/ignore safely.
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, 0, 0.0f);
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 0.5f);
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 0.0f / 0.0f);
+    assert(audioLocalGainQ15(&output) == LOCAL_GAIN_UNITY_Q15 / 2u);
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, -0.5f);
+    assert(audioLocalGainQ15(&output) == 0u);
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 2.5f);
+    assert(audioLocalGainQ15(&output) == LOCAL_GAIN_UNITY_Q15);
+    assert(audioScaleSampleQ15(INT16_MIN, LOCAL_GAIN_UNITY_Q15 / 2u) == -16384);
+    assert(audioScaleSampleQ15(INT16_MAX, LOCAL_GAIN_UNITY_Q15 - 1u) == 32766);
+}
+
+// H1 regression: muting while nonzero pre-mute PCM is already queued in the ring (during recovery
+// from concealment, partial read + underrun, fade == 1, surround, or steady-state playback) must
+// immediately emit all zeros and zero lastFrame while preserving queue/gap/starvation accounting.
+static void mutedRecoveryAndSteadyStateSilenceQueuedAudio(void) {
+    static AudioOutput output;
+    static int16_t ring[16384 * 2], loudInput[1728 * 2], pcm[864 * 2];
+    for (int i = 0; i < 1728 * 2; i++) loudInput[i] = 2000;
+
+    memset(&output, 0, sizeof(output));
+    audioQueueInit(&output.queue, ring, 16384, 1728);
+    output.rate = 48000;
+    output.conceal = fakeConceal;
+    jlong handle = (jlong)(intptr_t)&output;
+    concealCalls = 0;
+    concealResult = -1;
+
+    // 1) Concealment -> refill ring with nonzero pre-mute PCM (2000) -> mute -> recovery callback.
+    assert(audioQueueWrite(&output.queue, loudInput, 1728) == 1728);
+    audioFill(&output, pcm, 864);
+    audioFill(&output, pcm, 864);
+    assert(allEqual(pcm, 864 * 2, 2000));
+    assert(output.lastFrame[0] == 2000 && output.lastFrame[1] == 2000);
+
+    // Enter concealment while unmuted so both concealPcm tail and lastFrame are non-zero.
+    audioFill(&output, pcm, 864);
+    assert(output.concealing);
+    assert(output.concealCount == 96);
+    assert(allEqual(pcm, 864 * 2, 1000));
+    assert(output.lastFrame[0] == 1000 && output.lastFrame[1] == 1000);
+    assert(atomic_load(&output.lateFrames) == 864);
+
+    // Refill ring with amplitude 2000, then mute before the recovery callback runs.
+    assert(audioQueueWrite(&output.queue, loudInput, 1728) == 1728);
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 0.0f);
+    assert(audioLocalGainQ15(&output) == 0u);
+
+    uint32_t readBefore = atomic_load(&output.queue.readFrames);
+    uint32_t gapsBefore = atomic_load(&output.jitterGaps) + atomic_load(&output.stallGaps);
+    audioFill(&output, pcm, 864);
+    assert(!output.concealing);
+    assert(output.concealCount == 0 && output.concealStart == 0);
+    assert(atomic_load(&output.queue.readFrames) == readBefore + 864);
+    assert(atomic_load(&output.jitterGaps) + atomic_load(&output.stallGaps) == gapsBefore + 1);
+    assert(atomic_load(&output.lateFrames) == 0);
+    for (uint32_t f = 0; f < 864; f++) {
+        assert(pcm[f * 2] == 0 && pcm[f * 2 + 1] == 0);
+    }
+    assert(output.lastFrame[0] == 0 && output.lastFrame[1] == 0);
+
+    // Second callback consumes the remaining 864 pre-mute frames silently too.
+    audioFill(&output, pcm, 864);
+    assert(atomic_load(&output.queue.readFrames) == readBefore + 1728);
+    assert(allEqual(pcm, 864 * 2, 0));
+    assert(output.lastFrame[0] == 0 && output.lastFrame[1] == 0);
+
+    // 2) Steady-state playback: mute while pre-mute PCM is already queued -> instant silence on next callback.
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 1.0f);
+    assert(audioQueueWrite(&output.queue, loudInput, 1728) == 1728);
+    audioFill(&output, pcm, 864);
+    assert(allEqual(pcm, 864 * 2, 2000));
+    assert(output.lastFrame[0] == 2000 && output.lastFrame[1] == 2000);
+
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 0.0f);
+    readBefore = atomic_load(&output.queue.readFrames);
+    audioFill(&output, pcm, 864);
+    assert(atomic_load(&output.queue.readFrames) == readBefore + 864);
+    assert(allEqual(pcm, 864 * 2, 0));
+    assert(output.lastFrame[0] == 0 && output.lastFrame[1] == 0);
+
+    // 3) fade == 1 muted recovery with nonzero pre-mute PCM (2000) emits silence and zero lastFrame.
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 1.0f);
+    audioFill(&output, pcm, 864);
+    assert(output.concealing && output.concealCount == 96);
+    assert(audioQueueWrite(&output.queue, loudInput, 1728) == 1728);
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 0.0f);
+    audioFill(&output, pcm, 1);
+    assert(!output.concealing && output.concealCount == 0);
+    assert(pcm[0] == 0 && pcm[1] == 0);
+    assert(output.lastFrame[0] == 0 && output.lastFrame[1] == 0);
+
+    // 4) Partial-read (0 < played < frames) muted recovery with nonzero pre-mute PCM preserves starvation accounting.
+    memset(&output, 0, sizeof(output));
+    audioQueueInit(&output.queue, ring, 16384, 432);
+    output.rate = 48000;
+    output.conceal = fakeConceal;
+    assert(audioQueueWrite(&output.queue, loudInput, 864) == 864);
+    audioFill(&output, pcm, 864);
+    assert(allEqual(pcm, 864 * 2, 2000));
+    audioFill(&output, pcm, 864);
+    assert(output.concealing);
+    assert(audioQueueWrite(&output.queue, loudInput, 432) == 432);
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 0.0f);
+    readBefore = atomic_load(&output.queue.readFrames);
+    uint32_t underrunsBefore = atomic_load(&output.queue.underruns);
+    audioFill(&output, pcm, 864);
+    assert(output.concealing);
+    assert(atomic_load(&output.queue.readFrames) == readBefore + 432);
+    assert(atomic_load(&output.queue.underruns) == underrunsBefore + 1);
+    assert(allEqual(pcm, 864 * 2, 0));
+    assert(output.lastFrame[0] == 0 && output.lastFrame[1] == 0);
+
+    // 5) Surround (6ch) muted recovery and steady-state playback silence all 6 channels.
+    static int16_t surroundRing[4096 * 6], surroundLoud[1728 * 6], surroundPcm[864 * 6];
+    for (int i = 0; i < 1728 * 6; i++) surroundLoud[i] = 2000;
+    memset(&output, 0, sizeof(output));
+    audioQueueInitChannels(&output.queue, surroundRing, 4096, 1728, 6);
+    output.rate = 48000;
+    assert(audioQueueWrite(&output.queue, surroundLoud, 1728) == 1728);
+    audioFill(&output, surroundPcm, 864);
+    audioFill(&output, surroundPcm, 864);
+    audioFill(&output, surroundPcm, 864); // enter concealment
+    assert(output.concealing);
+    assert(audioQueueWrite(&output.queue, surroundLoud, 1728) == 1728);
+    Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioSetLocalGain(NULL, NULL, handle, 0.0f);
+    audioFill(&output, surroundPcm, 864);
+    assert(!output.concealing);
+    assert(allEqual(surroundPcm, 864 * 6, 0));
+    for (int ch = 0; ch < 6; ch++) assert(output.lastFrame[ch] == 0);
+}
+
 int main(void) {
     AudioOutput output = {0};
     int16_t ring[4096 * 2], input[48000 * 2], pcm[192 * 2];
@@ -1036,6 +1286,8 @@ int main(void) {
     directAndArraySubmitShareDriftHistory();
     arraySubmitResetsSharedDriftHistory();
     echoOutputMsHighBitPacksUnsigned();
+    mutedAndAttenuatedConcealmentRespectsLocalGain();
+    mutedRecoveryAndSteadyStateSilenceQueuedAudio();
     puts("AAudio output tests passed");
     return 0;
 }

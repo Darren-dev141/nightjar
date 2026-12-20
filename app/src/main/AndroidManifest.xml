@@ -141,6 +141,7 @@
 
         <activity android:name=".RemoteSetupActivity" android:exported="false" android:resizeableActivity="true" />
         <activity android:name=".FolderBrowserActivity" android:exported="false" android:resizeableActivity="true" />
+        <activity android:name=".DvrClipsActivity" android:exported="false" android:resizeableActivity="true" />
         <!-- Declares the USB devices Nightjar drives, so the permission dialog offers "Always allow" (UsbAttachedActivity). -->
         <activity
             android:name=".binding.usb.UsbAttachedActivity"

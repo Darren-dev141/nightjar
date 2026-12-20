@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Vibrator;
 import android.preference.ListPreference;
@@ -273,15 +274,44 @@ final class StreamSettingsRowBindings {
         });
     }
 
+    private static final String SOURCE_URL = "https://github.com/RamazanKara/nightjar";
+    private static final String SUPPORT_URL = "https://buymeacoffee.com/RamazanKara";
+
     private static void showAbout(Activity activity) {
         AlertDialog about = new NavigationDialogBuilder(activity).setTitle(R.string.title_about)
                 .setMessage(activity.getString(R.string.summary_about, BuildConfig.VERSION_NAME) + "\n\n"
                         + activity.getString(R.string.game_info_credits))
                 .setPositiveButton(android.R.string.ok, null)
+                .setNegativeButton(R.string.settings_support_development, (dialog, which) ->
+                        openSupportLink(activity))
                 .setNeutralButton(R.string.settings_source, (dialog, which) ->
-                        HelpLauncher.launchUrl(activity, "https://github.com/RamazanKara/nightjar"))
+                        HelpLauncher.launchUrl(activity, SOURCE_URL))
                 .create();
         UiHelper.showDialog(activity, about);
+    }
+
+    /**
+     * Opens the optional development-support URL in the default browser on phones and handhelds,
+     * falling back to a plain URL dialog on Android TV, Fire TV, or browser-less devices.
+     */
+    private static void openSupportLink(Activity activity) {
+        PackageManager pm = activity.getPackageManager();
+        boolean tv = pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+                || pm.hasSystemFeature("amazon.hardware.fire_tv");
+        if (!tv) {
+            try {
+                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(SUPPORT_URL)));
+                return;
+            } catch (Exception ignored) {
+                // Fall through to plain URL dialog if no browser can handle the intent.
+            }
+        }
+        AlertDialog linkDialog = new NavigationDialogBuilder(activity)
+                .setTitle(R.string.settings_support_development)
+                .setMessage(SUPPORT_URL)
+                .setPositiveButton(android.R.string.ok, null)
+                .create();
+        UiHelper.showDialog(activity, linkDialog);
     }
 
     /** A one-of-several picker for a row that is not a list preference; Help explains the choices when given. */

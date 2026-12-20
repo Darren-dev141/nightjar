@@ -537,6 +537,20 @@ public class VulkanRendererBridge {
     }
 
     /**
+     * Whether frames are drawn into a front buffer whose GPU driver did not confirm disabling
+     * framebuffer compression after it was requested (e.g. Adreno UBWC stayed active). Known once
+     * the first frame is drawn.
+     */
+    public boolean isFrontBufferCompressionUnconfirmed() {
+        if (!gate.enter()) return false;
+        try {
+            return handle != 0 && nativeIsFrontBufferCompressionUnconfirmed(handle);
+        } finally {
+            gate.exit();
+        }
+    }
+
+    /**
      * Whether the PC sends HDR but the surface took neither an HDR format nor the HDR window
      * dataspace, so the picture is tone mapped to SDR. Known once the HDR swapchain is made.
      */
@@ -837,6 +851,7 @@ public class VulkanRendererBridge {
     private static native int nativeTakePresentedFrames(long handle);
     private static native boolean nativeIsFrontBufferUnavailable(long handle);
     private static native boolean nativeIsFrontBufferActive(long handle);
+    private static native boolean nativeIsFrontBufferCompressionUnconfirmed(long handle);
     private static native boolean nativeIsHdrToneMapped(long handle);
     private static native boolean nativeDrawsFrameWarp(long handle);
     private static native void nativeSetColorLut(long handle, int size, float[] domainMin, float[] domainMax,

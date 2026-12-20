@@ -568,8 +568,8 @@ impl TouchStateMachine {
                     self.gesture_moved = true;
                 }
                 if self.pinch_engaged {
-                    let next_scale =
-                        (self.pinch_initial_scale * (cur_dist / init_dist)).clamp(MIN_ZOOM, MAX_ZOOM);
+                    let next_scale = (self.pinch_initial_scale * (cur_dist / init_dist))
+                        .clamp(MIN_ZOOM, MAX_ZOOM);
                     self.zoom_scale = next_scale;
                     let max_pan = ((self.zoom_scale - 1.0) / (2.0 * self.zoom_scale)).max(0.0);
                     if self.zoom_scale <= 1.01 {
@@ -816,9 +816,10 @@ mod tests {
         );
         out.clear();
         sm.finger_move(2, 0.55, 0.5, 270, &cfg, vp, &mut out);
-        assert!(out
-            .iter()
-            .any(|a| matches!(a, TouchAction::RelativeMouse { dx, .. } if *dx > 0.0)));
+        assert!(
+            out.iter()
+                .any(|a| matches!(a, TouchAction::RelativeMouse { dx, .. } if *dx > 0.0))
+        );
         out.clear();
         sm.finger_up(2, 0.55, 0.5, 320, false, &cfg, &mut out);
         assert_eq!(
@@ -838,19 +839,54 @@ mod tests {
         let mut out = Vec::new();
 
         for i in 1..=3 {
-            sm.finger_down(i, 0.3 + i as f32 * 0.1, 0.5, 100 + i * 5, &cfg, vp, &mut out);
+            sm.finger_down(
+                i,
+                0.3 + i as f32 * 0.1,
+                0.5,
+                100 + i * 5,
+                &cfg,
+                vp,
+                &mut out,
+            );
         }
         for i in 1..=3 {
-            sm.finger_up(i, 0.3 + i as f32 * 0.1, 0.5, 170 + i * 5, false, &cfg, &mut out);
+            sm.finger_up(
+                i,
+                0.3 + i as f32 * 0.1,
+                0.5,
+                170 + i * 5,
+                false,
+                &cfg,
+                &mut out,
+            );
         }
-        assert_eq!(out, vec![TouchAction::Gesture(FingerTapAction::ControlCenter)]);
+        assert_eq!(
+            out,
+            vec![TouchAction::Gesture(FingerTapAction::ControlCenter)]
+        );
 
         out.clear();
         for i in 1..=4 {
-            sm.finger_down(i, 0.2 + i as f32 * 0.1, 0.5, 500 + i * 5, &cfg, vp, &mut out);
+            sm.finger_down(
+                i,
+                0.2 + i as f32 * 0.1,
+                0.5,
+                500 + i * 5,
+                &cfg,
+                vp,
+                &mut out,
+            );
         }
         for i in 1..=4 {
-            sm.finger_up(i, 0.2 + i as f32 * 0.1, 0.5, 570 + i * 5, false, &cfg, &mut out);
+            sm.finger_up(
+                i,
+                0.2 + i as f32 * 0.1,
+                0.5,
+                570 + i * 5,
+                false,
+                &cfg,
+                &mut out,
+            );
         }
         assert_eq!(out, vec![TouchAction::Gesture(FingerTapAction::Keyboard)]);
     }
@@ -893,9 +929,10 @@ mod tests {
         sm.finger_move(1, 0.9, 0.9, 30, &cfg, vp, &mut out);
         let (cx, cy) = sm.local_cursor();
         assert!((0.0..=1.0).contains(&cx) && (0.0..=1.0).contains(&cy));
-        assert!(out
-            .iter()
-            .any(|a| matches!(a, TouchAction::AbsoluteMouse { .. })));
+        assert!(
+            out.iter()
+                .any(|a| matches!(a, TouchAction::AbsoluteMouse { .. }))
+        );
     }
 
     #[test]
@@ -909,14 +946,21 @@ mod tests {
         assert!(!TouchStateMachine::forwards_native_multi_touch(&cfg));
 
         cfg.host_supports_multi_touch = true;
-        assert_eq!(TouchStateMachine::effective_mode(&cfg), TouchMode::MultiTouch);
+        assert_eq!(
+            TouchStateMachine::effective_mode(&cfg),
+            TouchMode::MultiTouch
+        );
         assert!(TouchStateMachine::forwards_native_multi_touch(&cfg));
     }
 
     #[test]
     fn stationary_pause_before_lift_clears_flick_momentum_while_quick_flick_keeps_it() {
         let vp = VideoViewport::default();
-        for mode in [TouchMode::Trackpad, TouchMode::Touchpad, TouchMode::LocalCursor] {
+        for mode in [
+            TouchMode::Trackpad,
+            TouchMode::Touchpad,
+            TouchMode::LocalCursor,
+        ] {
             let cfg = TouchConfig {
                 mode,
                 ..TouchConfig::default()

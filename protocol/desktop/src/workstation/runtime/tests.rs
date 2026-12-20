@@ -990,6 +990,11 @@ fn loopback_webauthn_negotiation_explicit_approval_cancel_and_revocation_abort()
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(runtime.handle_webauthn_approve(cid3));
+    let entered_deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < entered_deadline && invocations.load(Ordering::SeqCst) < 2 {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(invocations.load(Ordering::SeqCst), 2);
     runtime.sync_webauthn_policy(false, true);
     assert_eq!(runtime.webauthn_state(), &CeremonyState::Idle);
     let _ = late_tx.send(BackendOutcome::Signed(ctap2_resp));
@@ -1011,14 +1016,18 @@ fn webauthn_handoff_and_focus_loss_abort_ceremony_immediately() {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
-    struct HoldingBackend(Arc<AtomicBool>);
+    struct HoldingBackend {
+        entered: Arc<AtomicBool>,
+        cancelled: Arc<AtomicBool>,
+    }
     impl WorkWebAuthnBackend for HoldingBackend {
         fn api_version(&self) -> u32 {
             7
         }
         fn execute(&self, _req: AuthenticatorRequest, cancel: CancelHandle) -> BackendOutcome {
-            let flag = Arc::clone(&self.0);
+            let flag = Arc::clone(&self.cancelled);
             cancel.set_hook(move || flag.store(true, Ordering::SeqCst));
+            self.entered.store(true, Ordering::SeqCst);
             let deadline = Instant::now() + Duration::from_secs(3);
             while Instant::now() < deadline {
                 if cancel.is_cancelled() {
@@ -1152,8 +1161,12 @@ fn webauthn_handoff_and_focus_loss_abort_ceremony_immediately() {
         FakeWindowBackend::default(),
     )
     .unwrap();
+    let entered_flag = Arc::new(AtomicBool::new(false));
     let cancel_flag = Arc::new(AtomicBool::new(false));
-    runtime.set_webauthn_backend(Arc::new(HoldingBackend(Arc::clone(&cancel_flag))));
+    runtime.set_webauthn_backend(Arc::new(HoldingBackend {
+        entered: Arc::clone(&entered_flag),
+        cancelled: Arc::clone(&cancel_flag),
+    }));
 
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut runtime, &mut sink);
@@ -1175,12 +1188,18 @@ fn webauthn_handoff_and_focus_loss_abort_ceremony_immediately() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(runtime.handle_webauthn_approve(cid1));
+    let entered_deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < entered_deadline && !entered_flag.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(entered_flag.load(Ordering::SeqCst));
     let _ = runtime.handle_focus_loss(&mut sink);
     assert_eq!(runtime.webauthn_state(), &CeremonyState::Idle);
     std::thread::sleep(Duration::from_millis(20));
     assert!(cancel_flag.load(Ordering::SeqCst));
 
     // Regain focus, wait for Request 2, approve, then trigger handoff.
+    entered_flag.store(false, Ordering::SeqCst);
     cancel_flag.store(false, Ordering::SeqCst);
     runtime.handle_window_focus(app.key);
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -1191,6 +1210,11 @@ fn webauthn_handoff_and_focus_loss_abort_ceremony_immediately() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(runtime.handle_webauthn_approve(cid2));
+    let entered_deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < entered_deadline && !entered_flag.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(entered_flag.load(Ordering::SeqCst));
     let _ = runtime.handle_handoff(&mut sink);
     assert_eq!(runtime.webauthn_state(), &CeremonyState::Idle);
     std::thread::sleep(Duration::from_millis(20));
@@ -7538,4 +7562,52 @@ fn loopback_pause_before_clipboard_upload_reply_holds_chunks_until_resume() {
     let _ = rt.handle_disconnect(&mut sink);
     server_thread.join().unwrap();
     let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn pending_file_cancels_overflow_fails_closed_without_evicting_oldest() {
+    let id = test_identity();
+    let record = test_record(id.certificate_pem());
+    let mut rt = WorkSessionRuntime::open_from_ticket(
+        1,
+        test_ticket(),
+        &record,
+        &id,
+        FakeWindowBackend::default(),
+    )
+    .unwrap();
+    for i in 0..MAX_PENDING_FILE_CANCELS {
+        let mut stream = [0u8; 16];
+        stream[0] = i as u8;
+        stream[15] = 0xA0;
+        assert!(rt.queue_pending_file_cancel(stream));
+    }
+    assert_eq!(rt.pending_file_cancels.len(), MAX_PENDING_FILE_CANCELS);
+    assert!(!rt.pending_file_cancels_overflowed);
+    assert!(!rt.needs_transport_reset());
+
+    // Duplicate of an already-queued stream succeeds without overflowing.
+    let mut first_id = [0u8; 16];
+    first_id[0] = 0;
+    first_id[15] = 0xA0;
+    assert!(rt.queue_pending_file_cancel(first_id));
+    assert!(!rt.pending_file_cancels_overflowed);
+
+    // 65th distinct stream fails closed: keeps index 0 intact and latches overflow/reset.
+    let overflow_id = [0xFF; 16];
+    assert!(!rt.queue_pending_file_cancel(overflow_id));
+    assert_eq!(rt.pending_file_cancels.len(), MAX_PENDING_FILE_CANCELS);
+    assert_eq!(
+        rt.pending_file_cancels[0], first_id,
+        "oldest unretired host stream ID must never be silently evicted"
+    );
+    assert!(rt.pending_file_cancels_overflowed);
+    assert!(rt.needs_transport_reset());
+
+    // Non-resumable teardown clears both queue and overflow latch cleanly.
+    let mut sink = NoopVideoSink::default();
+    let _ = rt.handle_revocation(LossReason::Revoked, &mut sink);
+    assert!(rt.pending_file_cancels.is_empty());
+    assert!(!rt.pending_file_cancels_overflowed);
+    assert!(!rt.needs_transport_reset());
 }

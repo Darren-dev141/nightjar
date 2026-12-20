@@ -47,7 +47,7 @@ pub fn find_host<'a>(
                 _ => {
                     return Err(format!(
                         "several saved PCs are named {wanted}; give its UUID instead"
-                    ))
+                    ));
                 }
             }
         }
@@ -81,13 +81,13 @@ pub fn find_app<'a>(apps: &'a [App], wanted: &str) -> Result<&'a App, String> {
                 [] => {
                     return Err(format!(
                         "the PC has no app named {wanted} or with that UUID"
-                    ))
+                    ));
                 }
                 [app] => *app,
                 _ => {
                     return Err(format!(
                         "the PC has several apps named {wanted}; give its UUID instead"
-                    ))
+                    ));
                 }
             }
         }
@@ -308,7 +308,8 @@ impl CliLaunch {
             }
             AppsSeen::Failed(e) => Step::Fail(format!("could not load the apps: {e}")),
             AppsSeen::Loaded(apps) => {
-                let found = find_app(apps, &wanted).and_then(|app| Ok((app.id, resume(host, apps, app)?)));
+                let found =
+                    find_app(apps, &wanted).and_then(|app| Ok((app.id, resume(host, apps, app)?)));
                 match found {
                     Ok((id, resume)) => {
                         self.phase = Phase::Launched;

@@ -528,9 +528,8 @@ impl LaunchRequest {
         }
         if self.role != AppRole::RemoteMonitor
             && caps.has(Feature::GamepadOverride)
-            && let Some(profile) = rubylight_protocol::gamepad_override::parse_gamepad_choice(
-                self.gamepad.as_deref(),
-            )
+            && let Some(profile) =
+                rubylight_protocol::gamepad_override::parse_gamepad_choice(self.gamepad.as_deref())
         {
             q.push_str(&format!(
                 "&{}={profile}",

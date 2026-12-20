@@ -20,9 +20,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::strings::en;
 
+pub use art::ArtFiles;
 #[cfg(test)]
 use art::art_app;
-pub use art::ArtFiles;
 pub use defaults_gen::{
     CONTROL_CENTER_SCALE_STEPS, DEADZONE, DESKTOP_OVERRIDE_KEYS, DESKTOP_SETTING_KEYS,
     DISPLAY_SCALES, GUIDE_HOLD_MS, MIC_GAIN, MIC_GAIN_STEP, RENDER_SCALE, SHARP_COLOR_KEYS,
@@ -40,6 +40,7 @@ pub use store::*;
 pub struct Settings {
     /// Schema migration marker for `settings.json` (1 = one-time `auto_reconnect` and `ui_zoom`
     /// default migrations applied; 2 = one-time `mouse_mode` Capture -> Automatic default
+    /// migration applied; 3 = one-time `hide_connection_warnings` false -> true default
     /// migration applied).
     pub settings_version: u32,
     /// 0x0 is the display's native resolution.
@@ -167,6 +168,9 @@ pub struct Settings {
     /// What Y, X, LB and RB run while the stream menu is open; a button not here keeps its own.
     pub stream_menu_buttons: nightjar_policy::stream_menu::Buttons,
     pub controller_mouse: bool,
+    /// Hold Start (400 ms) 8-sector radial quick wheel. Off by default so Hold-Start controller
+    /// mouse mode (750 ms) is preserved unless opted in.
+    pub gamepad_radial_wheel: bool,
     pub analog_scrolling: AnalogScrolling,
     pub mouse_fixed_step: bool,
     /// Controller mouse sensitivity in percent (25 to 200; 100 is default).
@@ -217,8 +221,9 @@ pub struct Settings {
     /// "Wait through network dropouts": one of `nightjar_policy::recovery::NETWORK_GRACE_CHOICES_S`
     /// in ms, or Off (anything up to the connection's own timeout; 3 s by default).
     pub network_grace_ms: u32,
-    /// "Hide connection warnings": a stream shows no warnings about a poor connection (Android's
-    /// `checkbox_disable_warnings`). Off by default.
+    /// "Hide connection warnings": suppresses automatic in-stream and post-stream warnings,
+    /// hints, and stutter popups (Android's `checkbox_disable_warnings`). On by default; manual
+    /// Stream Doctor in the Control Center remains available on demand.
     pub hide_connection_warnings: bool,
     /// Client roaming (Experimental): keep the stream when this device changes networks, with a
     /// Rubylight PC that supports it. On by default.
@@ -517,7 +522,10 @@ impl Settings {
     pub fn gpu_need(&self) -> Option<&'static str> {
         [
             (self.codec.is_pyrowave(), en("PyroWave")),
-            (self.upscaling.is_shader() || self.upscaling == Upscaling::Ai, "upscaling"),
+            (
+                self.upscaling.is_shader() || self.upscaling == Upscaling::Ai,
+                "upscaling",
+            ),
             (self.prefer_yuv444, "4:4:4"),
             (self.sdr_10bit, "10-bit SDR"),
             (self.hdr, en("HDR")),
@@ -535,7 +543,9 @@ impl Settings {
         rubylight_native_api::mcp_ipc::AgentGuardConfig {
             enabled: self.mcp_computer_use_enabled,
             require_session_approval: self.mcp_require_session_approval,
-            human_takeover_cooldown_ms: u64::from(self.mcp_human_takeover_cooldown_ms.clamp(500, 60_000)),
+            human_takeover_cooldown_ms: u64::from(
+                self.mcp_human_takeover_cooldown_ms.clamp(500, 60_000),
+            ),
             max_actions_per_sec: self.mcp_max_actions_per_sec.clamp(
                 rubylight_native_api::mcp_ipc::MIN_MAX_ACTIONS_PER_SEC,
                 rubylight_native_api::mcp_ipc::MAX_MAX_ACTIONS_PER_SEC,

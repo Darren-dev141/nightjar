@@ -47,4 +47,7 @@
     <string name="ws_toolbar_agent_actions">Actions</string>
     <string name="ws_toolbar_agent_actions_desc">Show or hide recent AI agent actions</string>
     <string name="ws_toolbar_agent_feed_empty">No recent agent actions</string>
+    <string name="ws_toolbar_agent_pause">Pause</string>
+    <string name="ws_toolbar_agent_awaiting_approval">AI AGENT REQUESTING CONTROL</string>
+    <string name="ws_toolbar_agent_killed">AI AGENT STOPPED — Kill switch active</string>
 </resources>

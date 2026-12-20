@@ -363,7 +363,7 @@ final class MediaCodecFramePresenter {
         int debtShouldDropState = -1;
         if (smooth && recoverEligible) {
             long refreshNs = r.vsyncIntervalNs;
-            boolean adaptive = r.prefs.vrr || r.vsyncPacer.adaptiveInUse();
+            boolean adaptive = r.prefs.vrr || r.vsyncPacer.adaptiveInUse() || (r.hostFrameTimes && exceedsRefresh);
             if (!adaptive) {
                 int depth = queueDepth(r.numFramesIn, r.numFramesOut, r.decoderDepthBase);
                 PacingCadenceGuard.Action guardAction = cadenceGuard.evaluateResidency(

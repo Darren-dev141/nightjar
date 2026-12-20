@@ -549,14 +549,29 @@ impl WakeRelayPeer {
         let now = self.shared.node.now();
         let path = paths.active.get_mut(&tag)?;
         path.heard = now;
-        path.peer = Some(from);
+        let connected = matches!(path.puncher.state(), punch::State::Connected(_));
+        let ignore_peer_update = opened.kind == Kind::Close
+            || (matches!(opened.kind, Kind::Punch | Kind::PunchAck)
+                && connected
+                && path.peer != Some(from));
+        if !ignore_peer_update {
+            path.peer = Some(from);
+        }
         match opened.kind {
             Kind::Punch => {
                 path.puncher.on_punch(from);
                 self.send(path, from, Kind::PunchAck, &[]);
             }
             Kind::PunchAck => path.puncher.on_ack(from),
+            Kind::Keepalive => {
+                if !connected {
+                    path.puncher.on_ack(from);
+                }
+            }
             Kind::WakeRequest => {
+                if !connected {
+                    path.puncher.on_ack(from);
+                }
                 return Some(Pending {
                     tag,
                     session: path.session,

@@ -310,7 +310,10 @@ mod leave_saved_tests {
             "the unpaired PC is reported, not silently dropped: {:?}",
             report.steps.len()
         );
-        assert!(saved::path(&dir).exists(), "the saved assignment stays for a retry");
+        assert!(
+            saved::path(&dir).exists(),
+            "the saved assignment stays for a retry"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

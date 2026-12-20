@@ -5,7 +5,7 @@
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::ptr::NonNull;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use libloading::Library;
 
@@ -217,7 +217,7 @@ macro_rules! sdl_api {
         /// The SDL2 functions Nightjar calls.
         #[allow(non_snake_case)]
         pub struct Sdl {
-            _lib: Library,
+            lib: Arc<Library>,
             $( pub $name: unsafe extern "C" fn($($arg),*) $(-> $ret)?, )*
             $( pub $oname: Option<unsafe extern "C" fn($($oarg),*) $(-> $oret)?>, )*
         }
@@ -225,7 +225,8 @@ macro_rules! sdl_api {
         impl Sdl {
             fn bind(lib: Library) -> Result<Self, String> {
                 // SAFETY: each symbol is SDL2's exported C function with this exact signature
-                // (SDL 2.0's ABI); the library stays loaded in `_lib` for as long as `Sdl` lives.
+                // (SDL 2.0's ABI); the library stays loaded in `lib` for as long as `Sdl` or any
+                // cloned `Arc<Library>` (such as `panel_probe`) lives.
                 unsafe {
                     $(
                         let $name = *lib
@@ -238,7 +239,7 @@ macro_rules! sdl_api {
                             .ok()
                             .map(|f| *f);
                     )*
-                    Ok(Self { _lib: lib, $( $name, )* $( $oname, )* })
+                    Ok(Self { lib: Arc::new(lib), $( $name, )* $( $oname, )* })
                 }
             }
         }
@@ -409,8 +410,11 @@ impl Sdl {
     /// the panel controller and the SoC's output rate. Each is a Luna call that waits, with no
     /// timeout, for the TV's answer (6 s once), so the probe runs on a thread of its own.
     pub fn panel_probe(&self) -> impl FnOnce() -> (Option<(u32, u32)>, Option<u32>) + Send + 'static {
+        // Keep `libSDL2` mapped until the background Luna probe thread finishes even if `Sdl` drops.
+        let keep_lib = Arc::clone(&self.lib);
         let (resolution, refresh) = (self.webos_get_panel_resolution, self.webos_get_refresh_rate);
         move || {
+            let _keep_lib = keep_lib;
             let panel = resolution.and_then(|f| {
                 let (mut width, mut height): (c_int, c_int) = (0, 0);
                 // SAFETY: SDL_webOSGetPanelResolution(int *, int *) writes two ints; its Luna
@@ -504,6 +508,12 @@ impl Sdl {
     }
 }
 
+impl Drop for Sdl {
+    fn drop(&mut self) {
+        self.disable_wake();
+    }
+}
+
 /// An opened game controller and what the host is told about it.
 pub struct Controller {
     pub handle: NonNull<GameController>,
@@ -530,7 +540,15 @@ impl Controller {
             }
             let handle = NonNull::new((sdl.game_controller_open)(device_index))?;
             let joystick = (sdl.game_controller_get_joystick)(handle.as_ptr());
+            if joystick.is_null() {
+                (sdl.game_controller_close)(handle.as_ptr());
+                return None;
+            }
             let instance_id = (sdl.joystick_instance_id)(joystick);
+            if instance_id < 0 {
+                (sdl.game_controller_close)(handle.as_ptr());
+                return None;
+            }
             let name_ptr = (sdl.game_controller_name)(handle.as_ptr());
             let name = if name_ptr.is_null() {
                 "Controller".to_owned()

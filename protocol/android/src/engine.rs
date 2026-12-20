@@ -115,11 +115,7 @@ impl PhaseLockState {
         self.reported = false;
     }
 
-    fn flush_with(
-        &mut self,
-        now_ms: u64,
-        mut send_fn: impl FnMut(ClientMessage) -> bool,
-    ) -> bool {
+    fn flush_with(&mut self, now_ms: u64, mut send_fn: impl FnMut(ClientMessage) -> bool) -> bool {
         let Some(report) = self.reports.take(now_ms) else {
             return false;
         };
@@ -181,9 +177,9 @@ struct Engine {
     /// The session's video gauges, for the decoder's own calls: MediaCodec's submit runs on the
     /// receive thread under the receiver's lock, so it must not take `session` (another thread
     /// may hold it while it waits for that lock). Never held across another lock.
-    video_gauges: Mutex<Option<VideoGauges>>,
+    video_gauges: RwLock<Option<VideoGauges>>,
     /// Lock-free audio backlog gauge, mirrored with `video_gauges` so per-packet queries skip `session`.
-    audio_gauges: Mutex<Option<AudioGauges>>,
+    audio_gauges: RwLock<Option<AudioGauges>>,
     /// The control message types the host announced, set by the handshake before the video
     /// renderer starts. The session is stored only after every stage ran, and the renderer's
     /// `start` already asks what the host supports (to run the clock sync for the timing CSV).
@@ -225,8 +221,8 @@ static ENGINE: LazyLock<Engine> = LazyLock::new(|| Engine {
         recent_captures: VecDeque::new(),
         last_clock_sync_probe_us: 0,
     }),
-    video_gauges: Mutex::new(None),
-    audio_gauges: Mutex::new(None),
+    video_gauges: RwLock::new(None),
+    audio_gauges: RwLock::new(None),
     host_messages: Mutex::new(Vec::new()),
     phase_lock_supported: AtomicBool::new(false),
     host_packed444_modes: AtomicI32::new(-1),
@@ -474,8 +470,14 @@ pub fn start(bridge: Arc<Bridge>, params: StartParams) -> i32 {
     // `ROLL_UNKNOWN`), so this wires the capability without sending rolls.
     session.input(|q| q.set_pen_barrel_roll(pen_barrel_roll && outcome.host_pen_barrel_roll));
     let input_handle = session.input_handle();
-    *lock(&ENGINE.video_gauges) = session.video_gauges();
-    *lock(&ENGINE.audio_gauges) = Some(gauges);
+    *ENGINE
+        .video_gauges
+        .write()
+        .unwrap_or_else(|p| p.into_inner()) = session.video_gauges();
+    *ENGINE
+        .audio_gauges
+        .write()
+        .unwrap_or_else(|p| p.into_inner()) = Some(gauges);
     // One publish, under the lock `stop` clears under: `stop` either lands wholly before
     // this (the generation moved, and the just-started session is stopped here instead
     // of being orphaned live) or wholly after it (and takes this session out itself).
@@ -534,8 +536,14 @@ pub fn stop() {
         *ENGINE.input.write().unwrap_or_else(|p| p.into_inner()) = None;
         lock(&ENGINE.session).take()
     };
-    *lock(&ENGINE.video_gauges) = None;
-    *lock(&ENGINE.audio_gauges) = None;
+    *ENGINE
+        .video_gauges
+        .write()
+        .unwrap_or_else(|p| p.into_inner()) = None;
+    *ENGINE
+        .audio_gauges
+        .write()
+        .unwrap_or_else(|p| p.into_inner()) = None;
     *lock(&ENGINE.clipboard) = None;
     set_host_messages(&[]);
     crate::frame_warp::end();
@@ -741,7 +749,10 @@ pub fn decode_queue_len() -> usize {
 
 /// Milliseconds of audio queued for the renderer, read without taking `ENGINE.session`.
 pub fn pending_audio_ms() -> u32 {
-    lock(&ENGINE.audio_gauges)
+    ENGINE
+        .audio_gauges
+        .read()
+        .unwrap_or_else(|p| p.into_inner())
         .as_ref()
         .map_or(0, |g| g.pending_audio_ms())
 }
@@ -753,7 +764,12 @@ pub fn decoder_drops() -> u64 {
 }
 
 fn video_gauges<R>(default: R, f: impl FnOnce(&VideoGauges) -> R) -> R {
-    lock(&ENGINE.video_gauges).as_ref().map_or(default, f)
+    ENGINE
+        .video_gauges
+        .read()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .map_or(default, f)
 }
 
 pub fn present_clock_schedule(rtp: u32, ready_us: u64) -> Option<Schedule> {

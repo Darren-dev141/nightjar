@@ -51,7 +51,6 @@
     "image_clipboard": "unsupported:update_host",
     "shared_folders": "unsupported:update_host",
     "coop": "unsupported:update_host",
-    "neural_frame_generation": "unsupported:update_host",
     "mic_only": "unsupported:update_host",
     "continue_here": "unsupported:update_host",
     "pc_restart": "unsupported:update_host",
@@ -78,6 +77,10 @@
     "workstation_workspaces": "unsupported:update_host",
     "workstation_control": "unsupported:update_host",
     "pairing_guide": "unsupported",
-    "wifi_keep_awake": "unsupported"
+    "wifi_keep_awake": "unsupported",
+    "privacy_curtain": "unsupported:update_host",
+    "monitor_switch": "unsupported:update_host",
+    "dvr_download": "unsupported:update_host",
+    "workstation_agent": "unsupported:update_host"
   }
 }

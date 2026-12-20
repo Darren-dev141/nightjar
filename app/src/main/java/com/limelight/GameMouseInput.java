@@ -10,6 +10,7 @@ import android.view.View;
 import com.limelight.binding.input.MouseDeltaAccumulator;
 import com.limelight.binding.input.StylusButtonMapper;
 import com.limelight.nvstream.input.MouseButtonPacket;
+import com.limelight.nvstream.jni.MoonBridge;
 
 /**
  * Handles mice, DeX desktop mice, and stylus/eraser pointer fallback for a running stream.
@@ -27,6 +28,7 @@ final class GameMouseInput {
     private boolean stylusTertiaryHeld = false;
     private boolean mouseBackHeld = false;
     private boolean mouseForwardHeld = false;
+    private boolean nativePenActive = false;
     private final MouseDeltaAccumulator mouseDeltaX = new MouseDeltaAccumulator();
     private final MouseDeltaAccumulator mouseDeltaY = new MouseDeltaAccumulator();
     private final MouseDeltaAccumulator mouseScrollV = new MouseDeltaAccumulator();
@@ -310,6 +312,7 @@ final class GameMouseInput {
 
         // Ignore mouse input if we're not capturing from our input source
         if (!game.inputCaptureProvider.isCapturingActive()) {
+            cancelNativePen();
             if (lastButtonState != 0) {
                 releaseMouseButtons();
             }
@@ -418,6 +421,7 @@ final class GameMouseInput {
             }
         }
         else if (hasView && GameNativeTouchSender.trySendPenEvent(game, event, coordScale, coordOffsetX, coordOffsetY)) {
+            updateNativePenActive(GameNativeTouchSender.getLiTouchTypeFromEvent(event));
             // If our host supports pen events, send it directly; still track stylus barrel buttons
             // (including BUTTON_TERTIARY 0x04 from 3-button pens) for custom mappings and
             // deduplication against Android 14+ KEYCODE_STYLUS_BUTTON_* (nightjar#283).
@@ -692,7 +696,40 @@ final class GameMouseInput {
         return true;
     }
 
+    private void updateNativePenActive(byte eventType) {
+        switch (eventType) {
+            case MoonBridge.LI_TOUCH_EVENT_DOWN:
+            case MoonBridge.LI_TOUCH_EVENT_MOVE:
+            case MoonBridge.LI_TOUCH_EVENT_HOVER:
+            case MoonBridge.LI_TOUCH_EVENT_BUTTON_ONLY:
+                nativePenActive = true;
+                break;
+            case MoonBridge.LI_TOUCH_EVENT_UP:
+            case MoonBridge.LI_TOUCH_EVENT_HOVER_LEAVE:
+            case MoonBridge.LI_TOUCH_EVENT_CANCEL:
+            case MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL:
+                nativePenActive = false;
+                break;
+            default:
+                break;
+        }
+    }
+
+    /** Cancels any active native pen contact or hover state on focus loss, ungrab, or menu open. */
+    void cancelNativePen() {
+        if (!nativePenActive) {
+            return;
+        }
+        nativePenActive = false;
+        if (game.conn != null) {
+            game.conn.sendPenEvent(MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL, MoonBridge.LI_TOOL_TYPE_UNKNOWN, (byte) 0,
+                    0, 0, 0, 0, 0,
+                    MoonBridge.LI_ROT_UNKNOWN, MoonBridge.LI_TILT_UNKNOWN);
+        }
+    }
+
     void releaseMouseButtons() {
+        cancelNativePen();
         game.stylusButtons.releaseAll();
         mouseTertiaryHeld = false;
         stylusTertiaryHeld = false;

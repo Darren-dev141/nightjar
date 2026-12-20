@@ -81,6 +81,13 @@ static const float3x3 bt2020To709 = {
     { -0.018154, -0.100597, 1.118751 }
 };
 
+// BT.2020 10-bit SDR OETF inverse (transfer_characteristics = 14) and primaries to linear BT.709.
+float3 bt2020SdrToLinear709(float3 v) {
+    v = saturate(v);
+    float3 lin = lerp(pow(abs((v + 0.0992968268) / 1.0992968268), 1.0 / 0.45), v / 4.5, step(v, 0.081242858));
+    return mul(bt2020To709, lin);
+}
+
 float4 draw(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
     // Frame Warp, in the texture's coordinates: the picture spans 0 to picture / textureSize.
     float fade;
@@ -107,8 +114,15 @@ float4 draw(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
         }
     } else {
         rgb = saturate(rgb);
-        if (flag(5)) rgb = float3(srgbToLinear(rgb.r), srgbToLinear(rgb.g), srgbToLinear(rgb.b));
-        rgb *= colorScale;
+        if ((flags >> 2 & 3) == 2) {
+            rgb = bt2020SdrToLinear709(rgb) * colorScale;
+            if (!flag(5)) {
+                rgb = saturate(float3(srgbFromLinear(rgb.r), srgbFromLinear(rgb.g), srgbFromLinear(rgb.b)));
+            }
+        } else {
+            if (flag(5)) rgb = float3(srgbToLinear(rgb.r), srgbToLinear(rgb.g), srgbToLinear(rgb.b));
+            rgb *= colorScale;
+        }
     }
     rgb *= fade;
     if (!flag(5) && flag(9)) {

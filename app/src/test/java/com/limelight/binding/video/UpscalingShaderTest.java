@@ -174,19 +174,28 @@ public class UpscalingShaderTest {
         String packed = source("packed444.frag");
         assertTrue("packed444 reconstructRgb must clamp superwhites to [0, 1] before toLinear/PQ",
                 packed.contains("return clamp(vec3(r, g, b), 0.0, 1.0);"));
-        int sdrLut = packed.indexOf("if (lutEnabled != 0 && lutForHdr == 0) rgb = applyLut3D(rgb);");
-        int sdrToPq = packed.indexOf("rgb = toPq(toLinear(rgb));", sdrLut);
-        assertTrue("packed444 native SDR LUT must run before PQ conversion", sdrLut > 0 && sdrToPq > sdrLut);
+        int helper = packed.indexOf("vec3 calibrateLinear2020SdrLut(vec3 linear2020)");
+        int helperBody = packed.indexOf("return srgb709ToLinear2020(applyLut3D(linearToSrgb(sdrLin)));", helper);
+        assertTrue("packed444 must define shared BT.2020 SDR 3D LUT calibration helper",
+                helper > 0 && helperBody > helper);
+        int nativeBranch = packed.indexOf("if (nativeResolution != 0)");
+        int nativeBt2020Lut = packed.indexOf("rgb = toPq(calibrateLinear2020SdrLut(toLinear(rgb)));", nativeBranch);
+        int nativeSrgbLut = packed.indexOf("rgb = toPq(toLinear(applyLut3D(rgb)));", nativeBt2020Lut);
+        int sdrToPq = packed.indexOf("rgb = toPq(toLinear(rgb));", nativeSrgbLut);
+        assertTrue("packed444 native SDR LUT must share BT.2020 helper and run before PQ conversion",
+                nativeBranch > 0 && nativeBt2020Lut > nativeBranch && nativeSrgbLut > nativeBt2020Lut
+                        && sdrToPq > nativeSrgbLut);
         int pqConv = packed.indexOf("rgb = toPq(rgb);");
         int pqLut = packed.indexOf("if (lutEnabled != 0 && lutForHdr != 0) rgb = applyLut3D(rgb);", pqConv);
         assertTrue("packed444 PQ branch must run LUT after reconstruction", pqConv > sdrToPq && pqLut > pqConv);
         // Scaled 10-bit SDR must interpolate in linear light in BOTH LUT-enabled and LUT-disabled paths
-        // so an identity SDR LUT produces identical brightness (40 nits at 50% black/white, not 17.1 nits).
+        // and share calibrateLinear2020SdrLut with the native BT.2020 path.
         int scaledSdr = packed.indexOf("} else if (colorimetry.x != 0) {");
         int linearMix = packed.indexOf("mix(toLinear(c00), toLinear(c10), weight.x)", scaledSdr);
-        int scaledLut = packed.indexOf("linearToSrgb(sdrLin)", linearMix);
-        assertTrue("packed444 scaled 10-bit SDR must interpolate in linear light before SDR LUT",
-                scaledSdr > 0 && linearMix > scaledSdr && scaledLut > linearMix);
+        int scaledLut = packed.indexOf("rgb = calibrateLinear2020SdrLut(rgb);", linearMix);
+        int scaledToPq = packed.indexOf("rgb = toPq(rgb);", scaledLut);
+        assertTrue("packed444 scaled 10-bit SDR must interpolate in linear light before shared SDR LUT and PQ",
+                scaledSdr > 0 && linearMix > scaledSdr && scaledLut > linearMix && scaledToPq > scaledLut);
         String warp = source("warp.frag");
         assertTrue("warp LUT must run after edge fade", warp.contains("applyLut3D(rgb * fade)"));
     }

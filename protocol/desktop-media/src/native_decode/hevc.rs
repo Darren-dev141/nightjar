@@ -90,11 +90,11 @@
 //!   undeterminable count) are refused before cros slice parsing, while
 //!   counts at or under 16 mirror normally (see the residual-risk note).
 
-use std::io::Cursor;
+use std::borrow::Cow;
 
 use cros_codecs::codec::h265::parser::{
-    Nalu, NaluType, Parser as CrosParser, Pps as CrosPps, SliceHeader as CrosSliceHeader,
-    SliceType as CrosSliceType, Sps as CrosSps, Vps as CrosVps,
+    Nalu, NaluHeader, NaluType, Parser as CrosParser, Pps as CrosPps,
+    SliceHeader as CrosSliceHeader, SliceType as CrosSliceType, Sps as CrosSps, Vps as CrosVps,
 };
 
 use super::framing;
@@ -211,6 +211,9 @@ pub struct HevcParser {
     sequence_sps_id: Option<u8>,
     /// A VPS/SPS/PPS NAL was parsed since `params` was built.
     params_dirty: bool,
+    /// Reusable per-AU Annex-B start-code spans `(start_code_offset, nalu_offset, trimmed_end)`
+    /// captured during the single SIMD pre-validation scan so `cros` dispatch never rescans `au`.
+    nalus_scratch: Vec<(usize, usize, usize)>,
 }
 
 impl Default for HevcParser {
@@ -221,6 +224,7 @@ impl Default for HevcParser {
             params: None,
             sequence_sps_id: None,
             params_dirty: false,
+            nalus_scratch: Vec::new(),
         }
     }
 }
@@ -248,11 +252,49 @@ impl HevcParser {
     /// panics on the paths the tests exercise; see the module header for the guard
     /// design and its stated limits).
     pub fn parse_access_unit(&mut self, au: &[u8]) -> Result<HevcPictureInfo, ParseError> {
-        let sei = prevalidate(au)?;
-        let mut cursor = Cursor::new(au);
+        let mut spans = std::mem::take(&mut self.nalus_scratch);
+        let result = self.parse_access_unit_with_spans(au, &mut spans);
+        self.nalus_scratch = spans;
+        result
+    }
+
+    fn parse_access_unit_with_spans(
+        &mut self,
+        au: &[u8],
+        spans: &mut Vec<(usize, usize, usize)>,
+    ) -> Result<HevcPictureInfo, ParseError> {
+        let sei = prevalidate_into(au, spans)?;
         let mut first: Option<FirstSlice> = None;
         let mut slices: Vec<HevcSliceInfo> = Vec::new();
-        while let Ok(nalu) = Nalu::next(&mut cursor) {
+        for &(start_code_offset, nalu_offset, trimmed_end) in spans.iter() {
+            let &[b0, b1, ..] = &au[nalu_offset..trimmed_end] else {
+                return Err(ParseError::Malformed(
+                    "HEVC NAL unit shorter than its 2-byte header".into(),
+                ));
+            };
+            let raw_type = (b0 >> 1) & 0x3F;
+            if raw_type > 47 {
+                break;
+            }
+            let Ok(type_) = NaluType::try_from(u32::from(raw_type)) else {
+                break;
+            };
+            let header = NaluHeader {
+                type_,
+                nuh_layer_id: ((b0 & 1) << 5) | (b1 >> 3),
+                nuh_temporal_id_plus1: b1 & 0x07,
+            };
+            let nal_size = if matches!(type_, NaluType::EosNut | NaluType::EobNut) {
+                2
+            } else {
+                trimmed_end - nalu_offset
+            };
+            let nalu = Nalu {
+                header,
+                data: Cow::Borrowed(&au[start_code_offset..nalu_offset + nal_size]),
+                size: nal_size,
+                offset: nalu_offset - start_code_offset,
+            };
             match nalu.header.type_ {
                 NaluType::VpsNut => {
                     self.cros
@@ -378,14 +420,14 @@ impl HevcParser {
                     let starts_picture = slice_head.is_some_and(|(first_flag, _)| first_flag);
                     if first.is_none() && starts_picture {
                         first = Some(FirstSlice {
-                            header: slice.header.clone(),
+                            pic_parameter_set_id: slice.header.pic_parameter_set_id,
+                            header: slice.header,
                             nal_unit_type,
                             nuh_layer_id,
                             temporal_id_plus1,
                             is_idr,
                             is_irap,
                             is_reference,
-                            pic_parameter_set_id: header.pic_parameter_set_id,
                         });
                     }
                 }
@@ -405,9 +447,8 @@ impl HevcParser {
         };
         let params = self.active_params(first.pic_parameter_set_id)?;
         let temporal_id = first.temporal_id_plus1.saturating_sub(1);
-        let header = &first.header;
-        let slice_type_raw = header.type_ as u8;
-        let slice_type = match header.type_ {
+        let slice_type_raw = first.header.type_ as u8;
+        let slice_type = match first.header.type_ {
             CrosSliceType::B => SliceKind::B,
             CrosSliceType::P => SliceKind::P,
             CrosSliceType::I => SliceKind::I,
@@ -417,7 +458,7 @@ impl HevcParser {
             if first.is_idr {
                 None
             } else {
-                Some(u32::from(header.pic_order_cnt_lsb))
+                Some(u32::from(first.header.pic_order_cnt_lsb))
             },
             temporal_id,
             first.is_idr,
@@ -425,22 +466,22 @@ impl HevcParser {
         // The current picture's RPS: the SPS set it names, or the set signalled
         // directly in the slice header (cros leaves the header copy unresolved
         // when the SPS flag is set, so the SPS copy is the resolved one either way).
-        let mut rps = if header.short_term_ref_pic_set_sps_flag {
+        let mut rps = if first.header.short_term_ref_pic_set_sps_flag {
             params
                 .short_term_ref_pic_sets
-                .get(usize::from(header.short_term_ref_pic_set_idx))
+                .get(usize::from(first.header.short_term_ref_pic_set_idx))
                 .cloned()
                 .unwrap_or_default()
         } else {
-            map_rps(&header.short_term_ref_pic_set)
+            map_rps(&first.header.short_term_ref_pic_set)
         };
-        if !header.short_term_ref_pic_set_sps_flag && rps.inter_ref_pic_set_prediction_flag {
+        if !first.header.short_term_ref_pic_set_sps_flag && rps.inter_ref_pic_set_prediction_flag {
             // Reconstruct the per-reference flags against the referenced SPS
             // set (cros resolved the deltas but dropped the bits; see
             // `reconstruct_inter_prediction_flags`). cros already validated
             // the reference index while parsing this header, so a missing
             // mirror here is an internal inconsistency, refused visibly.
-            let ref_idx = u32::from(header.curr_rps_idx)
+            let ref_idx = u32::from(first.header.curr_rps_idx)
                 .checked_sub(u32::from(rps.delta_idx_minus1) + 1)
                 .ok_or_else(|| {
                     ParseError::Malformed(
@@ -452,7 +493,6 @@ impl HevcParser {
             let reference = usize::try_from(ref_idx)
                 .ok()
                 .and_then(|index| params.short_term_ref_pic_sets.get(index))
-                .cloned()
                 .ok_or_else(|| {
                     ParseError::Malformed(
                         "HEVC slice-signalled inter-predicted RPS references a missing \
@@ -460,7 +500,7 @@ impl HevcParser {
                             .into(),
                     )
                 })?;
-            reconstruct_inter_prediction_flags(&mut rps, &reference)?;
+            reconstruct_inter_prediction_flags(&mut rps, reference)?;
         }
         let short_term_ref_poc_deltas: Vec<i32> = rps
             .delta_poc_s0
@@ -472,7 +512,8 @@ impl HevcParser {
             rps.used_by_curr_pic_s0.iter().filter(|&&used| used).count() as u32;
         let rps_num_used_by_curr_pic_s1 =
             rps.used_by_curr_pic_s1.iter().filter(|&&used| used).count() as u32;
-        let num_long_term = usize::from(header.num_long_term_sps + header.num_long_term_pics);
+        let num_long_term =
+            usize::from(first.header.num_long_term_sps + first.header.num_long_term_pics);
         let sublayer = sublayer_index(&params, temporal_id);
         // Slice-signalled RPS accounting for DXVA (see the fields in
         // `types.rs`): cros measured `st_rps_bits` as the bit-consumption
@@ -488,16 +529,17 @@ impl HevcParser {
         // index always lands in the SPS sets); the explicit branch
         // leaves it 0. IDR pictures signal no RPS syntax at all, and SPS
         // sets signal none in the slice header, so both stay `None`.
-        let slice_signalled = !first.is_idr && !header.short_term_ref_pic_set_sps_flag;
-        let slice_rps_bit_length = slice_signalled.then_some(header.st_rps_bits);
+        let slice_signalled = !first.is_idr && !first.header.short_term_ref_pic_set_sps_flag;
+        let slice_rps_bit_length = slice_signalled.then_some(first.header.st_rps_bits);
         let slice_rps_ref_delta_count = if !slice_signalled {
             None
-        } else if header
+        } else if first
+            .header
             .short_term_ref_pic_set
             .inter_ref_pic_set_prediction_flag
         {
-            let ref_rps_idx = u32::from(header.curr_rps_idx)
-                .checked_sub(u32::from(header.short_term_ref_pic_set.delta_idx_minus1) + 1);
+            let ref_rps_idx = u32::from(first.header.curr_rps_idx)
+                .checked_sub(u32::from(first.header.short_term_ref_pic_set.delta_idx_minus1) + 1);
             ref_rps_idx
                 .and_then(|index| usize::try_from(index).ok())
                 .and_then(|index| params.short_term_ref_pic_sets.get(index))
@@ -505,11 +547,23 @@ impl HevcParser {
         } else {
             Some(0)
         };
+        let pred_weight = pred_weight_table(&params, slice_type, &first.header.pred_weight_table);
+        let max_dec_pic_buffering_minus1 = u32::from(params.max_dec_pic_buffering_minus1[sublayer]);
+        let max_num_reorder_pics = u32::from(params.max_num_reorder_pics[sublayer]);
+        let max_latency_increase_plus1 = u32::from(params.max_latency_increase_plus1[sublayer]);
+        let num_entry_point_offsets = first.header.num_entry_point_offsets;
+        let entry_point_offset_minus1: Vec<u32> = first
+            .header
+            .entry_point_offset_minus1
+            .iter()
+            .take(usize::try_from(num_entry_point_offsets).unwrap_or(usize::MAX))
+            .copied()
+            .collect();
         Ok(HevcPictureInfo {
             codec: Codec::Hevc,
-            params: params.clone(),
+            params,
             poc,
-            pic_order_cnt_lsb: u32::from(header.pic_order_cnt_lsb),
+            pic_order_cnt_lsb: u32::from(first.header.pic_order_cnt_lsb),
             poc_lsb_present: !first.is_idr,
             nal_unit_type: first.nal_unit_type,
             nuh_layer_id: first.nuh_layer_id,
@@ -519,99 +573,103 @@ impl HevcParser {
             is_idr: first.is_idr,
             is_irap: first.is_irap,
             is_reference: first.is_reference,
-            first_slice_segment_in_pic_flag: header.first_slice_segment_in_pic_flag,
-            dependent_slice_segment_flag: header.dependent_slice_segment_flag,
-            no_output_of_prior_pics_flag: header.no_output_of_prior_pics_flag,
-            pic_output_flag: header.pic_output_flag,
-            colour_plane_id: header.colour_plane_id,
-            short_term_ref_pic_set_sps_flag: header.short_term_ref_pic_set_sps_flag,
-            short_term_ref_pic_set_idx: header.short_term_ref_pic_set_idx,
-            curr_rps_idx: header.curr_rps_idx,
+            first_slice_segment_in_pic_flag: first.header.first_slice_segment_in_pic_flag,
+            dependent_slice_segment_flag: first.header.dependent_slice_segment_flag,
+            no_output_of_prior_pics_flag: first.header.no_output_of_prior_pics_flag,
+            pic_output_flag: first.header.pic_output_flag,
+            colour_plane_id: first.header.colour_plane_id,
+            short_term_ref_pic_set_sps_flag: first.header.short_term_ref_pic_set_sps_flag,
+            short_term_ref_pic_set_idx: first.header.short_term_ref_pic_set_idx,
+            curr_rps_idx: first.header.curr_rps_idx,
             slice_rps_bit_length,
             slice_rps_ref_delta_count,
-            short_term_ref_pic_set: rps.clone(),
+            short_term_ref_pic_set: rps,
             short_term_ref_poc_deltas,
             rps_num_used_by_curr_pic_s0,
             rps_num_used_by_curr_pic_s1,
-            num_pic_total_curr: header.num_pic_total_curr,
-            num_long_term_sps: header.num_long_term_sps,
-            num_long_term_pics: header.num_long_term_pics,
-            lt_idx_sps: header
+            num_pic_total_curr: first.header.num_pic_total_curr,
+            num_long_term_sps: first.header.num_long_term_sps,
+            num_long_term_pics: first.header.num_long_term_pics,
+            lt_idx_sps: first
+                .header
                 .lt_idx_sps
                 .iter()
                 .take(num_long_term)
                 .copied()
                 .collect(),
-            poc_lsb_lt: header
+            poc_lsb_lt: first
+                .header
                 .poc_lsb_lt
                 .iter()
                 .take(num_long_term)
                 .copied()
                 .collect(),
-            used_by_curr_pic_lt: header
+            used_by_curr_pic_lt: first
+                .header
                 .used_by_curr_pic_lt
                 .iter()
                 .take(num_long_term)
                 .copied()
                 .collect(),
-            delta_poc_msb_present_flag: header
+            delta_poc_msb_present_flag: first
+                .header
                 .delta_poc_msb_present_flag
                 .iter()
                 .take(num_long_term)
                 .copied()
                 .collect(),
-            delta_poc_msb_cycle_lt: header
+            delta_poc_msb_cycle_lt: first
+                .header
                 .delta_poc_msb_cycle_lt
                 .iter()
                 .take(num_long_term)
                 .copied()
                 .collect(),
-            temporal_mvp_enabled_flag: header.temporal_mvp_enabled_flag,
-            sao_luma_flag: header.sao_luma_flag,
-            sao_chroma_flag: header.sao_chroma_flag,
-            num_ref_idx_active_override_flag: header.num_ref_idx_active_override_flag,
-            num_ref_idx_l0_active_minus1: header.num_ref_idx_l0_active_minus1,
-            num_ref_idx_l1_active_minus1: header.num_ref_idx_l1_active_minus1,
+            temporal_mvp_enabled_flag: first.header.temporal_mvp_enabled_flag,
+            sao_luma_flag: first.header.sao_luma_flag,
+            sao_chroma_flag: first.header.sao_chroma_flag,
+            num_ref_idx_active_override_flag: first.header.num_ref_idx_active_override_flag,
+            num_ref_idx_l0_active_minus1: first.header.num_ref_idx_l0_active_minus1,
+            num_ref_idx_l1_active_minus1: first.header.num_ref_idx_l1_active_minus1,
             ref_pic_list_modification: HevcRefPicListModification {
-                ref_pic_list_modification_flag_l0: header
+                ref_pic_list_modification_flag_l0: first
+                    .header
                     .ref_pic_list_modification
                     .ref_pic_list_modification_flag_l0,
-                list_entry_l0: header.ref_pic_list_modification.list_entry_l0.clone(),
-                ref_pic_list_modification_flag_l1: header
+                list_entry_l0: first.header.ref_pic_list_modification.list_entry_l0,
+                ref_pic_list_modification_flag_l1: first
+                    .header
                     .ref_pic_list_modification
                     .ref_pic_list_modification_flag_l1,
-                list_entry_l1: header.ref_pic_list_modification.list_entry_l1.clone(),
+                list_entry_l1: first.header.ref_pic_list_modification.list_entry_l1,
             },
-            mvd_l1_zero_flag: header.mvd_l1_zero_flag,
-            cabac_init_flag: header.cabac_init_flag,
-            collocated_from_l0_flag: header.collocated_from_l0_flag,
-            collocated_ref_idx: header.collocated_ref_idx,
-            pred_weight_table: pred_weight_table(&params, slice_type, &header.pred_weight_table),
-            five_minus_max_num_merge_cand: header.five_minus_max_num_merge_cand,
-            use_integer_mv_flag: header.use_integer_mv_flag,
-            slice_qp_delta: header.qp_delta,
-            slice_cb_qp_offset: header.cb_qp_offset,
-            slice_cr_qp_offset: header.cr_qp_offset,
-            slice_act_y_qp_offset: header.slice_act_y_qp_offset,
-            slice_act_cb_qp_offset: header.slice_act_cb_qp_offset,
-            slice_act_cr_qp_offset: header.slice_act_cr_qp_offset,
-            cu_chroma_qp_offset_enabled_flag: header.cu_chroma_qp_offset_enabled_flag,
-            deblocking_filter_override_flag: header.deblocking_filter_override_flag,
-            deblocking_filter_disabled_flag: header.deblocking_filter_disabled_flag,
-            beta_offset_div2: header.beta_offset_div2,
-            tc_offset_div2: header.tc_offset_div2,
-            loop_filter_across_slices_enabled_flag: header.loop_filter_across_slices_enabled_flag,
-            num_entry_point_offsets: header.num_entry_point_offsets,
-            offset_len_minus1: header.offset_len_minus1,
-            entry_point_offset_minus1: header
-                .entry_point_offset_minus1
-                .iter()
-                .take(usize::try_from(header.num_entry_point_offsets).unwrap_or(usize::MAX))
-                .copied()
-                .collect(),
-            max_dec_pic_buffering_minus1: u32::from(params.max_dec_pic_buffering_minus1[sublayer]),
-            max_num_reorder_pics: u32::from(params.max_num_reorder_pics[sublayer]),
-            max_latency_increase_plus1: u32::from(params.max_latency_increase_plus1[sublayer]),
+            mvd_l1_zero_flag: first.header.mvd_l1_zero_flag,
+            cabac_init_flag: first.header.cabac_init_flag,
+            collocated_from_l0_flag: first.header.collocated_from_l0_flag,
+            collocated_ref_idx: first.header.collocated_ref_idx,
+            pred_weight_table: pred_weight,
+            five_minus_max_num_merge_cand: first.header.five_minus_max_num_merge_cand,
+            use_integer_mv_flag: first.header.use_integer_mv_flag,
+            slice_qp_delta: first.header.qp_delta,
+            slice_cb_qp_offset: first.header.cb_qp_offset,
+            slice_cr_qp_offset: first.header.cr_qp_offset,
+            slice_act_y_qp_offset: first.header.slice_act_y_qp_offset,
+            slice_act_cb_qp_offset: first.header.slice_act_cb_qp_offset,
+            slice_act_cr_qp_offset: first.header.slice_act_cr_qp_offset,
+            cu_chroma_qp_offset_enabled_flag: first.header.cu_chroma_qp_offset_enabled_flag,
+            deblocking_filter_override_flag: first.header.deblocking_filter_override_flag,
+            deblocking_filter_disabled_flag: first.header.deblocking_filter_disabled_flag,
+            beta_offset_div2: first.header.beta_offset_div2,
+            tc_offset_div2: first.header.tc_offset_div2,
+            loop_filter_across_slices_enabled_flag: first
+                .header
+                .loop_filter_across_slices_enabled_flag,
+            num_entry_point_offsets,
+            offset_len_minus1: first.header.offset_len_minus1,
+            entry_point_offset_minus1,
+            max_dec_pic_buffering_minus1,
+            max_num_reorder_pics,
+            max_latency_increase_plus1,
             slices,
             sei,
         })
@@ -644,19 +702,41 @@ impl HevcParser {
 /// The pre-validation scan: every NAL in the unit must carry a full 2-byte header,
 /// VPS/SPS `max_sub_layers_minus1` must fit the parser's fixed sub-layer arrays, and
 /// a PPS's tile counts must fit cros's `[19]`/`[21]` tile-width/height arrays.
-/// Collect HDR metadata during validation so HDR pictures need no extra scan.
+/// Collect HDR metadata and record every start-code span into `spans` in one SIMD pass
+/// so downstream `cros` parsing never rescans `au`.
 /// Runs before any cros call on this access unit (see the module header).
-fn prevalidate(au: &[u8]) -> Result<hdr::SeiMetadata, ParseError> {
+fn prevalidate_into(
+    au: &[u8],
+    spans: &mut Vec<(usize, usize, usize)>,
+) -> Result<hdr::SeiMetadata, ParseError> {
+    spans.clear();
     let mut sei = hdr::SeiMetadata::default();
-    for unit in framing::nal_units(au) {
-        if unit.payload.len() < 2 {
+    let mut next_sc = framing::find_start_code_raw(au, 0);
+    while let Some(sc_at) = next_sc {
+        let start_code_offset = if sc_at > 0 && au[sc_at - 1] == 0 {
+            sc_at - 1
+        } else {
+            sc_at
+        };
+        let nalu_offset = sc_at + 3;
+        next_sc = framing::find_start_code_raw(au, nalu_offset);
+        let mut end = next_sc.unwrap_or(au.len());
+        while end > nalu_offset && au[end - 1] == 0 {
+            end -= 1;
+        }
+        if end <= nalu_offset {
+            continue;
+        }
+        let payload = &au[nalu_offset..end];
+        if payload.len() < 2 {
             return Err(ParseError::Malformed(
                 "HEVC NAL unit shorter than its 2-byte header".into(),
             ));
         }
-        sei.observe_hevc(unit.payload);
-        validate_sub_layer_count(unit.payload)?;
-        validate_pps_tile_counts(unit.payload)?;
+        spans.push((start_code_offset, nalu_offset, end));
+        sei.observe_hevc(payload);
+        validate_sub_layer_count(payload)?;
+        validate_pps_tile_counts(payload)?;
     }
     Ok(sei)
 }
@@ -1641,3 +1721,75 @@ fn map_vps(vps: &CrosVps) -> HevcVpsParams {
 #[cfg(test)]
 #[path = "hevc_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod span_validation_tests {
+    use super::*;
+    use crate::latency_bench::HEVC_CLIP;
+
+    #[test]
+    fn consecutive_start_codes_and_empty_nals_never_panic_or_enter_spans() {
+        let mut parser = HevcParser::new();
+        for empty_au in [
+            &[0, 0, 1, 0, 0, 1][..],
+            &[0, 0, 0, 1, 0, 0, 1][..],
+            &[0, 0, 1, 0, 0, 0, 1][..],
+            &[0, 0, 1, 0, 0, 0][..],
+            &[0, 0, 1, 0, 0, 1, 0, 0, 1][..],
+        ] {
+            let mut spans = Vec::new();
+            prevalidate_into(empty_au, &mut spans).expect("empty spans are skipped");
+            assert!(
+                spans.is_empty(),
+                "empty NAL spans must not be recorded: {empty_au:?}"
+            );
+            assert_eq!(
+                parser.parse_access_unit(empty_au),
+                Err(ParseError::NoVclNal),
+                "empty-only AU must return NoVclNal without panicking: {empty_au:?}"
+            );
+        }
+
+        // Consecutive start codes ahead of a real HEVC IDR access unit previously pushed a
+        // zero-length span, read `00 00` from the next start code as a TrailN header, and
+        // aborted inside cros-codecs on `data[2..]`.
+        let clip = crate::mp4::read(HEVC_CLIP).unwrap();
+        let mut prefixed = vec![0, 0, 1, 0, 0, 1];
+        prefixed.extend_from_slice(&clip.samples[0]);
+        let info = parser
+            .parse_access_unit(&prefixed)
+            .expect("empty leading NAL span is skipped before valid AU");
+        assert!(info.is_idr);
+        assert_eq!(info.poc, 0);
+
+        let mut prefixed_4byte = vec![0, 0, 1, 0, 0, 0, 1];
+        prefixed_4byte.extend_from_slice(&clip.samples[0]);
+        let info = parser
+            .parse_access_unit(&prefixed_4byte)
+            .expect("zero-padded empty span is skipped before valid AU");
+        assert!(info.is_idr);
+        assert_eq!(info.poc, 0);
+    }
+
+    #[test]
+    fn one_byte_truncated_nals_between_or_after_start_codes_are_rejected() {
+        let mut parser = HevcParser::new();
+        for malformed in [
+            // Empty span followed by 1-byte truncated NAL.
+            &[0, 0, 1, 0, 0, 1, 0x02][..],
+            // 1-byte NAL followed immediately by another start code and valid header bytes.
+            &[0, 0, 1, 0x02, 0, 0, 1, 0x28, 0x01, 0xAA][..],
+            // 2 bytes whose trailing zero is stripped by Annex-B trimming, leaving < 2 bytes.
+            &[0, 0, 1, 0x40, 0x00, 0, 0, 1, 0x28, 0x01, 0xAA][..],
+            &[0, 0, 0, 1, 0x02, 0x00][..],
+        ] {
+            assert!(
+                matches!(
+                    parser.parse_access_unit(malformed),
+                    Err(ParseError::Malformed(_))
+                ),
+                "truncated <2-byte NAL must return Malformed: {malformed:?}"
+            );
+        }
+    }
+}

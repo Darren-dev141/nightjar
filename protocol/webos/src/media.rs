@@ -8,9 +8,7 @@ use nightjar_core::control::HdrMetadata;
 use nightjar_core::sdp::{
     AudioConfiguration, VIDEO_FORMAT_MASK_AV1, VIDEO_FORMAT_MASK_H264, VIDEO_FORMAT_MASK_H265,
 };
-use nightjar_core::session::{
-    AudioRenderer, AudioSetup, DecodeStatus, VideoDecoder, VideoSetup,
-};
+use nightjar_core::session::{AudioRenderer, AudioSetup, DecodeStatus, VideoDecoder, VideoSetup};
 use nightjar_core::video::{Frame, FrameType};
 
 use crate::logf;
@@ -61,7 +59,8 @@ impl Timing {
         let host = (!self.host.is_empty()).then(|| {
             let mut sorted = self.host.clone();
             sorted.sort_unstable();
-            let avg = sorted.iter().map(|&v| f32::from(v)).sum::<f32>() / sorted.len() as f32 / 10.0;
+            let avg =
+                sorted.iter().map(|&v| f32::from(v)).sum::<f32>() / sorted.len() as f32 / 10.0;
             let p95 = f32::from(sorted[(sorted.len() * 95 / 100).min(sorted.len() - 1)]) / 10.0;
             (avg, p95)
         });
@@ -69,13 +68,28 @@ impl Timing {
             host,
             arrive: (ms(self.arrive_us) / n, ms(self.arrive_max_us)),
             handoff: (
-                ms(self.queue_us + self.submit_us) / n,
+                ms(self.queue_us.saturating_add(self.submit_us)) / n,
                 ms(self.queue_max_us.max(self.submit_max_us)),
             ),
             submit_avg_ms: ms(self.submit_us) / n,
-            kb: (self.bytes as f32 / 1024.0 / n, self.bytes_max as f32 / 1024.0),
+            kb: (
+                self.bytes as f32 / 1024.0 / n,
+                self.bytes_max as f32 / 1024.0,
+            ),
         })
     }
+}
+
+#[derive(Clone, Copy, Default)]
+struct PendingHdr {
+    info: Option<HdrInfo>,
+    revision: u64,
+}
+
+#[derive(Default)]
+struct AppliedHdr {
+    generation: u64,
+    info: Option<HdrInfo>,
 }
 
 /// What the decoder, the audio output and the stream's listener share.
@@ -86,7 +100,10 @@ pub struct MediaShared {
     error: Mutex<String>,
     codec: Mutex<&'static str>,
     hdr_active: AtomicBool,
-    pending_hdr: Mutex<Option<HdrInfo>>,
+    pending_hdr: Mutex<PendingHdr>,
+    /// Serializes HDR metadata updates and load/reload re-application into NDL so a stale
+    /// snapshot from an earlier revision can never overwrite a newer HDR disable or update.
+    hdr_apply: Mutex<AppliedHdr>,
     need_idr: AtomicBool,
     pub frames: AtomicU64,
     /// The control messages the host announced for this stream (launch curtain, Quick Suspend,
@@ -110,7 +127,8 @@ impl MediaShared {
             error: Mutex::new(String::new()),
             codec: Mutex::new("?"),
             hdr_active: AtomicBool::new(false),
-            pending_hdr: Mutex::new(None),
+            pending_hdr: Mutex::new(PendingHdr::default()),
+            hdr_apply: Mutex::new(AppliedHdr::default()),
             need_idr: AtomicBool::new(false),
             frames: AtomicU64::new(0),
             control_messages: Mutex::new(Vec::new()),
@@ -169,54 +187,82 @@ impl MediaShared {
     fn set_hdr_with(&self, ndl: Option<&ndl::Ndl>, enabled: bool, metadata: Option<HdrMetadata>) {
         let active = enabled && self.hdr_asked;
         let next = active.then(|| hdr_info(metadata.as_ref()));
-        let (was, generation) = {
+        let (snapshot, generation) = {
             let mut pending = self.pending_hdr.lock().unwrap_or_else(|p| p.into_inner());
-            *pending = next;
-            let was = self.hdr_active.swap(active, Ordering::Relaxed);
+            pending.revision = pending.revision.wrapping_add(1);
+            pending.info = next;
+            self.hdr_active.store(active, Ordering::Release);
             let generation = self.load_gen.load(Ordering::Acquire);
-            (was, generation)
+            (*pending, generation)
         };
         let Some(ndl) = ndl else {
             return;
         };
-        if generation == 0 {
-            return;
-        }
-        if let Some(info) = next {
-            ndl.set_hdr_generation(generation, Some(info));
-        } else if was {
-            // Leaving HDR reloads the decoder: publish `need_idr` before releasing NDL's write
-            // lock so `NdlVideo::submit` cannot feed a P-frame ahead of the recovery IDR.
-            ndl.set_hdr_generation_then(generation, None, || {
-                self.need_idr.store(true, Ordering::Release);
-            });
-        }
+        self.apply_hdr_snapshot(ndl, generation, snapshot);
     }
 
     /// Publishes `generation` after `ndl.load()` succeeds and applies any HDR metadata that
     /// arrived earlier on the control stream.
     fn on_ndl_loaded(&self, ndl: &ndl::Ndl, generation: u64) {
-        let pending = {
-            let pending = self.pending_hdr.lock().unwrap_or_else(|p| p.into_inner());
-            self.load_gen.store(generation, Ordering::Release);
-            *pending
-        };
-        if let Some(info) = pending {
-            ndl.set_hdr_generation(generation, Some(info));
+        let snapshot = self.publish_ndl_generation(generation);
+        if snapshot.info.is_some() {
+            self.apply_hdr_snapshot(ndl, generation, snapshot);
         }
     }
 
     /// Re-applies persisted HDR metadata after an NDL reload (such as `ensure_channels`).
     fn reapply_pending_hdr(&self, ndl: &ndl::Ndl, generation: u64) {
-        let pending = *self.pending_hdr.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(info) = pending {
+        let snapshot = self.snapshot_pending_hdr();
+        if snapshot.info.is_some() {
+            self.apply_hdr_snapshot(ndl, generation, snapshot);
+        }
+    }
+
+    fn publish_ndl_generation(&self, generation: u64) -> PendingHdr {
+        let pending = self.pending_hdr.lock().unwrap_or_else(|p| p.into_inner());
+        self.load_gen.store(generation, Ordering::Release);
+        *pending
+    }
+
+    fn snapshot_pending_hdr(&self) -> PendingHdr {
+        *self.pending_hdr.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Serializes HDR application into NDL under `hdr_apply` and skips `snapshot` if a newer
+    /// revision has since updated or disabled HDR (or if `generation` is stale).
+    fn apply_hdr_snapshot(&self, ndl: &ndl::Ndl, generation: u64, snapshot: PendingHdr) {
+        if generation == 0 {
+            return;
+        }
+        let mut applied = self.hdr_apply.lock().unwrap_or_else(|p| p.into_inner());
+        let latest = *self.pending_hdr.lock().unwrap_or_else(|p| p.into_inner());
+        if latest.revision != snapshot.revision
+            || self.load_gen.load(Ordering::Acquire) != generation
+        {
+            return;
+        }
+        if applied.generation != generation {
+            applied.generation = generation;
+            applied.info = None;
+        }
+        if let Some(info) = latest.info {
             ndl.set_hdr_generation(generation, Some(info));
+            applied.info = Some(info);
+        } else if applied.info.is_some() {
+            // Leaving HDR reloads the decoder: publish `need_idr` before releasing NDL's write
+            // lock so `NdlVideo::submit` cannot feed a P-frame ahead of the recovery IDR.
+            ndl.set_hdr_generation_then(generation, None, || {
+                self.need_idr.store(true, Ordering::Release);
+            });
+            applied.info = None;
         }
     }
 
     pub fn unload(&self) {
         let generation = self.load_gen.load(Ordering::Acquire);
-        if generation != 0 && let Ok(ndl) = ndl::ndl() {
+        if generation != 0
+            && let Ok(ndl) = ndl::ndl()
+        {
             ndl.unload_generation(generation);
         }
     }
@@ -275,6 +321,13 @@ struct NdlVideo {
 
 impl VideoDecoder for NdlVideo {
     fn setup(&mut self, setup: &VideoSetup) -> Result<(), i32> {
+        if setup.width <= 0 || setup.height <= 0 {
+            self.shared.fail(format!(
+                "the PC chose invalid video dimensions ({}x{})",
+                setup.width, setup.height
+            ));
+            return Err(-1);
+        }
         let (codec, name) = if setup.format & VIDEO_FORMAT_MASK_H265 != 0 {
             (ndl::VIDEO_H265, "HEVC")
         } else if setup.format & VIDEO_FORMAT_MASK_AV1 != 0 {
@@ -282,8 +335,10 @@ impl VideoDecoder for NdlVideo {
         } else if setup.format & VIDEO_FORMAT_MASK_H264 != 0 {
             (ndl::VIDEO_H264, "H.264")
         } else {
-            self.shared
-                .fail(format!("the PC chose a format the TV cannot decode (0x{:x})", setup.format));
+            self.shared.fail(format!(
+                "the PC chose a format the TV cannot decode (0x{:x})",
+                setup.format
+            ));
             return Err(-1);
         };
         *self.shared.codec.lock().unwrap_or_else(|p| p.into_inner()) = name;
@@ -401,7 +456,10 @@ enum AudioPath {
     /// Repacks a non-standard 5.1 Opus layout into NDL's standard 4/2 coupled layout.
     OpusRepack(opus::Repacker),
     /// Software libopus decode to interleaved s16le PCM (stereo, mono, or Opus fallback).
-    Pcm { decoder: opus::Decoder, target_channels: u8 },
+    Pcm {
+        decoder: opus::Decoder,
+        target_channels: u8,
+    },
 }
 
 struct NdlAudio {
@@ -423,8 +481,10 @@ fn fold_51_to_stereo(src: &[i16], dst: &mut Vec<i16>) {
         let c = i32::from(frame[2]);
         let rl = i32::from(frame[4]);
         let rr = i32::from(frame[5]);
-        let l = (fl + ((c * 707) / 1000) + ((rl * 707) / 1000)).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
-        let r = (fr + ((c * 707) / 1000) + ((rr * 707) / 1000)).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+        let l = (fl + ((c * 707) / 1000) + ((rl * 707) / 1000))
+            .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+        let r = (fr + ((c * 707) / 1000) + ((rr * 707) / 1000))
+            .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         dst.push(l);
         dst.push(r);
     }
@@ -442,7 +502,10 @@ impl AudioRenderer for NdlAudio {
                 self.shared.need_idr.store(true, Ordering::Release);
             }) {
                 Ok(true) => {
-                    logf!("audio: reloaded for {channels} channels ({:?})", ndl.audio_mode());
+                    logf!(
+                        "audio: reloaded for {channels} channels ({:?})",
+                        ndl.audio_mode()
+                    );
                     self.shared.reapply_pending_hdr(ndl, generation);
                 }
                 Ok(false) => {}
@@ -474,7 +537,9 @@ impl AudioRenderer for NdlAudio {
                             AudioPath::OpusRepack(repacker)
                         }
                         Err(e) => {
-                            logf!("audio: 5.1 Opus repacker unavailable ({e}); switching NDL to PCM");
+                            logf!(
+                                "audio: 5.1 Opus repacker unavailable ({e}); switching NDL to PCM"
+                            );
                             let mut target_channels = 2;
                             if let Ok(ndl) = ndl::ndl() {
                                 let generation = self.shared.load_gen.load(Ordering::Acquire);
@@ -492,7 +557,9 @@ impl AudioRenderer for NdlAudio {
                                     }
                                 }
                                 match ndl.audio_mode() {
-                                    ndl::AudioMode::Pcm { channels: active_ch } => {
+                                    ndl::AudioMode::Pcm {
+                                        channels: active_ch,
+                                    } => {
                                         target_channels = active_ch;
                                     }
                                     other => {
@@ -503,18 +570,26 @@ impl AudioRenderer for NdlAudio {
                                     }
                                 }
                             }
-                            let decoder = opus::Decoder::new(&setup.opus, setup.samples_per_frame as usize)
-                                .map_err(|err| {
+                            let decoder =
+                                opus::Decoder::new(&setup.opus, setup.samples_per_frame as usize)
+                                    .map_err(|err| {
                                     self.shared.fail(err);
                                     -1
                                 })?;
-                            AudioPath::Pcm { decoder, target_channels }
+                            AudioPath::Pcm {
+                                decoder,
+                                target_channels,
+                            }
                         }
                     }
                 }
             }
-            ndl::AudioMode::Pcm { channels: target_channels }
-            | ndl::AudioMode::Opus { channels: target_channels } => {
+            ndl::AudioMode::Pcm {
+                channels: target_channels,
+            }
+            | ndl::AudioMode::Opus {
+                channels: target_channels,
+            } => {
                 let decoder = opus::Decoder::new(&setup.opus, setup.samples_per_frame as usize)
                     .map_err(|e| {
                         self.shared.fail(e);
@@ -527,7 +602,10 @@ impl AudioRenderer for NdlAudio {
                     setup.samples_per_frame,
                     target_channels
                 );
-                AudioPath::Pcm { decoder, target_channels }
+                AudioPath::Pcm {
+                    decoder,
+                    target_channels,
+                }
             }
         };
         self.path = Some(path);
@@ -543,14 +621,19 @@ impl AudioRenderer for NdlAudio {
         };
         let result = match path {
             AudioPath::OpusPassthrough => {
-                let bytes = packet.filter(|p| !p.is_empty()).unwrap_or(&ndl::OPUS_EMPTY_642);
+                let bytes = packet
+                    .filter(|p| !p.is_empty())
+                    .unwrap_or(&ndl::OPUS_EMPTY_642);
                 ndl.play_audio_bytes(bytes)
             }
             AudioPath::OpusRepack(repacker) => {
                 let bytes = repacker.repack(packet).unwrap_or(&ndl::OPUS_EMPTY_642);
                 ndl.play_audio_bytes(bytes)
             }
-            AudioPath::Pcm { decoder, target_channels } => {
+            AudioPath::Pcm {
+                decoder,
+                target_channels,
+            } => {
                 decoder.decode(packet, &mut self.pcm);
                 if decoder.channels == 6 && *target_channels == 2 {
                     fold_51_to_stereo(&self.pcm, &mut self.stereo_mix);
@@ -604,12 +687,81 @@ mod tests {
         // NdlVideo::setup() loads NDL -> persisted HDR must be applied immediately.
         let generation = ndl.load(3840, 2160, ndl::VIDEO_H265, 2).expect("load");
         shared.on_ndl_loaded(&ndl, generation);
-        assert_eq!(HDR_CALLS.load(Ordering::SeqCst), 1, "early HDR must be applied right after load");
+        assert_eq!(
+            HDR_CALLS.load(Ordering::SeqCst),
+            1,
+            "early HDR must be applied right after load"
+        );
 
         // Reloading NDL for 6-channel audio preserves HDR and reapplies cleanly without losing it.
         assert_eq!(ndl.ensure_channels(generation, 6), Ok(true));
         shared.reapply_pending_hdr(&ndl, generation);
-        assert_eq!(HDR_CALLS.load(Ordering::SeqCst), 2, "HDR must be re-applied across channel reload");
+        assert_eq!(
+            HDR_CALLS.load(Ordering::SeqCst),
+            2,
+            "HDR must be re-applied across channel reload"
+        );
+    }
+
+    #[test]
+    fn stale_hdr_snapshot_from_load_or_reload_cannot_overwrite_concurrent_disable() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let ndl = fake_ndl();
+        let shared = MediaShared::new(AudioConfiguration::STEREO, true);
+
+        // 1. Setup/load path: early HDR enabled before load -> load snapshots rev 1 ->
+        //    concurrent control-thread disable advances to rev 2 before load applies its snapshot.
+        shared.set_hdr_with(Some(&ndl), true, None);
+        let gen1 = ndl.load(3840, 2160, ndl::VIDEO_H265, 2).expect("load");
+        let stale_on_load = shared.publish_ndl_generation(gen1);
+        assert!(stale_on_load.info.is_some());
+
+        shared.set_hdr_with(Some(&ndl), false, None);
+        assert!(!shared.hdr_active());
+        assert_eq!(HDR_CALLS.load(Ordering::SeqCst), 0);
+
+        // Delayed application of the earlier load snapshot must be skipped.
+        shared.apply_hdr_snapshot(&ndl, gen1, stale_on_load);
+        assert_eq!(
+            HDR_CALLS.load(Ordering::SeqCst),
+            0,
+            "stale load snapshot must not apply HDR after a concurrent disable"
+        );
+
+        // 2. Reload path: HDR is active and applied, channel reload captures snapshot ->
+        //    concurrent control-thread HDR disable completes -> delayed reload snapshot must
+        //    not overwrite the disable and re-enable HDR.
+        shared.set_hdr_with(Some(&ndl), true, None);
+        assert_eq!(HDR_CALLS.load(Ordering::SeqCst), 1);
+        assert_eq!(ndl.ensure_channels(gen1, 6), Ok(true));
+        assert_eq!(HDR_CALLS.load(Ordering::SeqCst), 2);
+        let stale_on_reload = shared.snapshot_pending_hdr();
+        assert!(stale_on_reload.info.is_some());
+
+        let unloads_before_disable = UNLOAD_CALLS.load(Ordering::SeqCst);
+        shared.set_hdr_with(Some(&ndl), false, None);
+        assert!(!shared.hdr_active());
+        assert!(shared.need_idr.load(Ordering::Acquire));
+        assert_eq!(
+            UNLOAD_CALLS.load(Ordering::SeqCst),
+            unloads_before_disable + 1,
+            "leaving HDR must reload NDL back to SDR"
+        );
+
+        shared.apply_hdr_snapshot(&ndl, gen1, stale_on_reload);
+        assert_eq!(
+            HDR_CALLS.load(Ordering::SeqCst),
+            2,
+            "stale reload snapshot must not re-enable HDR after disable"
+        );
+        // Proves NDL's internal HDR state stayed None (a second None disable does not reload).
+        let unloads_after_stale = UNLOAD_CALLS.load(Ordering::SeqCst);
+        ndl.set_hdr_generation(gen1, None);
+        assert_eq!(
+            UNLOAD_CALLS.load(Ordering::SeqCst),
+            unloads_after_stale,
+            "NDL must remain in SDR after stale reload snapshot is skipped"
+        );
     }
 
     #[test]
@@ -621,7 +773,9 @@ mod tests {
         shared.on_ndl_loaded(&ndl, generation);
         shared.need_idr.store(true, Ordering::Release);
 
-        let video = NdlVideo { shared: Arc::clone(&shared) };
+        let video = NdlVideo {
+            shared: Arc::clone(&shared),
+        };
         let mut p_frame = Frame::default();
         p_frame.number = 1;
         p_frame.frame_type = FrameType::P;
@@ -680,12 +834,37 @@ mod tests {
     fn fold_51_to_stereo_mixes_center_and_surrounds_with_clamping() {
         let mut out = Vec::new();
         // Frame 0: pure FL/FR; Frame 1: loud C + surrounds that must clamp cleanly.
-        let src: [i16; 12] = [1000, -1000, 0, 500, 0, 0, 25_000, -25_000, 20_000, 0, 10_000, -10_000];
+        let src: [i16; 12] = [
+            1000, -1000, 0, 500, 0, 0, 25_000, -25_000, 20_000, 0, 10_000, -10_000,
+        ];
         fold_51_to_stereo(&src, &mut out);
         assert_eq!(out.len(), 4);
         assert_eq!(out[0], 1000);
         assert_eq!(out[1], -1000);
         assert_eq!(out[2], i16::MAX);
         assert!(out[3] < 0);
+    }
+
+    #[test]
+    fn video_setup_rejects_zero_or_negative_dimensions() {
+        let shared = MediaShared::new(AudioConfiguration::STEREO, false);
+        let mut decoder = NdlVideo {
+            shared: Arc::clone(&shared),
+        };
+        for (width, height) in [(0, 1080), (1920, 0), (-1, 1080)] {
+            let setup = VideoSetup {
+                format: nightjar_core::sdp::VIDEO_FORMAT_H264,
+                width,
+                height,
+                fps: 60,
+                chroma_packing: 0,
+                logical_width: width,
+                logical_height: height,
+                color_space: 0,
+                color_range: 0,
+            };
+            assert_eq!(decoder.setup(&setup), Err(-1));
+            assert!(!shared.take_error().is_empty());
+        }
     }
 }

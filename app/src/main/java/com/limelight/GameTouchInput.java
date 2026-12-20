@@ -361,6 +361,7 @@ final class GameTouchInput {
     // Desktop pan/zoom takes over the host gesture while retaining its own tap candidate.
     void cancelHostTouchInput() {
         fingerTouch.cancelHostTouchInput();
+        mouseInput.cancelNativePen();
     }
 
     /**

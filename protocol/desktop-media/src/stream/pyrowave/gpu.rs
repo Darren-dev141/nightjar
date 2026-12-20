@@ -2,16 +2,16 @@
 
 use std::time::Instant;
 
-use rubylight_protocol::pyrowave::{push_container, Records};
+use rubylight_protocol::pyrowave::{Records, push_container};
 
-use crate::media::Picture;
 use super::super::pyrowave_sdk::GpuConfig;
 #[cfg(not(pyrowave_metal))]
 use super::super::pyrowave_sdk::GpuDecoder;
 #[cfg(pyrowave_metal)]
 use super::super::pyrowave_sdk::metal::GpuDecoder;
 use super::super::stage_times::Stages;
-use super::{pass_records, word, Early, Failure, Output, Source};
+use super::{Early, Failure, Output, Source, pass_records, word};
+use crate::media::Picture;
 
 /// Where a Linux decode call that began at `start` splits into its submit and its wait for the
 /// GPU: when the SDK's submit returned, or `start` when that is unknown (the whole call is then
@@ -36,8 +36,11 @@ const HEADER_BIT: u32 = 0x8000_0000;
 fn push_checked(gpu: &mut GpuDecoder, packet: &[u8]) -> bool {
     if word(packet, 0) & HEADER_BIT != 0 {
         let (first, second, config) = (word(packet, 0), word(packet, 4), gpu.config());
-        if (first as usize & 0x3fff) + 1 != config.width as usize || ((first >> 14) as usize & 0x3fff) + 1 != config.height as usize
-            || (second >> 24) & 3 != 0 || (second & (1 << 26) != 0) != config.chroma444 {
+        if (first as usize & 0x3fff) + 1 != config.width as usize
+            || ((first >> 14) as usize & 0x3fff) + 1 != config.height as usize
+            || (second >> 24) & 3 != 0
+            || (second & (1 << 26) != 0) != config.chroma444
+        {
             return false;
         }
     }
@@ -67,7 +70,9 @@ impl BlockSet {
     /// Adds `index`; false if it was there already.
     pub(super) fn insert(&mut self, index: u32) -> bool {
         let (word, bit) = (index as usize / 64, 1u64 << (index % 64));
-        if word >= self.words.len() { self.words.resize(word + 1, 0); }
+        if word >= self.words.len() {
+            self.words.resize(word + 1, 0);
+        }
         self.used = self.used.max(word + 1);
         let added = self.words[word] & bit == 0;
         self.words[word] |= bit;
@@ -76,7 +81,9 @@ impl BlockSet {
     }
 
     pub(super) fn contains(&self, index: u32) -> bool {
-        self.words.get(index as usize / 64).is_some_and(|word| word & (1u64 << (index % 64)) != 0)
+        self.words
+            .get(index as usize / 64)
+            .is_some_and(|word| word & (1u64 << (index % 64)) != 0)
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -108,29 +115,74 @@ pub struct GpuStream {
 impl GpuStream {
     /// Creates the SDK decoder on `device` (the renderer's) with `slots` plane sets.
     #[cfg(windows)]
-    pub fn new(device: &windows::Win32::Graphics::Direct3D11::ID3D11Device, width: usize, height: usize, chroma444: bool, ten_bit: bool, slots: usize) -> Result<Self, String> {
-        let config = GpuConfig { width: width as u32, height: height as u32, chroma444, ten_bit, slots };
+    pub fn new(
+        device: &windows::Win32::Graphics::Direct3D11::ID3D11Device,
+        width: usize,
+        height: usize,
+        chroma444: bool,
+        ten_bit: bool,
+        slots: usize,
+    ) -> Result<Self, String> {
+        let config = GpuConfig {
+            width: width as u32,
+            height: height as u32,
+            chroma444,
+            ten_bit,
+            slots,
+        };
         GpuDecoder::new(device, config).map(Self::with_decoder)
     }
 
     /// Metal shares the renderer's command queue. Linux shares its Vulkan device when possible
     /// and otherwise uses the driver's default device (`GpuDecoder::for_renderer`).
     #[cfg(any(target_os = "linux", pyrowave_metal))]
-    pub fn new(device: *mut std::ffi::c_void, width: usize, height: usize, chroma444: bool, ten_bit: bool, slots: usize) -> Result<Self, String> {
-        let config = GpuConfig { width: width as u32, height: height as u32, chroma444, ten_bit, slots };
+    pub fn new(
+        device: *mut std::ffi::c_void,
+        width: usize,
+        height: usize,
+        chroma444: bool,
+        ten_bit: bool,
+        slots: usize,
+    ) -> Result<Self, String> {
+        let config = GpuConfig {
+            width: width as u32,
+            height: height as u32,
+            chroma444,
+            ten_bit,
+            slots,
+        };
         GpuDecoder::for_renderer(device, config).map(Self::with_decoder)
     }
 
     /// macOS: the SDK decoder on a Vulkan device of its own on the bundled KosmicKrisp driver,
     /// its planes read back for the Metal renderer (`GpuDecoder::on_own_vulkan`).
     #[cfg(all(target_os = "macos", not(pyrowave_metal)))]
-    pub fn new(width: usize, height: usize, chroma444: bool, ten_bit: bool, slots: usize) -> Result<Self, String> {
-        let config = GpuConfig { width: width as u32, height: height as u32, chroma444, ten_bit, slots };
-        GpuDecoder::on_own_vulkan(super::super::pyrowave_sdk::Api::shared()?, config).map(Self::with_decoder)
+    pub fn new(
+        width: usize,
+        height: usize,
+        chroma444: bool,
+        ten_bit: bool,
+        slots: usize,
+    ) -> Result<Self, String> {
+        let config = GpuConfig {
+            width: width as u32,
+            height: height as u32,
+            chroma444,
+            ten_bit,
+            slots,
+        };
+        GpuDecoder::on_own_vulkan(super::super::pyrowave_sdk::Api::shared()?, config)
+            .map(Self::with_decoder)
     }
 
     #[cfg(any(target_os = "ios", target_os = "tvos"))]
-    pub fn new(_width: usize, _height: usize, _chroma444: bool, _ten_bit: bool, _slots: usize) -> Result<Self, String> {
+    pub fn new(
+        _width: usize,
+        _height: usize,
+        _chroma444: bool,
+        _ten_bit: bool,
+        _slots: usize,
+    ) -> Result<Self, String> {
         Err("PyroWave GPU SDK is not available on iOS.".into())
     }
 
@@ -162,7 +214,9 @@ impl GpuStream {
     pub fn pass_summary(&self) -> Option<String> {
         // Unix (Linux and macOS): a stalled watchdog decoder is never called again.
         #[cfg(unix)]
-        if self.gpu.stalled() { return None; }
+        if self.gpu.stalled() {
+            return None;
+        }
         #[cfg(pyrowave_metal)]
         return None;
         #[cfg(not(pyrowave_metal))]
@@ -174,7 +228,9 @@ impl GpuStream {
     pub fn clock_summary(&self) -> Option<String> {
         #[cfg(target_os = "linux")]
         {
-            self.clocks.as_ref().and_then(super::super::gpu_clocks::Sampler::summary)
+            self.clocks
+                .as_ref()
+                .and_then(super::super::gpu_clocks::Sampler::summary)
         }
         #[cfg(not(target_os = "linux"))]
         None
@@ -218,19 +274,38 @@ impl GpuStream {
             self.missed_start = true;
             return;
         }
-        if self.early != Early::Active { return; }
+        if self.early != Early::Active {
+            return;
+        }
         let step = Instant::now();
         self.early_bytes += 8 + payload.len();
-        if !self.records.feed_packet(flags, payload) { self.early = Early::Failed; return; }
-        let Self { records, gpu, pushed, .. } = self;
+        if !self.records.feed_packet(flags, payload) {
+            self.early = Early::Failed;
+            return;
+        }
+        let Self {
+            records,
+            gpu,
+            pushed,
+            ..
+        } = self;
         let mut failed = false;
         records.drain_new(|index, record| {
-            if failed { return; }
-            if !push_checked(gpu, record) { failed = true; return; }
+            if failed {
+                return;
+            }
+            if !push_checked(gpu, record) {
+                failed = true;
+                return;
+            }
             pushed.insert(index);
         });
-        if failed { self.early = Early::Failed; }
-        if !self.pushed.is_empty() && self.first_block_us == 0 { self.first_block_us = nightjar_core::session::now_us(); }
+        if failed {
+            self.early = Early::Failed;
+        }
+        if !self.pushed.is_empty() && self.first_block_us == 0 {
+            self.first_block_us = nightjar_core::session::now_us();
+        }
         self.stages.add(GPU_PUSH, step);
     }
 
@@ -242,24 +317,43 @@ impl GpuStream {
         self.missed_start = false;
         self.source = Source::Frame;
         self.first_block_us = 0;
-        pass_records(&mut self.records, early == Early::Active && self.early_bytes == data.len(), data);
+        pass_records(
+            &mut self.records,
+            early == Early::Active && self.early_bytes == data.len(),
+            data,
+        );
     }
 
-    pub fn frame(&mut self, data: &[u8], evict: &mut dyn FnMut() -> bool) -> Result<Output, Failure> {
+    pub fn frame(
+        &mut self,
+        data: &[u8],
+        evict: &mut dyn FnMut() -> bool,
+    ) -> Result<Output, Failure> {
         let early = std::mem::replace(&mut self.early, Early::Off);
         let missed_start = std::mem::take(&mut self.missed_start);
-        if early == Early::Off { self.stages.reset(); }
+        if early == Early::Off {
+            self.stages.reset();
+        }
         let records_envelope = data.starts_with(&[0, 0, 0, 0]);
-        let whole_early = early == Early::Active && records_envelope && self.early_bytes == data.len();
+        let whole_early =
+            early == Early::Active && records_envelope && self.early_bytes == data.len();
         let mut slot = self.planes.acquire();
-        while slot.is_none() && evict() { slot = self.planes.acquire(); }
+        while slot.is_none() && evict() {
+            slot = self.planes.acquire();
+        }
         let Some((lease, after)) = slot else {
             // Keep the records cache current, so the frames after this one recover from it.
-            if whole_early { self.records.finish_frame(|_| true); } else if records_envelope { self.records.push_frame(data, |_| true); }
+            if whole_early {
+                self.records.finish_frame(|_| true);
+            } else if records_envelope {
+                self.records.push_frame(data, |_| true);
+            }
             return Err(Failure::NoPlanes);
         };
         if data.len() > rubylight_protocol::pyrowave::MAX_FRAME_BYTES {
-            return Err(Failure::Frame("PyroWave frame exceeds the packet budget".into()));
+            return Err(Failure::Frame(
+                "PyroWave frame exceeds the packet budget".into(),
+            ));
         }
         let mut finished = false;
         let mut source = Source::Frame;
@@ -267,13 +361,26 @@ impl GpuStream {
             // The chunks are the frame only if they add up to its envelope; the frame decides.
             if whole_early {
                 let step = Instant::now();
-                let Self { records, gpu, pushed, .. } = self;
+                let Self {
+                    records,
+                    gpu,
+                    pushed,
+                    ..
+                } = self;
                 finished = records.finish_frame(|packet| {
-                    if word(packet, 0) & HEADER_BIT != 0 || !pushed.contains(word(packet, 4) >> 8) { push_checked(gpu, packet) } else { true }
+                    if word(packet, 0) & HEADER_BIT != 0 || !pushed.contains(word(packet, 4) >> 8) {
+                        push_checked(gpu, packet)
+                    } else {
+                        true
+                    }
                 });
                 self.stages.add(GPU_PUSH, step);
             }
-            source = if finished { Source::Early } else { Source::Fallback };
+            source = if finished {
+                Source::Early
+            } else {
+                Source::Fallback
+            };
         } else if missed_start {
             source = Source::Fallback;
         }
@@ -283,19 +390,36 @@ impl GpuStream {
             self.gpu.clear();
             let Self { records, gpu, .. } = self;
             let push = |packet: &[u8]| push_checked(gpu, packet);
-            let valid = if records_envelope { records.push_frame(data, push) } else { push_container(data, push) };
+            let valid = if records_envelope {
+                records.push_frame(data, push)
+            } else {
+                push_container(data, push)
+            };
             self.stages.add(GPU_PUSH, step);
-            if !valid { return Err(Failure::Frame("Malformed PyroWave frame container, or a sequence that does not match the negotiated picture".into())); }
+            if !valid {
+                return Err(Failure::Frame("Malformed PyroWave frame container, or a sequence that does not match the negotiated picture".into()));
+            }
         }
-        let loss_percent = if records_envelope { self.records.loss_percent } else { 0.0 };
+        let loss_percent = if records_envelope {
+            self.records.loss_percent
+        } else {
+            0.0
+        };
         if !self.gpu.is_ready(true) {
             let why = "PyroWave frame holds no picture data".to_owned();
-            return Err(if loss_percent > 0.0 { Failure::Loss(why) } else { Failure::Frame(why) });
+            return Err(if loss_percent > 0.0 {
+                Failure::Loss(why)
+            } else {
+                Failure::Frame(why)
+            });
         }
         let step = Instant::now();
         #[cfg(windows)]
         let fence_value = {
-            let fence_value = self.gpu.decode(lease.set(), after).map_err(|e| Failure::Device(e.to_string()))?;
+            let fence_value = self
+                .gpu
+                .decode(lease.set(), after)
+                .map_err(|e| Failure::Device(e.to_string()))?;
             self.stages.add(GPU_SUBMIT, step);
             fence_value
         };
@@ -308,7 +432,8 @@ impl GpuStream {
                 self.gpu.decode_into(lease.set(), after)
             } else {
                 let gpu = &mut self.gpu;
-                lease.with_buffers(|[y, cb, cr]| gpu.decode([y, cb, cr]))
+                lease
+                    .with_buffers(|[y, cb, cr]| gpu.decode([y, cb, cr]))
                     .unwrap_or_else(|| Err("the plane set has no CPU buffers".into()))
                     .map(|()| 0)
             };
@@ -317,7 +442,9 @@ impl GpuStream {
                 Err(e) => {
                     // A decode that missed its deadline may still write into this set once the
                     // device comes back: the set is never given back, so nothing reads or reuses it.
-                    if self.gpu.stalled() { std::mem::forget(lease); }
+                    if self.gpu.stalled() {
+                        std::mem::forget(lease);
+                    }
                     return Err(Failure::Device(e.to_string()));
                 }
             };
@@ -334,10 +461,15 @@ impl GpuStream {
             0
         };
         self.stages.commit();
-        let first_block_us = if source == Source::Early { self.first_block_us } else { 0 };
+        let first_block_us = if source == Source::Early {
+            self.first_block_us
+        } else {
+            0
+        };
         Ok(Output {
             picture: Picture::GpuPlanes { lease, fence_value },
-            loss_percent, first_block_us,
+            loss_percent,
+            first_block_us,
         })
     }
 
@@ -375,7 +507,13 @@ mod flush_tests {
 
     #[test]
     fn flush_resets_stream_state() {
-        let config = GpuConfig { width: 1920, height: 1080, chroma444: false, ten_bit: false, slots: 4 };
+        let config = GpuConfig {
+            width: 1920,
+            height: 1080,
+            chroma444: false,
+            ten_bit: false,
+            slots: 4,
+        };
         let mut records = Records::with_geometry(config.width, config.height, config.chroma444);
         let mut early = Early::Active;
         let mut missed_start = true;

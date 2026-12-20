@@ -262,8 +262,9 @@ fn receive(stream: &UnixStream, bytes: &mut [u8]) -> std::io::Result<(usize, Opt
             if length < libc::CMSG_LEN(0) as usize { break; }
             if (*header).cmsg_level == libc::SOL_SOCKET && (*header).cmsg_type == libc::SCM_RIGHTS {
                 let descriptors = libc::CMSG_DATA(header).cast::<RawFd>();
-                let within = written.saturating_sub(descriptors as usize - start);
-                let count = (length - libc::CMSG_LEN(0) as usize).min(within) / size_of::<RawFd>();
+                let within = written.saturating_sub((descriptors as usize).saturating_sub(start));
+                let count =
+                    length.saturating_sub(libc::CMSG_LEN(0) as usize).min(within) / size_of::<RawFd>();
                 for index in 0..count {
                     let fd = OwnedFd::from_raw_fd(descriptors.add(index).read_unaligned());
                     // macOS has no MSG_CMSG_CLOEXEC: nothing this process starts inherits it.
@@ -304,7 +305,14 @@ pub fn receive_line(stream: &UnixStream, within: Duration) -> std::io::Result<(S
 /// `serve` is what launchd starts, with a connection as its stdin; `install`, `approve` and
 /// `remove` are what macOS's administrator prompt runs as root.
 pub fn main(args: impl IntoIterator<Item = std::ffi::OsString>) -> i32 {
-    let args: Vec<String> = args.into_iter().filter_map(|arg| arg.into_string().ok()).collect();
+    let Some(args) = args
+        .into_iter()
+        .map(std::ffi::OsString::into_string)
+        .collect::<Result<Vec<String>, _>>()
+        .ok()
+    else {
+        return usage();
+    };
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let layout = Layout::system();
     // Who an administrator approves a device for, and the device: `<uid> <vendor:product>`.

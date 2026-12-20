@@ -72,6 +72,7 @@ final class MediaCodecVulkanHelper {
     // The Vulkan notice (why it is unused, or that it replaces the upscaler) is shown once per stream
     private boolean vulkanNoticeShown;
     private boolean frontBufferNoticeShown;
+    private boolean frontBufferCompressionNoticeShown;
     // Frame Warp (docs/frame-warp.md): this stream's renderer, Vulkan or the GLES presenter, draws the shift.
     // False with the setting off, and then none of the Frame Warp code below runs.
     volatile boolean frameWarp;
@@ -96,6 +97,9 @@ final class MediaCodecVulkanHelper {
         if (fatal != null) failVulkan(fatal);
         if (fatal == null && wantsFrontBuffer(r.prefs, false) && vulkan.isFrontBufferUnavailable()) {
             notifyFrontBufferUnavailable();
+        }
+        if (fatal == null && wantsFrontBuffer(r.prefs, false) && vulkan.isFrontBufferCompressionUnconfirmed()) {
+            notifyFrontBufferCompressionUnconfirmed();
         }
         logVulkanDiagnostics(vulkan);
         r.colorLut.pollVulkanDomainAndStatus(vulkan);
@@ -453,6 +457,33 @@ final class MediaCodecVulkanHelper {
             frontBufferNoticeShown = true;
             showNotice(r.context.getString(R.string.vulkan_front_buffer_unavailable));
         }
+    }
+
+    /**
+     * Shown once per stream when the user opted into Vulkan front buffer and the GPU driver did
+     * not confirm disabling framebuffer compression (nightjar#399). Not muted by quiet connection
+     * warnings because it guides the user on a hardware-dependent setting they explicitly enabled.
+     */
+    void notifyFrontBufferCompressionUnconfirmed() {
+        if (!frontBufferCompressionNoticeShown) {
+            frontBufferCompressionNoticeShown = true;
+            String message = r.context.getString(R.string.vulkan_front_buffer_compression_unconfirmed);
+            LimeLog.warning(message);
+            showActionableNotice(message);
+        }
+    }
+
+    private void showActionableNotice(String message) {
+        r.activity.runOnUiThread(() -> {
+            if (r.stopping) return;
+            StreamMessages messages = StreamMessages.activeFor(r.activity);
+            if (messages != null) {
+                messages.note(message);
+                messages.alert(message, Toast.LENGTH_LONG);
+            } else {
+                Toast.makeText(r.context, message, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     // Evaluate the final stream settings. A renderer chosen automatically for full

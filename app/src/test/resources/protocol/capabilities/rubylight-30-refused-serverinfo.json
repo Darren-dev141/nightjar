@@ -57,7 +57,6 @@
     "image_clipboard": "unsupported:clipboard_permission",
     "shared_folders": "unsupported:folder_permission",
     "coop": "unsupported",
-    "neural_frame_generation": "unsupported",
     "mic_only": "unsupported",
     "continue_here": "unsupported",
     "pc_restart": "unsupported",
@@ -84,6 +83,10 @@
     "workstation_workspaces": "unsupported",
     "workstation_control": "unsupported",
     "pairing_guide": "unsupported",
-    "wifi_keep_awake": "unsupported"
+    "wifi_keep_awake": "unsupported",
+    "privacy_curtain": "unsupported",
+    "monitor_switch": "unsupported",
+    "dvr_download": "unsupported",
+    "workstation_agent": "unsupported"
   }
 }

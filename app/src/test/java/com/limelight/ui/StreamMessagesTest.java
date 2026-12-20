@@ -253,4 +253,21 @@ public class StreamMessagesTest {
         assertTrue(messages.status("hdr", ""));
         assertEquals(Arrays.asList("External display: frames are shown as soon as they arrive."), messages.notes());
     }
+
+    @Test
+    public void suppressedNoticesStayInStatusLineWithoutToastingOrClaimingHostNotices() {
+        ShadowToast.reset();
+        StreamMessages messages = new StreamMessages(context, () -> true);
+        messages.notice("pc-suppressed", HostNotices.Notice.HDR_UNAVAILABLE, "No HDR.");
+        messages.countedNotice("Profile applied.");
+        assertEquals("non-fatal notices never toast while suppressed", 0, ShadowToast.shownToastCount());
+        assertEquals(Arrays.asList("No HDR.", "Profile applied."), messages.notes());
+        assertTrue("HostNotices is not burned while suppressed",
+                HostNotices.claim(context, "pc-suppressed", HostNotices.Notice.HDR_UNAVAILABLE));
+
+        // Fatal/blocking alerts still show even while automatic notices are suppressed.
+        messages.alertForce("Connection lost.", Toast.LENGTH_LONG);
+        assertEquals(1, ShadowToast.shownToastCount());
+        assertEquals("Connection lost.", ShadowToast.getTextOfLatestToast());
+    }
 }

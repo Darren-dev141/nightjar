@@ -42,9 +42,7 @@ pub(crate) fn doctor_vrr_active(
     gamescope: bool,
     kms: bool,
 ) -> bool {
-    plan_vrr
-        && !fell_back
-        && (window_mode != config::WindowMode::Windowed || gamescope || kms)
+    plan_vrr && !fell_back && (window_mode != config::WindowMode::Windowed || gamescope || kms)
 }
 
 /// The platform this build runs on.
@@ -304,45 +302,42 @@ impl Streaming {
                     self.bitrate_busy = false;
                 }
                 match result {
-                    Ok(snapshot) => {
-                        match remedy {
-                            RemedyId::BitrateStepdown => {
-                                let kbps = if undo {
-                                    snapshot.encoder.as_ref().map_or(0, |e| e.live_bitrate_kbps)
-                                } else {
-                                    let trials = &snapshot.active_trials;
-                                    let trial = trials
-                                        .iter()
-                                        .find(|t| t.remedy == RemedyId::BitrateStepdown);
-                                    trial.map_or(0, |t| t.applied_value)
-                                };
-                                self.doctor_v2.snapshot = Some(snapshot);
-                                if kbps > 0 {
-                                    self.facts.bitrate_kbps =
-                                        i32::try_from(kbps).unwrap_or(i32::MAX);
-                                    self.bitrate_kbps = kbps;
-                                    let now = self.started.elapsed().as_millis() as u64;
-                                    if let Some(rates) = &mut self.rate_change {
-                                        rates.bitrate_set(kbps, now);
-                                    }
-                                    let mbps = doctor::number(f64::from(kbps) / 1000.0, 1);
-                                    self.show_toast(trf("PC applied {} Mbps", &[&mbps]));
+                    Ok(snapshot) => match remedy {
+                        RemedyId::BitrateStepdown => {
+                            let kbps = if undo {
+                                snapshot.encoder.as_ref().map_or(0, |e| e.live_bitrate_kbps)
+                            } else {
+                                let trials = &snapshot.active_trials;
+                                let trial = trials
+                                    .iter()
+                                    .find(|t| t.remedy == RemedyId::BitrateStepdown);
+                                trial.map_or(0, |t| t.applied_value)
+                            };
+                            self.doctor_v2.snapshot = Some(snapshot);
+                            if kbps > 0 {
+                                self.facts.bitrate_kbps = i32::try_from(kbps).unwrap_or(i32::MAX);
+                                self.bitrate_kbps = kbps;
+                                let now = self.started.elapsed().as_millis() as u64;
+                                if let Some(rates) = &mut self.rate_change {
+                                    rates.bitrate_set(kbps, now);
                                 }
-                            }
-                            RemedyId::WifiKeepAwake => {
-                                self.session.set_wifi_keepawake_uplink(!undo);
-                                self.doctor_v2.snapshot = Some(snapshot);
-                                self.show_toast(if undo {
-                                    tr("Keep Wi-Fi awake turned off").to_owned()
-                                } else {
-                                    tr("Keep Wi-Fi awake turned on for this stream").to_owned()
-                                });
-                            }
-                            RemedyId::Unknown => {
-                                self.doctor_v2.snapshot = Some(snapshot);
+                                let mbps = doctor::number(f64::from(kbps) / 1000.0, 1);
+                                self.show_toast(trf("PC applied {} Mbps", &[&mbps]));
                             }
                         }
-                    }
+                        RemedyId::WifiKeepAwake => {
+                            self.session.set_wifi_keepawake_uplink(!undo);
+                            self.doctor_v2.snapshot = Some(snapshot);
+                            self.show_toast(if undo {
+                                tr("Keep Wi-Fi awake turned off").to_owned()
+                            } else {
+                                tr("Keep Wi-Fi awake turned on for this stream").to_owned()
+                            });
+                        }
+                        RemedyId::Unknown => {
+                            self.doctor_v2.snapshot = Some(snapshot);
+                        }
+                    },
                     Err(message) => {
                         eprintln!(
                             "nightjar: stream doctor: the PC refused the {}: {message}",

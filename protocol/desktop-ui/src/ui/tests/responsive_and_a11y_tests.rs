@@ -6,9 +6,20 @@ use super::*;
 fn the_launcher_uses_a_static_canvas_without_sampling_game_art_on_navigation_or_resize() {
     let mut f = demo_frames(vec2(1280.0, 800.0));
     let host = f.hosts.list[0].id;
-    for page in [Screen::Home, Screen::Game { host, app: 1001 }, Screen::Hosts, Screen::Profiles, Screen::Settings, Screen::Controllers] {
+    for page in [
+        Screen::Home,
+        Screen::Game { host, app: 1001 },
+        Screen::Hosts,
+        Screen::Profiles,
+        Screen::Settings,
+        Screen::Controllers,
+    ] {
         f.l.go(page);
-        for (window, zoom) in [(vec2(1280.0, 800.0), 150), (vec2(960.0, 600.0), 100), (vec2(1920.0, 1080.0), 125)] {
+        for (window, zoom) in [
+            (vec2(1280.0, 800.0), 150),
+            (vec2(960.0, 600.0), 100),
+            (vec2(1920.0, 1080.0), 125),
+        ] {
             f.l.settings.ui_zoom = zoom;
             f.size = window;
             f.settle();
@@ -22,7 +33,12 @@ fn the_launcher_uses_a_static_canvas_without_sampling_game_art_on_navigation_or_
 #[test]
 fn the_pin_page_stands_on_the_stage() {
     let dir = std::env::temp_dir().join(format!("nightjar-pin-stage-{}", std::process::id()));
-    for (window, zoom) in [(vec2(1280.0, 800.0), 150), (vec2(1280.0, 800.0), 100), (vec2(1100.0, 650.0), 100), (vec2(1920.0, 1080.0), 100)] {
+    for (window, zoom) in [
+        (vec2(1280.0, 800.0), 150),
+        (vec2(1280.0, 800.0), 100),
+        (vec2(1100.0, 650.0), 100),
+        (vec2(1920.0, 1080.0), 100),
+    ] {
         for mode in [None, Some(crate::pin_lock::Mode::App)] {
             let mut f = four_pcs();
             f.l.settings.ui_zoom = zoom;
@@ -40,7 +56,12 @@ fn the_pin_page_stands_on_the_stage() {
 /// A page on the stage paints nothing more at rest.
 #[test]
 fn a_page_on_the_stage_at_rest_asks_for_no_frames() {
-    for page in [Screen::Hosts, Screen::Profiles, Screen::Settings, Screen::Help] {
+    for page in [
+        Screen::Hosts,
+        Screen::Profiles,
+        Screen::Settings,
+        Screen::Help,
+    ] {
         for (window, zoom) in [(vec2(1280.0, 800.0), 100), (vec2(1920.0, 1080.0), 100)] {
             let mut f = four_pcs();
             f.l.settings.ui_zoom = zoom;
@@ -49,7 +70,10 @@ fn a_page_on_the_stage_at_rest_asks_for_no_frames() {
             for _ in 0..12 {
                 f.settle();
             }
-            assert!(!f.ctx.has_requested_repaint(), "{page:?} at {window:?}, {zoom} % at rest asks for no frame");
+            assert!(
+                !f.ctx.has_requested_repaint(),
+                "{page:?} at {window:?}, {zoom} % at rest asks for no frame"
+            );
         }
     }
 }
@@ -66,13 +90,22 @@ fn the_pages_merge_the_library_once_and_again_when_it_changes() {
     f.settle();
     f.l.go(Screen::Home);
     f.settle();
-    assert_eq!(f.l.library.merges(), merges, "the same library on every one of these frames");
+    assert_eq!(
+        f.l.library.merges(),
+        merges,
+        "the same library on every one of these frames"
+    );
 
     // What a PC says next shows on the next frame.
-    Arc::make_mut(f.hosts.list[0].native.library.as_mut().expect("a library")).games[1].title = "Renamed".into();
+    Arc::make_mut(f.hosts.list[0].native.library.as_mut().expect("a library")).games[1].title =
+        "Renamed".into();
     f.frame(Vec::new());
     assert_eq!(f.l.library.merges(), merges + 1);
-    assert!(shows(&f, "Renamed") && !shows(&f, "Game 01"), "{:?}", f.drawn);
+    assert!(
+        shows(&f, "Renamed") && !shows(&f, "Game 01"),
+        "{:?}",
+        f.drawn
+    );
     f.frame(Vec::new());
     assert_eq!(f.l.library.merges(), merges + 1, "and is kept again");
     // So does a PC that went away, whose games can no longer be started.
@@ -85,8 +118,18 @@ fn the_pages_merge_the_library_once_and_again_when_it_changes() {
 /// the one a page lights itself from wherever that game's card is.
 #[test]
 fn a_frame_notes_the_covers_it_draws_or_needs_as_in_use() {
-    let apps: Vec<_> = (1..=150).map(|id| nightjar_policy::http::App { name: format!("App {id}"), ..game(id) }).collect();
-    let mut f = Frames::with(record("Den", true, true), Reach::Online, Some(answer(true, 0)), apps);
+    let apps: Vec<_> = (1..=150)
+        .map(|id| nightjar_policy::http::App {
+            name: format!("App {id}"),
+            ..game(id)
+        })
+        .collect();
+    let mut f = Frames::with(
+        record("Den", true, true),
+        Reach::Online,
+        Some(answer(true, 0)),
+        apps,
+    );
     f.size = vec2(1280.0, 800.0);
     let id = f.hosts.list[0].id;
     let (first, last) = (cover_texture(&f, "first"), cover_texture(&f, "last"));
@@ -121,11 +164,18 @@ fn a_cover_given_up_for_room_is_asked_for_again_whether_its_pc_is_up_or_away() {
     let id = f.hosts.list[0].id;
     let here = cover_texture(&f, "here");
     // Both were loaded, at the version their PC lists them with.
-    assert!(f.hosts.list[0].begin_art(1, "").is_some() && f.hosts.list[0].begin_art(2, "").is_some());
+    assert!(
+        f.hosts.list[0].begin_art(1, "").is_some() && f.hosts.list[0].begin_art(2, "").is_some()
+    );
     Arc::make_mut(&mut f.hosts.list[0].art).insert(1, Art::Ready(here.clone()));
     Arc::make_mut(&mut f.hosts.list[0].art).insert(2, Art::Dropped);
     let asked = |f: &Frames| -> Vec<i32> {
-        let view = View { hosts: &f.hosts, pads: &f.pads, connecting: None, waking: None };
+        let view = View {
+            hosts: &f.hosts,
+            pads: &f.pads,
+            connecting: None,
+            waking: None,
+        };
         let mut commands = Vec::new();
         let mut output = f.ctx.run_ui(egui::RawInput::default(), |ui| {
             for app in 1..=3 {
@@ -140,20 +190,34 @@ fn a_cover_given_up_for_room_is_asked_for_again_whether_its_pc_is_up_or_away() {
         apps.collect()
     };
     crate::hosts::covers_noted(&f.ctx);
-    assert_eq!(asked(&f), [2, 3], "up: the one given up, and the one never loaded");
+    assert_eq!(
+        asked(&f),
+        [2, 3],
+        "up: the one given up, and the one never loaded"
+    );
     assert!(crate::hosts::covers_noted(&f.ctx).contains(&here.id()));
     f.hosts.list[0].reach = Reach::Offline;
     assert_eq!(asked(&f), [2], "away: the one its file brings back");
-    assert!(crate::hosts::covers_noted(&f.ctx).contains(&here.id()), "a cover that is here is in use all the same");
+    assert!(
+        crate::hosts::covers_noted(&f.ctx).contains(&here.id()),
+        "a cover that is here is in use all the same"
+    );
     // On its way, it is not asked for again.
     assert!(f.hosts.list[0].begin_art(2, "").is_some());
     assert_eq!(asked(&f), [0i32; 0]);
 
     let pc = &mut f.hosts.list[0];
     pc.set_classic_apps(Some(crate::config::ClassicApps::of(&[game(3)])));
-    assert!(asked(&f).is_empty(), "a client without offline reads still waits for the PC");
+    assert!(
+        asked(&f).is_empty(),
+        "a client without offline reads still waits for the PC"
+    );
     f.hosts.list[0].offline_covers = true;
-    assert_eq!(asked(&f), [3], "try the saved tile's file before reconnecting");
+    assert_eq!(
+        asked(&f),
+        [3],
+        "try the saved tile's file before reconnecting"
+    );
     let pc = &mut f.hosts.list[0];
     assert_eq!(pc.begin_art(3, "").as_deref(), Some(""));
     Arc::make_mut(&mut pc.art).remove(&3); // ArtAway: no file
@@ -180,12 +244,23 @@ fn offline_all_games_requests_only_visible_covers_at_their_saved_versions() {
     pc.set_classic_apps(Some(crate::config::ClassicApps::of(&apps)));
     f.l.go(Screen::AllGames);
     f.settle();
-    let asked: Vec<_> = f.frame(Vec::new()).into_iter().filter_map(|command| match command {
-        Command::RequestArt { app, version, .. } => Some((app, version)),
-        _ => None,
-    }).collect();
-    assert!(!asked.is_empty() && asked.len() < 100, "only the visible rows: {asked:?}");
-    assert!(asked.iter().all(|(app, version)| version == &format!("v{app}")));
+    let asked: Vec<_> = f
+        .frame(Vec::new())
+        .into_iter()
+        .filter_map(|command| match command {
+            Command::RequestArt { app, version, .. } => Some((app, version)),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !asked.is_empty() && asked.len() < 100,
+        "only the visible rows: {asked:?}"
+    );
+    assert!(
+        asked
+            .iter()
+            .all(|(app, version)| version == &format!("v{app}"))
+    );
 }
 
 /// Dropped covers show the same temporary state as a cover being loaded.
@@ -195,7 +270,14 @@ fn a_dropped_cover_waits_for_reload() {
     let draw = |art: Option<&Art>| {
         let mut drawn = Vec::new();
         let mut output = f.ctx.run_ui(egui::RawInput::default(), |ui| {
-            let _ = super::cards::poster(ui, Id::unique("dropped-poster"), "App 1", art, super::cards::Badge::None, 150.0);
+            let _ = super::cards::poster(
+                ui,
+                Id::unique("dropped-poster"),
+                "App 1",
+                art,
+                super::cards::Badge::None,
+                150.0,
+            );
         });
         output.textures_delta.clear();
         for c in &output.shapes {
@@ -213,7 +295,10 @@ fn a_dropped_cover_waits_for_reload() {
     };
     let dropped_drawn = draw(Some(&Art::Dropped));
     let loading_drawn = draw(Some(&Art::Loading));
-    assert!(dropped_drawn.iter().any(|t| t == "App 1"), "named underneath, as a cover on its way is: {dropped_drawn:?}");
+    assert!(
+        dropped_drawn.iter().any(|t| t == "App 1"),
+        "named underneath, as a cover on its way is: {dropped_drawn:?}"
+    );
     assert_eq!(dropped_drawn, loading_drawn);
 }
 
@@ -222,11 +307,20 @@ fn a_dropped_cover_waits_for_reload() {
 #[test]
 fn no_page_draws_a_cover_larger_than_covers_are_kept_for() {
     let [w, h] = crate::hosts::COVER_POINTS;
-    assert_eq!(super::game::COVER_MAX_W, w, "the game page's cover, the largest there is");
+    assert_eq!(
+        super::game::COVER_MAX_W,
+        w,
+        "the game page's cover, the largest there is"
+    );
     assert_eq!(h, w * 1.5, "two by three, as that cover is");
-    assert!(super::launch_scene::COVER_MOST <= h, "the launch scene's cover");
+    assert!(
+        super::launch_scene::COVER_MOST <= h,
+        "the launch scene's cover"
+    );
     // The largest card, at the largest size the settings have and grown under the focus.
-    let card = super::cards::POSTER_MAX_W * crate::config::CardSize::Large.scale() * design_tokens::FOCUS_SCALE_COVER_TV.max(design_tokens::FOCUS_SCALE_COVER);
+    let card = super::cards::POSTER_MAX_W
+        * crate::config::CardSize::Large.scale()
+        * design_tokens::FOCUS_SCALE_COVER_TV.max(design_tokens::FOCUS_SCALE_COVER);
     assert!(card <= w, "{card}");
 }
 
@@ -235,15 +329,29 @@ fn no_page_draws_a_cover_larger_than_covers_are_kept_for() {
 #[test]
 fn a_start_under_way_covers_the_launcher_with_its_scene() {
     let (mut f, _) = launching();
-    for words in ["Racing Game", "Living Room PC", "Checking network profile", "Cancel"] {
+    for words in [
+        "Racing Game",
+        "Living Room PC",
+        "Checking network profile",
+        "Cancel",
+    ] {
         assert!(shows(&f, words), "{words}: {:?}", f.drawn);
     }
     assert!(!shows(&f, "PCs"), "the top bar is not drawn under it");
-    assert_eq!(f.ctx.memory(|m| m.focused()), Some(Id::unique("launch-cancel")));
+    assert_eq!(
+        f.ctx.memory(|m| m.focused()),
+        Some(Id::unique("launch-cancel"))
+    );
     let commands = f.press(Key::Enter);
-    assert!(commands.iter().any(|c| matches!(c, Command::CancelConnect)), "A or Enter cancels");
+    assert!(
+        commands.iter().any(|c| matches!(c, Command::CancelConnect)),
+        "A or Enter cancels"
+    );
     let commands = f.press(Key::Escape);
-    assert!(commands.iter().any(|c| matches!(c, Command::CancelConnect)), "so does B");
+    assert!(
+        commands.iter().any(|c| matches!(c, Command::CancelConnect)),
+        "so does B"
+    );
 }
 
 /// A pre-launch VRR advisory appears inside the launch scene without blocking the launch or
@@ -258,11 +366,16 @@ fn a_launch_notice_renders_non_blockingly_without_stealing_cancel_focus() {
     f.connecting = Some(launch);
     f.settle();
     assert!(
-        f.drawn.iter().any(|t| t.contains("Steam Performance Overlay is off")),
+        f.drawn
+            .iter()
+            .any(|t| t.contains("Steam Performance Overlay is off")),
         "launch notice must be rendered: {:?}",
         f.drawn
     );
-    assert_eq!(f.ctx.memory(|m| m.focused()), Some(Id::unique("launch-cancel")));
+    assert_eq!(
+        f.ctx.memory(|m| m.focused()),
+        Some(Id::unique("launch-cancel"))
+    );
     let commands = f.press(Key::Enter);
     assert!(commands.iter().any(|c| matches!(c, Command::CancelConnect)));
 }
@@ -273,14 +386,34 @@ fn a_launch_notice_renders_non_blockingly_without_stealing_cancel_focus() {
 fn a_failed_start_offers_try_again_its_settings_and_a_network_test() {
     let (mut f, launch) = launching();
     f.connecting = None;
-    f.l.start_failed(launch, "The PC did not answer.", Some(settings_line((1920, 1080, 60, 20_000))));
+    f.l.start_failed(
+        launch,
+        "The PC did not answer.",
+        Some(settings_line((1920, 1080, 60, 20_000))),
+    );
     f.settle();
-    for words in ["The stream could not start", "Racing Game, Living Room PC", "The PC did not answer.", "Try again", "Stream settings", "1920 × 1080 at 60 fps, 20 Mbps", "Test the network", "Back"] {
+    for words in [
+        "The stream could not start",
+        "Racing Game, Living Room PC",
+        "The PC did not answer.",
+        "Try again",
+        "Stream settings",
+        "1920 × 1080 at 60 fps, 20 Mbps",
+        "Test the network",
+        "Back",
+    ] {
         assert!(shows(&f, words), "{words}: {:?}", f.drawn);
     }
     assert!(!shows(&f, "OK"));
-    assert_eq!(f.ctx.memory(|m| m.focused()), Some(Id::unique("launch-retry")));
-    assert_eq!(f.l.message_shown().as_deref(), Some("The stream could not start: The PC did not answer."), "what --host reports");
+    assert_eq!(
+        f.ctx.memory(|m| m.focused()),
+        Some(Id::unique("launch-retry"))
+    );
+    assert_eq!(
+        f.l.message_shown().as_deref(),
+        Some("The stream could not start: The PC did not answer."),
+        "what --host reports"
+    );
     let commands = f.press(Key::Enter);
     assert!(commands.iter().any(|c| matches!(c, Command::RetryLaunch)));
     assert!(f.no_dialog(), "the scene goes on with the new start");
@@ -291,15 +424,34 @@ fn the_failed_starts_card_opens_settings_or_runs_the_test_or_goes_back() {
     let (mut f, launch) = launching();
     f.connecting = None;
     let open = |f: &mut Frames| {
-        f.l.start_failed(launch.clone(), "The PC did not answer.", Some(settings_line((1920, 1080, 60, 20_000))));
+        f.l.start_failed(
+            launch.clone(),
+            "The PC did not answer.",
+            Some(settings_line((1920, 1080, 60, 20_000))),
+        );
         f.settle();
     };
     open(&mut f);
-    let row = f.ctx.read_response(Id::unique("launch-test")).expect("the test row").rect;
+    let row = f
+        .ctx
+        .read_response(Id::unique("launch-test"))
+        .expect("the test row")
+        .rect;
     let commands = f.click_at(row.center(), egui::PointerButton::Primary);
-    assert!(commands.iter().any(|c| matches!(c, Command::TestConnection)));
-    assert!(matches!(f.l.dialog, Dialog::ConnectFailed { .. }), "the card stays for the answer");
-    let row = f.ctx.read_response(Id::unique("launch-settings")).expect("the settings row").rect;
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::TestConnection))
+    );
+    assert!(
+        matches!(f.l.dialog, Dialog::ConnectFailed { .. }),
+        "the card stays for the answer"
+    );
+    let row = f
+        .ctx
+        .read_response(Id::unique("launch-settings"))
+        .expect("the settings row")
+        .rect;
     f.click_at(row.center(), egui::PointerButton::Primary);
     assert!(f.no_dialog());
     assert_eq!(f.l.screen, Screen::Settings);
@@ -307,7 +459,11 @@ fn the_failed_starts_card_opens_settings_or_runs_the_test_or_goes_back() {
     open(&mut f);
     f.press(Key::Escape);
     assert!(f.no_dialog(), "B closes the card");
-    assert_eq!(f.l.screen, Screen::Hosts, "and the page it was started from is there again");
+    assert_eq!(
+        f.l.screen,
+        Screen::Hosts,
+        "and the page it was started from is there again"
+    );
 }
 
 /// The card says what the test found, in the row that ran it.
@@ -324,7 +480,13 @@ fn the_network_test_answers_in_its_row() {
     assert!(!shows(&f, "Stream settings"), "no settings known, no row");
     tx.send(crate::conn_test::Outcome::Blocked).unwrap();
     f.settle();
-    assert!(f.drawn.iter().any(|t| t.starts_with("Internet streaming may be blocked.")), "{:?}", f.drawn);
+    assert!(
+        f.drawn
+            .iter()
+            .any(|t| t.starts_with("Internet streaming may be blocked.")),
+        "{:?}",
+        f.drawn
+    );
 }
 
 /// Settings' Connection test while it runs: its own title and stage (the calibration keeps
@@ -332,17 +494,41 @@ fn the_network_test_answers_in_its_row() {
 #[test]
 fn the_connection_test_runs_under_its_own_name_until_cancelled() {
     let mut f = Frames::new(record("Den", true, false), Reach::Online);
-    f.l.ask(Dialog::NetworkTest { stage: "Measuring ping, jitter and loss".into(), calibrate: false });
+    f.l.ask(Dialog::NetworkTest {
+        stage: "Measuring ping, jitter and loss".into(),
+        calibrate: false,
+    });
     f.settle();
-    assert!(shows(&f, "Connection test") && shows(&f, "Measuring ping, jitter and loss") && !shows(&f, "Network test"), "{:?}", f.drawn);
+    assert!(
+        shows(&f, "Connection test")
+            && shows(&f, "Measuring ping, jitter and loss")
+            && !shows(&f, "Network test"),
+        "{:?}",
+        f.drawn
+    );
     let commands = f.press(Key::Escape);
-    assert!(commands.iter().any(|c| matches!(c, Command::CancelNetworkTest)));
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::CancelNetworkTest))
+    );
     assert!(f.no_dialog());
-    f.l.ask(Dialog::NetworkTest { stage: "Preparing frame-shaped UDP probes".into(), calibrate: true });
+    f.l.ask(Dialog::NetworkTest {
+        stage: "Preparing frame-shaped UDP probes".into(),
+        calibrate: true,
+    });
     f.settle();
-    assert!(shows(&f, "Network test") && !shows(&f, "Connection test"), "{:?}", f.drawn);
+    assert!(
+        shows(&f, "Network test") && !shows(&f, "Connection test"),
+        "{:?}",
+        f.drawn
+    );
     let commands = click_in_dialog(&mut f, "Cancel");
-    assert!(commands.iter().any(|c| matches!(c, Command::CancelNetworkTest)));
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::CancelNetworkTest))
+    );
     assert!(f.no_dialog());
 }
 
@@ -353,30 +539,82 @@ fn the_connection_test_result_shows_its_lines_and_runs_again() {
     use nightjar_policy::connection_test::Speed;
     let mut f = Frames::new(record("Den", true, false), Reach::Online);
     let host = f.hosts.list[0].id;
-    let result = |speed| crate::network_test::Connection { latency_ms: Some(2.5), jitter_ms: Some(1.0), loss_percent: Some(25.0), speed };
-    f.l.ask(Dialog::ConnectionTest { host, result: result(Some(Speed::Measured { mbps: 312.4, link_mbps: 1000 })) });
+    let result = |speed| crate::network_test::Connection {
+        latency_ms: Some(2.5),
+        jitter_ms: Some(1.0),
+        loss_percent: Some(25.0),
+        speed,
+    };
+    f.l.ask(Dialog::ConnectionTest {
+        host,
+        result: result(Some(Speed::Measured {
+            mbps: 312.4,
+            link_mbps: 1000,
+        })),
+    });
     f.settle();
     // The verdict and its next step first; the numbers wait under Details.
-    assert!(shows(&f, "Streaming will stutter") && shows(&f, "Details"), "{:?}", f.drawn);
-    assert!(!shows(&f, "Ping 2.5 ms · Jitter 1.0 ms · Loss 25.0 %"), "{:?}", f.drawn);
+    assert!(
+        shows(&f, "Streaming will stutter") && shows(&f, "Details"),
+        "{:?}",
+        f.drawn
+    );
+    assert!(
+        !shows(&f, "Ping 2.5 ms · Jitter 1.0 ms · Loss 25.0 %"),
+        "{:?}",
+        f.drawn
+    );
     let commands = f.press(Key::Enter);
-    assert!(f.no_dialog() && !commands.iter().any(|c| matches!(c, Command::NetworkTest { .. })), "OK has the focus and only closes it");
-    f.l.ask(Dialog::ConnectionTest { host, result: result(Some(Speed::Measured { mbps: 312.4, link_mbps: 1000 })) });
+    assert!(
+        f.no_dialog()
+            && !commands
+                .iter()
+                .any(|c| matches!(c, Command::NetworkTest { .. })),
+        "OK has the focus and only closes it"
+    );
+    f.l.ask(Dialog::ConnectionTest {
+        host,
+        result: result(Some(Speed::Measured {
+            mbps: 312.4,
+            link_mbps: 1000,
+        })),
+    });
     f.settle();
     click_in_dialog(&mut f, "Details");
-    for line in ["Connection test", "Ping 2.5 ms · Jitter 1.0 ms · Loss 25.0 %", "Speed 312.4 Mbps · PC link 1000 Mbps", "OK", "Try again"] {
+    for line in [
+        "Connection test",
+        "Ping 2.5 ms · Jitter 1.0 ms · Loss 25.0 %",
+        "Speed 312.4 Mbps · PC link 1000 Mbps",
+        "OK",
+        "Try again",
+    ] {
         assert!(shows(&f, line), "{line}: {:?}", f.drawn);
     }
     f.l.dialog = Dialog::None;
 
-    f.l.ask(Dialog::ConnectionTest { host, result: result(None) });
+    f.l.ask(Dialog::ConnectionTest {
+        host,
+        result: result(None),
+    });
     f.settle();
-    assert!(shows(&f, "Ping 2.5 ms · Jitter 1.0 ms · Loss 25.0 %") && !f.drawn.iter().any(|t| t.starts_with("Speed")), "a PC without a speed test: the delay alone: {:?}", f.drawn);
+    assert!(
+        shows(&f, "Ping 2.5 ms · Jitter 1.0 ms · Loss 25.0 %")
+            && !f.drawn.iter().any(|t| t.starts_with("Speed")),
+        "a PC without a speed test: the delay alone: {:?}",
+        f.drawn
+    );
     let commands = click_in_dialog(&mut f, "Try again");
     assert!(commands.iter().any(|c| matches!(c, Command::NetworkTest { host: again, calibrate: false } if *again == host)), "{} commands", commands.len());
     assert!(f.no_dialog(), "the running test's dialog follows");
 
-    f.l.ask(Dialog::ConnectionTest { host, result: result(Some(Speed::NoAnswer)) });
+    f.l.ask(Dialog::ConnectionTest {
+        host,
+        result: result(Some(Speed::NoAnswer)),
+    });
     f.settle();
-    assert!(shows(&f, "Speed not measured: the PC didn’t answer"), "{:?}", f.drawn);
+    assert!(
+        shows(&f, "Speed not measured: the PC didn’t answer"),
+        "{:?}",
+        f.drawn
+    );
 }

@@ -47,4 +47,7 @@
     <string name="ws_toolbar_agent_actions">Działania</string>
     <string name="ws_toolbar_agent_actions_desc">Pokaż lub ukryj ostatnie działania agenta AI</string>
     <string name="ws_toolbar_agent_feed_empty">Brak ostatnich działań agenta</string>
+    <string name="ws_toolbar_agent_pause">Wstrzymaj</string>
+    <string name="ws_toolbar_agent_awaiting_approval">AGENT AI PROSI O KONTROLĘ</string>
+    <string name="ws_toolbar_agent_killed">AGENT AI ZATRZYMANY — Wyłącznik awaryjny aktywny</string>
 </resources>

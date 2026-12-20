@@ -38,6 +38,21 @@ fn status_round_trips() {
     // fails if the field is dropped, renamed or stops serializing.
     assert_eq!(status.settings_note, "");
     assert_eq!(feature::STREAM_DVR, "stream.dvr");
+    assert_eq!(feature::DVR_DOWNLOAD, "stream.dvr.download");
+    assert!(rubylight_native_api::dvr::valid_clip_id(
+        "20261126-120000-replay-ab12"
+    ));
+    for bad in [
+        "",
+        "short",
+        "../secret.mp4",
+        "20261126/120000-replay",
+        "20261126\\120000-replay",
+        "20261126.120000-replay",
+        &"a".repeat(65),
+    ] {
+        assert!(!rubylight_native_api::dvr::valid_clip_id(bad), "{bad}");
+    }
 }
 
 #[test]

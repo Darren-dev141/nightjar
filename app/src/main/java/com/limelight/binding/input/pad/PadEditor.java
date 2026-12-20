@@ -76,6 +76,8 @@ final class PadEditor extends FrameLayout {
     private final float density;
     /** The mirror lock: a control's left or right twin moves and sizes with it. Off whenever the editor opens. */
     private boolean mirror;
+    /** Instant Live Test / Play Mode: lets players test-press the draft layout locally without leaving Studio. */
+    private boolean testMode;
     /**
      * The twin the change in progress carries, or null: where its centre stands beside the mirror of the changed
      * control's, in pixels, and its size as a multiple of that control's.
@@ -101,6 +103,8 @@ final class PadEditor extends FrameLayout {
 
     /** The layout before each change, the latest last, for {@link #undo}. */
     private final ArrayDeque<HistoryEntry> history = new ArrayDeque<>();
+    /** Layouts taken back by {@link #undo}, the latest last, for {@link #redo}. */
+    private final ArrayDeque<HistoryEntry> redoHistory = new ArrayDeque<>();
     /** What the latest step in {@link #history} was a run of, or null ({@link #checkpoint}). */
     private Object run;
 
@@ -303,6 +307,10 @@ final class PadEditor extends FrameLayout {
     }
 
     void finishEditing(boolean save) {
+        if (testMode) {
+            testMode = false;
+            surface.resetTestPlay();
+        }
         controller.finishEditing(save);
     }
 
@@ -331,6 +339,38 @@ final class PadEditor extends FrameLayout {
         panel.update();
     }
 
+    /** Whether the Studio surface is currently in instant Live Test / Play Mode. */
+    boolean isTestMode() {
+        return testMode;
+    }
+
+    /** Toggles instant Live Test / Play Mode right inside Studio without exiting or sending host inputs. */
+    void setTestMode(boolean on) {
+        if (on == testMode) return;
+        testMode = on;
+        carried = null;
+        run = null;
+        surface.resetTestPlay();
+        if (on) {
+            selected = null;
+            selectedZoneId = null;
+            selectedButtonId = null;
+        }
+        panel.transition();
+        panel.update();
+        surface.invalidate();
+    }
+
+    /** Whether {@code control} is currently pressed in Live Test Mode, for tests. */
+    boolean isTestPressed(PadLayout.Control control) {
+        return surface.isTestPressed(control);
+    }
+
+    /** Current stick test deflection {@code (x, y)} in Live Test Mode, for tests. */
+    float[] testStickDeflection(PadLayout.Control control) {
+        return surface.testStickDeflection(control);
+    }
+
     /**
      * Keeps the layout as it is now, before a change, for {@link #undo}. Changes that follow each other with the same
      * {@code run} (a slider's values as it is dragged) are one step; null is a step of its own.
@@ -338,24 +378,24 @@ final class PadEditor extends FrameLayout {
     void checkpoint(Object run) {
         if (run != null && run == this.run) return;
         this.run = run;
+        redoHistory.clear();
         if (history.size() == UNDO_STEPS) history.removeFirst();
         history.addLast(new HistoryEntry(draft.copy()));
     }
 
-    /** Whether {@link #undo} has a change to take back; a step that changed nothing in the end does not count. */
-    boolean canUndo() {
+    private boolean hasDistinctTop(ArrayDeque<HistoryEntry> stack) {
         String now = null;
-        while (!history.isEmpty()) {
-            HistoryEntry top = history.peekLast();
+        while (!stack.isEmpty()) {
+            HistoryEntry top = stack.peekLast();
             PadLayoutCodec.WireMatch match = PadLayoutCodec.compareWire(draft, top.layout);
             if (match == PadLayoutCodec.WireMatch.SAME) {
-                history.removeLast();
+                stack.removeLast();
                 continue;
             }
             if (match == PadLayoutCodec.WireMatch.MAYBE) {
                 if (now == null) now = draft.serialize();
                 if (top.serialized().equals(now)) {
-                    history.removeLast();
+                    stack.removeLast();
                     continue;
                 }
             }
@@ -364,15 +404,23 @@ final class PadEditor extends FrameLayout {
         return false;
     }
 
+    /** Whether {@link #undo} has a change to take back; a step that changed nothing in the end does not count. */
+    boolean canUndo() {
+        return hasDistinctTop(history);
+    }
+
+    /** Whether {@link #redo} has an undone change to re-apply. */
+    boolean canRedo() {
+        return hasDistinctTop(redoHistory);
+    }
+
     /** Whether closing with Cancel would discard either layout edits or a staged game-preset binding change. */
     boolean hasUnsavedChanges() {
         return canUndo() || !java.util.Objects.equals(initialGamePresetId, pendingGamePresetId());
     }
 
-    /** Takes the latest change back, a control and the twin it carried together. */
-    void undo() {
-        if (!canUndo()) return;
-        draft.copyFrom(history.removeLast().layout);
+    private void applySnapshot(PadLayout snapshot) {
+        draft.copyFrom(snapshot);
         run = null;
         carried = null;
         painter.setGlyph(draft.glyph());
@@ -388,6 +436,22 @@ final class PadEditor extends FrameLayout {
             selectedButtonId = null;
         }
         changed();
+    }
+
+    /** Takes the latest change back, a control and the twin it carried together. */
+    void undo() {
+        if (!canUndo()) return;
+        if (redoHistory.size() == UNDO_STEPS) redoHistory.removeFirst();
+        redoHistory.addLast(new HistoryEntry(draft.copy()));
+        applySnapshot(history.removeLast().layout);
+    }
+
+    /** Re-applies the most recently undone change. */
+    void redo() {
+        if (!canRedo()) return;
+        if (history.size() == UNDO_STEPS) history.removeFirst();
+        history.addLast(new HistoryEntry(draft.copy()));
+        applySnapshot(redoHistory.removeLast().layout);
     }
 
     /**
@@ -432,6 +496,10 @@ final class PadEditor extends FrameLayout {
     }
 
     void select(PadLayout.Control control) {
+        if (control != null && testMode) {
+            testMode = false;
+            surface.resetTestPlay();
+        }
         if (control != selected || selectedZoneId != null || selectedButtonId != null) {
             panel.transition();
             // The next slider drag is a change of its own.

@@ -5,15 +5,15 @@
 use std::sync::Arc;
 
 use super::super::*;
-use super::{EARLY_NO_RECORDS, EarlyState, early_decode, early_state, video_capabilities};
 use super::{
     ConnectError, JumboPreflight, JumboSkip, Location, asks_replace, audio_configuration,
     check_resume, frame_warp_for, hint_env, http_cause, input_only_small_refused_text,
     jumbo_fallback_text, jumbo_preflight, keep_roam_watch, link_hints, location_for_route,
-    location_override, not_paired_text, plays_714, preflight_then_launch,
-    pyrowave_link_text, pyrowave_start_line, reset_packet_size, resume_packet_size, resume_refused,
-    roam_watch, route_line, session_config, start_cause, start_failure_text, tells_host_wireless,
+    location_override, not_paired_text, plays_714, preflight_then_launch, pyrowave_link_text,
+    pyrowave_start_line, reset_packet_size, resume_packet_size, resume_refused, roam_watch,
+    route_line, session_config, start_cause, start_failure_text, tells_host_wireless,
 };
+use super::{EARLY_NO_RECORDS, EarlyState, early_decode, early_state, video_capabilities};
 use nightjar_core::connect::preflight as core_preflight;
 
 pub(crate) fn connect(
@@ -126,10 +126,11 @@ pub(crate) fn connect(
             &settings.emulated_controller,
             plan.info.capabilities.has(Feature::GamepadOverride),
         );
-        request.gamepad = (settings.controllers && !plan.mic_only && role != AppRole::RemoteMonitor)
-            .then_some(rl_gamepad)
-            .flatten()
-            .map(str::to_owned);
+        request.gamepad =
+            (settings.controllers && !plan.mic_only && role != AppRole::RemoteMonitor)
+                .then_some(rl_gamepad)
+                .flatten()
+                .map(str::to_owned);
     }
     let scm = plan
         .info
@@ -151,7 +152,9 @@ pub(crate) fn connect(
     let client_wireless = tells_host_wireless(true, supports_wireless_hint, network.wireless());
     let routed_link_mbps = network.wired_link_mbps();
     if network.wireless() && !client_wireless {
-        eprintln!("nightjar: not telling the PC the route is wireless: the PC does not support the wireless-route hint");
+        eprintln!(
+            "nightjar: not telling the PC the route is wireless: the PC does not support the wireless-route hint"
+        );
     }
     eprintln!(
         "nightjar: route to the PC: {}",
@@ -458,7 +461,12 @@ pub(crate) fn connect(
                 .with_gpu_renderer(plan.gpu_renderer)
                 .with_device(plan.device.clone()),
         ),
-        pipeline::audio_renderer(shared.clone(), passthrough, settings.mute_audio, settings.audio_output_device.clone()),
+        pipeline::audio_renderer(
+            shared.clone(),
+            passthrough,
+            settings.mute_audio,
+            settings.audio_output_device.clone(),
+        ),
         Arc::new(pipeline::Events::new(shared.clone())),
         interrupt,
     )
@@ -476,18 +484,15 @@ pub(crate) fn connect(
         })
         .flatten();
         let packed_refused = nightjar_core::full_chroma::restarts_without(packed444, e.code)
-            || packed_refused_by_host_failure(
-                packed444,
-                e.stage,
-                e.code,
-                host_failure.as_deref(),
-            );
+            || packed_refused_by_host_failure(packed444, e.stage, e.code, host_failure.as_deref());
         ConnectError {
             retryable: !e.video_abandoned && recovery::transient_start(e.stage, e.code),
             cause: start_cause(e.stage),
-            message: start_failure_text(format!("Could not start the stream: {e}"), e.stage, || {
-                plan.recovery.is_none().then_some(host_failure).flatten()
-            }),
+            message: start_failure_text(
+                format!("Could not start the stream: {e}"),
+                e.stage,
+                || plan.recovery.is_none().then_some(host_failure).flatten(),
+            ),
             asks_replace: false,
             moved_to: None,
             packed_refused,
@@ -530,11 +535,14 @@ pub(crate) fn connect(
             .host_control_messages
             .contains(&nightjar_core::frame_warp::FRAME_WARP_REQUEST_MESSAGE_TYPE)
     });
-    let frame_warp_refused = if settings.frame_warp && role == AppRole::Stream && frame_warp.is_none() {
-        super::super::frame_warp_v2::Refusal::of(plan.info.capabilities.availability(Feature::FrameWarp))
-    } else {
-        super::super::frame_warp_v2::Refusal::None
-    };
+    let frame_warp_refused =
+        if settings.frame_warp && role == AppRole::Stream && frame_warp.is_none() {
+            super::super::frame_warp_v2::Refusal::of(
+                plan.info.capabilities.availability(Feature::FrameWarp),
+            )
+        } else {
+            super::super::frame_warp_v2::Refusal::None
+        };
     let mut facts = Facts {
         frame_warp,
         frame_warp_refused,
@@ -617,10 +625,14 @@ pub(crate) fn connect(
             && role == AppRole::Stream,
         rate_change: rate_change::offered(&outcome.host_control_messages, role),
         stream_dvr: plan.info.capabilities.has(Feature::StreamDvr)
-            && outcome.host_control_messages.contains(&rubylight_protocol::stream_dvr::DVR_STATE_MESSAGE_TYPE)
+            && outcome
+                .host_control_messages
+                .contains(&rubylight_protocol::stream_dvr::DVR_STATE_MESSAGE_TYPE)
             && role == AppRole::Stream,
         party_audio: plan.info.capabilities.has(Feature::PartyAudio) && role == AppRole::Stream,
-        party_audio_control: outcome.host_control_messages.contains(&rubylight_protocol::party_audio::PARTY_AUDIO_CONTROL_MESSAGE_TYPE),
+        party_audio_control: outcome
+            .host_control_messages
+            .contains(&rubylight_protocol::party_audio::PARTY_AUDIO_CONTROL_MESSAGE_TYPE),
         usb: if !settings.usb_forwarding {
             Availability::Unknown
         } else if !usb_ask_started {
@@ -629,7 +641,9 @@ pub(crate) fn connect(
             crate::usb::availability(&plan.info.capabilities, Some(native))
         } else {
             // Defer waiting on slow/stalled hosts to Streaming::pump so connect readiness never blocks on USB metadata.
-            shared.usb_pending.store(true, std::sync::atomic::Ordering::Release);
+            shared
+                .usb_pending
+                .store(true, std::sync::atomic::Ordering::Release);
             Availability::Unknown
         },
         touch: outcome.sunshine_feature_flags
@@ -666,10 +680,22 @@ pub(crate) fn connect(
                 .map(|n| n.capabilities.host.version.clone())
                 .filter(|s| !s.is_empty())
                 .or_else(|| plan.info.app_version.clone().filter(|s| !s.is_empty())),
-            os: plan.native.as_ref().and_then(|n| n.capabilities.host.os.clone()),
-            gpu: plan.native.as_ref().and_then(|n| n.capabilities.host.gpu.clone()),
-            gpu_driver: plan.native.as_ref().and_then(|n| n.capabilities.host.gpu_driver.clone()),
-            git_commit: plan.native.as_ref().and_then(|n| n.capabilities.host.git_commit.clone()),
+            os: plan
+                .native
+                .as_ref()
+                .and_then(|n| n.capabilities.host.os.clone()),
+            gpu: plan
+                .native
+                .as_ref()
+                .and_then(|n| n.capabilities.host.gpu.clone()),
+            gpu_driver: plan
+                .native
+                .as_ref()
+                .and_then(|n| n.capabilities.host.gpu_driver.clone()),
+            git_commit: plan
+                .native
+                .as_ref()
+                .and_then(|n| n.capabilities.host.git_commit.clone()),
         },
     };
     let reported = plan.info.server_codec_mode_support;

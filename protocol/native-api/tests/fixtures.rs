@@ -5,15 +5,14 @@ use rubylight_native_api::error::{ErrorBody, ErrorCode};
 use rubylight_native_api::files::{FileList, Uploaded};
 use rubylight_native_api::folders::{EntryKind, FolderAccess, FolderEntries, FolderList};
 use rubylight_native_api::library::Library;
-use rubylight_native_api::neural::{self, Neural};
 use rubylight_native_api::pairing::{PairingApprove, PairingDeny, PairingRequests};
 use rubylight_native_api::power::{Power, PowerRequest, Update};
 use rubylight_native_api::radeon::{Change, ControlState, Kind, Radeon, SettingsWrite, Value};
 use rubylight_native_api::session::{ActionId, LauncherKind, Owner, ProfileState, Session, State};
-use rubylight_native_api::{feature, folders, usb, API_VERSION, PREFIX, SERVERINFO_FIELD};
-use serde::de::DeserializeOwned;
+use rubylight_native_api::{API_VERSION, PREFIX, SERVERINFO_FIELD, feature, folders, usb};
 use serde::Serialize;
-use serde_json::{json, Value as Json};
+use serde::de::DeserializeOwned;
+use serde_json::{Value as Json, json};
 
 fn fixture(name: &str) -> String {
     let path = format!("{}/tests/fixtures/{name}.json", env!("CARGO_MANIFEST_DIR"));
@@ -45,15 +44,19 @@ fn capabilities_round_trip() {
     let capabilities: Capabilities = round_trip("capabilities");
     assert_eq!(capabilities.api_version, API_VERSION);
     assert!(capabilities.features.iter().any(|f| f == feature::LIBRARY));
-    assert!(capabilities
-        .features
-        .iter()
-        .any(|f| f == feature::CLOSE_GAME));
+    assert!(
+        capabilities
+            .features
+            .iter()
+            .any(|f| f == feature::CLOSE_GAME)
+    );
     assert!(capabilities.permissions.launch && !capabilities.permissions.host_control);
-    assert!(capabilities
-        .features
-        .iter()
-        .any(|f| f == feature::FILES_UPLOAD));
+    assert!(
+        capabilities
+            .features
+            .iter()
+            .any(|f| f == feature::FILES_UPLOAD)
+    );
     assert!(capabilities.permissions.file_upload && !capabilities.permissions.file_download);
     assert!(!capabilities.permissions.usb && !capabilities.permissions.shared_folders);
     assert!(capabilities.host.os.is_none());
@@ -71,7 +74,10 @@ fn capabilities_host_diagnostics_fields_are_additive_and_optional() {
     host.insert("gpu_driver".into(), json!("32.0.12033.1030"));
     host.insert("git_commit".into(), json!("abc1234"));
     let parsed: Capabilities = serde_json::from_value(value.clone()).unwrap();
-    assert_eq!(parsed.host.os.as_deref(), Some("Windows 11 24H2 (26100.3476)"));
+    assert_eq!(
+        parsed.host.os.as_deref(),
+        Some("Windows 11 24H2 (26100.3476)")
+    );
     assert_eq!(parsed.host.gpu.as_deref(), Some("AMD Radeon RX 9070 XT"));
     assert_eq!(parsed.host.gpu_driver.as_deref(), Some("32.0.12033.1030"));
     assert_eq!(parsed.host.git_commit.as_deref(), Some("abc1234"));
@@ -522,10 +528,12 @@ fn choice_settings_carry_options() {
     }))
     .unwrap();
     assert!(without.options.is_empty());
-    assert!(serde_json::to_value(&without)
-        .unwrap()
-        .get("options")
-        .is_none());
+    assert!(
+        serde_json::to_value(&without)
+            .unwrap()
+            .get("options")
+            .is_none()
+    );
 }
 
 #[test]
@@ -561,48 +569,6 @@ fn power_and_update_round_trip() {
     assert_eq!((refused, refused.status()), (ErrorCode::HostInUse, 409));
     assert_eq!(ErrorCode::TokenExpired.status(), 409);
     assert_eq!(ErrorCode::UpdateUnavailable.status(), 409);
-}
-
-/// `GET /neural`: one switch by its id, what its state needs, and the job.
-#[test]
-fn neural_round_trips_and_a_write_names_no_file() {
-    let state: Neural = round_trip("neural");
-    let switch = &state.switches[0];
-    assert_eq!(switch.id, neural::FRAME_GENERATION);
-    assert_eq!(switch.state, ControlState::NeedsExternalSetup);
-    assert_eq!(state.job.as_ref().unwrap().phase, neural::Phase::Failed);
-    // A newer host's state, action and phase read as unknown.
-    let newer: Neural = serde_json::from_value(json!({
-        "app": "a", "accepted": false,
-        "switches": [{"id": "upscaling", "state": "later", "on": false}],
-        "job": {"action": "tune", "phase": "warming"}
-    }))
-    .unwrap();
-    assert_eq!(newer.switches[0].state, ControlState::Unknown);
-    let job = newer.job.unwrap();
-    assert_eq!(
-        (job.action, job.phase),
-        (neural::Action::Unknown, neural::Phase::Unknown)
-    );
-    assert!(!newer.replaces_earlier_upscaling);
-    // A write is strict: no program path, no unknown field.
-    let write: neural::SettingsWrite = serde_json::from_str(
-        r#"{"app":"a","switch":"frame_generation","on":true,"accept_notice":true}"#,
-    )
-    .unwrap();
-    assert!(write.accept_notice);
-    assert!(serde_json::from_str::<neural::SettingsWrite>(
-        r#"{"app":"a","switch":"frame_generation","on":true,"exe":"C:\x.exe"}"#
-    )
-    .is_err());
-    assert_eq!(
-        serde_json::to_string(&neural::SettingsWrite {
-            accept_notice: false,
-            ..write
-        })
-        .unwrap(),
-        r#"{"app":"a","switch":"frame_generation","on":true}"#
-    );
 }
 
 #[test]
@@ -641,8 +607,8 @@ fn stream_doctor_round_trips() {
 #[test]
 fn hub_snapshot_round_trips_and_profile_write_stays_strict() {
     use rubylight_native_api::hub::{
-        HubSnapshot, ProfileDeleteResult, ProfileScope, ProfileWrite, StreamProfileSpec,
-        SNAPSHOT_SCHEMA_VERSION,
+        HubSnapshot, ProfileDeleteResult, ProfileScope, ProfileWrite, SNAPSHOT_SCHEMA_VERSION,
+        StreamProfileSpec,
     };
     let snapshot: HubSnapshot = round_trip("hub_snapshot");
     assert_eq!(snapshot.schema_version, SNAPSHOT_SCHEMA_VERSION);
@@ -674,19 +640,115 @@ fn hub_snapshot_round_trips_and_profile_write_stays_strict() {
     assert_eq!(legacy.upscaling.as_deref(), Some("sgsr1"));
 
     // Write request rejects unknown fields loudly.
-    assert!(serde_json::from_value::<ProfileWrite>(json!({
-        "scope": "device",
-        "name": "OK"
-    }))
-    .is_ok());
-    assert!(serde_json::from_value::<ProfileWrite>(json!({
-        "scope": "device",
-        "name": "Bad",
-        "extra_typo": true
-    }))
-    .is_err());
+    assert!(
+        serde_json::from_value::<ProfileWrite>(json!({
+            "scope": "device",
+            "name": "OK"
+        }))
+        .is_ok()
+    );
+    assert!(
+        serde_json::from_value::<ProfileWrite>(json!({
+            "scope": "device",
+            "name": "Bad",
+            "extra_typo": true
+        }))
+        .is_err()
+    );
 
     let deleted: ProfileDeleteResult =
         serde_json::from_str(r#"{"deleted":true,"snapshot_revision":43}"#).unwrap();
     assert!(deleted.deleted && deleted.snapshot_revision == 43);
+}
+
+#[test]
+fn monitor_switch_round_trips_and_request_stays_strict() {
+    use rubylight_native_api::monitor_switch::{StreamDisplaysResponse, SwitchDisplayRequest};
+    let response: StreamDisplaysResponse = round_trip("monitor_switch");
+    assert!(response.eligible);
+    assert_eq!(response.displays.len(), 2);
+    assert_eq!(feature::MONITOR_SWITCH, "session.monitor_switch");
+    assert_eq!(feature::PRIVACY_CURTAIN, "session.privacy_curtain");
+    assert_eq!(feature::DVR_DOWNLOAD, "stream.dvr.download");
+
+    let req: SwitchDisplayRequest =
+        serde_json::from_value(json!({"name": r"\\.\DISPLAY2"})).unwrap();
+    assert_eq!(req.name, r"\\.\DISPLAY2");
+    assert!(
+        serde_json::from_value::<SwitchDisplayRequest>(
+            json!({"name": r"\\.\DISPLAY2", "index": 2})
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn workstation_agent_round_trips_and_action_request_stays_strict() {
+    use rubylight_native_api::workstation_agent::{
+        WorkstationAgentAction, WorkstationAgentActionRequest, WorkstationAgentState,
+        WorkstationAgentStatus,
+    };
+    let status: WorkstationAgentStatus = round_trip("workstation_agent");
+    assert!(status.available);
+    assert_eq!(status.state, WorkstationAgentState::Active);
+    assert!(status.active && !status.paused && !status.awaiting_approval && !status.killed);
+    assert_eq!(status.control_session_id.as_deref(), Some("spectator-1"));
+    assert_eq!(status.pending_request_id, None);
+    assert_eq!(status.agent_name.as_deref(), Some("MCP Computer Use"));
+    assert_eq!(status.audit_tail.len(), 2);
+    assert_eq!(feature::WORKSTATION_AGENT, "workstation_agent");
+
+    let mut awaiting_json: Json = serde_json::from_str(&fixture("workstation_agent")).unwrap();
+    awaiting_json["state"] = json!("awaiting_approval");
+    awaiting_json["active"] = json!(false);
+    awaiting_json["awaiting_approval"] = json!(true);
+    awaiting_json["pending_request_id"] = json!("req-7");
+    let awaiting_status: WorkstationAgentStatus =
+        serde_json::from_value(awaiting_json.clone()).unwrap();
+    assert_eq!(awaiting_status.pending_request_id.as_deref(), Some("req-7"));
+    assert_eq!(
+        serde_json::to_value(&awaiting_status).unwrap(),
+        awaiting_json
+    );
+
+    let req: WorkstationAgentActionRequest =
+        serde_json::from_value(json!({"action": "takeover"})).unwrap();
+    assert_eq!(req.action, WorkstationAgentAction::Takeover);
+    assert_eq!(req.request_id, None);
+    assert_eq!(
+        serde_json::to_value(&req).unwrap(),
+        json!({"action": "takeover"})
+    );
+
+    let approve_req: WorkstationAgentActionRequest =
+        serde_json::from_value(json!({"action": "approve", "request_id": "req-7"})).unwrap();
+    assert_eq!(approve_req.action, WorkstationAgentAction::Approve);
+    assert_eq!(approve_req.request_id.as_deref(), Some("req-7"));
+    assert_eq!(
+        serde_json::to_value(&approve_req).unwrap(),
+        json!({"action": "approve", "request_id": "req-7"})
+    );
+
+    assert!(
+        serde_json::from_value::<WorkstationAgentActionRequest>(
+            json!({"action": "takeover", "extra": true})
+        )
+        .is_err()
+    );
+    assert!(
+        serde_json::from_value::<WorkstationAgentActionRequest>(
+            json!({"action": "approve", "request_id": "req-7", "extra": true})
+        )
+        .is_err()
+    );
+    assert!(
+        serde_json::from_value::<WorkstationAgentActionRequest>(json!({"action": "unknown"}))
+            .is_err()
+    );
+
+    let mut newer: Json = serde_json::from_str(&fixture("workstation_agent")).unwrap();
+    newer["state"] = json!("sandboxed");
+    newer["future_flag"] = json!(true);
+    let parsed: WorkstationAgentStatus = serde_json::from_value(newer).unwrap();
+    assert_eq!(parsed.state, WorkstationAgentState::Unknown);
 }

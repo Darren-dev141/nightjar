@@ -5,6 +5,8 @@ import android.text.TextUtils;
 import android.view.View;
 import android.widget.TextView;
 
+import androidx.core.view.ViewCompat;
+
 import com.limelight.R;
 import com.limelight.ui.IgdbRatingRingView;
 
@@ -41,16 +43,25 @@ final class GameDetailFactsBinder {
         releasePublisher = activity.findViewById(R.id.detail_meta_release_publisher);
         factsLines = activity.findViewById(R.id.detail_meta_facts_lines);
         if (synopsisCard != null && synopsisText != null) {
+            updateSynopsisState();
             synopsisCard.setOnClickListener(v -> {
                 synopsisExpanded = !synopsisExpanded;
                 synopsisText.setMaxLines(synopsisExpanded ? Integer.MAX_VALUE : 5);
+                updateSynopsisState();
             });
         }
+    }
+
+    private void updateSynopsisState() {
+        if (synopsisCard == null) return;
+        ViewCompat.setStateDescription(synopsisCard,
+                activity.getString(synopsisExpanded ? R.string.native_on : R.string.native_off));
     }
 
     /** Hides all IGDB detail cards (e.g. while switching or before facts arrive). */
     void clear() {
         synopsisExpanded = false;
+        updateSynopsisState();
         if (synopsisCard != null) synopsisCard.setVisibility(View.GONE);
         if (ratingsCard != null) ratingsCard.setVisibility(View.GONE);
         if (metadataCard != null) metadataCard.setVisibility(View.GONE);

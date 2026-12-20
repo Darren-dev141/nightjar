@@ -1,7 +1,7 @@
 //! Field-wise read, write, and diff dispatch for [`Settings`], avoiding full-struct JSON
 //! round-trips in [`super::Overrides`] and per-frame UI checks.
 
-use super::{migrate, Settings};
+use super::{Settings, migrate};
 
 macro_rules! settings_fields {
     (
@@ -334,6 +334,7 @@ settings_fields!(
     bool back_opens_menu,
     bool back_as_guide,
     bool controller_mouse,
+    bool gamepad_radial_wheel,
     bool mouse_fixed_step,
     bool gamepad_touchpad_as_mouse,
     bool disable_rumble,
@@ -400,7 +401,9 @@ mod tests {
     fn bool_field_matches_every_serialized_bool_setting() {
         let defaults = Settings::default();
         let serialized = serde_json::to_value(&defaults).expect("serialize default Settings");
-        let object = serialized.as_object().expect("Settings serializes as JSON object");
+        let object = serialized
+            .as_object()
+            .expect("Settings serializes as JSON object");
         let mut bool_count = 0;
         for (key, value) in object {
             match value.as_bool() {
@@ -421,7 +424,10 @@ mod tests {
                 }
             }
         }
-        assert!(bool_count >= 50, "expected all boolean Settings fields, found {bool_count}");
+        assert!(
+            bool_count >= 50,
+            "expected all boolean Settings fields, found {bool_count}"
+        );
         assert_eq!(defaults.bool_field("unknown_setting_key"), None);
 
         let mut flipped = defaults;

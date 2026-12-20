@@ -49,6 +49,45 @@ public final class DisplayFrameRatePolicy {
         return arrSupported && (vrr || !arrFixedTiming);
     }
 
+    /**
+     * Whether {@code unlockFps} asks for a stream frame rate above Android's reported display
+     * refresh rate (e.g. an Android 14 TV reporting 60 Hz UI mode while streaming 90/120 fps,
+     * nightjar#379). Kept separate from {@link #vrrOffered} so pre-Android 16 / non-ARR devices
+     * never advertise broken OS VRR while still pacing unlocked streams free of a slower reported
+     * vsync grid.
+     */
+    public static boolean unlockedExceedsDisplayRefresh(boolean unlockFps, int streamFpsMilliHz,
+            float reportedDisplayMaxHz) {
+        if (!unlockFps || reportedDisplayMaxHz <= 0f
+                || streamFpsMilliHz < FramePacingPolicy.MIN_FPS_MILLI_HZ
+                || streamFpsMilliHz > FramePacingPolicy.MAX_FPS_MILLI_HZ) {
+            return false;
+        }
+        long displayIntervalNs = (long) (1_000_000_000.0 / reportedDisplayMaxHz);
+        return FramePacingPolicy.streamExceedsDisplayRefresh(streamFpsMilliHz, displayIntervalNs);
+    }
+
+    /**
+     * Whether {@link HostFrameClock} paces decoded frames: either VRR is active or
+     * {@link #unlockedExceedsDisplayRefresh} applies.
+     */
+    public static boolean usesHostFrameTimes(boolean vrr, boolean unlockFps, int streamFpsMilliHz,
+            float reportedDisplayMaxHz) {
+        return vrr || unlockedExceedsDisplayRefresh(unlockFps, streamFpsMilliHz, reportedDisplayMaxHz);
+    }
+
+    /**
+     * Whether {@link HostFrameClock} should use adaptive jitter bounds ({@code PresentClock}
+     * adaptive knee/spread) instead of tight fixed-grid percentile bounds: true when Android ARR is
+     * active or when {@link #unlockedExceedsDisplayRefresh} paces frames free of Android's slower
+     * reported vsync grid (nightjar#379).
+     */
+    public static boolean hostClockAdaptive(boolean arrAdaptiveInUse, boolean unlockFps,
+            int streamFpsMilliHz, float reportedDisplayMaxHz) {
+        return arrAdaptiveInUse
+                || unlockedExceedsDisplayRefresh(unlockFps, streamFpsMilliHz, reportedDisplayMaxHz);
+    }
+
     public static boolean vrrOffered(Context context) {
         if (vrrOfferedOverride != null) return vrrOfferedOverride;
         return arrScreen(context);

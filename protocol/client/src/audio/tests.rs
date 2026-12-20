@@ -780,3 +780,474 @@ fn decrypt_failure_emits_lost_for_plc_in_cbc_and_aead() {
     assert_eq!(played_aead[2].as_deref(), Some(&[7u8; 32][..]));
     assert_eq!(played_aead[3].as_deref(), Some(&[8u8; 32][..]));
 }
+
+fn make_spoofed_fec(
+    fec_index: u8,
+    base_seq: u16,
+    base_timestamp: u32,
+    ssrc: u32,
+    shard_len: usize,
+) -> Vec<u8> {
+    let mut fec = vec![0x80, 127];
+    fec.extend_from_slice(
+        &base_seq
+            .wrapping_add(4 + u16::from(fec_index))
+            .to_be_bytes(),
+    );
+    fec.extend_from_slice(&[0; 8]);
+    fec.push(fec_index);
+    fec.push(97);
+    fec.extend_from_slice(&base_seq.to_be_bytes());
+    fec.extend_from_slice(&base_timestamp.to_be_bytes());
+    fec.extend_from_slice(&ssrc.to_be_bytes());
+    fec.extend(std::iter::repeat_n(0xA5, shard_len));
+    fec
+}
+
+fn make_aead_audio_packets(
+    key: [u8; 16],
+    key_id: u32,
+    count: usize,
+    payload_len: usize,
+) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
+    use rubylight_wire::aead_media::{AudioAeadSealer, MediaSuite};
+    let mut sealer = AudioAeadSealer::new(MediaSuite::Aes128Gcm, &key, key_id);
+    let mut plaintexts = Vec::with_capacity(count);
+    let mut packets = Vec::with_capacity(count);
+    for seq in 0..count {
+        let pt: Vec<u8> = (0..payload_len)
+            .map(|i| ((seq as u8).wrapping_mul(31)) ^ (i as u8))
+            .collect();
+        let mut pkt = Vec::new();
+        sealer
+            .seal_rtp(97, (seq as u32) * 5, &pt, &mut pkt)
+            .unwrap();
+        plaintexts.push(pt);
+        packets.push(pkt);
+    }
+    (plaintexts, packets)
+}
+
+#[test]
+fn oos_64_block_deadlock_drains_stalled_head_and_recovers() {
+    use rubylight_wire::aead_media::MediaSuite;
+
+    // 1) Non-AEAD: 64 blocks accumulate within wait_us while received_oos_data is true; once
+    // now_us passes wait_us, arriving packets past MAX_FEC_BLOCKS must still drain the stalled
+    // head instead of deadlocking forever.
+    let make_plain = |seq: u16| {
+        let mut p = vec![0x80, 97];
+        p.extend_from_slice(&seq.to_be_bytes());
+        p.extend_from_slice(&(u32::from(seq) * 5).to_be_bytes());
+        p.extend_from_slice(&[0; 4]);
+        p.extend_from_slice(&[(seq & 0xFF) as u8; 40]);
+        p
+    };
+    let mut rx = AudioReceiver::new(config());
+    rx.packets_to_drop = 0;
+    // Sync on block 1 (seq 4..=7), then deliver an old OOS packet (seq 1) so received_oos_data=true.
+    for seq in [0u16, 4, 5, 6, 7, 1] {
+        rx.receive(&make_plain(seq), 0, &mut |_| {});
+    }
+    // Head block 2 (seq 8..=11) is missing seq 8; seq 9 holds the head open.
+    rx.receive(&make_plain(9), 0, &mut |_| {});
+    // Fill remaining 63 slots (blocks 3..=65, seq 12..=263) within wait_us (t = 1_000 us).
+    for blk in 0..(queue::MAX_FEC_BLOCKS - 1) {
+        let base = 12 + (blk as u16) * 4;
+        for off in 0..4u16 {
+            rx.receive(&make_plain(base + off), 1_000, &mut |_| {});
+        }
+    }
+    assert_eq!(rx.queue.blocks_len(), queue::MAX_FEC_BLOCKS);
+
+    // Advance past wait_us (30 ms) and send packets for blocks 66..=68; the stalled head must
+    // drain immediately and unblock subsequent audio rather than returning Queued forever.
+    let mut drained = Vec::new();
+    for seq in 268..=279u16 {
+        rx.receive(
+            &make_plain(seq),
+            50_000 + u64::from(seq) * 5_000,
+            &mut |out| {
+                drained.push(match out {
+                    AudioOutput::Packet(p) => Some(p.to_vec()),
+                    AudioOutput::Lost => None,
+                });
+            },
+        );
+    }
+    assert!(
+        !drained.is_empty(),
+        "stalled 64-block OOS queue must drain once wait_us elapses"
+    );
+    assert!(
+        drained
+            .iter()
+            .any(|p| p.as_deref() == Some(&[12u8; 40][..])),
+        "packets queued behind stalled head must play after head drains"
+    );
+    assert!(
+        rx.queue.blocks_len() < queue::MAX_FEC_BLOCKS,
+        "queue must free capacity after draining stalled head"
+    );
+
+    // 2) AEAD: 64 authenticated blocks filled at the same timestamp while received_oos_data is
+    // true must force-drain the stalled head when the 65th authenticated block arrives.
+    let key = [0x33u8; 16];
+    let (pts, pkts) = make_aead_audio_packets(key, 7, (queue::MAX_FEC_BLOCKS + 4) * 4 + 8, 32);
+    let mut rx_aead = AudioReceiver::new(config());
+    rx_aead.enable_aead(MediaSuite::Aes128Gcm, key, 7);
+    rx_aead.packets_to_drop = 0;
+    // Sync on block 1 (seq 4..=7), then deliver an authenticated late OOS packet (seq 1) so
+    // received_oos_data becomes true and the queue waits on missing head packets within wait_us.
+    for seq in [0usize, 4, 5, 6, 7, 1] {
+        rx_aead.receive(&pkts[seq], 0, &mut |_| {});
+    }
+    // Missing seq 8 at head, then fill 63 more blocks (seq 12..=263) at t = 0.
+    rx_aead.receive(&pkts[9], 0, &mut |_| {});
+    for pkt in &pkts[12..(12 + (queue::MAX_FEC_BLOCKS - 1) * 4)] {
+        rx_aead.receive(pkt, 0, &mut |_| {});
+    }
+    assert_eq!(rx_aead.queue.blocks_len(), queue::MAX_FEC_BLOCKS);
+    let mut aead_out = Vec::new();
+    let overflow_base = 12 + (queue::MAX_FEC_BLOCKS - 1) * 4;
+    for pkt in &pkts[overflow_base..(overflow_base + 4)] {
+        rx_aead.receive(pkt, 0, &mut |out| {
+            aead_out.push(match out {
+                AudioOutput::Packet(p) => Some(p.to_vec()),
+                AudioOutput::Lost => None,
+            });
+        });
+    }
+    assert!(
+        aead_out
+            .iter()
+            .any(|p| p.as_deref() == Some(pts[12].as_slice())),
+        "AEAD 64-block queue must drain stalled head and play buffered blocks"
+    );
+}
+
+#[test]
+fn aead_spoofed_far_future_fec_cannot_blackout_audio() {
+    use rubylight_wire::aead_media::MediaSuite;
+
+    let key = [0x51u8; 16];
+    let (pts, pkts) = make_aead_audio_packets(key, 11, 20, 40);
+    let shard_len = pkts[0].len() - 12;
+
+    let mut rx = AudioReceiver::new(config());
+    rx.enable_aead(MediaSuite::Aes128Gcm, key, 11);
+    rx.packets_to_drop = 0;
+
+    // Sync and finish block 1 (seq 4..=7); queue now expects seq 8 with empty blocks.
+    let played1 = run(
+        &mut rx,
+        &[
+            pkts[0].clone(),
+            pkts[4].clone(),
+            pkts[5].clone(),
+            pkts[6].clone(),
+            pkts[7].clone(),
+        ],
+    );
+    assert_eq!(played1.len(), 4);
+
+    // Inject spoofed +32764 far-future FEC packet (would previously advance next_rtp_seq by
+    // 32764 and cause a 2.7-minute audio blackout), plus consecutive spoofed FEC blocks
+    // (verifying unauthenticated FEC cannot force discontinuity to advance next_rtp_seq).
+    let spoof_far = make_spoofed_fec(0, 8u16.wrapping_add(32764), 0, 0, shard_len);
+    let spoof_20 = make_spoofed_fec(0, 20, 20 * 5, 0, shard_len);
+    let spoof_24 = make_spoofed_fec(0, 24, 24 * 5, 0, shard_len);
+    let spoof_out = run(&mut rx, &[spoof_far, spoof_20, spoof_24]);
+    assert!(
+        spoof_out.is_empty(),
+        "unauthenticated FEC packets must not emit Lost or advance playback"
+    );
+
+    // Genuine AEAD audio packets for blocks 2..=3 (seq 8..=15) must play completely intact.
+    let played2 = run(&mut rx, &pkts[8..16]);
+    assert_eq!(
+        played2,
+        pts[8..16].iter().cloned().map(Some).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn aead_spoofed_bogus_metadata_fec_preallocation_is_overwritten_by_authenticated_audio() {
+    use rubylight_wire::aead_media::MediaSuite;
+
+    let key = [0x61u8; 16];
+    let (pts, pkts) = make_aead_audio_packets(key, 13, 20, 40);
+    let shard_len = pkts[0].len() - 12;
+
+    // Build genuine RS parity shard 0 for block 4 (seq 16..=19).
+    let rs = ReedSolomon::with_parity_matrix(4, 2, &AUDIO_PARITY_MATRIX).unwrap();
+    let mut shards: Vec<Vec<u8>> = (16..20).map(|i| pkts[i][12..].to_vec()).collect();
+    shards.push(vec![0; shard_len]);
+    shards.push(vec![0; shard_len]);
+    let mut refs: Vec<&mut [u8]> = shards.iter_mut().map(|s| &mut s[..]).collect();
+    rs.encode(&mut refs, shard_len).unwrap();
+    let mut real_fec16 = vec![0x80, 127];
+    real_fec16.extend_from_slice(&20u16.to_be_bytes());
+    real_fec16.extend_from_slice(&[0; 8]);
+    real_fec16.push(0);
+    real_fec16.push(97);
+    real_fec16.extend_from_slice(&16u16.to_be_bytes());
+    real_fec16.extend_from_slice(&(16u32 * 5).to_be_bytes());
+    real_fec16.extend_from_slice(&0u32.to_be_bytes());
+    real_fec16.extend_from_slice(&shards[4]);
+
+    let mut rx = AudioReceiver::new(config());
+    rx.enable_aead(MediaSuite::Aes128Gcm, key, 13);
+    rx.packets_to_drop = 0;
+
+    // Sync and finish block 1 (seq 4..=7).
+    let _ = run(
+        &mut rx,
+        &[
+            pkts[0].clone(),
+            pkts[4].clone(),
+            pkts[5].clone(),
+            pkts[6].clone(),
+            pkts[7].clone(),
+        ],
+    );
+
+    // Pre-allocate upcoming blocks 2, 3, and 4 with bogus FEC metadata:
+    // - base_seq 8: wrong block_size (shard_len + 16)
+    // - base_seq 12: wrong ssrc (0xDEAD_BEEF)
+    // - base_seq 16: wrong base_timestamp (0x1234_5678)
+    let bad_size_fec = make_spoofed_fec(0, 8, 8 * 5, 0, shard_len + 16);
+    let bad_ssrc_fec = make_spoofed_fec(0, 12, 12 * 5, 0xDEAD_BEEF, shard_len);
+    let bad_ts_fec = make_spoofed_fec(0, 16, 0x1234_5678, 0, shard_len);
+    assert!(run(&mut rx, &[bad_size_fec, bad_ssrc_fec, bad_ts_fec]).is_empty());
+
+    // Genuine authenticated audio for blocks 2..=3 plays cleanly; block 4 loses seq 17 and
+    // recovers it via genuine parity shard (which only passes AEAD AAD if the bogus timestamp
+    // and spoofed shard were discarded on overwrite).
+    let mut input = pkts[8..16].to_vec();
+    input.push(pkts[16].clone());
+    input.push(pkts[18].clone());
+    input.push(pkts[19].clone());
+    input.push(real_fec16);
+
+    let played = run(&mut rx, &input);
+    assert_eq!(
+        played,
+        pts[8..20].iter().cloned().map(Some).collect::<Vec<_>>()
+    );
+    assert_eq!(rx.stats().packet_count_fec_recovered, 1);
+    assert_eq!(rx.stats().decrypt_failures, 0);
+}
+
+#[test]
+fn aead_64_packet_fec_flood_is_capped_and_preserves_audio() {
+    use rubylight_wire::aead_media::MediaSuite;
+
+    let key = [0x71u8; 16];
+    let (pts, pkts) = make_aead_audio_packets(key, 17, 16, 40);
+    let shard_len = pkts[0].len() - 12;
+
+    let mut rx = AudioReceiver::new(config());
+    rx.enable_aead(MediaSuite::Aes128Gcm, key, 17);
+    rx.packets_to_drop = 0;
+
+    // Sync and finish block 1 (seq 4..=7).
+    let _ = run(
+        &mut rx,
+        &[
+            pkts[0].clone(),
+            pkts[4].clone(),
+            pkts[5].clone(),
+            pkts[6].clone(),
+            pkts[7].clone(),
+        ],
+    );
+
+    // Flood 64 distinct spoofed FEC blocks under AEAD.
+    for i in 0..queue::MAX_FEC_BLOCKS {
+        let base_seq = 100u16.wrapping_add((i as u16) * 4);
+        let spoof = make_spoofed_fec(0, base_seq, u32::from(base_seq) * 5, 0, shard_len);
+        assert!(run(&mut rx, &[spoof]).is_empty());
+    }
+    assert!(
+        rx.queue.blocks_len() <= queue::MAX_AEAD_FEC_ONLY_BLOCKS,
+        "FEC-only blocks must stay capped at {}, got {}",
+        queue::MAX_AEAD_FEC_ONLY_BLOCKS,
+        rx.queue.blocks_len()
+    );
+
+    // Genuine authenticated audio for blocks 2..=3 plays uninterrupted.
+    let played = run(&mut rx, &pkts[8..16]);
+    assert_eq!(
+        played,
+        pts[8..16].iter().cloned().map(Some).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn aead_chunked_dolby_parity_before_data_recovers_missing_chunk() {
+    use rubylight_protocol::audio_ext::{
+        CHUNK_BYTES, CHUNK_PAYLOAD_BYTES, ChunkHeader, chunks_for,
+    };
+    use rubylight_wire::aead_media::{AudioAeadSealer, MediaSuite};
+
+    let key = [0x81u8; 16];
+    let mut sealer = AudioAeadSealer::new(MediaSuite::Aes128Gcm, &key, 19);
+    // Six 384 kbit/s AC3 frames (1536 bytes each -> 2 chunks per 32 ms frame sharing one RTP
+    // timestamp), so shard 1's timestamp does not step by `packet_duration_ms` from shard 0.
+    let mut packets = Vec::with_capacity(12);
+    let mut frames_in = Vec::with_capacity(6);
+    for frame_idx in 0..6u32 {
+        let mut frame: Vec<u8> = (0..1536u32)
+            .map(|i| ((frame_idx as u8).wrapping_mul(17)) ^ ((i % 251) as u8))
+            .collect();
+        // 48 kHz (fscod = 0), 384 kbit/s (frmsizecod = 28 -> AC3_KBPS[14] * 4 = 1536 bytes), AC3 bsid = 8.
+        frame[..6].copy_from_slice(&[0x0B, 0x77, 0, 0, 28, 8 << 3]);
+        let count = chunks_for(frame.len());
+        assert_eq!(count, 2, "384 kbit/s AC3 frame splits into two chunks");
+        let ts = frame_idx * 32;
+        for (part, piece) in frame.chunks(CHUNK_BYTES).enumerate() {
+            let header = ChunkHeader {
+                first: part == 0,
+                last: part + 1 == count,
+                frame_index: frame_idx as u16,
+            };
+            let mut chunk = header.encode().to_vec();
+            chunk.extend_from_slice(piece);
+            chunk.resize(CHUNK_PAYLOAD_BYTES, 0);
+            let mut pkt = Vec::new();
+            sealer.seal_rtp(97, ts, &chunk, &mut pkt).unwrap();
+            packets.push(pkt);
+        }
+        frames_in.push(frame);
+    }
+    let shard_len = packets[0].len() - 12;
+
+    // Build genuine RS parity shard 0 for block 2 (seq 8..=11, base_timestamp = ts of seq 8 = 128).
+    let rs = ReedSolomon::with_parity_matrix(4, 2, &AUDIO_PARITY_MATRIX).unwrap();
+    let mut shards: Vec<Vec<u8>> = (8..12).map(|i| packets[i][12..].to_vec()).collect();
+    shards.push(vec![0; shard_len]);
+    shards.push(vec![0; shard_len]);
+    let mut refs: Vec<&mut [u8]> = shards.iter_mut().map(|s| &mut s[..]).collect();
+    rs.encode(&mut refs, shard_len).unwrap();
+    let base_ts = u32::from_be_bytes(packets[8][4..8].try_into().unwrap());
+    let mut fec8 = vec![0x80, 127];
+    fec8.extend_from_slice(&12u16.to_be_bytes());
+    fec8.extend_from_slice(&[0; 8]);
+    fec8.push(0);
+    fec8.push(97);
+    fec8.extend_from_slice(&8u16.to_be_bytes());
+    fec8.extend_from_slice(&base_ts.to_be_bytes());
+    fec8.extend_from_slice(&0u32.to_be_bytes());
+    fec8.extend_from_slice(&shards[4]);
+
+    let mut rx = AudioReceiver::new(AudioConfig {
+        packet_duration_ms: 32,
+        ..config()
+    });
+    rx.assemble_frames();
+    rx.enable_aead(MediaSuite::Aes128Gcm, key, 19);
+    rx.packets_to_drop = 0;
+
+    // Sync on seq 0 and complete block 1 (seq 4..=7).
+    let _ = run(
+        &mut rx,
+        &[
+            packets[0].clone(),
+            packets[4].clone(),
+            packets[5].clone(),
+            packets[6].clone(),
+            packets[7].clone(),
+        ],
+    );
+
+    // Deliver parity BEFORE data for block 2 with seq 8 lost; seq 9 shares seq 8's timestamp
+    // (128), so naive `seq 9 ts - 32` would disagree with `fec8`'s `base_timestamp`.
+    let played = run(
+        &mut rx,
+        &[
+            fec8,
+            packets[9].clone(),
+            packets[10].clone(),
+            packets[11].clone(),
+        ],
+    );
+    assert_eq!(
+        played,
+        vec![Some(frames_in[4].clone()), Some(frames_in[5].clone())]
+    );
+    assert_eq!(rx.stats().packet_count_fec_recovered, 1);
+    assert_eq!(rx.stats().decrypt_failures, 0);
+}
+
+#[test]
+fn aead_far_future_spoofed_fec_cannot_pin_fec_only_slots() {
+    use rubylight_wire::aead_media::MediaSuite;
+
+    let key = [0x91u8; 16];
+    let (pts, pkts) = make_aead_audio_packets(key, 23, 12, 40);
+    let shard_len = pkts[0].len() - 12;
+
+    // Build genuine RS parity shard 0 for block 2 (seq 8..=11).
+    let rs = ReedSolomon::with_parity_matrix(4, 2, &AUDIO_PARITY_MATRIX).unwrap();
+    let mut shards: Vec<Vec<u8>> = (8..12).map(|i| pkts[i][12..].to_vec()).collect();
+    shards.push(vec![0; shard_len]);
+    shards.push(vec![0; shard_len]);
+    let mut refs: Vec<&mut [u8]> = shards.iter_mut().map(|s| &mut s[..]).collect();
+    rs.encode(&mut refs, shard_len).unwrap();
+    let mut real_fec8 = vec![0x80, 127];
+    real_fec8.extend_from_slice(&12u16.to_be_bytes());
+    real_fec8.extend_from_slice(&[0; 8]);
+    real_fec8.push(0);
+    real_fec8.push(97);
+    real_fec8.extend_from_slice(&8u16.to_be_bytes());
+    real_fec8.extend_from_slice(&(8u32 * 5).to_be_bytes());
+    real_fec8.extend_from_slice(&0u32.to_be_bytes());
+    real_fec8.extend_from_slice(&shards[4]);
+
+    let mut rx = AudioReceiver::new(config());
+    rx.enable_aead(MediaSuite::Aes128Gcm, key, 23);
+    rx.packets_to_drop = 0;
+
+    // Sync and finish block 1 (seq 4..=7); `oldest` is now 8.
+    let _ = run(
+        &mut rx,
+        &[
+            pkts[0].clone(),
+            pkts[4].clone(),
+            pkts[5].clone(),
+            pkts[6].clone(),
+            pkts[7].clone(),
+        ],
+    );
+
+    // Send 4 spoofed far-future FEC packets exceeding the lookahead window.
+    let far_start = 8u16.wrapping_add(queue::MAX_AEAD_FEC_LOOKAHEAD_SEQS + 4);
+    for i in 0..queue::MAX_AEAD_FEC_ONLY_BLOCKS {
+        let base_seq = far_start.wrapping_add((i as u16) * 4);
+        let spoof = make_spoofed_fec(0, base_seq, u32::from(base_seq) * 5, 0, shard_len);
+        assert!(run(&mut rx, &[spoof]).is_empty());
+    }
+    assert_eq!(
+        rx.queue.blocks_len(),
+        0,
+        "far-future unauthenticated FEC packets must not allocate or pin AEAD FEC-only slots"
+    );
+
+    // Genuine parity-before-data recovery for block 2 must still succeed immediately.
+    let played = run(
+        &mut rx,
+        &[
+            real_fec8,
+            pkts[9].clone(),
+            pkts[10].clone(),
+            pkts[11].clone(),
+        ],
+    );
+    assert_eq!(
+        played,
+        pts[8..12].iter().cloned().map(Some).collect::<Vec<_>>()
+    );
+    assert_eq!(rx.stats().packet_count_fec_recovered, 1);
+    assert_eq!(rx.stats().decrypt_failures, 0);
+}

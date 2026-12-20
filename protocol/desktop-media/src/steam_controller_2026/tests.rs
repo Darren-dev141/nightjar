@@ -2628,4 +2628,483 @@ fn sc26_menu_cursor_scales_clamps_and_syncs_with_physical_mouse_without_warp_ech
         cursor.apply(Sc26PointerEvent::Move { dx: -0.2, dy: 0.2 }, tv_4k, None),
         None
     );
+
+    // Cancel propagates cleanly even when window dimensions are degenerate (e.g. minimized).
+    assert_eq!(
+        cursor.apply(Sc26PointerEvent::Cancel, tv_4k, None),
+        Some(Sc26MenuMouseAction::Cancel)
+    );
+    assert_eq!(
+        cursor.apply(Sc26PointerEvent::Cancel, (0.0, 0.0), None),
+        Some(Sc26MenuMouseAction::Cancel)
+    );
+}
+
+#[test]
+fn sc26_held_local_pad_click_is_suppressed_in_gameplay_until_physically_released() {
+    use nightjar_policy::gamepad_constants::button;
+    use rubylight_protocol::steam_controller::{LEFT_PAD_CLICK_FLAG, RIGHT_PAD_CLICK_FLAG};
+
+    let state = Arc::new(Mutex::new(MockState {
+        devices: vec![sc26_info(SC26_PUCK_PRODUCT_ID, "1-12")],
+        ..Default::default()
+    }));
+    let registry = Registry::new();
+    let mut mgr = Sc26Manager::with_backend(Arc::new(MockBackend(Arc::clone(&state))));
+    let mut q = sunshine_queue();
+    assert!(mgr.scan(&registry, &[], false, 16, true).is_empty());
+
+    let push_puck_buttons = |seq: u8, raw_bits: u32| {
+        let mut r45 = vec![0u8; nightjar_policy::sc26_hid::INPUT_REPORT_WIRELESS_SIZE];
+        r45[0] = nightjar_policy::sc26_hid::INPUT_REPORT_WIRELESS_ID;
+        r45[1] = seq;
+        r45[2..6].copy_from_slice(&raw_bits.to_le_bytes());
+        state.lock().unwrap().in_reports.push_back(r45);
+    };
+
+    let last_controller_buttons = |q: &mut InputQueue| -> u32 {
+        let pkts = drain(q);
+        let pkt = pkts
+            .iter()
+            .rev()
+            .find(|p| pkt_magic(p) == magic::MULTI_CONTROLLER && p.len() >= 34)
+            .expect("expected MULTI_CONTROLLER packet");
+        let lo = u16::from_le_bytes([pkt[16], pkt[17]]) as u32;
+        let hi = u16::from_le_bytes([pkt[30], pkt[31]]) as u32;
+        (hi << 16) | lo
+    };
+
+    // Link controller while in local menu mode and announce for stream.
+    push_puck_buttons(1, 0);
+    let _ = mgr.drain_reports_with_local_pointer(false, true);
+    mgr.announce_all(mgr.active_mask(), false, &mut q);
+    let _ = drain(&mut q);
+
+    // 1. User presses & holds BOTH right-pad and left-pad clicks inside a local menu.
+    push_puck_buttons(2, sc26_btn::RIGHT_PAD_CLICK | sc26_btn::LEFT_PAD_CLICK);
+    let d_menu = mgr.drain_reports_with_local_pointer(false, true);
+    assert_eq!(
+        d_menu.local_pointer,
+        vec![
+            Sc26PointerEvent::Button {
+                primary: true,
+                down: true,
+            },
+            Sc26PointerEvent::Button {
+                primary: false,
+                down: true,
+            },
+        ]
+    );
+    Sc26Manager::flush_drained_mode(d_menu, mgr.active_mask(), false, false, &mut q);
+    assert!(drain(&mut q).is_empty(), "menu mode must not send gameplay");
+
+    // 2. Return to live gameplay (even if 0 HID reports arrive on the first live tick, then
+    //    reports arrive while both pad clicks are STILL held alongside A): neither locally
+    //    initiated pad-click bit may leak into the remote InputQueue!
+    let d_idle_transition = mgr.drain_reports_with_local_pointer(false, false);
+    assert_eq!(d_idle_transition.local_pointer.len(), 2);
+    push_puck_buttons(
+        3,
+        sc26_btn::RIGHT_PAD_CLICK | sc26_btn::LEFT_PAD_CLICK | sc26_btn::A,
+    );
+    let d_held = mgr.drain_reports_with_local_pointer(false, false);
+    Sc26Manager::flush_drained_mode(d_held, mgr.active_mask(), false, true, &mut q);
+    let buttons = last_controller_buttons(&mut q);
+    assert_ne!(
+        buttons & button::A,
+        0,
+        "other gameplay buttons must forward"
+    );
+    assert_eq!(
+        buttons & (RIGHT_PAD_CLICK_FLAG | LEFT_PAD_CLICK_FLAG),
+        0,
+        "held locally initiated pad clicks must be suppressed in gameplay until released"
+    );
+
+    // 3. Releasing ONLY left-pad click clears left suppression while right-pad click stays
+    //    suppressed; a fresh left-pad click then forwards while original right-pad stays masked.
+    push_puck_buttons(4, sc26_btn::RIGHT_PAD_CLICK);
+    let d_rel_left = mgr.drain_reports_with_local_pointer(false, false);
+    Sc26Manager::flush_drained_mode(d_rel_left, mgr.active_mask(), false, true, &mut q);
+    assert_eq!(last_controller_buttons(&mut q) & RIGHT_PAD_CLICK_FLAG, 0);
+
+    push_puck_buttons(5, sc26_btn::RIGHT_PAD_CLICK | sc26_btn::LEFT_PAD_CLICK);
+    let d_fresh_left = mgr.drain_reports_with_local_pointer(false, false);
+    Sc26Manager::flush_drained_mode(d_fresh_left, mgr.active_mask(), false, true, &mut q);
+    let buttons = last_controller_buttons(&mut q);
+    assert_ne!(
+        buttons & LEFT_PAD_CLICK_FLAG,
+        0,
+        "fresh left-pad click after release must forward normally"
+    );
+    assert_eq!(
+        buttons & RIGHT_PAD_CLICK_FLAG,
+        0,
+        "still-held right-pad click must remain suppressed"
+    );
+
+    // 4. Releasing right-pad click clears suppression; a subsequent fresh right-pad click forwards!
+    push_puck_buttons(6, 0);
+    let d_rel_right = mgr.drain_reports_with_local_pointer(false, false);
+    Sc26Manager::flush_drained_mode(d_rel_right, mgr.active_mask(), false, true, &mut q);
+    assert_eq!(last_controller_buttons(&mut q) & RIGHT_PAD_CLICK_FLAG, 0);
+
+    push_puck_buttons(7, sc26_btn::RIGHT_PAD_CLICK);
+    let d_fresh_right = mgr.drain_reports_with_local_pointer(false, false);
+    Sc26Manager::flush_drained_mode(d_fresh_right, mgr.active_mask(), false, true, &mut q);
+    assert_ne!(
+        last_controller_buttons(&mut q) & RIGHT_PAD_CLICK_FLAG,
+        0,
+        "fresh right-pad click after physical release must forward normally"
+    );
+}
+
+#[test]
+fn sc26_removal_and_usb_arbitration_pause_emit_pointer_cancel_without_click() {
+    use nightjar_policy::sc26_hid::{
+        SC26_BLE_PRODUCT_ID, WIRELESS_EVENT_DISCONNECT, WIRELESS_EVENT_REPORT_ID,
+    };
+
+    // 1. Sync disconnect while holding a local pad click emits `Cancel` (never `Button { down: false }`).
+    let sync_state = Arc::new(Mutex::new(MockState {
+        devices: vec![HidDeviceInfo {
+            path: "/dev/hidraw-ble-cancel".into(),
+            vid: VALVE_VENDOR_ID,
+            pid: SC26_BLE_PRODUCT_ID,
+            usage_page: HID_VENDOR_USAGE_PAGE,
+            interface_number: -1,
+            busid: None,
+        }],
+        ..Default::default()
+    }));
+    let registry = Registry::new();
+    let mut sync_mgr = Sc26Manager::with_backend(Arc::new(MockBackend(Arc::clone(&sync_state))));
+    assert!(sync_mgr.scan(&registry, &[], false, 16, true).is_empty());
+
+    let mut r45 = vec![0u8; nightjar_policy::sc26_hid::INPUT_REPORT_WIRELESS_SIZE];
+    r45[0] = nightjar_policy::sc26_hid::INPUT_REPORT_WIRELESS_ID;
+    r45[2..6].copy_from_slice(&sc26_btn::RIGHT_PAD_CLICK.to_le_bytes());
+    sync_state.lock().unwrap().in_reports.push_back(r45);
+    let d_down = sync_mgr.drain_reports_with_local_pointer(false, true);
+    assert_eq!(
+        d_down.local_pointer,
+        vec![Sc26PointerEvent::Button {
+            primary: true,
+            down: true,
+        }]
+    );
+
+    sync_state
+        .lock()
+        .unwrap()
+        .in_reports
+        .push_back(vec![WIRELESS_EVENT_REPORT_ID, WIRELESS_EVENT_DISCONNECT]);
+    let d_disc = sync_mgr.drain_reports_with_local_pointer(false, true);
+    assert_eq!(
+        d_disc.local_pointer,
+        vec![Sc26PointerEvent::Cancel],
+        "controller disconnect must emit Cancel instead of an on-button release click"
+    );
+    assert!(
+        d_disc
+            .local_events
+            .iter()
+            .any(
+                |ev| sdl3_sys::everything::SDL_EventType(unsafe { ev.r#type })
+                    == sdl3_sys::everything::SDL_EVENT_GAMEPAD_REMOVED
+            )
+    );
+
+    // 2. Async worker USB arbitration pause (`WorkerEvent::Paused`) while holding a local pad
+    //    click emits `removed_indices` + `Sc26PointerEvent::Cancel` (zero on-button release click),
+    //    and cleanly reopens when the USB claim ends.
+    let async_state = Arc::new(Mutex::new(MockState {
+        devices: vec![sc26_info(SC26_USB_PRODUCT_ID, "1-13")],
+        fw_build_time: 0x6A4D_85E3,
+        unit_serial: "FXA113",
+        ..Default::default()
+    }));
+    let mut async_mgr = Sc26Manager::with_worker_backend_intervals(
+        Arc::new(MockBackend(Arc::clone(&async_state))),
+        Duration::from_millis(15),
+        Duration::from_secs(60),
+    );
+    let wait_open = |mgr: &mut Sc26Manager, reg: &Registry| {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while mgr.count() < 1 {
+            assert!(
+                Instant::now() < deadline,
+                "worker did not open USB SC26 in time"
+            );
+            let _ = mgr.scan(reg, &[], false, 16, true);
+            let _ = mgr.drain_reports_with_local_pointer(false, true);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let press_and_hold_right_pad = |mgr: &mut Sc26Manager, reg: &Registry| {
+        let mut usb_click = vec![0u8; INPUT_REPORT_SIZE];
+        usb_click[0] = INPUT_REPORT_ID;
+        usb_click[2..6].copy_from_slice(&sc26_btn::RIGHT_PAD_CLICK.to_le_bytes());
+        async_state.lock().unwrap().in_reports.push_back(usb_click);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            let _ = mgr.scan(reg, &[], false, 16, false);
+            let d = mgr.drain_reports_with_local_pointer(false, true);
+            if d.local_pointer.contains(&Sc26PointerEvent::Button {
+                primary: true,
+                down: true,
+            }) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("worker did not deliver local pad-click press in time");
+    };
+
+    wait_open(&mut async_mgr, &registry);
+    press_and_hold_right_pad(&mut async_mgr, &registry);
+
+    // Trigger worker-side USB arbitration pause (`UpdateArbitration` -> `WorkerEvent::Paused`).
+    let claim = registry.claim(
+        registry.owner(),
+        usb_arbitration::Forwarded::new(VALVE_VENDOR_ID, SC26_USB_PRODUCT_ID, "1-13"),
+    );
+    if let super::manager::Sc26Driver::Async {
+        worker: Some(w), ..
+    } = &async_mgr.driver
+    {
+        w.send(super::worker::WorkerCmd::UpdateArbitration {
+            seq: 1,
+            arbitration: registry.clone(),
+        });
+    }
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut saw_removed_index = false;
+    let mut saw_cancel = false;
+    while !saw_cancel {
+        assert!(
+            Instant::now() < deadline,
+            "USB arbitration WorkerEvent::Paused did not emit Sc26PointerEvent::Cancel in time"
+        );
+        let (_, removed_indices, _) = async_mgr.scan_ex(&registry, &[], false, 16, false);
+        if removed_indices.contains(&0) {
+            saw_removed_index = true;
+        }
+        let d = async_mgr.drain_reports_with_local_pointer(false, true);
+        assert!(
+            !d.local_pointer
+                .iter()
+                .any(|ev| matches!(ev, Sc26PointerEvent::Button { down: false, .. })),
+            "USB arbitration pause must never synthesize an on-button release click"
+        );
+        if d.local_pointer.contains(&Sc26PointerEvent::Cancel) {
+            saw_cancel = true;
+        } else {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    assert!(
+        saw_removed_index,
+        "WorkerEvent::Paused must also emit removed_indices for SDL_EVENT_GAMEPAD_REMOVED cleanup"
+    );
+
+    // Release the USB claim and confirm the controller cleanly reopens.
+    drop(claim);
+    let _ = async_mgr.arbitrate_hid(&registry, &[], false, 16);
+    wait_open(&mut async_mgr, &registry);
+
+    // 3. Async worker physical unplug (`WorkerEvent::Vanished`) while holding a local pad click
+    //    emits `removed_indices` + `Sc26PointerEvent::Cancel` (zero on-button release click),
+    //    and re-attaching the same path later reopens cleanly without getting killed by the cancel.
+    press_and_hold_right_pad(&mut async_mgr, &registry);
+    let saved_devices = std::mem::take(&mut async_state.lock().unwrap().devices);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut saw_vanish_cancel = false;
+    let mut saw_vanish_removed = false;
+    while !saw_vanish_cancel {
+        assert!(
+            Instant::now() < deadline,
+            "WorkerEvent::Vanished did not emit Sc26PointerEvent::Cancel in time"
+        );
+        let (_, removed_indices, _) = async_mgr.scan_ex(&registry, &[], false, 16, true);
+        if removed_indices.contains(&0) {
+            saw_vanish_removed = true;
+        }
+        let d = async_mgr.drain_reports_with_local_pointer(false, true);
+        assert!(
+            !d.local_pointer
+                .iter()
+                .any(|ev| matches!(ev, Sc26PointerEvent::Button { down: false, .. })),
+            "controller unplug must never synthesize an on-button release click"
+        );
+        if d.local_pointer.contains(&Sc26PointerEvent::Cancel) {
+            saw_vanish_cancel = true;
+        } else {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    assert!(saw_vanish_removed);
+    assert_eq!(async_mgr.count(), 0);
+
+    async_state.lock().unwrap().devices = saved_devices;
+    wait_open(&mut async_mgr, &registry);
+    async_mgr.shutdown();
+}
+
+#[test]
+fn sc26_guide_tap_and_release_never_leak_suppressed_pad_clicks() {
+    use nightjar_policy::gamepad_constants::button;
+    use rubylight_protocol::steam_controller::{LEFT_PAD_CLICK_FLAG, RIGHT_PAD_CLICK_FLAG};
+
+    let state = Arc::new(Mutex::new(MockState {
+        devices: vec![sc26_info(SC26_PUCK_PRODUCT_ID, "1-14")],
+        ..Default::default()
+    }));
+    let registry = Registry::new();
+    let mut mgr = Sc26Manager::with_backend(Arc::new(MockBackend(Arc::clone(&state))));
+    let mut q = sunshine_queue();
+    assert!(mgr.scan(&registry, &[], false, 16, true).is_empty());
+
+    let push_puck_buttons = |seq: u8, raw_bits: u32| {
+        let mut r45 = vec![0u8; nightjar_policy::sc26_hid::INPUT_REPORT_WIRELESS_SIZE];
+        r45[0] = nightjar_policy::sc26_hid::INPUT_REPORT_WIRELESS_ID;
+        r45[1] = seq;
+        r45[2..6].copy_from_slice(&raw_bits.to_le_bytes());
+        state.lock().unwrap().in_reports.push_back(r45);
+    };
+
+    let last_controller_buttons = |q: &mut InputQueue| -> u32 {
+        let pkts = drain(q);
+        let pkt = pkts
+            .iter()
+            .rev()
+            .find(|p| pkt_magic(p) == magic::MULTI_CONTROLLER && p.len() >= 34)
+            .expect("expected MULTI_CONTROLLER packet");
+        let lo = u16::from_le_bytes([pkt[16], pkt[17]]) as u32;
+        let hi = u16::from_le_bytes([pkt[30], pkt[31]]) as u32;
+        (hi << 16) | lo
+    };
+
+    // Link controller in local menu mode and announce for live stream.
+    push_puck_buttons(1, 0);
+    let _ = mgr.drain_reports_with_local_pointer(false, true);
+    let mask = mgr.active_mask();
+    mgr.announce_all(mask, false, &mut q);
+    let _ = drain(&mut q);
+
+    // 1. User presses & holds BOTH right-pad and left-pad clicks inside a local menu.
+    push_puck_buttons(2, sc26_btn::RIGHT_PAD_CLICK | sc26_btn::LEFT_PAD_CLICK);
+    let d_menu = mgr.drain_reports_with_local_pointer(false, true);
+    Sc26Manager::flush_drained_mode(d_menu, mask, false, false, &mut q);
+    assert!(drain(&mut q).is_empty());
+
+    // 2. Leave local menu for live gameplay while BOTH pad clicks stay physically held.
+    let _ = mgr.drain_reports_with_local_pointer(false, false);
+    assert_eq!(
+        mgr.controllers()[0].last_input.buttons & (RIGHT_PAD_CLICK_FLAG | LEFT_PAD_CLICK_FLAG),
+        0,
+        "leaving local menu must sanitize suppressed pad-click bits out of last_input immediately"
+    );
+
+    // 3. Perform a short Guide tap during gameplay while locally initiated pad clicks stay
+    //    physically held (with A also held):
+    //    3a. Guide down (`STEAM` pressed while pad clicks remain held).
+    push_puck_buttons(
+        3,
+        sc26_btn::RIGHT_PAD_CLICK | sc26_btn::LEFT_PAD_CLICK | sc26_btn::STEAM | sc26_btn::A,
+    );
+    let d_guide_down = mgr.drain_reports_with_local_pointer(false, false);
+    assert_eq!(
+        mgr.controllers()[0].last_input.buttons & (RIGHT_PAD_CLICK_FLAG | LEFT_PAD_CLICK_FLAG),
+        0,
+        "last_input must never retain suppressed pad-click bits during live gameplay"
+    );
+    Sc26Manager::flush_drained_mode(d_guide_down, mask, false, true, &mut q);
+    let down_buttons = last_controller_buttons(&mut q);
+    assert_ne!(down_buttons & button::A, 0);
+    assert_eq!(
+        down_buttons & (RIGHT_PAD_CLICK_FLAG | LEFT_PAD_CLICK_FLAG),
+        0,
+        "Guide press packet must never leak suppressed pad-click bits"
+    );
+
+    //    3b. Guide released quickly (short Guide tap): tap packet sets `button::SPECIAL`.
+    push_puck_buttons(
+        4,
+        sc26_btn::RIGHT_PAD_CLICK | sc26_btn::LEFT_PAD_CLICK | sc26_btn::A,
+    );
+    let mut d_guide_tap = mgr.drain_reports_with_local_pointer(false, false);
+    for ev in &mut d_guide_tap.events {
+        if let Sc26QueuedEvent::Input { decoded, .. } = ev {
+            decoded.buttons |= button::SPECIAL;
+        }
+    }
+    Sc26Manager::flush_drained_mode(d_guide_tap, mask, false, true, &mut q);
+    let tap_buttons = last_controller_buttons(&mut q);
+    assert_ne!(tap_buttons & button::SPECIAL, 0);
+    assert_ne!(tap_buttons & button::A, 0);
+    assert_eq!(
+        tap_buttons & (RIGHT_PAD_CLICK_FLAG | LEFT_PAD_CLICK_FLAG),
+        0,
+        "short Guide tap packet must never leak suppressed pad-click bits"
+    );
+
+    //    3c. Guide release (`guide_tick` reconstructs from `last_input` and calls
+    //        `send_buttons_override`): zero leaked pad clicks!
+    let reconstructed = mgr.controllers()[0].last_input.buttons & !button::SPECIAL;
+    assert_eq!(
+        reconstructed & (RIGHT_PAD_CLICK_FLAG | LEFT_PAD_CLICK_FLAG),
+        0
+    );
+    mgr.send_buttons_override(0, mask, false, reconstructed, &mut q);
+    let rel_buttons = last_controller_buttons(&mut q);
+    assert_eq!(rel_buttons & button::SPECIAL, 0);
+    assert_ne!(rel_buttons & button::A, 0);
+    assert_eq!(
+        rel_buttons & (RIGHT_PAD_CLICK_FLAG | LEFT_PAD_CLICK_FLAG),
+        0,
+        "Guide release override packet must never leak suppressed pad-click bits"
+    );
+
+    //    3d. Defense-in-depth: even if `send_buttons_override` is given raw unmasked pad-click
+    //        bits while `suppressed_pad_clicks` is set, it MUST still mask them out!
+    mgr.send_buttons_override(
+        0,
+        mask,
+        false,
+        button::A | RIGHT_PAD_CLICK_FLAG | LEFT_PAD_CLICK_FLAG,
+        &mut q,
+    );
+    let raw_override_buttons = last_controller_buttons(&mut q);
+    assert_ne!(raw_override_buttons & button::A, 0);
+    assert_eq!(
+        raw_override_buttons & (RIGHT_PAD_CLICK_FLAG | LEFT_PAD_CLICK_FLAG),
+        0,
+        "send_buttons_override must always enforce suppressed_pad_clicks"
+    );
+
+    // 4. Physically release both pad clicks, then press a fresh right-pad click: both live
+    //    reports and Guide-release `send_buttons_override` now forward it normally!
+    push_puck_buttons(5, 0);
+    let d_rel = mgr.drain_reports_with_local_pointer(false, false);
+    Sc26Manager::flush_drained_mode(d_rel, mask, false, true, &mut q);
+    let _ = drain(&mut q);
+
+    push_puck_buttons(6, sc26_btn::RIGHT_PAD_CLICK);
+    let d_fresh = mgr.drain_reports_with_local_pointer(false, false);
+    Sc26Manager::flush_drained_mode(d_fresh, mask, false, true, &mut q);
+    assert_ne!(
+        last_controller_buttons(&mut q) & RIGHT_PAD_CLICK_FLAG,
+        0,
+        "fresh pad click after physical release must forward normally"
+    );
+
+    let fresh_reconstructed = mgr.controllers()[0].last_input.buttons & !button::SPECIAL;
+    mgr.send_buttons_override(0, mask, false, fresh_reconstructed, &mut q);
+    assert_ne!(
+        last_controller_buttons(&mut q) & RIGHT_PAD_CLICK_FLAG,
+        0,
+        "Guide release after fresh gameplay pad click must preserve the legitimate pad click"
+    );
 }

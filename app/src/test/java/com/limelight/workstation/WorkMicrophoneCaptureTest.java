@@ -174,4 +174,93 @@ public class WorkMicrophoneCaptureTest {
         assertEquals("Leaked AudioRecord must be released when startRecording() throws",
                 1, releaseCalls[0]);
     }
+
+    @Test
+    public void androidSourceStopsOnCallerThreadAndReleasesStrictlyInWorkerFinallyAcrossRestart()
+            throws Exception {
+        final List<String> events = new CopyOnWriteArrayList<>();
+        final java.util.concurrent.atomic.AtomicBoolean inRead =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        final java.util.concurrent.atomic.AtomicBoolean releasedDuringRead =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        final java.util.concurrent.CountDownLatch enteredRead1 =
+                new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicInteger instanceSeq =
+                new java.util.concurrent.atomic.AtomicInteger(0);
+
+        WorkMicrophoneCapture.AndroidSource source = new WorkMicrophoneCapture.AndroidSource(() -> {
+            final int id = instanceSeq.incrementAndGet();
+            return new WorkMicrophoneCapture.RecordHandle() {
+                private volatile boolean recording;
+                private final Object lock = new Object();
+
+                @Override public int getState() {
+                    return android.media.AudioRecord.STATE_INITIALIZED;
+                }
+
+                @Override public void startRecording() {
+                    recording = true;
+                    events.add("start:" + id);
+                }
+
+                @Override public int getRecordingState() {
+                    return recording ? android.media.AudioRecord.RECORDSTATE_RECORDING
+                            : android.media.AudioRecord.RECORDSTATE_STOPPED;
+                }
+
+                @Override public int read(@NonNull short[] buffer, int offset, int length) {
+                    inRead.set(true);
+                    try {
+                        if (id == 1) enteredRead1.countDown();
+                        synchronized (lock) {
+                            while (recording) {
+                                try {
+                                    lock.wait(20);
+                                } catch (InterruptedException interrupted) {
+                                    Thread.currentThread().interrupt();
+                                    return -1;
+                                }
+                            }
+                        }
+                        return -1;
+                    } finally {
+                        inRead.set(false);
+                    }
+                }
+
+                @Override public void stop() {
+                    events.add("stop:" + id + ":" + Thread.currentThread().getName());
+                    recording = false;
+                    synchronized (lock) {
+                        lock.notifyAll();
+                    }
+                }
+
+                @Override public void release() {
+                    if (inRead.get()) releasedDuringRead.set(true);
+                    events.add("release:" + id + ":" + Thread.currentThread().getName());
+                }
+            };
+        });
+
+        WorkMicrophoneCapture capture = new WorkMicrophoneCapture(source, true, block -> { });
+        assertTrue(capture.start());
+        assertTrue("Worker must enter read()", enteredRead1.await(2, java.util.concurrent.TimeUnit.SECONDS));
+
+        capture.stop();
+        assertFalse("AudioRecord.release() must NEVER run concurrently with read()",
+                releasedDuringRead.get());
+        assertTrue("AudioRecord.release() must run on the capture worker thread",
+                events.contains("release:1:nightjar-work-microphone"));
+
+        // Restarting must happen strictly after instance 1 was released.
+        assertTrue(capture.start());
+        capture.stop();
+        int release1Idx = events.indexOf("release:1:nightjar-work-microphone");
+        int start2Idx = events.indexOf("start:2");
+        assertTrue("Instance 1 must release before instance 2 starts: " + events,
+                release1Idx >= 0 && start2Idx > release1Idx);
+        assertTrue("Instance 2 must also release on worker thread: " + events,
+                events.contains("release:2:nightjar-work-microphone"));
+    }
 }

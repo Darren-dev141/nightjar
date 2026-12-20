@@ -176,6 +176,57 @@ pub(super) struct GpuOverlayTargets {
     height: u32,
     gl_flush: Option<GlFlush>,
     target_bound: bool,
+    /// An unchanged egui frame must repaint after an unsuccessful pass.
+    pub(super) repaint_needed: bool,
+}
+
+/// Outcome of finishing a GPU-rendered KMS overlay pass on the dumb-buffer readback path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ReadbackOutcome {
+    /// Target bound, flushed, and read back into the back dumb buffer covering this dirty rect.
+    Painted(DirtyRect),
+    /// Target bound and flushed with an empty clipped region: intentionally hide the plane if shown.
+    Hidden,
+    /// Target bind, flush, or pixel readback failed: cancel any pending flip, preserve the front
+    /// plane untouched, and force a repaint on the next frame.
+    Failed,
+}
+
+/// Pure decision helper for the GPU-readback overlay path, mirroring [`dmabuf_change`].
+/// Checks `bound` and `flush()` before reading pixels and distinguishes intentional
+/// [`ReadbackOutcome::Hidden`] from [`ReadbackOutcome::Failed`].
+pub(super) fn readback_outcome(
+    bound: bool,
+    flush: impl FnOnce() -> bool,
+    next: Option<DirtyRect>,
+    read_pixels: impl FnOnce(DirtyRect) -> bool,
+) -> ReadbackOutcome {
+    if !bound || !flush() {
+        return ReadbackOutcome::Failed;
+    }
+    match next {
+        None => ReadbackOutcome::Hidden,
+        Some(rect) => {
+            if read_pixels(rect) {
+                ReadbackOutcome::Painted(rect)
+            } else {
+                ReadbackOutcome::Failed
+            }
+        }
+    }
+}
+
+/// Only a freshly painted back buffer may replace the front buffer.
+pub(super) fn dmabuf_change(
+    bound: bool,
+    flush: impl FnOnce() -> bool,
+    visible: bool,
+    shown: bool,
+) -> Option<bool> {
+    if !bound || !flush() {
+        return None;
+    }
+    (visible || shown).then_some(visible)
 }
 
 impl GpuOverlayTargets {
@@ -240,6 +291,7 @@ impl GpuOverlayTargets {
             height,
             gl_flush,
             target_bound: false,
+            repaint_needed: false,
         })
     }
 
@@ -257,6 +309,9 @@ impl GpuOverlayTargets {
         &self,
         card: &Card,
     ) -> Result<([Framebuffer; 2], u32, u64), String> {
+        if self.gl_flush.is_none() {
+            return Err("GL flush unavailable for zero-copy overlay".into());
+        }
         // SAFETY: runs on the main thread while SDL's EGL/GL context is current.
         unsafe {
             let display = SDL_EGL_GetCurrentDisplay();
@@ -398,7 +453,7 @@ impl GpuOverlayTargets {
                         return Err(e);
                     }
                 };
-                match card.add_dmabuf_fb(&layout, &unique_fds) {
+                match card.add_overlay_fb(&layout, &unique_fds) {
                     Ok(fb) => exported.push((fb, layout.format, layout.modifier)),
                     Err(e) => {
                         for (fb, ..) in exported {
@@ -445,32 +500,41 @@ impl GpuOverlayTargets {
     }
 
     /// Binds render target `slot` and clears it to transparent black before egui paints.
-    pub(super) fn begin_paint(&mut self, slot: usize) {
+    pub(super) fn begin_paint(&mut self, slot: usize) -> bool {
         let target = self.targets[slot & 1];
+        // A failed bind or clear invalidates this entire pass. Keep the
+        // previous front buffer until a later paint succeeds.
+        self.reset_render_target();
         // SAFETY: `self.renderer` and `target` are live on the main thread.
         unsafe {
-            if SDL_SetRenderTarget(self.renderer, target) {
-                self.target_bound = true;
-                SDL_SetRenderDrawBlendMode(self.renderer, SDL_BLENDMODE_NONE);
-                SDL_SetRenderDrawColor(self.renderer, 0, 0, 0, 0);
-                SDL_RenderClear(self.renderer);
+            self.target_bound = SDL_SetRenderTarget(self.renderer, target);
+            if self.target_bound
+                && !(SDL_SetRenderDrawBlendMode(self.renderer, SDL_BLENDMODE_NONE)
+                    && SDL_SetRenderDrawColor(self.renderer, 0, 0, 0, 0)
+                    && SDL_RenderClear(self.renderer))
+            {
+                self.reset_render_target();
             }
         }
+        self.target_bound
     }
 
-    /// Flushes GPU overlay drawing into the DMA-BUF backing store and restores the default target.
-    pub(super) fn finish_dmabuf_paint(&mut self) {
-        // SAFETY: `self.renderer` is live on the main thread.
-        unsafe {
-            if self.target_bound {
-                SDL_FlushRenderer(self.renderer);
-                if let Some(flush) = self.gl_flush {
-                    flush();
-                }
-            }
-            SDL_SetRenderTarget(self.renderer, ptr::null_mut());
-            self.target_bound = false;
-        }
+    /// Flushes only a bound, cleared target. Always restore the default target.
+    pub(super) fn finish_dmabuf_paint(&mut self) -> bool {
+        let flushed = if let Some(flush) = self.gl_flush
+            && self.target_bound
+            // SAFETY: `self.renderer` is live on the main thread.
+            && unsafe { SDL_FlushRenderer(self.renderer) }
+        {
+            // SAFETY: glFlush was loaded on this same live context.
+            unsafe { flush() };
+            true
+        } else {
+            false
+        };
+        self.reset_render_target();
+        self.repaint_needed = !flushed;
+        flushed
     }
 
     /// Flushes GPU overlay drawing, reads back only `bounds` into `dst`, zeros stale pixels from
@@ -484,61 +548,64 @@ impl GpuOverlayTargets {
         dst_width: u32,
         dst_height: u32,
         prev_dst: Option<DirtyRect>,
-    ) -> Option<DirtyRect> {
+    ) -> ReadbackOutcome {
         let width = self.width.min(dst_width);
         let height = self.height.min(dst_height);
         let next = bounds.and_then(|b| DirtyRect::clamped(b, width, height));
-        let mut synced = None;
+        let renderer = self.renderer;
         // SAFETY: `self.renderer` is live; caller guarantees `dst` covers `dst_width` x `dst_height`.
-        unsafe {
-            if self.target_bound {
-                SDL_FlushRenderer(self.renderer);
-                if let Some(rect) = next {
-                    let sdl_rect = SDL_Rect {
-                        x: rect.x0 as i32,
-                        y: rect.y0 as i32,
-                        w: (rect.x1 - rect.x0) as i32,
-                        h: (rect.y1 - rect.y0) as i32,
-                    };
-                    let raw = SDL_RenderReadPixels(self.renderer, &sdl_rect);
-                    if !raw.is_null() {
-                        let surface = if (*raw).format == SDL_PIXELFORMAT_ARGB8888 {
-                            raw
-                        } else {
-                            let converted = SDL_ConvertSurface(raw, SDL_PIXELFORMAT_ARGB8888);
-                            SDL_DestroySurface(raw);
-                            converted
-                        };
-                        if !surface.is_null() {
-                            let s = &*surface;
-                            if !s.pixels.is_null()
-                                && s.w >= sdl_rect.w
-                                && s.h >= sdl_rect.h
-                                && s.pitch > 0
-                            {
-                                sync_overlay_cropped_rect(
-                                    OverlayBuffers {
-                                        src: s.pixels.cast::<u8>(),
-                                        src_pitch: s.pitch as usize,
-                                        dst,
-                                        dst_pitch,
-                                        width,
-                                        height,
-                                    },
-                                    prev_dst,
-                                    Some(rect),
-                                );
-                                synced = Some(rect);
-                            }
-                            SDL_DestroySurface(surface);
-                        }
-                    }
+        let outcome = readback_outcome(
+            self.target_bound,
+            || unsafe { SDL_FlushRenderer(renderer) },
+            next,
+            |rect| unsafe {
+                let sdl_rect = SDL_Rect {
+                    x: rect.x0 as i32,
+                    y: rect.y0 as i32,
+                    w: (rect.x1 - rect.x0) as i32,
+                    h: (rect.y1 - rect.y0) as i32,
+                };
+                let raw = SDL_RenderReadPixels(renderer, &sdl_rect);
+                if raw.is_null() {
+                    return false;
                 }
-            }
-            SDL_SetRenderTarget(self.renderer, ptr::null_mut());
-            self.target_bound = false;
-        }
-        synced
+                let surface = if (*raw).format == SDL_PIXELFORMAT_ARGB8888 {
+                    raw
+                } else {
+                    let converted = SDL_ConvertSurface(raw, SDL_PIXELFORMAT_ARGB8888);
+                    SDL_DestroySurface(raw);
+                    converted
+                };
+                if surface.is_null() {
+                    return false;
+                }
+                let s = &*surface;
+                let copied =
+                    if !s.pixels.is_null() && s.w >= sdl_rect.w && s.h >= sdl_rect.h && s.pitch > 0
+                    {
+                        sync_overlay_cropped_rect(
+                            OverlayBuffers {
+                                src: s.pixels.cast::<u8>(),
+                                src_pitch: s.pitch as usize,
+                                dst,
+                                dst_pitch,
+                                width,
+                                height,
+                            },
+                            prev_dst,
+                            Some(rect),
+                        );
+                        true
+                    } else {
+                        false
+                    };
+                SDL_DestroySurface(surface);
+                copied
+            },
+        );
+        self.reset_render_target();
+        self.repaint_needed = outcome == ReadbackOutcome::Failed;
+        outcome
     }
 
     pub(super) fn reset_render_target(&mut self) {
@@ -567,6 +634,90 @@ impl Drop for GpuOverlayTargets {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dmabuf_paint_requires_a_bound_target_and_successful_flush() {
+        assert_eq!(
+            dmabuf_change(
+                false,
+                || panic!("cannot flush an unbound target"),
+                true,
+                true
+            ),
+            None
+        );
+        assert_eq!(dmabuf_change(true, || false, true, true), None);
+        assert_eq!(dmabuf_change(true, || true, true, true), Some(true));
+        assert_eq!(dmabuf_change(true, || true, false, true), Some(false));
+        assert_eq!(dmabuf_change(true, || true, false, false), None);
+    }
+
+    #[test]
+    fn readback_outcome_requires_bound_target_successful_flush_and_pixel_read() {
+        let rect = DirtyRect {
+            x0: 10,
+            y0: 20,
+            x1: 110,
+            y1: 120,
+        };
+        // Unbound target fails immediately without flushing or reading pixels.
+        assert_eq!(
+            readback_outcome(
+                false,
+                || panic!("cannot flush an unbound target"),
+                Some(rect),
+                |_| panic!("cannot read pixels from an unbound target"),
+            ),
+            ReadbackOutcome::Failed
+        );
+        // Failed flush fails immediately without calling pixel readback (even when bounds are None).
+        assert_eq!(
+            readback_outcome(
+                true,
+                || false,
+                Some(rect),
+                |_| panic!("cannot read pixels after a failed flush"),
+            ),
+            ReadbackOutcome::Failed
+        );
+        assert_eq!(
+            readback_outcome(
+                true,
+                || false,
+                None,
+                |_| panic!("cannot read pixels with empty bounds"),
+            ),
+            ReadbackOutcome::Failed
+        );
+        // Bound + successful flush + empty bounds intentionally hides the overlay plane.
+        assert_eq!(
+            readback_outcome(
+                true,
+                || true,
+                None,
+                |_| panic!("empty bounds must not read pixels"),
+            ),
+            ReadbackOutcome::Hidden
+        );
+        // Bound + successful flush + failed pixel readback fails instead of hiding.
+        assert_eq!(
+            readback_outcome(true, || true, Some(rect), |_| false),
+            ReadbackOutcome::Failed
+        );
+        // Bound + successful flush + successful readback reports Painted(rect).
+        assert_eq!(
+            readback_outcome(
+                true,
+                || true,
+                Some(rect),
+                |r| {
+                    assert_eq!(r, rect);
+                    true
+                }
+            ),
+            ReadbackOutcome::Painted(rect)
+        );
+    }
 
     fn plane_with(formats: Vec<(u32, Vec<u64>)>) -> plan::Plane {
         plan::Plane {

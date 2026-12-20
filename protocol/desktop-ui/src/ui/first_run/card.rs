@@ -1,7 +1,7 @@
 //! A PC found on first run. Its name, pairing status and address identify the PC before pairing.
 
 use super::*;
-use crate::ui::pcs::{display_well, status_words, PcLine};
+use crate::ui::pcs::{PcLine, display_well, status_words};
 
 /// The widest a card gets, and the gap between two in the list: room for a card's shadow to end.
 pub(super) const WIDTH: f32 = 560.0;
@@ -47,13 +47,22 @@ pub(super) fn parts(card: Rect, action_w: f32) -> Parts {
         Parts {
             well,
             words: Rect::from_min_max(pos2(left, well.top()), pos2(inner.right(), well.bottom())),
-            action: Rect::from_min_max(pos2(inner.left(), inner.bottom() - ACTION_H), inner.right_bottom()),
+            action: Rect::from_min_max(
+                pos2(inner.left(), inner.bottom() - ACTION_H),
+                inner.right_bottom(),
+            ),
         }
     } else {
-        let action = Rect::from_min_size(pos2(inner.right() - action_w, card.center().y - ACTION_H / 2.0), vec2(action_w, ACTION_H));
+        let action = Rect::from_min_size(
+            pos2(inner.right() - action_w, card.center().y - ACTION_H / 2.0),
+            vec2(action_w, ACTION_H),
+        );
         Parts {
             well,
-            words: Rect::from_min_max(pos2(left, well.top()), pos2(action.left() - ACTION_GAP, well.bottom())),
+            words: Rect::from_min_max(
+                pos2(left, well.top()),
+                pos2(action.left() - ACTION_GAP, well.bottom()),
+            ),
             action,
         }
     }
@@ -66,14 +75,35 @@ fn surface(out: &mut Vec<Shape>, ctx: &egui::Context, rect: Rect) {
 /// The card's own picture at `rect`: the panel, lifted while `lift` says it is pointed at or held,
 /// the display in its well, the name and the line of how the PC stands and where it is. True when
 /// the name was cut to fit.
-pub(super) fn paint(ui: &Ui, out: &mut Vec<Shape>, rect: Rect, parts: &Parts, host: &Host, line: &PcLine, lift: (bool, bool)) -> bool {
+pub(super) fn paint(
+    ui: &Ui,
+    out: &mut Vec<Shape>,
+    rect: Rect,
+    parts: &Parts,
+    host: &Host,
+    line: &PcLine,
+    lift: (bool, bool),
+) -> bool {
     let ctx = ui.ctx();
     surface(out, ctx, rect);
     lift_shapes(out, ctx, rect, t::RADIUS_PANEL, lift.0, lift.1);
     let lit = host.reach != Reach::Offline;
-    display_well(out, ctx, parts.well, if lit { *ON_SURFACE } else { *ON_SURFACE_VARIANT });
+    display_well(
+        out,
+        ctx,
+        parts.well,
+        if lit {
+            *ON_SURFACE
+        } else {
+            *ON_SURFACE_VARIANT
+        },
+    );
     let room = parts.words.width();
-    let mut job = egui::text::LayoutJob::simple_singleline(host.display_name().to_owned(), semibold(t::TYPE_SECTION_SIZE), *ON_SURFACE);
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        host.display_name().to_owned(),
+        semibold(t::TYPE_SECTION_SIZE),
+        *ON_SURFACE,
+    );
     job.wrap = egui::text::TextWrapping::truncate_at_width(room);
     let name = ui.painter().layout_job(job);
     let mut cut = name.elided;
@@ -84,15 +114,34 @@ pub(super) fn paint(ui: &Ui, out: &mut Vec<Shape>, rect: Rect, parts: &Parts, ho
     let gap = if split { 2.0 } else { NAME_TO_LINE };
     let lines = if split { 2.0 } else { 1.0 };
     let top = parts.words.center().y - (name_h + gap + lines * LINE_H) / 2.0;
-    out.push(Shape::galley(pos2(parts.words.left(), top), name, *ON_SURFACE));
+    out.push(Shape::galley(
+        pos2(parts.words.left(), top),
+        name,
+        *ON_SURFACE,
+    ));
     let at = pos2(parts.words.left(), top + name_h + gap + LINE_H / 2.0);
-    cut |= status_words(ui, out, at, room, line, if split { line.words() } else { &words });
+    cut |= status_words(
+        ui,
+        out,
+        at,
+        room,
+        line,
+        if split { line.words() } else { &words },
+    );
     if split {
-        let mut job = egui::text::LayoutJob::simple_singleline(address.to_owned(), regular(t::TYPE_SUB_SIZE), *ON_SURFACE_VARIANT);
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            address.to_owned(),
+            regular(t::TYPE_SUB_SIZE),
+            *ON_SURFACE_VARIANT,
+        );
         job.wrap = egui::text::TextWrapping::truncate_at_width(room);
         let address = ui.painter().layout_job(job);
         cut |= address.elided;
-        out.push(Shape::galley(at + vec2(0.0, LINE_H - address.size().y / 2.0), address, *ON_SURFACE_VARIANT));
+        out.push(Shape::galley(
+            at + vec2(0.0, LINE_H - address.size().y / 2.0),
+            address,
+            *ON_SURFACE_VARIANT,
+        ));
     }
     cut
 }
@@ -107,29 +156,57 @@ mod tests {
         let wide = Rect::from_min_size(pos2(100.0, 200.0), vec2(WIDTH, height(WIDTH, action_w)));
         let p = parts(wide, action_w);
         assert_eq!(wide.height(), PAD + WELL + PAD);
-        assert!(p.well.right() < p.words.left() && p.words.right() < p.action.left(), "{p:?}");
-        assert!(p.words.width() >= WORDS_LEAST && wide.contains_rect(p.action), "{p:?}");
-        assert_eq!(p.action.center().y, wide.center().y, "the action in the row's middle");
+        assert!(
+            p.well.right() < p.words.left() && p.words.right() < p.action.left(),
+            "{p:?}"
+        );
+        assert!(
+            p.words.width() >= WORDS_LEAST && wide.contains_rect(p.action),
+            "{p:?}"
+        );
+        assert_eq!(
+            p.action.center().y,
+            wide.center().y,
+            "the action in the row's middle"
+        );
         let narrow = Rect::from_min_size(pos2(0.0, 0.0), vec2(360.0, height(360.0, action_w)));
         let p = parts(narrow, action_w);
         assert!(narrow.height() > wide.height());
-        assert!(p.action.top() >= p.well.bottom() + ACTION_GAP - 0.5 && narrow.contains_rect(p.action), "{p:?}");
-        assert_eq!((p.action.left(), p.action.right()), (PAD, 360.0 - PAD), "as wide as the card's inside");
+        assert!(
+            p.action.top() >= p.well.bottom() + ACTION_GAP - 0.5 && narrow.contains_rect(p.action),
+            "{p:?}"
+        );
+        assert_eq!(
+            (p.action.left(), p.action.right()),
+            (PAD, 360.0 - PAD),
+            "as wide as the card's inside"
+        );
         assert!(p.words.right() <= narrow.right() - PAD, "{p:?}");
     }
 
     #[test]
     fn the_pc_card_has_no_shadow_in_any_look() {
-        use crate::theme::{own_look, Look};
+        use crate::theme::{Look, own_look};
         let rect = Rect::from_min_size(pos2(100.0, 200.0), vec2(WIDTH, 104.0));
         let reach = |look: Look| {
             own_look(look);
             let ctx = egui::Context::default();
             let mut drawn = Vec::new();
-            let output = ctx.run_ui(egui::RawInput::default(), |ui| surface(&mut drawn, ui.ctx(), rect));
+            let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                surface(&mut drawn, ui.ctx(), rect)
+            });
             let mut delta = output.textures_delta;
             delta.clear();
-            let meshes: Vec<Rect> = drawn.iter().filter_map(|shape| if let Shape::Mesh(mesh) = shape { Some(mesh.calc_bounds()) } else { None }).collect();
+            let meshes: Vec<Rect> = drawn
+                .iter()
+                .filter_map(|shape| {
+                    if let Shape::Mesh(mesh) = shape {
+                        Some(mesh.calc_bounds())
+                    } else {
+                        None
+                    }
+                })
+                .collect();
             assert!(!meshes.is_empty(), "{look:?}: the panel is drawn");
             meshes.into_iter().fold(rect, |all, mesh| all.union(mesh))
         };

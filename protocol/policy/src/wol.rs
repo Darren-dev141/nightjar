@@ -124,7 +124,11 @@ pub fn parse_ipv4_literal(literal: &str) -> Option<[u8; 4]> {
     let mut octets = [0u8; 4];
     let mut count = 0usize;
     for part in literal.split('.') {
-        if count >= 4 || part.is_empty() || part.len() > 3 || !part.bytes().all(|b| b.is_ascii_digit()) {
+        if count >= 4
+            || part.is_empty()
+            || part.len() > 3
+            || !part.bytes().all(|b| b.is_ascii_digit())
+        {
             return None;
         }
         let value = part.parse::<u16>().ok()?;

@@ -328,7 +328,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_captureLatenc
         stats.p95_us as i64,
         stats.uncertainty_us as i64,
     ];
-    jbool(bridge::write_longs(&env, &out, &values))
+    jbool(bridge::write_longs_unchecked(&env, &out, &values))
 }
 
 #[unsafe(no_mangle)]
@@ -388,7 +388,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_presentClockS
         s.latency_us.unwrap_or(-1),
         i64::from(s.late),
     ];
-    jbool(bridge::write_longs(&env, &out, &values))
+    jbool(bridge::write_longs_unchecked(&env, &out, &values))
 }
 
 /// out: release time (ns), vsync (ns), vsync index, flags (1 late, 2 shares the previous frame's
@@ -422,7 +422,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_presentClockS
         return JNI_FALSE;
     };
     let values = extras::grid_schedule_to_ns(&s, ready_ns, anchor_ns, interval_ns, lead_ns);
-    jbool(bridge::write_longs(&env, &out, &values))
+    jbool(bridge::write_longs_unchecked(&env, &out, &values))
 }
 
 /// A frame's host time (us) for the content rate.
@@ -459,7 +459,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_presentClockS
     let Some((frames, late, rtt)) = engine::present_clock_stats() else {
         return JNI_FALSE;
     };
-    jbool(bridge::write_longs(
+    jbool(bridge::write_longs_unchecked(
         &env,
         &out,
         &[frames as i64, late as i64, rtt],
@@ -480,7 +480,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_presentClockO
     let Some((offset, rtt)) = engine::present_clock_offset(platform::monotonic_us()) else {
         return JNI_FALSE;
     };
-    jbool(bridge::write_longs(&env, &out, &[offset, rtt]))
+    jbool(bridge::write_longs_unchecked(&env, &out, &[offset, rtt]))
 }
 
 #[unsafe(no_mangle)]
@@ -673,7 +673,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_sendControlle
     let Some(bytes) = bridge::byte_array_vec(&env, &payload) else {
         return JNI_FALSE;
     };
-    match extras::controller_audio_message(kind, &bytes) {
+    match extras::controller_audio_message_owned(kind, bytes) {
         Some(message) => jbool(engine::send(message)),
         None => JNI_FALSE,
     }

@@ -150,7 +150,7 @@ impl Video {
 /// call; otherwise they are copied into the reusable Java `byte[]`. The caller keeps `bytes`
 /// alive across the whole synchronous JNI call.
 fn flush_bytes(
-    bridge: &Arc<Bridge>,
+    bridge: &Bridge,
     buffer: &mut Option<GlobalRef>,
     capacity: &mut usize,
     direct: bool,
@@ -165,9 +165,8 @@ fn flush_bytes(
         flush_bytes_in_place(bridge, pyrowave, bytes, first);
         return;
     }
-    let b = Arc::clone(bridge);
     let needed = bytes.len();
-    b.with_env(|env| {
+    bridge.with_env(|env| {
         if needed > *capacity || buffer.is_none() {
             let size = grown_capacity(needed, *capacity);
             let array = env.new_byte_array(size as i32)?;
@@ -181,35 +180,39 @@ fn flush_bytes(
             bridge::int(needed as i32),
             jni::objects::JValue::Bool(first.into()).as_jni(),
         ];
-        b.void(env, b.m.dr_chunks, &args);
+        bridge.void(env, bridge.m.dr_chunks, &args);
         Ok(())
     });
 }
 
 /// The direct path of [`flush_bytes`]: Java's renderer reads the bytes during the synchronous
 /// call only, so no pointer outlives this function.
-fn flush_bytes_in_place(bridge: &Arc<Bridge>, pyrowave: bool, bytes: &[u8], first: bool) {
-    let b = Arc::clone(bridge);
+fn flush_bytes_in_place(bridge: &Bridge, pyrowave: bool, bytes: &[u8], first: bool) {
     let length = bytes.len();
-    b.with_env(|env| {
-        // SAFETY: Java or native PyroWave reads `bytes` synchronously during this call only;
+    if pyrowave {
+        // Primitive-only JNI call: allocates zero local refs, skipping Push/PopLocalFrame.
+        // SAFETY: Native PyroWave reads `bytes` synchronously during this call only;
         // the caller does not move or clear the backing memory until after the call returns.
-        if pyrowave {
+        bridge.with_attached(|env| {
             let args = [
                 bridge::long(bytes.as_ptr() as usize as i64),
                 bridge::int(length as i32),
                 jni::objects::JValue::Bool(first.into()).as_jni(),
             ];
-            b.void(env, b.m.dr_chunks_raw, &args);
-            return Ok(());
-        }
+            bridge.void(env, bridge.m.dr_chunks_raw, &args);
+        });
+        return;
+    }
+    bridge.with_env(|env| {
+        // SAFETY: Java reads `bytes` synchronously during this call only; the caller does not
+        // move or clear the backing memory until after the call returns.
         let direct = unsafe { env.new_direct_byte_buffer(bytes.as_ptr().cast_mut(), length)? };
         let args = [
             bridge::object(&direct),
             bridge::int(length as i32),
             jni::objects::JValue::Bool(first.into()).as_jni(),
         ];
-        b.void(env, b.m.dr_chunks_direct, &args);
+        bridge.void(env, bridge.m.dr_chunks_direct, &args);
         Ok(())
     });
 }
@@ -264,9 +267,7 @@ fn dispatch_batch(
             j += 1;
         }
         if let Some(end) = boundary {
-            let first = batch
-                .get(run_start)
-                .is_some_and(|chunk| chunk.first);
+            let first = batch.get(run_start).is_some_and(|chunk| chunk.first);
             let run = batch
                 .framed_range(run_start..end + 1)
                 .expect("a boundary within the batch has a framed range");
@@ -345,6 +346,7 @@ impl ChunkScratch {
             self.bytes.clear();
             self.first = true;
         }
+        self.bytes.reserve(8 + payload.len());
         self.bytes
             .extend_from_slice(&(payload.len() as u32).to_le_bytes());
         self.bytes.extend_from_slice(&flags.to_le_bytes());
@@ -432,10 +434,26 @@ fn mark_first_picture(pictured: &mut bool, status: Option<i32>) -> bool {
     }
 }
 
+/// Cached `CLOCK_MONOTONIC` epoch of `session::now_us()`, in nanoseconds.
+/// Both `Instant::now()` (behind `session::now_us()`) and `platform::monotonic_ns()` read the
+/// monotonic clock, so their offset is constant for the process lifetime and avoids per-frame
+/// clock syscalls in [`monotonic_ns_of`].
+static SESSION_TO_MONOTONIC_OFFSET_NS: OnceLock<i64> = OnceLock::new();
+
+fn session_to_monotonic_offset_ns() -> i64 {
+    *SESSION_TO_MONOTONIC_OFFSET_NS.get_or_init(|| {
+        let before_ns = platform::monotonic_ns();
+        let now_us = session::now_us() as i64;
+        let after_ns = platform::monotonic_ns();
+        let mid_ns = before_ns + (after_ns - before_ns) / 2;
+        mid_ns.saturating_sub(now_us.saturating_mul(1_000))
+    })
+}
+
 /// CLOCK_MONOTONIC nanoseconds of a time on the session's microsecond clock.
 fn monotonic_ns_of(session_us: u64) -> i64 {
-    let age_us = session::now_us().saturating_sub(session_us) as i64;
-    platform::monotonic_ns() - age_us * 1000
+    let clamped_us = session_us.min((i64::MAX / 1_000) as u64) as i64;
+    session_to_monotonic_offset_ns().saturating_add(clamped_us * 1_000)
 }
 
 impl VideoDecoder for Video {
@@ -505,7 +523,6 @@ impl VideoDecoder for Video {
         );
         // Chunks still collected go first: the frame's end packet, which sends a batch, was lost.
         self.flush_chunks();
-        let b = Arc::clone(&self.bridge);
         let receive_ns = monotonic_ns_of(frame.receive_time_us);
         // Picture data in one piece goes to Java in place, as a direct buffer over the frame
         // that is only valid during the call; split picture data takes the array as before.
@@ -515,53 +532,21 @@ impl VideoDecoder for Video {
             None
         };
         let needed = array_bytes(frame.buffers(), frame.data().len(), picture.is_some());
-        let status: Option<i32> = b.with_env(|env| {
-            if needed > self.capacity || self.buffer.is_none() {
-                let size = grown_capacity(needed, self.capacity);
-                let array = env.new_byte_array(size as i32)?;
-                self.buffer = Some(env.new_global_ref(array)?);
-                self.capacity = size;
-            }
-            let buffer = self.buffer.as_ref().expect("allocated above");
-            let array = byte_array(buffer);
-            let submit = |env: &mut jni::JNIEnv, length: usize, kind: i32| {
-                let args = [
-                    bridge::object(buffer.as_obj()),
-                    bridge::int(length as i32),
-                    bridge::int(kind),
-                    bridge::int(frame.number as i32),
-                    bridge::int(frame.frame_type as i32),
-                    jni::objects::JValue::Char(frame.host_processing_latency).as_jni(),
-                    bridge::long(frame.receive_time_us as i64),
-                    bridge::long(frame.enqueue_time_us as i64),
-                    bridge::long(receive_ns),
-                    bridge::long(frame.presentation_time_us as i64),
-                ];
-                b.int(env, b.m.dr_submit, &args)
-            };
-            let mut offset = 0;
-            for (kind, bytes) in frame.buffer_slices() {
-                if kind == BufferType::PicData {
-                    if picture.is_none() {
-                        env.set_byte_array_region(array, offset as i32, bridge::jbytes(bytes))?;
-                        offset += bytes.len();
-                    }
-                } else {
-                    // Parameter sets go to the decoder on their own, from the buffer's start.
-                    env.set_byte_array_region(array, 0, bridge::jbytes(bytes))?;
-                    let result = submit(env, bytes.len(), kind as i32);
-                    if result != Some(DR_OK) {
-                        return Ok(result);
-                    }
-                }
-            }
-            let Some(picture) = picture else {
-                return Ok(submit(env, offset, BUFFER_TYPE_PICDATA));
-            };
+        let Self {
+            bridge: b,
+            buffer: frame_buffer,
+            capacity,
+            pyrowave,
+            pictured,
+            ..
+        } = self;
+        let status: Option<i32> = if *pyrowave
+            && needed == 0
+            && let Some(picture) = picture
+        {
+            // Primitive-only PyroWave submit: zero local refs, skipping Push/PopLocalFrame.
             let bytes = &frame.data()[picture];
-            // SAFETY: Native PyroWave reads `bytes` synchronously during this call only;
-            // `frame` outlives the call, skipping NewDirectByteBuffer JNI upcalls.
-            if self.pyrowave {
+            b.with_attached(|env| {
                 let args = [
                     bridge::long(bytes.as_ptr() as usize as i64),
                     bridge::int(bytes.len() as i32),
@@ -574,30 +559,93 @@ impl VideoDecoder for Video {
                     bridge::long(receive_ns),
                     bridge::long(frame.presentation_time_us as i64),
                 ];
-                return Ok(b.int(env, b.m.dr_submit_raw, &args));
-            }
-            // SAFETY: Java only reads the buffer, and only until the call returns (the
-            // contract of bridgeDrSubmitDirectDecodeUnit); `frame` outlives the call, and the
-            // local reference goes with with_env's frame.
-            let direct =
-                unsafe { env.new_direct_byte_buffer(bytes.as_ptr().cast_mut(), bytes.len())? };
-            let args = [
-                bridge::object(&direct),
-                bridge::int(bytes.len() as i32),
-                bridge::int(BUFFER_TYPE_PICDATA),
-                bridge::int(frame.number as i32),
-                bridge::int(frame.frame_type as i32),
-                jni::objects::JValue::Char(frame.host_processing_latency).as_jni(),
-                bridge::long(frame.receive_time_us as i64),
-                bridge::long(frame.enqueue_time_us as i64),
-                bridge::long(receive_ns),
-                bridge::long(frame.presentation_time_us as i64),
-            ];
-            Ok(b.int(env, b.m.dr_submit_direct, &args))
-        });
-        if mark_first_picture(&mut self.pictured, status) {
+                b.int(env, b.m.dr_submit_raw, &args)
+            })
+        } else {
+            b.with_env(|env| {
+                if needed > *capacity || frame_buffer.is_none() {
+                    let size = grown_capacity(needed, *capacity);
+                    let array = env.new_byte_array(size as i32)?;
+                    *frame_buffer = Some(env.new_global_ref(array)?);
+                    *capacity = size;
+                }
+                let buffer = frame_buffer.as_ref().expect("allocated above");
+                let array = byte_array(buffer);
+                let submit = |env: &mut jni::JNIEnv, length: usize, kind: i32| {
+                    let args = [
+                        bridge::object(buffer.as_obj()),
+                        bridge::int(length as i32),
+                        bridge::int(kind),
+                        bridge::int(frame.number as i32),
+                        bridge::int(frame.frame_type as i32),
+                        jni::objects::JValue::Char(frame.host_processing_latency).as_jni(),
+                        bridge::long(frame.receive_time_us as i64),
+                        bridge::long(frame.enqueue_time_us as i64),
+                        bridge::long(receive_ns),
+                        bridge::long(frame.presentation_time_us as i64),
+                    ];
+                    b.int(env, b.m.dr_submit, &args)
+                };
+                let mut offset = 0;
+                for (kind, bytes) in frame.buffer_slices() {
+                    if kind == BufferType::PicData {
+                        if picture.is_none() {
+                            env.set_byte_array_region(array, offset as i32, bridge::jbytes(bytes))?;
+                            offset += bytes.len();
+                        }
+                    } else {
+                        // Parameter sets go to the decoder on their own, from the buffer's start.
+                        env.set_byte_array_region(array, 0, bridge::jbytes(bytes))?;
+                        let result = submit(env, bytes.len(), kind as i32);
+                        if result != Some(DR_OK) {
+                            return Ok(result);
+                        }
+                    }
+                }
+                let Some(picture) = picture else {
+                    return Ok(submit(env, offset, BUFFER_TYPE_PICDATA));
+                };
+                let bytes = &frame.data()[picture];
+                // SAFETY: Native PyroWave reads `bytes` synchronously during this call only;
+                // `frame` outlives the call, skipping NewDirectByteBuffer JNI upcalls.
+                if *pyrowave {
+                    let args = [
+                        bridge::long(bytes.as_ptr() as usize as i64),
+                        bridge::int(bytes.len() as i32),
+                        bridge::int(BUFFER_TYPE_PICDATA),
+                        bridge::int(frame.number as i32),
+                        bridge::int(frame.frame_type as i32),
+                        jni::objects::JValue::Char(frame.host_processing_latency).as_jni(),
+                        bridge::long(frame.receive_time_us as i64),
+                        bridge::long(frame.enqueue_time_us as i64),
+                        bridge::long(receive_ns),
+                        bridge::long(frame.presentation_time_us as i64),
+                    ];
+                    return Ok(b.int(env, b.m.dr_submit_raw, &args));
+                }
+                // SAFETY: Java only reads the buffer, and only until the call returns (the
+                // contract of bridgeDrSubmitDirectDecodeUnit); `frame` outlives the call, and the
+                // local reference goes with with_env's frame.
+                let direct =
+                    unsafe { env.new_direct_byte_buffer(bytes.as_ptr().cast_mut(), bytes.len())? };
+                let args = [
+                    bridge::object(&direct),
+                    bridge::int(bytes.len() as i32),
+                    bridge::int(BUFFER_TYPE_PICDATA),
+                    bridge::int(frame.number as i32),
+                    bridge::int(frame.frame_type as i32),
+                    jni::objects::JValue::Char(frame.host_processing_latency).as_jni(),
+                    bridge::long(frame.receive_time_us as i64),
+                    bridge::long(frame.enqueue_time_us as i64),
+                    bridge::long(receive_ns),
+                    bridge::long(frame.presentation_time_us as i64),
+                ];
+                Ok(b.int(env, b.m.dr_submit_direct, &args))
+            })
+        };
+        if mark_first_picture(pictured, status) {
             // After the frame went, so the curtain's word costs it no time.
-            crate::launch_curtain::picture(&b);
+            crate::launch_curtain::picture(b);
         }
         decode_status(status)
     }
@@ -726,7 +774,7 @@ pub struct Audio {
     sample_rate: u32,
     samples_per_frame: usize,
     array: Option<GlobalRef>,
-    /// Stereo PCM tries the direct AAudio pointer path until Java reports a non-AAudio output.
+    /// PCM (stereo and surround) tries the direct AAudio pointer path until Java reports a non-AAudio output.
     try_direct_audio: bool,
     /// An AC3 or E-AC3 frame over [`MAX_ENCODED_FRAME`] was dropped and logged.
     oversized_logged: bool,
@@ -801,7 +849,22 @@ pub fn pcm_s24le(packet: Option<&[u8]>, pcm: &mut [i16]) -> usize {
     match packet {
         Some(bytes) => {
             let samples = (bytes.len() / 3).min(pcm.len());
-            for (out, triple) in pcm.iter_mut().zip(bytes.as_chunks::<3>().0) {
+            let dst = &mut pcm[..samples];
+            let src = &bytes[..samples * 3];
+            // Unpack 4 samples (12 bytes) per iteration via 3 u32 LE loads to avoid per-sample
+            // byte-strided loads on the 200 Hz audio decode thread.
+            let (dst_quads, dst_rem) = dst.as_chunks_mut::<4>();
+            let (src_quads, src_rem) = src.as_chunks::<12>();
+            for (out, chunk) in dst_quads.iter_mut().zip(src_quads) {
+                let w0 = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+                let w1 = u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
+                let w2 = u32::from_le_bytes([chunk[8], chunk[9], chunk[10], chunk[11]]);
+                out[0] = (w0 >> 8) as u16 as i16;
+                out[1] = w1 as u16 as i16;
+                out[2] = ((w1 >> 24) | ((w2 & 0xFF) << 8)) as u16 as i16;
+                out[3] = (w2 >> 16) as u16 as i16;
+            }
+            for (out, triple) in dst_rem.iter_mut().zip(src_rem.as_chunks::<3>().0) {
                 *out = i16::from_le_bytes([triple[1], triple[2]]);
             }
             samples
@@ -910,7 +973,7 @@ impl AudioRenderer for Audio {
             return Err(-1);
         }
         self.array = array;
-        self.try_direct_audio = self.channels == 2;
+        self.try_direct_audio = try_direct_audio_for_channels(self.channels);
         Ok(())
     }
 
@@ -922,14 +985,26 @@ impl AudioRenderer for Audio {
         if let Some(bytes) = packet {
             AUDIO_BYTES.fetch_add(bytes.len() as u64, Ordering::Relaxed);
         }
-        let Some(array) = self.array.as_ref() else {
+        let Self {
+            bridge: b,
+            mode,
+            pcm: pcm_buf,
+            channels,
+            sample_rate,
+            samples_per_frame,
+            array,
+            try_direct_audio,
+            oversized_logged,
+            gauges,
+            ..
+        } = self;
+        let Some(array) = array.as_ref() else {
             return;
         };
-        let b = Arc::clone(&self.bridge);
-        let samples = match self.mode {
+        let samples = match *mode {
             AudioMode::Encoded => {
                 // A lost frame writes nothing: the sink hears a gap, never a broken frame.
-                let Some(frame) = playable_frame(packet, &mut self.oversized_logged) else {
+                let Some(frame) = playable_frame(packet, oversized_logged) else {
                     return;
                 };
                 if background_muted() {
@@ -949,30 +1024,28 @@ impl AudioRenderer for Audio {
                 });
                 return;
             }
-            AudioMode::Pcm { bits: 24 } => pcm_s24le(packet, &mut self.pcm),
-            AudioMode::Pcm { .. } => pcm_s16le(packet, &mut self.pcm),
+            AudioMode::Pcm { bits: 24 } => pcm_s24le(packet, pcm_buf),
+            AudioMode::Pcm { .. } => pcm_s16le(packet, pcm_buf),
             AudioMode::Opus => {
                 let decoded = match shared_decoder().as_mut() {
-                    Some((decoder, _)) => {
-                        decoder.decode(packet, &mut self.pcm, self.samples_per_frame)
-                    }
+                    Some((decoder, _)) => decoder.decode(packet, pcm_buf, *samples_per_frame),
                     None => return,
                 };
                 if decoded <= 0 {
                     return;
                 }
-                (decoded as usize * self.channels).min(self.pcm.len())
+                (decoded as usize * *channels).min(pcm_buf.len())
             }
         };
         if background_muted() {
-            self.pcm[..samples].fill(0);
+            pcm_buf[..samples].fill(0);
         }
-        let pcm = &self.pcm[..samples];
-        crate::audio_haptics::tap_pcm(pcm, self.channels, self.sample_rate);
-        let pending_ms = pending_audio_ms(&self.gauges) as i32;
-        let try_direct = &mut self.try_direct_audio;
-        b.with_env(|env| {
-            if *try_direct {
+        let pcm = &pcm_buf[..samples];
+        crate::audio_haptics::tap_pcm(pcm, *channels, *sample_rate);
+        let pending_ms = pending_audio_ms(gauges) as i32;
+        if *try_direct_audio {
+            // Primitive-only AAudio direct path: allocates zero local refs, skipping Push/PopLocalFrame.
+            let played = b.with_attached(|env| {
                 let status = b.int(
                     env,
                     b.m.ar_play_direct,
@@ -985,22 +1058,23 @@ impl AudioRenderer for Audio {
                 match direct_audio_outcome(status) {
                     DirectAudioOutcome::Played { echo_output_ms } => {
                         if let Some(output_ms) = echo_output_ms {
-                            crate::echo::tap_reference(
-                                pcm,
-                                self.channels,
-                                self.sample_rate,
-                                output_ms,
-                            );
+                            crate::echo::tap_reference(pcm, *channels, *sample_rate, output_ms);
                         }
-                        return Ok(());
+                        true
                     }
                     DirectAudioOutcome::FallbackToArray { disable_direct } => {
                         if disable_direct {
-                            *try_direct = false;
+                            *try_direct_audio = false;
                         }
+                        false
                     }
                 }
+            });
+            if played {
+                return;
             }
+        }
+        b.with_env(|env| {
             let shorts = <&JShortArray>::from(array.as_obj());
             env.set_short_array_region(shorts, 0, pcm)?;
             b.void(
@@ -1028,6 +1102,10 @@ impl AudioRenderer for Audio {
         self.try_direct_audio = false;
         self.bridge.post(self.bridge.m.ar_cleanup, &[]);
     }
+}
+
+fn try_direct_audio_for_channels(channels: usize) -> bool {
+    channels > 0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1085,5 +1163,50 @@ mod pcm_tests {
         out.fill(42);
         assert_eq!(pcm_s24le(None, &mut out), 6);
         assert!(out.iter().all(|&s| s == 0));
+
+        // Quad-unpacked fast path + tail match reference byte unpacking across all remainder mod 4.
+        for count in 0..=25usize {
+            let bytes: Vec<u8> = (0..count * 3)
+                .map(|i| ((i * 73 + 19) & 0xFF) as u8)
+                .collect();
+            let mut actual = vec![0i16; count];
+            assert_eq!(pcm_s24le(Some(&bytes), &mut actual), count);
+            let expected: Vec<i16> = bytes
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|t| i16::from_le_bytes([t[1], t[2]]))
+                .collect();
+            assert_eq!(actual, expected, "mismatch at count={count}");
+        }
+    }
+
+    #[test]
+    fn direct_audio_enables_stereo_and_surround_channel_counts() {
+        assert!(!try_direct_audio_for_channels(0));
+        assert!(try_direct_audio_for_channels(2));
+        assert!(try_direct_audio_for_channels(6));
+        assert!(try_direct_audio_for_channels(8));
+    }
+
+    #[test]
+    fn monotonic_ns_of_caches_offset_and_tracks_monotonic_clock() {
+        let now_us = session::now_us();
+        let approx_ns = monotonic_ns_of(now_us);
+        assert!(
+            SESSION_TO_MONOTONIC_OFFSET_NS.get().is_some(),
+            "offset must be cached after first conversion"
+        );
+        let actual_ns = platform::monotonic_ns();
+        let diff_ns = (actual_ns - approx_ns).abs();
+        assert!(
+            diff_ns < 50_000_000,
+            "cached monotonic_ns_of drifted from CLOCK_MONOTONIC by {diff_ns} ns"
+        );
+        assert_eq!(
+            monotonic_ns_of(now_us + 12_345) - approx_ns,
+            12_345_000,
+            "cached offset preserves exact microsecond-to-nanosecond deltas"
+        );
     }
 }

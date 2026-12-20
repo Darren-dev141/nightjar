@@ -4,6 +4,16 @@
 
 use super::*;
 
+/// A connected wake path silent for longer than this is treated as unhealthy (requesters send
+/// keepalives every 10 s), allowing DHT polling and record replacement without waiting for
+/// the full `PATH_IDLE` timeout.
+const PATH_HEALTHY_FOR: Millis = 25_000;
+
+fn path_is_healthy(path: &Path, now: Millis) -> bool {
+    matches!(path.puncher.state(), punch::State::Connected(_))
+        && now.saturating_sub(path.heard) <= PATH_HEALTHY_FOR
+}
+
 impl WakeRelayPeer {
     pub(super) fn serve_devices(&self) {
         let (public, nat) = {
@@ -19,7 +29,7 @@ impl WakeRelayPeer {
             .unwrap()
             .active
             .iter()
-            .filter(|(_, path)| matches!(path.puncher.state(), punch::State::Connected(_)))
+            .filter(|(_, path)| path_is_healthy(path, now))
             .map(|(tag, _)| *tag)
             .collect();
         let mut devices = self.shared.devices.lock().unwrap();
@@ -172,7 +182,10 @@ impl WakeRelayPeer {
     }
 
     pub(super) fn apply_polled_record(&self, tag: [u8; 8], record: &Record) {
-        let now = self.shared.node.now();
+        self.apply_polled_record_at(tag, record, self.shared.node.now());
+    }
+
+    pub(super) fn apply_polled_record_at(&self, tag: [u8; 8], record: &Record, now: Millis) {
         let candidates = punch::candidates(&record.endpoints, record.nat);
         let mut paths = self.shared.paths.lock().unwrap();
         if paths.is_ended(tag, record.session, now) {
@@ -190,9 +203,7 @@ impl WakeRelayPeer {
                 state.answered = Some(record.session);
                 path.puncher.add(&candidates);
             }
-            Some(path)
-                if matches!(path.puncher.state(), punch::State::Connected(_))
-                    || record.time < path.time => {}
+            Some(path) if path_is_healthy(path, now) || record.time < path.time => {}
             _ => {
                 state.answered = Some(record.session);
                 let keys = state.keys.path(&self.shared.session, &record.session);

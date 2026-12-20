@@ -173,6 +173,24 @@ fn running_bookmark(shapes: &mut Vec<egui::Shape>, photo: Rect, phone: bool) {
     );
     let end = flag.bottom() + 8.0;
     let fill = crate::theme::obsidian_ruby::RUBY_FILL;
+    // Crisp dark edge behind the ruby ribbon so it stays sharp against warm sunset artwork.
+    let edge = Color32::from_black_alpha(150);
+    let outline_flag = Rect::from_min_max(
+        pos2(flag.left() - 1.5, flag.top()),
+        pos2(flag.right() + 1.5, flag.bottom() + 1.0),
+    );
+    shapes.push(Shape::rect_filled(outline_flag, 0.0, edge));
+    for (x, dx) in [(flag.left(), -1.5), (flag.right(), 1.5)] {
+        shapes.push(Shape::convex_polygon(
+            vec![
+                pos2(x + dx, flag.bottom()),
+                pos2(x + dx, end + 1.5),
+                flag.center_bottom() + vec2(0.0, 1.5),
+            ],
+            edge,
+            Stroke::NONE,
+        ));
+    }
     shapes.push(Shape::rect_filled(flag, 0.0, fill));
     for x in [flag.left(), flag.right()] {
         shapes.push(Shape::convex_polygon(
@@ -379,6 +397,9 @@ impl Launcher {
                     *ON_SURFACE_VARIANT,
                 ));
             }
+            if !full_bleed {
+                glass::cover_finish(&mut shapes, ui.ctx(), shot, radius, 1.0);
+            }
             if running {
                 running_bookmark(&mut shapes, shot, full_bleed);
             }
@@ -416,10 +437,18 @@ impl Launcher {
             bold(title_size),
             *ON_SURFACE,
         );
+        let status_indent = if running {
+            let dot_y = words.min.y + status_top + 9.5;
+            ui.painter()
+                .circle_filled(pos2(words.min.x + 4.0, dot_y), 3.75, *OK);
+            14.0
+        } else {
+            0.0
+        };
         line(
             ui,
-            words.min + vec2(0.0, status_top),
-            words.width(),
+            words.min + vec2(status_indent, status_top),
+            (words.width() - status_indent).max(1.0),
             &status_line,
             regular(16.0),
             *ON_SURFACE_VARIANT,
@@ -526,7 +555,11 @@ impl Launcher {
                 other => other.icon().unwrap_or(Icon::Refresh),
             };
             let checking = action.checking(host);
-            let words = if checking { tr("Checking…") } else { action.words() };
+            let words = if checking {
+                tr("Checking…")
+            } else {
+                action.words()
+            };
             (words, icon, !checking, checking, Some(action))
         } else {
             let label = if state.resumes {

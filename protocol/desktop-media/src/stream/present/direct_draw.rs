@@ -620,7 +620,8 @@ impl VideoTexture {
         if target_w <= 0 || target_h <= 0 || raw_target.is_null() {
             return false;
         }
-        let raw_device = crate::sdl::renderer_pointer(renderer, SDL_PROP_RENDERER_D3D11_DEVICE_POINTER);
+        let raw_device =
+            crate::sdl::renderer_pointer(renderer, SDL_PROP_RENDERER_D3D11_DEVICE_POINTER);
         if raw_device.is_null() {
             return false;
         }
@@ -638,7 +639,10 @@ impl VideoTexture {
             linear: target_linear,
             dither_8bit: !target_linear
                 && picture.ten_bit
-                && matches!(target_format, SDL_PIXELFORMAT_RGBA32 | SDL_PIXELFORMAT_BGRA32),
+                && matches!(
+                    target_format,
+                    SDL_PIXELFORMAT_RGBA32 | SDL_PIXELFORMAT_BGRA32
+                ),
             // Intermediate RGB targets store 1.0 == white_nits; SDL applies SDR white point on present.
             color_scale: 1.0,
             headroom: target_headroom.max(1.0),

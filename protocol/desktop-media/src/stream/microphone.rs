@@ -2,9 +2,9 @@
 
 use std::ffi::c_void;
 use std::ptr::NonNull;
-use std::sync::atomic::Ordering;
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
 use sdl3_sys::everything::*;
 
@@ -88,7 +88,9 @@ impl Encoder {
             // single `i32` (`opus_int32`) variadic argument matching libopus's ABI.
             let result = unsafe { opus_encoder_ctl(encoder.0.as_ptr(), request, value) };
             if result != 0 {
-                return Err(format!("Microphone encoder setting {request} failed ({result})."));
+                return Err(format!(
+                    "Microphone encoder setting {request} failed ({result})."
+                ));
             }
         }
         Ok(encoder)
@@ -170,15 +172,18 @@ unsafe extern "C" fn record(userdata: *mut c_void, stream: *mut SDL_AudioStream,
     // SAFETY: `stream` is the live SDL audio stream passed to this callback.
     while unsafe { SDL_GetAudioStreamAvailable(stream) } >= bytes {
         // SAFETY: `stream` is live and `samples` is a writable buffer of `bytes` bytes.
-        let result = if unsafe { SDL_GetAudioStreamData(stream, samples.as_mut_ptr().cast(), bytes) } != bytes
-        {
-            Err(format!(
-                "Microphone capture failed: {}",
-                crate::sdl::error()
-            ))
-        } else {
-            clean(&mut samples, capture.dsp.as_mut(), capture.gain).and_then(|()| capture.encoder.encode(&samples))
-        };
+        let result =
+            if unsafe { SDL_GetAudioStreamData(stream, samples.as_mut_ptr().cast(), bytes) }
+                != bytes
+            {
+                Err(format!(
+                    "Microphone capture failed: {}",
+                    crate::sdl::error()
+                ))
+            } else {
+                clean(&mut samples, capture.dsp.as_mut(), capture.gain)
+                    .and_then(|()| capture.encoder.encode(&samples))
+            };
         match result {
             Ok(packet) => {
                 if capture.sender.try_send(packet).is_ok() {
@@ -211,7 +216,9 @@ pub enum Source {
 /// Source", PulseAudio's "… (echo cancelled with …)".
 fn is_echo_cancel_source(name: &str) -> bool {
     let name = name.to_lowercase();
-    ["echo-cancel", "echo cancel"].iter().any(|mark| name.contains(mark))
+    ["echo-cancel", "echo cancel"]
+        .iter()
+        .any(|mark| name.contains(mark))
 }
 
 /// The capture for `echo_wanted` (`MicEcho::wanted`): Windows' echo canceller there, elsewhere an
@@ -223,7 +230,10 @@ pub fn plan(echo_wanted: bool, windows: bool, recording: &[String]) -> Source {
     } else if windows {
         Source::VoiceCapture
     } else {
-        recording.iter().position(|name| is_echo_cancel_source(name)).map_or(Source::Default, Source::EchoCanceller)
+        recording
+            .iter()
+            .position(|name| is_echo_cancel_source(name))
+            .map_or(Source::Default, Source::EchoCanceller)
     }
 }
 
@@ -240,7 +250,16 @@ fn recording_devices() -> Vec<(SDL_AudioDeviceID, String)> {
             .iter()
             .map(|&id| {
                 let name = SDL_GetAudioDeviceName(id);
-                (id, if name.is_null() { String::new() } else { std::ffi::CStr::from_ptr(name).to_string_lossy().into_owned() })
+                (
+                    id,
+                    if name.is_null() {
+                        String::new()
+                    } else {
+                        std::ffi::CStr::from_ptr(name)
+                            .to_string_lossy()
+                            .into_owned()
+                    },
+                )
             })
             .collect();
         SDL_free(ids.cast());
@@ -463,7 +482,10 @@ pub fn resolve_recording_device(
     if wanted.is_empty() {
         return None;
     }
-    devices.iter().find(|(_, name)| name == wanted).map(|(id, _)| *id)
+    devices
+        .iter()
+        .find(|(_, name)| name == wanted)
+        .map(|(id, _)| *id)
 }
 
 /// Whether recording from the chosen device `chosen` loses the echo cancellation `echo` asks
@@ -514,7 +536,10 @@ pub(super) struct CompletionSignal(Arc<(std::sync::Mutex<bool>, std::sync::Condv
 #[cfg(any(windows, test))]
 impl CompletionSignal {
     pub(super) fn new() -> Self {
-        Self(Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new())))
+        Self(Arc::new((
+            std::sync::Mutex::new(false),
+            std::sync::Condvar::new(),
+        )))
     }
 
     pub(super) fn finish(&self) {
@@ -594,7 +619,10 @@ impl RetireSlot {
         let finished = signal.wait_timeout(timeout);
         if finished {
             let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
-            if slot.as_ref().is_some_and(|cur| Arc::ptr_eq(&cur.0, &signal.0)) {
+            if slot
+                .as_ref()
+                .is_some_and(|cur| Arc::ptr_eq(&cur.0, &signal.0))
+            {
                 *slot = None;
             }
         }
@@ -639,7 +667,10 @@ enum Voice {
     Opening(Receiver<Opened>),
     /// Runs until dropped, or until it fails while running: `failed` then says why and
     /// [`Microphone::poll`] goes on with the plain microphone.
-    Running { _capture: super::voice_capture::VoiceCapture, failed: Receiver<String> },
+    Running {
+        _capture: super::voice_capture::VoiceCapture,
+        failed: Receiver<String>,
+    },
 }
 
 pub struct Microphone {
@@ -667,7 +698,13 @@ pub struct Microphone {
 }
 
 impl Microphone {
-    fn new(shared: Arc<Shared>, gain: u32, cleanup: Choice, echo: MicEcho, input_device: &str) -> Self {
+    fn new(
+        shared: Arc<Shared>,
+        gain: u32,
+        cleanup: Choice,
+        echo: MicEcho,
+        input_device: &str,
+    ) -> Self {
         let (sender, packets) = sync_channel(4);
         Self {
             stream: None,
@@ -719,7 +756,13 @@ impl Microphone {
     /// TCC permission prompt runs asynchronously, so the caller (the main/render thread) never
     /// blocks waiting on it: [`Self::poll`] takes the answer. `gain` is "Microphone gain" in
     /// percent; `cleanup` is Noise suppression and Automatic gain.
-    pub fn open(shared: Arc<Shared>, echo: MicEcho, gain: u32, cleanup: Choice, input_device: &str) -> Result<Self, String> {
+    pub fn open(
+        shared: Arc<Shared>,
+        echo: MicEcho,
+        gain: u32,
+        cleanup: Choice,
+        input_device: &str,
+    ) -> Result<Self, String> {
         let chosen = input_device.trim();
         #[cfg(target_os = "macos")]
         {
@@ -769,15 +812,24 @@ impl Microphone {
         }
         let devices = recording_devices();
         if let Some(id) = resolve_recording_device(&self.input_device, &devices) {
-            eprintln!("nightjar: the microphone records from chosen device {:?}", self.input_device);
+            eprintln!(
+                "nightjar: the microphone records from chosen device {:?}",
+                self.input_device
+            );
             self.start_sdl(id)?;
             if named_device_loses_echo(&self.input_device, self.echo) {
-                eprintln!("nightjar: the microphone records from chosen device {:?} as-is: no echo cancellation on a named device", self.input_device);
+                eprintln!(
+                    "nightjar: the microphone records from chosen device {:?} as-is: no echo cancellation on a named device",
+                    self.input_device
+                );
                 without_echo_cancellation(&self.shared, tr("No echo cancellation: a chosen microphone device is recorded as-is. Choose the system default microphone to have echo cancellation where this system offers it.").to_owned());
             }
             return Ok(true);
         }
-        eprintln!("nightjar: microphone {:?} not found; falling back to system default", self.input_device);
+        eprintln!(
+            "nightjar: microphone {:?} not found; falling back to system default",
+            self.input_device
+        );
         Ok(false)
     }
 
@@ -793,7 +845,11 @@ impl Microphone {
 
     fn open_default_sdl_capture(&mut self) -> Result<(), String> {
         let wanted = cfg!(target_os = "linux") && self.echo.wanted(false);
-        let devices = if wanted { recording_devices() } else { Vec::new() };
+        let devices = if wanted {
+            recording_devices()
+        } else {
+            Vec::new()
+        };
         let names: Vec<String> = devices.iter().map(|(_, name)| name.clone()).collect();
         match plan(wanted, false, &names) {
             Source::EchoCanceller(index) => {
@@ -803,14 +859,18 @@ impl Microphone {
                 return Ok(());
             }
             Source::Default if wanted => {
-                eprintln!("nightjar: the microphone is sent without echo cancellation: no echo-cancel source (PipeWire's libpipewire-module-echo-cancel or PulseAudio's module-echo-cancel)");
+                eprintln!(
+                    "nightjar: the microphone is sent without echo cancellation: no echo-cancel source (PipeWire's libpipewire-module-echo-cancel or PulseAudio's module-echo-cancel)"
+                );
                 without_echo_cancellation(&self.shared, tr("No echo cancellation: this system has no echo-cancel source. Load PipeWire’s or PulseAudio’s echo-cancel module to have one.").to_owned());
             }
             Source::Default if self.echo.wanted(false) => {
                 // No system echo canceller on this platform (macOS): the default microphone is
                 // recorded as-is, and that is said, never silent (Android's AEC3 has no desktop
                 // equivalent here yet: it needs the playout as its reference).
-                eprintln!("nightjar: the microphone is sent without echo cancellation: this platform has no system echo canceller for the default microphone");
+                eprintln!(
+                    "nightjar: the microphone is sent without echo cancellation: this platform has no system echo canceller for the default microphone"
+                );
                 without_echo_cancellation(&self.shared, tr("No echo cancellation: the default microphone is recorded as-is on this system.").to_owned());
             }
             Source::Default | Source::VoiceCapture => {}
@@ -847,7 +907,10 @@ impl Microphone {
                         drop(voice);
                         self.shared.wake();
                     } else {
-                        self.voice = Voice::Running { _capture: voice, failed };
+                        self.voice = Voice::Running {
+                            _capture: voice,
+                            failed,
+                        };
                     }
                 }
                 Ok(Opened::Plain(why)) => {
@@ -856,7 +919,13 @@ impl Microphone {
                         self.shared.wake();
                     } else {
                         if let Some(why) = why {
-                            without_echo_cancellation(&self.shared, crate::strings::trf("Echo cancellation could not start: {}. The microphone is sent without it.", &[&why]));
+                            without_echo_cancellation(
+                                &self.shared,
+                                crate::strings::trf(
+                                    "Echo cancellation could not start: {}. The microphone is sent without it.",
+                                    &[&why],
+                                ),
+                            );
                         } else if self.echo == MicEcho::Auto && self._default_watch.is_none() {
                             self._default_watch = super::voice_capture::DefaultAudioWatch::start(
                                 self.reopen_requested.clone(),
@@ -869,25 +938,40 @@ impl Microphone {
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     self.voice = Voice::None;
-                    return Err("The microphone's echo cancellation ended before it started.".into());
+                    return Err(
+                        "The microphone's echo cancellation ended before it started.".into(),
+                    );
                 }
             }
         }
         #[cfg(windows)]
         if let Voice::Running { failed, .. } = &self.voice
-            && let Ok(error) = failed.try_recv() {
-                // Windows' canceller can fail long after it opened (0x87CC000A): the plain
-                // microphone goes on, and the toast says the echo cancellation is gone.
-                eprintln!("nightjar: Windows' echo cancellation stopped ({error}); the microphone is sent without it");
-                self.voice = Voice::None;
-                self.shared.notify(Notice::EchoCancelOff(crate::strings::trf("Echo cancellation stopped: {}. The microphone is sent without it.", &[&error])));
-                self.start_sdl(SDL_AUDIO_DEVICE_DEFAULT_RECORDING)?;
-            }
+            && let Ok(error) = failed.try_recv()
+        {
+            // Windows' canceller can fail long after it opened (0x87CC000A): the plain
+            // microphone goes on, and the toast says the echo cancellation is gone.
+            eprintln!(
+                "nightjar: Windows' echo cancellation stopped ({error}); the microphone is sent without it"
+            );
+            self.voice = Voice::None;
+            self.shared
+                .notify(Notice::EchoCancelOff(crate::strings::trf(
+                    "Echo cancellation stopped: {}. The microphone is sent without it.",
+                    &[&error],
+                )));
+            self.start_sdl(SDL_AUDIO_DEVICE_DEFAULT_RECORDING)?;
+        }
         Ok(())
     }
 
     #[cfg(windows)]
-    fn open_voice(shared: Arc<Shared>, echo: MicEcho, gain: u32, cleanup: Choice, chosen: &str) -> Result<Self, String> {
+    fn open_voice(
+        shared: Arc<Shared>,
+        echo: MicEcho,
+        gain: u32,
+        cleanup: Choice,
+        chosen: &str,
+    ) -> Result<Self, String> {
         let mut microphone = Self::new(shared.clone(), gain, cleanup, echo, chosen);
         let (answer, opening) = std::sync::mpsc::channel();
         let sender = microphone.sender.clone();
@@ -922,8 +1006,16 @@ impl Microphone {
         match spawned {
             Ok(_) => microphone.voice = Voice::Opening(opening),
             Err(error) => {
-                eprintln!("nightjar: Windows' echo cancellation cannot start a thread ({error}); the microphone is sent without it");
-                without_echo_cancellation(&microphone.shared, crate::strings::trf("Echo cancellation could not start: {}. The microphone is sent without it.", &[&error]));
+                eprintln!(
+                    "nightjar: Windows' echo cancellation cannot start a thread ({error}); the microphone is sent without it"
+                );
+                without_echo_cancellation(
+                    &microphone.shared,
+                    crate::strings::trf(
+                        "Echo cancellation could not start: {}. The microphone is sent without it.",
+                        &[&error],
+                    ),
+                );
                 microphone.start_sdl(SDL_AUDIO_DEVICE_DEFAULT_RECORDING)?;
             }
         }
@@ -982,7 +1074,11 @@ impl Microphone {
         )?;
         eprintln!(
             "nightjar: the microphone runs through Windows' echo cancellation (its noise suppression {}, its automatic gain {})",
-            if cleanup.noise_suppression { "on" } else { "off" },
+            if cleanup.noise_suppression {
+                "on"
+            } else {
+                "off"
+            },
             if cleanup.auto_gain { "on" } else { "off" },
         );
         Ok((voice, failed))
@@ -994,9 +1090,21 @@ impl Microphone {
         if dsp.is_some() {
             eprintln!(
                 "nightjar: the microphone runs with{}{}{} (adds {:.2} ms)",
-                if self.cleanup.noise_suppression { " noise suppression" } else { "" },
-                if self.cleanup.noise_suppression && self.cleanup.auto_gain { " and" } else { "" },
-                if self.cleanup.auto_gain { " automatic gain" } else { "" },
+                if self.cleanup.noise_suppression {
+                    " noise suppression"
+                } else {
+                    ""
+                },
+                if self.cleanup.noise_suppression && self.cleanup.auto_gain {
+                    " and"
+                } else {
+                    ""
+                },
+                if self.cleanup.auto_gain {
+                    " automatic gain"
+                } else {
+                    ""
+                },
                 super::mic_dsp::delay_samples(self.cleanup) as f64 / 48.0,
             );
         }
@@ -1090,14 +1198,21 @@ mod tests {
     /// frame. Off, the frame is only scaled.
     #[test]
     fn noise_suppression_and_automatic_gain_run_before_the_microphone_gain() {
-        let choice = Choice { noise_suppression: true, auto_gain: true };
-        let (mut sent, mut twin) = (MicDsp::new(choice, 48000).unwrap(), MicDsp::new(choice, 48000).unwrap());
+        let choice = Choice {
+            noise_suppression: true,
+            auto_gain: true,
+        };
+        let (mut sent, mut twin) = (
+            MicDsp::new(choice, 48000).unwrap(),
+            MicDsp::new(choice, 48000).unwrap(),
+        );
         let mut seed = 1u32;
         for frame in 0..100 {
             let recorded: [f32; 480] = std::array::from_fn(|i| {
                 seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 let t = (frame * 480 + i) as f32 / 48000.0;
-                (std::f32::consts::TAU * 220.0 * t).sin() * 0.05 + ((seed >> 8) as f32 / (1u32 << 23) as f32 - 1.0) * 0.01
+                (std::f32::consts::TAU * 220.0 * t).sin() * 0.05
+                    + ((seed >> 8) as f32 / (1u32 << 23) as f32 - 1.0) * 0.01
             });
             let mut cleaned = recorded;
             clean(&mut cleaned, Some(&mut sent), 150).unwrap();
@@ -1109,7 +1224,10 @@ mod tests {
         let recorded: [f32; 480] = std::array::from_fn(|i| (i as f32 * 0.05).sin() * 0.2);
         let mut plain = recorded;
         clean(&mut plain, None, 100).unwrap();
-        assert_eq!(plain, recorded, "both off: the frame goes to Opus as recorded");
+        assert_eq!(
+            plain, recorded,
+            "both off: the frame goes to Opus as recorded"
+        );
         clean(&mut plain, None, 200).unwrap();
         let mut doubled = recorded;
         apply_gain(&mut doubled, 200);
@@ -1118,7 +1236,14 @@ mod tests {
 
     #[test]
     fn a_processor_failure_ends_the_frame_before_opus() {
-        let mut dsp = MicDsp::new(Choice { noise_suppression: true, auto_gain: false }, 16000).unwrap();
+        let mut dsp = MicDsp::new(
+            Choice {
+                noise_suppression: true,
+                auto_gain: false,
+            },
+            16000,
+        )
+        .unwrap();
         // A 48 kHz frame given to a 16 kHz processor: an error the capture reports, not a frame
         // sent half processed.
         let mut samples = [0.1f32; 480];
@@ -1132,7 +1257,10 @@ mod tests {
 
     fn setting(encoder: &Encoder, request: i32) -> i32 {
         let mut value = 0i32;
-        assert_eq!(unsafe { opus_encoder_ctl(encoder.0.as_ptr(), request, &mut value as *mut i32) }, 0);
+        assert_eq!(
+            unsafe { opus_encoder_ctl(encoder.0.as_ptr(), request, &mut value as *mut i32) },
+            0
+        );
         value
     }
 
@@ -1154,7 +1282,9 @@ mod tests {
         for frame in 0..100 {
             let samples: [f32; 480] = std::array::from_fn(|i| {
                 let t = (frame * 480 + i) as f32 / 48000.0;
-                (1..=100).map(|k| (std::f32::consts::TAU * 160.0 * k as f32 * t).sin() * 0.05 / k as f32).sum()
+                (1..=100)
+                    .map(|k| (std::f32::consts::TAU * 160.0 * k as f32 * t).sin() * 0.05 / k as f32)
+                    .sum()
             });
             let packet = encoder.encode(&samples).unwrap();
             bytes += packet.len();
@@ -1182,41 +1312,82 @@ mod tests {
         let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
         let plain = names(&["Built-in Audio Analog Stereo", "USB Microphone"]);
         let pipewire = names(&["Built-in Audio Analog Stereo", "Echo-Cancel Source"]);
-        let pulse = names(&["Built-in Audio Analog Stereo (echo cancelled with Built-in Audio Analog Stereo)"]);
-        assert_eq!(plan(true, true, &[]), Source::VoiceCapture, "Windows: the Voice Capture DSP");
-        assert_eq!(plan(false, true, &[]), Source::Default, "off, or automatic with headphones");
+        let pulse = names(&[
+            "Built-in Audio Analog Stereo (echo cancelled with Built-in Audio Analog Stereo)",
+        ]);
+        assert_eq!(
+            plan(true, true, &[]),
+            Source::VoiceCapture,
+            "Windows: the Voice Capture DSP"
+        );
+        assert_eq!(
+            plan(false, true, &[]),
+            Source::Default,
+            "off, or automatic with headphones"
+        );
         assert_eq!(plan(true, false, &pipewire), Source::EchoCanceller(1));
         assert_eq!(plan(true, false, &pulse), Source::EchoCanceller(0));
-        assert_eq!(plan(true, false, &plain), Source::Default, "no echo-cancel source: none, said in the log");
-        assert_eq!(plan(false, false, &pipewire), Source::Default, "off records the default device as it is");
+        assert_eq!(
+            plan(true, false, &plain),
+            Source::Default,
+            "no echo-cancel source: none, said in the log"
+        );
+        assert_eq!(
+            plan(false, false, &pipewire),
+            Source::Default,
+            "off records the default device as it is"
+        );
     }
 
     #[test]
     fn a_microphone_without_the_asked_echo_cancellation_says_so_once_a_stream() {
         let shared = Shared::new(Arc::new(|| {}), 2);
         without_echo_cancellation(&shared, "first".into());
-        without_echo_cancellation(&shared, "again, the microphone turned on a second time".into());
+        without_echo_cancellation(
+            &shared,
+            "again, the microphone turned on a second time".into(),
+        );
         let notices = std::mem::take(&mut *shared.notices.lock().unwrap());
-        assert!(matches!(&notices[..], [Notice::EchoCancelOff(text)] if text == "first"), "one toast a stream");
+        assert!(
+            matches!(&notices[..], [Notice::EchoCancelOff(text)] if text == "first"),
+            "one toast a stream"
+        );
         let next = Shared::new(Arc::new(|| {}), 2);
         without_echo_cancellation(&next, "next stream".into());
-        assert_eq!(next.notices.lock().unwrap().len(), 1, "the next stream says it again");
+        assert_eq!(
+            next.notices.lock().unwrap().len(),
+            1,
+            "the next stream says it again"
+        );
     }
 
     #[test]
     fn a_named_microphone_that_is_no_echo_cancel_source_loses_the_asked_echo_cancellation() {
         assert!(named_device_loses_echo("USB Microphone", MicEcho::On));
         assert!(named_device_loses_echo("USB Microphone", MicEcho::Auto));
-        assert!(!named_device_loses_echo("USB Microphone", MicEcho::Off), "off asks for none");
-        assert!(!named_device_loses_echo("Echo-Cancel Source", MicEcho::On), "the chosen echo-cancel source cancels");
-        assert!(!named_device_loses_echo("", MicEcho::On), "the default device takes the system path");
+        assert!(
+            !named_device_loses_echo("USB Microphone", MicEcho::Off),
+            "off asks for none"
+        );
+        assert!(
+            !named_device_loses_echo("Echo-Cancel Source", MicEcho::On),
+            "the chosen echo-cancel source cancels"
+        );
+        assert!(
+            !named_device_loses_echo("", MicEcho::On),
+            "the default device takes the system path"
+        );
     }
 
     #[test]
     fn microphone_only_runs_without_echo_cancellation_whatever_the_setting() {
         for setting in [MicEcho::Auto, MicEcho::On, MicEcho::Off] {
             assert_eq!(echo_for(true, setting), MicEcho::Off, "{setting:?}");
-            assert_eq!(echo_for(false, setting), setting, "a stream keeps the setting");
+            assert_eq!(
+                echo_for(false, setting),
+                setting,
+                "a stream keeps the setting"
+            );
         }
     }
 
@@ -1226,14 +1397,21 @@ mod tests {
         let (fail, failed) = std::sync::mpsc::channel();
         canceller_failed(&fail, &shared, "0x87CC000A".into());
         assert_eq!(failed.try_recv().as_deref(), Ok("0x87CC000A"));
-        assert!(shared.notices.lock().unwrap().is_empty(), "no MicrophoneFailed: poll reopens the plain microphone");
+        assert!(
+            shared.notices.lock().unwrap().is_empty(),
+            "no MicrophoneFailed: poll reopens the plain microphone"
+        );
         drop(failed);
         canceller_failed(&fail, &shared, "after the microphone went".into());
     }
 
     #[test]
     fn automatic_echo_cancellation_stays_off_only_for_headphones() {
-        assert_eq!(MicEcho::default(), MicEcho::Auto, "on by default with the microphone, as on Android");
+        assert_eq!(
+            MicEcho::default(),
+            MicEcho::Auto,
+            "on by default with the microphone, as on Android"
+        );
         assert!(MicEcho::Auto.wanted(false) && !MicEcho::Auto.wanted(true));
         assert!(MicEcho::On.wanted(true) && !MicEcho::Off.wanted(false));
     }
@@ -1695,7 +1873,10 @@ mod tests {
         // triggering duplicate concurrent reopens until opening finishes.
         let reopen = AtomicBool::new(true);
         assert!(!take_reopen_when_ready(true, &reopen));
-        assert!(reopen.load(Ordering::Acquire), "flag stays armed for post-open reopen");
+        assert!(
+            reopen.load(Ordering::Acquire),
+            "flag stays armed for post-open reopen"
+        );
         assert!(take_reopen_when_ready(false, &reopen));
         assert!(!reopen.load(Ordering::Acquire));
     }

@@ -191,10 +191,6 @@ pub(super) const SOURCES: [(&str, &str); 124] = [
         include_str!("../../../../desktop-ui/src/coop_page.rs"),
     ),
     (
-        "neural_page.rs",
-        include_str!("../../../../desktop-ui/src/neural_page.rs"),
-    ),
-    (
         "session_ui.rs",
         include_str!("../../../../desktop-ui/src/session_ui.rs"),
     ),
@@ -386,6 +382,10 @@ pub(super) const SOURCES: [(&str, &str); 124] = [
     (
         "ui/stream_hud.rs",
         include_str!("../../../../desktop-ui/src/ui/stream_hud.rs"),
+    ),
+    (
+        "ui/radial_wheel.rs",
+        include_str!("../../../../desktop-ui/src/ui/radial_wheel.rs"),
     ),
     (
         "ui/doctor_card.rs",
@@ -648,5 +648,8 @@ pub(super) const MARKED_ONLY: [(&str, &str); 48] = [
         "workstation/runtime.rs",
         include_str!("../../../../desktop/src/workstation/runtime.rs"),
     ),
-    ("steam_controller_2026/hid.rs", include_str!("../../../../desktop-media/src/steam_controller_2026/hid.rs")),
+    (
+        "steam_controller_2026/hid.rs",
+        include_str!("../../../../desktop-media/src/steam_controller_2026/hid.rs"),
+    ),
 ];

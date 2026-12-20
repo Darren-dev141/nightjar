@@ -76,11 +76,19 @@ pub struct Keys {
 }
 
 /// The tag and keys of one punched path.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct PathKeys {
     pub tag: [u8; 8],
     pub host_to_client: Key,
     pub client_to_host: Key,
+}
+
+impl std::fmt::Debug for PathKeys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PathKeys")
+            .field("tag", &self.tag)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Keys {
@@ -418,7 +426,8 @@ impl Record {
         {
             return None;
         }
-        Self::open(keys, role, &item.value).filter(|record| record.time as i64 == item.seq)
+        Self::open(keys, role, &item.value)
+            .filter(|record| i64::try_from(record.time).ok() == Some(item.seq))
     }
 }
 
@@ -514,7 +523,10 @@ mod tests {
             Some(relay)
         );
         assert_eq!(Record::open(&keys, Role::Host, &sealed_relay), None);
-        assert_eq!(Record::open(&keys, Role::WakeRequester, &sealed_relay), None);
+        assert_eq!(
+            Record::open(&keys, Role::WakeRequester, &sealed_relay),
+            None
+        );
 
         let window = window(record.time);
         let item = record.item(&keys, window, [4; 12]);
@@ -583,8 +595,14 @@ mod tests {
         );
         // The legacy door is still only for this device, this role and this window.
         assert_eq!(Record::from_item(&other, Role::Host, window, &legacy), None);
-        assert_eq!(Record::from_item(&keys, Role::Client, window, &legacy), None);
-        assert_eq!(Record::from_item(&keys, Role::Host, window + 1, &legacy), None);
+        assert_eq!(
+            Record::from_item(&keys, Role::Client, window, &legacy),
+            None
+        );
+        assert_eq!(
+            Record::from_item(&keys, Role::Host, window + 1, &legacy),
+            None
+        );
     }
 
     #[test]
@@ -645,10 +663,19 @@ mod tests {
         );
         // The signing key itself rotates hourly and never equals the legacy static key, so a
         // DHT node cannot link this device's publishes across windows.
-        assert_ne!(a.bucket_public(Role::Host, 5), a.bucket_public(Role::Host, 6));
+        assert_ne!(
+            a.bucket_public(Role::Host, 5),
+            a.bucket_public(Role::Host, 6)
+        );
         assert_ne!(a.bucket_public(Role::Host, 5), a.public(Role::Host));
-        assert_ne!(a.bucket_public(Role::Host, 5), a.bucket_public(Role::Client, 5));
-        assert_ne!(a.bucket_public(Role::Host, 5), b.bucket_public(Role::Host, 5));
+        assert_ne!(
+            a.bucket_public(Role::Host, 5),
+            a.bucket_public(Role::Client, 5)
+        );
+        assert_ne!(
+            a.bucket_public(Role::Host, 5),
+            b.bucket_public(Role::Host, 5)
+        );
         assert_ne!(
             a.bucket_public(Role::WakeRelay, 5),
             a.bucket_public(Role::Host, 5)
@@ -666,5 +693,29 @@ mod tests {
         let mut big = host_record();
         big.endpoints = vec!["[2001:db8::1]:1".parse().unwrap(); MAX_ENDPOINTS];
         assert!(big.seal(&a, [0; 12]).len() + 3 < crate::dht::MAX_VALUE);
+    }
+
+    #[test]
+    fn path_keys_debug_redacts_secrets_and_from_item_rejects_unrepresentable_time() {
+        let keys = Keys::new([0x7b; 32]);
+        let path = keys.path(&[1; 16], &[2; 16]);
+        let debug = format!("{path:?}");
+        assert!(!debug.contains("host_to_client"), "{debug}");
+        assert!(!debug.contains("client_to_host"), "{debug}");
+        assert!(!debug.contains(&format!("{:?}", path.host_to_client)));
+        assert!(!debug.contains(&format!("{:?}", path.client_to_host)));
+
+        // A record whose u64 timestamp exceeds i64::MAX must never validate against a negative
+        // wrapped BEP 44 `seq`.
+        let mut overflow_record = host_record();
+        overflow_record.time = u64::MAX;
+        let win = window(1_800_000_000);
+        let item = Item::sign(
+            &keys.bucket_seed(Role::Host, win),
+            keys.salt(Role::Host, win),
+            -1,
+            overflow_record.seal(&keys, [6; 12]),
+        );
+        assert_eq!(Record::from_item(&keys, Role::Host, win, &item), None);
     }
 }

@@ -48,4 +48,6 @@
     <string name="stick_calibration_reset_done">摇杆校准已重置</string>
     <string name="stick_calibration_left_stick">左摇杆</string>
     <string name="stick_calibration_right_stick">右摇杆</string>
+    <string name="radial_wheel_screenshot">截图</string>
+    <string name="radial_wheel_unavailable">不可用</string>
 </resources>

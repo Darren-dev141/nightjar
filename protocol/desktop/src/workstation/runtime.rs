@@ -44,7 +44,10 @@ use nightjar_desktop_media::workstation::{
         DesktopClipboardPayload, FileOfferState, PendingFileOffer, WorkClipboardAdapter,
         WorkClipboardBackend,
     },
-    input::{TranslatedKey, TranslatedPen, WorkInputTranslator, is_sdl_pen_proximity_out},
+    input::{
+        TranslatedKey, TranslatedPen, WorkInputTranslator, is_release_input_chord,
+        is_sdl_pen_proximity_out,
+    },
     video::{
         DecodeOutcomeKind, NoopVideoSink, PresentedSurfaceFrame, WorkVideoAdapter, WorkVideoSink,
     },
@@ -110,6 +113,15 @@ pub struct WorkTlsEndpoint {
     client_cert_der: Vec<u8>,
     client_key_pkcs8: Vec<u8>,
     attachment_token: String,
+}
+
+impl Drop for WorkTlsEndpoint {
+    fn drop(&mut self) {
+        nightjar_desktop_media::workstation::volatile_zero_bytes_vec_full(
+            &mut self.client_key_pkcs8,
+        );
+        nightjar_desktop_media::workstation::volatile_zero_string(&mut self.attachment_token);
+    }
 }
 
 impl std::fmt::Debug for WorkTlsEndpoint {
@@ -345,6 +357,7 @@ pub struct DetachedWorkSession {
     pub transfers: BTreeMap<u64, ManagedFileTransfer>,
     pub next_transfer_id: u64,
     pending_file_cancels: Vec<[u8; 16]>,
+    pending_file_cancels_overflowed: bool,
 }
 
 fn fingerprint(bytes: &[u8]) -> [u8; 32] {
@@ -428,9 +441,10 @@ impl DetachedWorkSession {
             && !self.pending_file_cancels.contains(&stream)
         {
             if self.pending_file_cancels.len() >= MAX_PENDING_FILE_CANCELS {
-                self.pending_file_cancels.remove(0);
+                self.pending_file_cancels_overflowed = true;
+            } else {
+                self.pending_file_cancels.push(stream);
             }
-            self.pending_file_cancels.push(stream);
         }
         managed.cancel();
         true
@@ -542,6 +556,7 @@ pub struct WorkSessionRuntime<B: NativeWindowBackend = SdlWindowBackend> {
     pending_file: Option<PendingFileNegotiation>,
     active_transfer_id: Option<u64>,
     pending_file_cancels: Vec<[u8; 16]>,
+    pending_file_cancels_overflowed: bool,
     needs_transport_reset: bool,
     transport_failed: bool,
     pending_download_publishes: Vec<PendingDownloadPublish>,
@@ -659,6 +674,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             pending_file: None,
             active_transfer_id: None,
             pending_file_cancels: Vec::new(),
+            pending_file_cancels_overflowed: false,
             needs_transport_reset: false,
             transport_failed: false,
             pending_download_publishes: Vec::new(),
@@ -757,6 +773,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         );
         runtime.next_transfer_id = detached.next_transfer_id.max(1);
         runtime.pending_file_cancels = detached.pending_file_cancels;
+        runtime.pending_file_cancels_overflowed = detached.pending_file_cancels_overflowed;
         runtime.file_transfers = detached.transfers;
         if let Err(err) = runtime.dial_and_attach(identity) {
             runtime.shutdown_now();
@@ -794,6 +811,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             transfers,
             next_transfer_id: self.next_transfer_id,
             pending_file_cancels: std::mem::take(&mut self.pending_file_cancels),
+            pending_file_cancels_overflowed: self.pending_file_cancels_overflowed,
         })
     }
 
@@ -998,7 +1016,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     }
 
     pub fn needs_transport_reset(&self) -> bool {
-        self.needs_transport_reset
+        self.needs_transport_reset || self.pending_file_cancels_overflowed
     }
 
     pub fn has_transport_failed(&self) -> bool {
@@ -1158,13 +1176,17 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.capabilities
     }
 
-    fn queue_pending_file_cancel(&mut self, stream: [u8; 16]) {
-        if !self.pending_file_cancels.contains(&stream) {
-            if self.pending_file_cancels.len() >= MAX_PENDING_FILE_CANCELS {
-                self.pending_file_cancels.remove(0);
-            }
-            self.pending_file_cancels.push(stream);
+    fn queue_pending_file_cancel(&mut self, stream: [u8; 16]) -> bool {
+        if self.pending_file_cancels.contains(&stream) {
+            return true;
         }
+        if self.pending_file_cancels.len() >= MAX_PENDING_FILE_CANCELS {
+            // Fail closed instead of silently evicting an unretired host stream ID.
+            self.pending_file_cancels_overflowed = true;
+            return false;
+        }
+        self.pending_file_cancels.push(stream);
+        true
     }
 
     /// Sends queued RWFC cancellations over a live, locally owned controller
@@ -1218,9 +1240,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         let Some(stream) = stream else {
             return;
         };
-        self.queue_pending_file_cancel(stream);
+        // Drain any already-queued cancellations first so a live transport frees capacity
+        // before deciding whether `pending_file_cancels` has overflowed.
         self.flush_pending_file_cancels();
-        if !self.pending_file_cancels.contains(&stream) {
+        let queued = self.queue_pending_file_cancel(stream);
+        self.flush_pending_file_cancels();
+        if queued && !self.pending_file_cancels.contains(&stream) {
             return;
         }
         if self.file_transport_lost() {
@@ -3061,6 +3086,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         }
         self.flush_pending_file_cancels();
         if self.needs_transport_reset
+            || self.pending_file_cancels_overflowed
             || (self.capabilities.file_cancel && !self.pending_file_cancels.is_empty())
         {
             return Err(
@@ -3872,15 +3898,28 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         repeat: bool,
         sink: &mut S,
     ) -> Option<TeardownReport> {
-        match self
+        if self.channels.is_some() && self.routes.input.is_none() {
+            if down && !repeat && is_release_input_chord(scancode, modifiers) {
+                return Some(self.handle_release_input(sink));
+            }
+            return None;
+        }
+        let dispatch = self
             .media_input
-            .translate_key(scancode, modifiers, down, repeat)
-        {
+            .translate_key_stateful(scancode, modifiers, down, repeat);
+        for code in dispatch.modifier_releases {
+            if let Ok(id) = self.controller.queue_key(u32::from(code), false) {
+                let _ = self.dispatch_input(id);
+            }
+        }
+        for code in dispatch.modifier_presses {
+            if let Ok(id) = self.controller.queue_key(u32::from(code), true) {
+                let _ = self.dispatch_input(id);
+            }
+        }
+        match dispatch.key {
             TranslatedKey::ReleaseInput => Some(self.handle_release_input(sink)),
             TranslatedKey::HidKey { code, down } => {
-                if self.channels.is_some() && self.routes.input.is_none() {
-                    return None;
-                }
                 if let Ok(id) = self.controller.queue_key(u32::from(code), down) {
                     let _ = self.dispatch_input(id);
                 }
@@ -3921,6 +3960,11 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 .routes
                 .input_surface
                 .is_some_and(|previous| previous != surface);
+            if switched_surface {
+                self.release_active_pen();
+                let _ = self.media_input.release_all_held(&mut self.controller);
+                self.media_input.engage();
+            }
             let _ = self.windows.focus_surface(&mut self.controller, surface);
             let focused = self.controller.focused().unwrap_or(surface);
             let _ = self.webauthn.set_focused(true);
@@ -4144,6 +4188,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             .is_some_and(|prev| prev != focused);
         if switched_surface {
             self.release_active_pen();
+            let _ = self.media_input.release_all_held(&mut self.controller);
         }
         self.media_input.engage();
         if self.soft_suspended {
@@ -4383,6 +4428,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             }
         } else {
             self.pending_file_cancels.clear();
+            self.pending_file_cancels_overflowed = false;
             self.controller.stop_files();
             self.transfers.clear();
             self.file_transfers.clear();
@@ -4556,14 +4602,138 @@ mod modal_focus_tests {
         )
         .unwrap();
 
-        // Simulate an existing input route bound to the parent surface; requesting focus on the
-        // parent must redirect both `desired.input` and the surface-switch check to the modal child.
+        // Simulate an existing input route bound to the parent surface with a held remote key;
+        // switching surfaces must release all held inputs before retiring the old route while
+        // keeping `media_input` engaged for the newly focused surface.
         rt.routes.input_surface = Some(parent.key);
+        let _ = rt.media_input.translate_key_stateful(
+            sdl3_sys::everything::SDL_SCANCODE_A,
+            sdl3_sys::everything::SDL_KMOD_NONE,
+            true,
+            false,
+        );
+        assert!(rt.media_input.held_remote_keys().contains(&0x04));
         rt.handle_window_focus(parent.key);
         assert_eq!(rt.desired.input, Some(dialog.key));
+        assert!(
+            rt.media_input.held_remote_keys().is_empty(),
+            "switching surfaces must release held remote keys before retiring the old input route"
+        );
+        assert!(
+            !rt.media_input.is_released_locally(),
+            "focusing the new surface must keep media_input engaged"
+        );
         assert!(
             rt.routes.input_surface.is_none(),
             "old parent route must be retired when modal redirection selects the dialog child"
         );
+    }
+
+    #[test]
+    fn handle_sdl_key_uses_stateful_translation_for_smart_chords_and_modifier_releases() {
+        use nightjar_desktop_media::workstation::input::WorkShortcutMode;
+        use sdl3_sys::everything::*;
+
+        let id = ClientIdentity::generate().unwrap();
+        let record = HostRecord {
+            unique_id: "pc-key-routing".into(),
+            name: "WorkstationPC".into(),
+            address: "127.0.0.1".into(),
+            http_port: 47989,
+            https_port: 47984,
+            server_certificate: Some(id.certificate_pem().to_owned()),
+            ..Default::default()
+        };
+        let ticket = AttachmentTicket {
+            resume_binding: Some("fee1471200c4413891d90e8c64980b18".into()),
+            attachment_token: "tok-keys".to_owned(),
+            generation: 2,
+            role: WireRole::Control,
+            scope: "desktop".to_owned(),
+            work_alpn: WORK_ALPN.to_owned(),
+            work_port: 47991,
+        };
+        let mut rt = WorkSessionRuntime::open_from_ticket(
+            1,
+            ticket,
+            &record,
+            &id,
+            FakeWindowBackend::default(),
+        )
+        .expect("attach");
+        let mut sink = NoopVideoSink::default();
+        let display = Surface {
+            key: SurfaceKey::new(WindowId::new(1), Incarnation::new(1)),
+            kind: SurfaceKind::Application,
+            parent: None,
+            modal: false,
+            bounds: Rect {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+            },
+            scale_pct: 100,
+        };
+        rt.reconcile_snapshot(
+            SurfaceSnapshot {
+                stamp: rt.stamp(),
+                revision: 1,
+                surfaces: vec![display],
+                focused: Some(display.key),
+            },
+            &mut sink,
+        )
+        .unwrap();
+        rt.controller
+            .accept_surface_frame(SurfaceFrame {
+                stamp: rt.stamp(),
+                snapshot_revision: 1,
+                surface: display.key,
+                revision: 1,
+            })
+            .unwrap();
+
+        rt.media_input_mut()
+            .shortcut_policy_mut()
+            .set_mode(WorkShortcutMode::Smart);
+
+        // 1. Alt down followed by Alt+Tab local intercept must release held Alt on controller.
+        assert!(
+            rt.handle_sdl_key(SDL_SCANCODE_LALT, SDL_KMOD_NONE, true, false, &mut sink)
+                .is_none()
+        );
+        assert_eq!(rt.controller.held_inputs().len(), 1);
+        assert!(
+            rt.handle_sdl_key(SDL_SCANCODE_TAB, SDL_KMOD_LALT, true, false, &mut sink)
+                .is_none()
+        );
+        assert!(
+            rt.controller.held_inputs().is_empty(),
+            "local Alt+Tab intercept must dispatch held LAlt release to controller"
+        );
+
+        // 2. Smart Win+E defers LGUI down, then dispatches LGUI down + E down (both held),
+        //    and releases both cleanly on key-up.
+        assert!(
+            rt.handle_sdl_key(SDL_SCANCODE_LGUI, SDL_KMOD_NONE, true, false, &mut sink)
+                .is_none()
+        );
+        assert!(rt.controller.held_inputs().is_empty());
+        assert!(
+            rt.handle_sdl_key(SDL_SCANCODE_E, SDL_KMOD_LGUI, true, false, &mut sink)
+                .is_none()
+        );
+        assert_eq!(rt.controller.held_inputs().len(), 2);
+        assert!(
+            rt.handle_sdl_key(SDL_SCANCODE_E, SDL_KMOD_LGUI, false, false, &mut sink)
+                .is_none()
+        );
+        assert_eq!(rt.controller.held_inputs().len(), 1);
+        assert!(
+            rt.handle_sdl_key(SDL_SCANCODE_LGUI, SDL_KMOD_NONE, false, false, &mut sink)
+                .is_none()
+        );
+        assert!(rt.controller.held_inputs().is_empty());
     }
 }

@@ -211,7 +211,10 @@ impl Gamepads {
 
     /// Remaining time until the next 250 Hz controller-mouse tick, or `None` when inactive.
     pub fn mouse_next_tick_in(&self, now: std::time::Instant) -> Option<std::time::Duration> {
-        self.pads.iter().filter_map(|pad| pad.mouse.next_tick_in(now)).min()
+        self.pads
+            .iter()
+            .filter_map(|pad| pad.mouse.next_tick_in(now))
+            .min()
     }
 
     /// Test-only: pushes a synthetic gamepad with active controller mouse emulation and preset
@@ -255,6 +258,7 @@ impl Gamepads {
             guide_bit: 1 << SDL_GAMEPAD_BUTTON_GUIDE.0,
             touchpad_contacts: Vec::new(),
             deck_imu: None,
+            rumble_failed: false,
         });
     }
 
@@ -312,6 +316,39 @@ impl Gamepads {
             pad.cancel_touchpad_contacts_for(forced_ctype, queue);
         }
     }
+
+    /// Whether any button other than `exclude` is currently held on the controller identified by
+    /// `id` (checks both tracked `raw_buttons` and live SDL button state when available), so
+    /// chords pressed before Start (such as Select+Start or Select+LB+RB+Start) pass through
+    /// immediately instead of being withheld by the Hold-Start radial wheel.
+    pub fn has_other_button_held(&self, id: SDL_JoystickID, exclude: SDL_GamepadButton) -> bool {
+        let exclude_bit = if exclude.0 >= 0 && exclude.0 < 32 {
+            1u32 << (exclude.0 as u32)
+        } else {
+            0
+        };
+        if let Some(pad) = self.pads.iter().find(|p| p.id == id) {
+            if pad.raw_buttons & !exclude_bit != 0 {
+                return true;
+            }
+            if !pad.handle.is_null() {
+                // SAFETY: `pad.handle` is an open gamepad on the UI thread.
+                unsafe {
+                    for b in 0..SDL_GAMEPAD_BUTTON_COUNT.0 {
+                        if b != exclude.0 && SDL_GetGamepadButton(pad.handle, SDL_GamepadButton(b))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+        if let Some(sc) = self.sc26.find_by_synthetic_id(id) {
+            return sc.chord.raw_buttons & !exclude_bit != 0;
+        }
+        false
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -356,7 +393,8 @@ fn step_curtain_chord(
         }
         let held = *raw_buttons | flag;
         if held != quit && held != menu && held != menu_combo {
-            *back_waiting = *raw_buttons != 0 && (held & !quit == 0 || super::waits_for(held, menu_combo));
+            *back_waiting =
+                *raw_buttons != 0 && (held & !quit == 0 || super::waits_for(held, menu_combo));
             return (!*back_waiting).then_some(Action::Menu);
         }
         *back_waiting = true;

@@ -19,7 +19,8 @@ final class PadPointerHandler {
     /** Where the pointer touchpad's mouse movement, clicks and scrolls go; it sends nothing without one. */
     private ModernController.PointerSink pointerSink;
     private boolean pointerCamera;
-    private MouseDeltaAccumulator scrollV = new MouseDeltaAccumulator(), scrollH = new MouseDeltaAccumulator();
+    private final MouseDeltaAccumulator scrollV = new MouseDeltaAccumulator();
+    private final MouseDeltaAccumulator scrollH = new MouseDeltaAccumulator();
     private final int[] pointerDelta = new int[2];
     private long pointerTickNs;
     private float pointerTravel;
@@ -175,8 +176,8 @@ final class PadPointerHandler {
         state.pressed = false;
         state.touchX = Float.NaN;
         state.touchY = Float.NaN;
-        scrollV = new MouseDeltaAccumulator();
-        scrollH = new MouseDeltaAccumulator();
+        scrollV.reset();
+        scrollH.reset();
         if (pointerCamera && view.pointerMotion != null) {
             // Let go: the camera eases back to the center over the next few frames, not with a jump.
             pointerTickNs = System.nanoTime();
@@ -195,8 +196,8 @@ final class PadPointerHandler {
         pointerSecondDown = pointerScrolled = pointerTap = false;
         pointerIds[0] = pointerIds[1] = -1;
         if (view.pointerMotion != null) view.pointerMotion.reset();
-        scrollV = new MouseDeltaAccumulator();
-        scrollH = new MouseDeltaAccumulator();
+        scrollV.reset();
+        scrollH.reset();
     }
 
     private void click(int button) {

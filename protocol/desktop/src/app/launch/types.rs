@@ -19,9 +19,18 @@ pub(crate) fn input_only_settings(settings: &mut config::Settings) {
 /// PC keeps playing its sound.
 pub(crate) fn small_stream(settings: &mut config::Settings) {
     use nightjar_policy::launch::{SMALL_BITRATE_KBPS, SMALL_FPS, SMALL_HEIGHT, SMALL_WIDTH};
-    (settings.width, settings.height, settings.fps, settings.bitrate_kbps) = (SMALL_WIDTH, SMALL_HEIGHT, SMALL_FPS, SMALL_BITRATE_KBPS);
+    (
+        settings.width,
+        settings.height,
+        settings.fps,
+        settings.bitrate_kbps,
+    ) = (SMALL_WIDTH, SMALL_HEIGHT, SMALL_FPS, SMALL_BITRATE_KBPS);
     settings.audio = config::AudioChannels::Stereo;
-    (settings.virtual_display, settings.vrr, settings.play_audio_on_host) = (false, false, true);
+    (
+        settings.virtual_display,
+        settings.vrr,
+        settings.play_audio_on_host,
+    ) = (false, false, true);
     // Nothing is shown, so nothing is offered beyond plain 4:2:0 or said about it, or scaled.
     (settings.prefer_yuv444, settings.sdr_10bit) = (false, false);
     (settings.upscaling, settings.frame_warp) = (config::Upscaling::Bilinear, false);
@@ -63,7 +72,10 @@ pub(crate) fn peek_base_probe(
     cache: &Option<CachedBaseProbe>,
     key: ProbeKey,
 ) -> Option<stream::color_probe::Base> {
-    cache.as_ref().filter(|entry| entry.key == key).map(|entry| entry.result.clone())
+    cache
+        .as_ref()
+        .filter(|entry| entry.key == key)
+        .map(|entry| entry.result.clone())
 }
 
 /// Clears a one-shot (`!sticky`) base probe entry for `key` once the triggering launch commits,
@@ -73,7 +85,10 @@ pub(crate) fn consume_non_sticky_base_probe(
     retried: &mut Option<ProbeKey>,
     key: ProbeKey,
 ) {
-    if cache.as_ref().is_some_and(|entry| entry.key == key && !entry.sticky) {
+    if cache
+        .as_ref()
+        .is_some_and(|entry| entry.key == key && !entry.sticky)
+    {
         *cache = None;
         *retried = Some(key);
     }
@@ -88,7 +103,11 @@ pub(crate) fn hdr_wait_goes_on(wait: &mut Option<Instant>, now: Instant, may_com
 
 /// `probe`'s answer for `hardware`, from `cache` when it was the last decoder checked.
 #[cfg(test)]
-pub(crate) fn probed_once<K: PartialEq, T: Clone>(cache: &mut Option<(K, T)>, hardware: K, probe: impl FnOnce() -> T) -> T {
+pub(crate) fn probed_once<K: PartialEq, T: Clone>(
+    cache: &mut Option<(K, T)>,
+    hardware: K,
+    probe: impl FnOnce() -> T,
+) -> T {
     match cache {
         Some((probed, result)) if *probed == hardware => result.clone(),
         _ => cache.insert((hardware, probe())).1.clone(),
@@ -129,8 +148,18 @@ impl SelectRead {
 
 /// A stream start the PIN lock holds until the PIN is entered.
 pub(crate) enum PinPending {
-    Launch { host: u64, app: i32, resume: bool, kind: LaunchKind, from: LaunchFrom },
-    QuitAndLaunch { host: u64, app: i32, named: Option<i32> },
+    Launch {
+        host: u64,
+        app: i32,
+        resume: bool,
+        kind: LaunchKind,
+        from: LaunchFrom,
+    },
+    QuitAndLaunch {
+        host: u64,
+        app: i32,
+        named: Option<i32>,
+    },
     /// Continue here's press, and with it the stream start it leads to.
     ContinueHere { host: u64, app: i32 },
 }
@@ -165,12 +194,20 @@ impl LaunchFrom {
 /// The packed picture is twice the stream's height: past the decoder's largest, that mode goes,
 /// and the start says why when none is left (`linux_diagnosis::packed_offer`).
 #[cfg(target_os = "linux")]
-pub(crate) fn packed_modes_that_fit(hardware: Hardware, modes: u8, (width, height): (u32, u32)) -> (u8, Option<String>) {
+pub(crate) fn packed_modes_that_fit(
+    hardware: Hardware,
+    modes: u8,
+    (width, height): (u32, u32),
+) -> (u8, Option<String>) {
     linux_diagnosis::packed_offer(hardware, modes, width, height)
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(crate) fn packed_modes_that_fit(_hardware: Hardware, modes: u8, _size: (u32, u32)) -> (u8, Option<String>) {
+pub(crate) fn packed_modes_that_fit(
+    _hardware: Hardware,
+    modes: u8,
+    _size: (u32, u32),
+) -> (u8, Option<String>) {
     (modes, None)
 }
 
@@ -190,7 +227,15 @@ impl LaunchKind {
     /// The kind of a start a plan made: a join, input only through a small stream, microphone
     /// only, else an ordinary stream.
     pub(crate) fn of_plan(join: bool, small_stream_input_only: bool, mic_only: bool) -> Self {
-        if mic_only { LaunchKind::MicOnly } else if small_stream_input_only { LaunchKind::SmallInputOnly } else if join { LaunchKind::JoinRunning } else { LaunchKind::Stream }
+        if mic_only {
+            LaunchKind::MicOnly
+        } else if small_stream_input_only {
+            LaunchKind::SmallInputOnly
+        } else if join {
+            LaunchKind::JoinRunning
+        } else {
+            LaunchKind::Stream
+        }
     }
 
     pub(crate) fn log_suffix(self) -> &'static str {
@@ -205,7 +250,11 @@ impl LaunchKind {
     /// Stream here too: a game selected by its tile launches beside the running one as it always
     /// did; a resume would stop here, since the PC reports the game to its owner only.
     pub(crate) fn stream_here_too(resume: bool) -> Self {
-        if resume { LaunchKind::JoinRunning } else { LaunchKind::Stream }
+        if resume {
+            LaunchKind::JoinRunning
+        } else {
+            LaunchKind::Stream
+        }
     }
 }
 
@@ -218,8 +267,15 @@ pub(crate) enum SelectStep {
     Start,
 }
 
-pub(crate) fn select_step(resume: bool, too: bool, playing: Option<(String, String)>, press_failed: bool) -> SelectStep {
-    if resume && nightjar_policy::continue_here::joins_after_read(too, playing.is_some(), press_failed) {
+pub(crate) fn select_step(
+    resume: bool,
+    too: bool,
+    playing: Option<(String, String)>,
+    press_failed: bool,
+) -> SelectStep {
+    if resume
+        && nightjar_policy::continue_here::joins_after_read(too, playing.is_some(), press_failed)
+    {
         return SelectStep::Join;
     }
     match playing {
@@ -246,7 +302,11 @@ pub(crate) fn launch_line(from: LaunchFrom, app_id: i32, resume: bool, busy: boo
         "launch from {}: app {app_id}{}{}",
         from.as_str(),
         if resume { ", resume" } else { "" },
-        if busy { ", ignored: another stream is starting" } else { "" }
+        if busy {
+            ", ignored: another stream is starting"
+        } else {
+            ""
+        }
     )
 }
 
@@ -266,7 +326,11 @@ pub(crate) enum LaunchApp {
 pub(crate) fn launch_app(apps: &Apps, app_id: i32) -> LaunchApp {
     match apps {
         Apps::Loading => LaunchApp::Wait,
-        Apps::Loaded(apps) => apps.iter().find(|app| app.id == app_id).cloned().map_or(LaunchApp::Missing, LaunchApp::Ready),
+        Apps::Loaded(apps) => apps
+            .iter()
+            .find(|app| app.id == app_id)
+            .cloned()
+            .map_or(LaunchApp::Missing, LaunchApp::Ready),
         Apps::NotLoaded => LaunchApp::Gone,
         Apps::Failed(why) => LaunchApp::Failed(why.clone()),
     }
@@ -292,7 +356,12 @@ pub(crate) fn launch_target(host: &hosts::Host, app_id: i32, resume: bool) -> La
 
 /// A failed read would otherwise keep failing immediately from the cache. Only reread on
 /// an explicit retry, once after the PIN, and only if this launch actually needs the list.
-pub(crate) fn retry_needs_apps(host: &hosts::Host, app: i32, resume: bool, kind: LaunchKind) -> bool {
+pub(crate) fn retry_needs_apps(
+    host: &hosts::Host,
+    app: i32,
+    resume: bool,
+    kind: LaunchKind,
+) -> bool {
     matches!(kind, LaunchKind::Stream | LaunchKind::SmallInputOnly)
         && matches!(host.apps, Apps::Failed(_))
         && matches!(launch_target(host, app, resume), LaunchApp::Failed(_))
@@ -304,7 +373,11 @@ fn running_app_unlisted(host: &hosts::Host, app_id: i32) -> nightjar_core::http:
         name: ui::at_sentence_start(&ui::running_name(&host.ui_view())),
         id: app_id,
         hdr_supported: false,
-        uuid: host.info.as_ref().and_then(|info| info.current_game_uuid.clone()).unwrap_or_default(),
+        uuid: host
+            .info
+            .as_ref()
+            .and_then(|info| info.current_game_uuid.clone())
+            .unwrap_or_default(),
         host_index: None,
         art_version: String::new(),
         control: nightjar_core::http::AppControl::None,

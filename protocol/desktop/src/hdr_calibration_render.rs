@@ -60,7 +60,12 @@ pub(crate) struct PatternRects {
 pub(crate) fn pattern_rects(width: i32, height: i32, full_frame: bool) -> PatternRects {
     let w = width.max(1) as f32;
     let h = height.max(1) as f32;
-    let full = SDL_FRect { x: 0.0, y: 0.0, w, h };
+    let full = SDL_FRect {
+        x: 0.0,
+        y: 0.0,
+        w,
+        h,
+    };
     // Shift pattern center slightly above the floating bottom control bar.
     let cx = w * 0.5;
     let cy = h * 0.44;
@@ -123,7 +128,10 @@ impl Painter {
         self.renderer = 0;
     }
 
-    fn ensure_hdr_texture(&mut self, renderer: *mut SDL_Renderer) -> Option<(*mut SDL_Texture, TextureMode)> {
+    fn ensure_hdr_texture(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+    ) -> Option<(*mut SDL_Texture, TextureMode)> {
         let key = renderer as usize;
         if self.renderer != key {
             self.release();
@@ -154,9 +162,7 @@ impl Painter {
         unsafe { SDL_GetCurrentRenderOutputSize(renderer, &mut w, &mut h) };
         let rects = pattern_rects(w, h, pattern.full_frame);
         let hdr_live = crate::sdl::hdr_available(renderer);
-        if hdr_live
-            && let Some((tex, mode)) = self.ensure_hdr_texture(renderer)
-        {
+        if hdr_live && let Some((tex, mode)) = self.ensure_hdr_texture(renderer) {
             upload_swatches(tex, mode, pattern);
             let px = |idx: usize| SDL_FRect {
                 x: idx as f32,
@@ -204,7 +210,10 @@ const fn pattern_reference(duo: bool) -> (f32, f32) {
     if duo { (203.0, 1.0) } else { (80.0, 125.0) }
 }
 
-fn create_swatch_texture(renderer: *mut SDL_Renderer, mode: TextureMode) -> Option<*mut SDL_Texture> {
+fn create_swatch_texture(
+    renderer: *mut SDL_Renderer,
+    mode: TextureMode,
+) -> Option<*mut SDL_Texture> {
     let (format, space) = match mode {
         TextureMode::Pq10 => (SDL_PIXELFORMAT_ABGR2101010, SDL_COLORSPACE_HDR10),
         TextureMode::ScRgb16 => (SDL_PIXELFORMAT_RGBA64_FLOAT, SDL_COLORSPACE_SRGB_LINEAR),
@@ -212,7 +221,11 @@ fn create_swatch_texture(renderer: *mut SDL_Renderer, mode: TextureMode) -> Opti
     // SAFETY: SDL3 property/texture lifecycle on a live renderer.
     unsafe {
         let props = SDL_CreateProperties();
-        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, i64::from(format.0));
+        SDL_SetNumberProperty(
+            props,
+            SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER,
+            i64::from(format.0),
+        );
         SDL_SetNumberProperty(
             props,
             SDL_PROP_TEXTURE_CREATE_ACCESS_NUMBER,
@@ -275,7 +288,10 @@ mod tests {
     fn pq10_and_f16_pack_exact_hdr_values() {
         assert_eq!(pack_pq10_abgr2101010(0), 0xC000_0000);
         assert_eq!(pack_pq10_abgr2101010(1023), 0xFFFF_FFFF);
-        assert_eq!(pack_pq10_abgr2101010(512), 0xC000_0000 | (512 << 20) | (512 << 10) | 512);
+        assert_eq!(
+            pack_pq10_abgr2101010(512),
+            0xC000_0000 | (512 << 20) | (512 << 10) | 512
+        );
 
         assert_eq!(f32_to_f16(0.0), 0x0000);
         assert_eq!(f32_to_f16(1.0), 0x3C00); // 80 nits
@@ -286,9 +302,16 @@ mod tests {
 
     #[test]
     fn only_a_duo_shows_the_pattern_without_tone_mapping() {
-        assert_eq!(pattern_reference(false), (80.0, 125.0), "the author's, on every other device");
+        assert_eq!(
+            pattern_reference(false),
+            (80.0, 125.0),
+            "the author's, on every other device"
+        );
         let (white, headroom) = pattern_reference(true);
-        assert!(headroom <= 1.0, "no screen has less, so SDL leaves the pattern as it is");
+        assert!(
+            headroom <= 1.0,
+            "no screen has less, so SDL leaves the pattern as it is"
+        );
         assert_eq!(white, 203.0, "the white a PQ stream is drawn with");
     }
 

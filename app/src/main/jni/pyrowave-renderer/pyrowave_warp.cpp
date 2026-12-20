@@ -112,6 +112,10 @@ bool Renderer::redrawSlot(int index, int64_t vsyncNs) {
     if (!frameWarpMoved(warpDrawn.px[0], warpDrawn.px[1], warpDrawn.cross[0], warpDrawn.cross[1],
                         active ? peeked[2] : 0.0f, active ? peeked[3] : 0.0f,
                         active ? peeked[10] : 0.0f, active ? peeked[11] : 0.0f)) {
+        if (!active && warpDrawn.px[0] == 0.0f && warpDrawn.px[1] == 0.0f &&
+            warpDrawn.cross[0] == 0.0f && warpDrawn.cross[1] == 0.0f) {
+            warpDrawn.active = false;
+        }
         return true;
     }
     if (!applyPendingHdr()) return false;

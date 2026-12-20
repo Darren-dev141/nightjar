@@ -109,7 +109,11 @@ impl Glide {
             return self.to;
         }
         let t = ((now - self.start) / f64::from(GLIDE_SECONDS)).clamp(0.0, 1.0) as f32;
-        if t >= 1.0 { self.to } else { egui::lerp(self.from..=self.to, 1.0 - (1.0 - t).powi(3)) }
+        if t >= 1.0 {
+            self.to
+        } else {
+            egui::lerp(self.from..=self.to, 1.0 - (1.0 - t).powi(3))
+        }
     }
 }
 
@@ -117,10 +121,18 @@ pub(super) fn glide(ctx: &Context, id: Id, to: f32) -> f32 {
     let now = ctx.input(|i| i.time);
     let still = !motion(ctx);
     let value = ctx.data_mut(|d| {
-        let state = d.get_temp_mut_or_insert_with(id, || Glide { from: to, to, start: now });
+        let state = d.get_temp_mut_or_insert_with(id, || Glide {
+            from: to,
+            to,
+            start: now,
+        });
         if still || state.to != to {
             let from = if still { to } else { state.sample(now) };
-            *state = Glide { from, to, start: now };
+            *state = Glide {
+                from,
+                to,
+                start: now,
+            };
         }
         state.sample(now)
     });
@@ -159,12 +171,20 @@ mod tests {
 
     #[test]
     fn chrome_glides_finish_and_can_reverse_without_a_jump() {
-        let slide = Glide { from: 0.0, to: 1.0, start: 0.0 };
+        let slide = Glide {
+            from: 0.0,
+            to: 1.0,
+            start: 0.0,
+        };
         assert_eq!(slide.sample(0.0), 0.0);
         let halfway = slide.sample(0.09);
         assert!(halfway > 0.5 && halfway < 1.0);
         assert_eq!(slide.sample(0.18), 1.0);
-        let back = Glide { from: halfway, to: 0.0, start: 0.09 };
+        let back = Glide {
+            from: halfway,
+            to: 0.0,
+            start: 0.09,
+        };
         assert_eq!(back.sample(0.09), halfway);
         assert_eq!(back.sample(0.27), 0.0);
     }

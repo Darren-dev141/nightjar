@@ -80,12 +80,21 @@ impl Launcher {
         let mark = Rect::from_min_size(
             rect.min + vec2(progress * (width + gap), 0.0),
             vec2(width, rect.height()),
-        ).shrink2(vec2(0.0, 3.0));
-        ui.painter().rect_filled(mark, radius::CONTROL, *SURFACE_HIGH);
+        )
+        .shrink2(vec2(0.0, 3.0));
+        ui.painter()
+            .rect_filled(mark, radius::CONTROL, *SURFACE_HIGH);
         ui.painter().hline(
             mark.x_range().shrink(width * 0.22),
             mark.bottom() - 1.5,
-            Stroke::new(3.0, if high_contrast() { *ON_SURFACE } else { *ACCENT_TEXT }),
+            Stroke::new(
+                3.0,
+                if high_contrast() {
+                    *ON_SURFACE
+                } else {
+                    *ACCENT_TEXT
+                },
+            ),
         );
         let mut clicked = None;
         for (index, (work, label)) in [(false, tr("Games")), (true, tr("Work"))]
@@ -177,13 +186,9 @@ impl Launcher {
             if let Some(work) = pc.native.work.as_ref() {
                 self.work_check = None;
                 self.focus_screen = false;
-                let intents = self.work_ui.show_bound(
-                    ui,
-                    pc,
-                    work,
-                    &mut self.workspace_panel,
-                    self.tv,
-                );
+                let intents =
+                    self.work_ui
+                        .show_bound(ui, pc, work, &mut self.workspace_panel, self.tv);
                 self.work_intents.extend(intents);
             } else {
                 self.work_ui.reset();
@@ -298,7 +303,9 @@ impl Launcher {
         } else if pc.work_available() && offers_control {
             (
                 tr("No active Work session"),
-                tr("Work is available on this PC, but no controller is attached yet. Check again to refresh."),
+                tr(
+                    "Work is available on this PC, but no controller is attached yet. Check again to refresh.",
+                ),
             )
         } else {
             (

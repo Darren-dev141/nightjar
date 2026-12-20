@@ -16,14 +16,18 @@ use rubylight_protocol::pyrowave::early::{EarlyPush, Finish};
 use rubylight_protocol::pyrowave::{self, Records};
 
 /// Receives one decoder packet; returns false to stop and fail the frame.
-pub type PushPacket = unsafe extern "C" fn(user: *mut c_void, data: *const u8, length: usize) -> bool;
+pub type PushPacket =
+    unsafe extern "C" fn(user: *mut c_void, data: *const u8, length: usize) -> bool;
 
-unsafe fn bytes<'a>(data: *const u8, length: usize) -> &'a [u8] {
+unsafe fn bytes<'a>(data: *const u8, length: usize) -> Option<&'a [u8]> {
     if length == 0 {
-        &[]
+        Some(&[])
+    } else if data.is_null() || length > isize::MAX as usize {
+        None
     } else {
-        // SAFETY: caller guarantees `data` points to `length` readable bytes.
-        unsafe { slice::from_raw_parts(data, length) }
+        // SAFETY: `data` is non-null, `length <= isize::MAX`, and the caller guarantees
+        // `data` points to `length` readable bytes.
+        Some(unsafe { slice::from_raw_parts(data, length) })
     }
 }
 
@@ -34,8 +38,16 @@ fn forward(push: PushPacket, user: *mut c_void) -> impl FnMut(&[u8]) -> bool {
 /// Creates record reassembly state for a stream of the negotiated geometry; a zero width or
 /// height means none was negotiated.
 #[unsafe(no_mangle)]
-pub extern "C" fn rp_pyrowave_records_new(width: u32, height: u32, chroma444: bool) -> *mut Records {
-    let records = if width == 0 || height == 0 { Records::default() } else { Records::with_geometry(width, height, chroma444) };
+pub extern "C" fn rp_pyrowave_records_new(
+    width: u32,
+    height: u32,
+    chroma444: bool,
+) -> *mut Records {
+    let records = if width == 0 || height == 0 {
+        Records::default()
+    } else {
+        Records::with_geometry(width, height, chroma444)
+    };
     Box::into_raw(Box::new(records))
 }
 
@@ -62,8 +74,15 @@ pub unsafe extern "C" fn rp_pyrowave_records_push_frame(
     push: PushPacket,
     user: *mut c_void,
 ) -> bool {
-    // SAFETY: caller guarantees `records` is live and `data` has `length` readable bytes.
-    unsafe { (*records).push_frame(bytes(data, length), forward(push, user)) }
+    if records.is_null() {
+        return false;
+    }
+    // SAFETY: caller guarantees `data` has `length` readable bytes when non-null.
+    let Some(frame) = (unsafe { bytes(data, length) }) else {
+        return false;
+    };
+    // SAFETY: caller guarantees `records` is live and uniquely accessible for this call.
+    unsafe { (*records).push_frame(frame, forward(push, user)) }
 }
 
 /// Share of the last frame's records that were lost, 0-100.
@@ -72,6 +91,9 @@ pub unsafe extern "C" fn rp_pyrowave_records_push_frame(
 /// `records` is live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rp_pyrowave_records_loss_percent(records: *const Records) -> f32 {
+    if records.is_null() {
+        return 100.0;
+    }
     // SAFETY: caller guarantees `records` is live.
     unsafe { (*records).loss_percent }
 }
@@ -87,8 +109,11 @@ pub unsafe extern "C" fn rp_pyrowave_push_container(
     push: PushPacket,
     user: *mut c_void,
 ) -> bool {
-    // SAFETY: caller guarantees `data` points to `length` readable bytes.
-    pyrowave::push_container(unsafe { bytes(data, length) }, forward(push, user))
+    // SAFETY: caller guarantees `data` points to `length` readable bytes when non-null.
+    let Some(frame) = (unsafe { bytes(data, length) }) else {
+        return false;
+    };
+    pyrowave::push_container(frame, forward(push, user))
 }
 
 /// Creates early record push state (`pyrowave::early::EarlyPush`).
@@ -124,14 +149,16 @@ pub unsafe extern "C" fn rp_pyrowave_early_chunks(
     push: PushPacket,
     user: *mut c_void,
 ) {
-    // SAFETY: caller guarantees `early`, `records`, and `data[..length]` are valid.
+    if early.is_null() || records.is_null() {
+        return;
+    }
+    // SAFETY: caller guarantees `data[..length]` is valid when non-null.
+    let Some(chunks) = (unsafe { bytes(data, length) }) else {
+        return;
+    };
+    // SAFETY: caller guarantees `early` and `records` are live and uniquely accessible.
     unsafe {
-        (*early).chunks(
-            &mut *records,
-            bytes(data, length),
-            first,
-            forward(push, user),
-        );
+        (*early).chunks(&mut *records, chunks, first, forward(push, user));
     }
 }
 
@@ -157,8 +184,15 @@ pub unsafe extern "C" fn rp_pyrowave_early_finish(
     push: PushPacket,
     user: *mut c_void,
 ) -> i32 {
-    // SAFETY: caller guarantees `early`, `records`, and `data[..length]` are valid.
-    match unsafe { (*early).finish(&mut *records, bytes(data, length), forward(push, user)) } {
+    if early.is_null() || records.is_null() {
+        return RP_PYROWAVE_EARLY_WHOLE;
+    }
+    // SAFETY: caller guarantees `data[..length]` is valid when non-null.
+    let Some(frame) = (unsafe { bytes(data, length) }) else {
+        return RP_PYROWAVE_EARLY_FALLBACK;
+    };
+    // SAFETY: caller guarantees `early` and `records` are live and uniquely accessible.
+    match unsafe { (*early).finish(&mut *records, frame, forward(push, user)) } {
         Finish::Whole => RP_PYROWAVE_EARLY_WHOLE,
         Finish::Fallback => RP_PYROWAVE_EARLY_FALLBACK,
         Finish::Done => RP_PYROWAVE_EARLY_DONE,
@@ -175,10 +209,19 @@ pub unsafe extern "C" fn rp_pyrowave_early_stats(
     done: *mut u64,
     fallback: *mut u64,
 ) {
-    // SAFETY: caller guarantees `early` is live and `done`/`fallback` are writable.
-    unsafe {
-        *done = (*early).stats.done;
-        *fallback = (*early).stats.fallback;
+    let (done_val, fallback_val) = if early.is_null() {
+        (0, 0)
+    } else {
+        // SAFETY: caller guarantees `early` is live.
+        unsafe { ((*early).stats.done, (*early).stats.fallback) }
+    };
+    if !done.is_null() {
+        // SAFETY: caller guarantees `done` is writable when non-null.
+        unsafe { *done = done_val };
+    }
+    if !fallback.is_null() {
+        // SAFETY: caller guarantees `fallback` is writable when non-null.
+        unsafe { *fallback = fallback_val };
     }
 }
 
@@ -212,7 +255,7 @@ impl From<&RpPresentSettings> for Settings {
 impl From<&Settings> for RpPresentSettings {
     fn from(s: &Settings) -> Self {
         RpPresentSettings {
-            window: s.window as u32,
+            window: u32::try_from(s.window).unwrap_or(u32::MAX),
             percentile: s.percentile,
             margin_us: s.margin_us,
             decay_us: s.decay_us,
@@ -227,6 +270,9 @@ impl From<&Settings> for RpPresentSettings {
 /// `out` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rp_present_settings_adaptive(out: *mut RpPresentSettings) {
+    if out.is_null() {
+        return;
+    }
     // SAFETY: caller guarantees `out` is writable.
     unsafe { out.write((&Settings::adaptive(0)).into()) };
 }
@@ -234,7 +280,12 @@ pub unsafe extern "C" fn rp_present_settings_adaptive(out: *mut RpPresentSetting
 /// # Safety
 /// `settings` is readable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rp_present_clock_new(settings: *const RpPresentSettings) -> *mut PresentClock {
+pub unsafe extern "C" fn rp_present_clock_new(
+    settings: *const RpPresentSettings,
+) -> *mut PresentClock {
+    if settings.is_null() {
+        return core::ptr::null_mut();
+    }
     // SAFETY: caller guarantees `settings` is readable.
     let settings = unsafe { &*settings };
     Box::into_raw(Box::new(PresentClock::new(settings.into())))
@@ -265,7 +316,19 @@ pub struct RpPresentSchedule {
 /// # Safety
 /// `clock` is live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rp_present_clock_schedule(clock: *mut PresentClock, rtp: u32, ready_us: u64) -> RpPresentSchedule {
+pub unsafe extern "C" fn rp_present_clock_schedule(
+    clock: *mut PresentClock,
+    rtp: u32,
+    ready_us: u64,
+) -> RpPresentSchedule {
+    if clock.is_null() {
+        return RpPresentSchedule {
+            present_us: ready_us,
+            hold_us: 0,
+            latency_us: -1,
+            late: false,
+        };
+    }
     // SAFETY: caller guarantees `clock` is live.
     let s = unsafe { (*clock).schedule(rtp, ready_us) };
     RpPresentSchedule {
@@ -282,6 +345,9 @@ pub unsafe extern "C" fn rp_present_clock_schedule(clock: *mut PresentClock, rtp
 /// `clock` is live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rp_present_clock_reset(clock: *mut PresentClock) {
+    if clock.is_null() {
+        return;
+    }
     // SAFETY: caller guarantees `clock` is live.
     unsafe { (*clock).reset() };
 }
@@ -401,7 +467,7 @@ mod runtime {
     /// short copy) `out` is zero-filled and 0 is returned, so a caller never reads stale
     /// bytes as if they were the copied message.
     pub(crate) fn copy_last_panic(out: *mut u8, capacity: usize) -> usize {
-        if out.is_null() || capacity == 0 {
+        if out.is_null() || capacity == 0 || capacity > isize::MAX as usize {
             return 0;
         }
         let mut locked = false;
@@ -413,13 +479,18 @@ mod runtime {
             core::hint::spin_loop();
         }
         if !locked {
-            // SAFETY: `out` is writable for `capacity` bytes (caller contract).
+            // SAFETY: `out` is writable for `capacity` bytes (caller contract) and
+            // `capacity <= isize::MAX`.
             unsafe { core::ptr::write_bytes(out, 0, capacity) };
             return 0;
         }
         // Read under the lock (the writer stores the length before releasing it), so
-        // the length and the bytes copied always describe the same stash.
-        let copied = LAST_PANIC_LEN.load(Ordering::Acquire).min(capacity);
+        // the length and the bytes copied always describe the same stash; clamp to
+        // `PANIC_CAPACITY` as defense in depth.
+        let copied = LAST_PANIC_LEN
+            .load(Ordering::Acquire)
+            .min(PANIC_CAPACITY)
+            .min(capacity);
         // SAFETY: `out` is writable for `capacity` bytes (caller contract) and the
         // stash is locked, so its first `copied` bytes are stable.
         unsafe {
@@ -504,6 +575,9 @@ mod runtime {
     mod tests {
         use super::*;
         use core::fmt::Write as _;
+        use std::sync::Mutex;
+
+        static PANIC_TEST_LOCK: Mutex<()> = Mutex::new(());
 
         #[test]
         fn fixed_buffer_never_splits_a_utf8_scalar_at_capacity() {
@@ -526,7 +600,7 @@ mod runtime {
 
         #[test]
         fn copy_last_panic_returns_bytes_copied_and_zero_fills_on_contention() {
-            // One test owns the stash statics, so phases cannot race each other.
+            let _guard = PANIC_TEST_LOCK.lock().unwrap();
             assert!(try_lock_last_panic());
             let msg = b"boom at x.rs:1:1";
             // SAFETY: the stash lock is held (asserted above) and the test owns it.
@@ -557,6 +631,21 @@ mod runtime {
             let untouched = [0xFFu8; 4];
             assert_eq!(copy_last_panic(core::ptr::null_mut(), 4), 0);
             assert_eq!(untouched, [0xFFu8; 4]);
+        }
+
+        #[test]
+        fn copy_last_panic_clamps_oversized_length_and_capacity() {
+            let _guard = PANIC_TEST_LOCK.lock().unwrap();
+            assert!(try_lock_last_panic());
+            LAST_PANIC_LEN.store(PANIC_CAPACITY + 100, Ordering::Release);
+            unlock_last_panic();
+            let mut out = [0u8; PANIC_CAPACITY + 16];
+            assert_eq!(copy_last_panic(out.as_mut_ptr(), out.len()), PANIC_CAPACITY);
+            assert_eq!(
+                copy_last_panic(out.as_mut_ptr(), isize::MAX as usize + 1),
+                0
+            );
+            LAST_PANIC_LEN.store(0, Ordering::Release);
         }
 
         #[test]
@@ -619,5 +708,126 @@ mod tests {
         };
         assert_eq!(adaptive.max_spread_us, ADAPTIVE_SPREAD_US);
         assert_eq!(Settings::from(&adaptive), Settings::adaptive(0));
+    }
+
+    #[test]
+    fn ffi_entrypoints_reject_null_pointers_and_overflowing_lengths() {
+        unsafe extern "C" fn never_called(_: *mut c_void, _: *const u8, _: usize) -> bool {
+            panic!("push callback must not run for invalid inputs");
+        }
+
+        let too_large = (isize::MAX as usize) + 1;
+        // SAFETY: null pointers and invalid lengths are explicitly guarded at every entrypoint.
+        unsafe {
+            assert!(!rp_pyrowave_records_push_frame(
+                core::ptr::null_mut(),
+                core::ptr::null(),
+                0,
+                never_called,
+                core::ptr::null_mut(),
+            ));
+            let records = rp_pyrowave_records_new(1920, 1080, false);
+            assert!(!records.is_null());
+            assert!(!rp_pyrowave_records_push_frame(
+                records,
+                core::ptr::null(),
+                16,
+                never_called,
+                core::ptr::null_mut(),
+            ));
+            assert!(!rp_pyrowave_records_push_frame(
+                records,
+                [0u8; 4].as_ptr(),
+                too_large,
+                never_called,
+                core::ptr::null_mut(),
+            ));
+            assert_eq!(rp_pyrowave_records_loss_percent(core::ptr::null()), 100.0);
+            assert!(!rp_pyrowave_push_container(
+                core::ptr::null(),
+                8,
+                never_called,
+                core::ptr::null_mut(),
+            ));
+            assert!(!rp_pyrowave_push_container(
+                [0u8; 4].as_ptr(),
+                too_large,
+                never_called,
+                core::ptr::null_mut(),
+            ));
+
+            let early = rp_pyrowave_early_new();
+            assert!(!early.is_null());
+            rp_pyrowave_early_chunks(
+                core::ptr::null_mut(),
+                records,
+                core::ptr::null(),
+                4,
+                true,
+                never_called,
+                core::ptr::null_mut(),
+            );
+            rp_pyrowave_early_chunks(
+                early,
+                records,
+                core::ptr::null(),
+                4,
+                true,
+                never_called,
+                core::ptr::null_mut(),
+            );
+            assert_eq!(
+                rp_pyrowave_early_finish(
+                    core::ptr::null_mut(),
+                    records,
+                    core::ptr::null(),
+                    0,
+                    never_called,
+                    core::ptr::null_mut(),
+                ),
+                RP_PYROWAVE_EARLY_WHOLE
+            );
+            assert_eq!(
+                rp_pyrowave_early_finish(
+                    early,
+                    records,
+                    core::ptr::null(),
+                    4,
+                    never_called,
+                    core::ptr::null_mut(),
+                ),
+                RP_PYROWAVE_EARLY_FALLBACK
+            );
+            assert_eq!(
+                rp_pyrowave_early_finish(
+                    early,
+                    records,
+                    [0u8; 4].as_ptr(),
+                    too_large,
+                    never_called,
+                    core::ptr::null_mut(),
+                ),
+                RP_PYROWAVE_EARLY_FALLBACK
+            );
+            let mut done = 99u64;
+            let mut fallback = 99u64;
+            rp_pyrowave_early_stats(core::ptr::null(), &mut done, &mut fallback);
+            assert_eq!((done, fallback), (0, 0));
+            done = 7;
+            rp_pyrowave_early_stats(early, &mut done, core::ptr::null_mut());
+            assert_eq!(done, 0);
+
+            rp_pyrowave_early_free(early);
+            rp_pyrowave_records_free(records);
+
+            rp_present_settings_adaptive(core::ptr::null_mut());
+            assert!(rp_present_clock_new(core::ptr::null()).is_null());
+            let sched = rp_present_clock_schedule(core::ptr::null_mut(), 90_000, 12_345);
+            assert_eq!(sched.present_us, 12_345);
+            assert_eq!(sched.hold_us, 0);
+            assert_eq!(sched.latency_us, -1);
+            assert!(!sched.late);
+            rp_present_clock_reset(core::ptr::null_mut());
+        }
     }
 }

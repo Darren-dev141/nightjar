@@ -52,4 +52,9 @@
     <string name="pin_dots_description">%1$d de %2$d dígitos introducidos</string>
     <string name="pin_pcs_none_off">No hay PC seleccionados; bloqueo desactivado.</string>
     <string name="pin_save_failed">No se pudo guardar el PIN. Inténtalo de nuevo.</string>
+    <string name="pin_hint">Arriba y Abajo eligen una fila. Izquierda, Aceptar y Derecha pulsan sus teclas.</string>
+    <string name="pin_row_1">Fila 1: 1, 2, 3</string>
+    <string name="pin_row_2">Fila 2: 4, 5, 6</string>
+    <string name="pin_row_3">Fila 3: 7, 8, 9</string>
+    <string name="pin_row_4">Fila 4: Borrar, 0, Confirmar</string>
 </resources>

@@ -58,6 +58,7 @@ public final class HostMenu {
     public static final int PAIR_ANOTHER = 25;
     public static final int WEB_UI = 26;
     public static final int HIBERNATE = 27;
+    public static final int DVR_CLIPS = 28;
 
     private final Activity activity;
     private final ActionSheet sheet;
@@ -125,6 +126,9 @@ public final class HostMenu {
                 action(FILES, R.drawable.ic_files, R.string.files_transfers);
                 action(SHARED_FOLDERS, R.drawable.ic_folder, R.string.folders_title);
             });
+        }
+        if (offersDvrClips(details, state)) {
+            action(DVR_CLIPS, R.drawable.ic_video, R.string.dvr_clips_title);
         }
         SleepEntry pairing = pairAnotherEntry(caps);
         if (pairing == SleepEntry.ENABLED) {
@@ -383,6 +387,16 @@ public final class HostMenu {
      */
     static boolean offersMicOnly(ComputerDetails details, PcGridAdapter.RowState state) {
         return hasKnownCapability(details, state, HostCapabilities.Feature.MIC_ONLY);
+    }
+
+    /**
+     * Saved DVR clips browser on a paired, online PC whose host advertises both
+     * {@link HostCapabilities.Feature#STREAM_DVR} and {@link HostCapabilities.Feature#DVR_DOWNLOAD}.
+     */
+    static boolean offersDvrClips(ComputerDetails details, PcGridAdapter.RowState state) {
+        HostCapabilities caps = known(details, state);
+        return caps.has(HostCapabilities.Feature.STREAM_DVR)
+                && caps.has(HostCapabilities.Feature.DVR_DOWNLOAD);
     }
 
     /**

@@ -8,7 +8,12 @@ pub use item::{FileEntry, Item, MAX_ITEM_BYTES};
 use chacha20poly1305::{ChaCha20Poly1305, KeyInit, aead::AeadInPlace};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+
+const _: fn() = || {
+    fn assert_zeroize_on_drop<T: ZeroizeOnDrop>() {}
+    assert_zeroize_on_drop::<ChaCha20Poly1305>();
+};
 
 const MAGIC: &[u8; 4] = b"RWCB";
 const VERSION: u8 = 1;
@@ -216,22 +221,29 @@ impl Channel {
         if !self.can_send(matches!(item, Item::Files(_))) {
             return Err(Error::Denied);
         }
-        let mut data = item.encode()?;
+        let body_len = item.encoded_len()?;
         let seq = self.sent.checked_add(1).ok_or(Error::Stale)?;
         self.sent = seq;
-        let mut record = Vec::with_capacity(HEADER + data.len() + TAG);
+        let mut record = Vec::with_capacity(HEADER + body_len + TAG);
         record.extend_from_slice(MAGIC);
         record.extend_from_slice(&[VERSION, self.outbound as u8, 0, 0]);
         record.extend_from_slice(&self.generation.to_le_bytes());
         record.extend_from_slice(&self.id);
         record.extend_from_slice(&seq.to_le_bytes());
-        record.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        record.extend_from_slice(&(body_len as u32).to_le_bytes());
+        item.encode_into(&mut record);
+        let (header, body) = record.split_at_mut(HEADER);
         let nonce = self.outbound.nonce(seq);
-        let tag = self
+        let tag = match self
             .cipher
-            .encrypt_in_place_detached((&nonce).into(), &record, &mut data)
-            .map_err(|_| Error::Invalid)?;
-        record.extend_from_slice(&data);
+            .encrypt_in_place_detached((&nonce).into(), header, body)
+        {
+            Ok(tag) => tag,
+            Err(_) => {
+                body.zeroize();
+                return Err(Error::Invalid);
+            }
+        };
         record.extend_from_slice(&tag);
         self.remember(item, self.outbound, seq);
         Ok(record)
@@ -266,10 +278,10 @@ impl Channel {
         let mut bytes = Zeroizing::new(body.to_vec());
         let nonce = direction.nonce(seq);
         self.cipher
-            .decrypt_in_place_detached((&nonce).into(), header, &mut bytes, tag.into())
+            .decrypt_in_place_detached((&nonce).into(), header, &mut bytes[..], tag.into())
             .map_err(|_| Error::Invalid)?;
         self.received = seq;
-        let item = Item::decode(&bytes)?;
+        let item = Item::decode_owned(bytes)?;
         if !self.can_receive(matches!(item, Item::Files(_))) {
             return Err(Error::Denied);
         }

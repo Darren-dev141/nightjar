@@ -356,10 +356,13 @@ impl WorkUiState {
                     response.request_focus();
                 }
                 let radius = f32::from(theme::radius::CONTROL);
+                let day = !high_contrast() && theme::look() == theme::Look::Day;
                 let fill = if selected {
                     if high_contrast() { *ON_SURFACE } else { *MOON }
                 } else if response.hovered() {
-                    *SURFACE_HIGH
+                    if day { *SURFACE_LOW } else { *SURFACE_HIGH }
+                } else if day {
+                    *SURFACE_LOWEST
                 } else {
                     *SURFACE_LOW
                 };
@@ -367,6 +370,8 @@ impl WorkUiState {
                     *OUTLINE
                 } else if selected {
                     *MOON
+                } else if day {
+                    theme::obsidian_ruby::DAY_TINT_RIM
                 } else {
                     *OUTLINE_VARIANT
                 };
@@ -405,6 +410,8 @@ pub(crate) fn work_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
         .rect;
     let (fill, rim, stroke_w) = if high_contrast() {
         (*SURFACE_LOWEST, *OUTLINE, 2.0)
+    } else if theme::look() == theme::Look::Day {
+        (*SURFACE_LOWEST, theme::obsidian_ruby::DAY_TINT_RIM, 1.0)
     } else {
         (*SURFACE, *OUTLINE_VARIANT, 1.0)
     };

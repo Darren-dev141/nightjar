@@ -281,4 +281,32 @@ public class SettingsPreviewCardTest {
             assertVideoSizePickerScrollsAndPicksLastChoice(controller.get(), 260);
         }
     }
+
+    @Test
+    public void scrubbingTheHdrPreviewCardMovesItsInteractiveBeforeAfterSplit() {
+        try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
+            StreamSettings screen = controller.get();
+            SettingsPreviewCard card = new SettingsPreviewCard(screen, null);
+            card.show(SettingsPreviews.HDR, SettingsPreviewCard.TONE, PreviewTone.HDR);
+            card.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(180, View.MeasureSpec.EXACTLY));
+            card.layout(0, 0, 400, 180);
+            float initial = card.splitPosition();
+            long now = android.os.SystemClock.uptimeMillis();
+            android.view.MotionEvent down = android.view.MotionEvent.obtain(now, now,
+                    android.view.MotionEvent.ACTION_DOWN, 120f, 40f, 0);
+            android.view.MotionEvent move = android.view.MotionEvent.obtain(now, now + 16,
+                    android.view.MotionEvent.ACTION_MOVE, 310f, 40f, 0);
+            android.view.MotionEvent up = android.view.MotionEvent.obtain(now, now + 32,
+                    android.view.MotionEvent.ACTION_UP, 310f, 40f, 0);
+            card.onTouchEvent(down);
+            assertTrue("horizontal drag inside the HDR viewport scrubs the split loupe", card.onTouchEvent(move));
+            card.onTouchEvent(up);
+            down.recycle();
+            move.recycle();
+            up.recycle();
+            assertTrue("split position moved right: " + initial + " -> " + card.splitPosition(),
+                    card.splitPosition() > initial + 0.2f);
+        }
+    }
 }

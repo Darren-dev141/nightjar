@@ -79,7 +79,6 @@ const HIDDEN: &[&str] = &[
     "wifi_keepawake",
     "internet_play",
     "wake_on_lan",
-    "hide_connection_warnings",
     "compact_overlay_device_info",
     "floating_stream_button",
     "dual_screen",
@@ -195,23 +194,32 @@ pub fn stream_may_fall_behind(width: u32, height: u32, fps: u32) -> bool {
 
 /// What a TV says of such a stream, in the player's language.
 pub fn fall_behind_warning() -> &'static str {
-    tr("This may be more than the TV can decode in time. If the stream falls behind, choose a lower frame rate or resolution.")
+    tr(
+        "This may be more than the TV can decode in time. If the stream falls behind, choose a lower frame rate or resolution.",
+    )
 }
 
 /// Live warning shown once per stream when the TV's decoder falls behind during playback.
 pub fn decoder_falling_behind_warning() -> &'static str {
-    tr("The TV’s decoder is falling behind. Lower the frame rate or resolution for smoother streaming.")
+    tr(
+        "The TV’s decoder is falling behind. Lower the frame rate or resolution for smoother streaming.",
+    )
 }
 
 /// Note shown under Send system keys on a TV, explaining Esc/Windows forwarding and how to open
 /// the Control Center when short BACK goes to the PC as Esc.
 pub fn system_keys_note() -> &'static str {
-    tr("On a TV, Always sends Esc and the Windows key to the PC; hold BACK on the remote or press Ctrl+Alt+Shift+Tab for the Control Center.")
+    tr(
+        "On a TV, Always sends Esc and the Windows key to the PC; hold BACK on the remote or press Ctrl+Alt+Shift+Tab for the Control Center.",
+    )
 }
 
 /// On a TV (webOS), `MouseMode::Automatic` falls back to `MouseMode::Capture` at runtime;
 /// map it consistently for display, summaries, and dependent-row notes.
-pub(in crate::ui) fn effective_tv_mouse_mode(tv: bool, mode: crate::config::MouseMode) -> crate::config::MouseMode {
+pub(in crate::ui) fn effective_tv_mouse_mode(
+    tv: bool,
+    mode: crate::config::MouseMode,
+) -> crate::config::MouseMode {
     if tv && mode == crate::config::MouseMode::Automatic {
         crate::config::MouseMode::Capture
     } else {
@@ -234,5 +242,11 @@ mod tests {
         assert_eq!(hides("hdr_calibration"), !cfg!(target_os = "tvos"));
         assert!(HIDDEN.contains(&"hdr_calibration"));
         assert!(!APPLE_TV_HIDDEN.contains(&"hdr_calibration"));
+        assert!(
+            !HIDDEN.contains(&"hide_connection_warnings")
+                && !APPLE_TV_HIDDEN.contains(&"hide_connection_warnings")
+                && !hides("hide_connection_warnings"),
+            "TV users can opt back into stream warnings"
+        );
     }
 }

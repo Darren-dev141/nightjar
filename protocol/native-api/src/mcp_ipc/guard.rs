@@ -5,7 +5,7 @@
 //! kill switch, sliding 1-second rate limiting, stuck-key/button watchdog
 //! release, disconnect cleanup, and a bounded redacted audit ring buffer.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
@@ -420,7 +420,7 @@ impl AgentGuard {
 
     /// Explicit human-side reset from [`AgentState::Killed`] back to
     /// [`AgentState::Idle`] (or [`AgentState::Disabled`] if disabled).
-    pub fn reset_kill_switch(&mut self) {
+    pub fn reset_kill_switch(&mut self, now_ms: u64) {
         if self.state == AgentState::Killed {
             self.state = if self.config.enabled {
                 AgentState::Idle
@@ -430,12 +430,18 @@ impl AgentGuard {
             self.resume_after_ms = None;
             self.action_timestamps_ms.clear();
             self.push_audit(
-                self.last_activity_ms,
+                now_ms,
                 "agent_control",
                 "kill switch reset by human",
                 AgentActionOutcome::Allowed,
             );
         }
+    }
+
+    /// Returns `true` when `keys` matches the hardcoded `Ctrl+Alt+Esc` panic chord
+    /// or this guardrail's configured `panic_hotkey`.
+    pub fn is_panic_hotkey(&self, keys: &[String]) -> bool {
+        hotkey_matches_panic(keys, Some(&self.config.panic_hotkey))
     }
 
     /// Authorizes one agent action against enabled state, active lease, cooldown
@@ -538,16 +544,45 @@ impl AgentGuard {
         self.last_activity_ms = now_ms;
     }
 
-    /// Tracks a mouse button pressed down by the agent.
-    pub fn note_button_down(&mut self, btn: MouseButton, now_ms: u64) {
-        self.held_buttons.insert(btn, now_ms);
+    /// Tracks a mouse button pressed down by the agent, returning any previous
+    /// held timestamp for `btn` so callers can restore it if injection fails.
+    pub fn note_button_down(&mut self, btn: MouseButton, now_ms: u64) -> Option<u64> {
+        let previous = self.held_buttons.insert(btn, now_ms);
         self.last_activity_ms = now_ms;
+        previous
     }
 
     /// Tracks a mouse button released by the agent.
     pub fn note_button_up(&mut self, btn: MouseButton, now_ms: u64) {
         self.held_buttons.remove(&btn);
         self.last_activity_ms = now_ms;
+    }
+
+    /// Rolls back a failed `Down` injection only if no preemption occurred and
+    /// no newer press overwrote the held timestamp for `btn`.
+    ///
+    /// When `previous_down_ms` is `Some(ts)`, restores the prior held timestamp
+    /// instead of removing `btn` so disconnect and watchdog cleanup still
+    /// release an already-held button.
+    pub fn rollback_button_down(
+        &mut self,
+        btn: MouseButton,
+        expected_epoch: u64,
+        expected_down_ms: u64,
+        previous_down_ms: Option<u64>,
+    ) {
+        if self.preempt_epoch == expected_epoch
+            && self.held_buttons.get(&btn).copied() == Some(expected_down_ms)
+        {
+            match previous_down_ms {
+                Some(prev) => {
+                    self.held_buttons.insert(btn, prev);
+                }
+                None => {
+                    self.held_buttons.remove(&btn);
+                }
+            }
+        }
     }
 
     /// Releases any held keys or mouse buttons if the agent has been inactive
@@ -651,6 +686,83 @@ impl AgentGuard {
             outcome,
         });
     }
+}
+
+const MOD_CTRL: u8 = 0b0001;
+const MOD_ALT: u8 = 0b0010;
+const MOD_SHIFT: u8 = 0b0100;
+const MOD_META: u8 = 0b1000;
+
+fn parse_hotkey_token(token: &str) -> Option<(u8, Option<String>)> {
+    let trimmed = token.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let mod_bit = match lower.as_str() {
+        "ctrl" | "control" | "lctrl" | "lcontrol" | "rctrl" | "rcontrol" => MOD_CTRL,
+        "alt" | "menu" | "lalt" | "lmenu" | "ralt" | "rmenu" => MOD_ALT,
+        "shift" | "lshift" | "rshift" => MOD_SHIFT,
+        "win" | "super" | "meta" | "lwin" | "rwin" | "cmd" | "command" | "gui" | "lgui"
+        | "rgui" => MOD_META,
+        _ => 0,
+    };
+    if mod_bit != 0 {
+        return Some((mod_bit, None));
+    }
+    let canonical = match lower.as_str() {
+        "esc" | "escape" => "esc",
+        "enter" | "return" => "enter",
+        "bksp" | "backspace" => "backspace",
+        "del" | "delete" => "delete",
+        "ins" | "insert" => "insert",
+        "pgup" | "pageup" => "pageup",
+        "pgdn" | "pagedown" => "pagedown",
+        "caps" | "capslock" => "capslock",
+        "prtsc" | "printscreen" => "printscreen",
+        "spacebar" => "space",
+        other => other,
+    };
+    Some((0, Some(canonical.to_owned())))
+}
+
+fn parse_hotkey_parts<'a>(tokens: impl IntoIterator<Item = &'a str>) -> (u8, BTreeSet<String>) {
+    let mut mods = 0u8;
+    let mut keys = BTreeSet::new();
+    for raw in tokens {
+        for piece in raw.split('+') {
+            if let Some((mod_bit, key)) = parse_hotkey_token(piece) {
+                mods |= mod_bit;
+                if let Some(k) = key {
+                    keys.insert(k);
+                }
+            }
+        }
+    }
+    (mods, keys)
+}
+
+/// Returns `true` when `keys` matches the hardcoded `Ctrl+Alt+Esc` kill-switch chord
+/// or an optional configured `panic_hotkey` spec (such as `"Ctrl+Shift+F12"`).
+pub fn hotkey_matches_panic(keys: &[String], configured_panic_hotkey: Option<&str>) -> bool {
+    if keys.is_empty() {
+        return false;
+    }
+    let (mods, non_mods) = parse_hotkey_parts(keys.iter().map(String::as_str));
+    if (mods & MOD_CTRL) != 0 && (mods & MOD_ALT) != 0 && non_mods.contains("esc") {
+        return true;
+    }
+    if let Some(spec) = configured_panic_hotkey {
+        let (spec_mods, spec_keys) = parse_hotkey_parts(std::iter::once(spec));
+        if spec_mods != 0
+            && !spec_keys.is_empty()
+            && (mods & spec_mods) == spec_mods
+            && spec_keys.is_subset(&non_mods)
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn sanitize_audit_summary(tool: &str, summary: &str) -> String {
@@ -848,9 +960,66 @@ mod tests {
             McpErrorCode::KillSwitch
         );
 
-        guard.reset_kill_switch();
+        guard.reset_kill_switch(48);
         assert_eq!(guard.state(50), AgentState::Idle);
+        let reset_entry = guard.audit_tail(1).pop().expect("reset audit entry");
+        assert_eq!(reset_entry.timestamp_ms, 48);
+        assert_eq!(reset_entry.summary, "kill switch reset by human");
         assert_eq!(guard.request_control(50, None).unwrap(), AgentState::Active);
+    }
+
+    #[test]
+    fn panic_hotkey_matching_blocks_default_and_configured_hotkeys() {
+        let guard = AgentGuard::new(AgentGuardConfig {
+            enabled: true,
+            panic_hotkey: "Ctrl+Shift+F12".to_owned(),
+            ..AgentGuardConfig::default()
+        });
+        assert!(guard.is_panic_hotkey(&["Ctrl".to_owned(), "Alt".to_owned(), "Esc".to_owned()]));
+        assert!(guard.is_panic_hotkey(&[
+            "escape".to_owned(),
+            "lalt".to_owned(),
+            "rcontrol".to_owned()
+        ]));
+        assert!(guard.is_panic_hotkey(&[
+            "f12".to_owned(),
+            "Shift".to_owned(),
+            "Control".to_owned()
+        ]));
+        assert!(!guard.is_panic_hotkey(&["Ctrl".to_owned(), "C".to_owned()]));
+        assert!(!guard.is_panic_hotkey(&["Ctrl".to_owned(), "Shift".to_owned(), "P".to_owned()]));
+        assert!(hotkey_matches_panic(
+            &["Super".to_owned(), "Menu".to_owned(), "Pause".to_owned()],
+            Some("Win+Alt+Pause")
+        ));
+        // Superset chords containing a configured custom panic hotkey MUST also match
+        // so an agent cannot trigger the OS panic hotkey by adding extra keys or modifiers.
+        assert!(guard.is_panic_hotkey(&[
+            "Ctrl".to_owned(),
+            "Shift".to_owned(),
+            "F12".to_owned(),
+            "A".to_owned(),
+        ]));
+        assert!(guard.is_panic_hotkey(&[
+            "Ctrl".to_owned(),
+            "Shift".to_owned(),
+            "Alt".to_owned(),
+            "F12".to_owned(),
+        ]));
+        assert!(hotkey_matches_panic(
+            &[
+                "Win".to_owned(),
+                "Alt".to_owned(),
+                "Shift".to_owned(),
+                "Pause".to_owned(),
+                "X".to_owned(),
+            ],
+            Some("Win+Alt+Pause")
+        ));
+        // Strict subsets of a custom panic hotkey must NOT match.
+        assert!(!guard.is_panic_hotkey(&["Ctrl".to_owned(), "F12".to_owned()]));
+        assert!(!guard.is_panic_hotkey(&["Shift".to_owned(), "F12".to_owned()]));
+        assert!(!guard.is_panic_hotkey(&["Ctrl".to_owned(), "Shift".to_owned(), "A".to_owned()]));
     }
 
     #[test]
@@ -979,5 +1148,53 @@ mod tests {
         );
         let last = guard.hud_snapshot(6_050).recent_actions.pop().unwrap();
         assert_eq!(last.summary, "<redacted 42 bytes>");
+    }
+
+    #[test]
+    fn rollback_failed_repeated_button_down_preserves_existing_held_button() {
+        let mut guard = AgentGuard::new(enabled_config(false));
+        guard.request_control(0, None).unwrap();
+
+        // First press fails -> no prior held button -> rollback removes it cleanly.
+        let epoch0 = guard.preempt_epoch();
+        let prev0 = guard.note_button_down(MouseButton::Right, 10);
+        assert_eq!(prev0, None);
+        guard.rollback_button_down(MouseButton::Right, epoch0, 10, prev0);
+        assert_eq!(guard.held_buttons_count(), 0);
+
+        // First press succeeds for Left at t=100.
+        let prev1 = guard.note_button_down(MouseButton::Left, 100);
+        assert_eq!(prev1, None);
+        assert_eq!(guard.held_buttons_count(), 1);
+
+        // Repeated press for Left at t=200 fails -> rollback MUST restore t=100, NOT clear Left.
+        let epoch1 = guard.preempt_epoch();
+        let prev2 = guard.note_button_down(MouseButton::Left, 200);
+        assert_eq!(prev2, Some(100));
+        guard.rollback_button_down(MouseButton::Left, epoch1, 200, prev2);
+        assert_eq!(guard.held_buttons_count(), 1);
+
+        // Same-millisecond repeated press failing also preserves Left.
+        let prev3 = guard.note_button_down(MouseButton::Left, 100);
+        assert_eq!(prev3, Some(100));
+        guard.rollback_button_down(MouseButton::Left, epoch1, 100, prev3);
+        assert_eq!(guard.held_buttons_count(), 1);
+
+        // Disconnect still releases the preserved Left button.
+        let disconnected = guard.on_client_disconnect(250);
+        assert_eq!(disconnected.buttons, vec![MouseButton::Left]);
+        assert_eq!(guard.held_buttons_count(), 0);
+
+        // Re-verify watchdog cleanup also releases a preserved repeated-down button.
+        guard.request_control(300, None).unwrap();
+        assert_eq!(guard.note_button_down(MouseButton::Middle, 310), None);
+        let ep = guard.preempt_epoch();
+        let prior = guard.note_button_down(MouseButton::Middle, 350);
+        assert_eq!(prior, Some(310));
+        guard.rollback_button_down(MouseButton::Middle, ep, 350, prior);
+        assert_eq!(guard.held_buttons_count(), 1);
+        let swept = guard.sweep_watchdog(6_000);
+        assert_eq!(swept.buttons, vec![MouseButton::Middle]);
+        assert_eq!(guard.held_buttons_count(), 0);
     }
 }

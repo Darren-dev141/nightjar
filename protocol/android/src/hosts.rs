@@ -363,7 +363,10 @@ mod tests {
         });
         let manual_back = entry_to_dto(&manual);
         assert_eq!(manual_back.local, None);
-        assert_eq!(manual_back.manual, EndpointSlot::new("my-pc.example", 47989));
+        assert_eq!(
+            manual_back.manual,
+            EndpointSlot::new("my-pc.example", 47989)
+        );
 
         // Remote-only Android host.
         let remote = dto_to_entry(JniHostDto {
@@ -395,7 +398,10 @@ mod tests {
         desktop_manual.shared.manual = true;
         let desk_manual_dto = entry_to_dto(&desktop_manual);
         assert_eq!(desk_manual_dto.local, None);
-        assert_eq!(desk_manual_dto.manual, EndpointSlot::new("desk.example", 47989));
+        assert_eq!(
+            desk_manual_dto.manual,
+            EndpointSlot::new("desk.example", 47989)
+        );
 
         // Desktop-only LAN entry without Android slot fields maps shared.address -> local with actual port.
         let mut desktop_lan = HostEntry::default();
@@ -438,7 +444,9 @@ mod tests {
         desktop.shared.full_chroma.modes = Some(3);
         desktop.shared.internet_play = Some("secret-token".into());
         desktop.pinned_endpoint = EndpointSlot::new("10.0.0.50", 48000);
-        desktop.extra.insert("settings".into(), serde_json::json!({"fps": 120}));
+        desktop
+            .extra
+            .insert("settings".into(), serde_json::json!({"fps": 120}));
         store.save_records(&[desktop.clone()]).unwrap();
 
         // Android reads, clears local while keeping remote, and upserts.
@@ -446,7 +454,10 @@ mod tests {
         assert_eq!(dto.local, EndpointSlot::new("192.168.1.10", 47989));
         dto.local = None;
         assert!(store.upsert(dto_to_entry(dto.clone())).unwrap());
-        assert!(!store.upsert(dto_to_entry(dto)).unwrap(), "identical second upsert returns false");
+        assert!(
+            !store.upsert(dto_to_entry(dto)).unwrap(),
+            "identical second upsert returns false"
+        );
 
         let reloaded = store.get_by_uuid("pc-1").unwrap();
         assert!(
@@ -467,9 +478,18 @@ mod tests {
         assert!(reloaded.shared.quit_on_leave.contains("uuid:g1"));
         assert!(reloaded.shared.notices.contains("PYROWAVE_FALLBACK"));
         assert_eq!(reloaded.shared.full_chroma.modes, Some(3));
-        assert_eq!(reloaded.shared.internet_play.as_deref(), Some("secret-token"));
-        assert_eq!(reloaded.pinned_endpoint, EndpointSlot::new("10.0.0.50", 48000));
-        assert_eq!(reloaded.extra.get("settings"), Some(&serde_json::json!({"fps": 120})));
+        assert_eq!(
+            reloaded.shared.internet_play.as_deref(),
+            Some("secret-token")
+        );
+        assert_eq!(
+            reloaded.pinned_endpoint,
+            EndpointSlot::new("10.0.0.50", 48000)
+        );
+        assert_eq!(
+            reloaded.extra.get("settings"),
+            Some(&serde_json::json!({"fps": 120}))
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

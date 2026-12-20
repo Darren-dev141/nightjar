@@ -219,20 +219,27 @@ pub fn gpu_labels<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
     for label in &labels {
         counts.entry(label).or_insert((0, 0)).0 += 1;
     }
-    labels.iter().map(|label| {
-        let (total, seen) = counts.get_mut(label).expect("counted every GPU");
-        if *total > 1 && !label.is_empty() {
-            *seen += 1;
-            format!("{label} #{seen}")
-        } else {
-            label.clone()
-        }
-    }).collect()
+    labels
+        .iter()
+        .map(|label| {
+            let (total, seen) = counts.get_mut(label).expect("counted every GPU");
+            if *total > 1 && !label.is_empty() {
+                *seen += 1;
+                format!("{label} #{seen}")
+            } else {
+                label.clone()
+            }
+        })
+        .collect()
 }
 
 fn short_gpu_name(raw: &str) -> String {
-    let clean = raw.replace(['™', '®'], "").replace("(TM)", "").replace("(tm)", "")
-        .replace("(R)", "").replace("(r)", "");
+    let clean = raw
+        .replace(['™', '®'], "")
+        .replace("(TM)", "")
+        .replace("(tm)", "")
+        .replace("(R)", "")
+        .replace("(r)", "");
     let name = clean.split_whitespace().collect::<Vec<_>>().join(" ");
     let lower = name.to_ascii_lowercase();
     let model = if lower.starts_with("nvidia geforce ") {
@@ -247,7 +254,8 @@ fn short_gpu_name(raw: &str) -> String {
         &name
     };
     if let Some((prefix, last)) = model.rsplit_once(' ')
-        && last.eq_ignore_ascii_case("graphics") && prefix.contains(' ')
+        && last.eq_ignore_ascii_case("graphics")
+        && prefix.contains(' ')
     {
         return prefix.to_owned();
     }
@@ -260,20 +268,47 @@ mod tests {
 
     #[test]
     fn statistics_distinguish_duplicates_after_shortening_without_exposing_host_ids() {
-        let labels = gpu_labels([
-            "AMD Radeon(TM) 780M Graphics", "NVIDIA GeForce RTX 4070 Laptop GPU",
-            "Intel(R) Arc(TM) A770 Graphics", "AMD Radeon RX 7900 XT", "AMD Radeon",
-            "Radeon Graphics", "Intel® UHD Graphics 770", "RTX 4070 Laptop GPU", "", "  ",
-        ].into_iter());
-        assert_eq!(labels, ["Radeon 780M", "RTX 4070 Laptop GPU #1", "Arc A770", "Radeon RX 7900 XT",
-            "AMD Radeon", "Radeon Graphics", "Intel UHD Graphics 770", "RTX 4070 Laptop GPU #2", "", ""]);
+        let labels = gpu_labels(
+            [
+                "AMD Radeon(TM) 780M Graphics",
+                "NVIDIA GeForce RTX 4070 Laptop GPU",
+                "Intel(R) Arc(TM) A770 Graphics",
+                "AMD Radeon RX 7900 XT",
+                "AMD Radeon",
+                "Radeon Graphics",
+                "Intel® UHD Graphics 770",
+                "RTX 4070 Laptop GPU",
+                "",
+                "  ",
+            ]
+            .into_iter(),
+        );
+        assert_eq!(
+            labels,
+            [
+                "Radeon 780M",
+                "RTX 4070 Laptop GPU #1",
+                "Arc A770",
+                "Radeon RX 7900 XT",
+                "AMD Radeon",
+                "Radeon Graphics",
+                "Intel UHD Graphics 770",
+                "RTX 4070 Laptop GPU #2",
+                "",
+                ""
+            ]
+        );
     }
 
     #[test]
     fn the_text_fades_less_than_the_panel_and_both_stay_in_range() {
         assert_eq!((panel_alpha(100), text_alpha(100)), (1.0, 1.0));
         assert!((panel_alpha(20) - 0.2).abs() < 1e-6 && (text_alpha(20) - 0.68).abs() < 1e-6);
-        assert_eq!(panel_alpha(0), panel_alpha(20), "below the range counts as its lowest");
+        assert_eq!(
+            panel_alpha(0),
+            panel_alpha(20),
+            "below the range counts as its lowest"
+        );
         assert_eq!(panel_alpha(250), 1.0);
     }
 

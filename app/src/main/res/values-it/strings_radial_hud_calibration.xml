@@ -48,4 +48,6 @@
     <string name="stick_calibration_reset_done">Calibrazione stick reimpostata</string>
     <string name="stick_calibration_left_stick">Stick sinistro</string>
     <string name="stick_calibration_right_stick">Stick destro</string>
+    <string name="radial_wheel_screenshot">Istantanea</string>
+    <string name="radial_wheel_unavailable">Non disponibile</string>
 </resources>

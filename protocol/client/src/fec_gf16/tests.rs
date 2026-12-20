@@ -466,7 +466,11 @@ fn push_into_reuses_buffer_and_rejects_finished_or_older_frames() {
     }
     let frame1 = got1.expect("frame 10 assembled");
     assert_eq!(frame1.data, large);
-    assert_eq!(frame1.data.as_ptr(), initial_ptr, "scratch allocation reused");
+    assert_eq!(
+        frame1.data.as_ptr(),
+        initial_ptr,
+        "scratch allocation reused"
+    );
     assert!(assembler.rejects_frame(10), "finished frame is rejected");
     assert!(assembler.rejects_frame(9), "older frame is rejected");
     assert!(!assembler.rejects_frame(11), "newer frame is accepted");
@@ -484,10 +488,18 @@ fn push_into_reuses_buffer_and_rejects_finished_or_older_frames() {
     }
     let frame2 = got2.expect("frame 11 assembled");
     assert_eq!(frame2.data, small);
-    assert_eq!(frame2.data.as_ptr(), initial_ptr, "scratch allocation reused for smaller frame");
+    assert_eq!(
+        frame2.data.as_ptr(),
+        initial_ptr,
+        "scratch allocation reused for smaller frame"
+    );
     let block0 = assembler.blocks[0].as_ref().unwrap();
     assert!(block0.data.len() > block0.data_len);
-    assert!(block0.parity_data.len() > block0.parity_len);
+    assert_eq!(
+        block0.parity_data.capacity(),
+        0,
+        "clean 0%-loss frames must not allocate parity_data"
+    );
 }
 
 #[test]
@@ -576,4 +588,201 @@ fn push_into_does_not_latch_finished_on_header_or_dimension_error() {
         .expect("frame 4 unaffected")
         .expect("frame 4 completes");
     assert_eq!(assembled4.data, frame4_payload);
+}
+
+fn synthetic_gf16_packet(frame: u32, header: BlockHeader, shard_bytes: usize) -> Vec<u8> {
+    let mut pkt = vec![0u8; PAYLOAD_OFFSET + shard_bytes];
+    pkt[0] = 0x90;
+    pkt[20..24].copy_from_slice(&frame.to_le_bytes());
+    pkt[MULTI_FEC_FLAGS_OFFSET] = 0x10 | MULTI_FEC_FLAG_GF16;
+    pkt[HEADER_OFFSET..PAYLOAD_OFFSET].copy_from_slice(&header.encode());
+    pkt
+}
+
+#[test]
+fn oom_cap_rejects_oversized_single_block_and_cumulative_multiblock_frames() {
+    // 1) A single forged packet claiming 8192 * 8168 (~66.9 MiB) must be rejected before
+    // allocating or disturbing an in-progress valid frame.
+    let mut assembler = Gf16FrameAssembler::default();
+    let valid_payload = picture(900);
+    let valid_frame = frame_packets(10, &valid_payload, 600, 100, 20);
+    assert_eq!(assembler.push(&valid_frame[0]), Ok(None));
+
+    let huge_single = synthetic_gf16_packet(
+        11,
+        BlockHeader {
+            shard_index: 0,
+            data_shards: 8192,
+            parity_shards: 8192,
+            block_index: 0,
+            block_count: 16,
+        },
+        8168,
+    );
+    assert_eq!(assembler.push(&huge_single), Err(FecError::BadShards));
+    assert_eq!(
+        assembler.current_frame(),
+        Some(10),
+        "oversized packet must not retire valid in-progress frame"
+    );
+    let assembled = assembler
+        .push(&valid_frame[1])
+        .expect("in-progress frame stays intact")
+        .expect("frame 10 completes");
+    assert_eq!(assembled.data, valid_payload);
+
+    // 2) Cumulative active-frame bytes across blocks must stay <= max_frame_bytes
+    // (blocks a 16-block 2.14 GiB OOM DoS attempt).
+    let mut bounded = Gf16FrameAssembler::default();
+    bounded.set_max_frame_bytes(8 * 1024);
+    for block_idx in 0..4u8 {
+        let pkt = synthetic_gf16_packet(
+            20,
+            BlockHeader {
+                shard_index: 0,
+                data_shards: 3, // 3 * 1024 = 3072 bytes per block
+                parity_shards: 3,
+                block_index: block_idx,
+                block_count: 4,
+            },
+            1024,
+        );
+        let res = bounded.push(&pkt);
+        if block_idx < 2 {
+            // 3072 and 6144 <= 8192
+            assert_eq!(res, Ok(None), "block {block_idx} fits cap");
+        } else {
+            // 9216 > 8192
+            assert_eq!(
+                res,
+                Err(FecError::BadShards),
+                "block {block_idx} must be rejected past max_frame_bytes"
+            );
+        }
+    }
+    let allocated_data: usize = bounded.blocks.iter().flatten().map(|b| b.data_len).sum();
+    assert!(allocated_data <= 8 * 1024);
+
+    // 3) Default MAX_FRAME_BYTES cap rejects cumulative blocks exceeding ~32 MiB.
+    let mut default_cap = Gf16FrameAssembler::default();
+    // Each block claims 2500 * 8000 = 20_000_000 bytes (< 33.5 MiB), so block 0 fits and
+    // block 1 (cumulative 40_000_000 > MAX_FRAME_BYTES) is rejected without allocating.
+    let b0 = synthetic_gf16_packet(
+        30,
+        BlockHeader {
+            shard_index: 0,
+            data_shards: 2500,
+            parity_shards: 0,
+            block_index: 0,
+            block_count: 2,
+        },
+        8000,
+    );
+    let b1 = synthetic_gf16_packet(
+        30,
+        BlockHeader {
+            shard_index: 0,
+            data_shards: 2500,
+            parity_shards: 0,
+            block_index: 1,
+            block_count: 2,
+        },
+        8000,
+    );
+    assert_eq!(default_cap.push(&b0), Ok(None));
+    assert_eq!(default_cap.push(&b1), Err(FecError::BadShards));
+    assert!(default_cap.blocks[1].is_none());
+}
+
+#[test]
+fn parity_shards_exceeding_data_shards_are_rejected() {
+    let mut assembler = Gf16FrameAssembler::default();
+    let bogus = synthetic_gf16_packet(
+        1,
+        BlockHeader {
+            shard_index: 0,
+            data_shards: 4,
+            parity_shards: 5,
+            block_index: 0,
+            block_count: 1,
+        },
+        64,
+    );
+    assert_eq!(assembler.push(&bogus), Err(FecError::BadShards));
+    assert_eq!(assembler.current_frame(), None);
+}
+
+#[test]
+fn clean_zero_loss_frames_allocate_zero_parity_while_lossy_recovery_works() {
+    let mut assembler = Gf16FrameAssembler::default();
+
+    // 1) Clean 0%-loss single-block frame: neither parity_data nor parity_have allocates.
+    let p1 = picture(32 * 256 - 8);
+    let pkts1 = frame_packets(1, &p1, 256, 64, 50);
+    let mut out1 = None;
+    for pkt in &pkts1 {
+        if let Some(frame) = assembler.push(pkt).unwrap() {
+            out1 = Some(frame);
+        }
+    }
+    assert_eq!(out1.unwrap().data, p1);
+    for block in assembler.blocks.iter().flatten() {
+        assert_eq!(block.parity_data.capacity(), 0);
+        assert_eq!(block.parity_have.capacity(), 0);
+    }
+
+    // 2) Clean 0%-loss multi-block frame (where block 0's parity arrives while block 1 is
+    // still in flight): parity_data still allocates 0 bytes across every block.
+    let p2 = picture(20 * 256 - 8);
+    let pkts2 = frame_packets(2, &p2, 256, 8, 50);
+    let mut out2 = None;
+    for pkt in &pkts2 {
+        if let Some(frame) = assembler.push(pkt).unwrap() {
+            out2 = Some(frame);
+        }
+    }
+    assert_eq!(out2.unwrap().data, p2);
+    for block in assembler.blocks.iter().flatten() {
+        assert_eq!(
+            block.parity_data.capacity(),
+            0,
+            "0%-loss multiblock frame must not allocate parity_data"
+        );
+    }
+
+    // 3) Lossy frame triggers lazy parity allocation and recovers lost shards 100%, then
+    // a subsequent smaller lossy frame reuses the parity allocation without shrinking.
+    let p3 = picture(16 * 256 - 8);
+    let pkts3 = frame_packets(3, &p3, 256, 16, 50);
+    let mut out3 = None;
+    for (idx, pkt) in pkts3.iter().enumerate() {
+        if idx == 1 || idx == 5 || idx == 9 {
+            continue; // drop 3 data shards
+        }
+        if let Some(frame) = assembler.push(pkt).unwrap() {
+            out3 = Some(frame);
+            break;
+        }
+    }
+    let frame3 = out3.expect("lossy frame 3 must recover from lazy parity allocation");
+    assert_eq!(frame3.data, p3);
+    assert_eq!(frame3.recovered, 3);
+    let b0_cap = assembler.blocks[0].as_ref().unwrap().parity_data.capacity();
+    assert!(b0_cap >= 8 * 256);
+
+    let p4 = picture(8 * 256 - 8);
+    let pkts4 = frame_packets(4, &p4, 256, 16, 50);
+    let mut out4 = None;
+    for (idx, pkt) in pkts4.iter().enumerate() {
+        if idx == 0 {
+            continue;
+        }
+        if let Some(frame) = assembler.push(pkt).unwrap() {
+            out4 = Some(frame);
+            break;
+        }
+    }
+    let frame4 = out4.expect("lossy frame 4 must recover using recycled parity allocation");
+    assert_eq!(frame4.data, p4);
+    assert_eq!(frame4.recovered, 1);
 }

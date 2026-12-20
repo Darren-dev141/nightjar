@@ -119,13 +119,16 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     final Object fuseLock = new Object();
     long slotStateHandle, usbInputStateHandle, rumbleStateHandle;
 
-    final ConcurrentHashMap<Integer, InputDeviceContext> inputDeviceContexts = new ConcurrentHashMap<>();
-    final ConcurrentHashMap<Integer, UsbDeviceContext> usbDeviceContexts = new ConcurrentHashMap<>();
-    final ConcurrentHashMap<Short, AbstractController> waveformControllers = new ConcurrentHashMap<>();
+    final ControllerSnapshotMaps.IntMap<InputDeviceContext> inputDeviceContexts =
+            new ControllerSnapshotMaps.IntMap<>(InputDeviceContext[]::new);
+    final ControllerSnapshotMaps.IntMap<UsbDeviceContext> usbDeviceContexts =
+            new ControllerSnapshotMaps.IntMap<>(UsbDeviceContext[]::new);
+    final ControllerSnapshotMaps.SlotMap<AbstractController> waveformControllers =
+            new ControllerSnapshotMaps.SlotMap<>(AbstractController[]::new);
     volatile AbstractController[] waveformControllerSnapshot = new AbstractController[0];
 
     void refreshWaveformControllerSnapshot() {
-        waveformControllerSnapshot = waveformControllers.values().toArray(new AbstractController[0]);
+        waveformControllerSnapshot = waveformControllers.valuesSnapshot();
     }
     final ConcurrentHashMap<Short, WaveformHapticsSink> companionWaveformSinks = new ConcurrentHashMap<>();
     final ConcurrentHashMap<Short, UsbRumbleSink> companionRumbleSinks = new ConcurrentHashMap<>();
@@ -199,7 +202,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     final ControllerGamepadRouter gamepad = new ControllerGamepadRouter(this);
     final ControllerButtonRouter buttons = new ControllerButtonRouter(this);
     final ControllerUsbRouter usb = new ControllerUsbRouter(this);
-    final JoyConControllerSupport joyCon = new JoyConControllerSupport(inputDeviceContexts::get);
+    final JoyConControllerSupport joyCon = new JoyConControllerSupport(inputDeviceContexts::getInt);
 
     public ControllerHandler(Activity activityContext, NvConnection conn, GameGestures gestures, PreferenceConfiguration prefConfig) {
         this.activityContext = activityContext;
@@ -534,13 +537,13 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     InputDeviceContext createInputDeviceContextForDevice(InputDevice dev) { return classifier.createInputDeviceContextForDevice(dev); }
     InputDeviceContext getContextForEvent(InputEvent event) { return gamepad.getContextForEvent(event); }
     void assignControllerNumberIfNeeded(GenericControllerContext context) { slots.assignControllerNumberIfNeeded(context); }
-    synchronized short getActiveControllerMask() { return slots.getActiveControllerMask(); }
+    short getActiveControllerMask() { return slots.getActiveControllerMask(); }
     @SuppressLint("InlinedApi")
     void sendControllerBatteryPacket(InputDeviceContext context, BatteryReading battery) { lifecycle.sendControllerBatteryPacket(context, battery); }
     void sendControllerInputPacket(GenericControllerContext originalContext) { gamepad.sendControllerInputPacket(originalContext); }
 
     public synchronized int userMappedKey(KeyEvent event) {
-        InputDeviceContext context = inputDeviceContexts.get(event.getDeviceId());
+        InputDeviceContext context = inputDeviceContexts.getInt(event.getDeviceId());
         return context == null ? ControllerButtonMap.UNMAPPED :
                 context.buttonMap.mapEvent(event.getKeyCode(), event.getScanCode());
     }

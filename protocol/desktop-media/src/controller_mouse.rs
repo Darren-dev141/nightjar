@@ -2,7 +2,10 @@
 
 use std::time::{Duration, Instant};
 
-use nightjar_core::input::{packets::{button, mouse_button}, InputQueue};
+use nightjar_core::input::{
+    InputQueue,
+    packets::{button, mouse_button},
+};
 use nightjar_policy::controller::state_machine::{
     MOUSE_EMULATION_REPORT_PERIOD_MS, ScrollStick, mouse_tick_step,
 };
@@ -26,12 +29,34 @@ struct DeltaAccumulator {
     remainder: f32,
 }
 
+#[inline(always)]
+fn floor_f32(x: f32) -> f32 {
+    if x.abs() < 8_388_608.0 {
+        // SAFETY: `x.abs() < 2^23` excludes NaN, Inf, and any out-of-range value for `i32`.
+        let i = unsafe { x.to_int_unchecked::<i32>() };
+        let f = i as f32;
+        if f > x { (i - 1) as f32 } else { f }
+    } else {
+        x
+    }
+}
+
+#[inline(always)]
+fn fract_f32(x: f32) -> f32 {
+    if x.abs() < 8_388_608.0 {
+        // SAFETY: `x.abs() < 2^23` excludes NaN, Inf, and any out-of-range value for `i32`.
+        x - (unsafe { x.to_int_unchecked::<i32>() }) as f32
+    } else {
+        x.fract()
+    }
+}
+
 impl DeltaAccumulator {
     fn scale(&mut self, delta: f32, factor: f32) -> i16 {
         let scaled = delta * factor + self.remainder;
         // Match Java's Math.round (floor(x + 0.5), ties toward +infinity) so a -0.5 remainder
         // followed by zero input on a stationary axis stays at 0 instead of oscillating -1/+1.
-        let whole = (scaled + 0.5).floor();
+        let whole = floor_f32(scaled + 0.5);
         self.remainder = scaled - whole;
         whole.clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16
     }
@@ -73,8 +98,13 @@ pub struct Mouse {
 
 impl Mouse {
     pub fn release(&mut self, queue: &mut InputQueue) {
-        for (flag, button) in [(button::A, mouse_button::LEFT), (button::B, mouse_button::RIGHT)] {
-            if self.buttons & flag != 0 { let _ = queue.send_mouse_button(button, false); }
+        for (flag, button) in [
+            (button::A, mouse_button::LEFT),
+            (button::B, mouse_button::RIGHT),
+        ] {
+            if self.buttons & flag != 0 {
+                let _ = queue.send_mouse_button(button, false);
+            }
         }
         self.buttons = 0;
         self.start = None;
@@ -93,12 +123,23 @@ impl Mouse {
         self.active
     }
 
-    pub fn update(&mut self, report: Report, enabled: bool, precision: bool, now: Instant, queue: &mut InputQueue) -> Option<bool> {
+    pub fn update(
+        &mut self,
+        report: Report,
+        enabled: bool,
+        precision: bool,
+        now: Instant,
+        queue: &mut InputQueue,
+    ) -> Option<bool> {
         let mut changed = None;
         if enabled {
             if report.buttons & button::PLAY != 0 {
                 self.start.get_or_insert(now);
-            } else if self.start.take().is_some_and(|at| now.duration_since(at) >= Duration::from_millis(750)) {
+            } else if self
+                .start
+                .take()
+                .is_some_and(|at| now.duration_since(at) >= Duration::from_millis(750))
+            {
                 self.release(queue);
                 self.active = !self.active;
                 self.from_menu = false;
@@ -109,17 +150,38 @@ impl Mouse {
             self.active = false;
             changed = Some(false);
         }
-        if !self.active { return changed; }
+        if !self.active {
+            return changed;
+        }
         let pressed = report.buttons & !self.buttons;
         let released = self.buttons & !report.buttons;
-        for (flag, button) in [(button::A, mouse_button::LEFT), (button::B, mouse_button::RIGHT)] {
-            if (pressed | released) & flag != 0 { let _ = queue.send_mouse_button(button, pressed & flag != 0); }
+        for (flag, button) in [
+            (button::A, mouse_button::LEFT),
+            (button::B, mouse_button::RIGHT),
+        ] {
+            if (pressed | released) & flag != 0 {
+                let _ = queue.send_mouse_button(button, pressed & flag != 0);
+            }
         }
-        if precision && pressed & button::Y != 0 { self.step = if self.step >= 128 { 1 } else { self.step.max(1) * 2 }; }
-        if pressed & button::UP != 0 { let _ = queue.send_scroll(1); }
-        if pressed & button::DOWN != 0 { let _ = queue.send_scroll(-1); }
-        if pressed & button::LEFT != 0 { let _ = queue.send_hscroll(-1); }
-        if pressed & button::RIGHT != 0 { let _ = queue.send_hscroll(1); }
+        if precision && pressed & button::Y != 0 {
+            self.step = if self.step >= 128 {
+                1
+            } else {
+                self.step.max(1) * 2
+            };
+        }
+        if pressed & button::UP != 0 {
+            let _ = queue.send_scroll(1);
+        }
+        if pressed & button::DOWN != 0 {
+            let _ = queue.send_scroll(-1);
+        }
+        if pressed & button::LEFT != 0 {
+            let _ = queue.send_hscroll(-1);
+        }
+        if pressed & button::RIGHT != 0 {
+            let _ = queue.send_hscroll(1);
+        }
         self.buttons = report.buttons;
         changed
     }
@@ -135,8 +197,22 @@ impl Mouse {
         })
     }
 
-    pub fn tick(&mut self, report: Report, scrolling: AnalogScrolling, precision: bool, sensitivity_percent: u32, now: Instant, queue: &mut InputQueue) {
-        if !self.active || self.last_tick.is_some_and(|at| now.saturating_duration_since(at) < TICK_PERIOD) { return; }
+    pub fn tick(
+        &mut self,
+        report: Report,
+        scrolling: AnalogScrolling,
+        precision: bool,
+        sensitivity_percent: u32,
+        now: Instant,
+        queue: &mut InputQueue,
+    ) {
+        if !self.active
+            || self
+                .last_tick
+                .is_some_and(|at| now.saturating_duration_since(at) < TICK_PERIOD)
+        {
+            return;
+        }
         let dt_scale = dt_compensation(self.last_tick, now);
         self.last_tick = Some(now);
         let scroll_stick = match scrolling {
@@ -144,8 +220,16 @@ impl Mouse {
             AnalogScrolling::Left => ScrollStick::Left,
             AnalogScrolling::Off => ScrollStick::None,
         };
-        let fixed_step = if precision && self.buttons & button::X != 0 { i32::from(self.step.max(1)) } else { 0 };
-        let sensitivity = if sensitivity_percent == 0 { 100 } else { sensitivity_percent as i32 };
+        let fixed_step = if precision && self.buttons & button::X != 0 {
+            i32::from(self.step.max(1))
+        } else {
+            0
+        };
+        let sensitivity = if sensitivity_percent == 0 {
+            100
+        } else {
+            sensitivity_percent as i32
+        };
         let plan = mouse_tick_step(
             report.ls.0,
             report.ls.1,
@@ -158,65 +242,104 @@ impl Mouse {
         if plan.has_move1 {
             let dx = self.move_accum_x.scale(plan.move1_x, dt_scale);
             let dy = self.move_accum_y.scale(plan.move1_y, dt_scale);
-            if dx != 0 || dy != 0 { let _ = queue.send_mouse_move(dx, dy); }
+            if dx != 0 || dy != 0 {
+                let _ = queue.send_mouse_move(dx, dy);
+            }
         }
         if plan.has_move2 {
             let dx = self.move_accum_x.scale(plan.move2_x, dt_scale);
             let dy = self.move_accum_y.scale(plan.move2_y, dt_scale);
-            if dx != 0 || dy != 0 { let _ = queue.send_mouse_move(dx, dy); }
+            if dx != 0 || dy != 0 {
+                let _ = queue.send_mouse_move(dx, dy);
+            }
         }
         if plan.has_scroll {
             let sv = self.scroll_accum_v.scale(plan.scroll_v, dt_scale);
             let sh = self.scroll_accum_h.scale(plan.scroll_h, dt_scale);
-            if sh != 0 { let _ = queue.send_high_res_hscroll(sh); }
-            if sv != 0 { let _ = queue.send_high_res_scroll(sv); }
+            if sh != 0 {
+                let _ = queue.send_high_res_hscroll(sh);
+            }
+            if sv != 0 {
+                let _ = queue.send_high_res_scroll(sv);
+            }
         }
     }
 }
 
 #[derive(Default)]
 pub struct Touchpad {
-    contacts: std::collections::BTreeMap<(i32, i32), (f32, f32)>,
+    /// Sorted by `(touchpad, finger)` key, keeping index 0 as the lowest active contact without
+    /// per-finger `BTreeMap` node heap allocations.
+    contacts: Vec<((i32, i32), (f32, f32))>,
     remainder: (f32, f32),
     button: Option<u8>,
 }
 
 impl Touchpad {
     pub fn release(&mut self, queue: &mut InputQueue) {
-        if let Some(button) = self.button.take() { let _ = queue.send_mouse_button(button, false); }
+        if let Some(button) = self.button.take() {
+            let _ = queue.send_mouse_button(button, false);
+        }
         self.contacts.clear();
         self.remainder = (0.0, 0.0);
     }
 
     pub fn button(&mut self, down: bool, queue: &mut InputQueue) {
         if down && self.button.is_none() {
-            let button = if self.contacts.len() > 1 { mouse_button::RIGHT } else { mouse_button::LEFT };
-            if queue.send_mouse_button(button, true).is_ok() { self.button = Some(button); }
-        } else if !down
-            && let Some(button) = self.button.take() { let _ = queue.send_mouse_button(button, false); }
+            let button = if self.contacts.len() > 1 {
+                mouse_button::RIGHT
+            } else {
+                mouse_button::LEFT
+            };
+            if queue.send_mouse_button(button, true).is_ok() {
+                self.button = Some(button);
+            }
+        } else if !down && let Some(button) = self.button.take() {
+            let _ = queue.send_mouse_button(button, false);
+        }
     }
 
-    pub fn touch(&mut self, event: &sdl3_sys::everything::SDL_GamepadTouchpadEvent, queue: &mut InputQueue) {
+    pub fn touch(
+        &mut self,
+        event: &sdl3_sys::everything::SDL_GamepadTouchpadEvent,
+        queue: &mut InputQueue,
+    ) {
         use sdl3_sys::everything::*;
         let key = (event.touchpad, event.finger);
         if event.r#type == SDL_EVENT_GAMEPAD_TOUCHPAD_UP {
-            self.contacts.remove(&key);
+            if let Ok(pos) = self.contacts.binary_search_by_key(&key, |&(k, _)| k) {
+                self.contacts.remove(pos);
+            }
             self.remainder = (0.0, 0.0);
         } else if event.r#type == SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN {
-            self.contacts.insert(key, (event.x, event.y));
+            match self.contacts.binary_search_by_key(&key, |&(k, _)| k) {
+                Ok(pos) => self.contacts[pos].1 = (event.x, event.y),
+                Err(pos) => self.contacts.insert(pos, (key, (event.x, event.y))),
+            }
             self.remainder = (0.0, 0.0);
-        } else if let Some(previous) = self.contacts.get_mut(&key) {
+        } else if let Some(pos) = self.contacts.iter().position(|&(k, _)| k == key) {
+            let previous = &mut self.contacts[pos].1;
             let delta = (event.x - previous.0, event.y - previous.1);
             *previous = (event.x, event.y);
-            if self.contacts.first_key_value().is_some_and(|(first, _)| *first == key) {
+            if pos == 0 {
                 let scrolling = self.contacts.len() > 1;
-                let (x, y) = if scrolling { (delta.0 * 720.0, -delta.1 * 720.0) } else { (delta.0 * 1920.0, delta.1 * 1080.0) };
+                let (x, y) = if scrolling {
+                    (delta.0 * 720.0, -delta.1 * 720.0)
+                } else {
+                    (delta.0 * 1920.0, delta.1 * 1080.0)
+                };
                 let (x, y) = (x + self.remainder.0, y + self.remainder.1);
-                self.remainder = (x.fract(), y.fract());
+                self.remainder = (fract_f32(x), fract_f32(y));
                 if scrolling {
-                    if x.abs() >= 1.0 { let _ = queue.send_high_res_hscroll(x as i16); }
-                    if y.abs() >= 1.0 { let _ = queue.send_high_res_scroll(y as i16); }
-                } else if x.abs() >= 1.0 || y.abs() >= 1.0 { let _ = queue.send_mouse_move(x as i16, y as i16); }
+                    if x.abs() >= 1.0 {
+                        let _ = queue.send_high_res_hscroll(x as i16);
+                    }
+                    if y.abs() >= 1.0 {
+                        let _ = queue.send_high_res_scroll(y as i16);
+                    }
+                } else if x.abs() >= 1.0 || y.abs() >= 1.0 {
+                    let _ = queue.send_mouse_move(x as i16, y as i16);
+                }
             }
         }
     }
@@ -228,18 +351,31 @@ mod tests {
 
     #[test]
     fn touchpad_scrolls_with_two_fingers_and_releases_the_original_click() {
-        use sdl3_sys::everything::*;
         use nightjar_core::input::packets::magic;
+        use sdl3_sys::everything::*;
         let mut touchpad = Touchpad::default();
-        let mut queue = InputQueue::new(&nightjar_core::control::HostCapabilities { feature_flags: 1, app_version: [7, 1, 431, -1], ..Default::default() });
-        let mut event = SDL_GamepadTouchpadEvent { r#type: SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN, x: 0.25, y: 0.25, ..Default::default() };
+        let mut queue = InputQueue::new(&nightjar_core::control::HostCapabilities {
+            feature_flags: 1,
+            app_version: [7, 1, 431, -1],
+            ..Default::default()
+        });
+        let mut event = SDL_GamepadTouchpadEvent {
+            r#type: SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN,
+            x: 0.25,
+            y: 0.25,
+            ..Default::default()
+        };
         touchpad.touch(&event, &mut queue);
         event.r#type = SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION;
         event.x = 0.5;
         touchpad.touch(&event, &mut queue);
         let mut packets = Vec::new();
         queue.drain(Instant::now(), false, &mut packets);
-        assert!(packets.iter().any(|p| p.data == nightjar_core::input::packets::InputEvent::MouseMove { dx: 480, dy: 0 }.encode(true)));
+        assert!(packets.iter().any(|p| {
+            p.data
+                == nightjar_core::input::packets::InputEvent::MouseMove { dx: 480, dy: 0 }
+                    .encode(true)
+        }));
         event.r#type = SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN;
         event.finger = 1;
         touchpad.touch(&event, &mut queue);
@@ -254,8 +390,19 @@ mod tests {
         touchpad.release(&mut queue);
         packets.clear();
         queue.drain(Instant::now(), false, &mut packets);
-        assert!(packets.iter().any(|p| u32::from_le_bytes(p.data[4..8].try_into().unwrap()) == magic::SCROLL));
-        assert_eq!(packets.last().unwrap().data, nightjar_core::input::packets::InputEvent::MouseButton { button: mouse_button::RIGHT, down: false }.encode(true));
+        assert!(
+            packets
+                .iter()
+                .any(|p| u32::from_le_bytes(p.data[4..8].try_into().unwrap()) == magic::SCROLL)
+        );
+        assert_eq!(
+            packets.last().unwrap().data,
+            nightjar_core::input::packets::InputEvent::MouseButton {
+                button: mouse_button::RIGHT,
+                down: false
+            }
+            .encode(true)
+        );
         assert!(touchpad.contacts.is_empty());
         assert!(touchpad.button.is_none());
     }
@@ -265,12 +412,43 @@ mod tests {
         let mut mouse = Mouse::default();
         let mut queue = InputQueue::new(&nightjar_core::control::HostCapabilities::default());
         let now = Instant::now();
-        let held = Report { buttons: button::PLAY, ..Default::default() };
+        let held = Report {
+            buttons: button::PLAY,
+            ..Default::default()
+        };
         mouse.update(held, true, true, now, &mut queue);
-        assert_eq!(mouse.update(Report::default(), true, true, now + Duration::from_millis(749), &mut queue), None);
+        assert_eq!(
+            mouse.update(
+                Report::default(),
+                true,
+                true,
+                now + Duration::from_millis(749),
+                &mut queue
+            ),
+            None
+        );
         mouse.update(held, true, true, now, &mut queue);
-        assert_eq!(mouse.update(Report::default(), true, true, now + Duration::from_millis(750), &mut queue), Some(true));
-        mouse.update(Report { buttons: button::A | button::B | button::X | button::Y, ls: (32767, 0), ..Default::default() }, true, true, now, &mut queue);
+        assert_eq!(
+            mouse.update(
+                Report::default(),
+                true,
+                true,
+                now + Duration::from_millis(750),
+                &mut queue
+            ),
+            Some(true)
+        );
+        mouse.update(
+            Report {
+                buttons: button::A | button::B | button::X | button::Y,
+                ls: (32767, 0),
+                ..Default::default()
+            },
+            true,
+            true,
+            now,
+            &mut queue,
+        );
         assert_eq!(mouse.step, 2);
         let before = queue.len();
         mouse.release(&mut queue);
@@ -278,7 +456,10 @@ mod tests {
         assert_eq!(mouse.buttons, 0);
         assert!(mouse.start.is_none());
         assert!(mouse.active);
-        assert_eq!(mouse.update(Report::default(), false, true, now, &mut queue), Some(false));
+        assert_eq!(
+            mouse.update(Report::default(), false, true, now, &mut queue),
+            Some(false)
+        );
     }
 
     /// The stream menu's switch holds when holding Start is off in the settings (as in V+ PC);
@@ -289,16 +470,46 @@ mod tests {
         let mut queue = InputQueue::new(&nightjar_core::control::HostCapabilities::default());
         let now = Instant::now();
         assert!(mouse.toggle(&mut queue));
-        assert_eq!(mouse.update(Report { buttons: button::A, ..Default::default() }, false, false, now, &mut queue), None);
-        assert!(mouse.active, "a button press with the setting off keeps the menu's mouse");
+        assert_eq!(
+            mouse.update(
+                Report {
+                    buttons: button::A,
+                    ..Default::default()
+                },
+                false,
+                false,
+                now,
+                &mut queue
+            ),
+            None
+        );
+        assert!(
+            mouse.active,
+            "a button press with the setting off keeps the menu's mouse"
+        );
         assert_eq!(mouse.buttons, button::A, "and A clicks");
         assert!(!mouse.toggle(&mut queue));
         assert_eq!(mouse.buttons, 0, "switching off lets go of the buttons");
 
-        let held = Report { buttons: button::PLAY, ..Default::default() };
+        let held = Report {
+            buttons: button::PLAY,
+            ..Default::default()
+        };
         mouse.update(held, true, false, now, &mut queue);
-        assert_eq!(mouse.update(Report::default(), true, false, now + Duration::from_millis(750), &mut queue), Some(true));
-        assert_eq!(mouse.update(Report::default(), false, false, now, &mut queue), Some(false));
+        assert_eq!(
+            mouse.update(
+                Report::default(),
+                true,
+                false,
+                now + Duration::from_millis(750),
+                &mut queue
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            mouse.update(Report::default(), false, false, now, &mut queue),
+            Some(false)
+        );
     }
 
     #[test]
@@ -337,60 +548,163 @@ mod tests {
             ((32766, -32766), 200, (512, 512)),
             ((32766, -32766), 0, (256, 256)),
         ] {
-            let mut mouse = Mouse { active: true, ..Default::default() };
+            let mut mouse = Mouse {
+                active: true,
+                ..Default::default()
+            };
             let mut queue = InputQueue::new(&nightjar_core::control::HostCapabilities::default());
             let base = Instant::now();
             let mut sum = (0i32, 0i32);
             for i in 0..25u64 {
                 let t = base + Duration::from_millis(i * 4);
-                mouse.tick(Report { ls: stick, ..Default::default() }, AnalogScrolling::Right, false, sensitivity, t, &mut queue);
+                mouse.tick(
+                    Report {
+                        ls: stick,
+                        ..Default::default()
+                    },
+                    AnalogScrolling::Right,
+                    false,
+                    sensitivity,
+                    t,
+                    &mut queue,
+                );
                 for (dx, dy) in decode_moves(&mut queue, t + Duration::from_millis(2)) {
                     sum.0 += i32::from(dx);
                     sum.1 += i32::from(dy);
                 }
             }
-            assert_eq!(sum, expected_100ms, "stick={stick:?} sensitivity={sensitivity}");
+            assert_eq!(
+                sum, expected_100ms,
+                "stick={stick:?} sensitivity={sensitivity}"
+            );
         }
 
         // Small deflection accumulates sub-pixel remainders across 4 ms ticks instead of stalling at 0.
-        let mut slow = Mouse { active: true, ..Default::default() };
+        let mut slow = Mouse {
+            active: true,
+            ..Default::default()
+        };
         let mut slow_q = InputQueue::new(&nightjar_core::control::HostCapabilities::default());
         let base = Instant::now();
         let mut slow_total = 0i32;
         for i in 0..50u64 {
             let t = base + Duration::from_millis(i * 4);
-            slow.tick(Report { ls: (7000, 0), ..Default::default() }, AnalogScrolling::Right, false, 100, t, &mut slow_q);
+            slow.tick(
+                Report {
+                    ls: (7000, 0),
+                    ..Default::default()
+                },
+                AnalogScrolling::Right,
+                false,
+                100,
+                t,
+                &mut slow_q,
+            );
             for (dx, _) in decode_moves(&mut slow_q, t + Duration::from_millis(2)) {
                 slow_total += i32::from(dx);
             }
         }
-        assert!(slow_total > 0, "sub-pixel accumulation must emit movement on gentle deflection");
+        assert!(
+            slow_total > 0,
+            "sub-pixel accumulation must emit movement on gentle deflection"
+        );
 
         // Precision steps cycle 2..128..1 and 250 Hz cadence skips 3 ms and fires at 4 ms.
-        let mut mouse = Mouse { active: true, ..Default::default() };
+        let mut mouse = Mouse {
+            active: true,
+            ..Default::default()
+        };
         let mut queue = InputQueue::new(&nightjar_core::control::HostCapabilities::default());
         let now = Instant::now();
         assert_eq!(mouse.next_tick_in(now), Some(Duration::ZERO));
         for expected in [2, 4, 8, 16, 32, 64, 128, 1, 2] {
-            mouse.update(Report { buttons: button::Y, ..Default::default() }, true, true, now, &mut queue);
+            mouse.update(
+                Report {
+                    buttons: button::Y,
+                    ..Default::default()
+                },
+                true,
+                true,
+                now,
+                &mut queue,
+            );
             assert_eq!(mouse.step, expected);
             mouse.update(Report::default(), true, true, now, &mut queue);
         }
-        mouse.tick(Report { ls: (32766, 0), ..Default::default() }, AnalogScrolling::Right, false, 100, now, &mut queue);
-        assert_eq!(mouse.next_tick_in(now + Duration::from_millis(1)), Some(Duration::from_millis(3)));
+        mouse.tick(
+            Report {
+                ls: (32766, 0),
+                ..Default::default()
+            },
+            AnalogScrolling::Right,
+            false,
+            100,
+            now,
+            &mut queue,
+        );
+        assert_eq!(
+            mouse.next_tick_in(now + Duration::from_millis(1)),
+            Some(Duration::from_millis(3))
+        );
         let queued = queue.len();
-        mouse.tick(Report { ls: (32766, 0), ..Default::default() }, AnalogScrolling::Right, false, 100, now + Duration::from_millis(3), &mut queue);
+        mouse.tick(
+            Report {
+                ls: (32766, 0),
+                ..Default::default()
+            },
+            AnalogScrolling::Right,
+            false,
+            100,
+            now + Duration::from_millis(3),
+            &mut queue,
+        );
         assert_eq!(queue.len(), queued, "must not fire before 4 ms period");
         let after_4 = now + Duration::from_millis(4);
-        mouse.tick(Report { ls: (32766, 0), ..Default::default() }, AnalogScrolling::Right, false, 100, after_4, &mut queue);
-        assert!(queue.len() > queued || !decode_moves(&mut queue, after_4 + Duration::from_millis(2)).is_empty());
+        mouse.tick(
+            Report {
+                ls: (32766, 0),
+                ..Default::default()
+            },
+            AnalogScrolling::Right,
+            false,
+            100,
+            after_4,
+            &mut queue,
+        );
+        assert!(
+            queue.len() > queued
+                || !decode_moves(&mut queue, after_4 + Duration::from_millis(2)).is_empty()
+        );
 
         // Late ticks (e.g. 8 ms) apply dt compensation so travel speed stays constant.
-        let mut dt_mouse = Mouse { active: true, ..Default::default() };
+        let mut dt_mouse = Mouse {
+            active: true,
+            ..Default::default()
+        };
         let mut dt_q = InputQueue::new(&nightjar_core::control::HostCapabilities::default());
-        dt_mouse.tick(Report { ls: (32766, 0), ..Default::default() }, AnalogScrolling::Right, false, 100, now, &mut dt_q);
+        dt_mouse.tick(
+            Report {
+                ls: (32766, 0),
+                ..Default::default()
+            },
+            AnalogScrolling::Right,
+            false,
+            100,
+            now,
+            &mut dt_q,
+        );
         let first = decode_moves(&mut dt_q, now + Duration::from_millis(2));
-        dt_mouse.tick(Report { ls: (32766, 0), ..Default::default() }, AnalogScrolling::Right, false, 100, now + Duration::from_millis(8), &mut dt_q);
+        dt_mouse.tick(
+            Report {
+                ls: (32766, 0),
+                ..Default::default()
+            },
+            AnalogScrolling::Right,
+            false,
+            100,
+            now + Duration::from_millis(8),
+            &mut dt_q,
+        );
         let doubled = decode_moves(&mut dt_q, now + Duration::from_millis(10));
         assert!((i32::from(doubled[0].0) - i32::from(first[0].0) * 2).abs() <= 1);
 

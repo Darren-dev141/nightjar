@@ -30,8 +30,8 @@ import org.robolectric.annotation.Config;
 @Config(sdk = 30, application = Application.class, qualifiers = "w800dp-h360dp-land-xhdpi")
 public class PadStudioInspectorTest extends ModernControllerHarness {
     private static final int[] TOOLS = {R.id.pad_studio_add, R.id.pad_editor_preset, R.id.pad_studio_mirror,
-            R.id.pad_studio_undo, R.id.pad_studio_more, R.id.pad_editor_reset, R.id.pad_editor_cancel,
-            R.id.pad_editor_done};
+            R.id.pad_studio_undo, R.id.pad_studio_more, R.id.pad_studio_redo, R.id.pad_studio_test,
+            R.id.pad_editor_reset, R.id.pad_editor_cancel, R.id.pad_editor_done};
     private ModernController controller;
     private PadEditor editor;
     private float density;
@@ -367,5 +367,46 @@ public class PadStudioInspectorTest extends ModernControllerHarness {
         assertTrue(controller.layout().spec(PadLayout.Control.RT).dragAim);
         assertTrue(controller.view(PadLayout.Control.RT).isDragAim());
         controller.destroy();
+    }
+
+    @Test public void testModeAndRedoToolsLiveOnTheBarAndStayResponsive() {
+        open();
+        MaterialButton test = tool(R.id.pad_studio_test);
+        MaterialButton redo = tool(R.id.pad_studio_redo);
+        MaterialButton undo = tool(R.id.pad_studio_undo);
+        assertEquals("Redo", PadStudioInspector.cleanRedoLabel("Redo (Ctrl+Y)"));
+        assertEquals("Wiederholen", PadStudioInspector.cleanRedoLabel("Wiederholen (Strg+Y)"));
+        assertFalse(test.isChecked());
+        assertFalse(redo.isEnabled());
+
+        // Select a control, resize it, undo, then redo via the toolbar button.
+        editor.select(PadLayout.Control.LB);
+        settle();
+        assertTrue(shows(R.id.pad_editor_control));
+        assertTrue(view(R.id.pad_editor_larger).performClick());
+        assertTrue(undo.isEnabled());
+        assertTrue(undo.performClick());
+        assertTrue(redo.isEnabled());
+        assertTrue(redo.performClick());
+        assertEquals(1.1f, editor.draft().spec(PadLayout.Control.LB).scale(), 1e-3);
+        assertFalse(redo.isEnabled());
+
+        // Toggling Test Mode collapses the inspector tray and switches the tooltip to End test.
+        assertTrue(test.performClick());
+        settle();
+        assertTrue(editor.isTestMode());
+        assertTrue(test.isChecked());
+        assertFalse(shows(R.id.pad_editor_scroll));
+        assertEquals(frame.getContext().getString(R.string.controller_live_end),
+                test.getContentDescription().toString());
+
+        // Tapping Test Mode again returns smoothly to Edit Mode.
+        assertTrue(test.performClick());
+        settle();
+        assertFalse(editor.isTestMode());
+        assertFalse(test.isChecked());
+        assertEquals(frame.getContext().getString(R.string.controller_live_start),
+                test.getContentDescription().toString());
+        controller.finishEditing(false);
     }
 }

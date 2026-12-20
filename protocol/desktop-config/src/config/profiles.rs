@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 
 pub use nightjar_policy::display_profile::DisplayMatcher;
 
+use super::Settings;
 use super::labels;
 use super::migrate::{drop_retired_keys, fold_lower_bitrate, fold_sharp_color, normalize_values};
-use super::Settings;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
@@ -70,7 +70,9 @@ impl Overrides {
                     // Skip only the unreadable entry so valid overrides in the same layer survive
                     // (matching `store::keep_readable_settings`): a file from a newer Nightjar or a
                     // hand edit costs only its bad entry.
-                    eprintln!("nightjar: ignoring settings override '{key}' this version cannot read: {e}");
+                    eprintln!(
+                        "nightjar: ignoring settings override '{key}' this version cannot read: {e}"
+                    );
                     continue;
                 }
             }
@@ -104,7 +106,13 @@ pub struct Profile {
 
 impl Profile {
     pub fn new(id: u64, name: impl Into<String>, settings: Overrides) -> Self {
-        Self { id, name: name.into(), settings, resolution_scale_pct: None, display_matcher: None }
+        Self {
+            id,
+            name: name.into(),
+            settings,
+            resolution_scale_pct: None,
+            display_matcher: None,
+        }
     }
 }
 
@@ -147,7 +155,9 @@ impl Profiles {
     /// the network choice and the profile in use.
     pub fn for_screen(&self) -> Option<u64> {
         nightjar_policy::display_profile::pick(
-            self.entries.iter().map(|p| (p.id, p.display_matcher.as_ref())),
+            self.entries
+                .iter()
+                .map(|p| (p.id, p.display_matcher.as_ref())),
             self.screen.as_ref(),
         )
     }
@@ -173,7 +183,9 @@ impl Profiles {
 
     /// The profile a stream on `network` uses, None for the main settings.
     pub fn profile(&self, network: crate::network_types::Kind) -> Option<&Profile> {
-        self.entries.iter().find(|p| Some(p.id) == self.selected(network))
+        self.entries
+            .iter()
+            .find(|p| Some(p.id) == self.selected(network))
     }
 
     pub fn bitrate_limit(&self, network: crate::network_types::Kind) -> u32 {
@@ -256,18 +268,27 @@ mod tests {
         let overrides = Overrides(serde_json::Map::from_iter([
             ("fps".to_owned(), serde_json::json!("not-a-number")),
             ("width".to_owned(), serde_json::json!("bad-width")),
-            ("future_unknown_key".to_owned(), serde_json::json!({ "nested": true })),
+            (
+                "future_unknown_key".to_owned(),
+                serde_json::json!({ "nested": true }),
+            ),
             ("bitrate_kbps".to_owned(), serde_json::json!(45_000)),
             ("hdr".to_owned(), serde_json::json!(true)),
         ]));
         let applied = overrides.apply(&base);
         assert_eq!(applied.fps, 60, "malformed fps must keep base value");
-        assert_eq!(applied.width, base.width, "malformed width must keep base value");
+        assert_eq!(
+            applied.width, base.width,
+            "malformed width must keep base value"
+        );
         assert_eq!(
             applied.native_scale, 75,
             "malformed width must not reset inherited native_scale"
         );
-        assert_eq!(applied.bitrate_kbps, 45_000, "valid bitrate override must survive");
+        assert_eq!(
+            applied.bitrate_kbps, 45_000,
+            "valid bitrate override must survive"
+        );
         assert!(applied.hdr, "valid hdr override must survive");
     }
 }

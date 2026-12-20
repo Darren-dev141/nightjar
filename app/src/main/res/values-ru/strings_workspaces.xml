@@ -47,4 +47,7 @@
     <string name="ws_toolbar_agent_actions">Действия</string>
     <string name="ws_toolbar_agent_actions_desc">Показать или скрыть недавние действия ИИ-агента</string>
     <string name="ws_toolbar_agent_feed_empty">Нет недавних действий агента</string>
+    <string name="ws_toolbar_agent_pause">Пауза</string>
+    <string name="ws_toolbar_agent_awaiting_approval">ИИ-АГЕНТ ЗАПРАШИВАЕТ УПРАВЛЕНИЕ</string>
+    <string name="ws_toolbar_agent_killed">ИИ-АГЕНТ ОСТАНОВЛЕН — Аварийная остановка активна</string>
 </resources>

@@ -736,6 +736,7 @@
     <string name="title_vulkan_front_buffer">Buffer frontal do Vulkan</string>
     <string name="summary_vulkan_front_buffer">Em “Menor latência”, o PyroWave ou a opção “Renderizar com Vulkan” permitem desenhar diretamente na imagem exibida. Desative se notar cortes na imagem ou usar uma sobreposição de geração de quadros.</string>
     <string name="vulkan_front_buffer_unavailable">Buffer frontal indisponível para esta transmissão. Usando a apresentação padrão do Vulkan.</string>
+    <string name="vulkan_front_buffer_compression_unconfirmed">O driver de GPU manteve a compressão do framebuffer ativa. Desative Buffer frontal do Vulkan se aparecerem artefatos na linha de tearing.</string>
     <string name="title_phase_lock">Bloqueio de fase da tela</string>
     <string name="summary_phase_lock">Informa o tempo de atualização da tela a um PC compatível para os quadros chegarem logo antes da exibição, reduzindo latência e engasgos sem atraso extra. Deixe ativado, a menos que a atualização da tela seja instável.</string>
     <string name="title_wifi_keepawake">Manter Wi-Fi ativo</string>
@@ -1098,4 +1099,7 @@
     <string name="ws_err_upload_publication_failed">O host não conseguiu salvar este arquivo. Verifique o destino e envie-o novamente.</string>
     <string name="ws_state_expanded">Expandido</string>
     <string name="ws_state_collapsed">Recolhido</string>
+    <string name="controller_studio_rumble_test">Testar vibração</string>
+    <string name="controller_studio_rumble_visual_only">Testar vibração (somente visual)</string>
+    <string name="controller_studio_rumble_unsupported_a11y">Testar vibração. O controle conectado não suporta vibração; reproduz apenas a prévia visual.</string>
 </resources>

@@ -142,7 +142,7 @@ pub(super) fn build_dmabuf_meta(input: DmabufMetaInput<'_>) -> crate::media::V4l
         // The AU's parsed VUI transfer (18 for HLG), so the presenter's
         // HLG route can fire; undescribed reads as 0.
         color_trc: meta_color_trc(transfer),
-        centred_chroma: false,
+        centred_chroma: parsed_centred_chroma(input.parsed),
         hdr10_plus_peak: sei.hdr10_plus_peak,
         dolby_vision: sei.dolby_vision,
         session_generation: input.session_generation,
@@ -461,11 +461,12 @@ pub(super) fn parsed_color_range(parsed: &Parsed) -> Option<i32> {
     Some(if full { 2 } else { 1 })
 }
 
-/// The parsed picture's signalled transfer characteristics, when its colour description is
-/// present: H.264/HEVC from the SPS VUI, AV1 from the sequence colour config.
+/// The parsed picture's signalled transfer characteristics (CICP), when its colour description is
+/// present and specifies a transfer (excluding unspecified `2`): H.264/HEVC from the SPS VUI, AV1
+/// from the sequence colour config.
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
 pub(super) fn parsed_transfer_characteristics(parsed: &Parsed) -> Option<u32> {
-    match parsed {
+    let trc = match parsed {
         Parsed::H264(info) => info
             .params
             .h264
@@ -483,6 +484,36 @@ pub(super) fn parsed_transfer_characteristics(parsed: &Parsed) -> Option<u32> {
             .params
             .color_description_present_flag
             .then_some(u32::from(info.params.transfer_characteristics)),
+    }?;
+    (trc != 2).then_some(trc)
+}
+
+/// Whether the parsed picture's 4:2:0 chroma sits midway between two luma columns, matching
+/// [`crate::media::centred_chroma`]: H.264/HEVC VUI `chroma_sample_loc_type_top_field` in
+/// `{1 (center), 3 (top), 5 (bottom)}` when `chroma_loc_info_present_flag` is set; unspecified
+/// or `{0 (left), 2 (top-left), 4 (bottom-left)}` counts as left-sited. AV1 §6.4.2 defines
+/// only `CSP_UNKNOWN` (0), `CSP_VERTICAL` (1, left), and `CSP_COLOCATED` (2, top-left), none
+/// of which are horizontally centred.
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
+pub(super) fn parsed_centred_chroma(parsed: &Parsed) -> bool {
+    match parsed {
+        Parsed::H264(info) => info
+            .params
+            .h264
+            .as_ref()
+            .and_then(|h264| h264.vui.as_ref())
+            .filter(|vui| vui.chroma_loc_info_present_flag)
+            .is_some_and(|vui| matches!(vui.chroma_sample_loc_type_top_field, 1 | 3 | 5)),
+        Parsed::Hevc(info) => info
+            .params
+            .vui
+            .as_ref()
+            .filter(|vui| vui.chroma_loc_info_present_flag)
+            .is_some_and(|vui| matches!(vui.chroma_sample_loc_type_top_field, 1 | 3 | 5)),
+        Parsed::Av1(info) => {
+            let _ = info.params.chroma_sample_position;
+            false
+        }
     }
 }
 
@@ -1023,5 +1054,172 @@ mod tests {
             !parsed_is_keyframe(&Parsed::Av1(Box::new(inter)), FrameType::P),
             "an AV1 inter frame is no keyframe (host marking still counts above)"
         );
+    }
+
+    #[test]
+    fn parsed_centred_chroma_follows_vui_and_av1_sample_locations() {
+        // H.264 VUI chroma sample locations: 1 (center), 3 (top), 5 (bottom) are centred;
+        // 0 (left), 2 (top-left), 4 (bottom-left) and absent flag are left-sited.
+        let h264_samples = crate::mp4::read(crate::latency_bench::H264_CLIP)
+            .expect("bundled H.264 clip")
+            .samples;
+        let mut h264_parser = Parser::new();
+        let mut h264_info = h264_parser
+            .parse_access_unit(Codec::H264, &h264_samples[0])
+            .expect("first H.264 AU parses");
+        if let Some(h264) = h264_info.params.h264.as_mut() {
+            h264.vui = None;
+        }
+        assert!(!parsed_centred_chroma(&Parsed::H264(Box::new(
+            h264_info.clone()
+        ))));
+        for (present, loc, expected) in [
+            (false, 1u8, false),
+            (true, 0, false),
+            (true, 1, true),
+            (true, 2, false),
+            (true, 3, true),
+            (true, 4, false),
+            (true, 5, true),
+        ] {
+            if let Some(h264) = h264_info.params.h264.as_mut() {
+                h264.vui = Some(crate::native_decode::H264VuiParams {
+                    aspect_ratio_info_present_flag: false,
+                    aspect_ratio_idc: 0,
+                    sar_width: 0,
+                    sar_height: 0,
+                    overscan_info_present_flag: false,
+                    overscan_appropriate_flag: false,
+                    video_signal_type_present_flag: false,
+                    video_format: 5,
+                    video_full_range_flag: false,
+                    colour_description_present_flag: false,
+                    colour_primaries: 2,
+                    transfer_characteristics: 2,
+                    matrix_coefficients: 2,
+                    chroma_loc_info_present_flag: present,
+                    chroma_sample_loc_type_top_field: loc,
+                    chroma_sample_loc_type_bottom_field: loc,
+                    timing_info_present_flag: false,
+                    num_units_in_tick: 0,
+                    time_scale: 0,
+                    fixed_frame_rate_flag: false,
+                    nal_hrd_parameters_present_flag: false,
+                    vcl_hrd_parameters_present_flag: false,
+                    low_delay_hrd_flag: false,
+                    pic_struct_present_flag: false,
+                    bitstream_restriction_flag: false,
+                    motion_vectors_over_pic_boundaries_flag: false,
+                    max_bytes_per_pic_denom: 0,
+                    max_bits_per_mb_denom: 0,
+                    log2_max_mv_length_horizontal: 0,
+                    log2_max_mv_length_vertical: 0,
+                    max_num_reorder_frames: 0,
+                    max_dec_frame_buffering: 0,
+                });
+            }
+            assert_eq!(
+                parsed_centred_chroma(&Parsed::H264(Box::new(h264_info.clone()))),
+                expected,
+                "H.264 present={present} loc={loc}"
+            );
+        }
+
+        // HEVC VUI chroma sample locations follow the same H.265 Annex E numbering.
+        let hevc_samples = crate::mp4::read(crate::latency_bench::HEVC_CLIP)
+            .expect("bundled HEVC clip")
+            .samples;
+        let mut hevc_parser = HevcParser::new();
+        let mut hevc_info = hevc_parser
+            .parse_access_unit(&hevc_samples[0])
+            .expect("first HEVC AU parses");
+        let base_vui = hevc_info.params.vui.clone();
+        hevc_info.params.vui = None;
+        assert!(!parsed_centred_chroma(&Parsed::Hevc(Box::new(
+            hevc_info.clone()
+        ))));
+        if let Some(mut vui) = base_vui {
+            for (present, loc, expected) in [
+                (false, 1u32, false),
+                (true, 0, false),
+                (true, 1, true),
+                (true, 2, false),
+                (true, 3, true),
+                (true, 4, false),
+                (true, 5, true),
+            ] {
+                vui.chroma_loc_info_present_flag = present;
+                vui.chroma_sample_loc_type_top_field = loc;
+                vui.chroma_sample_loc_type_bottom_field = loc;
+                hevc_info.params.vui = Some(vui.clone());
+                assert_eq!(
+                    parsed_centred_chroma(&Parsed::Hevc(Box::new(hevc_info.clone()))),
+                    expected,
+                    "HEVC present={present} loc={loc}"
+                );
+            }
+        }
+
+        // AV1 chroma_sample_position (0 unknown, 1 vertical/left, 2 colocated/top-left) is never centred.
+        let av1_samples = crate::mp4::read(crate::latency_bench::AV1_CLIP)
+            .expect("bundled AV1 clip")
+            .samples;
+        let mut av1_parser = Av1Parser::new();
+        let mut av1_info = av1_parser
+            .parse_access_unit(&av1_samples[0])
+            .expect("first AV1 AU parses");
+        for pos in 0..=2u8 {
+            av1_info.params.chroma_sample_position = pos;
+            assert!(
+                !parsed_centred_chroma(&Parsed::Av1(Box::new(av1_info.clone()))),
+                "AV1 chroma_sample_position {pos} is left-sited"
+            );
+        }
+    }
+
+    #[test]
+    fn parsed_transfer_characteristics_filters_unspecified_trc_2() {
+        let av1_samples = crate::mp4::read(crate::latency_bench::AV1_CLIP)
+            .expect("bundled AV1 clip")
+            .samples;
+        let mut av1_parser = Av1Parser::new();
+        let mut av1_info = av1_parser
+            .parse_access_unit(&av1_samples[0])
+            .expect("first AV1 AU parses");
+        av1_info.params.color_description_present_flag = true;
+        av1_info.params.transfer_characteristics = 2;
+        assert_eq!(
+            parsed_transfer_characteristics(&Parsed::Av1(Box::new(av1_info.clone()))),
+            None,
+            "AVCOL_TRC_UNSPECIFIED (2) must be filtered out like parsed_color_space"
+        );
+        av1_info.params.transfer_characteristics = 16;
+        assert_eq!(
+            parsed_transfer_characteristics(&Parsed::Av1(Box::new(av1_info.clone()))),
+            Some(16)
+        );
+
+        let hevc_samples = crate::mp4::read(crate::latency_bench::HEVC_CLIP)
+            .expect("bundled HEVC clip")
+            .samples;
+        let mut hevc_parser = HevcParser::new();
+        let mut hevc_info = hevc_parser
+            .parse_access_unit(&hevc_samples[0])
+            .expect("first HEVC AU parses");
+        if let Some(mut vui) = hevc_info.params.vui.clone() {
+            vui.colour_description_present_flag = true;
+            vui.transfer_characteristics = 2;
+            hevc_info.params.vui = Some(vui.clone());
+            assert_eq!(
+                parsed_transfer_characteristics(&Parsed::Hevc(Box::new(hevc_info.clone()))),
+                None
+            );
+            vui.transfer_characteristics = 18;
+            hevc_info.params.vui = Some(vui);
+            assert_eq!(
+                parsed_transfer_characteristics(&Parsed::Hevc(Box::new(hevc_info))),
+                Some(18)
+            );
+        }
     }
 }

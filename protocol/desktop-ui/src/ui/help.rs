@@ -39,17 +39,35 @@ const PROBLEMS: [(&str, &str); 5] = [
     (
         en("PCs are not found"),
         if cfg!(windows) {
-            en("Allow Nightjar on private networks when Windows asks, or add the PC by its address with Add PC.")
+            en(
+                "Allow Nightjar on private networks when Windows asks, or add the PC by its address with Add PC.",
+            )
         } else if cfg!(target_os = "macos") {
-            en("On macOS, allow Nightjar in System Settings › Privacy & Security › Local Network, connect both to the same network, or add the PC by its address with Add PC.")
+            en(
+                "On macOS, allow Nightjar in System Settings › Privacy & Security › Local Network, connect both to the same network, or add the PC by its address with Add PC.",
+            )
         } else {
             en("Connect both to the same network, or add the PC by its address with Add PC.")
         },
     ),
-    (en("Pairing fails"), en("Cancel, clear the pending request in the PC’s web UI, and pair again with a new PIN.")),
-    (en("Black picture or no video"), en("Try H.264 at 720p with HDR and upscaling off, then raise one setting at a time.")),
-    (en("Stutter or lag"), en("Lower the bitrate or connect the PC by cable. Why did my stream stutter? in the Control Center names the cause.")),
-    (en("No sound"), en("Choose Stereo, check the PC’s audio output, then reconnect.")),
+    (
+        en("Pairing fails"),
+        en("Cancel, clear the pending request in the PC’s web UI, and pair again with a new PIN."),
+    ),
+    (
+        en("Black picture or no video"),
+        en("Try H.264 at 720p with HDR and upscaling off, then raise one setting at a time."),
+    ),
+    (
+        en("Stutter or lag"),
+        en(
+            "Lower the bitrate or connect the PC by cable. Why did my stream stutter? in the Control Center names the cause.",
+        ),
+    ),
+    (
+        en("No sound"),
+        en("Choose Stereo, check the PC’s audio output, then reconnect."),
+    ),
 ];
 
 /// Where Nightjar's releases and their notes are.
@@ -58,7 +76,10 @@ const RELEASES: &str = "https://github.com/RamazanKara/nightjar/releases";
 impl Launcher {
     /// F1, or ? where no text field has focus, opens Help from anywhere in the launcher.
     pub(super) fn help_keys(&mut self, ctx: &egui::Context, commands: &mut Vec<Command>) {
-        if self.screen == Screen::Help || !matches!(self.dialog, Dialog::None) || egui::Popup::is_any_open(ctx) {
+        if self.screen == Screen::Help
+            || !matches!(self.dialog, Dialog::None)
+            || egui::Popup::is_any_open(ctx)
+        {
             return;
         }
         let typing = ctx.text_edit_focused();
@@ -74,8 +95,15 @@ impl Launcher {
             return;
         }
         commands.extend(self.screen.save_command());
-        let destination = DESTINATIONS.iter().any(|(_, screen)| *screen == self.screen);
-        if destination || matches!(self.screen, Screen::HostSettings(_) | Screen::AppSettings(_) | Screen::ProfileSettings(_)) {
+        let destination = DESTINATIONS
+            .iter()
+            .any(|(_, screen)| *screen == self.screen);
+        if destination
+            || matches!(
+                self.screen,
+                Screen::HostSettings(_) | Screen::AppSettings(_) | Screen::ProfileSettings(_)
+            )
+        {
             self.switch(Screen::Help);
         } else {
             self.open(Screen::Help);
@@ -91,7 +119,9 @@ impl Launcher {
         // The chips keep their room at the page's top and are drawn last, over the page: once it
         // scrolls past them they stay under the chrome, and a jump lands its heading below them.
         let chips_id = Id::unique("help-chips-height");
-        let chips_h = ctx.data(|d| d.get_temp::<f32>(chips_id)).unwrap_or(Size::CHIP.height);
+        let chips_h = ctx
+            .data(|d| d.get_temp::<f32>(chips_id))
+            .unwrap_or(Size::CHIP.height);
         let (slot, _) = ui.allocate_exact_size(vec2(width, chips_h), Sense::hover());
         ui.add_space(space::S);
         // iPhone Duo: the chips scroll away with the page. Its narrow screens wrap them onto two rows,
@@ -142,12 +172,21 @@ impl Launcher {
         let bar = Rect::from_min_size(Pos2::new(slot.left(), top), vec2(width, chips_h));
         if top > slot.top() {
             // Held: the page goes by under a backing of its own, not through the chips.
-            ui.painter().rect_filled(bar.expand2(vec2(space::S, space::XS)), CornerRadius::same(radius::CONTROL), rows_fill());
+            ui.painter().rect_filled(
+                bar.expand2(vec2(space::S, space::XS)),
+                CornerRadius::same(radius::CONTROL),
+                rows_fill(),
+            );
         }
         // iPhone Duo: wrapped rows start at the bar's top. Centred in a bar as tall as the rows of the
         // frame before, they add to its height every frame and push the page out of reach.
         let across = if duo { Align::Min } else { Align::Center };
-        let mut chips = ui.new_child(UiBuilder::new().id_salt("help-chips").max_rect(bar).layout(Layout::left_to_right(across).with_main_wrap(true)));
+        let mut chips = ui.new_child(
+            UiBuilder::new()
+                .id_salt("help-chips")
+                .max_rect(bar)
+                .layout(Layout::left_to_right(across).with_main_wrap(true)),
+        );
         chips.spacing_mut().item_spacing = vec2(space::S, space::S);
         for (n, (name, section)) in SECTIONS
             .iter()
@@ -180,22 +219,42 @@ impl Launcher {
         });
     }
 
-    fn help_start(&mut self, ui: &mut Ui, width: f32, view: &View<'_>, commands: &mut Vec<Command>) {
+    fn help_start(
+        &mut self,
+        ui: &mut Ui,
+        width: f32,
+        view: &View<'_>,
+        commands: &mut Vec<Command>,
+    ) {
         let source = self.input_source;
         let style = Style::of(view.pads);
         let quit = self.settings.gamepad_quit_combo;
         let steps = PAIRING_STEPS;
         let halves = safe_area::duo_column_gap(ui.ctx(), ui.ctx().content_rect()).is_some();
-        let columns = if width >= 960.0 { 3 } else if halves { 2 } else { 1 };
+        let columns = if width >= 960.0 {
+            3
+        } else if halves {
+            2
+        } else {
+            1
+        };
         grid(ui, "help-steps", columns, steps.len(), |ui, n| {
             let (title, body) = steps[n];
             ui.horizontal(|ui| {
                 step_badge(ui, n + 1);
                 ui.add_space(space::S);
-                ui.label(RichText::new(tr(title)).font(semibold(text::CARD_TITLE)).color(ON_SURFACE));
+                ui.label(
+                    RichText::new(tr(title))
+                        .font(semibold(text::CARD_TITLE))
+                        .color(ON_SURFACE),
+                );
             });
             ui.add_space(space::S);
-            ui.label(RichText::new(tr(body)).font(regular(text::LABEL)).color(ON_SURFACE_VARIANT));
+            ui.label(
+                RichText::new(tr(body))
+                    .font(regular(text::LABEL))
+                    .color(ON_SURFACE_VARIANT),
+            );
             ui.add_space(space::M);
             match n {
                 0 => {
@@ -225,7 +284,11 @@ impl Launcher {
                 // The pairing guide is a web page: nothing under step 2 where there is no browser.
                 1 => {}
                 _ => {
-                    ui.label(RichText::new(tr(Action::StreamControls.label())).font(semibold(text::CAPTION)).color(ON_SURFACE_VARIANT));
+                    ui.label(
+                        RichText::new(tr(Action::StreamControls.label()))
+                            .font(semibold(text::CAPTION))
+                            .color(ON_SURFACE_VARIANT),
+                    );
                     ui.add_space(space::XS);
                     let mut pieces = shortcuts::chord_for(Scope::Stream, Action::StreamControls)
                         .filter(|_| source.names_keys())
@@ -241,7 +304,8 @@ impl Launcher {
                             self.settings.gamepad_menu_combo,
                         );
                         // No controller way ("Off") goes unsaid beside the keyboard's.
-                        let off = matches!(press.as_slice(), [Piece::Word(word)] if word == tr("Off"));
+                        let off =
+                            matches!(press.as_slice(), [Piece::Word(word)] if word == tr("Off"));
                         if !(off && !pieces.is_empty()) {
                             pieces.push(Piece::Or);
                             pieces.extend(press);
@@ -268,38 +332,75 @@ impl Launcher {
                 card_title(ui, Icon::Keyboard, tr("In the launcher"));
                 for (i, binding) in launcher.iter().enumerate() {
                     let pieces = glyphs::chords(&binding.chords, false);
-                    self.keys_line(ui, &format!("help-key-{i}"), tr(binding.action.label()), &pieces, i + 1 == launcher.len());
+                    self.keys_line(
+                        ui,
+                        &format!("help-key-{i}"),
+                        tr(binding.action.label()),
+                        &pieces,
+                        i + 1 == launcher.len(),
+                    );
                 }
             } else {
                 card_title(ui, Icon::Play, tr("In a stream"));
                 // The chords that share Ctrl+Alt+Shift: said once above them, the rows show the last
                 // key. Only while some do: the user may have changed every one.
-                let (chords, alone): (Vec<&shortcuts::KeyBinding>, Vec<_>) = stream.iter().partition(|b| b.chords.iter().all(|c| c.is_nightjar()));
+                let (chords, alone): (Vec<&shortcuts::KeyBinding>, Vec<_>) = stream
+                    .iter()
+                    .partition(|b| b.chords.iter().all(|c| c.is_nightjar()));
                 if !chords.is_empty() {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(tr("Hold")).font(regular(text::LABEL)).color(ON_SURFACE_VARIANT));
+                        ui.label(
+                            RichText::new(tr("Hold"))
+                                .font(regular(text::LABEL))
+                                .color(ON_SURFACE_VARIANT),
+                        );
                         let held = Chord::nightjar(shortcuts::Key::Tab);
                         let mut pieces = glyphs::chord(held, false);
                         pieces.truncate(pieces.len() - 2);
                         glyphs::show(ui, &pieces);
-                        ui.label(RichText::new(tr("and press:")).font(regular(text::LABEL)).color(ON_SURFACE_VARIANT));
+                        ui.label(
+                            RichText::new(tr("and press:"))
+                                .font(regular(text::LABEL))
+                                .color(ON_SURFACE_VARIANT),
+                        );
                     });
                     ui.add_space(space::XS);
                 }
                 for (i, binding) in chords.iter().enumerate() {
                     let pieces = glyphs::chords(&binding.chords, true);
                     let spoken = glyphs::spoken(&glyphs::chords(&binding.chords, false));
-                    self.keys_line_spoken(ui, &format!("help-stream-key-{i}"), tr(binding.action.label()), &pieces, &spoken, i + 1 == chords.len() && alone.is_empty());
+                    self.keys_line_spoken(
+                        ui,
+                        &format!("help-stream-key-{i}"),
+                        tr(binding.action.label()),
+                        &pieces,
+                        &spoken,
+                        i + 1 == chords.len() && alone.is_empty(),
+                    );
                 }
                 if !alone.is_empty() {
                     // Set apart from the held chords above, when there are any.
                     if !chords.is_empty() {
                         ui.add_space(space::S);
-                        ui.label(RichText::new(if cfg!(target_os = "macos") { tr("Without Control+Option+Shift") } else { tr("Without Ctrl+Alt+Shift") }).font(semibold(text::CAPTION)).color(ON_SURFACE_VARIANT));
+                        ui.label(
+                            RichText::new(if cfg!(target_os = "macos") {
+                                tr("Without Control+Option+Shift")
+                            } else {
+                                tr("Without Ctrl+Alt+Shift")
+                            })
+                            .font(semibold(text::CAPTION))
+                            .color(ON_SURFACE_VARIANT),
+                        );
                     }
                     for (i, binding) in alone.iter().enumerate() {
                         let pieces = glyphs::chords(&binding.chords, false);
-                        self.keys_line(ui, &format!("help-stream-alone-{i}"), tr(binding.action.label()), &pieces, i + 1 == alone.len());
+                        self.keys_line(
+                            ui,
+                            &format!("help-stream-alone-{i}"),
+                            tr(binding.action.label()),
+                            &pieces,
+                            i + 1 == alone.len(),
+                        );
                     }
                 }
             }
@@ -311,15 +412,28 @@ impl Launcher {
         // Only a choice made here is kept; without one the labels follow the controllers connected
         // now, so a pad plugged in while the page is open changes them.
         let style_id = Id::unique("help-pad-style");
-        let mut style = ctx.data(|d| d.get_temp::<Style>(style_id)).unwrap_or_else(|| Style::of(view.pads));
+        let mut style = ctx
+            .data(|d| d.get_temp::<Style>(style_id))
+            .unwrap_or_else(|| Style::of(view.pads));
         ui.horizontal(|ui| {
             if safe_area::duo(ui.ctx()).is_some() {
                 // iPhone Duo: the row fits the outer screen held upright.
                 ui.spacing_mut().item_spacing.x -= 2.0;
             }
-            ui.label(RichText::new(tr("Buttons as on")).font(regular(text::LABEL)).color(ON_SURFACE_VARIANT));
+            ui.label(
+                RichText::new(tr("Buttons as on"))
+                    .font(regular(text::LABEL))
+                    .color(ON_SURFACE_VARIANT),
+            );
             ui.add_space(space::XS);
-            for (n, (choice, name)) in [(Style::Xbox, en("Xbox")), (Style::PlayStation, en("PlayStation")), (Style::Nintendo, en("Nintendo"))].into_iter().enumerate() {
+            for (n, (choice, name)) in [
+                (Style::Xbox, en("Xbox")),
+                (Style::PlayStation, en("PlayStation")),
+                (Style::Nintendo, en("Nintendo")),
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 let response = segment(ui, tr(name), style == choice);
                 self.focus_item(&response, &format!("help-style-{n}"), false);
                 if response.clicked() {
@@ -330,7 +444,12 @@ impl Launcher {
         });
         ui.add_space(space::S);
         let s = &self.settings;
-        let (swap, quit, back_opens, mouse) = (s.swap_face_buttons, s.gamepad_quit_combo, s.back_opens_menu, s.controller_mouse);
+        let (swap, quit, back_opens, mouse) = (
+            s.swap_face_buttons,
+            s.gamepad_quit_combo,
+            s.back_opens_menu,
+            s.controller_mouse,
+        );
         // With the Nintendo layout on, the south button goes back and the east one selects.
         let swapped = |b: Button| match (swap, b) {
             (true, Button::South) => Button::East,
@@ -340,10 +459,17 @@ impl Launcher {
         let launcher: Vec<(Action, Vec<Piece>)> = shortcuts::pad_in(Scope::Launcher)
             .map(|b| {
                 let press = match b.press {
-                    Press::Any(buttons) if swap && buttons.iter().any(|b| matches!(b, Button::South | Button::East)) => {
+                    Press::Any(buttons)
+                        if swap
+                            && buttons
+                                .iter()
+                                .any(|b| matches!(b, Button::South | Button::East)) =>
+                    {
                         let mut pieces = Vec::new();
                         for (n, button) in buttons.iter().enumerate() {
-                            if n > 0 { pieces.push(Piece::Or); }
+                            if n > 0 {
+                                pieces.push(Piece::Or);
+                            }
                             pieces.push(style.piece(swapped(*button)));
                         }
                         return (b.action, pieces);
@@ -355,43 +481,109 @@ impl Launcher {
             .collect();
         let stream: Vec<(Action, Vec<Piece>)> = shortcuts::pad_in(Scope::Stream)
             .filter(|b| b.action != Action::ControllerMouse || mouse)
-            .map(|b| (b.action, style.stream_press_with(b, quit, back_opens, s.gamepad_menu_combo)))
+            .map(|b| {
+                (
+                    b.action,
+                    style.stream_press_with(b, quit, back_opens, s.gamepad_menu_combo),
+                )
+            })
             .collect();
         let columns = if width >= TWO_UP { 2 } else { 1 };
         grid(ui, "help-pad", columns, 2, |ui, n| {
-            let (title, icon, rows, key) = if n == 0 { (tr("In the launcher"), Icon::Controller, &launcher, "help-pad") } else { (tr("In a stream"), Icon::Play, &stream, "help-stream-pad") };
+            let (title, icon, rows, key) = if n == 0 {
+                (
+                    tr("In the launcher"),
+                    Icon::Controller,
+                    &launcher,
+                    "help-pad",
+                )
+            } else {
+                (tr("In a stream"), Icon::Play, &stream, "help-stream-pad")
+            };
             card_title(ui, icon, title);
             for (i, (action, pieces)) in rows.iter().enumerate() {
-                self.keys_line(ui, &format!("{key}-{i}"), tr(action.label()), pieces, i + 1 == rows.len());
+                self.keys_line(
+                    ui,
+                    &format!("{key}-{i}"),
+                    tr(action.label()),
+                    pieces,
+                    i + 1 == rows.len(),
+                );
             }
         });
     }
 
     fn help_sharing(&mut self, ui: &mut Ui, width: f32) {
         let tiles: [(Icon, &str, &str); 4] = [
-            (Icon::ClipboardUp, en("Clipboard"), en("Send text to the PC or copy the PC’s text here from the Control Center, or with the keys below. Clipboard sync in Settings does it as you copy.")),
-            (Icon::File, en("Files"), en("Send files to a PC’s transfer folder and download from it: Files in the PC’s options.")),
-            (Icon::Folder, en("Shared folders"), en("Browse the folders a PC shares with this device and download from them, on the PC’s details page.")),
-            (Icon::Usb, en("USB devices"), en("Attach a USB device plugged in here to the PC from the Control Center, when the PC supports it.")),
+            (
+                Icon::ClipboardUp,
+                en("Clipboard"),
+                en(
+                    "Send text to the PC or copy the PC’s text here from the Control Center, or with the keys below. Clipboard sync in Settings does it as you copy.",
+                ),
+            ),
+            (
+                Icon::File,
+                en("Files"),
+                en(
+                    "Send files to a PC’s transfer folder and download from it: Files in the PC’s options.",
+                ),
+            ),
+            (
+                Icon::Folder,
+                en("Shared folders"),
+                en(
+                    "Browse the folders a PC shares with this device and download from them, on the PC’s details page.",
+                ),
+            ),
+            (
+                Icon::Usb,
+                en("USB devices"),
+                en(
+                    "Attach a USB device plugged in here to the PC from the Control Center, when the PC supports it.",
+                ),
+            ),
         ];
-        let columns = if width >= 1000.0 { 4 } else if width >= 560.0 { 2 } else { 1 };
+        let columns = if width >= 1000.0 {
+            4
+        } else if width >= 560.0 {
+            2
+        } else {
+            1
+        };
         grid(ui, "help-sharing", columns, tiles.len(), |ui, n| {
             let (icon, title, body) = tiles[n];
             icon_tile(ui, icon);
             ui.add_space(space::S);
-            ui.label(RichText::new(tr(title)).font(semibold(text::BODY)).color(ON_SURFACE));
+            ui.label(
+                RichText::new(tr(title))
+                    .font(semibold(text::BODY))
+                    .color(ON_SURFACE),
+            );
             ui.add_space(space::XS);
-            ui.label(RichText::new(tr(body)).font(regular(text::LABEL)).color(ON_SURFACE_VARIANT));
+            ui.label(
+                RichText::new(tr(body))
+                    .font(regular(text::LABEL))
+                    .color(ON_SURFACE_VARIANT),
+            );
             let keys: &[Action] = match n {
                 0 => &[Action::SendClipboard, Action::FetchClipboard],
                 1 => &[Action::Options],
                 _ => &[],
             };
             for action in keys {
-                let scope = if *action == Action::Options { Scope::Launcher } else { Scope::Stream };
+                let scope = if *action == Action::Options {
+                    Scope::Launcher
+                } else {
+                    Scope::Stream
+                };
                 if let Some(chord) = shortcuts::chord_for(scope, *action) {
                     ui.add_space(space::S);
-                    ui.label(RichText::new(tr(action.label())).font(semibold(text::CAPTION)).color(ON_SURFACE_VARIANT));
+                    ui.label(
+                        RichText::new(tr(action.label()))
+                            .font(semibold(text::CAPTION))
+                            .color(ON_SURFACE_VARIANT),
+                    );
                     ui.add_space(2.0);
                     glyphs::show(ui, &glyphs::chord(chord, false));
                 }
@@ -410,26 +602,62 @@ impl Launcher {
                                 // iPhone Duo held sideways: what is wrong left of the fold, what
                                 // helps right of it.
                                 let row = ui.available_rect_before_wrap();
-                                let symptom_w = match safe_area::duo_columns(ui.ctx(), row.left(), row.right()) {
-                                    Some([_, right]) => right.min - row.left() - ui.spacing().item_spacing.x,
-                                    None => (ui.available_width() * 0.32).max(200.0),
-                                };
+                                let symptom_w =
+                                    match safe_area::duo_columns(ui.ctx(), row.left(), row.right())
+                                    {
+                                        Some([_, right]) => {
+                                            right.min - row.left() - ui.spacing().item_spacing.x
+                                        }
+                                        None => (ui.available_width() * 0.32).max(200.0),
+                                    };
                                 ui.allocate_ui(vec2(symptom_w, 0.0), |ui| {
                                     ui.set_width(symptom_w);
-                                    ui.add(egui::Label::new(RichText::new(tr(symptom)).font(semibold(text::BODY)).color(ON_SURFACE)).wrap());
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(tr(symptom))
+                                                .font(semibold(text::BODY))
+                                                .color(ON_SURFACE),
+                                        )
+                                        .wrap(),
+                                    );
                                 });
-                                ui.add(egui::Label::new(RichText::new(tr(fix)).font(regular(text::LABEL)).color(ON_SURFACE_VARIANT)).wrap());
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(tr(fix))
+                                            .font(regular(text::LABEL))
+                                            .color(ON_SURFACE_VARIANT),
+                                    )
+                                    .wrap(),
+                                );
                             });
                         } else {
-                            ui.label(RichText::new(tr(symptom)).font(semibold(text::BODY)).color(ON_SURFACE));
-                            ui.label(RichText::new(tr(fix)).font(regular(text::LABEL)).color(ON_SURFACE_VARIANT));
+                            ui.label(
+                                RichText::new(tr(symptom))
+                                    .font(semibold(text::BODY))
+                                    .color(ON_SURFACE),
+                            );
+                            ui.label(
+                                RichText::new(tr(fix))
+                                    .font(regular(text::LABEL))
+                                    .color(ON_SURFACE_VARIANT),
+                            );
                         }
                     })
                     .response
                     .rect;
                 let rect = rect.expand2(vec2(space::S, space::S / 2.0));
-                let response = ui.interact(rect, Id::unique(("help-problem", n)), Sense::focusable_noninteractive());
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{}: {}", tr(symptom), tr(fix))));
+                let response = ui.interact(
+                    rect,
+                    Id::unique(("help-problem", n)),
+                    Sense::focusable_noninteractive(),
+                );
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Label,
+                        true,
+                        format!("{}: {}", tr(symptom), tr(fix)),
+                    )
+                });
                 focus_ring(ui, rect, &response, radius::SMALL);
                 self.focus_item(&response, &format!("help-problem-{n}"), false);
                 ui.add_space(space::S);
@@ -481,7 +709,11 @@ impl Launcher {
             self.web_links(ui, commands);
             ui.add_space(space::M);
         }
-        ui.label(RichText::new(trf("Nightjar {}", &[&crate::VERSION])).font(regular(text::CAPTION)).color(ON_SURFACE_VARIANT));
+        ui.label(
+            RichText::new(trf("Nightjar {}", &[&crate::VERSION]))
+                .font(regular(text::CAPTION))
+                .color(ON_SURFACE_VARIANT),
+        );
     }
 
     fn web_links(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
@@ -489,8 +721,14 @@ impl Launcher {
             ui.spacing_mut().item_spacing = vec2(space::S, space::S);
             let links: [(&str, &'static str); 3] = [
                 (en("Online guide"), "index.md"),
-                (en("Controls guide"), "controls.md#nightjar-for-windows-and-linux"),
-                (en("Troubleshooting guide"), "TROUBLESHOOTING.md#nightjar-for-windows-and-linux"),
+                (
+                    en("Controls guide"),
+                    "controls.md#nightjar-for-windows-and-linux",
+                ),
+                (
+                    en("Troubleshooting guide"),
+                    "TROUBLESHOOTING.md#nightjar-for-windows-and-linux",
+                ),
             ];
             for (n, (name, page)) in links.into_iter().enumerate() {
                 let button = quiet_button(ui, name);
@@ -514,15 +752,42 @@ impl Launcher {
         self.keys_line_spoken(ui, key, label, pieces, &glyphs::spoken(pieces), last);
     }
 
-    fn keys_line_spoken(&mut self, ui: &mut Ui, key: &str, label: &str, pieces: &[Piece], spoken: &str, last: bool) {
+    fn keys_line_spoken(
+        &mut self,
+        ui: &mut Ui,
+        key: &str,
+        label: &str,
+        pieces: &[Piece],
+        spoken: &str,
+        last: bool,
+    ) {
         let width = ui.available_width();
         let keys_w = glyphs::width(ui, pieces);
-        let words = ui.painter().layout(label.to_owned(), regular(text::BODY), *ON_SURFACE, (width - keys_w - space::L - 2.0 * space::S).max(80.0));
+        let words = ui.painter().layout(
+            label.to_owned(),
+            regular(text::BODY),
+            *ON_SURFACE,
+            (width - keys_w - space::L - 2.0 * space::S).max(80.0),
+        );
         let height = (words.size().y + 2.0 * space::S + 2.0).max(40.0);
-        let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::focusable_noninteractive());
-        ui.painter().galley(pos2(rect.left() + space::S, rect.center().y - words.size().y / 2.0), words, *ON_SURFACE);
-        glyphs::paint(ui, pos2(rect.right() - space::S - keys_w, rect.center().y), pieces);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{label}: {spoken}")));
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(width, height), Sense::focusable_noninteractive());
+        ui.painter().galley(
+            pos2(
+                rect.left() + space::S,
+                rect.center().y - words.size().y / 2.0,
+            ),
+            words,
+            *ON_SURFACE,
+        );
+        glyphs::paint(
+            ui,
+            pos2(rect.right() - space::S - keys_w, rect.center().y),
+            pieces,
+        );
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{label}: {spoken}"))
+        });
         focus_ring(ui, rect, &response, radius::SMALL);
         self.focus_item(&response, key, false);
         if !last {
@@ -534,7 +799,11 @@ impl Launcher {
 /// A hairline between rows, inset like the rows' text.
 fn separator(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().rect_filled(rect.shrink2(vec2(space::S, 0.0)), 0.0, shade::TINT_SEPARATOR.get());
+    ui.painter().rect_filled(
+        rect.shrink2(vec2(space::S, 0.0)),
+        0.0,
+        shade::TINT_SEPARATOR.get(),
+    );
 }
 
 /// A card's heading: a small icon and its title.
@@ -543,7 +812,11 @@ fn card_title(ui: &mut Ui, icon: Icon, title: &str) {
         let (rect, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
         glyphs::icon(ui.painter(), rect, icon, *ACCENT_TEXT);
         ui.add_space(space::XS);
-        ui.label(RichText::new(title).font(semibold(text::BODY)).color(ON_SURFACE));
+        ui.label(
+            RichText::new(title)
+                .font(semibold(text::BODY))
+                .color(ON_SURFACE),
+        );
     });
     ui.add_space(space::XS);
 }
@@ -551,8 +824,15 @@ fn card_title(ui: &mut Ui, icon: Icon, title: &str) {
 /// The number of a getting-started step in a ruby-tinted disc.
 fn step_badge(ui: &mut Ui, n: usize) {
     let (rect, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
-    ui.painter().circle_filled(rect.center(), 14.0, *MOON_CONTAINER);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, n.to_string(), semibold(text::LABEL), *ON_MOON_CONTAINER);
+    ui.painter()
+        .circle_filled(rect.center(), 14.0, *MOON_CONTAINER);
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        n.to_string(),
+        semibold(text::LABEL),
+        *ON_MOON_CONTAINER,
+    );
 }
 
 /// An icon on a tinted disc.
@@ -566,13 +846,22 @@ fn icon_tile(ui: &mut Ui, icon: Icon) {
 
 /// One choice of a segmented control: the chosen one filled and in full ink.
 fn segment(ui: &mut Ui, name: &str, chosen: bool) -> Response {
-    let ink = if chosen { *ON_SURFACE } else { *ON_SURFACE_VARIANT };
+    let ink = if chosen {
+        *ON_SURFACE
+    } else {
+        *ON_SURFACE_VARIANT
+    };
     let button = egui::Button::new(RichText::new(name).font(semibold(text::CAPTION)).color(ink))
-        .fill(if chosen { shade::TINT_SEG_ON_FILL.get() } else { Color32::TRANSPARENT })
+        .fill(if chosen {
+            shade::TINT_SEG_ON_FILL.get()
+        } else {
+            Color32::TRANSPARENT
+        })
         .corner_radius(CornerRadius::same(14))
         .min_size(vec2(0.0, 28.0));
     let response = ui.add(button);
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, chosen, name));
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, chosen, name));
     focus_ring(ui, response.rect, &response, 14);
     response
 }
@@ -582,13 +871,21 @@ fn segment(ui: &mut Ui, name: &str, chosen: bool) -> Response {
 fn card(ui: &mut Ui, width: f32, min_height: f32, add: impl FnOnce(&mut Ui)) -> f32 {
     let mut natural = 0.0;
     let place = ui.painter().add(egui::Shape::Noop);
-    let shown = Frame::new().inner_margin(Margin::symmetric(CARD_MARGIN as i8, 16)).show(ui, |ui| {
-        ui.set_width(width - 2.0 * CARD_MARGIN);
-        natural = ui.vertical(add).response.rect.height();
-        ui.set_min_height(min_height);
-    });
+    let shown = Frame::new()
+        .inner_margin(Margin::symmetric(CARD_MARGIN as i8, 16))
+        .show(ui, |ui| {
+            ui.set_width(width - 2.0 * CARD_MARGIN);
+            natural = ui.vertical(add).response.rect.height();
+            ui.set_min_height(min_height);
+        });
     let mut shapes = Vec::new();
-    glass::group(&mut shapes, ui.ctx(), shown.response.rect, f32::from(radius::PANEL), rows_fill());
+    glass::group(
+        &mut shapes,
+        ui.ctx(),
+        shown.response.rect,
+        f32::from(radius::PANEL),
+        rows_fill(),
+    );
     ui.painter().set(place, egui::Shape::Vec(shapes));
     natural
 }
@@ -601,7 +898,9 @@ fn grid(ui: &mut Ui, id: &str, columns: usize, count: usize, mut cell: impl FnMu
     let cell_w = ((width - gap * (columns - 1) as f32) / columns as f32).floor();
     // iPhone Duo held sideways: a column at each side of the fold, which is the gap between them.
     let page = ui.available_rect_before_wrap();
-    let halves = (columns == 2).then(|| safe_area::duo_columns(ui.ctx(), page.left(), page.right())).flatten();
+    let halves = (columns == 2)
+        .then(|| safe_area::duo_columns(ui.ctx(), page.left(), page.right()))
+        .flatten();
     let between = halves.map_or(gap, |[left, right]| right.min - left.max);
     let key = Id::unique(("help-grid", id, columns));
     let heights: Vec<f32> = ui.ctx().data(|d| d.get_temp(key)).unwrap_or_default();
@@ -619,13 +918,23 @@ fn grid(ui: &mut Ui, id: &str, columns: usize, count: usize, mut cell: impl FnMu
                 if column > 0 {
                     ui.add_space(between - gap);
                 }
-                tallest = tallest.max(card(ui, halves.map_or(cell_w, |halves| halves[column].span()), min_height, |ui| cell(ui, n)));
+                tallest = tallest.max(card(
+                    ui,
+                    halves.map_or(cell_w, |halves| halves[column].span()),
+                    min_height,
+                    |ui| cell(ui, n),
+                ));
             }
         });
         ui.add_space(gap);
         measured.push(tallest);
     }
-    if measured.iter().zip(&heights).any(|(a, b)| (a - b).abs() > 0.5) || measured.len() != heights.len() {
+    if measured
+        .iter()
+        .zip(&heights)
+        .any(|(a, b)| (a - b).abs() > 0.5)
+        || measured.len() != heights.len()
+    {
         ui.ctx().data_mut(|d| d.insert_temp(key, measured));
         ui.ctx().request_repaint();
     }

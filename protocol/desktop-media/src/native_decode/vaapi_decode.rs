@@ -44,9 +44,7 @@ use std::fmt;
 
 use super::dpb::{Dpb, MAX_DPB_SLOTS, RefFrame};
 use super::hevc::{hevc_default_scaling_lists, long_term_lsb_lt, long_term_poc, long_term_used};
-use super::types::{
-    Codec, CodecParams, HevcParams, HevcPictureInfo, PictureInfo, SliceKind,
-};
+use super::types::{Codec, CodecParams, HevcParams, HevcPictureInfo, PictureInfo, SliceKind};
 use super::v4l2_decode::capture_buffer_count;
 
 // ---- VA constants (va/va.h unless noted; values verified against the headers) ----
@@ -1062,7 +1060,7 @@ impl H264Dpb {
                 VA_PICTURE_H264_SHORT_TERM_REFERENCE
             },
             top_poc: frame.poc,
-            bottom_poc: frame.poc + delta,
+            bottom_poc: frame.poc.saturating_add(delta),
         }
     }
 
@@ -1116,7 +1114,7 @@ impl H264Dpb {
                 VA_PICTURE_H264_SHORT_TERM_REFERENCE
             },
             top_poc: info.poc,
-            bottom_poc: info.poc + info.delta_poc_bottom,
+            bottom_poc: info.poc.saturating_add(info.delta_poc_bottom),
         };
         Ok(H264Picture {
             target,

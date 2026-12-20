@@ -84,7 +84,6 @@ public final class HostCapabilities {
         IMAGE_CLIPBOARD(0),
         SHARED_FOLDERS(0),
         COOP(0),
-        NEURAL_FRAME_GENERATION(0),
         MIC_ONLY(0),
         CONTINUE_HERE(0),
         PC_RESTART(0),
@@ -112,7 +111,11 @@ public final class HostCapabilities {
         WORKSTATION_CONTROL(0),
         /** Pre-pairing guidance copy from this host's console: informational only, never authority. */
         PAIRING_GUIDE(0),
-        WIFI_KEEP_AWAKE(0);
+        WIFI_KEEP_AWAKE(0),
+        PRIVACY_CURTAIN(0),
+        MONITOR_SWITCH(0),
+        DVR_DOWNLOAD(0),
+        WORKSTATION_AGENT(0);
 
         @StringRes public final int label;
 
@@ -298,6 +301,7 @@ public final class HostCapabilities {
     public String hostVersion() { return hostVersion; }
     public int nativeApiVersion() { return nativeApiVersion; }
     public boolean has(Feature feature) { return availability(feature).isSupported(); }
+    public boolean hasWorkstationAgent() { return has(Feature.WORKSTATION_AGENT); }
     public int maxVideoPacket() { return maxVideoPacket; }
     public int nvidiaEnhancements() { return nvidiaEnhancements; }
     public boolean offersEnhancement(int bit) { return bit != 0 && (nvidiaEnhancements & bit) == bit; }

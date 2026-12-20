@@ -144,11 +144,38 @@ public final class WorkClipboardBridge {
     private boolean listening;
     private long lastIncomingRevision;
     private long localClipboardFenceRevision;
-    @Nullable private String lastRemoteText;
-    @Nullable private String lastSentText;
-    @Nullable private ImageEcho lastRemoteImage;
-    @Nullable private ImageEcho lastSentImage;
+    @Nullable private LastSyncedSelection lastSyncedSelection;
     private boolean applyingRemote;
+
+    /** Single active synchronized selection across text/image and both directions so A -> B -> A is never suppressed. */
+    private static final class LastSyncedSelection {
+        @Nullable final String text;
+        @Nullable final ImageEcho image;
+        final boolean fromRemote;
+
+        private LastSyncedSelection(@Nullable String text, @Nullable ImageEcho image,
+                                    boolean fromRemote) {
+            this.text = text;
+            this.image = image;
+            this.fromRemote = fromRemote;
+        }
+
+        static LastSyncedSelection text(@NonNull String text, boolean fromRemote) {
+            return new LastSyncedSelection(text, null, fromRemote);
+        }
+
+        static LastSyncedSelection image(@NonNull ImageEcho image, boolean fromRemote) {
+            return new LastSyncedSelection(null, image, fromRemote);
+        }
+
+        boolean matchesText(@NonNull String candidate) {
+            return text != null && text.equals(candidate);
+        }
+
+        boolean matchesImage(@NonNull ImageEcho candidate) {
+            return image != null && image.equals(candidate);
+        }
+    }
 
     private static final class ImageEcho {
         final int width;
@@ -237,13 +264,15 @@ public final class WorkClipboardBridge {
             listenerGeneration.incrementAndGet();
             clipboard.clearListener();
             listening = false;
-            lastSentText = null;
-            lastSentImage = null;
+            if (lastSyncedSelection != null && !lastSyncedSelection.fromRemote) {
+                lastSyncedSelection = null;
+            }
         }
         if (!read) {
             // Never apply a stale remote paste or leave session-owned remote clips after read withdrawal.
-            lastRemoteText = null;
-            lastRemoteImage = null;
+            if (lastSyncedSelection != null && lastSyncedSelection.fromRemote) {
+                lastSyncedSelection = null;
+            }
             if (wasRead) {
                 try {
                     clipboard.clearOwnedClipboard();
@@ -264,11 +293,11 @@ public final class WorkClipboardBridge {
             return false;
         }
         lastIncomingRevision = revision;
-        if (text.equals(lastSentText) || text.equals(lastRemoteText)) {
+        if (lastSyncedSelection != null && lastSyncedSelection.matchesText(text)) {
             return false;
         }
-        String previousRemote = lastRemoteText;
-        lastRemoteText = text;
+        LastSyncedSelection previous = lastSyncedSelection;
+        lastSyncedSelection = LastSyncedSelection.text(text, true);
         applyingRemote = true;
         boolean written;
         try {
@@ -278,7 +307,7 @@ public final class WorkClipboardBridge {
         } finally {
             applyingRemote = false;
         }
-        if (!written) lastRemoteText = previousRemote;
+        if (!written) lastSyncedSelection = previous;
         return written;
     }
 
@@ -293,9 +322,9 @@ public final class WorkClipboardBridge {
         }
         lastIncomingRevision = revision;
         ImageEcho echo = new ImageEcho(width, height, rgba);
-        if (echo.equals(lastSentImage) || echo.equals(lastRemoteImage)) return false;
-        ImageEcho previous = lastRemoteImage;
-        lastRemoteImage = echo;
+        if (lastSyncedSelection != null && lastSyncedSelection.matchesImage(echo)) return false;
+        LastSyncedSelection previous = lastSyncedSelection;
+        lastSyncedSelection = LastSyncedSelection.image(echo, true);
         applyingRemote = true;
         boolean written;
         try {
@@ -305,7 +334,7 @@ public final class WorkClipboardBridge {
         } finally {
             applyingRemote = false;
         }
-        if (!written) lastRemoteImage = previous;
+        if (!written) lastSyncedSelection = previous;
         return written;
     }
 
@@ -348,9 +377,9 @@ public final class WorkClipboardBridge {
         }
         if (text != null && !text.isEmpty()) {
             if (text.length() > MAX_TEXT_UTF16_UNITS) return;
-            // Suppress synchronous or delayed echoes of remote text we wrote or local duplicates.
-            if (text.equals(lastRemoteText) || text.equals(lastSentText)) return;
-            lastSentText = text;
+            // Suppress synchronous or delayed echoes of the current synchronized selection.
+            if (lastSyncedSelection != null && lastSyncedSelection.matchesText(text)) return;
+            lastSyncedSelection = LastSyncedSelection.text(text, false);
             if (listener != null) listener.onLocalClipboardText(text);
             return;
         }
@@ -368,8 +397,8 @@ public final class WorkClipboardBridge {
             synchronized (WorkClipboardBridge.this) {
                 if (writeGranted && !applyingRemote && listenerGeneration.get() == expectedGen) {
                     ImageEcho echo = new ImageEcho(image.width, image.height, image.rawRgba());
-                    if (!echo.equals(lastRemoteImage) && !echo.equals(lastSentImage)) {
-                        lastSentImage = echo;
+                    if (lastSyncedSelection == null || !lastSyncedSelection.matchesImage(echo)) {
+                        lastSyncedSelection = LastSyncedSelection.image(echo, false);
                         target = listener;
                         forward = target != null;
                     }
@@ -418,10 +447,7 @@ public final class WorkClipboardBridge {
     private void clearTracking() {
         lastIncomingRevision = 0;
         localClipboardFenceRevision = 0;
-        lastRemoteText = null;
-        lastSentText = null;
-        lastRemoteImage = null;
-        lastSentImage = null;
+        lastSyncedSelection = null;
         applyingRemote = false;
     }
 

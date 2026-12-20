@@ -7,7 +7,10 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Application;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -249,6 +252,39 @@ public class WorkSurfaceHostTest {
                     bridge.pointers.isEmpty());
             assertEquals(500f, bridge.pens.get(0)[2], 0.1f);
             assertEquals(250f, bridge.pens.get(0)[3], 0.1f);
+        }
+    }
+
+    @Test
+    public void letterboxSetsBlackBackgroundAndResizesCenteredSurfaceViewToMatchContentRect() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkTestBridge bridge = new WorkTestBridge();
+            WorkInputRouter router = new WorkInputRouter(bridge, null);
+            WorkSurfaceHost host = WorkFreeformLauncher.createSurfaceHost(activity, router);
+            assertTrue("Host background must be solid black for letterbox bars",
+                    host.getBackground() instanceof ColorDrawable);
+            assertEquals(Color.BLACK, ((ColorDrawable) host.getBackground()).getColor());
+
+            // 1000x500 host showing a 4:3 (800x600) stream -> pillarboxed 667x500 centered.
+            host.setSurfaceTarget(9L, 1L, 800, 600);
+            activity.setContentView(host);
+            layout(host);
+
+            FrameLayout.LayoutParams lp =
+                    (FrameLayout.LayoutParams) host.surfaceView().getLayoutParams();
+            assertEquals(667, lp.width);
+            assertEquals(500, lp.height);
+            assertEquals(Gravity.CENTER, lp.gravity);
+
+            // Clearing dimensions back to 0 restores MATCH_PARENT centered.
+            host.setSurfaceTarget(0L, 0L, 0, 0);
+            FrameLayout.LayoutParams resetLp =
+                    (FrameLayout.LayoutParams) host.surfaceView().getLayoutParams();
+            assertEquals(FrameLayout.LayoutParams.MATCH_PARENT, resetLp.width);
+            assertEquals(FrameLayout.LayoutParams.MATCH_PARENT, resetLp.height);
+            assertEquals(Gravity.CENTER, resetLp.gravity);
         }
     }
 }

@@ -16,12 +16,11 @@
 //! so `validate_sps_pic_order_cnt_cycle` pre-scans the SPS and rejects a cycle whose
 //! partial sums would overflow before cros sees it.
 
-use std::io::Cursor;
-
 use cros_codecs::codec::h264::parser::{
-    Nalu, NaluType, Parser as CrosParser, SliceType as CrosSliceType,
+    Nalu, NaluHeader, NaluType, Parser as CrosParser, SliceType as CrosSliceType,
 };
 
+use super::framing::CrosAnnexB;
 use super::hdr;
 use super::poc::{PocInput, PocState};
 use super::types::{
@@ -85,14 +84,18 @@ impl H264Parser {
     /// `params_dirty` tracking means a truncated AU that fails mid-way simply leaves the
     /// previously registered sets active for the next unit.
     pub fn parse_access_unit(&mut self, au: &[u8]) -> Result<PictureInfo, ParseError> {
-        let mut cursor = Cursor::new(au);
         let mut first: Option<FirstSlice> = None;
         let mut slices: Vec<SliceInfo> = Vec::new();
-        let mut has_sei = false;
-        while let Ok(nalu) = Nalu::next(&mut cursor) {
+        let mut sei = hdr::SeiMetadata::default();
+        for nalu in CrosAnnexB::<NaluHeader>::new(au) {
             match nalu.header.type_ {
                 NaluType::Sei => {
-                    has_sei = true;
+                    if sei.hdr10_plus_peak.is_none() {
+                        sei.hdr10_plus_peak = nalu
+                            .as_ref()
+                            .get(1..)
+                            .and_then(hdr::hdr10_plus_peak_from_sei_payload);
+                    }
                 }
                 NaluType::Sps => {
                     // Bounded type-1 POC pre-validation before cros sums the cycle
@@ -179,68 +182,72 @@ impl H264Parser {
                         bottom_field_flag: header.bottom_field_flag,
                         pred_weight_table,
                     });
-                    let mapped = FirstSlice {
-                        slice_type: match header.slice_type {
-                            CrosSliceType::P => SliceKind::P,
-                            CrosSliceType::B => SliceKind::B,
-                            CrosSliceType::I => SliceKind::I,
-                            CrosSliceType::Sp => SliceKind::Sp,
-                            CrosSliceType::Si => SliceKind::Si,
-                        },
-                        frame_num: u32::from(header.frame_num),
-                        pic_order_cnt_lsb: header.pic_order_cnt_lsb,
-                        delta_pic_order_cnt_bottom: header.delta_pic_order_cnt_bottom,
-                        delta_pic_order_cnt0: header.delta_pic_order_cnt[0],
-                        delta_pic_order_cnt1: header.delta_pic_order_cnt[1],
-                        field_pic_flag: header.field_pic_flag,
-                        bottom_field_flag: header.bottom_field_flag,
-                        is_idr,
-                        idr_pic_id: header.idr_pic_id,
-                        nal_ref_idc,
-                        pic_parameter_set_id: header.pic_parameter_set_id,
-                        first_mb_in_slice: header.first_mb_in_slice,
-                        num_ref_idx_l0_active: active_count(header.num_ref_idx_l0_active_minus1),
-                        num_ref_idx_l1_active: active_count(header.num_ref_idx_l1_active_minus1),
-                        ref_marking: RefMarking {
-                            adaptive: header
-                                .dec_ref_pic_marking
-                                .adaptive_ref_pic_marking_mode_flag,
-                            no_output_of_prior_pics_flag: header
-                                .dec_ref_pic_marking
-                                .no_output_of_prior_pics_flag,
-                            long_term_reference_flag: header
-                                .dec_ref_pic_marking
-                                .long_term_reference_flag,
-                            ops: header
-                                .dec_ref_pic_marking
-                                .inner
-                                .iter()
-                                .map(|op| MmcoOp {
-                                    operation: op.memory_management_control_operation,
-                                    difference_of_pic_nums_minus1: op.difference_of_pic_nums_minus1,
-                                    long_term_pic_num: op.long_term_pic_num,
-                                    long_term_frame_idx: op.long_term_frame_idx,
-                                    max_long_term_frame_idx_plus1: op
-                                        .max_long_term_frame_idx
-                                        .to_value_plus1(),
-                                })
-                                .collect(),
-                        },
-                        ref_list_modification_l0: map_ref_mods(
-                            &header.ref_pic_list_modification_l0,
-                        ),
-                        ref_list_modification_l1: map_ref_mods(
-                            &header.ref_pic_list_modification_l1,
-                        ),
-                    };
                     let replace = match &first {
                         None => true,
                         Some(previous) => {
-                            previous.first_mb_in_slice != 0 && mapped.first_mb_in_slice == 0
+                            previous.first_mb_in_slice != 0 && header.first_mb_in_slice == 0
                         }
                     };
                     if replace {
-                        first = Some(mapped);
+                        first = Some(FirstSlice {
+                            slice_type: match header.slice_type {
+                                CrosSliceType::P => SliceKind::P,
+                                CrosSliceType::B => SliceKind::B,
+                                CrosSliceType::I => SliceKind::I,
+                                CrosSliceType::Sp => SliceKind::Sp,
+                                CrosSliceType::Si => SliceKind::Si,
+                            },
+                            frame_num: u32::from(header.frame_num),
+                            pic_order_cnt_lsb: header.pic_order_cnt_lsb,
+                            delta_pic_order_cnt_bottom: header.delta_pic_order_cnt_bottom,
+                            delta_pic_order_cnt0: header.delta_pic_order_cnt[0],
+                            delta_pic_order_cnt1: header.delta_pic_order_cnt[1],
+                            field_pic_flag: header.field_pic_flag,
+                            bottom_field_flag: header.bottom_field_flag,
+                            is_idr,
+                            idr_pic_id: header.idr_pic_id,
+                            nal_ref_idc,
+                            pic_parameter_set_id: header.pic_parameter_set_id,
+                            first_mb_in_slice: header.first_mb_in_slice,
+                            num_ref_idx_l0_active: active_count(
+                                header.num_ref_idx_l0_active_minus1,
+                            ),
+                            num_ref_idx_l1_active: active_count(
+                                header.num_ref_idx_l1_active_minus1,
+                            ),
+                            ref_marking: RefMarking {
+                                adaptive: header
+                                    .dec_ref_pic_marking
+                                    .adaptive_ref_pic_marking_mode_flag,
+                                no_output_of_prior_pics_flag: header
+                                    .dec_ref_pic_marking
+                                    .no_output_of_prior_pics_flag,
+                                long_term_reference_flag: header
+                                    .dec_ref_pic_marking
+                                    .long_term_reference_flag,
+                                ops: header
+                                    .dec_ref_pic_marking
+                                    .inner
+                                    .iter()
+                                    .map(|op| MmcoOp {
+                                        operation: op.memory_management_control_operation,
+                                        difference_of_pic_nums_minus1: op
+                                            .difference_of_pic_nums_minus1,
+                                        long_term_pic_num: op.long_term_pic_num,
+                                        long_term_frame_idx: op.long_term_frame_idx,
+                                        max_long_term_frame_idx_plus1: op
+                                            .max_long_term_frame_idx
+                                            .to_value_plus1(),
+                                    })
+                                    .collect(),
+                            },
+                            ref_list_modification_l0: map_ref_mods(
+                                &header.ref_pic_list_modification_l0,
+                            ),
+                            ref_list_modification_l1: map_ref_mods(
+                                &header.ref_pic_list_modification_l1,
+                            ),
+                        });
                     }
                 }
                 _ => {}
@@ -248,30 +255,32 @@ impl H264Parser {
         }
         let first = first.ok_or(ParseError::NoVclNal)?;
         let params = self.active_params(first.pic_parameter_set_id)?;
-        let h264_params = params
-            .h264
-            .as_ref()
-            .ok_or(ParseError::MissingParameterSets)?;
         let is_reference = first.nal_ref_idc != 0;
         let current_has_mmco_5 = first.ref_marking.ops.iter().any(|op| op.operation == 5);
-        let poc = self.poc.compute(
-            h264_params,
-            PocInput {
-                frame_num: first.frame_num,
-                pic_order_cnt_lsb: first.pic_order_cnt_lsb,
-                delta_pic_order_cnt_bottom: first.delta_pic_order_cnt_bottom,
-                delta_pic_order_cnt0: first.delta_pic_order_cnt0,
-                delta_pic_order_cnt1: first.delta_pic_order_cnt1,
-                is_idr: first.is_idr,
-                is_reference,
-                field_pic_flag: first.field_pic_flag,
-                bottom_field_flag: first.bottom_field_flag,
-                current_has_mmco_5,
-            },
-        );
+        let poc = {
+            let h264_params = params
+                .h264
+                .as_ref()
+                .ok_or(ParseError::MissingParameterSets)?;
+            self.poc.compute(
+                h264_params,
+                PocInput {
+                    frame_num: first.frame_num,
+                    pic_order_cnt_lsb: first.pic_order_cnt_lsb,
+                    delta_pic_order_cnt_bottom: first.delta_pic_order_cnt_bottom,
+                    delta_pic_order_cnt0: first.delta_pic_order_cnt0,
+                    delta_pic_order_cnt1: first.delta_pic_order_cnt1,
+                    is_idr: first.is_idr,
+                    is_reference,
+                    field_pic_flag: first.field_pic_flag,
+                    bottom_field_flag: first.bottom_field_flag,
+                    current_has_mmco_5,
+                },
+            )
+        };
         Ok(PictureInfo {
             codec: Codec::H264,
-            params: params.clone(),
+            params,
             frame_num: first.frame_num,
             poc: poc.picture,
             poc_lsb: poc.lsb,
@@ -288,11 +297,7 @@ impl H264Parser {
             ref_list_modification_l0: first.ref_list_modification_l0,
             ref_list_modification_l1: first.ref_list_modification_l1,
             slices,
-            sei: if has_sei {
-                hdr::sei_metadata(Codec::H264, au)
-            } else {
-                hdr::SeiMetadata::default()
-            },
+            sei,
         })
     }
 
@@ -1013,8 +1018,7 @@ mod tests {
 
     #[test]
     fn h264_sei_gating_matches_full_scan_with_and_without_sei_nalu() {
-        let clip = crate::mp4::read(crate::latency_bench::H264_CLIP)
-            .expect("bundled H.264 clip");
+        let clip = crate::mp4::read(crate::latency_bench::H264_CLIP).expect("bundled H.264 clip");
         let au = &clip.samples[0];
 
         // Strip any existing type-6 SEI NALs (such as x264 user-data SEI) from sample 0 so the

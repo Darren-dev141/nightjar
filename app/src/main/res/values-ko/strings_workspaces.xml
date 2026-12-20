@@ -47,4 +47,7 @@
     <string name="ws_toolbar_agent_actions">작업</string>
     <string name="ws_toolbar_agent_actions_desc">최근 AI 에이전트 작업 표시 또는 숨기기</string>
     <string name="ws_toolbar_agent_feed_empty">최근 에이전트 작업 없음</string>
+    <string name="ws_toolbar_agent_pause">일시 정지</string>
+    <string name="ws_toolbar_agent_awaiting_approval">AI 에이전트가 제어를 요청함</string>
+    <string name="ws_toolbar_agent_killed">AI 에이전트 중지됨 — 긴급 중지 활성</string>
 </resources>

@@ -201,8 +201,7 @@ impl SlackWindow {
             frames: count.min(u16::MAX as usize) as u16,
             period_ns: period.clamp(0, u32::MAX as i64) as u32,
             lead_ns: lead.clamp(i128::from(i32::MIN), i128::from(i32::MAX)) as i32,
-            spread_ns: (i128::from(high) - i128::from(low))
-                .clamp(0, i128::from(u32::MAX)) as u32,
+            spread_ns: (i128::from(high) - i128::from(low)).clamp(0, i128::from(u32::MAX)) as u32,
         })
     }
 }
@@ -510,6 +509,7 @@ impl PhaseLock {
             self.trim_ns = 0;
             self.pending_ns = 0;
             if spread > period / 2
+                || phase_step == 0
                 || phase_step < period / 16
                 || phase_step > period - period / 16
                 || across

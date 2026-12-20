@@ -773,7 +773,12 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         refreshFollowsNs = frameTimeNanos;
         // A redraw stamped now would queue behind a picture asked for a later refresh.
         // Retire a completed pipelined fence without blocking before deciding whether to skip.
-        if (fence != 0) pollFenceNonBlocking();
+        // If a decoded frame was waiting on that fence, draw it immediately because retiring the
+        // fence removes pollCompletion.
+        if (fence != 0 && pollFenceNonBlocking() && frameAvailable) {
+            drawFrame();
+            return;
+        }
         if (fence != 0 || frameAvailable || frameTimeNanos < lastTargetNs + refreshPeriodNs() / 2 ||
                 frames.oldestReleaseNs() != 0) return;
         try {
@@ -782,7 +787,17 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
             boolean active = code != MoonBridge.FRAME_WARP_INACTIVE;
             if (!needsRedraw(drawnShiftX, drawnShiftY, drawnCrossH01, drawnCrossH10,
                     active ? warpOut[2] : 0f, active ? warpOut[3] : 0f,
-                    GlesFrameWarpV2.value(active, warpOut, 2), GlesFrameWarpV2.value(active, warpOut, 3))) return;
+                    GlesFrameWarpV2.value(active, warpOut, 2), GlesFrameWarpV2.value(active, warpOut, 3))) {
+                if (!active && shouldDisarmZeroShift(drawnShiftX, drawnShiftY, drawnCrossH01, drawnCrossH10)) {
+                    drawnActive = false;
+                    refreshFollowsNs = 0;
+                    if (choreographer != null && refreshPosted) {
+                        choreographer.removeFrameCallback(warpRefresh);
+                        refreshPosted = false;
+                    }
+                }
+                return;
+            }
             long nowNs = System.nanoTime();
             workStartNs = nowNs;
             gpuStartNs = nowNs;
@@ -963,7 +978,7 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
                 // With the host's model locked, shown at the next refresh rather than at a later one the pacing asked
                 // for: the shift is taken as it is drawn, and would miss the turn until then, a step at every picture
                 // (as VulkanRenderer::presentsAhead()). A draw that finds the model newly locked is shown as asked.
-                if (drawnActive) presentNs = Math.min(presentNs, System.nanoTime());
+                if (drawnActive) presentNs = Math.min(presentNs, gpuStartNs);
             }
             render(frame[3], presentNs);
         } catch (RuntimeException e) {
@@ -1018,8 +1033,12 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         if (checkErrors) require(GLES30.glGetError() == GLES30.GL_NO_ERROR, "Upscaling draw");
     }
 
-    private void pollFenceNonBlocking() {
-        if (closed || paused || fence == 0 || policy.getReason() != UpscalingPolicy.Reason.NONE) return;
+    static boolean shouldDisarmZeroShift(float drawnX, float drawnY, float drawnH01, float drawnH10) {
+        return drawnX == 0f && drawnY == 0f && drawnH01 == 0f && drawnH10 == 0f;
+    }
+
+    private boolean pollFenceNonBlocking() {
+        if (closed || paused || fence == 0 || policy.getReason() != UpscalingPolicy.Reason.NONE) return false;
         int status = GLES30.glClientWaitSync(fence, 0, 0);
         if (status == GLES30.GL_ALREADY_SIGNALED || status == GLES30.GL_CONDITION_SATISFIED) {
             handler.removeCallbacks(pollCompletion);
@@ -1027,7 +1046,9 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
             fence = 0;
             workStartNs = 0;
             policy.recordFrame(submitDurationNs, pendingDrops);
+            return true;
         }
+        return false;
     }
 
     /** Retires the pending draw's fence in FENCE_WAIT_NS slices so a lost fence cannot hang this thread. */

@@ -139,6 +139,14 @@ final class HomeSearch {
         results.setAdapter(adapter);
         // Home's content doesn't clip its children, for the focus rings: the results do, at the field's foot.
         results.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> results.setClipBounds(new android.graphics.Rect(0, 0, r - l, b - t)));
+        // When 2.0x font scale expands the wrap_content search bar beyond its minHeight, push results cleanly below it.
+        bar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int newH = b - t;
+            int oldH = ob - ot;
+            if (placed && isOpen() && newH > 0 && newH != oldH) {
+                applyPlacement();
+            }
+        });
         field.setOnFocusChangeListener((v, focused) -> ((com.limelight.ui.GlassSurface) bar).setFocusShown(focused && !v.isInTouchMode()));
         activity.getOnBackPressedDispatcher().addCallback(activity, back);
         field.addTextChangedListener(new TextWatcher() {
@@ -189,8 +197,9 @@ final class HomeSearch {
         boolean tv = com.limelight.ui.GlassForm.of(activity) == com.limelight.ui.GlassForm.TELEVISION;
         if (header != null) header.setVisibility(tv ? View.GONE : View.VISIBLE);
         if (padBadge != null) {
-            boolean pad = com.limelight.ui.InputSource.last() == com.limelight.ui.InputSource.PAD
-                    || com.limelight.ui.StreamMenuHint.hasGamepad();
+            com.limelight.ui.InputSource last = com.limelight.ui.InputSource.last();
+            boolean pad = last != null ? last == com.limelight.ui.InputSource.PAD
+                    : com.limelight.ui.StreamMenuHint.hasGamepad();
             padBadge.setVisibility(pad ? View.VISIBLE : View.GONE);
         }
         rebuildQuickFilters();
@@ -263,7 +272,11 @@ final class HomeSearch {
             blp.topMargin = baseTop + headerExtra;
             bar.setLayoutParams(blp);
         }
-        int barFoot = showHeader ? lastFieldFoot + headerExtra + Math.round(6f * density) : lastFieldFoot;
+        ViewGroup.MarginLayoutParams barLp = (ViewGroup.MarginLayoutParams) bar.getLayoutParams();
+        int measuredFoot = bar.getHeight() > 0 ? barLp.topMargin + bar.getHeight() : 0;
+        int barFoot = showHeader
+                ? Math.max(lastFieldFoot + headerExtra, measuredFoot) + Math.round(6f * density)
+                : Math.max(lastFieldFoot, measuredFoot);
         int filtersExtra = 0;
         if (filtersScroll != null) {
             ViewGroup.MarginLayoutParams flp = (ViewGroup.MarginLayoutParams) filtersScroll.getLayoutParams();
@@ -365,7 +378,7 @@ final class HomeSearch {
 
     private void comeIn(View view) {
         view.animate().cancel();
-        if (Motion.reduced(activity)) {
+        if (!Motion.canAnimate(activity)) {
             view.setAlpha(1f);
             return;
         }

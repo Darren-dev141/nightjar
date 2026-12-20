@@ -326,7 +326,7 @@ pub struct Ipv6Interface {
 
 impl Ipv6Interface {
     pub fn contains(&self, other: Ipv6Addr) -> bool {
-        if self.prefix > 128 {
+        if !(1..=128).contains(&self.prefix) {
             return false;
         }
         let mask = u128::MAX
@@ -363,7 +363,10 @@ pub fn lan_destinations(registered: &[Ipv4Addr], interfaces: &[Interface]) -> Ve
     let mut out: Vec<SocketAddrV4> = Vec::new();
     for broadcast in interfaces.iter().filter_map(Interface::broadcast) {
         let destination = SocketAddrV4::new(broadcast, WOL_PORT);
-        if registered.iter().take(MAX_BROADCASTS).any(|r| *r == broadcast)
+        if registered
+            .iter()
+            .take(MAX_BROADCASTS)
+            .any(|r| *r == broadcast)
             && !out.contains(&destination)
             && out.len() < MAX_BROADCASTS
         {
@@ -390,7 +393,8 @@ fn scoped_v6_addrs(ip: Ipv6Addr, port: u16, interfaces: &[Ipv6Interface]) -> Vec
             out.push(addr);
         }
     }
-    if out.is_empty() && ip.is_unique_local() {
+    // Only fall back to OS-routed unscoped ULA when no IPv6 interface list was supplied.
+    if out.is_empty() && interfaces.is_empty() && ip.is_unique_local() {
         out.push(SocketAddrV6::new(ip, port, 0, 0));
     }
     out
@@ -423,35 +427,45 @@ pub fn probe_targets(
 /// Where an IPv6 burst may go, for a relay that knows its IPv6 interfaces ([`Ipv6Interface`]):
 /// the PC's registered unique-local address as a unicast when the relay is on that site (or
 /// lists no IPv6 interfaces, leaving the route to the OS), its link-local address as a unicast
-/// scoped by each relay interface that contains it, and `ff02::1` scoped by every LAN IPv6
-/// interface the relay has. Nothing public, and never an address the request named.
+/// scoped by each relay interface that contains it, and `ff02::1` scoped by each matching LAN
+/// IPv6 interface (`scope_id != 0`). Nothing when no IPv6 LAN address matches, nothing public,
+/// and never an address the request named.
 pub fn lan_destinations_v6(
     unicast: Option<Ipv6Addr>,
     interfaces: &[Ipv6Interface],
 ) -> Vec<SocketAddrV6> {
     let mut out: Vec<SocketAddrV6> = Vec::new();
-    if let Some(ip) = unicast.filter(|ip| is_lan_v6(*ip)) {
-        for destination in scoped_v6_addrs(ip, WOL_PORT, interfaces) {
-            if out.len() >= MAX_BURST_DESTINATIONS {
-                break;
-            }
-            if !out.contains(&destination) {
-                out.push(destination);
-            }
+    let Some(ip) = unicast.filter(|ip| is_lan_v6(*ip)) else {
+        return out;
+    };
+    let matched = scoped_v6_addrs(ip, WOL_PORT, interfaces);
+    if matched.is_empty() {
+        return out;
+    }
+    for destination in &matched {
+        if out.len() >= MAX_BURST_DESTINATIONS {
+            break;
+        }
+        if !out.contains(destination) {
+            out.push(*destination);
         }
     }
-    for interface in interfaces {
-        if !is_lan_v6(interface.ip) || out.len() >= MAX_BURST_DESTINATIONS {
+    for destination in &matched {
+        if out.len() >= MAX_BURST_DESTINATIONS {
+            break;
+        }
+        let scope_id = destination.scope_id();
+        if scope_id == 0 {
             continue;
         }
-        let destination = SocketAddrV6::new(
+        let multicast = SocketAddrV6::new(
             Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1),
             WOL_PORT,
             0,
-            interface.scope_id,
+            scope_id,
         );
-        if !out.contains(&destination) {
-            out.push(destination);
+        if !out.contains(&multicast) {
+            out.push(multicast);
         }
     }
     out
@@ -611,7 +625,10 @@ pub enum Decision {
     Silent,
     Reply(WakeStatus),
     /// Send the burst once, then the reply.
-    Wake { reply: WakeStatus, burst: Burst },
+    Wake {
+        reply: WakeStatus,
+        burst: Burst,
+    },
 }
 
 struct Seen {
@@ -719,7 +736,11 @@ impl Relay {
             return Decision::Reply(reply(Status::RejectedReplay));
         }
         self.forget(mono_now_ms);
-        if let Some(seen) = self.seen.iter_mut().find(|seen| seen.nonce == request.nonce) {
+        if let Some(seen) = self
+            .seen
+            .iter_mut()
+            .find(|seen| seen.nonce == request.nonce)
+        {
             // The same device asking again from where it asked: its answer was lost. Anyone or
             // anywhere else: a replay.
             if seen.device != *device || seen.from != from {

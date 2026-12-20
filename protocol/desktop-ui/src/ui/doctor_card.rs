@@ -195,10 +195,7 @@ pub fn show(ui: &mut Ui, view: &View<'_>) -> Option<Action> {
             .color(ink),
     );
     let remedies = offered(view);
-    if !remedies.is_empty()
-        || view.undo_wifi_keepawake
-        || view.undo_bitrate
-        || view.undo_resolution
+    if !remedies.is_empty() || view.undo_wifi_keepawake || view.undo_bitrate || view.undo_resolution
     {
         ui.add_space(space::S);
         ui.add_enabled_ui(!view.busy, |ui| {

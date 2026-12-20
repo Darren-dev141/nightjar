@@ -504,7 +504,9 @@ public class WorkSessionControllerTest {
 
         byte[] id = new byte[16];
         Arrays.fill(id, (byte) 0x4a);
-        byte[] requestCbor = new byte[]{0x02, (byte) 0xa1, 0x01, 0x02};
+        byte[] requestCbor = new byte[]{
+                0x02, (byte) 0xa1, 0x01, 0x6a, 'g', 'i', 't', 'h', 'u', 'b', '.', 'c', 'o', 'm'
+        };
         byte[] responseCbor = new byte[]{0x00, (byte) 0xa1, 0x02, 0x03};
         messages.addLast(WorkSessionBridge.WebAuthnMessage.request(
                 id, "github.com", 30_000, requestCbor));

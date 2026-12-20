@@ -63,7 +63,10 @@ pub(in crate::ui) struct SettingsView {
 impl SettingsView {
     /// The page's state at start: the fold as the user last left it.
     pub(in crate::ui) fn remembered(rail_more: bool) -> Self {
-        Self { rail_more, ..Self::default() }
+        Self {
+            rail_more,
+            ..Self::default()
+        }
     }
 
     pub(super) fn searching(&self) -> bool {
@@ -96,7 +99,9 @@ pub(super) fn search_words(query: &str) -> Vec<String> {
 
 pub(super) fn found(words: &[String], texts: &[&str]) -> bool {
     let texts: Vec<String> = texts.iter().map(|t| t.to_lowercase()).collect();
-    words.iter().all(|w| texts.iter().any(|t| t.contains(w.as_str())))
+    words
+        .iter()
+        .all(|w| texts.iter().any(|t| t.contains(w.as_str())))
 }
 
 impl SettingsView {
@@ -121,7 +126,10 @@ impl SettingsView {
 }
 
 pub(super) fn section_index(name: &str) -> usize {
-    SETTINGS_SECTIONS.iter().position(|s| *s == name).unwrap_or(0)
+    SETTINGS_SECTIONS
+        .iter()
+        .position(|s| *s == name)
+        .unwrap_or(0)
 }
 
 pub(in crate::ui) fn simple_smoothness_name(value: simple::Smoothness) -> &'static str {
@@ -159,17 +167,30 @@ pub(crate) fn simple_caps(display: &Display, hdr_display: bool, vrr: bool) -> si
             vrr,
         },
         // The stream negotiates its codec and HDR with the PC, and its rate is the screen's own.
-        decoder: simple::Decoder { h264: true, hevc: true, av1: true, hdr: true },
+        decoder: simple::Decoder {
+            h264: true,
+            hevc: true,
+            av1: true,
+            hdr: true,
+        },
         host: simple::Host::default(),
     }
 }
 
 /// The stream's current settings, as the simple layer compares them. `vrr_offered` gates a saved VRR
 /// on a machine whose swap chain cannot tear, as the Variable refresh rate row does.
-pub(crate) fn simple_current(s: &Settings, display: &Display, _caps: &simple::Capabilities, vrr_offered: bool)
-                             -> simple::Current {
+pub(crate) fn simple_current(
+    s: &Settings,
+    display: &Display,
+    _caps: &simple::Capabilities,
+    vrr_offered: bool,
+) -> simple::Current {
     let default_kbps = stream_mode_default_bitrate(s, *display);
-    let fps = if s.fps == 0 || s.fps == display.refresh_hz.round() as u32 { None } else { Some(s.fps) };
+    let fps = if s.fps == 0 || s.fps == display.refresh_hz.round() as u32 {
+        None
+    } else {
+        Some(s.fps)
+    };
     let pacing = match s.frame_pacing {
         FramePacing::Latency => Some(simple::Pacing::Latency),
         FramePacing::Balanced => Some(simple::Pacing::Balanced),
@@ -193,7 +214,9 @@ pub(crate) fn simple_current(s: &Settings, display: &Display, _caps: &simple::Ca
     // never set leaves the stream SDR, so the row reads Off through the mapping (simple_hdr's
     // Auto is only a choice once HDR is actually asked for).
     simple::Current {
-        native_resolution: s.width == 0 && s.height == 0 && crate::stream_types::normalize_native_scale(s.native_scale) == 100,
+        native_resolution: s.width == 0
+            && s.height == 0
+            && crate::stream_types::normalize_native_scale(s.native_scale) == 100,
         fps,
         pacing,
         vrr: s.vrr && vrr_offered,
@@ -267,7 +290,9 @@ pub(crate) fn simple_apply_row(
             let default_kbps = stream_mode_default_bitrate(s, *display);
             s.bitrate_kbps = match values.bitrate {
                 simple::Bitrate::Default => 0,
-                simple::Bitrate::Factor(milli) => (u64::from(default_kbps) * u64::from(milli) / 1000) as u32,
+                simple::Bitrate::Factor(milli) => {
+                    (u64::from(default_kbps) * u64::from(milli) / 1000) as u32
+                }
             };
             if values.adaptive_bitrate {
                 s.lower_bitrate = LowerBitrate::WhenFramesLost;
@@ -289,9 +314,15 @@ pub(crate) fn simple_apply_row(
 }
 
 /// Writes a simple profile's values into this computer's settings.
-pub(crate) fn simple_apply(s: &mut Settings, display: &Display, caps: &simple::Capabilities, choices: simple::Choices) {
+pub(crate) fn simple_apply(
+    s: &mut Settings,
+    display: &Display,
+    caps: &simple::Capabilities,
+    choices: simple::Choices,
+) {
     let values = simple::values(choices, caps);
-    (s.simple_smoothness, s.simple_picture, s.simple_hdr) = (choices.smoothness, choices.picture, choices.hdr);
+    (s.simple_smoothness, s.simple_picture, s.simple_hdr) =
+        (choices.smoothness, choices.picture, choices.hdr);
     // The simple layer streams at this screen's own size and refresh rate.
     (s.width, s.height, s.native_scale) = (0, 0, 100);
     s.fps = values.fps.unwrap_or(0);
@@ -318,7 +349,9 @@ pub(crate) fn simple_apply(s: &mut Settings, display: &Display, caps: &simple::C
     let default_kbps = stream_mode_default_bitrate(s, *display);
     s.bitrate_kbps = match values.bitrate {
         simple::Bitrate::Default => 0,
-        simple::Bitrate::Factor(milli) => (u64::from(default_kbps) * u64::from(milli) / 1000) as u32,
+        simple::Bitrate::Factor(milli) => {
+            (u64::from(default_kbps) * u64::from(milli) / 1000) as u32
+        }
     };
     // Save data turns Nightjar's own lowering on, over an earlier Never; leaving it takes back that
     // lowering. Any other choice leaves Lower bitrate as it was; the page does not show that row.
@@ -342,17 +375,35 @@ pub(crate) fn simple_apply(s: &mut Settings, display: &Display, caps: &simple::C
 /// switch is on (the stream asks for HDR), Off while it is off. A pick in one row carries this so it
 /// never turns HDR back on after the player turned it off under Video.
 pub(crate) fn simple_effective_hdr(s: &Settings) -> simple::Hdr {
-    if s.hdr { simple::Hdr::Auto } else { simple::Hdr::Off }
+    if s.hdr {
+        simple::Hdr::Auto
+    } else {
+        simple::Hdr::Off
+    }
 }
 
 /// The simple layer's choices from the current settings, or the stored ones while they are Custom.
 /// A Custom HDR choice still reads the stream's own switch, so picking another row keeps HDR as it is.
-pub(crate) fn simple_state(s: &Settings, display: &Display, caps: &simple::Capabilities, vrr_offered: bool)
-                           -> (simple::Choices, bool) {
-    let stored = simple::Choices { smoothness: s.simple_smoothness, picture: s.simple_picture, hdr: s.simple_hdr };
+pub(crate) fn simple_state(
+    s: &Settings,
+    display: &Display,
+    caps: &simple::Capabilities,
+    vrr_offered: bool,
+) -> (simple::Choices, bool) {
+    let stored = simple::Choices {
+        smoothness: s.simple_smoothness,
+        picture: s.simple_picture,
+        hdr: s.simple_hdr,
+    };
     match simple::chosen(&simple_current(s, display, caps, vrr_offered), caps) {
         Some(choices) => (choices, false),
-        None => (simple::Choices { hdr: simple_effective_hdr(s), ..stored }, true),
+        None => (
+            simple::Choices {
+                hdr: simple_effective_hdr(s),
+                ..stored
+            },
+            true,
+        ),
     }
 }
 

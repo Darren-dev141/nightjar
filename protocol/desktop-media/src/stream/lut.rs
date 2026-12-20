@@ -348,8 +348,10 @@ pub fn plan_lut_pass(input: &LutPlanInput) -> LutPlan {
             }
 
             if input.kind == LutKind::Hdr {
-                let needs_mat =
-                    input.direct_materialize || !src_is_float_lin || needs_tonemap || input.has_warp;
+                let needs_mat = input.direct_materialize
+                    || !src_is_float_lin
+                    || needs_tonemap
+                    || input.has_warp;
                 return LutPlan {
                     materialize: needs_mat.then_some(IntermediateKind::Rgba64FloatLinear),
                     materialize_headroom: needs_mat.then_some(out_headroom),
@@ -371,27 +373,24 @@ pub fn plan_lut_pass(input: &LutPlanInput) -> LutPlan {
                 IntermediateKind::Abgr2101010Hdr10 => unreachable!(),
             };
 
-            let direct_src_mode = if input.direct_materialize
-                || !src_is_rgb
-                || needs_tonemap
-                || input.has_warp
-            {
-                None
-            } else if src_is_float_lin {
-                Some(ColorMode::LinSrgb)
-            } else if src_is_srgb_10 {
-                Some(ColorMode::EncSdr)
-            } else if src_is_8bit_srgb {
-                // D3D11 SDL also promotes RGBA32/BGRA32/XRGB8888 to *_UNORM_SRGB when the
-                // renderer output colorspace is SRGB_LINEAR.
-                Some(if input.output_linear {
-                    ColorMode::LinSrgb
+            let direct_src_mode =
+                if input.direct_materialize || !src_is_rgb || needs_tonemap || input.has_warp {
+                    None
+                } else if src_is_float_lin {
+                    Some(ColorMode::LinSrgb)
+                } else if src_is_srgb_10 {
+                    Some(ColorMode::EncSdr)
+                } else if src_is_8bit_srgb {
+                    // D3D11 SDL also promotes RGBA32/BGRA32/XRGB8888 to *_UNORM_SRGB when the
+                    // renderer output colorspace is SRGB_LINEAR.
+                    Some(if input.output_linear {
+                        ColorMode::LinSrgb
+                    } else {
+                        ColorMode::EncSdr
+                    })
                 } else {
-                    ColorMode::EncSdr
-                })
-            } else {
-                None
-            };
+                    None
+                };
 
             if let Some(src_mode) = direct_src_mode {
                 return LutPlan {
@@ -621,8 +620,16 @@ unsafe fn create_target_texture(
             SDL_PROP_TEXTURE_CREATE_COLORSPACE_NUMBER,
             i64::from(spec.colorspace.0),
         );
-        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER, i64::from(width));
-        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER, i64::from(height));
+        SDL_SetNumberProperty(
+            props,
+            SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER,
+            i64::from(width),
+        );
+        SDL_SetNumberProperty(
+            props,
+            SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER,
+            i64::from(height),
+        );
         if let Some(wp) = spec.sdr_white_point
             && wp.is_finite()
             && wp > 0.0
@@ -683,7 +690,10 @@ impl SdlGpuLut {
             }
             let shader = SDL_CreateGPUShader(device, &Shader::Lut3d.info());
             if shader.is_null() {
-                return Err(format!("cannot create 3D LUT shader: {}", crate::sdl::error()));
+                return Err(format!(
+                    "cannot create 3D LUT shader: {}",
+                    crate::sdl::error()
+                ));
             }
             let sampler = SDL_CreateGPUSampler(
                 device,
@@ -839,10 +849,7 @@ unsafe fn upload_sdl_gpu_3d_texture(
         }
         let mapped = SDL_MapGPUTransferBuffer(device, transfer, false).cast::<u8>();
         if mapped.is_null() {
-            let err = format!(
-                "cannot map 3D LUT transfer buffer: {}",
-                crate::sdl::error()
-            );
+            let err = format!("cannot map 3D LUT transfer buffer: {}", crate::sdl::error());
             SDL_ReleaseGPUTransferBuffer(device, transfer);
             return Err(err);
         }
@@ -1030,9 +1037,12 @@ impl StreamLut {
     pub(super) fn note_draw_failure(&mut self, detail: &str) {
         if !self.draw_failure_notified {
             self.draw_failure_notified = true;
-            eprintln!("nightjar: 3D LUT draw failed ({detail}); falling back to uncalibrated video");
-            self.pending_draw_failure_toast =
-                Some(tr("3D LUT color calibration could not be initialized on this GPU.").to_owned());
+            eprintln!(
+                "nightjar: 3D LUT draw failed ({detail}); falling back to uncalibrated video"
+            );
+            self.pending_draw_failure_toast = Some(
+                tr("3D LUT color calibration could not be initialized on this GPU.").to_owned(),
+            );
         }
     }
 
@@ -1084,38 +1094,37 @@ impl StreamLut {
             self.abgr2101010_srgb_unsupported = false;
             self.draw_failure_notified = false;
         }
-        let (decision, slot_kind_and_ref) = if !effective_hdr_output
-            || matches!(transfer, StreamTransfer::Sdr)
-        {
-            match self.cached_sdr_slot.as_ref() {
-                Some(_) => (ActiveLutDecision::Apply(LutKind::Sdr), Some(LutKind::Sdr)),
-                None => (ActiveLutDecision::None, None),
-            }
-        } else {
-            match transfer {
-                StreamTransfer::Pq => match self.cached_hdr_slot.as_ref() {
-                    Some(_) => (ActiveLutDecision::Apply(LutKind::Hdr), Some(LutKind::Hdr)),
+        let (decision, slot_kind_and_ref) =
+            if !effective_hdr_output || matches!(transfer, StreamTransfer::Sdr) {
+                match self.cached_sdr_slot.as_ref() {
+                    Some(_) => (ActiveLutDecision::Apply(LutKind::Sdr), Some(LutKind::Sdr)),
                     None => (ActiveLutDecision::None, None),
-                },
-                StreamTransfer::Hlg => (
-                    if self.cached_hdr_slot.is_some() {
-                        ActiveLutDecision::BypassHlg
-                    } else {
-                        ActiveLutDecision::None
+                }
+            } else {
+                match transfer {
+                    StreamTransfer::Pq => match self.cached_hdr_slot.as_ref() {
+                        Some(_) => (ActiveLutDecision::Apply(LutKind::Hdr), Some(LutKind::Hdr)),
+                        None => (ActiveLutDecision::None, None),
                     },
-                    None,
-                ),
-                StreamTransfer::DolbyVision => (
-                    if self.cached_hdr_slot.is_some() {
-                        ActiveLutDecision::BypassDolbyVision
-                    } else {
-                        ActiveLutDecision::None
-                    },
-                    None,
-                ),
-                StreamTransfer::Sdr => unreachable!(),
-            }
-        };
+                    StreamTransfer::Hlg => (
+                        if self.cached_hdr_slot.is_some() {
+                            ActiveLutDecision::BypassHlg
+                        } else {
+                            ActiveLutDecision::None
+                        },
+                        None,
+                    ),
+                    StreamTransfer::DolbyVision => (
+                        if self.cached_hdr_slot.is_some() {
+                            ActiveLutDecision::BypassDolbyVision
+                        } else {
+                            ActiveLutDecision::None
+                        },
+                        None,
+                    ),
+                    StreamTransfer::Sdr => unreachable!(),
+                }
+            };
 
         let Some(kind) = slot_kind_and_ref else {
             if self.loaded.is_some() {
@@ -1321,7 +1330,9 @@ impl StreamLut {
         warp: &WarpDraw,
         warp_mesh: &mut Mesh,
         ten_bit_source: bool,
-        #[cfg(windows)] direct_materialize: Option<&mut dyn FnMut(*mut SDL_Texture, bool, f32) -> bool>,
+        #[cfg(windows)] direct_materialize: Option<
+            &mut dyn FnMut(*mut SDL_Texture, bool, f32) -> bool,
+        >,
     ) -> bool {
         if !self.session_enabled || renderer.is_null() || src_texture.is_null() {
             return false;
@@ -1362,11 +1373,8 @@ impl StreamLut {
                 SDL_PROP_TEXTURE_COLORSPACE_NUMBER,
                 i64::from(SDL_COLORSPACE_UNKNOWN.0),
             ) as u32);
-            let src_sdr_white_point = SDL_GetFloatProperty(
-                tex_props,
-                SDL_PROP_TEXTURE_SDR_WHITE_POINT_FLOAT,
-                0.0,
-            );
+            let src_sdr_white_point =
+                SDL_GetFloatProperty(tex_props, SDL_PROP_TEXTURE_SDR_WHITE_POINT_FLOAT, 0.0);
             let src_hdr_headroom =
                 SDL_GetFloatProperty(tex_props, SDL_PROP_TEXTURE_HDR_HEADROOM_FLOAT, 1.0);
             let mut tex_w = 0.0f32;
@@ -1732,7 +1740,8 @@ impl StreamLut {
         warp: Option<(&WarpDraw, &mut Mesh)>,
     ) -> Option<*mut SDL_Texture> {
         // SAFETY: Caller guarantees `renderer` is live on this thread.
-        let target = unsafe { self.ensure_pool_src(renderer, width, height, kind, white_point, headroom) }?;
+        let target =
+            unsafe { self.ensure_pool_src(renderer, width, height, kind, white_point, headroom) }?;
 
         // SAFETY: Save and unconditionally restore render target (even if initial bind fails) and
         // GPU render state so SDL never leaves video, cursor, or overlays targeting the intermediate.
@@ -1920,7 +1929,10 @@ mod tests {
             has_warp: false,
             direct_materialize: false,
         });
-        assert_eq!(scrgb_p010.materialize, Some(IntermediateKind::Rgba64FloatLinear));
+        assert_eq!(
+            scrgb_p010.materialize,
+            Some(IntermediateKind::Rgba64FloatLinear)
+        );
         assert_eq!(scrgb_p010.src_mode, ColorMode::Lin709);
         assert_eq!(scrgb_p010.dst_mode, ColorMode::Lin709);
         assert!((scrgb_p010.input_unit_nits - 203.0).abs() < 1e-3);
@@ -1942,7 +1954,10 @@ mod tests {
             has_warp: false,
             direct_materialize: false,
         });
-        assert_eq!(edr_p010.materialize, Some(IntermediateKind::Rgba64FloatLinear));
+        assert_eq!(
+            edr_p010.materialize,
+            Some(IntermediateKind::Rgba64FloatLinear)
+        );
         assert!((edr_p010.input_unit_nits - 203.0).abs() < 1e-3);
         assert!((edr_p010.output_unit_nits - 203.0).abs() < 1e-3);
 
@@ -1998,7 +2013,7 @@ mod tests {
 
     #[test]
     fn plan_sdr_materialization_avoids_rgba32_on_linear_renderer_and_uses_abgr2101010_for_10bit_sdr()
-    {
+     {
         // 8-bit SDR NV12 on sRGB renderer -> RGBA32 SRGB intermediate.
         let sdr8 = plan_lut_pass(&LutPlanInput {
             backend: Backend::SdlGpu,
@@ -2055,11 +2070,17 @@ mod tests {
             has_warp: false,
             direct_materialize: false,
         });
-        assert_eq!(sdr_on_hdr.materialize, Some(IntermediateKind::Rgba64FloatLinear));
+        assert_eq!(
+            sdr_on_hdr.materialize,
+            Some(IntermediateKind::Rgba64FloatLinear)
+        );
         assert_eq!(sdr_on_hdr.src_mode, ColorMode::LinSrgb);
         assert_eq!(sdr_on_hdr.dst_mode, ColorMode::LinSrgb);
         // Scale ratio input_unit_nits / output_unit_nits == output_sdr_white (2.5375).
-        assert!(((sdr_on_hdr.input_unit_nits / sdr_on_hdr.output_unit_nits) - (203.0 / 80.0)).abs() < 1e-4);
+        assert!(
+            ((sdr_on_hdr.input_unit_nits / sdr_on_hdr.output_unit_nits) - (203.0 / 80.0)).abs()
+                < 1e-4
+        );
 
         // Existing RGBA32 texture on linear SDL_GPU renderer is hardware-decoded to LinSrgb on sample.
         let rgba32_on_linear = plan_lut_pass(&LutPlanInput {
@@ -2101,7 +2122,10 @@ mod tests {
             direct_materialize: false,
         });
         assert_eq!(pq_direct.materialize, None);
-        assert_eq!(pq_direct.d3d11_output, Some(IntermediateKind::Abgr2101010Hdr10));
+        assert_eq!(
+            pq_direct.d3d11_output,
+            Some(IntermediateKind::Abgr2101010Hdr10)
+        );
         assert_eq!(pq_direct.src_mode, ColorMode::Pq2020);
         assert_eq!(pq_direct.dst_mode, ColorMode::Pq2020);
 
@@ -2121,8 +2145,14 @@ mod tests {
             has_warp: false,
             direct_materialize: false,
         });
-        assert_eq!(pq_tonemap.materialize, Some(IntermediateKind::Rgba64FloatLinear));
-        assert_eq!(pq_tonemap.d3d11_output, Some(IntermediateKind::Rgba64FloatLinear));
+        assert_eq!(
+            pq_tonemap.materialize,
+            Some(IntermediateKind::Rgba64FloatLinear)
+        );
+        assert_eq!(
+            pq_tonemap.d3d11_output,
+            Some(IntermediateKind::Rgba64FloatLinear)
+        );
         assert_eq!(pq_tonemap.src_mode, ColorMode::Lin709);
         assert_eq!(pq_tonemap.dst_mode, ColorMode::Lin709);
         assert!((pq_tonemap.input_unit_nits - pq_tonemap.output_unit_nits).abs() < 1e-4);
@@ -2208,10 +2238,7 @@ mod tests {
 
     #[test]
     fn gpu_promotion_unknown_display_direct_materialize_and_pool_fallback() {
-        let dir = std::env::temp_dir().join(format!(
-            "nightjar-lut-b-fixes-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("nightjar-lut-b-fixes-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -2225,13 +2252,37 @@ mod tests {
             LutSlot::new(id_hdr, "HDR.cube", 33, true).unwrap(),
         );
         // Missing asset on disk must NOT trigger Auto -> GPU promotion.
-        assert!(!display_needs_gpu_for_lut(&store, &dir, "monitor-a", true, true));
+        assert!(!display_needs_gpu_for_lut(
+            &store,
+            &dir,
+            "monitor-a",
+            true,
+            true
+        ));
 
         std::fs::write(dir.join(format!("{id_hdr}.njlut")), b"stub").unwrap();
         // HDR-only LUT must NOT promote an SDR stream, nor an HDR stream on an SDR display.
-        assert!(!display_needs_gpu_for_lut(&store, &dir, "monitor-a", false, false));
-        assert!(!display_needs_gpu_for_lut(&store, &dir, "monitor-a", true, false));
-        assert!(display_needs_gpu_for_lut(&store, &dir, "monitor-a", true, true));
+        assert!(!display_needs_gpu_for_lut(
+            &store,
+            &dir,
+            "monitor-a",
+            false,
+            false
+        ));
+        assert!(!display_needs_gpu_for_lut(
+            &store,
+            &dir,
+            "monitor-a",
+            true,
+            false
+        ));
+        assert!(display_needs_gpu_for_lut(
+            &store,
+            &dir,
+            "monitor-a",
+            true,
+            true
+        ));
 
         store.set_slot(
             "monitor-a",
@@ -2240,10 +2291,17 @@ mod tests {
             LutSlot::new(id_sdr, "SDR.cube", 33, true).unwrap(),
         );
         std::fs::write(dir.join(format!("{id_sdr}.njlut")), b"stub").unwrap();
-        assert!(display_needs_gpu_for_lut(&store, &dir, "monitor-a", false, false));
+        assert!(display_needs_gpu_for_lut(
+            &store,
+            &dir,
+            "monitor-a",
+            false,
+            false
+        ));
 
         // Moving to an unknown display (empty ID) clears LUT eligibility immediately.
-        let mut stream_lut = StreamLut::new(store, dir.clone(), "monitor-a".into(), "Monitor A".into());
+        let mut stream_lut =
+            StreamLut::new(store, dir.clone(), "monitor-a".into(), "Monitor A".into());
         assert!(stream_lut.has_any_enabled_for_display());
         stream_lut.set_display(String::new(), String::new());
         assert!(!stream_lut.has_any_enabled_for_display());
@@ -2275,7 +2333,10 @@ mod tests {
             has_warp: false,
             direct_materialize: true,
         });
-        assert_eq!(d3d_sdr10.materialize, Some(IntermediateKind::Abgr2101010Srgb));
+        assert_eq!(
+            d3d_sdr10.materialize,
+            Some(IntermediateKind::Abgr2101010Srgb)
+        );
         assert_eq!(d3d_sdr10.src_mode, ColorMode::EncSdr);
 
         let d3d_hdr10p = plan_lut_pass(&LutPlanInput {
@@ -2293,7 +2354,10 @@ mod tests {
             has_warp: false,
             direct_materialize: true,
         });
-        assert_eq!(d3d_hdr10p.materialize, Some(IntermediateKind::Rgba64FloatLinear));
+        assert_eq!(
+            d3d_hdr10p.materialize,
+            Some(IntermediateKind::Rgba64FloatLinear)
+        );
         assert_eq!(d3d_hdr10p.src_mode, ColorMode::Lin709);
 
         let _ = std::fs::remove_dir_all(&dir);

@@ -736,6 +736,7 @@
     <string name="title_vulkan_front_buffer">Vulkan 前置緩衝區</string>
     <string name="summary_vulkan_front_buffer">在「最低延遲」模式下，使用 PyroWave 或「透過 Vulkan 算繪」可直接繪製到目前顯示的影像上。如果畫面撕裂或使用影格生成覆蓋層，請關閉此選項。</string>
     <string name="vulkan_front_buffer_unavailable">此串流無法使用前置緩衝區，已改用標準 Vulkan 呈現方式。</string>
+    <string name="vulkan_front_buffer_compression_unconfirmed">GPU 驅動程式仍啟用著幀緩衝區壓縮。若撕裂線處出現畫面異常，請關閉 Vulkan 前置緩衝區。</string>
     <string name="title_phase_lock">顯示相位鎖定</string>
     <string name="summary_phase_lock">向相容的電腦回報螢幕更新時序，讓畫面在掃描輸出前及時送達，在不增加延遲的情況下降低延遲與卡頓。除非螢幕更新時序不穩定，否則請保持開啟。</string>
     <string name="title_wifi_keepawake">保持 Wi-Fi 喚醒</string>
@@ -1096,4 +1097,7 @@
     <string name="ws_err_upload_publication_failed">主機無法儲存此檔案。請檢查目的地，然後重新傳送。</string>
     <string name="ws_state_expanded">已展開</string>
     <string name="ws_state_collapsed">已收合</string>
+    <string name="controller_studio_rumble_test">測試震動</string>
+    <string name="controller_studio_rumble_visual_only">測試震動（僅視覺）</string>
+    <string name="controller_studio_rumble_unsupported_a11y">測試震動。目前連接的控制器不支援震動，僅播放視覺預覽。</string>
 </resources>

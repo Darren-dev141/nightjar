@@ -389,6 +389,27 @@ public final class NightjarJni {
             byte[] clientCertificateDer, byte[] clientPrivateKeyPkcs8,
             String argument);
 
+    public static native String nativeApiWorkstationAgentStatus(
+            String address, int httpPort, int httpsPort,
+            String serverCertificatePem, String uniqueId,
+            byte[] clientCertificateDer, byte[] clientPrivateKeyPkcs8);
+
+    public static native String nativeApiWorkstationAgentAction(
+            String address, int httpPort, int httpsPort,
+            String serverCertificatePem, String uniqueId,
+            byte[] clientCertificateDer, byte[] clientPrivateKeyPkcs8,
+            String action);
+
+    public static native long dvrDownloadCreate();
+
+    public static native boolean dvrDownloadCancel(long transferId);
+
+    public static native String dvrDownloadRun(
+            long transferId, String address, int httpPort, int httpsPort,
+            String serverCertificatePem, String uniqueId,
+            byte[] clientCertificateDer, byte[] clientPrivateKeyPkcs8,
+            String clipId, String destPath, Object progressListener);
+
     public static native String hubSyncPolicy(String op, String argument);
 
     // --- File transfer (files.rs) ---

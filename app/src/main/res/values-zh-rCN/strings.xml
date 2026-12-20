@@ -736,6 +736,7 @@
     <string name="title_vulkan_front_buffer">Vulkan 前缓冲区</string>
     <string name="summary_vulkan_front_buffer">在“最低延迟”模式下，使用 PyroWave 或“通过 Vulkan 渲染”可直接绘制到当前显示的图像上。如果出现画面撕裂或使用帧生成叠加层，请关闭此选项。</string>
     <string name="vulkan_front_buffer_unavailable">此串流无法使用前缓冲区，已改用标准 Vulkan 呈现方式。</string>
+    <string name="vulkan_front_buffer_compression_unconfirmed">GPU 驱动仍启用着帧缓冲区压缩。如撕裂线处出现画面异常，请关闭 Vulkan 前缓冲区。</string>
     <string name="title_phase_lock">显示相位锁定</string>
     <string name="summary_phase_lock">向兼容的电脑报告屏幕刷新时序，使画面在扫描输出前及时到达，在不增加延迟的情况下降低延迟与卡顿。除非屏幕刷新时序不稳定，否则请保持开启。</string>
     <string name="title_wifi_keepawake">保持 Wi-Fi 唤醒</string>
@@ -1096,4 +1097,7 @@
     <string name="ws_err_upload_publication_failed">主机无法保存此文件。请检查目标位置，然后重新发送。</string>
     <string name="ws_state_expanded">已展开</string>
     <string name="ws_state_collapsed">已折叠</string>
+    <string name="controller_studio_rumble_test">测试震动</string>
+    <string name="controller_studio_rumble_visual_only">测试震动（仅视觉）</string>
+    <string name="controller_studio_rumble_unsupported_a11y">测试震动。当前连接的手柄不支持震动，仅播放视觉预览。</string>
 </resources>

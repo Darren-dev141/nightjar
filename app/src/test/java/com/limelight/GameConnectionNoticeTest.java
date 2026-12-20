@@ -46,9 +46,31 @@ public class GameConnectionNoticeTest {
     }
 
     @Test
+    public void defaultSettingsSuppressPoorConnectionBannerAndBatteryHint() {
+        Game game = streamingGame();
+        assertTrue(game.prefConfig.disableWarnings);
+        TextView notice = game.findViewById(R.id.notificationOverlay);
+        assertEquals(View.GONE, notice.getVisibility());
+
+        game.connectionStatusUpdate(MoonBridge.CONN_STATUS_POOR);
+        assertEquals("default disableWarnings suppresses poor connection banner",
+                View.GONE, notice.getVisibility());
+
+        game.setIntent(new Intent());
+        ShadowDialog.reset();
+        GameStreamUiSetup.maybeShowBatteryHint(game);
+        assertNull("default disableWarnings suppresses battery optimisation modal",
+                ShadowDialog.getLatestDialog());
+        assertFalse("suppressed hint does not burn one-time flag",
+                game.getSharedPreferences("stream_hints", Context.MODE_PRIVATE)
+                        .contains("battery_hint_shown"));
+    }
+
+    @Test
     public void firstStreamOnTvOrLeanbackDoesNotPromptForBatteryExemption() {
         for (String feature : new String[] {PackageManager.FEATURE_TELEVISION, PackageManager.FEATURE_LEANBACK}) {
             Game game = streamingGame();
+            game.prefConfig.disableWarnings = false;
             shadowOf(game.getPackageManager()).setSystemFeature(feature, true);
             GameStreamUiSetup.maybeShowBatteryHint(game);
             assertNull(feature, ShadowDialog.getLatestDialog());
@@ -61,6 +83,7 @@ public class GameConnectionNoticeTest {
     @Test
     public void phoneStillGetsTheBatteryHintOnceOnItsMainScreen() {
         Game game = streamingGame();
+        game.prefConfig.disableWarnings = false;
         game.setIntent(new Intent().putExtra(DualScreen.EXTRA_SECOND_SCREEN, true));
         GameStreamUiSetup.maybeShowBatteryHint(game);
         assertNull(ShadowDialog.getLatestDialog());
@@ -80,6 +103,7 @@ public class GameConnectionNoticeTest {
     @Test
     public void aPoorConnectionShowsTheWordWithTheWarnTriangleOnTheStreamScrim() {
         Game game = streamingGame();
+        game.prefConfig.disableWarnings = false;
         TextView notice = game.findViewById(R.id.notificationOverlay);
         assertEquals(View.GONE, notice.getVisibility());
 

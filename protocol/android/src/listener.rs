@@ -108,6 +108,53 @@ struct HostTimingScratch {
     array: ScratchByteArray,
 }
 
+#[derive(Default)]
+struct SpeakerScratch {
+    payload: Vec<u8>,
+    array: ScratchByteArray,
+}
+
+/// Encodes a 0x5533 controller speaker PCM block in place into `out` without steady-state
+/// heap allocation, matching `nightjar_core::control::haptics::encode` byte for byte.
+fn encode_speaker_pcm_into(
+    controller: u16,
+    sequence: u32,
+    samples: &[u8],
+    out: &mut Vec<u8>,
+) -> bool {
+    let frames = samples.len() / haptics::FRAME_BYTES;
+    if controller >= 16
+        || !samples.len().is_multiple_of(haptics::FRAME_BYTES)
+        || !(1..=haptics::MAX_FRAMES).contains(&frames)
+    {
+        return false;
+    }
+    let needed = haptics::HEADER_BYTES + samples.len();
+    out.clear();
+    if out.capacity() < needed {
+        out.reserve(needed);
+    }
+    let ctrl = controller.to_le_bytes();
+    let seq = sequence.to_le_bytes();
+    let frame_count = (frames as u16).to_le_bytes();
+    out.extend_from_slice(&[
+        1,
+        1,
+        ctrl[0],
+        ctrl[1],
+        seq[0],
+        seq[1],
+        seq[2],
+        seq[3],
+        frame_count[0],
+        frame_count[1],
+        0,
+        0,
+    ]);
+    out.extend_from_slice(samples);
+    true
+}
+
 const MAX_SCRATCH_LEAD: usize = 3;
 
 fn call_with_lead(
@@ -144,7 +191,7 @@ pub struct Events {
     /// Reusable `byte[]` buffers for high-rate (200-250 Hz / per-frame) control callbacks whose
     /// Java receivers copy or parse synchronously before returning.
     haptics_scratch: Mutex<ScratchByteArray>,
-    speaker_scratch: Mutex<ScratchByteArray>,
+    speaker_scratch: Mutex<SpeakerScratch>,
     steam_haptic_scratch: Mutex<ScratchByteArray>,
     host_timing_scratch: Mutex<HostTimingScratch>,
 }
@@ -157,7 +204,7 @@ impl Events {
             started: AtomicBool::new(false),
             termination: Mutex::new(TerminationGate::new()),
             haptics_scratch: Mutex::new(ScratchByteArray::default()),
-            speaker_scratch: Mutex::new(ScratchByteArray::default()),
+            speaker_scratch: Mutex::new(SpeakerScratch::default()),
             steam_haptic_scratch: Mutex::new(ScratchByteArray::default()),
             host_timing_scratch: Mutex::new(HostTimingScratch::default()),
         }
@@ -225,6 +272,27 @@ impl Events {
         b.with_env(|env| {
             let arr = array.fill(env, payload, false)?;
             b.void(env, b.m.host_timing, &[bridge::object(arr.as_obj())]);
+            Ok(())
+        });
+    }
+
+    fn speaker_callback(&self, controller: u16, sequence: u32, samples: &[u8]) {
+        let b = &self.bridge;
+        let mut guard = self
+            .speaker_scratch
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let SpeakerScratch { payload, array } = &mut *guard;
+        if !encode_speaker_pcm_into(controller, sequence, samples, payload) {
+            return;
+        }
+        b.with_env(|env| {
+            let arr = array.fill(env, payload, true)?;
+            b.void(
+                env,
+                b.m.controller_audio,
+                &[bridge::int(0x5533), bridge::object(arr.as_obj())],
+            );
             Ok(())
         });
     }
@@ -540,15 +608,7 @@ impl Listener for Events {
                 );
             }
             ControlEvent::ControllerSpeaker(pcm) => {
-                if let Some(payload) = haptics::encode(pcm.controller, pcm.sequence, &pcm.samples) {
-                    self.scratch_bytes_callback(
-                        &self.speaker_scratch,
-                        true,
-                        m.controller_audio,
-                        &[bridge::int(0x5533)],
-                        &payload,
-                    );
-                }
+                self.speaker_callback(pcm.controller, pcm.sequence, &pcm.samples);
             }
             ControlEvent::ControllerAudioControl(payload) => {
                 self.bytes_callback(m.controller_audio, Some(bridge::int(0x5535)), &payload);
@@ -771,20 +831,38 @@ impl Listener for Events {
             }
             ControlEvent::QuickSuspend(state) => {
                 let (ints, since_ms) = extras::quick_suspend_args(&state);
-                let mut args: Vec<_> = ints.into_iter().map(bridge::int).collect();
-                args.push(bridge::long(since_ms));
+                let args = [
+                    bridge::int(ints[0]),
+                    bridge::int(ints[1]),
+                    bridge::int(ints[2]),
+                    bridge::int(ints[3]),
+                    bridge::long(since_ms),
+                ];
                 b.post(m.quick_suspend, &args);
             }
             ControlEvent::StreamDvrState(state) => {
                 let (ints, longs) = extras::dvr_state_args(&state);
-                let mut args: Vec<_> = ints.into_iter().map(bridge::int).collect();
-                args.extend(longs.into_iter().map(bridge::long));
+                let args = [
+                    bridge::int(ints[0]),
+                    bridge::int(ints[1]),
+                    bridge::int(ints[2]),
+                    bridge::int(ints[3]),
+                    bridge::int(ints[4]),
+                    bridge::int(ints[5]),
+                    bridge::long(longs[0]),
+                    bridge::long(longs[1]),
+                ];
                 b.post(m.dvr_state, &args);
             }
             ControlEvent::StreamDvrClip(clip) => {
                 let (ints, bytes) = extras::dvr_clip_args(&clip);
-                let mut args: Vec<_> = ints.into_iter().map(bridge::int).collect();
-                args.push(bridge::long(bytes));
+                let args = [
+                    bridge::int(ints[0]),
+                    bridge::int(ints[1]),
+                    bridge::int(ints[2]),
+                    bridge::int(ints[3]),
+                    bridge::long(bytes),
+                ];
                 b.post(m.dvr_clip, &args);
             }
             // The curtain's rules run here (launch_curtain.rs); Java reads the result.
@@ -1044,5 +1122,34 @@ mod tests {
         );
         assert_eq!(buf.as_ptr(), ptr_before);
         assert_eq!(buf.capacity(), cap_before);
+    }
+
+    #[test]
+    fn encode_speaker_pcm_into_matches_haptics_encode_and_reuses_capacity() {
+        let samples = vec![0x3Au8; haptics::MAX_FRAMES * haptics::FRAME_BYTES];
+        let mut buf = Vec::with_capacity(haptics::MAX_PAYLOAD);
+        let ptr_before = buf.as_ptr();
+        let cap_before = buf.capacity();
+
+        assert!(encode_speaker_pcm_into(3, 98_765, &samples, &mut buf));
+        assert_eq!(buf, haptics::encode(3, 98_765, &samples).unwrap());
+        assert_eq!(buf.as_ptr(), ptr_before);
+        assert_eq!(buf.capacity(), cap_before);
+
+        assert!(encode_speaker_pcm_into(0, 1, &[1, 2, 3, 4], &mut buf));
+        assert_eq!(buf, haptics::encode(0, 1, &[1, 2, 3, 4]).unwrap());
+        assert_eq!(buf.as_ptr(), ptr_before);
+        assert_eq!(buf.capacity(), cap_before);
+
+        // Invalid inputs match haptics::encode rejection.
+        assert!(!encode_speaker_pcm_into(16, 0, &[0; 4], &mut buf));
+        assert!(!encode_speaker_pcm_into(0, 0, &[], &mut buf));
+        assert!(!encode_speaker_pcm_into(0, 0, &[0; 5], &mut buf));
+        assert!(!encode_speaker_pcm_into(
+            0,
+            0,
+            &vec![0u8; (haptics::MAX_FRAMES + 1) * haptics::FRAME_BYTES],
+            &mut buf
+        ));
     }
 }

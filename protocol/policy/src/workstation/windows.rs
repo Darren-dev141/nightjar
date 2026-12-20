@@ -565,10 +565,7 @@ impl WindowController {
         self.session.stop_clipboard();
     }
 
-    pub fn begin_webauthn(
-        &mut self,
-        stamp: FrameStamp,
-    ) -> Result<super::WebAuthnBinding, Refusal> {
+    pub fn begin_webauthn(&mut self, stamp: FrameStamp) -> Result<super::WebAuthnBinding, Refusal> {
         self.session.begin_webauthn(stamp)
     }
 

@@ -9,25 +9,29 @@
 //! frames, so Nightjar buffers nothing more for them.
 
 use std::cell::{Cell, UnsafeCell};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use windows::core::{implement, Interface, GUID, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, E_INVALIDARG, HANDLE, PROPERTYKEY, WAIT_OBJECT_0};
 use windows::Win32::Media::Audio::{
-    eCapture, eConsole, eRender, EDataFlow, ERole, IAudioSessionControl2, IAudioSessionManager2,
-    IMMDevice, IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl,
-    MMDeviceEnumerator, DEVICE_STATE, DEVICE_STATE_ACTIVE, PKEY_AudioEndpoint_FormFactor,
-    WAVEFORMATEX, WAVE_FORMAT_PCM, Headphones, Headset,
+    DEVICE_STATE, DEVICE_STATE_ACTIVE, EDataFlow, ERole, Headphones, Headset,
+    IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
+    IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator,
+    PKEY_AudioEndpoint_FormFactor, WAVE_FORMAT_PCM, WAVEFORMATEX, eCapture, eConsole, eRender,
 };
 use windows::Win32::Media::DxMediaObjects::{
-    IMediaBuffer, IMediaBuffer_Impl, IMediaObject, DMO_MEDIA_TYPE, DMO_OUTPUT_DATA_BUFFER, DMO_OUTPUT_DATA_BUFFERF_INCOMPLETE,
+    DMO_MEDIA_TYPE, DMO_OUTPUT_DATA_BUFFER, DMO_OUTPUT_DATA_BUFFERF_INCOMPLETE, IMediaBuffer,
+    IMediaBuffer_Impl, IMediaObject,
 };
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, STGM_READ};
-use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject, INFINITE};
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+use windows::Win32::System::Com::{
+    CLSCTX_ALL, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+    CoTaskMemFree, CoUninitialize, STGM_READ,
+};
+use windows::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent, WaitForSingleObject};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+use windows::core::{GUID, Interface, PCWSTR, implement};
 
 use super::mic_dsp::Choice;
 
@@ -39,18 +43,36 @@ const MEDIASUBTYPE_PCM: GUID = GUID::from_u128(0x00000001_0000_0010_8000_00aa003
 const FORMAT_WAVEFORMATEX: GUID = GUID::from_u128(0x05589f81_c356_11ce_bf01_00aa0055595a);
 /// wmcodecdsp.h's MFPKEY_WMAAECMA_* keys share this format id.
 const WMAAECMA: GUID = GUID::from_u128(0x6f52c567_0360_4bd2_9617_ccbf1421c939);
-const SYSTEM_MODE: PROPERTYKEY = PROPERTYKEY { fmtid: WMAAECMA, pid: 2 };
-const DEVICE_INDEXES: PROPERTYKEY = PROPERTYKEY { fmtid: WMAAECMA, pid: 4 };
+const SYSTEM_MODE: PROPERTYKEY = PROPERTYKEY {
+    fmtid: WMAAECMA,
+    pid: 2,
+};
+const DEVICE_INDEXES: PROPERTYKEY = PROPERTYKEY {
+    fmtid: WMAAECMA,
+    pid: 4,
+};
 /// AEC_SYSTEM_MODE's SINGLE_CHANNEL_AEC: one microphone, echo cancellation on.
 const SINGLE_CHANNEL_AEC: i32 = 0;
 /// MFPKEY_WMAAECMA_FEATURE_MODE (VT_BOOL): the DSP takes the FEATR_* properties only with it on.
-const FEATURE_MODE: PROPERTYKEY = PROPERTYKEY { fmtid: WMAAECMA, pid: 5 };
+const FEATURE_MODE: PROPERTYKEY = PROPERTYKEY {
+    fmtid: WMAAECMA,
+    pid: 5,
+};
 /// MFPKEY_WMAAECMA_FEATR_NS (VT_I4): the DSP's noise suppression, 1 on (its default) or 0 off.
-const FEATR_NS: PROPERTYKEY = PROPERTYKEY { fmtid: WMAAECMA, pid: 8 };
+const FEATR_NS: PROPERTYKEY = PROPERTYKEY {
+    fmtid: WMAAECMA,
+    pid: 8,
+};
 /// MFPKEY_WMAAECMA_FEATR_AGC (VT_BOOL): the DSP's automatic gain, off by default.
-const FEATR_AGC: PROPERTYKEY = PROPERTYKEY { fmtid: WMAAECMA, pid: 9 };
+const FEATR_AGC: PROPERTYKEY = PROPERTYKEY {
+    fmtid: WMAAECMA,
+    pid: 9,
+};
 /// What the DSP does without feature mode.
-const DEFAULT_FEATURES: Choice = Choice { noise_suppression: true, auto_gain: false };
+const DEFAULT_FEATURES: Choice = Choice {
+    noise_suppression: true,
+    auto_gain: false,
+};
 
 /// FEATR_NS's and FEATR_AGC's values for `choice`, or none when it is what the DSP does anyway,
 /// so that a microphone with the DSP's own defaults opens exactly as it did before the settings.
@@ -71,9 +93,14 @@ pub fn private_output() -> bool {
     // SAFETY: COM calls on this thread's apartment.
     unsafe {
         let result = (|| -> windows::core::Result<bool> {
-            let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let speakers = enumerator.GetDefaultAudioEndpoint(eRender, eConsole)?;
-            let form = i32::try_from(&speakers.OpenPropertyStore(STGM_READ)?.GetValue(&PKEY_AudioEndpoint_FormFactor)?)?;
+            let form = i32::try_from(
+                &speakers
+                    .OpenPropertyStore(STGM_READ)?
+                    .GetValue(&PKEY_AudioEndpoint_FormFactor)?,
+            )?;
             Ok(form == Headphones.0 || form == Headset.0)
         })();
         result.unwrap_or_else(|error| {
@@ -123,7 +150,11 @@ impl IMediaBuffer_Impl for Buffer_Impl {
         Ok(unsafe { &*self.data.get() }.len() as u32)
     }
 
-    fn GetBufferAndLength(&self, buffer: *mut *mut u8, length: *mut u32) -> windows::core::Result<()> {
+    fn GetBufferAndLength(
+        &self,
+        buffer: *mut *mut u8,
+        length: *mut u32,
+    ) -> windows::core::Result<()> {
         // SAFETY: the DMO passes valid out pointers or null.
         unsafe {
             if !buffer.is_null() {
@@ -138,7 +169,10 @@ impl IMediaBuffer_Impl for Buffer_Impl {
 }
 
 /// The index of the default endpoint of `flow` among the active ones.
-unsafe fn default_index(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> windows::core::Result<(u32, IMMDevice)> {
+unsafe fn default_index(
+    enumerator: &IMMDeviceEnumerator,
+    flow: EDataFlow,
+) -> windows::core::Result<(u32, IMMDevice)> {
     // SAFETY: COM apartment initialized on calling thread; COM calls are valid for `enumerator`.
     unsafe {
         let id = |device: &IMMDevice| -> windows::core::Result<String> {
@@ -155,7 +189,10 @@ unsafe fn default_index(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> wi
                 return Ok((index, default));
             }
         }
-        Err(windows::core::Error::new(E_INVALIDARG, "the default device is not among the active ones"))
+        Err(windows::core::Error::new(
+            E_INVALIDARG,
+            "the default device is not among the active ones",
+        ))
     }
 }
 
@@ -166,7 +203,10 @@ unsafe fn keep_other_sounds(device: &IMMDevice) -> windows::core::Result<()> {
     // SAFETY: `device` is a live COM audio endpoint on this COM-initialized thread.
     unsafe {
         let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None)?;
-        manager.GetAudioSessionControl(None, 0)?.cast::<IAudioSessionControl2>()?.SetDuckingPreference(true)
+        manager
+            .GetAudioSessionControl(None, 0)?
+            .cast::<IAudioSessionControl2>()?
+            .SetDuckingPreference(true)
     }
 }
 
@@ -175,16 +215,22 @@ unsafe fn keep_other_sounds(device: &IMMDevice) -> windows::core::Result<()> {
 unsafe fn open_dsp(choice: Choice) -> windows::core::Result<IMediaObject> {
     // SAFETY: COM apartment initialized on calling thread; `format` outlives `SetOutputType`.
     unsafe {
-        let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         let (capture, _) = default_index(&enumerator, eCapture)?;
         let (render, speakers) = default_index(&enumerator, eRender)?;
         if let Err(error) = keep_other_sounds(&speakers) {
-            eprintln!("nightjar: Windows may turn the stream's sound down while the microphone runs ({error})");
+            eprintln!(
+                "nightjar: Windows may turn the stream's sound down while the microphone runs ({error})"
+            );
         }
         let dsp: IMediaObject = CoCreateInstance(&CLSID_CWMAUDIOAEC, None, CLSCTX_INPROC_SERVER)?;
         let properties: IPropertyStore = dsp.cast()?;
         properties.SetValue(&SYSTEM_MODE, &PROPVARIANT::from(SINGLE_CHANNEL_AEC))?;
-        properties.SetValue(&DEVICE_INDEXES, &PROPVARIANT::from(device_indexes(render, capture)))?;
+        properties.SetValue(
+            &DEVICE_INDEXES,
+            &PROPVARIANT::from(device_indexes(render, capture)),
+        )?;
         // Before the output type, as the DSP reads them when it sets up its processing.
         if let Some((noise_suppression, auto_gain)) = features(choice) {
             properties.SetValue(&FEATURE_MODE, &PROPVARIANT::from(true))?;
@@ -291,8 +337,16 @@ impl IMMNotificationClient_Impl for DefaultDeviceWatch_Impl {
     fn OnDeviceRemoved(&self, _: &PCWSTR) -> windows::core::Result<()> {
         Ok(())
     }
-    fn OnDefaultDeviceChanged(&self, flow: EDataFlow, role: ERole, _: &PCWSTR) -> windows::core::Result<()> {
-        if !self.stopped.load(Ordering::Acquire) && (flow == eRender || flow == eCapture) && role == eConsole {
+    fn OnDefaultDeviceChanged(
+        &self,
+        flow: EDataFlow,
+        role: ERole,
+        _: &PCWSTR,
+    ) -> windows::core::Result<()> {
+        if !self.stopped.load(Ordering::Acquire)
+            && (flow == eRender || flow == eCapture)
+            && role == eConsole
+        {
             self.changed.store(true, Ordering::Release);
             if let Some(wake) = &self.wake {
                 wake();
@@ -316,12 +370,19 @@ impl NotificationRegistration {
         stopped: Arc<AtomicBool>,
         wake: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Option<Self> {
-        let client: IMMNotificationClient = DefaultDeviceWatch { changed, stopped, wake }.into();
+        let client: IMMNotificationClient = DefaultDeviceWatch {
+            changed,
+            stopped,
+            wake,
+        }
+        .into();
         // SAFETY: COM is initialized on the calling thread; paired with unregister on drop.
         unsafe {
             let enumerator: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-            enumerator.RegisterEndpointNotificationCallback(&client).ok()?;
+            enumerator
+                .RegisterEndpointNotificationCallback(&client)
+                .ok()?;
             Some(Self { enumerator, client })
         }
     }
@@ -346,7 +407,9 @@ unsafe impl Sync for StopEvent {}
 impl StopEvent {
     fn new() -> Option<Self> {
         // SAFETY: creating a plain unnamed manual-reset event owned by `StopEvent`.
-        unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.ok().map(Self)
+        unsafe { CreateEventW(None, true, false, PCWSTR::null()) }
+            .ok()
+            .map(Self)
     }
 
     fn signal(&self) {
@@ -388,7 +451,9 @@ impl DefaultAudioWatch {
             .name("nightjar-mic-watch".into())
             .spawn(move || {
                 let _com = Com::init();
-                let Some(_reg) = NotificationRegistration::install(changed, thread_stopped, Some(wake)) else {
+                let Some(_reg) =
+                    NotificationRegistration::install(changed, thread_stopped, Some(wake))
+                else {
                     return;
                 };
                 let _ = thread_stop.wait(INFINITE);
@@ -438,9 +503,9 @@ impl VoiceCapture {
                 let _done = super::microphone::CompletionGuard::new(thread_completion);
                 let _com = Com::init();
                 let default_changed = Arc::new(AtomicBool::new(false));
-                let wake_on_change = thread_stop_event.clone().map(|event| {
-                    Arc::new(move || event.signal()) as Arc<dyn Fn() + Send + Sync>
-                });
+                let wake_on_change = thread_stop_event
+                    .clone()
+                    .map(|event| Arc::new(move || event.signal()) as Arc<dyn Fn() + Send + Sync>);
                 let _watch = NotificationRegistration::install(
                     default_changed.clone(),
                     thread_stop.clone(),
@@ -458,7 +523,11 @@ impl VoiceCapture {
                     }
                 };
                 // 100 ms of output, more than one call ever gives.
-                let buffer: IMediaBuffer = Buffer { data: UnsafeCell::new(vec![0; RATE as usize / 5]), length: Cell::new(0) }.into();
+                let buffer: IMediaBuffer = Buffer {
+                    data: UnsafeCell::new(vec![0; RATE as usize / 5]),
+                    length: Cell::new(0),
+                }
+                .into();
                 let frame = RATE as usize / 100;
                 let mut samples: Vec<f32> = Vec::with_capacity(frame * 4);
                 let mut drain = DrainTracker::default();
@@ -503,18 +572,24 @@ impl VoiceCapture {
                         let mut status = 0;
                         // SAFETY: the output buffer and status outlive the call.
                         let result = unsafe { dsp.ProcessOutput(0, &mut output, &mut status) };
-                        let more = output[0].dwStatus & DMO_OUTPUT_DATA_BUFFERF_INCOMPLETE.0 as u32 != 0;
+                        let more =
+                            output[0].dwStatus & DMO_OUTPUT_DATA_BUFFERF_INCOMPLETE.0 as u32 != 0;
                         // SAFETY: the reference given to the DMO above.
                         unsafe { std::mem::ManuallyDrop::drop(&mut output[0].pBuffer) };
                         if let Err(error) = result {
-                            break 'run Some(format!("Microphone echo cancellation failed: {error}"));
+                            break 'run Some(format!(
+                                "Microphone echo cancellation failed: {error}"
+                            ));
                         }
                         let (mut data, mut length) = (std::ptr::null_mut(), 0);
                         // SAFETY: our own buffer, read on this thread.
                         unsafe {
                             let _ = buffer.GetBufferAndLength(Some(&mut data), Some(&mut length));
                             if length >= 2 && !data.is_null() {
-                                let pcm = std::slice::from_raw_parts(data.cast::<i16>(), length as usize / 2);
+                                let pcm = std::slice::from_raw_parts(
+                                    data.cast::<i16>(),
+                                    length as usize / 2,
+                                );
                                 samples.extend(pcm.iter().map(|&s| f32::from(s) / 32768.0));
                             }
                             let _ = buffer.SetLength(0);
@@ -524,7 +599,10 @@ impl VoiceCapture {
                             DrainAction::Done => break,
                             DrainAction::Stop => break 'run None,
                             DrainAction::Stalled => {
-                                break 'run Some("Microphone echo cancellation stalled: empty incomplete output".into());
+                                break 'run Some(
+                                    "Microphone echo cancellation stalled: empty incomplete output"
+                                        .into(),
+                                );
                             }
                         }
                     }
@@ -553,7 +631,11 @@ impl VoiceCapture {
             })
             .map_err(|error| format!("Could not start the microphone: {error}"))?;
         match ready_rx.recv_timeout(Duration::from_secs(10)) {
-            Ok(Ok(())) => Ok(Self { stop, stop_event, completion }),
+            Ok(Ok(())) => Ok(Self {
+                stop,
+                stop_event,
+                completion,
+            }),
             Ok(Err(error)) => {
                 if !completion.wait_timeout(Duration::from_secs(2)) {
                     super::microphone::note_voice_retiring(completion);
@@ -567,7 +649,10 @@ impl VoiceCapture {
                     ev.signal();
                 }
                 super::microphone::note_voice_retiring(completion);
-                Err("the voice capture thread (nightjar-voice-capture) did not start within 10 s".into())
+                Err(
+                    "the voice capture thread (nightjar-voice-capture) did not start within 10 s"
+                        .into(),
+                )
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 if !completion.wait_timeout(Duration::from_secs(2)) {
@@ -598,13 +683,21 @@ mod tests {
     /// The DSP's defaults (noise suppression on, automatic gain off) leave its properties as they
     /// were; anything else sets both, with feature mode, in the types wmcodecdsp.h gives.
     #[test]
-    fn noise_suppression_and_automatic_gain_go_to_the_dsp_only_when_they_differ_from_its_defaults() {
-        let choice = |noise_suppression, auto_gain| Choice { noise_suppression, auto_gain };
+    fn noise_suppression_and_automatic_gain_go_to_the_dsp_only_when_they_differ_from_its_defaults()
+    {
+        let choice = |noise_suppression, auto_gain| Choice {
+            noise_suppression,
+            auto_gain,
+        };
         assert_eq!(features(choice(true, false)), None);
         assert_eq!(features(choice(false, false)), Some((0, false)));
         assert_eq!(features(choice(true, true)), Some((1, true)));
         assert_eq!(features(choice(false, true)), Some((0, true)));
-        assert_eq!((FEATURE_MODE.pid, FEATR_NS.pid, FEATR_AGC.pid), (5, 8, 9), "PID_FIRST_USABLE + 3, + 6 and + 7");
+        assert_eq!(
+            (FEATURE_MODE.pid, FEATR_NS.pid, FEATR_AGC.pid),
+            (5, 8, 9),
+            "PID_FIRST_USABLE + 3, + 6 and + 7"
+        );
     }
 
     #[test]
@@ -636,24 +729,44 @@ mod tests {
         for _ in 0..MAX_DRAIN_CALLS - 1 {
             assert_eq!(capped.step(true, 320, false), DrainAction::Continue);
         }
-        assert_eq!(capped.step(true, 320, false), DrainAction::Done, "yields at cap");
+        assert_eq!(
+            capped.step(true, 320, false),
+            DrainAction::Done,
+            "yields at cap"
+        );
         capped.begin_wake();
-        assert_eq!(capped.step(true, 320, false), DrainAction::Continue, "next wake gets a fresh budget");
+        assert_eq!(
+            capped.step(true, 320, false),
+            DrainAction::Continue,
+            "next wake gets a fresh budget"
+        );
         // Transient empty INCOMPLETE polls yield for the next wake and reset when audio arrives;
         // only sustained empty INCOMPLETE across MAX_ZERO_INCOMPLETE wakes stalls.
         let mut stalled = DrainTracker::default();
         for _ in 0..MAX_ZERO_INCOMPLETE - 1 {
             stalled.begin_wake();
-            assert_eq!(stalled.step(true, 0, false), DrainAction::Done, "transient empty yields");
+            assert_eq!(
+                stalled.step(true, 0, false),
+                DrainAction::Done,
+                "transient empty yields"
+            );
         }
         stalled.begin_wake();
-        assert_eq!(stalled.step(false, 320, false), DrainAction::Done, "audio resets zero_incomplete streak");
+        assert_eq!(
+            stalled.step(false, 320, false),
+            DrainAction::Done,
+            "audio resets zero_incomplete streak"
+        );
         for _ in 0..MAX_ZERO_INCOMPLETE - 1 {
             stalled.begin_wake();
             assert_eq!(stalled.step(true, 0, false), DrainAction::Done);
         }
         stalled.begin_wake();
-        assert_eq!(stalled.step(true, 0, false), DrainAction::Stalled, "sustained empty INCOMPLETE stalls");
+        assert_eq!(
+            stalled.step(true, 0, false),
+            DrainAction::Stalled,
+            "sustained empty INCOMPLETE stalls"
+        );
     }
 
     #[test]
@@ -676,7 +789,13 @@ mod tests {
     #[ignore = "needs a microphone and speakers: opens the DSP on this PC's default devices for half a second"]
     fn the_voice_capture_dsp_opens_and_gives_ten_millisecond_frames() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let capture = VoiceCapture::start(DEFAULT_FEATURES, move |frame| tx.send(frame.len()).is_ok(), || {}, |error| panic!("{error}")).unwrap();
+        let capture = VoiceCapture::start(
+            DEFAULT_FEATURES,
+            move |frame| tx.send(frame.len()).is_ok(),
+            || {},
+            |error| panic!("{error}"),
+        )
+        .unwrap();
         std::thread::sleep(Duration::from_millis(500));
         drop(capture);
         let lengths: Vec<usize> = rx.try_iter().collect();

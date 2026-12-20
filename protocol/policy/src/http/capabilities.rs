@@ -132,7 +132,6 @@ impl HostCapabilities {
         evidence.folders_offered = listed("folders");
         evidence.folder_permission = native.files.shared_folders;
         evidence.coop_offered = listed("coop");
-        evidence.neural_offered = listed("neural.frame_generation");
         evidence.view_permission = native.capabilities.permissions.view;
         // Starting one takes the launch permission, so it is offered only with that.
         evidence.mic_only_offered =
@@ -165,6 +164,15 @@ impl HostCapabilities {
             && listed(rubylight_native_api::feature::WORKSTATION_WORKSPACES);
         evidence.workstation_control_offered = native.capabilities.api_version == 1
             && listed(rubylight_native_api::feature::WORKSTATION_CONTROL);
+        evidence.privacy_curtain_offered = listed(rubylight_native_api::feature::PRIVACY_CURTAIN)
+            && (permissions.view || permissions.launch);
+        evidence.monitor_switch_offered = listed(rubylight_native_api::feature::MONITOR_SWITCH)
+            && (permissions.view || permissions.launch);
+        evidence.dvr_download_offered = listed(rubylight_native_api::feature::DVR_DOWNLOAD)
+            && (permissions.view || permissions.launch);
+        evidence.workstation_agent_offered =
+            listed(rubylight_native_api::feature::WORKSTATION_AGENT)
+                && (permissions.view || permissions.launch || permissions.host_control);
         Self::from_evidence(evidence)
     }
 

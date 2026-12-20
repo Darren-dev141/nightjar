@@ -20,6 +20,7 @@ const MAX_IMAGE_RGBA_BYTES: usize = 32 * 1024 * 1024;
 
 /// Windows UTF-16 clipboard text limit, including the terminating NUL, in bytes.
 const MAX_TEXT_UTF16_BYTES: usize = 1024 * 1024;
+const MAX_TEXT_UTF16_UNITS: usize = MAX_TEXT_UTF16_BYTES / 2 - 1;
 const MAX_FILES: usize = 128;
 const MAX_FILE_NAME_UTF16: usize = 255;
 const FILE_ENTRY_FIXED_BYTES: usize = 64 + 2;
@@ -73,7 +74,7 @@ impl Item {
         }
     }
 
-    pub(super) fn encode(&self) -> Result<Zeroizing<Vec<u8>>, super::Error> {
+    pub(super) fn encoded_len(&self) -> Result<usize, super::Error> {
         self.validate()?;
         match self {
             Self::Text(text) => {
@@ -83,30 +84,19 @@ impl Item {
                 if length > MAX_ITEM_BYTES {
                     return Err(super::Error::Invalid);
                 }
-                let mut out = Zeroizing::new(Vec::with_capacity(length));
-                out.push(ITEM_KIND_TEXT);
-                out.extend_from_slice(text.as_bytes());
-                Ok(out)
+                Ok(length)
             }
-            Self::Image {
-                width,
-                height,
-                rgba,
-            } => {
+            Self::Image { rgba, .. } => {
                 let length = IMAGE_PREFIX_BYTES
                     .checked_add(rgba.len())
                     .ok_or(super::Error::Invalid)?;
                 if length > MAX_ITEM_BYTES {
                     return Err(super::Error::Invalid);
                 }
-                let mut out = Zeroizing::new(Vec::with_capacity(length));
-                out.push(ITEM_KIND_IMAGE);
-                out.extend_from_slice(&width.to_le_bytes());
-                out.extend_from_slice(&height.to_le_bytes());
-                out.extend_from_slice(rgba);
-                Ok(out)
+                Ok(length)
             }
             Self::Files(entries) => {
+                let _ = u16::try_from(entries.len()).map_err(|_| super::Error::Invalid)?;
                 let mut length = 3usize;
                 for entry in entries {
                     if u16::try_from(entry.name.len()).is_err() {
@@ -120,8 +110,29 @@ impl Item {
                         return Err(super::Error::Invalid);
                     }
                 }
-                let count = u16::try_from(entries.len()).map_err(|_| super::Error::Invalid)?;
-                let mut out = Zeroizing::new(Vec::with_capacity(length));
+                Ok(length)
+            }
+        }
+    }
+
+    pub(super) fn encode_into(&self, out: &mut Vec<u8>) {
+        match self {
+            Self::Text(text) => {
+                out.push(ITEM_KIND_TEXT);
+                out.extend_from_slice(text.as_bytes());
+            }
+            Self::Image {
+                width,
+                height,
+                rgba,
+            } => {
+                out.push(ITEM_KIND_IMAGE);
+                out.extend_from_slice(&width.to_le_bytes());
+                out.extend_from_slice(&height.to_le_bytes());
+                out.extend_from_slice(rgba);
+            }
+            Self::Files(entries) => {
+                let count = entries.len() as u16;
                 out.push(ITEM_KIND_FILES);
                 out.extend_from_slice(&count.to_le_bytes());
                 for entry in entries {
@@ -130,16 +141,35 @@ impl Item {
                     out.extend_from_slice(&entry.version.to_le_bytes());
                     out.extend_from_slice(&entry.size.to_le_bytes());
                     out.extend_from_slice(&entry.sha256);
-                    let name_len =
-                        u16::try_from(entry.name.len()).map_err(|_| super::Error::Invalid)?;
+                    let name_len = entry.name.len() as u16;
                     out.extend_from_slice(&name_len.to_le_bytes());
                     out.extend_from_slice(entry.name.as_bytes());
                 }
-                Ok(out)
             }
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn encode(&self) -> Result<Zeroizing<Vec<u8>>, super::Error> {
+        let length = self.encoded_len()?;
+        let mut out = Zeroizing::new(Vec::with_capacity(length));
+        self.encode_into(&mut out);
+        Ok(out)
+    }
+
+    pub(super) fn decode_owned(bytes: Zeroizing<Vec<u8>>) -> Result<Self, super::Error> {
+        if bytes.is_empty() || bytes.len() > MAX_ITEM_BYTES {
+            return Err(super::Error::Invalid);
+        }
+        match bytes[0] {
+            ITEM_KIND_TEXT => decode_text_owned(bytes),
+            ITEM_KIND_IMAGE => decode_image_owned(bytes),
+            ITEM_KIND_FILES => decode_files(&bytes),
+            _ => Err(super::Error::Invalid),
+        }
+    }
+
+    #[cfg(test)]
     pub(super) fn decode(bytes: &[u8]) -> Result<Self, super::Error> {
         if bytes.is_empty() || bytes.len() > MAX_ITEM_BYTES {
             return Err(super::Error::Invalid);
@@ -186,11 +216,16 @@ fn valid_text(text: &str) -> bool {
     if text.is_empty() || text.as_bytes().contains(&0) {
         return false;
     }
-    let units = text.encode_utf16().count();
-    units
-        .checked_add(1)
-        .and_then(|units_with_nul| units_with_nul.checked_mul(2))
-        .is_some_and(|bytes| bytes <= MAX_TEXT_UTF16_BYTES)
+    // Each UTF-8 codepoint encodes to at most as many UTF-16 units as UTF-8 bytes
+    // (1->1, 2->1, 3->1, 4->2) and at least ceil(len / 3) UTF-16 units.
+    let len = text.len();
+    if len <= MAX_TEXT_UTF16_UNITS {
+        return true;
+    }
+    if len > MAX_TEXT_UTF16_UNITS * 3 {
+        return false;
+    }
+    text.encode_utf16().count() <= MAX_TEXT_UTF16_UNITS
 }
 
 fn image_rgba_len(width: u32, height: u32) -> Result<usize, super::Error> {
@@ -294,6 +329,7 @@ fn numbered_device(upper: &str, prefix: &str) -> bool {
     )
 }
 
+#[cfg(test)]
 fn decode_text(bytes: &[u8]) -> Result<Item, super::Error> {
     let text = std::str::from_utf8(bytes).map_err(|_| super::Error::Invalid)?;
     if !valid_text(text) {
@@ -302,6 +338,32 @@ fn decode_text(bytes: &[u8]) -> Result<Item, super::Error> {
     Ok(Item::Text(text.to_owned()))
 }
 
+fn decode_text_owned(mut bytes: Zeroizing<Vec<u8>>) -> Result<Item, super::Error> {
+    let len = bytes.len() - 1;
+    if len == 0 {
+        return Err(super::Error::Invalid);
+    }
+    bytes.copy_within(1.., 0);
+    bytes[len] = 0;
+    bytes.truncate(len);
+    let raw = std::mem::take(&mut *bytes);
+    match String::from_utf8(raw) {
+        Ok(mut text) => {
+            if !valid_text(&text) {
+                text.zeroize();
+                return Err(super::Error::Invalid);
+            }
+            Ok(Item::Text(text))
+        }
+        Err(err) => {
+            let mut invalid = err.into_bytes();
+            invalid.zeroize();
+            Err(super::Error::Invalid)
+        }
+    }
+}
+
+#[cfg(test)]
 fn decode_image(bytes: &[u8]) -> Result<Item, super::Error> {
     if bytes.len() < IMAGE_PREFIX_BYTES {
         return Err(super::Error::Invalid);
@@ -319,6 +381,30 @@ fn decode_image(bytes: &[u8]) -> Result<Item, super::Error> {
         width,
         height,
         rgba: bytes[IMAGE_PREFIX_BYTES..].to_vec(),
+    })
+}
+
+fn decode_image_owned(mut bytes: Zeroizing<Vec<u8>>) -> Result<Item, super::Error> {
+    if bytes.len() < IMAGE_PREFIX_BYTES {
+        return Err(super::Error::Invalid);
+    }
+    let width = u32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]);
+    let height = u32::from_le_bytes([bytes[5], bytes[6], bytes[7], bytes[8]]);
+    let rgba_len = image_rgba_len(width, height)?;
+    let total = IMAGE_PREFIX_BYTES
+        .checked_add(rgba_len)
+        .ok_or(super::Error::Invalid)?;
+    if total != bytes.len() || total > MAX_ITEM_BYTES {
+        return Err(super::Error::Invalid);
+    }
+    bytes.copy_within(IMAGE_PREFIX_BYTES.., 0);
+    bytes[rgba_len..].zeroize();
+    bytes.truncate(rgba_len);
+    let rgba = std::mem::take(&mut *bytes);
+    Ok(Item::Image {
+        width,
+        height,
+        rgba,
     })
 }
 

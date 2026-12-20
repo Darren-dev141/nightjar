@@ -842,8 +842,9 @@ fn the_environment_switches_take_a_few_spellings_and_refuse_the_rest() {
 }
 
 #[test]
-fn draws_overlay_meshes_covers_curtain_suspend_banner_and_prompt_modes() {
+fn draws_overlay_meshes_covers_curtain_suspend_banner_mute_badge_and_prompt_modes() {
     assert!(!draws_overlay_meshes(
+        false,
         false,
         false,
         false,
@@ -854,6 +855,7 @@ fn draws_overlay_meshes_covers_curtain_suspend_banner_and_prompt_modes() {
         AppRole::Stream
     ));
     assert!(!draws_overlay_meshes(
+        false,
         false,
         false,
         false,
@@ -871,11 +873,13 @@ fn draws_overlay_meshes_covers_curtain_suspend_banner_and_prompt_modes() {
         false,
         false,
         false,
+        false,
         AppRole::Stream
     ));
     assert!(draws_overlay_meshes(
         false,
         true,
+        false,
         false,
         false,
         false,
@@ -888,6 +892,7 @@ fn draws_overlay_meshes_covers_curtain_suspend_banner_and_prompt_modes() {
             false,
             false,
             true,
+            false,
             false,
             false,
             false,
@@ -904,6 +909,7 @@ fn draws_overlay_meshes_covers_curtain_suspend_banner_and_prompt_modes() {
         false,
         false,
         false,
+        false,
         AppRole::Stream
     ));
     assert!(
@@ -913,6 +919,7 @@ fn draws_overlay_meshes_covers_curtain_suspend_banner_and_prompt_modes() {
             false,
             false,
             true,
+            false,
             false,
             false,
             AppRole::Stream
@@ -928,11 +935,27 @@ fn draws_overlay_meshes_covers_curtain_suspend_banner_and_prompt_modes() {
             false,
             true,
             false,
+            false,
             AppRole::Stream
         ),
         "Mic-only prompt"
     );
+    assert!(
+        draws_overlay_meshes(
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            true,
+            AppRole::Stream
+        ),
+        "Persistent audio mute badge must enable the overlay plane on Linux KMS"
+    );
     assert!(draws_overlay_meshes(
+        false,
         false,
         false,
         false,
@@ -946,7 +969,7 @@ fn draws_overlay_meshes_covers_curtain_suspend_banner_and_prompt_modes() {
 
 #[test]
 fn draws_overlay_meshes_shows_virtual_keyboard_and_agent_banner_alone() {
-    // Stats, toast, suspend banner, Control Center, curtain, and mic-only are all disabled.
+    // Stats, toast, suspend banner, Control Center, curtain, mic-only, and mute badge are all off.
     assert!(
         !draws_overlay_meshes(
             false,
@@ -956,6 +979,7 @@ fn draws_overlay_meshes_shows_virtual_keyboard_and_agent_banner_alone() {
             false,
             false,
             interactive_hud_visible(false, false),
+            false,
             AppRole::Stream,
         ),
         "no overlay plane when both virtual keyboard and agent banner are hidden"
@@ -969,6 +993,7 @@ fn draws_overlay_meshes_shows_virtual_keyboard_and_agent_banner_alone() {
             false,
             false,
             interactive_hud_visible(true, false),
+            false,
             AppRole::Stream,
         ),
         "virtual keyboard alone must keep Linux KMS overlay meshes enabled"
@@ -982,6 +1007,7 @@ fn draws_overlay_meshes_shows_virtual_keyboard_and_agent_banner_alone() {
             false,
             false,
             interactive_hud_visible(false, true),
+            false,
             AppRole::Stream,
         ),
         "MCP agent banner alone must keep Linux KMS overlay meshes enabled"
@@ -995,6 +1021,7 @@ fn draws_overlay_meshes_shows_virtual_keyboard_and_agent_banner_alone() {
             false,
             false,
             interactive_hud_visible(true, true),
+            false,
             AppRole::Stream,
         ),
         "both interactive HUD elements visible must keep overlay meshes enabled"
@@ -1049,7 +1076,10 @@ fn overlay_capture_state_preserves_released_input_across_nested_vk_and_menu() {
     let mut captured = false;
 
     // 2. Host focuses text field -> VK auto-opens, saving pre-overlay `false`.
-    assert_eq!(state.set_virtual_keyboard(true, captured, false), Some(false));
+    assert_eq!(
+        state.set_virtual_keyboard(true, captured, false),
+        Some(false)
+    );
     captured = false;
     assert_eq!(state.pre_overlay_capture(), Some(false));
 
@@ -1060,7 +1090,10 @@ fn overlay_capture_state_preserves_released_input_across_nested_vk_and_menu() {
 
     // 4. Host lowers text field while Control Center is still open -> VK closes WITHOUT
     //    dropping `pre_overlay_capture = Some(false)`.
-    assert_eq!(state.set_virtual_keyboard(false, captured, false), Some(false));
+    assert_eq!(
+        state.set_virtual_keyboard(false, captured, false),
+        Some(false)
+    );
     captured = false;
     assert_eq!(state.pre_overlay_capture(), Some(false));
 
@@ -1085,6 +1118,31 @@ fn overlay_capture_state_restores_capture_when_captured_before_nested_vk_and_men
     assert_eq!(state.set_menu(true, false, true), Some(false));
     state.on_curtain_lifted();
     assert_eq!(state.set_menu(false, false, false), Some(true));
+}
+
+#[test]
+fn overlay_capture_state_releases_and_restores_across_radial_wheel_and_nested_menu() {
+    let mut state = OverlayCaptureState::default();
+
+    // Captured stream opens Radial Wheel -> releases capture, closing restores capture.
+    assert_eq!(state.set_radial_wheel(true, true, false), Some(false));
+    assert_eq!(state.set_radial_wheel(true, false, false), None);
+    assert_eq!(state.pre_overlay_capture(), Some(true));
+    assert_eq!(state.set_radial_wheel(false, false, false), Some(true));
+    assert!(!state.any_open());
+
+    // Radial Wheel opens Control Center before closing -> capture stays off until Control Center closes.
+    assert_eq!(state.set_radial_wheel(true, true, false), Some(false));
+    assert_eq!(state.set_menu(true, false, false), Some(false));
+    assert_eq!(state.set_radial_wheel(false, false, false), Some(false));
+    assert!(state.any_open());
+    assert_eq!(state.set_menu(false, false, false), Some(true));
+    assert!(!state.any_open());
+
+    // Uncaptured stream opening/closing Radial Wheel preserves uncaptured state.
+    assert_eq!(state.set_radial_wheel(true, false, false), Some(false));
+    assert_eq!(state.set_radial_wheel(false, false, false), Some(false));
+    assert!(!state.any_open());
 }
 
 #[test]

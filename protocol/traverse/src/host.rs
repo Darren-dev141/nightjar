@@ -3,20 +3,21 @@
 //! their punches with a tunnel to its own ports.
 
 use crate::{
+    Millis,
     crypto::Key,
-    node::{unix_now, Node},
+    node::{Node, unix_now},
     punch,
     record::{self, Keys, Nat, Ports, Record, Role},
     tunnel::{self, Bridge, State, Tunnel},
-    wire, Millis,
+    wire,
 };
 use std::{
     collections::{HashMap, HashSet},
     io,
     net::{IpAddr, Ipv6Addr, SocketAddr},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex, RwLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread,
     time::Duration,
@@ -64,12 +65,21 @@ pub struct HostConfig {
     pub bootstrap: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Device {
     /// A stable id: the host uses the device certificate's SHA-256.
     pub id: String,
     pub name: String,
     pub secret: Key,
+}
+
+impl std::fmt::Debug for Device {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Device")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -165,8 +175,11 @@ struct OuterRoute {
 /// Why a device's path did not start, by its tag: (device name, words, when).
 type PathErrors = HashMap<[u8; 8], (String, String, Millis)>;
 
-/// Sessions that already closed or were replaced, remembered until their stamps expire.
+/// Sessions that already closed or were replaced, remembered until their stamps expire
+/// (or for the host's lifetime for unstamped legacy punches, capped per tag and overall).
 type EndedSessions = HashMap<([u8; 8], [u8; 16]), u64>;
+const MAX_ENDED_PER_TAG: usize = 128;
+const MAX_ENDED_TOTAL: usize = 4096;
 
 struct Shared {
     node: Node,
@@ -189,8 +202,9 @@ struct Shared {
     receive_cache: Mutex<ReceiveCache>,
     status: Mutex<Status>,
     path_errors: Mutex<PathErrors>,
-    /// Paths a punch is starting (tag and device session), so repeated punches start one.
-    starting: Mutex<HashSet<([u8; 8], [u8; 16])>>,
+    /// Path tags currently starting a tunnel, so repeated or burst punches per device start at
+    /// most one concurrent open thread.
+    starting: Mutex<HashSet<[u8; 8]>>,
     /// Sessions that already closed or were replaced, remembered until their stamps expire.
     ended: Mutex<EndedSessions>,
     /// The records are being published.
@@ -509,16 +523,44 @@ impl HostService {
     }
 
     fn mark_ended(&self, tag: [u8; 8], client: [u8; 16], epoch: u64) {
-        let expires = epoch
-            .max(unix_now())
-            .saturating_add(record::CLIENT_FRESH_SECONDS * 2);
-        self.shared
-            .ended
-            .lock()
-            .unwrap()
+        let now = unix_now();
+        // Legacy unstamped sessions (`epoch == 0`) carry no freshness timestamp, so remember them
+        // for the host's lifetime (bounded by `MAX_ENDED_PER_TAG` / `MAX_ENDED_TOTAL`) to stop
+        // indefinite replay after 240 s.
+        let expires = if epoch == 0 {
+            u64::MAX
+        } else {
+            epoch
+                .max(now)
+                .saturating_add(record::CLIENT_FRESH_SECONDS * 2)
+        };
+        let mut ended = self.shared.ended.lock().unwrap();
+        ended
             .entry((tag, client))
             .and_modify(|existing| *existing = (*existing).max(expires))
             .or_insert(expires);
+        if ended.len() > MAX_ENDED_PER_TAG {
+            ended.retain(|_, until| now < *until);
+            let tag_count = ended.keys().filter(|(t, _)| *t == tag).count();
+            if tag_count > MAX_ENDED_PER_TAG
+                && let Some(evict) = ended
+                    .iter()
+                    .filter(|((t, c), _)| *t == tag && *c != client)
+                    .min_by_key(|(_, until)| **until)
+                    .map(|(k, _)| *k)
+            {
+                ended.remove(&evict);
+            }
+            if ended.len() > MAX_ENDED_TOTAL
+                && let Some(evict) = ended
+                    .iter()
+                    .filter(|(k, _)| **k != (tag, client))
+                    .min_by_key(|(_, until)| **until)
+                    .map(|(k, _)| *k)
+            {
+                ended.remove(&evict);
+            }
+        }
     }
 
     fn is_ended(&self, tag: [u8; 8], client: [u8; 16]) -> bool {
@@ -785,8 +827,9 @@ impl HostService {
             return;
         }
         // The path starts on a thread of its own: this thread takes every path's media. Punches
-        // that come meanwhile are dropped; the device sends more.
-        if !self.shared.starting.lock().unwrap().insert((tag, client)) {
+        // that come meanwhile (for this device, even with distinct session nonces) are dropped;
+        // a real device retries every 100 ms.
+        if !self.shared.starting.lock().unwrap().insert(tag) {
             return;
         }
         let opening = self.clone();
@@ -795,18 +838,13 @@ impl HostService {
             .name("internet play open".into())
             .spawn(move || {
                 let tunnel = opening.open(&peer, client, stamp.unwrap_or(0), vec![from]);
-                opening
-                    .shared
-                    .starting
-                    .lock()
-                    .unwrap()
-                    .remove(&(tag, client));
+                opening.shared.starting.lock().unwrap().remove(&tag);
                 if let Some(tunnel) = tunnel {
                     tunnel.receive(&mut datagram, from);
                 }
             });
         if spawned.is_err() {
-            self.shared.starting.lock().unwrap().remove(&(tag, client));
+            self.shared.starting.lock().unwrap().remove(&tag);
         }
     }
 }

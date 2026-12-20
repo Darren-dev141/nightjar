@@ -33,13 +33,18 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
 import com.limelight.nativeapi.NativeApiException;
+import com.limelight.nativeapi.NativeWorkstationAgent;
 import com.limelight.ui.AppTheme;
 import com.limelight.workstation.WorkHostState;
+import com.limelight.workstation.WorkSessionController;
 import com.limelight.workstation.WorkSubViews;
 import com.limelight.workstation.WorkSurfaceHost;
 import com.limelight.workstation.WorkToolbar;
 import com.limelight.workstation.WorkWindowSwitcher;
 import com.limelight.workstation.WorkspacePanel;
+
+import java.util.Locale;
+import java.util.function.Consumer;
 
 /**
  * Renders the active PC's live Work continuity header and truthful unbound guidance inside
@@ -87,11 +92,28 @@ final class WorkDestinationView {
     @Nullable private Session session;
     @Nullable private WorkspacePanel attachedPanel;
     @Nullable private WorkHostState hostState;
+    @Nullable private WorkSessionController boundController;
+    @Nullable private Consumer<NativeWorkstationAgent.Action> agentActionHandler;
+    @Nullable private NativeWorkstationAgent.Status agentStatus;
+    @Nullable private String agentFeedback;
+    private boolean agentFeedbackError;
     @Nullable private LinearLayout boundRoot;
     @Nullable private WorkToolbar boundToolbar;
+    @Nullable private LinearLayout boundAgentBanner;
+    @Nullable private TextView boundAgentTitle;
+    @Nullable private TextView boundAgentDetail;
+    @Nullable private TextView boundAgentFeedback;
+    @Nullable private LinearLayout boundAgentAuditList;
+    @Nullable private MaterialButton boundAgentApproveButton;
+    @Nullable private MaterialButton boundAgentDenyButton;
+    @Nullable private MaterialButton boundAgentPauseButton;
+    @Nullable private MaterialButton boundAgentTakeOverButton;
+    @Nullable private MaterialButton boundAgentResetButton;
     @Nullable private WorkWindowSwitcher boundSwitcher;
     @Nullable private WorkSurfaceHost boundSurfaceHost;
     @Nullable private WorkSubViews boundSubViews;
+    private final WorkSessionController.AgentStatusListener boundAgentListener =
+            (status, feedback, isError) -> renderAgentStatus(status, feedback, isError);
     private final WorkHostState.Listener boundListener = new WorkHostState.Listener() {
         @Override public void onWorkStateChanged(@NonNull WorkHostState state) {
             if (state == hostState) renderBoundChrome();
@@ -423,14 +445,29 @@ final class WorkDestinationView {
             return;
         }
         if (hostState != null) hostState.removeListener(boundListener);
+        if (boundController != null) boundController.removeAgentStatusListener(boundAgentListener);
         if (attachedPanel != null && attachedPanel.getParent() instanceof ViewGroup) {
             ((ViewGroup) attachedPanel.getParent()).removeView(attachedPanel);
         }
         if (boundSubViews != null) boundSubViews.dispose();
         if (boundRoot != null) contentSlot.removeView(boundRoot);
         hostState = state;
+        boundController = null;
+        agentStatus = null;
+        agentFeedback = null;
+        agentFeedbackError = false;
         boundRoot = null;
         boundToolbar = null;
+        boundAgentBanner = null;
+        boundAgentTitle = null;
+        boundAgentDetail = null;
+        boundAgentFeedback = null;
+        boundAgentAuditList = null;
+        boundAgentApproveButton = null;
+        boundAgentDenyButton = null;
+        boundAgentPauseButton = null;
+        boundAgentTakeOverButton = null;
+        boundAgentResetButton = null;
         boundSwitcher = null;
         boundSurfaceHost = null;
         boundSubViews = null;
@@ -467,20 +504,22 @@ final class WorkDestinationView {
 
             @Override
             public void onAgentTakeOver() {
-                // Immediately release local held input without falsely clearing the
-                // host-reported agent badge until a live host transport confirms revocation.
-                state.releaseLocalInput();
-                if (boundToolbar != null) boundToolbar.render();
+                dispatchAgentAction(NativeWorkstationAgent.Action.TAKEOVER);
             }
 
             @Override
             public void onAgentPause() {
-                state.releaseLocalInput();
-                if (boundToolbar != null) boundToolbar.render();
+                dispatchAgentAction(NativeWorkstationAgent.Action.PAUSE);
             }
         });
         root.addView(toolbar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout agentBanner = createAgentSupervisionBanner();
+        LinearLayout.LayoutParams agentBannerParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        agentBannerParams.topMargin = spaceS;
+        root.addView(agentBanner, agentBannerParams);
 
         WorkWindowSwitcher switcher = new WorkWindowSwitcher(context, state);
         LinearLayout.LayoutParams switcherParams = new LinearLayout.LayoutParams(
@@ -505,6 +544,7 @@ final class WorkDestinationView {
 
         boundRoot = root;
         boundToolbar = toolbar;
+        boundAgentBanner = agentBanner;
         boundSwitcher = switcher;
         boundSurfaceHost = surfaceHost;
         boundSubViews = subViews;
@@ -512,11 +552,305 @@ final class WorkDestinationView {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         status.setVisibility(View.GONE);
         state.addListener(boundListener);
+        boundController = WorkSessionController.forState(state);
+        if (boundController != null) {
+            boundController.addAgentStatusListener(boundAgentListener);
+        }
         if (attachedPanel != null) subViews.overviewView().setWorkspacePanel(attachedPanel);
         renderBoundChrome();
         viewport.scrollTo(0, 0);
         updateSession();
         updateFocusLinks();
+    }
+
+    private LinearLayout createAgentSupervisionBanner() {
+        float density = context.getResources().getDisplayMetrics().density;
+        LinearLayout banner = new LinearLayout(context);
+        banner.setId(View.generateViewId());
+        banner.setOrientation(LinearLayout.VERTICAL);
+        banner.setClipChildren(false);
+        banner.setClipToPadding(false);
+        banner.setSaveEnabled(false);
+        banner.setSaveFromParentEnabled(false);
+        banner.setPadding(spaceM, spaceS, spaceM, spaceS);
+        banner.setBackground(flatSurfaceDrawable(
+                colorAttr(R.attr.glassDetailCardFill),
+                colorAttr(R.attr.glassDetailCardRim),
+                panelRadiusPx,
+                highContrast ? 2 : 1,
+                density));
+        banner.setVisibility(View.GONE);
+
+        TextView title = new TextView(context);
+        title.setId(View.generateViewId());
+        TextViewCompat.setTextAppearance(title, R.style.TextAppearance_Nightjar_Glass_Section);
+        title.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurface));
+        title.setFocusable(false);
+        title.setSaveEnabled(false);
+        ViewCompat.setAccessibilityLiveRegion(title, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE);
+        banner.addView(title, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView detail = new TextView(context);
+        detail.setId(View.generateViewId());
+        TextViewCompat.setTextAppearance(detail, R.style.TextAppearance_Nightjar_Supporting);
+        detail.setTextColor(colorAttr(com.google.android.material.R.attr.colorOnSurfaceVariant));
+        detail.setFocusable(false);
+        detail.setSaveEnabled(false);
+        detail.setVisibility(View.GONE);
+        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        detailParams.topMargin = spaceXs;
+        banner.addView(detail, detailParams);
+
+        WrapLayout buttonRow = new WrapLayout(context, spaceS, spaceS);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowParams.topMargin = spaceS;
+        banner.addView(buttonRow, rowParams);
+
+        MaterialButton approveButton = createAgentActionButton(
+                context.getString(R.string.pairing_approve), NativeWorkstationAgent.Action.APPROVE);
+        MaterialButton denyButton = createAgentActionButton(
+                context.getString(R.string.pairing_deny), NativeWorkstationAgent.Action.DENY);
+        MaterialButton pauseButton = createAgentActionButton(
+                context.getString(R.string.ws_toolbar_agent_pause), NativeWorkstationAgent.Action.PAUSE);
+        MaterialButton takeOverButton = createAgentActionButton(
+                context.getString(R.string.ws_toolbar_agent_take_over), NativeWorkstationAgent.Action.TAKEOVER);
+        MaterialButton resetButton = createAgentActionButton(
+                context.getString(R.string.stream_hotkey_reset), NativeWorkstationAgent.Action.RESET);
+
+        buttonRow.addView(approveButton);
+        buttonRow.addView(denyButton);
+        buttonRow.addView(pauseButton);
+        buttonRow.addView(takeOverButton);
+        buttonRow.addView(resetButton);
+
+        LinearLayout auditList = new LinearLayout(context);
+        auditList.setOrientation(LinearLayout.VERTICAL);
+        auditList.setFocusable(false);
+        auditList.setSaveEnabled(false);
+        auditList.setVisibility(View.GONE);
+        LinearLayout.LayoutParams auditParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        auditParams.topMargin = spaceS;
+        banner.addView(auditList, auditParams);
+
+        TextView feedbackView = new TextView(context);
+        feedbackView.setId(View.generateViewId());
+        TextViewCompat.setTextAppearance(feedbackView, R.style.TextAppearance_Nightjar_Caption);
+        feedbackView.setFocusable(false);
+        feedbackView.setSaveEnabled(false);
+        feedbackView.setVisibility(View.GONE);
+        ViewCompat.setAccessibilityLiveRegion(feedbackView, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout.LayoutParams fbParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fbParams.topMargin = spaceXs;
+        banner.addView(feedbackView, fbParams);
+
+        boundAgentTitle = title;
+        boundAgentDetail = detail;
+        boundAgentAuditList = auditList;
+        boundAgentFeedback = feedbackView;
+        boundAgentApproveButton = approveButton;
+        boundAgentDenyButton = denyButton;
+        boundAgentPauseButton = pauseButton;
+        boundAgentTakeOverButton = takeOverButton;
+        boundAgentResetButton = resetButton;
+        return banner;
+    }
+
+    private MaterialButton createAgentActionButton(@NonNull String label,
+                                                   @NonNull NativeWorkstationAgent.Action action) {
+        MaterialButton button = new MaterialButton(context, null, R.attr.nightjarButtonTonalStyle);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setCornerRadius(controlRadiusPx);
+        button.setMinHeight(touchTargetPx);
+        button.setMinimumHeight(touchTargetPx);
+        button.setMinWidth(touchTargetPx);
+        button.setMinimumWidth(touchTargetPx);
+        button.setInsetTop(0);
+        button.setInsetBottom(0);
+        button.setPadding(spaceM, spaceXs, spaceM, spaceXs);
+        button.setMaxLines(2);
+        button.setEllipsize(TextUtils.TruncateAt.END);
+        button.setElevation(0f);
+        button.setStateListAnimator(null);
+        button.setFocusable(true);
+        button.setFocusableInTouchMode(false);
+        button.setSaveEnabled(false);
+        button.setSaveFromParentEnabled(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            button.setDefaultFocusHighlightEnabled(false);
+        }
+        int ink = colorAttr(com.google.android.material.R.attr.colorOnSurface);
+        button.setBackgroundTintList(ColorStateList.valueOf(colorAttr(R.attr.glassControlFill)));
+        button.setTextColor(ink);
+        contrastFocus(button);
+        button.setId(View.generateViewId());
+        button.setVisibility(View.GONE);
+        button.setOnClickListener(v -> dispatchAgentAction(action));
+        return button;
+    }
+
+    /** Optional direct test seam overriding controller dispatch for agent actions. */
+    void setAgentActionHandler(@Nullable Consumer<NativeWorkstationAgent.Action> handler) {
+        this.agentActionHandler = handler;
+        updateAgentBanner();
+    }
+
+    void dispatchAgentAction(@NonNull NativeWorkstationAgent.Action action) {
+        if (hostState != null && (action == NativeWorkstationAgent.Action.PAUSE
+                || action == NativeWorkstationAgent.Action.TAKEOVER
+                || action == NativeWorkstationAgent.Action.DENY)) {
+            hostState.releaseLocalInput();
+        }
+        Consumer<NativeWorkstationAgent.Action> custom = agentActionHandler;
+        if (custom != null) {
+            custom.accept(action);
+            if (boundToolbar != null) boundToolbar.render();
+            return;
+        }
+        WorkSessionController controller = boundController != null
+                ? boundController : WorkSessionController.forState(hostState);
+        if (controller != null) {
+            controller.dispatchAgentAction(action);
+        }
+        if (boundToolbar != null) boundToolbar.render();
+    }
+
+    /** Projects live host AI agent state and action feedback onto the bound Work HUD banner. */
+    void renderAgentStatus(@Nullable NativeWorkstationAgent.Status status,
+                           @Nullable String feedback,
+                           boolean isError) {
+        this.agentStatus = status;
+        this.agentFeedback = feedback;
+        this.agentFeedbackError = isError;
+        updateAgentBanner();
+    }
+
+    private void updateAgentBanner() {
+        if (boundAgentBanner == null || boundAgentTitle == null || boundAgentDetail == null
+                || boundAgentFeedback == null || boundAgentAuditList == null
+                || boundAgentApproveButton == null || boundAgentDenyButton == null
+                || boundAgentPauseButton == null || boundAgentTakeOverButton == null
+                || boundAgentResetButton == null) {
+            return;
+        }
+        NativeWorkstationAgent.Status status = agentStatus;
+        boolean hasFeedback = agentFeedback != null && !agentFeedback.trim().isEmpty();
+        boolean show = (status != null && status.requiresAttentionBanner()) || hasFeedback;
+        if (!show) {
+            boundAgentBanner.setVisibility(View.GONE);
+            boundAgentAuditList.removeAllViews();
+            boundAgentAuditList.setVisibility(View.GONE);
+            return;
+        }
+
+        boolean available = status != null && status.available;
+        boolean awaiting = available
+                && (status.state == NativeWorkstationAgent.State.AWAITING_APPROVAL || status.awaitingApproval);
+        boolean killed = available
+                && (status.state == NativeWorkstationAgent.State.KILLED || status.killed);
+        boolean paused = available
+                && (status.state == NativeWorkstationAgent.State.PAUSED || status.paused);
+        boolean active = available
+                && (status.state == NativeWorkstationAgent.State.ACTIVE || status.active);
+
+        String heading = null;
+        if (killed) {
+            heading = context.getString(R.string.ws_toolbar_agent_killed);
+        } else if (awaiting) {
+            heading = context.getString(R.string.ws_toolbar_agent_awaiting_approval);
+        } else if (paused) {
+            heading = context.getString(R.string.ws_toolbar_agent_paused);
+        } else if (active) {
+            heading = status.panicHotkeyRegistered && !status.panicHotkey.isEmpty()
+                    ? context.getString(R.string.ws_toolbar_agent_active_hotkey, status.panicHotkey)
+                    : context.getString(R.string.ws_toolbar_agent_active);
+        }
+        if (heading != null) {
+            boundAgentTitle.setText(heading);
+            boundAgentTitle.setVisibility(View.VISIBLE);
+        } else {
+            boundAgentTitle.setText("");
+            boundAgentTitle.setVisibility(View.GONE);
+        }
+
+        StringBuilder details = new StringBuilder();
+        if (available) {
+            if (status.agentName != null && !status.agentName.isEmpty()) {
+                details.append(status.agentName);
+            }
+            if (status.reason != null && !status.reason.isEmpty()) {
+                if (details.length() > 0) details.append(" · ");
+                details.append(status.reason);
+            }
+            if (status.maxActionsPerSec > 0) {
+                if (details.length() > 0) details.append(" · ");
+                details.append(String.format(Locale.US, "%d/%d/s",
+                        status.actionsPerSec, status.maxActionsPerSec));
+            }
+            if (paused && status.cooldownRemainingMs > 0L) {
+                if (details.length() > 0) details.append(" · ");
+                details.append(String.format(Locale.US, "%.1fs",
+                        status.cooldownRemainingMs / 1000.0));
+            }
+        }
+        if (details.length() > 0) {
+            boundAgentDetail.setText(details.toString());
+            boundAgentDetail.setVisibility(View.VISIBLE);
+        } else {
+            boundAgentDetail.setVisibility(View.GONE);
+        }
+
+        boolean canControl = agentActionHandler != null
+                || (boundController != null && boundController.canControlAgent());
+        boundAgentApproveButton.setVisibility(canControl && awaiting ? View.VISIBLE : View.GONE);
+        boundAgentDenyButton.setVisibility(canControl && awaiting ? View.VISIBLE : View.GONE);
+        boundAgentPauseButton.setVisibility(canControl && active ? View.VISIBLE : View.GONE);
+        boundAgentTakeOverButton.setVisibility(canControl && (active || paused) ? View.VISIBLE : View.GONE);
+        boundAgentResetButton.setVisibility(canControl && killed ? View.VISIBLE : View.GONE);
+
+        boundAgentAuditList.removeAllViews();
+        if (available && !status.auditTail.isEmpty()) {
+            boundAgentAuditList.setVisibility(View.VISIBLE);
+            int ink = colorAttr(com.google.android.material.R.attr.colorOnSurfaceVariant);
+            for (NativeWorkstationAgent.AuditRow row : status.auditTail) {
+                String line = row.summary.isEmpty()
+                        ? row.tool
+                        : (row.tool.isEmpty() ? row.summary : row.tool + " · " + row.summary);
+                if (!row.outcome.isEmpty()) {
+                    line = line + " [" + row.outcome + "]";
+                }
+                TextView tv = new TextView(context);
+                TextViewCompat.setTextAppearance(tv, R.style.TextAppearance_Nightjar_Caption);
+                tv.setText(line);
+                tv.setTextColor(ink);
+                tv.setSingleLine(true);
+                tv.setEllipsize(TextUtils.TruncateAt.END);
+                tv.setFocusable(false);
+                tv.setSaveEnabled(false);
+                boundAgentAuditList.addView(tv, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+        } else {
+            boundAgentAuditList.setVisibility(View.GONE);
+        }
+
+        if (hasFeedback) {
+            boundAgentFeedback.setText(agentFeedback);
+            int color = agentFeedbackError
+                    ? colorAttr(androidx.appcompat.R.attr.colorError)
+                    : colorAttr(com.google.android.material.R.attr.colorOnSurfaceVariant);
+            boundAgentFeedback.setTextColor(color);
+            boundAgentFeedback.setVisibility(View.VISIBLE);
+        } else {
+            boundAgentFeedback.setVisibility(View.GONE);
+        }
+
+        boundAgentBanner.setVisibility(View.VISIBLE);
     }
 
     /** Alias for {@link #bindHostState(WorkHostState)} for callers that prefer set-style naming. */
@@ -527,6 +861,7 @@ final class WorkDestinationView {
     private void renderBoundChrome() {
         if (hostState == null) return;
         if (boundToolbar != null) boundToolbar.render();
+        updateAgentBanner();
         if (boundSwitcher != null) boundSwitcher.render();
         if (boundSurfaceHost != null) {
             boundSurfaceHost.setVisibility(hostState.hasAttachment() ? View.VISIBLE : View.GONE);
@@ -780,6 +1115,15 @@ final class WorkDestinationView {
     FrameLayout contentSlot() { return contentSlot; }
     @Nullable WorkHostState hostState() { return hostState; }
     @Nullable WorkToolbar workToolbar() { return boundToolbar; }
+    @Nullable LinearLayout agentBanner() { return boundAgentBanner; }
+    @Nullable TextView agentTitleView() { return boundAgentTitle; }
+    @Nullable TextView agentDetailView() { return boundAgentDetail; }
+    @Nullable TextView agentFeedbackView() { return boundAgentFeedback; }
+    @Nullable MaterialButton agentApproveButton() { return boundAgentApproveButton; }
+    @Nullable MaterialButton agentDenyButton() { return boundAgentDenyButton; }
+    @Nullable MaterialButton agentPauseButton() { return boundAgentPauseButton; }
+    @Nullable MaterialButton agentTakeOverButton() { return boundAgentTakeOverButton; }
+    @Nullable MaterialButton agentResetButton() { return boundAgentResetButton; }
     @Nullable WorkWindowSwitcher windowSwitcher() { return boundSwitcher; }
     @Nullable WorkSurfaceHost primarySurfaceHost() { return boundSurfaceHost; }
     @Nullable WorkSubViews workSubViews() { return boundSubViews; }

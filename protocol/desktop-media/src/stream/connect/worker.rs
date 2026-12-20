@@ -176,10 +176,7 @@ impl Connecting {
                 plan.mic_only,
                 plan.microphone_muted,
             );
-            crate::ios_bridge::configure_audio_session(
-                with_mic,
-                plan.settings.mic_allow_bluetooth,
-            );
+            crate::ios_bridge::configure_audio_session(with_mic, plan.settings.mic_allow_bluetooth);
             if with_mic {
                 crate::ios_bridge::request_mic_permission();
             }
@@ -468,9 +465,7 @@ fn ios_start_uses_mic(
     } else {
         app.role(small_stream_input_only)
     };
-    !microphone_muted
-        && role != AppRole::RemoteMonitor
-        && (settings_microphone || mic_only)
+    !microphone_muted && role != AppRole::RemoteMonitor && (settings_microphone || mic_only)
 }
 
 #[cfg(test)]
@@ -524,7 +519,11 @@ mod tests {
         let message = refused.expect_err("the launch is refused while the previous ends");
         assert!(message.contains("still ending"), "{message}");
         let mut kept = std::mem::take(&mut *lock(&shared.teardowns));
-        assert_eq!(kept.len(), 1, "the session still stopping is handed to the app");
+        assert_eq!(
+            kept.len(),
+            1,
+            "the session still stopping is handed to the app"
+        );
         release.send(()).expect("release the teardown");
         assert!(kept[0].join_until(Instant::now() + Duration::from_secs(10)));
     }

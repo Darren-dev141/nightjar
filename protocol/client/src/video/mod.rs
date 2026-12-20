@@ -848,12 +848,20 @@ impl VideoReceiver {
                             sink.signal(VideoSignal::TransportFeedback(report));
                         }
                     }
-                    let clear_frame = le32(datagram, 12);
-                    let drop_after_tally = if let Some(gf16) = self.gf16.as_ref() {
-                        clear_frame != 0 && gf16.assembler.rejects_frame(clear_frame)
+                    // Authenticate the frame index from the decrypted RTP payload rather than the
+                    // unauthenticated cleartext `datagram[12..16]` header so tampering cannot cause
+                    // a live packet to be acknowledged by TransportFeedback and then silently dropped.
+                    let auth_frame = if len > 0 {
+                        let off = rtp_data_offset(buf[0]) + 4;
+                        if len >= off + 4 { le32(&buf, off) } else { 0 }
                     } else {
-                        clear_frame != 0
-                            && is_before32(clear_frame, self.queue.current_frame_number())
+                        0
+                    };
+                    let drop_after_tally = if let Some(gf16) = self.gf16.as_ref() {
+                        auth_frame != 0 && gf16.assembler.rejects_frame(auth_frame)
+                    } else {
+                        auth_frame != 0
+                            && is_before32(auth_frame, self.queue.current_frame_number())
                     };
                     if drop_after_tally {
                         self.pools.recycle_packet(buf);

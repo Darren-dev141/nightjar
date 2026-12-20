@@ -736,6 +736,7 @@
     <string name="title_vulkan_front_buffer">Tampon frontal Vulkan</string>
     <string name="summary_vulkan_front_buffer">En mode « Latence minimale », PyroWave ou « Rendu via Vulkan » dessinent directement dans l’image affichée. Désactivez cette option en cas de déchirement ou si vous utilisez une surcouche de génération d’images.</string>
     <string name="vulkan_front_buffer_unavailable">Tampon frontal indisponible pour ce flux. Vulkan utilise l’affichage standard.</string>
+    <string name="vulkan_front_buffer_compression_unconfirmed">Le pilote GPU a laissé la compression du tampon d’image active. Désactivez Tampon frontal Vulkan si des artefacts apparaissent sur la ligne de déchirement.</string>
     <string name="title_phase_lock">Verrouillage de phase d\'affichage</string>
     <string name="summary_phase_lock">Communique le rythme de rafraîchissement de l\'écran à un PC compatible pour livrer les images juste avant le balayage, réduisant la latence et les saccades sans délai supplémentaire. Laissez activé sauf si le rafraîchissement de l\'écran est instable.</string>
     <string name="title_wifi_keepawake">Maintenir le Wi-Fi actif</string>
@@ -1098,4 +1099,7 @@
     <string name="ws_err_upload_publication_failed">L’hôte n’a pas pu enregistrer ce fichier. Vérifiez la destination et renvoyez-le.</string>
     <string name="ws_state_expanded">Développé</string>
     <string name="ws_state_collapsed">Réduit</string>
+    <string name="controller_studio_rumble_test">Tester la vibration</string>
+    <string name="controller_studio_rumble_visual_only">Tester la vibration (visuel seul)</string>
+    <string name="controller_studio_rumble_unsupported_a11y">Tester la vibration. La manette connectée ne prend pas en charge la vibration ; aperçu visuel uniquement.</string>
 </resources>

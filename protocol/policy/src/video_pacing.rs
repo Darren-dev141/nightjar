@@ -868,7 +868,10 @@ mod tests {
             }
             assert_eq!(s.hold_ns, iv);
         }
-        assert!(released, "sustained 1-refresh hold must release after 300 ms");
+        assert!(
+            released,
+            "sustained 1-refresh hold must release after 300 ms"
+        );
 
         // All subsequent frames stay cleanly at `hold_ns == 0` with zero sharing.
         for _ in 0..180 {

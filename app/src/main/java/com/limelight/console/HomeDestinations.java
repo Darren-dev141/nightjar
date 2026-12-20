@@ -240,6 +240,25 @@ public final class HomeDestinations {
         }
     }
 
+    /** True when the PC's current paired capabilities advertise {@code workstation_agent}. */
+    static boolean agentOffered(ComputerDetails pc) {
+        if (pc == null || pc.uuid == null || pc.uuid.isEmpty() || pc.caps == null
+                || pc.state != ComputerDetails.State.ONLINE || pc.pairState != PairingManager.PairState.PAIRED
+                || pc.activeAddress == null || pc.serverCert == null
+                || !pc.hasPermission(ComputerDetails.PERMISSION_VIEW)) return false;
+        String listing = KnownCapabilities.current(pc.uuid);
+        if (listing == null) return false;
+        try {
+            return pc.caps.withNativeCapabilities(listing).hasWorkstationAgent();
+        } catch (JSONException invalid) {
+            return false;
+        }
+    }
+
+    static boolean agentControlAllowed(ComputerDetails pc) {
+        return pc != null && KnownCapabilities.agentControlAllowed(pc.uuid);
+    }
+
     /** Recheck even for polls that leave all games unchanged. */
     public void refresh() {
         if (!listening) return;
@@ -298,6 +317,10 @@ public final class HomeDestinations {
         boolean wanted = listening && showingWork && pc != null && controlOffered(pc)
                 && uuid != null && uuid.equals(pc.uuid);
         if (!wanted) {
+            if (controller != null && pc != null && Objects.equals(controllerUuid, pc.uuid)
+                    && (!agentOffered(pc) || !agentControlAllowed(pc))) {
+                controller.setAgentControlAllowed(false);
+            }
             releaseSessionController();
             if (workView.hostState() != null) workView.bindHostState(null);
             return;
@@ -305,6 +328,7 @@ public final class HomeDestinations {
         if (controller != null && !Objects.equals(controllerUuid, pc.uuid)) {
             releaseSessionController();
         }
+        boolean agent = agentOffered(pc);
         if (controller == null) {
             if (sessionFactory != null) {
                 try {
@@ -317,10 +341,17 @@ public final class HomeDestinations {
                 workView.bindHostState(null);
                 return;
             }
-            controllerUuid = pc.uuid;
-            controller.refresh(true);
-        } else if (force || !controller.isProjected()) {
-            controller.refresh(true);
+            final String hostUuid = pc.uuid;
+            controller.setAgentAuthEpochSupplier(() -> KnownCapabilities.agentAuthEpoch(hostUuid));
+            controller.setAgentAuthAllowedSupplier(() -> KnownCapabilities.agentControlAllowed(hostUuid));
+            controllerUuid = hostUuid;
+            force = true;
+        }
+        controller.setAgentControlAllowed(agent && agentControlAllowed(pc));
+        if (force || !controller.isProjected()) {
+            controller.refresh(true, agent);
+        } else {
+            controller.setWorkstationAgentAdvertised(agent);
         }
     }
 

@@ -137,6 +137,21 @@ static void onlyReportDisabledWhenConfirmed() {
            && !fixed.disabledConfirmed
            && fixed.compressionConfirmedActive
            && fixed.compressionMayBeActive());
+
+    // compressionUnconfirmed is true only when shared front-buffer mode is active,
+    // compression disable was requested (enabled), and the driver did not confirm disabled.
+    assert(!compression.compressionUnconfirmed(false, fixed));
+    assert(!compression.compressionUnconfirmed(false, def));
+    assert(!compression.compressionUnconfirmed(true, disabled));
+    assert(compression.compressionUnconfirmed(true, untouched));
+    assert(compression.compressionUnconfirmed(true, def));
+    assert(compression.compressionUnconfirmed(true, fixedDef));
+    assert(compression.compressionUnconfirmed(true, fixed));
+
+    FrontBufferCompression unavailable;
+    assert(!unavailable.compressionUnconfirmed(true, fixed));
+    assert(!unavailable.compressionUnconfirmed(true, def));
+    assert(!unavailable.compressionUnconfirmed(true, untouched));
 }
 
 int main() {

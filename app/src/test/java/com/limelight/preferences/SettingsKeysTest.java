@@ -412,7 +412,7 @@ public class SettingsKeysTest {
         reads.put("list_network_grace", new Read("0", "30", c -> c.networkGraceSeconds));
         reads.put("list_hdr_format", new Read("auto", "hdr10", c -> c.hdrFormat));
         reads.put("list_fec_choice", new Read("host", "20", c -> c.fecChoice));
-        reads.put("checkbox_disable_warnings", new Read(false, true, c -> c.disableWarnings));
+        reads.put("checkbox_disable_warnings", new Read(true, false, c -> c.disableWarnings));
         reads.put("list_languages", new Read("default", "de", c -> c.language));
         reads.put("checkbox_small_icon_mode", new Read(false, true, c -> c.smallIconMode));
         reads.put("checkbox_quick_resume", new Read(false, true, c -> c.quickResume));

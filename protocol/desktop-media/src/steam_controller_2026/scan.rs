@@ -311,6 +311,7 @@ impl Sc26Manager {
                 prev_local_axes: [0; 4],
                 prev_local_pad_pos: [None; 2],
                 prev_local_pad_clicks: 0,
+                suppressed_pad_clicks: 0,
                 chord: Sc26ChordState::default(),
             };
             let pos = self.controllers.len();
@@ -408,7 +409,18 @@ impl Sc26Manager {
                     initial_input,
                     initial_battery,
                 } => {
-                    if self.controllers.iter().any(|c| c.info.path == info.path) {
+                    let has_pending_disconnect = newly_pending_reports.iter().any(
+                        |r| matches!(r, WorkerReport::Disconnected { path } if *path == info.path),
+                    ) || matches!(
+                        &self.driver,
+                        Sc26Driver::Async { pending_reports, .. }
+                            if pending_reports.iter().any(|r| {
+                                matches!(r, WorkerReport::Disconnected { path } if *path == info.path)
+                            })
+                    );
+                    if self.controllers.iter().any(|c| c.info.path == info.path)
+                        || has_pending_disconnect
+                    {
                         // A preceding `Disconnected` for this path is still buffered in
                         // `pending_reports`; defer this reconnect until after `drain_reports`.
                         deferred_events.push_back(WorkerEvent::Opened {
@@ -500,6 +512,7 @@ impl Sc26Manager {
                         prev_local_axes: [0; 4],
                         prev_local_pad_pos: [None; 2],
                         prev_local_pad_clicks: 0,
+                        suppressed_pad_clicks: 0,
                         chord: Sc26ChordState::default(),
                     };
                     if linked && let Some(decoded) = initial_input {
@@ -529,8 +542,12 @@ impl Sc26Manager {
                     }
                 }
                 WorkerEvent::Paused { path, identity, .. } => {
+                    let mut removed_from_open = false;
+                    let mut had_held_pointer = false;
                     if let Some(pos) = self.controllers.iter().position(|c| c.info.path == path) {
                         let mut gone = self.controllers.remove(pos);
+                        removed_from_open = true;
+                        had_held_pointer = gone.prev_local_pad_clicks != 0;
                         if gone.linked && usize::from(gone.index) < MAX_PADS {
                             removed_indices.push(gone.index);
                         }
@@ -539,8 +556,15 @@ impl Sc26Manager {
                             removed_slots.push(gone.sent_as);
                         }
                     }
-                    if !self.paused.iter().any(|(p, _)| *p == path) {
-                        self.paused.push((path, identity));
+                    let already_paused = self.paused.iter().any(|(p, _)| *p == path);
+                    if !already_paused {
+                        self.paused.push((path.clone(), identity));
+                    }
+                    // Queue a pointer-cancel signal for `drain_reports` when a paused controller
+                    // held a local trackpad click, or when `arbitrate_hid` already removed it into
+                    // `self.paused` without emitting `SDL_EVENT_GAMEPAD_REMOVED` (`nightjar#418`).
+                    if had_held_pointer || (!removed_from_open && already_paused) {
+                        newly_pending_reports.push_back(WorkerReport::Disconnected { path });
                     }
                 }
                 WorkerEvent::Unpaused { path, .. } => {
@@ -561,12 +585,16 @@ impl Sc26Manager {
                         self.controllers.iter().position(|c| c.info.path == path)
                     {
                         let mut gone = self.controllers.remove(pos);
+                        let had_held_pointer = gone.prev_local_pad_clicks != 0;
                         if gone.linked && usize::from(gone.index) < MAX_PADS {
                             removed_indices.push(gone.index);
                         }
                         if gone.linked && !gone.refused && gone.announced {
                             cancelled_touches.extend(gone.take_cancelled_contacts());
                             removed_slots.push(gone.sent_as);
+                        }
+                        if had_held_pointer {
+                            newly_pending_reports.push_back(WorkerReport::Disconnected { path });
                         }
                     }
                 }

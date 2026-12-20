@@ -433,6 +433,25 @@ impl Depacketizer {
         let mut frame_header_size = 0;
         // The first packet's prefix SEI after the AUD, which the decoder gets (HDR10+ among it).
         let mut sei = cur.offset..cur.offset;
+        if first_packet && self.codec == Codec::Opaque {
+            // Always clear stale previous-frame length before checking the incoming header.
+            self.last_packet_payload_length = 0;
+            let base_header = if cur.length > 0 {
+                (self.header_size)(data[0])
+            } else {
+                0
+            };
+            let needed = if self.capture_timing && cur.length > 0 && data[0] == 0x01 {
+                base_header + rubylight_protocol::capture_latency::CAPTURE_TIMING_BYTES as u32
+            } else {
+                base_header
+            }
+            .max(6) as usize;
+            if cur.length < needed {
+                self.abandon_frame(frame_index, io);
+                return;
+            }
+        }
         if first_packet && cur.length > 0 {
             if cur.length >= 4 {
                 match data[cur.offset + 3] {

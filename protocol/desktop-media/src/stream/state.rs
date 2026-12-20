@@ -388,6 +388,7 @@ pub(super) fn draws_overlay_meshes(
     curtain_down: bool,
     mic_only: bool,
     interactive_hud_visible: bool,
+    audio_muted_badge: bool,
     role: AppRole,
 ) -> bool {
     overlay_visible
@@ -397,6 +398,7 @@ pub(super) fn draws_overlay_meshes(
         || curtain_down
         || mic_only
         || interactive_hud_visible
+        || audio_muted_badge
         || role == AppRole::InputOnly
 }
 
@@ -414,12 +416,14 @@ pub(super) fn sc26_live_forwarding_allowed(
 }
 
 /// Tracks temporary pointer/keyboard capture release across nested in-stream overlays
-/// (Control Center menu, built-in PC virtual keyboard, and MCP agent banner cursor release)
-/// so closing overlays in any order preserves the exact pre-overlay capture state.
+/// (Control Center menu, built-in PC virtual keyboard, Hold-Start radial wheel / disconnect
+/// countdown, and MCP agent banner cursor release) so closing overlays in any order preserves
+/// the exact pre-overlay capture state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OverlayCaptureState {
     menu_open: bool,
     virtual_keyboard_open: bool,
+    radial_wheel_open: bool,
     agent_banner_release: bool,
     /// Capture state (`streaming.is_captured()`) observed immediately before the first overlay
     /// opened. Kept intact while any other overlay remains open and restored only once all
@@ -428,10 +432,13 @@ pub struct OverlayCaptureState {
 }
 
 impl OverlayCaptureState {
-    /// Whether any capture-releasing overlay (Control Center, PC virtual keyboard, or MCP agent
-    /// banner cursor hold) is currently active.
+    /// Whether any capture-releasing overlay (Control Center, PC virtual keyboard, radial quick
+    /// wheel / disconnect countdown, or MCP agent banner cursor hold) is currently active.
     pub fn any_open(&self) -> bool {
-        self.menu_open || self.virtual_keyboard_open || self.agent_banner_release
+        self.menu_open
+            || self.virtual_keyboard_open
+            || self.radial_wheel_open
+            || self.agent_banner_release
     }
 
     /// Saved pre-overlay capture state, if an overlay is currently holding capture released.
@@ -500,6 +507,22 @@ impl OverlayCaptureState {
     ) -> Option<bool> {
         let prev_any = self.any_open();
         self.virtual_keyboard_open = open;
+        self.finish_transition(prev_any, current_captured, curtain_down)
+    }
+
+    /// Transitions Hold-Start radial quick wheel / disconnect countdown visibility and returns
+    /// the target capture state when the hold state changes.
+    pub fn set_radial_wheel(
+        &mut self,
+        open: bool,
+        current_captured: bool,
+        curtain_down: bool,
+    ) -> Option<bool> {
+        if self.radial_wheel_open == open {
+            return None;
+        }
+        let prev_any = self.any_open();
+        self.radial_wheel_open = open;
         self.finish_transition(prev_any, current_captured, curtain_down)
     }
 

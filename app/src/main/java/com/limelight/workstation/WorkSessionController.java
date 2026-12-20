@@ -14,9 +14,12 @@ import androidx.annotation.Nullable;
 import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeWorkstation;
+import com.limelight.nativeapi.NativeWorkstationAgent;
 import com.limelight.nvstream.jni.Json;
+import com.limelight.preferences.PreferenceConfiguration;
 
 import java.io.File;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -27,14 +30,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 
 /**
  * Owns the explicit Work destination lifecycle: it projects {@link NativeWorkstation.Status}
@@ -71,14 +82,62 @@ public final class WorkSessionController implements WorkHostState.Listener {
 
         /** A transport or host error from a workstation route. */
         default void onWorkError(@NonNull String action, @NonNull NativeApiException error) { }
+
+        /** Live host AI agent HUD status or remote supervision feedback update. */
+        default void onWorkAgentStatusChanged(@Nullable NativeWorkstationAgent.Status status,
+                                              @Nullable String feedbackMessage,
+                                              boolean feedbackError) { }
+    }
+
+    /** Observer notified when live host AI agent status or supervision action feedback changes. */
+    public interface AgentStatusListener {
+        void onAgentStatusChanged(@Nullable NativeWorkstationAgent.Status status,
+                                  @Nullable String feedbackMessage,
+                                  boolean feedbackError);
+    }
+
+    private static final Map<WorkHostState, WeakReference<WorkSessionController>> ACTIVE_BY_STATE =
+            Collections.synchronizedMap(new WeakHashMap<>());
+
+    /** Returns the live controller owning {@code state}, or null when none is bound. */
+    @Nullable
+    public static WorkSessionController forState(@Nullable WorkHostState state) {
+        if (state == null) return null;
+        WeakReference<WorkSessionController> ref = ACTIVE_BY_STATE.get(state);
+        return ref == null ? null : ref.get();
     }
 
     private static final long POLL_INTERVAL_MS = 4;
+    private static final long AGENT_POLL_INTERVAL_NS = TimeUnit.MILLISECONDS.toNanos(1500L);
+    private static final long AGENT_SAFETY_SHUTDOWN_TIMEOUT_MS = 5_000L;
+    private static final long AGENT_TAKEOVER_SHUTDOWN_TIMEOUT_MS = 20_000L;
+    private static final long AGENT_SAFETY_IDLE_KEEPALIVE_SECONDS = 30L;
     private static final int MAX_EVENTS_PER_POLL = 32;
     private static final int MAX_VIDEO_FRAMES_PER_POLL = 8;
     private static final int MAX_AUDIO_BLOCKS_PER_POLL = 32;
+    private static final int MAX_CLIPBOARD_STOP_REBIND_ATTEMPTS = 3;
 
+    private final NativeApiClient client;
     private final WorkHostState state;
+    private final CopyOnWriteArrayList<AgentStatusListener> agentListeners =
+            new CopyOnWriteArrayList<>();
+    private final AtomicLong agentSeq = new AtomicLong(0L);
+    private volatile long agentMinSeq;
+    private volatile boolean explicitWorkstationAgentSet;
+    private volatile boolean workstationAgentOffered;
+    private final AtomicLong activeAgentPollSeq = new AtomicLong(0L);
+    private final AtomicInteger activeAgentActions = new AtomicInteger(0);
+    private volatile boolean agentControlAllowed;
+    private final AtomicLong agentAuthGeneration = new AtomicLong(0L);
+    private volatile LongSupplier externalAuthEpoch = () -> 0L;
+    private volatile BooleanSupplier externalAuthAllowed = () -> true;
+    private final AtomicBoolean agentSafetyReaperStarted = new AtomicBoolean(false);
+    private volatile long agentSafetyShutdownTimeoutMs = AGENT_SAFETY_SHUTDOWN_TIMEOUT_MS;
+    private volatile long agentTakeoverShutdownTimeoutMs = AGENT_TAKEOVER_SHUTDOWN_TIMEOUT_MS;
+    private volatile long lastAgentPollNs;
+    @Nullable private volatile NativeWorkstationAgent.Status latestAgentStatus;
+    @Nullable private volatile String latestAgentFeedback;
+    private volatile boolean latestAgentFeedbackError;
     private final WorkSessionBridge bridge;
     private final WorkInputRouter inputRouter;
     private final WorkVideoDecoder videoDecoder;
@@ -89,10 +148,13 @@ public final class WorkSessionController implements WorkHostState.Listener {
     @Nullable private final byte[] hostCertDer;
     @Nullable private final WorkPresentation presentation;
     private final boolean autoPoll;
+    private final boolean ownsWorker;
+    private final boolean ownsAgentSafetyWorker;
     private final Executor mainExecutor;
     @Nullable private final ScheduledExecutorService transportExecutor;
     private final Object pollLock = new Object();
     @Nullable private ScheduledFuture<?> pollFuture;
+    @Nullable private ScheduledFuture<?> agentPollFuture;
     private final AtomicBoolean pollUiPending = new AtomicBoolean(false);
 
     private boolean projected;
@@ -124,6 +186,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
     private boolean videoHostStopped;
     private boolean inputRequested;
     private boolean inputHostStopped;
+    private boolean inputHostRefused;
     private boolean playbackRequested;
     private boolean clipboardRequested;
     private boolean lastClipboardRead;
@@ -137,17 +200,20 @@ public final class WorkSessionController implements WorkHostState.Listener {
     private boolean lastGrantedClipboardFilesWrite;
     private boolean playbackHostStopped;
     private boolean clipboardHostStopped;
+    private int clipboardStopRebindAttempts;
     /** Main-thread local copy epoch captured by drain callbacks; any newer explicit copy invalidates them. */
     private volatile long localClipboardFence;
     private boolean webAuthnRequested;
     private boolean lastGrantedWebAuthn;
     private boolean webAuthnHostStopped;
     private final Executor worker;
+    private final Executor agentSafetyWorker;
+    private final Executor agentTakeoverWorker;
     @Nullable private final Context appContext;
     @Nullable private WorkMicrophoneCapture microphoneCapture;
     private volatile long boundMicGeneration;
     private boolean microphoneRequested;
-    private boolean microphoneBound;
+    private volatile boolean microphoneBound;
     private boolean lastGrantedMicrophone;
     private boolean microphoneHostStopped;
     private final AtomicLong nextTransferId = new AtomicLong(1);
@@ -356,13 +422,13 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 }
             };
 
-    /** Uses a daemon worker and delivers UI callbacks on the Android main thread. */
+    /** Uses daemon workers (with a dedicated agent safety executor) and delivers UI callbacks on main. */
     public WorkSessionController(@NonNull NativeApiClient client,
                                  @NonNull WorkSessionBridge bridge,
                                  @Nullable byte[] hostCertDer,
                                  @NonNull Host host) {
-        this(client, bridge, hostCertDer, host, defaultWorker(), mainThreadExecutor(),
-                true, null, null, null, null);
+        this(client, bridge, hostCertDer, host, defaultWorker(), defaultAgentSafetyWorker("nightjar-work-agent-safety"),
+                mainThreadExecutor(), true, true, true, null, null, null, null);
     }
 
     /** Test/preview constructor with explicit executors. */
@@ -372,7 +438,22 @@ public final class WorkSessionController implements WorkHostState.Listener {
                                  @NonNull Host host,
                                  @NonNull Executor worker,
                                  @NonNull Executor main) {
-        this(client, bridge, hostCertDer, host, worker, main, false, null, null, null, null);
+        this(client, bridge, hostCertDer, host, worker, worker, main, false, false, false,
+                null, null, null, null);
+    }
+
+    /** Test constructor with separate ordinary session worker and agent safety worker. */
+    WorkSessionController(@NonNull NativeApiClient client,
+                          @NonNull WorkSessionBridge bridge,
+                          @Nullable byte[] hostCertDer,
+                          @NonNull Host host,
+                          @NonNull Executor worker,
+                          @NonNull Executor agentSafetyWorker,
+                          @NonNull Executor main,
+                          boolean ownsWorker,
+                          boolean ownsAgentSafetyWorker) {
+        this(client, bridge, hostCertDer, host, worker, agentSafetyWorker, main,
+                false, ownsWorker, ownsAgentSafetyWorker, null, null, null, null);
     }
 
     /** Test/preview constructor with explicit media seams and no automatic poll timer. */
@@ -385,7 +466,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                           @Nullable WorkVideoDecoder videoDecoder,
                           @Nullable WorkAudioPlayer audioPlayer,
                           @Nullable WorkClipboardBridge clipboardBridge) {
-        this(client, bridge, hostCertDer, host, worker, main, false,
+        this(client, bridge, hostCertDer, host, worker, worker, main, false, false, false,
                 videoDecoder, audioPlayer, clipboardBridge, null);
     }
 
@@ -400,7 +481,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                           @Nullable WorkAudioPlayer audioPlayer,
                           @Nullable WorkClipboardBridge clipboardBridge,
                           @Nullable WorkWebAuthnBridge webAuthnBridge) {
-        this(client, bridge, hostCertDer, host, worker, main, false,
+        this(client, bridge, hostCertDer, host, worker, worker, main, false, false, false,
                 videoDecoder, audioPlayer, clipboardBridge, webAuthnBridge);
     }
 
@@ -409,8 +490,11 @@ public final class WorkSessionController implements WorkHostState.Listener {
                                   @Nullable byte[] hostCertDer,
                                   @NonNull Host host,
                                   @NonNull Executor worker,
+                                  @NonNull Executor agentSafetyWorker,
                                   @NonNull Executor main,
                                   boolean autoPoll,
+                                  boolean ownsWorker,
+                                  boolean ownsAgentSafetyWorker,
                                   @Nullable WorkVideoDecoder videoDecoder,
                                   @Nullable WorkAudioPlayer audioPlayer,
                                   @Nullable WorkClipboardBridge clipboardBridge,
@@ -419,17 +503,26 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (bridge == null) throw new IllegalArgumentException("bridge");
         if (host == null) throw new IllegalArgumentException("host");
         if (worker == null) throw new IllegalArgumentException("worker");
+        if (agentSafetyWorker == null) throw new IllegalArgumentException("agentSafetyWorker");
         if (main == null) throw new IllegalArgumentException("main");
+        this.client = client;
         this.bridge = bridge;
         this.host = host;
+        this.ownsWorker = ownsWorker;
+        this.ownsAgentSafetyWorker = ownsAgentSafetyWorker;
         this.hostCertDer = hostCertDer;
         this.worker = worker;
+        this.agentSafetyWorker = agentSafetyWorker;
+        // Explicit preview/test executors retain caller-controlled scheduling.
+        this.agentTakeoverWorker = ownsAgentSafetyWorker
+                ? defaultAgentSafetyWorker("nightjar-work-agent-takeover") : agentSafetyWorker;
         this.mainExecutor = main;
         Context context = host.context();
         this.appContext = context == null ? null
                 : (context.getApplicationContext() == null ? context
                         : context.getApplicationContext());
         this.state = new WorkHostState(client, worker, main);
+        ACTIVE_BY_STATE.put(this.state, new WeakReference<>(this));
         this.state.setLocalClipboardCopyHandler(this::noteLocalBrowserCodeCopied);
         if (this.appContext != null) {
             final Context textContext = this.appContext;
@@ -526,6 +619,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
             if (!state.isInputReleased()) state.releaseLocalInput();
             onLocalInputReleased();
         });
+        syncShortcutModeFromPreferences();
         this.presentation = context instanceof Activity
                 ? new WorkPresentation((Activity) context) : null;
         if (presentation != null) {
@@ -565,6 +659,23 @@ public final class WorkSessionController implements WorkHostState.Listener {
             thread.setDaemon(true);
             return thread;
         });
+    }
+
+    /** Separate serial lanes keep emergency takeover independent of slow agent actions. */
+    private static ExecutorService defaultAgentSafetyWorker(String name) {
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                1,
+                1,
+                AGENT_SAFETY_IDLE_KEEPALIVE_SECONDS,
+                TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(),
+                runnable -> {
+                    Thread thread = new Thread(runnable, name);
+                    thread.setDaemon(true);
+                    return thread;
+                });
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
     }
 
     private static Executor mainThreadExecutor() {
@@ -639,6 +750,12 @@ public final class WorkSessionController implements WorkHostState.Listener {
         refreshStatusAfterTransitions = enabled;
     }
 
+    /** Test seam to bound graceful safety-executor drain timeout deterministically. */
+    void setAgentShutdownTimeoutsForTest(long safetyMs, long takeoverMs) {
+        agentSafetyShutdownTimeoutMs = Math.max(1L, safetyMs);
+        agentTakeoverShutdownTimeoutMs = Math.max(1L, takeoverMs);
+    }
+
     /** Refreshes authenticated host status first and then resumes with the fresh baseline. */
     public void reconnectWithFreshStatus() {
         if (!requireControl("resume")) return;
@@ -647,18 +764,43 @@ public final class WorkSessionController implements WorkHostState.Listener {
         state.refreshStatusThen(state::resume);
     }
 
+    private void syncShortcutModeFromPreferences() {
+        Context ctx = appContext;
+        if (ctx == null) return;
+        try {
+            PreferenceConfiguration prefs = PreferenceConfiguration.readPreferences(ctx);
+            if (prefs != null) {
+                inputRouter.setShortcutMode(prefs.workShortcutMode);
+            }
+        } catch (RuntimeException ignored) {
+            // Headless or mock contexts without SharedPreferences keep the default Smart mode.
+        }
+    }
+
+    /** Clears non-refused host-stopped input latch when the user focuses or taps the surface. */
+    public void onUserSurfaceInteraction() {
+        if (released || paused || manualInputReleased || state.isInputReleased()) return;
+        if (inputHostStopped && !inputHostRefused) {
+            inputHostStopped = false;
+            inputRequested = false;
+            if (bridge.isConnected()) syncLiveMediaGrants();
+        }
+    }
+
     /** Binds or swaps the primary-display {@link WorkSurfaceHost} for video rendering and input. */
     public void bindPrimarySurfaceHost(@Nullable WorkSurfaceHost surfaceHost) {
         if (boundPrimarySurface == surfaceHost) return;
         if (boundPrimarySurface != null) {
             boundPrimarySurface.setListener(null);
             boundPrimarySurface.setInputRouter(null);
+            boundPrimarySurface.setUserInteractionListener(null);
             boundPrimarySurface.setBlanked(true);
             videoDecoder.removeSurface(0L);
         }
         boundPrimarySurface = surfaceHost;
         if (surfaceHost == null) return;
         surfaceHost.setInputRouter(inputRouter);
+        surfaceHost.setUserInteractionListener(this::onUserSurfaceInteraction);
         surfaceHost.setBlanked(true);
         surfaceHost.setListener(primarySurfaceListener);
         android.view.Surface live = surfaceHost.currentSurface();
@@ -833,6 +975,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
      */
     public void refresh(boolean workstationControlAdvertised) {
         if (!workstationControlAdvertised) {
+            agentAuthGeneration.incrementAndGet();
             disableProjection();
             return;
         }
@@ -842,7 +985,377 @@ public final class WorkSessionController implements WorkHostState.Listener {
             host.bindWorkState(state);
             bindPrimarySurfaceHost(host.primarySurfaceHost());
         }
+        bindToolbarAgentHandlers();
         state.refreshStatus();
+        if (isWorkstationAgentOffered()) {
+            refreshAgentStatus();
+            startAgentPollLoop();
+        } else {
+            agentAuthGeneration.incrementAndGet();
+            stopAgentPollLoop();
+            clearAgentStatus();
+        }
+    }
+
+    /**
+     * Refreshes the destination with explicit capability flags for {@code workstation.control.v1}
+     * and {@code workstation_agent}.
+     */
+    public void refresh(boolean workstationControlAdvertised, boolean workstationAgentAdvertised) {
+        this.explicitWorkstationAgentSet = true;
+        this.workstationAgentOffered = workstationAgentAdvertised;
+        if (!workstationControlAdvertised || !workstationAgentAdvertised) {
+            agentAuthGeneration.incrementAndGet();
+        }
+        refresh(workstationControlAdvertised);
+    }
+
+    /** Explicitly sets whether the host advertises {@code Feature.WORKSTATION_AGENT}. */
+    public void setWorkstationAgentAdvertised(boolean advertised) {
+        boolean wasOffered = isWorkstationAgentOffered();
+        this.explicitWorkstationAgentSet = true;
+        this.workstationAgentOffered = advertised;
+        if (!advertised) {
+            agentAuthGeneration.incrementAndGet();
+            stopAgentPollLoop();
+            clearAgentStatus();
+        } else if (projected && !paused && !released) {
+            if (!wasOffered) {
+                refreshAgentStatus();
+            }
+            startAgentPollLoop();
+        }
+    }
+
+    /** True when the host advertises {@code workstation_agent} (explicitly or via cached capabilities). */
+    public boolean isWorkstationAgentOffered() {
+        if (explicitWorkstationAgentSet) return workstationAgentOffered;
+        return NativeWorkstationAgent.hostUuidOffers(client.hostEndpoint().hostUuid);
+    }
+
+    public boolean canControlAgent() {
+        return agentControlAllowed
+                && isWorkstationAgentOffered()
+                && externalAuthAllowed.getAsBoolean()
+                && !released;
+    }
+
+    /**
+     * Supplies a monotonic external authorization revocation epoch (for example,
+     * {@link com.limelight.nativeapi.KnownCapabilities#agentAuthEpoch(String)}) captured at
+     * enqueue time and re-verified on the worker lane before dispatching an agent action.
+     */
+    public void setAgentAuthEpochSupplier(@Nullable LongSupplier supplier) {
+        this.externalAuthEpoch = supplier == null ? () -> 0L : supplier;
+    }
+
+    /**
+     * Supplies a synchronous external authorization check (for example,
+     * {@link com.limelight.nativeapi.KnownCapabilities#agentControlAllowed(String)}) verified
+     * alongside the monotonic epoch before queuing or dispatching an agent action.
+     */
+    public void setAgentAuthAllowedSupplier(@Nullable BooleanSupplier supplier) {
+        this.externalAuthAllowed = supplier == null ? () -> true : supplier;
+    }
+
+    /** Viewers keep the status banner. The toolbar HUD includes an unconditional takeover chip. */
+    public void setAgentControlAllowed(boolean allowed) {
+        boolean changed = agentControlAllowed != allowed;
+        agentControlAllowed = allowed;
+        if (!allowed) {
+            agentAuthGeneration.incrementAndGet();
+        }
+        if (!changed || latestAgentStatus == null) return;
+        state.setAgentHud(allowed ? projectAgentHud(latestAgentStatus) : WorkHostState.AgentHudInfo.INACTIVE);
+        WorkToolbar toolbar = host.toolbar();
+        if (toolbar != null) toolbar.render();
+        notifyAgentStatus(latestAgentStatus, latestAgentFeedback, latestAgentFeedbackError);
+    }
+
+    @Nullable
+    public NativeWorkstationAgent.Status agentStatus() {
+        return latestAgentStatus;
+    }
+
+    @Nullable
+    public String agentFeedback() {
+        return latestAgentFeedback;
+    }
+
+    public boolean isAgentFeedbackError() {
+        return latestAgentFeedbackError;
+    }
+
+    public void addAgentStatusListener(@NonNull AgentStatusListener listener) {
+        if (listener == null) return;
+        agentListeners.addIfAbsent(listener);
+        listener.onAgentStatusChanged(latestAgentStatus, latestAgentFeedback, latestAgentFeedbackError);
+    }
+
+    public void removeAgentStatusListener(@NonNull AgentStatusListener listener) {
+        if (listener == null) return;
+        agentListeners.remove(listener);
+    }
+
+    /** Polls {@code GET /api/native/v1/workstation/agent} off the UI thread when capability-gated. */
+    public void refreshAgentStatus() {
+        if (released || !isWorkstationAgentOffered()) {
+            clearAgentStatus();
+            return;
+        }
+        if (activeAgentActions.get() > 0) return;
+        final long seq = agentSeq.incrementAndGet();
+        if (!activeAgentPollSeq.compareAndSet(0L, seq)) return;
+        lastAgentPollNs = System.nanoTime();
+        try {
+            worker.execute(() -> {
+                NativeWorkstationAgent.Status fetched = null;
+                try {
+                    fetched = client.workstationAgentStatus();
+                } catch (NativeApiException | RuntimeException ignored) {
+                    // Transient poll failures preserve the last confirmed HUD without spamming errors.
+                }
+                final NativeWorkstationAgent.Status result = fetched;
+                runOnMain(() -> {
+                    activeAgentPollSeq.compareAndSet(seq, 0L);
+                    if (released || seq < agentMinSeq || !isWorkstationAgentOffered()) return;
+                    if (result != null) {
+                        applyAuthoritativeAgentStatus(result, null, false);
+                    }
+                });
+            });
+        } catch (RejectedExecutionException ignored) {
+            activeAgentPollSeq.compareAndSet(seq, 0L);
+        }
+    }
+
+    /** Approves a pending host AI agent session request. */
+    public void requestAgentApprove() {
+        dispatchAgentAction(NativeWorkstationAgent.Action.APPROVE);
+    }
+
+    /** Denies a pending or active host AI agent session, releasing local input immediately. */
+    public void requestAgentDeny() {
+        dispatchAgentAction(NativeWorkstationAgent.Action.DENY);
+    }
+
+    /** Pauses the host AI agent, releasing local input immediately. */
+    public void requestAgentPause() {
+        dispatchAgentAction(NativeWorkstationAgent.Action.PAUSE);
+    }
+
+    /** Immediately takes over from the host AI agent (kill switch + immediate local input release). */
+    public void requestAgentTakeOver() {
+        dispatchAgentAction(NativeWorkstationAgent.Action.TAKEOVER);
+    }
+
+    /** Resets the host AI agent kill switch back to idle. */
+    public void requestAgentReset() {
+        dispatchAgentAction(NativeWorkstationAgent.Action.RESET);
+    }
+
+    private static boolean isAgentSafetyAction(@NonNull NativeWorkstationAgent.Action action) {
+        return action == NativeWorkstationAgent.Action.PAUSE
+                || action == NativeWorkstationAgent.Action.TAKEOVER
+                || action == NativeWorkstationAgent.Action.DENY;
+    }
+
+    /**
+     * Releases local input immediately (for pause/takeover/deny) and dispatches authenticated
+     * {@code POST /api/native/v1/workstation/agent} when the host advertises {@code workstation_agent}.
+     * On older hosts without the capability, falls back cleanly to local-only input release.
+     */
+    public void dispatchAgentAction(@NonNull NativeWorkstationAgent.Action action) {
+        if (action == null) return;
+        final boolean safetyAction = isAgentSafetyAction(action);
+        if (safetyAction) {
+            state.releaseLocalInput();
+            inputRouter.releaseHeldInput();
+        }
+        final long expectedGen = agentAuthGeneration.get();
+        final long expectedExternalEpoch = externalAuthEpoch.getAsLong();
+        if (!canControlAgent()) {
+            WorkToolbar toolbar = host.toolbar();
+            if (toolbar != null) toolbar.render();
+            return;
+        }
+        final String boundRequestId;
+        if (action == NativeWorkstationAgent.Action.APPROVE) {
+            NativeWorkstationAgent.Status snapshot = latestAgentStatus;
+            String candidate = (snapshot != null && snapshot.awaitingApproval)
+                    ? snapshot.pendingRequestId
+                    : null;
+            if (candidate == null || candidate.trim().isEmpty()) {
+                String message = "Approval request is no longer pending.";
+                latestAgentFeedback = message;
+                latestAgentFeedbackError = true;
+                notifyAgentStatus(latestAgentStatus, message, true);
+                WorkToolbar toolbar = host.toolbar();
+                if (toolbar != null) toolbar.render();
+                return;
+            }
+            boundRequestId = candidate.trim();
+        } else {
+            boundRequestId = null;
+        }
+        final long seq = agentSeq.incrementAndGet();
+        agentMinSeq = seq;
+        activeAgentActions.incrementAndGet();
+        lastAgentPollNs = System.nanoTime();
+        Executor lane = action == NativeWorkstationAgent.Action.TAKEOVER
+                ? agentTakeoverWorker : agentSafetyWorker;
+        try {
+            lane.execute(() -> {
+                if ((released && !safetyAction)
+                        || !agentControlAllowed
+                        || !isWorkstationAgentOffered()
+                        || !externalAuthAllowed.getAsBoolean()
+                        || agentAuthGeneration.get() != expectedGen
+                        || externalAuthEpoch.getAsLong() != expectedExternalEpoch) {
+                    activeAgentActions.decrementAndGet();
+                    return;
+                }
+                NativeWorkstationAgent.Status updated = null;
+                NativeApiException failure = null;
+                try {
+                    updated = client.workstationAgentAction(action, boundRequestId);
+                } catch (NativeApiException e) {
+                    failure = e;
+                } catch (RuntimeException e) {
+                    failure = new NativeApiException(NativeApiException.Kind.MALFORMED,
+                            e.getMessage() == null ? "Agent control failed" : e.getMessage());
+                }
+                final NativeWorkstationAgent.Status finalStatus = updated;
+                final NativeApiException finalFailure = failure;
+                runOnMain(() -> {
+                    activeAgentActions.decrementAndGet();
+                    if (released || seq < agentMinSeq || !isWorkstationAgentOffered()) return;
+                    if (finalStatus != null) {
+                        applyAuthoritativeAgentStatus(finalStatus, null, false);
+                    } else if (finalFailure != null) {
+                        if (!agentControlAllowed
+                                || !externalAuthAllowed.getAsBoolean()
+                                || agentAuthGeneration.get() != expectedGen
+                                || externalAuthEpoch.getAsLong() != expectedExternalEpoch) {
+                            return;
+                        }
+                        String message = finalFailure.getMessage() == null
+                                ? "Agent control failed."
+                                : finalFailure.getMessage();
+                        latestAgentFeedback = message;
+                        latestAgentFeedbackError = true;
+                        notifyAgentStatus(latestAgentStatus, message, true);
+                        host.onWorkError("workstation agent", finalFailure);
+                    }
+                });
+            });
+        } catch (RejectedExecutionException ignored) {
+            activeAgentActions.decrementAndGet();
+        }
+    }
+
+    private void maybePollAgentStatus() {
+        if (released || paused || !projected || !isWorkstationAgentOffered()) return;
+        if (activeAgentPollSeq.get() != 0L || activeAgentActions.get() > 0) return;
+        long now = System.nanoTime();
+        if (lastAgentPollNs != 0L && (now - lastAgentPollNs) < AGENT_POLL_INTERVAL_NS) return;
+        refreshAgentStatus();
+    }
+
+    private void startAgentPollLoop() {
+        if (!autoPoll || transportExecutor == null || released || paused
+                || !projected || !isWorkstationAgentOffered()) {
+            return;
+        }
+        synchronized (pollLock) {
+            if (agentPollFuture != null && !agentPollFuture.isCancelled()) return;
+            if (transportExecutor.isShutdown()) return;
+            try {
+                agentPollFuture = transportExecutor.scheduleWithFixedDelay(
+                        () -> runOnMain(this::maybePollAgentStatus),
+                        AGENT_POLL_INTERVAL_NS, AGENT_POLL_INTERVAL_NS, TimeUnit.NANOSECONDS);
+            } catch (RejectedExecutionException ignored) {
+                agentPollFuture = null;
+            }
+        }
+    }
+
+    private void stopAgentPollLoop() {
+        synchronized (pollLock) {
+            if (agentPollFuture != null) {
+                agentPollFuture.cancel(false);
+                agentPollFuture = null;
+            }
+        }
+    }
+
+    boolean isAgentPolling() {
+        synchronized (pollLock) {
+            return agentPollFuture != null && !agentPollFuture.isCancelled();
+        }
+    }
+
+    private void bindToolbarAgentHandlers() {
+        WorkToolbar toolbar = host.toolbar();
+        if (toolbar != null) {
+            toolbar.setAgentControlHandlers(this::requestAgentTakeOver, this::requestAgentPause);
+        }
+    }
+
+    private void applyAuthoritativeAgentStatus(@NonNull NativeWorkstationAgent.Status status,
+                                               @Nullable String feedback,
+                                               boolean feedbackError) {
+        latestAgentStatus = status;
+        latestAgentFeedback = feedback;
+        latestAgentFeedbackError = feedbackError;
+        state.setAgentHud(agentControlAllowed ? projectAgentHud(status) : WorkHostState.AgentHudInfo.INACTIVE);
+        bindToolbarAgentHandlers();
+        WorkToolbar toolbar = host.toolbar();
+        if (toolbar != null) toolbar.render();
+        notifyAgentStatus(status, feedback, feedbackError);
+    }
+
+    private void clearAgentStatus() {
+        agentMinSeq = agentSeq.incrementAndGet();
+        activeAgentPollSeq.set(0L);
+        boolean hadAny = latestAgentStatus != null || latestAgentFeedback != null;
+        latestAgentStatus = null;
+        latestAgentFeedback = null;
+        latestAgentFeedbackError = false;
+        state.setAgentHud(WorkHostState.AgentHudInfo.INACTIVE);
+        if (hadAny) {
+            notifyAgentStatus(null, null, false);
+        }
+    }
+
+    private void notifyAgentStatus(@Nullable NativeWorkstationAgent.Status status,
+                                   @Nullable String feedback,
+                                   boolean feedbackError) {
+        host.onWorkAgentStatusChanged(status, feedback, feedbackError);
+        for (AgentStatusListener listener : agentListeners) {
+            listener.onAgentStatusChanged(status, feedback, feedbackError);
+        }
+    }
+
+    /** Projects wire {@link NativeWorkstationAgent.Status} onto {@link WorkHostState.AgentHudInfo}. */
+    @NonNull
+    public static WorkHostState.AgentHudInfo projectAgentHud(
+            @Nullable NativeWorkstationAgent.Status status) {
+        if (status == null || !status.available) {
+            return WorkHostState.AgentHudInfo.INACTIVE;
+        }
+        boolean isActive = status.state == NativeWorkstationAgent.State.ACTIVE || status.active;
+        boolean isPaused = status.state == NativeWorkstationAgent.State.PAUSED || status.paused;
+        if (!isActive && !isPaused) {
+            return WorkHostState.AgentHudInfo.INACTIVE;
+        }
+        List<WorkHostState.AgentActionItem> items = new ArrayList<>(status.auditTail.size());
+        for (NativeWorkstationAgent.AuditRow row : status.auditTail) {
+            items.add(new WorkHostState.AgentActionItem(
+                    row.timestampMs, row.tool, row.summary, row.outcome));
+        }
+        return new WorkHostState.AgentHudInfo(isActive, isPaused,
+                status.panicHotkeyRegistered ? status.panicHotkey : "", items);
     }
 
     /** Reads the optional read-only routes once a controller is attached. */
@@ -1112,6 +1625,11 @@ public final class WorkSessionController implements WorkHostState.Listener {
             } else {
                 releasedByFocusLoss = false;
             }
+        } else if (!manualInputReleased && !state.isInputReleased()
+                && inputHostStopped && !inputHostRefused) {
+            inputHostStopped = false;
+            inputRequested = false;
+            if (bridge.isConnected()) syncLiveMediaGrants();
         }
         maybeFlushPendingClipboardFileOp();
     }
@@ -1134,6 +1652,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         videoHostStopped = false;
         inputRequested = false;
         inputHostStopped = false;
+        inputHostRefused = false;
         playbackRequested = false;
         clipboardRequested = false;
         lastClipboardRead = false;
@@ -1142,6 +1661,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         lastClipboardFilesWrite = false;
         playbackHostStopped = false;
         clipboardHostStopped = false;
+        clipboardStopRebindAttempts = 0;
         microphoneRequested = false;
         microphoneBound = false;
         lastGrantedMicrophone = false;
@@ -1165,6 +1685,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
     public void onPause() {
         paused = true;
         stopPollLoop();
+        stopAgentPollLoop();
         failPendingPresentationOnInterruption();
         inputRouter.releaseHeldInput();
         webAuthnBridge.onBackground();
@@ -1180,6 +1701,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
     public void onResume() {
         if (released) return;
         paused = false;
+        syncShortcutModeFromPreferences();
         if (projected && presentation != null) {
             presentation.start();
             presentation.updateVirtualDisplays(state.hasAttachment()
@@ -1207,6 +1729,10 @@ public final class WorkSessionController implements WorkHostState.Listener {
             startPollLoop();
         } else if (projected && refreshStatusAfterTransitions) {
             state.refreshStatus();
+        }
+        if (projected && isWorkstationAgentOffered()) {
+            refreshAgentStatus();
+            startAgentPollLoop();
         }
     }
 
@@ -2471,8 +2997,12 @@ public final class WorkSessionController implements WorkHostState.Listener {
             videoHostStopped = false;
             // Installing a new VideoLease retires prior input/playback/clipboard consents on host.
             inputRequested = false;
+            inputHostStopped = false;
+            inputHostRefused = false;
             playbackRequested = false;
             clipboardRequested = false;
+            clipboardHostStopped = false;
+            clipboardStopRebindAttempts = 0;
             lastClipboardRead = false;
             lastClipboardWrite = false;
             lastClipboardFilesRead = false;
@@ -2500,8 +3030,15 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if ("bound".equals(event) && "input".equals(service)) {
             inputRequested = true;
             inputHostStopped = false;
+            inputHostRefused = false;
         }
-        if (("stopped".equals(event) || "refused".equals(event)) && "video".equals(service)) {
+        if ("bound".equals(event) && "clipboard".equals(service)) {
+            clipboardHostStopped = false;
+            clipboardStopRebindAttempts = 0;
+        }
+        boolean isStopped = "stopped".equals(event);
+        boolean isRefused = "refused".equals(event);
+        if ((isStopped || isRefused) && "video".equals(service)) {
             videoRequested = false;
             videoBound = false;
             videoHostStopped = true;
@@ -2515,35 +3052,45 @@ public final class WorkSessionController implements WorkHostState.Listener {
                                 "Host presentation could not switch to full desktop."));
             }
         }
-        if (("stopped".equals(event) || "refused".equals(event)) && "input".equals(service)) {
+        if ((isStopped || isRefused) && "input".equals(service)) {
             inputRequested = false;
             inputHostStopped = true;
+            if (isRefused) {
+                inputHostRefused = true;
+            }
             inputRouter.releaseHeldInput();
         }
         if ("bound".equals(event) && "microphone".equals(service)) {
             microphoneBound = true;
         }
-        if (("stopped".equals(event) || "refused".equals(event)) && "microphone".equals(service)) {
+        if ((isStopped || isRefused) && "microphone".equals(service)) {
             microphoneBound = false;
             microphoneRequested = false;
             microphoneHostStopped = true;
             stopMicrophoneCapture();
         }
-        if (("stopped".equals(event) || "refused".equals(event)) && "playback".equals(service)) {
+        if ((isStopped || isRefused) && "playback".equals(service)) {
             audioPlayer.clear();
             playbackRequested = false;
             playbackHostStopped = true;
         }
-        if (("stopped".equals(event) || "refused".equals(event)) && "clipboard".equals(service)) {
+        if ((isStopped || isRefused) && "clipboard".equals(service)) {
             clipboardBridge.detach();
             clipboardRequested = false;
-            clipboardHostStopped = true;
             lastClipboardRead = false;
             lastClipboardWrite = false;
             lastClipboardFilesRead = false;
             lastClipboardFilesWrite = false;
+            if (isRefused) {
+                clipboardHostStopped = true;
+            } else {
+                clipboardStopRebindAttempts++;
+                if (clipboardStopRebindAttempts > MAX_CLIPBOARD_STOP_REBIND_ATTEMPTS) {
+                    clipboardHostStopped = true;
+                }
+            }
         }
-        if (("stopped".equals(event) || "refused".equals(event)) && "webauthn".equals(service)) {
+        if ((isStopped || isRefused) && "webauthn".equals(service)) {
             webAuthnBridge.onConnectionLost();
             webAuthnRequested = false;
             webAuthnHostStopped = true;
@@ -2647,6 +3194,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 || filesRead != lastGrantedClipboardFilesRead
                 || filesWrite != lastGrantedClipboardFilesWrite) {
             clipboardHostStopped = false;
+            clipboardStopRebindAttempts = 0;
             lastGrantedClipboardRead = wireRead;
             lastGrantedClipboardWrite = wireWrite;
             lastGrantedClipboardFilesRead = filesRead;
@@ -2718,12 +3266,25 @@ public final class WorkSessionController implements WorkHostState.Listener {
             }
             if (microphoneBound && microphoneCapture != null
                     && !microphoneCapture.isActive()) {
-                boolean started = microphoneCapture.start();
-                boundMicGeneration = started ? microphoneCapture.captureGeneration() : 0;
-                state.setMicrophoneActive(started);
-                if (!started) {
+                if (boundMicGeneration != 0) {
+                    // The active capture worker exited unexpectedly (e.g. AudioRecord.read() error);
+                    // stop cleanly instead of restarting unconditionally in a tight loop every tick.
+                    boundMicGeneration = 0;
                     microphoneHostStopped = true;
                     microphoneBound = false;
+                    if (microphoneRequested && attached && !inputReleased) {
+                        bridge.controlChannel("{\"op\":\"stop_audio\",\"direction\":\"microphone\"}");
+                    }
+                    microphoneRequested = false;
+                    state.setMicrophoneActive(false);
+                } else {
+                    boolean started = microphoneCapture.start();
+                    boundMicGeneration = started ? microphoneCapture.captureGeneration() : 0;
+                    state.setMicrophoneActive(started);
+                    if (!started) {
+                        microphoneHostStopped = true;
+                        microphoneBound = false;
+                    }
                 }
             }
         }
@@ -2922,6 +3483,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         lastClipboardFilesWrite = false;
         playbackHostStopped = false;
         clipboardHostStopped = false;
+        clipboardStopRebindAttempts = 0;
         webAuthnBridge.onBackground();
         audioPlayer.clear();
         clipboardBridge.detach();
@@ -2938,6 +3500,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         videoHostStopped = false;
         inputRequested = false;
         inputHostStopped = false;
+        inputHostRefused = false;
         presentedWindow = 0L;
         presentedIncarnation = 0L;
         presentedRevision = 0L;
@@ -2960,6 +3523,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         stopMicrophoneCapture();
         playbackHostStopped = false;
         clipboardHostStopped = false;
+        clipboardStopRebindAttempts = 0;
         webAuthnBridge.onConnectionLost();
         audioPlayer.clear();
         videoDecoder.clear();
@@ -3089,6 +3653,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                     } catch (RuntimeException ignored) {
                     }
                 }
+                maybePollAgentStatus();
             });
         }
     }
@@ -3187,7 +3752,10 @@ public final class WorkSessionController implements WorkHostState.Listener {
             }
         }
         WorkToolbar toolbar = host.toolbar();
-        if (toolbar != null) toolbar.render();
+        if (toolbar != null) {
+            toolbar.setAgentControlHandlers(this::requestAgentTakeOver, this::requestAgentPause);
+            toolbar.render();
+        }
         WorkWindowSwitcher switcher = host.windowSwitcher();
         if (switcher != null) {
             switcher.setSelectionListener(switcherListener);
@@ -3297,6 +3865,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if ("status".equals(action) && isStatusUnavailable(error)) {
             // The host advertised control but refuses status or is unavailable: revoke any
             // existing attachment identity immediately and keep the unbound placeholder.
+            agentAuthGeneration.incrementAndGet();
             suppressCurrentTicket();
             state.revokeAttachment();
             disableProjection();
@@ -3306,6 +3875,9 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (error.isUnreachable() || error.getKind() == NativeApiException.Kind.TLS
                 || error.getKind() == NativeApiException.Kind.CERTIFICATE_MISMATCH
                 || error.getHttpStatus() == 401 || error.getHttpStatus() == 403) {
+            if (error.getHttpStatus() == 401 || error.getHttpStatus() == 403) {
+                agentAuthGeneration.incrementAndGet();
+            }
             suppressCurrentTicket();
             state.revokeAttachment();
             detachSession();
@@ -3585,6 +4157,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
     }
 
     private void disableProjection() {
+        stopAgentPollLoop();
+        clearAgentStatus();
         suppressCurrentTicket();
         state.revokeAttachment();
         detachSession();
@@ -3641,10 +4215,13 @@ public final class WorkSessionController implements WorkHostState.Listener {
     /** Detaches the transport, releases input and clears the bound destination. Idempotent. */
     public void release() {
         released = true;
+        ACTIVE_BY_STATE.remove(state);
+        agentListeners.clear();
         state.removeListener(this);
         state.revokeAttachment();
         inputRouter.releaseHeldInput();
         stopPollLoop();
+        stopAgentPollLoop();
         clearLiveMediaOnLoss();
         clearAllPendingStagingFiles();
         webAuthnBridge.detach();
@@ -3653,6 +4230,36 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (transportExecutor != null) {
             transportExecutor.shutdownNow();
         }
+        if (ownsWorker && worker instanceof ExecutorService) {
+            ((ExecutorService) worker).shutdownNow();
+        }
+        shutdownAgentSafetyWorker();
+    }
+
+    private void shutdownAgentSafetyWorker() {
+        if (!ownsAgentSafetyWorker || !agentSafetyReaperStarted.compareAndSet(false, true)) return;
+        drainAgentWorker(agentSafetyWorker, agentSafetyShutdownTimeoutMs);
+        // Give the independent emergency POST its full network timeout even during teardown.
+        drainAgentWorker(agentTakeoverWorker, agentTakeoverShutdownTimeoutMs);
+    }
+
+    private static void drainAgentWorker(Executor worker, long timeoutMs) {
+        if (!(worker instanceof ExecutorService)) return;
+        ExecutorService safetyService = (ExecutorService) worker;
+        safetyService.shutdown();
+        if (safetyService.isTerminated()) return;
+        Thread reaper = new Thread(() -> {
+            try {
+                if (!safetyService.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS)) {
+                    safetyService.shutdownNow();
+                }
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+                safetyService.shutdownNow();
+            }
+        }, "nightjar-work-agent-safety-reaper");
+        reaper.setDaemon(true);
+        reaper.start();
     }
 
     @Override

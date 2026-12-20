@@ -678,6 +678,9 @@ impl<C: Clipboard> Sync<C> {
                 self.rules
                     .record_content_hash(content_hash_text(&text), now);
                 self.rules.record_content_hash(pixel_hash, now);
+                self.local_seq = self.local_seq.wrapping_add(1);
+                self.baseline_valid = false;
+                self.baseline_file_hash = None;
                 self.last_pixel_hash = Some(pixel_hash);
                 self.staging = None;
                 return match self
@@ -2202,5 +2205,48 @@ mod tests {
         giant_bmp[18..22].copy_from_slice(&((MAX_IMAGE_SIDE as i32) + 1).to_le_bytes());
         giant_bmp[22..26].copy_from_slice(&1i32.to_le_bytes());
         assert!(decode_local_bmp_rgba(&giant_bmp).is_err());
+    }
+
+    #[test]
+    fn inbound_compound_text_and_png_invalidates_stale_local_prep() {
+        let mut fake = Fake {
+            text: "local".into(),
+            png: Some(tiny_png([200, 10, 20, 255])),
+            ..Fake::default()
+        };
+        let (mut sync, _, startup) = Sync::start_with_caps(&mut fake, true, true, true);
+        let now = Instant::now();
+        drain_local(
+            &mut sync,
+            Step {
+                actions: startup,
+                ..Step::default()
+            },
+            now,
+        );
+        sync.local_seq = 7;
+        sync.baseline_valid = true;
+        sync.baseline_file_hash = Some(12345);
+        let png = tiny_png([10, 200, 30, 255]);
+        assert_eq!(sync.received(from_pc(55, "hi"), now), Step::default());
+        // Re-arm stale baseline after the leading Text frame so this asserts TextAndPng itself.
+        let seq_before_compound = sync.local_seq;
+        sync.baseline_valid = true;
+        sync.baseline_file_hash = Some(12345);
+        assert_eq!(
+            sync.received(
+                Frame {
+                    kind: KIND_PNG,
+                    token: 55,
+                    payload: png,
+                },
+                now
+            ),
+            Step::default()
+        );
+        assert_eq!(sync.clipboard.compound_writes, 1);
+        assert_eq!(sync.local_seq, seq_before_compound + 1);
+        assert!(!sync.baseline_valid);
+        assert_eq!(sync.baseline_file_hash, None);
     }
 }

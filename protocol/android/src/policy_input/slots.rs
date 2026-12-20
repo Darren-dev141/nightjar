@@ -241,14 +241,14 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_fuseCont
     let slice: &[i32] = if needed == 0 || available < needed {
         &[]
     } else if needed <= stack_buf.len() {
-        if crate::bridge::read_ints(&env, &packed_contexts, &mut stack_buf[..needed]) {
+        if crate::bridge::read_ints_unchecked(&env, &packed_contexts, &mut stack_buf[..needed]) {
             &stack_buf[..needed]
         } else {
             &[]
         }
     } else {
         heap_buf.resize(needed, 0);
-        if crate::bridge::read_ints(&env, &packed_contexts, &mut heap_buf) {
+        if crate::bridge::read_ints_unchecked(&env, &packed_contexts, &mut heap_buf) {
             &heap_buf
         } else {
             &[]

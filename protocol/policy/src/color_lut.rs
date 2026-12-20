@@ -180,10 +180,7 @@ pub fn f16_to_f32(bits: u16) -> f32 {
 /// Validates a canonical `file_id`: strictly 32 lowercase ASCII hex characters (`[0-9a-f]{32}`).
 #[must_use]
 pub fn is_valid_file_id(id: &str) -> bool {
-    id.len() == FILE_ID_LEN
-        && id
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    id.len() == FILE_ID_LEN && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// Sanitizes a user-visible LUT title or filename: removes control and bidi override characters,
@@ -259,22 +256,55 @@ pub fn rgba16f_payload_len(size: u32) -> Option<usize> {
 /// Structured error returned when parsing an Adobe `.cube` file fails.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CubeError {
-    FileTooLarge { bytes: usize, max: usize },
+    FileTooLarge {
+        bytes: usize,
+        max: usize,
+    },
     InvalidUtf8,
-    LineTooLong { line: usize },
-    OneDimensionalNotSupported { line: usize },
-    DuplicateDirective { line: usize, directive: String },
-    ConflictingDomain { line: usize },
-    HeaderAfterData { line: usize },
-    UnknownDirective { line: usize, directive: String },
-    InvalidDirectiveArgs { line: usize, directive: String },
-    InvalidSize { line: usize },
-    MissingSizeBeforeData { line: usize },
+    LineTooLong {
+        line: usize,
+    },
+    OneDimensionalNotSupported {
+        line: usize,
+    },
+    DuplicateDirective {
+        line: usize,
+        directive: String,
+    },
+    ConflictingDomain {
+        line: usize,
+    },
+    HeaderAfterData {
+        line: usize,
+    },
+    UnknownDirective {
+        line: usize,
+        directive: String,
+    },
+    InvalidDirectiveArgs {
+        line: usize,
+        directive: String,
+    },
+    InvalidSize {
+        line: usize,
+    },
+    MissingSizeBeforeData {
+        line: usize,
+    },
     MissingSize,
-    InvalidDomain { line: Option<usize> },
-    MalformedRow { line: usize },
-    InvalidSample { line: usize },
-    TooManyRows { line: usize, expected: usize },
+    InvalidDomain {
+        line: Option<usize>,
+    },
+    MalformedRow {
+        line: usize,
+    },
+    InvalidSample {
+        line: usize,
+    },
+    TooManyRows {
+        line: usize,
+        expected: usize,
+    },
     RowCountMismatch {
         line: usize,
         expected: usize,
@@ -322,15 +352,17 @@ impl fmt::Display for CubeError {
                 write!(f, "Invalid domain bounds on line {line}")
             }
             Self::InvalidDomain { line: None } => {
-                write!(f, "DOMAIN_MAX must exceed DOMAIN_MIN by at least {MIN_DOMAIN_SPAN} on every channel")
+                write!(
+                    f,
+                    "DOMAIN_MAX must exceed DOMAIN_MIN by at least {MIN_DOMAIN_SPAN} on every channel"
+                )
             }
             Self::MalformedRow { line } => {
                 write!(f, "Expected 3 numeric RGB values on line {line}")
             }
-            Self::InvalidSample { line } => write!(
-                f,
-                "Sample on line {line} is not a finite half-float value"
-            ),
+            Self::InvalidSample { line } => {
+                write!(f, "Sample on line {line} is not a finite half-float value")
+            }
             Self::TooManyRows { line, expected } => {
                 write!(f, "Too many LUT rows at line {line} (expected {expected})")
             }
@@ -339,7 +371,10 @@ impl fmt::Display for CubeError {
                 expected,
                 actual,
             } => {
-                write!(f, "Expected {expected} LUT rows, found {actual} (ended at line {line})")
+                write!(
+                    f,
+                    "Expected {expected} LUT rows, found {actual} (ended at line {line})"
+                )
             }
         }
     }
@@ -368,11 +403,16 @@ impl fmt::Display for NjlutError {
             Self::UnsupportedVersion(v) => write!(f, "Unsupported LUT binary version {v}"),
             Self::InvalidSize(n) => write!(f, "Invalid LUT grid size {n}"),
             Self::LengthMismatch { expected, actual } => {
-                write!(f, "LUT binary length mismatch (expected {expected}, got {actual})")
+                write!(
+                    f,
+                    "LUT binary length mismatch (expected {expected}, got {actual})"
+                )
             }
             Self::InvalidDomain => write!(f, "LUT binary domain bounds are invalid"),
             Self::ChecksumMismatch => write!(f, "LUT binary checksum mismatch (corrupt file)"),
-            Self::InvalidTexel(idx) => write!(f, "LUT binary contains invalid texel at index {idx}"),
+            Self::InvalidTexel(idx) => {
+                write!(f, "LUT binary contains invalid texel at index {idx}")
+            }
         }
     }
 }
@@ -449,8 +489,10 @@ impl ParsedLut {
         for c in 0..3 {
             let lo = 12 + c * 4;
             let hi = 24 + c * 4;
-            domain_min[c] = f32::from_le_bytes([bytes[lo], bytes[lo + 1], bytes[lo + 2], bytes[lo + 3]]);
-            domain_max[c] = f32::from_le_bytes([bytes[hi], bytes[hi + 1], bytes[hi + 2], bytes[hi + 3]]);
+            domain_min[c] =
+                f32::from_le_bytes([bytes[lo], bytes[lo + 1], bytes[lo + 2], bytes[lo + 3]]);
+            domain_max[c] =
+                f32::from_le_bytes([bytes[hi], bytes[hi + 1], bytes[hi + 2], bytes[hi + 3]]);
         }
         if validate_domain(domain_min, domain_max).is_none() {
             return Err(NjlutError::InvalidDomain);
@@ -466,7 +508,11 @@ impl ParsedLut {
             let g = u16::from_le_bytes([chunk[2], chunk[3]]);
             let b = u16::from_le_bytes([chunk[4], chunk[5]]);
             let a = u16::from_le_bytes([chunk[6], chunk[7]]);
-            if !f16_is_finite(r) || !f16_is_finite(g) || !f16_is_finite(b) || a != NJLUT_ALPHA_ONE_F16 {
+            if !f16_is_finite(r)
+                || !f16_is_finite(g)
+                || !f16_is_finite(b)
+                || a != NJLUT_ALPHA_ONE_F16
+            {
                 return Err(NjlutError::InvalidTexel(idx));
             }
         }
@@ -672,12 +718,11 @@ pub fn parse_cube_bytes(bytes: &[u8]) -> Result<ParsedLut, CubeError> {
                         });
                     }
                     for c in 0..3 {
-                        domain_min[c] = parse_finite_f32(vals[c]).ok_or(
-                            CubeError::InvalidDirectiveArgs {
+                        domain_min[c] =
+                            parse_finite_f32(vals[c]).ok_or(CubeError::InvalidDirectiveArgs {
                                 line,
                                 directive: "DOMAIN_MIN".to_owned(),
-                            },
-                        )?;
+                            })?;
                     }
                     domain_min_seen = true;
                     domain_line = Some(line);
@@ -700,12 +745,11 @@ pub fn parse_cube_bytes(bytes: &[u8]) -> Result<ParsedLut, CubeError> {
                         });
                     }
                     for c in 0..3 {
-                        domain_max[c] = parse_finite_f32(vals[c]).ok_or(
-                            CubeError::InvalidDirectiveArgs {
+                        domain_max[c] =
+                            parse_finite_f32(vals[c]).ok_or(CubeError::InvalidDirectiveArgs {
                                 line,
                                 directive: "DOMAIN_MAX".to_owned(),
-                            },
-                        )?;
+                            })?;
                     }
                     domain_max_seen = true;
                     domain_line = Some(line);
@@ -1343,7 +1387,10 @@ impl ColorLutStore {
     ///
     /// Returns `(entry, matched_key, is_fallback)`.
     #[must_use]
-    pub fn resolve_display<'a>(&'a self, display_id: &str) -> Option<(&'a DisplayLutEntry, &'a str, bool)> {
+    pub fn resolve_display<'a>(
+        &'a self,
+        display_id: &str,
+    ) -> Option<(&'a DisplayLutEntry, &'a str, bool)> {
         let key = normalize_display_key(display_id)?;
         if let Some((k, entry)) = self.displays.get_key_value(&key) {
             return Some((entry, k.as_str(), false));
@@ -1388,12 +1435,15 @@ impl ColorLutStore {
         } else {
             clean_name
         };
-        let entry = self.displays.entry(key.clone()).or_insert_with(|| DisplayLutEntry {
-            display_id: key,
-            display_name: name.clone(),
-            sdr: None,
-            hdr: None,
-        });
+        let entry = self
+            .displays
+            .entry(key.clone())
+            .or_insert_with(|| DisplayLutEntry {
+                display_id: key,
+                display_name: name.clone(),
+                sdr: None,
+                hdr: None,
+            });
         entry.display_name = name;
         *entry.slot_mut(kind) = Some(slot);
         true
@@ -1530,7 +1580,9 @@ pub fn linear_to_pq(y: f32) -> f32 {
         return 0.0;
     }
     let ym1 = x.powf(PQ_M1);
-    ((PQ_C1 + PQ_C2 * ym1) / (1.0 + PQ_C3 * ym1)).powf(PQ_M2).clamp(0.0, 1.0)
+    ((PQ_C1 + PQ_C2 * ym1) / (1.0 + PQ_C3 * ym1))
+        .powf(PQ_M2)
+        .clamp(0.0, 1.0)
 }
 
 /// SMPTE ST 2084 EOTF (PQ `[0, 1]` -> normalized linear luminance `[0, 1]` where `1.0 = 10,000 nits`).
@@ -1558,7 +1610,11 @@ pub fn eval_hdr_linear709_lut(
     output_unit_nits: f32,
 ) -> [f32; 3] {
     let raw2020 = bt709_to_bt2020(linear709);
-    let linear2020 = [raw2020[0].max(0.0), raw2020[1].max(0.0), raw2020[2].max(0.0)];
+    let linear2020 = [
+        raw2020[0].max(0.0),
+        raw2020[1].max(0.0),
+        raw2020[2].max(0.0),
+    ];
     let in_scale = input_unit_nits / 10_000.0;
     let pq_in = [
         linear_to_pq(linear2020[0] * in_scale),
@@ -1573,7 +1629,11 @@ pub fn eval_hdr_linear709_lut(
     ];
     let out709 = bt2020_to_bt709(nits2020);
     let inv_out = 1.0 / output_unit_nits;
-    [out709[0] * inv_out, out709[1] * inv_out, out709[2] * inv_out]
+    [
+        out709[0] * inv_out,
+        out709[1] * inv_out,
+        out709[2] * inv_out,
+    ]
 }
 
 #[cfg(test)]
@@ -1633,7 +1693,10 @@ mod tests {
 
     #[test]
     fn parses_identity_cube_and_round_trips_njlut1() {
-        let cube = format!("\u{FEFF}# comment\r\n{}", identity_cube(17).replace('\n', "\r\n"));
+        let cube = format!(
+            "\u{FEFF}# comment\r\n{}",
+            identity_cube(17).replace('\n', "\r\n")
+        );
         let lut = parse_cube_bytes(cube.as_bytes()).expect("valid 17^3 identity cube");
         assert_eq!(lut.title.as_deref(), Some("Identity 17"));
         assert_eq!(lut.size, 17);
@@ -1803,7 +1866,8 @@ LUT_3D_INPUT_RANGE -0.5 1.5
         ));
 
         // Scientific notation accepted; NaN / Inf / f16 overflow rejected.
-        let sci = "LUT_3D_SIZE 2\n1.5e-2 2.5E-1 0.0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n1 1 1\n";
+        let sci =
+            "LUT_3D_SIZE 2\n1.5e-2 2.5E-1 0.0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n1 1 1\n";
         assert!(parse_cube_bytes(sci.as_bytes()).is_ok());
 
         let nan = "LUT_3D_SIZE 2\nNaN 0 0\n";
@@ -1949,12 +2013,17 @@ LUT_3D_INPUT_RANGE -0.5 1.5
         assert!(ColorLutStore::from_json_strict(slot_array).is_none());
         let dup_slot_field = r#"{"version":1,"displays":{"builtin":{"display_id":"builtin","display_name":"A","sdr":null,"sdr":{"file_id":"0123456789abcdef0123456789abcdef","label":"a","size":17,"enabled":true}}}}"#;
         assert!(ColorLutStore::from_json_strict(dup_slot_field).is_none());
-        assert!(ColorLutStore::from_json_strict(r#"{"version":1,"version":1,"displays":{}}"#).is_none());
+        assert!(
+            ColorLutStore::from_json_strict(r#"{"version":1,"version":1,"displays":{}}"#).is_none()
+        );
         let valid_json = store.to_json();
         assert_eq!(ColorLutStore::from_json_strict(&valid_json), Some(store));
 
         // Empty or whitespace-only quoted TITLE is rejected.
-        for bad_title in ["TITLE \"\"\nLUT_3D_SIZE 2\n", "TITLE \"   \"\nLUT_3D_SIZE 2\n"] {
+        for bad_title in [
+            "TITLE \"\"\nLUT_3D_SIZE 2\n",
+            "TITLE \"   \"\nLUT_3D_SIZE 2\n",
+        ] {
             assert!(matches!(
                 parse_cube_bytes(bad_title.as_bytes()),
                 Err(CubeError::InvalidDirectiveArgs { line: 1, .. })
@@ -1986,9 +2055,16 @@ LUT_3D_INPUT_RANGE -0.5 1.5
         let bt2020_red_nits = [1000.0f32, 0.0, 0.0];
         let lin709_red = bt2020_to_bt709(bt2020_red_nits);
         assert!(lin709_red[1] < -100.0 && lin709_red[2] < -10.0);
-        let in_scrgb = [lin709_red[0] / 80.0, lin709_red[1] / 80.0, lin709_red[2] / 80.0];
+        let in_scrgb = [
+            lin709_red[0] / 80.0,
+            lin709_red[1] / 80.0,
+            lin709_red[2] / 80.0,
+        ];
         let out_scrgb = eval_hdr_linear709_lut(&lut, in_scrgb, 80.0, 80.0);
-        assert!(out_scrgb[1] < -1.0, "negative BT.709 green must survive: {out_scrgb:?}");
+        assert!(
+            out_scrgb[1] < -1.0,
+            "negative BT.709 green must survive: {out_scrgb:?}"
+        );
         for c in 0..3 {
             assert!(
                 (out_scrgb[c] - in_scrgb[c]).abs() < 0.15,

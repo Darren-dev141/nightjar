@@ -10,6 +10,18 @@ const MOVE_WATCH_EVERY: Duration = Duration::from_secs(3);
 /// How many times it asks: past the two minutes the PC keeps its note, even one that never answers.
 pub const MOVE_WATCH_READS: u32 = 50;
 
+/// Result returned by a background `/api/native/v1/workstation/agent` GET poll or POST action.
+#[derive(Clone, Debug)]
+pub struct WorkstationAgentReply {
+    pub host_id: u64,
+    pub seq: u64,
+    pub action: Option<nightjar_core::http::native_api::workstation_agent::WorkstationAgentAction>,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub request_id: Option<String>,
+    pub result:
+        Result<nightjar_core::http::native_api::workstation_agent::WorkstationAgentStatus, String>,
+}
+
 /// `work`'s answer, or an error when it takes longer than `wait`. It then ends on its own.
 pub(super) fn within<T: Send + 'static>(
     wait: Duration,
@@ -449,6 +461,203 @@ impl Hosts {
         })
     }
 
+    /// Whether this PC currently advertises Native API v1 Workstation AI agent supervision
+    /// (`Feature::WorkstationAgent`).
+    pub fn offers_workstation_agent(&self, id: u64) -> bool {
+        self.get(id).is_some_and(|host| {
+            host.reach == Reach::Online
+                && host.paired()
+                && host
+                    .info
+                    .as_ref()
+                    .is_some_and(|info| info.capabilities.has(Feature::WorkstationAgent))
+        })
+    }
+
+    /// Synchronously reads `GET /api/native/v1/workstation/agent` on a paired PC offering
+    /// `Feature::WorkstationAgent`. Blocks on HTTPS: call from a worker thread.
+    #[allow(dead_code)]
+    pub fn workstation_agent_status(
+        &self,
+        id: u64,
+    ) -> Result<
+        nightjar_core::http::native_api::workstation_agent::WorkstationAgentStatus,
+        nightjar_core::http::Error,
+    > {
+        use nightjar_core::http::Error;
+        let Some(host) = self.get(id) else {
+            return Err(Error::NotPaired);
+        };
+        if !host.paired() {
+            return Err(Error::NotPaired);
+        }
+        if host.reach != Reach::Online {
+            return Err(Error::Io(std::io::Error::new(
+                std::io::ErrorKind::NotConnected,
+                en("The PC is offline").to_string(),
+            )));
+        }
+        if !self.offers_workstation_agent(id) {
+            return Err(Error::NotFound("/workstation/agent".into()));
+        }
+        let Some(identity) = self.identity.clone() else {
+            return Err(Error::InvalidIdentity(
+                en("Nightjar is not ready to contact PCs yet.").into(),
+            ));
+        };
+        let record = host.connect_record();
+        let client =
+            client_for(&identity, &record, &record.address).map_err(Error::InvalidIdentity)?;
+        client.workstation_agent_status()
+    }
+
+    /// Synchronously invokes `POST /api/native/v1/workstation/agent` on a paired PC offering
+    /// `Feature::WorkstationAgent`. Blocks on HTTPS: call from a worker thread.
+    #[allow(dead_code)]
+    pub fn workstation_agent_action(
+        &self,
+        id: u64,
+        action: nightjar_core::http::native_api::workstation_agent::WorkstationAgentAction,
+        request_id: Option<&str>,
+    ) -> Result<
+        nightjar_core::http::native_api::workstation_agent::WorkstationAgentStatus,
+        nightjar_core::http::Error,
+    > {
+        use nightjar_core::http::Error;
+        let Some(host) = self.get(id) else {
+            return Err(Error::NotPaired);
+        };
+        if !host.paired() {
+            return Err(Error::NotPaired);
+        }
+        if host.reach != Reach::Online {
+            return Err(Error::Io(std::io::Error::new(
+                std::io::ErrorKind::NotConnected,
+                en("The PC is offline").to_string(),
+            )));
+        }
+        if !self.offers_workstation_agent(id) {
+            return Err(Error::NotFound("/workstation/agent".into()));
+        }
+        let Some(identity) = self.identity.clone() else {
+            return Err(Error::InvalidIdentity(
+                en("Nightjar is not ready to contact PCs yet.").into(),
+            ));
+        };
+        let record = host.connect_record();
+        let client =
+            client_for(&identity, &record, &record.address).map_err(Error::InvalidIdentity)?;
+        client.workstation_agent_action(action, request_id)
+    }
+
+    /// Polls `GET /api/native/v1/workstation/agent` on a dedicated background worker and delivers
+    /// the reply over `tx`, waking the UI loop when done.
+    pub fn fetch_workstation_agent_status(
+        &self,
+        id: u64,
+        seq: u64,
+        tx: std::sync::mpsc::Sender<WorkstationAgentReply>,
+    ) -> bool {
+        if !self.offers_workstation_agent(id) {
+            return false;
+        }
+        let (Some(identity), Some(host)) = (self.identity.clone(), self.get(id)) else {
+            return false;
+        };
+        let record = host.connect_record();
+        let waker = Arc::clone(&self.waker);
+        std::thread::Builder::new()
+            .name("work-agent-poll".into())
+            .spawn(move || {
+                let result = client_for(&identity, &record, &record.address)
+                    .and_then(|client| client.workstation_agent_status().map_err(|e| describe(&e)));
+                let _ = tx.send(WorkstationAgentReply {
+                    host_id: id,
+                    seq,
+                    action: None,
+                    request_id: None,
+                    result,
+                });
+                waker();
+            })
+            .is_ok()
+    }
+
+    /// Enqueues a single job onto the dedicated serialized `work-agent-action` FIFO worker.
+    /// Guarantees strict submission-order execution on the wire without blocking behind slow
+    /// `refresh_native`/library lanes.
+    fn enqueue_workstation_agent_action(&self, job: WorkstationAgentJob) -> bool {
+        let mut slot = self
+            .workstation_agent_action_tx
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut pending = Some(job);
+        if let Some(tx) = slot.as_ref() {
+            let job = pending.take().expect("pending job present");
+            match tx.send(job) {
+                Ok(()) => return true,
+                Err(err) => {
+                    pending = Some(err.0);
+                    *slot = None;
+                }
+            }
+        }
+        let (tx, rx) = std::sync::mpsc::channel::<WorkstationAgentJob>();
+        if std::thread::Builder::new()
+            .name("work-agent-action".into())
+            .spawn(move || {
+                while let Ok(job) = rx.recv() {
+                    job();
+                }
+            })
+            .is_err()
+        {
+            return false;
+        }
+        let sent = tx
+            .send(pending.take().expect("pending job present"))
+            .is_ok();
+        if sent {
+            *slot = Some(tx);
+        }
+        sent
+    }
+
+    /// Sends `POST /api/native/v1/workstation/agent` on a dedicated serialized FIFO worker and
+    /// delivers the authoritative host reply over `tx`, waking the UI loop when done.
+    pub fn dispatch_workstation_agent_action(
+        &self,
+        id: u64,
+        seq: u64,
+        action: nightjar_core::http::native_api::workstation_agent::WorkstationAgentAction,
+        request_id: Option<String>,
+        tx: std::sync::mpsc::Sender<WorkstationAgentReply>,
+    ) -> bool {
+        if !self.offers_workstation_agent(id) {
+            return false;
+        }
+        let (Some(identity), Some(host)) = (self.identity.clone(), self.get(id)) else {
+            return false;
+        };
+        let record = host.connect_record();
+        let waker = Arc::clone(&self.waker);
+        self.enqueue_workstation_agent_action(Box::new(move || {
+            let result = client_for(&identity, &record, &record.address).and_then(|client| {
+                client
+                    .workstation_agent_action(action, request_id.as_deref())
+                    .map_err(|e| describe(&e))
+            });
+            let _ = tx.send(WorkstationAgentReply {
+                host_id: id,
+                seq,
+                action: Some(action),
+                request_id,
+                result,
+            });
+            waker();
+        }))
+    }
+
     /// Dispatches `POST /workstation/session` on the PC's worker lane.
     pub fn workstation_session_async(
         &mut self,
@@ -822,4 +1031,33 @@ pub(super) fn completed_action(control: AppControl, error: &nightjar_core::http:
 /// of the cover (an app list that is not read yet has none), so it never replaces a known one.
 pub(super) fn replaces(known: &str, asked: &str) -> bool {
     !asked.is_empty() && known != asked
+}
+
+#[cfg(test)]
+mod workstation_agent_queue_tests {
+    use super::*;
+
+    #[test]
+    fn workstation_agent_action_queue_executes_strictly_fifo() {
+        let hosts = Hosts::without_discovery(Vec::new(), Arc::new(|| {}));
+        let order = Arc::new(Mutex::new(Vec::<u32>::new()));
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        for idx in 1..=6u32 {
+            let order = Arc::clone(&order);
+            let done_tx = done_tx.clone();
+            assert!(hosts.enqueue_workstation_agent_action(Box::new(move || {
+                if idx == 1 {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                order.lock().unwrap().push(idx);
+                if idx == 6 {
+                    let _ = done_tx.send(());
+                }
+            })));
+        }
+        done_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("FIFO workstation agent action worker finished");
+        assert_eq!(*order.lock().unwrap(), vec![1, 2, 3, 4, 5, 6]);
+    }
 }

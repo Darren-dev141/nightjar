@@ -99,6 +99,75 @@ fn test_launcher() -> Launcher {
     )
 }
 
+/// Passive loopback TLS 1.3 work server that signals once `accept_transport`
+/// completes so tests never close or replace the client socket before macOS
+/// finishes `ServerTransport::new` (`setsockopt(TCP_NODELAY)` returns `EINVAL`
+/// on a peer-closed socket on Darwin).
+struct PassiveLoopbackServer {
+    port: u16,
+    ready_rx: std::sync::mpsc::Receiver<()>,
+    done_tx: std::sync::mpsc::Sender<()>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl PassiveLoopbackServer {
+    fn spawn(identity: &ClientIdentity, token: &'static str, generation: u64) -> Self {
+        use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
+        let srv = LoopbackWorkServer::bind(
+            identity,
+            identity.certificate_der().to_vec(),
+            vec![ALPN.to_vec()],
+        )
+        .unwrap();
+        let port = srv.port();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let mut tr = srv
+                .accept_transport(token, generation, std::time::Duration::from_secs(5))
+                .expect("loopback TLS 1.3 accept");
+            let _ = ready_tx.send(());
+            let _ = done_rx.recv();
+            tr.close();
+        });
+        Self {
+            port,
+            ready_rx,
+            done_tx,
+            thread: Some(thread),
+        }
+    }
+
+    fn port(&self) -> u16 {
+        self.port
+    }
+
+    fn wait_accepted(&mut self) {
+        match self
+            .ready_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+        {
+            Ok(()) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                if let Some(thread) = self.thread.take() {
+                    thread.join().unwrap();
+                }
+                panic!("loopback server exited before finishing accept_transport");
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                panic!("timed out waiting for loopback server accept_transport");
+            }
+        }
+    }
+
+    fn close(mut self) {
+        let _ = self.done_tx.send(());
+        if let Some(thread) = self.thread.take() {
+            thread.join().unwrap();
+        }
+    }
+}
+
 #[test]
 fn offers_workstation_control_and_status_gate_preserve_truthful_placeholder() {
     let (mut hosts_no_cap, id_no_cap, _) = setup_host(false);
@@ -249,21 +318,8 @@ fn coordinator_handles_refusal_error_ticket_and_disconnect_truthfully() {
 
     // Valid ticket against a live loopback TLS 1.3 Work server attaches Channels.
     let identity = hosts.identity().unwrap().clone();
-    let server = nightjar_core::work_connection::loopback::LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![nightjar_core::work_connection::ALPN.to_vec()],
-    )
-    .unwrap();
+    let mut server = PassiveLoopbackServer::spawn(&identity, "live_work_token_1", 7);
     let live_port = server.port();
-    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-    let server_thread = std::thread::spawn(move || {
-        let mut transport = server
-            .accept_transport("live_work_token_1", 7, std::time::Duration::from_secs(5))
-            .expect("loopback TLS 1.3 accept");
-        let _ = done_rx.recv();
-        transport.close();
-    });
 
     let ticket = AttachmentTicket {
         resume_binding: None,
@@ -288,6 +344,7 @@ fn coordinator_handles_refusal_error_ticket_and_disconnect_truthfully() {
         &mut launcher,
         &mut hosts,
     );
+    server.wait_accepted();
     assert!(coord.has_active_session());
     assert!(
         coord
@@ -367,8 +424,7 @@ fn coordinator_handles_refusal_error_ticket_and_disconnect_truthfully() {
         &mut hosts,
     );
     assert!(!coord.has_active_session());
-    let _ = done_tx.send(());
-    server_thread.join().unwrap();
+    server.close();
 }
 
 #[test]
@@ -384,21 +440,8 @@ fn coordinator_handoff_tears_down_runtime_without_dialing_released_ticket() {
         &mut hosts,
     );
 
-    let server = nightjar_core::work_connection::loopback::LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![nightjar_core::work_connection::ALPN.to_vec()],
-    )
-    .unwrap();
+    let mut server = PassiveLoopbackServer::spawn(&identity, "handoff_live_tok", 7);
     let live_port = server.port();
-    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-    let server_thread = std::thread::spawn(move || {
-        let mut transport = server
-            .accept_transport("handoff_live_tok", 7, std::time::Duration::from_secs(5))
-            .expect("loopback TLS 1.3 accept");
-        let _ = done_rx.recv();
-        transport.close();
-    });
 
     let ticket = AttachmentTicket {
         resume_binding: None,
@@ -423,6 +466,7 @@ fn coordinator_handoff_tears_down_runtime_without_dialing_released_ticket() {
         &mut launcher,
         &mut hosts,
     );
+    server.wait_accepted();
     assert!(coord.has_active_session());
 
     // Host answers Handoff with the retired visit as a 'released' ticket ack;
@@ -465,8 +509,7 @@ fn coordinator_handoff_tears_down_runtime_without_dialing_released_ticket() {
         "handoff teardown must not produce a dial error notice"
     );
 
-    let _ = done_tx.send(());
-    server_thread.join().unwrap();
+    server.close();
 }
 
 #[test]
@@ -482,21 +525,8 @@ fn coordinator_incoming_handoff_ticket_attaches_fresh_controller() {
         &mut hosts,
     );
 
-    let server = nightjar_core::work_connection::loopback::LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![nightjar_core::work_connection::ALPN.to_vec()],
-    )
-    .unwrap();
+    let mut server = PassiveLoopbackServer::spawn(&identity, "incoming_handoff_tok", 7);
     let live_port = server.port();
-    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-    let server_thread = std::thread::spawn(move || {
-        let mut transport = server
-            .accept_transport("incoming_handoff_tok", 7, std::time::Duration::from_secs(5))
-            .expect("loopback TLS 1.3 accept");
-        let _ = done_rx.recv();
-        transport.close();
-    });
 
     let ticket = AttachmentTicket {
         resume_binding: None,
@@ -521,6 +551,7 @@ fn coordinator_incoming_handoff_ticket_attaches_fresh_controller() {
         &mut launcher,
         &mut hosts,
     );
+    server.wait_accepted();
 
     assert!(coord.has_active_session());
     let entry = coord.hosts.get(&id).unwrap();
@@ -541,8 +572,7 @@ fn coordinator_incoming_handoff_ticket_attaches_fresh_controller() {
         None
     );
 
-    let _ = done_tx.send(());
-    server_thread.join().unwrap();
+    server.close();
 }
 
 #[test]
@@ -991,11 +1021,9 @@ fn coordinator_webauthn_banner_sync_and_actions_end_to_end() {
 
 #[test]
 fn b2_b3_session_replacement_isolates_delayed_disconnect_stale_drops_and_empty_snapshots() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use nightjar_desktop_ui::ui::work::{
         TransferDirection, TransferStatus, WorkFileOffer, WorkFileTransfer,
     };
-    use std::time::Duration;
 
     let identity = Arc::new(ClientIdentity::generate().unwrap());
     let rec_a = HostRecord {
@@ -1061,36 +1089,10 @@ fn b2_b3_session_replacement_isolates_delayed_disconnect_stale_drops_and_empty_s
         &mut hosts,
     );
 
-    let srv_a = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
-    let srv_b = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let mut srv_a = PassiveLoopbackServer::spawn(&identity, "tok_host_a", 7);
+    let mut srv_b = PassiveLoopbackServer::spawn(&identity, "tok_host_b", 9);
     let port_a = srv_a.port();
     let port_b = srv_b.port();
-    let (tx_a, rx_a) = std::sync::mpsc::channel::<()>();
-    let (tx_b, rx_b) = std::sync::mpsc::channel::<()>();
-    let th_a = std::thread::spawn(move || {
-        let mut tr = srv_a
-            .accept_transport("tok_host_a", 7, Duration::from_secs(5))
-            .unwrap();
-        let _ = rx_a.recv();
-        tr.close();
-    });
-    let th_b = std::thread::spawn(move || {
-        let mut tr = srv_b
-            .accept_transport("tok_host_b", 9, Duration::from_secs(5))
-            .unwrap();
-        let _ = rx_b.recv();
-        tr.close();
-    });
 
     // Attach Host A and record its immutable identity + a queued toolbar intent & drop.
     let ticket_a = AttachmentTicket {
@@ -1116,6 +1118,7 @@ fn b2_b3_session_replacement_isolates_delayed_disconnect_stale_drops_and_empty_s
         &mut launcher,
         &mut hosts,
     );
+    srv_a.wait_accepted();
     let identity_a = coord.active_identity().cloned().expect("host A identity");
     coord
         .pending_toolbar_intents
@@ -1172,6 +1175,7 @@ fn b2_b3_session_replacement_isolates_delayed_disconnect_stale_drops_and_empty_s
         &mut launcher,
         &mut hosts,
     );
+    srv_b.wait_accepted();
     assert!(coord.has_active_session());
     assert_eq!(coord.runtime.as_ref().unwrap().host_id(), id_b);
     assert_ne!(coord.active_identity().unwrap(), &identity_a);
@@ -1202,18 +1206,14 @@ fn b2_b3_session_replacement_isolates_delayed_disconnect_stale_drops_and_empty_s
         "delayed disconnect for Host A must never touch Host B's active runtime"
     );
 
-    let _ = tx_a.send(());
-    let _ = tx_b.send(());
     coord.shutdown();
-    th_a.join().unwrap();
-    th_b.join().unwrap();
+    srv_a.close();
+    srv_b.close();
 }
 
 #[test]
 fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use nightjar_desktop_ui::ui::work::WorkMember;
-    use std::time::Duration;
 
     let (mut hosts, id, identity) = setup_host(true);
     let mut coord = WorkCoordinator::new();
@@ -1228,21 +1228,8 @@ fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() 
         &mut hosts,
     );
 
-    let server = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let mut server = PassiveLoopbackServer::spawn(&identity, "b5_tok", 7);
     let port = server.port();
-    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-    let server_thread = std::thread::spawn(move || {
-        let mut tr = server
-            .accept_transport("b5_tok", 7, Duration::from_secs(5))
-            .unwrap();
-        let _ = done_rx.recv();
-        tr.close();
-    });
     // B5: Attach with a real `"apps"` ticket — NO manual `work.presentation = AppWindows` override!
     let ticket = AttachmentTicket {
         resume_binding: None,
@@ -1267,6 +1254,7 @@ fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() 
         &mut launcher,
         &mut hosts,
     );
+    server.wait_accepted();
     // Verify BOTH `work.presentation` AND `runtime.windows().presentation_mode()` initialized
     // automatically to `PresentationMode::AppWindows` from `ticket.scope == "apps"`!
     assert_eq!(
@@ -1695,9 +1683,8 @@ fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() 
         PresentationMode::Desktop
     );
 
-    let _ = done_tx.send(());
     coord.shutdown();
-    server_thread.join().unwrap();
+    server.close();
 }
 
 #[test]
@@ -1862,9 +1849,7 @@ fn h7_read_only_active_share_refuses_drop_without_redirecting() {
 #[test]
 fn b2_b3_attachment_replacement_resets_confirmations_blocks_stale_dialog_and_discards_uncorrelated_attach()
  {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use nightjar_desktop_ui::ui::work::WorkDialog;
-    use std::time::Duration;
 
     let identity = Arc::new(ClientIdentity::generate().unwrap());
     let make_rec = |uid: &str, name: &str| HostRecord {
@@ -1928,36 +1913,10 @@ fn b2_b3_attachment_replacement_resets_confirmations_blocks_stale_dialog_and_dis
         &mut hosts,
     );
 
-    let srv_a = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
-    let srv_b = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let mut srv_a = PassiveLoopbackServer::spawn(&identity, "b2_tok_a", 7);
+    let mut srv_b = PassiveLoopbackServer::spawn(&identity, "b2_tok_b", 7);
     let port_a = srv_a.port();
     let port_b = srv_b.port();
-    let (tx_a, rx_a) = std::sync::mpsc::channel::<()>();
-    let (tx_b, rx_b) = std::sync::mpsc::channel::<()>();
-    let th_a = std::thread::spawn(move || {
-        let mut tr = srv_a
-            .accept_transport("b2_tok_a", 7, Duration::from_secs(5))
-            .unwrap();
-        let _ = rx_a.recv();
-        tr.close();
-    });
-    let th_b = std::thread::spawn(move || {
-        let mut tr = srv_b
-            .accept_transport("b2_tok_b", 7, Duration::from_secs(5))
-            .unwrap();
-        let _ = rx_b.recv();
-        tr.close();
-    });
 
     // 1. Attach Host A (generation 7, revision 3).
     let ticket_a = AttachmentTicket {
@@ -1983,6 +1942,7 @@ fn b2_b3_attachment_replacement_resets_confirmations_blocks_stale_dialog_and_dis
         &mut launcher,
         &mut hosts,
     );
+    srv_a.wait_accepted();
     let id_old = coord.active_identity().cloned().expect("host A attached");
 
     // Open BOTH a destructive toolbar confirmation dialog AND a launcher modal dialog!
@@ -2056,6 +2016,7 @@ fn b2_b3_attachment_replacement_resets_confirmations_blocks_stale_dialog_and_dis
         &mut launcher,
         &mut hosts,
     );
+    srv_b.wait_accepted();
     let id_new = coord.active_identity().cloned().expect("host B attached");
     assert_eq!(id_new.host_id, id_b);
     assert_ne!(id_new, id_old);
@@ -2124,11 +2085,9 @@ fn b2_b3_attachment_replacement_resets_confirmations_blocks_stale_dialog_and_dis
     );
     assert_eq!(coord.runtime.as_ref().unwrap().host_id(), id_b);
 
-    let _ = tx_a.send(());
-    let _ = tx_b.send(());
     coord.shutdown();
-    th_a.join().unwrap();
-    th_b.join().unwrap();
+    srv_a.close();
+    srv_b.close();
 }
 
 #[test]
@@ -3392,9 +3351,7 @@ fn h4_h8_pending_cancel_bound_cancel_auto_reset_queue_advance_and_offer_rejectio
 #[test]
 fn h7_out_of_order_share_a_pagination_discarded_after_switching_to_share_b_same_policy_revision() {
     use nightjar_core::http::native_api::workstation::{FileEntrySummary, FilesReply};
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use nightjar_desktop_ui::ui::work::WorkSharedFolder;
-    use std::time::Duration;
 
     let (mut hosts, id, identity) = setup_host(true);
     let mut coord = WorkCoordinator::new();
@@ -3408,21 +3365,8 @@ fn h7_out_of_order_share_a_pagination_discarded_after_switching_to_share_b_same_
         &mut hosts,
     );
 
-    let srv = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let mut srv = PassiveLoopbackServer::spawn(&identity, "h7_page_tok", 7);
     let port = srv.port();
-    let (tx, rx) = std::sync::mpsc::channel::<()>();
-    let th = std::thread::spawn(move || {
-        let mut tr = srv
-            .accept_transport("h7_page_tok", 7, Duration::from_secs(5))
-            .unwrap();
-        let _ = rx.recv();
-        tr.close();
-    });
     let ticket = AttachmentTicket {
         resume_binding: None,
         attachment_token: "h7_page_tok".into(),
@@ -3446,6 +3390,7 @@ fn h7_out_of_order_share_a_pagination_discarded_after_switching_to_share_b_same_
         &mut launcher,
         &mut hosts,
     );
+    srv.wait_accepted();
     let active_id = coord.active_identity().cloned().unwrap();
 
     if let Some(work) = hosts.get_mut(id).and_then(|h| h.native.work.as_mut()) {
@@ -3573,17 +3518,14 @@ fn h7_out_of_order_share_a_pagination_discarded_after_switching_to_share_b_same_
         "H7: delayed Share A pagination reply must NEVER append onto Share B even when policy_revision matches"
     );
 
-    let _ = tx.send(());
     coord.shutdown();
-    th.join().unwrap();
+    srv.close();
 }
 
 #[test]
 fn m3_publish_queue_saturation_cleans_up_staging_file_and_budget_zero_orphans() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use nightjar_desktop_ui::ui::work::TransferStatus;
     use std::io::Write;
-    use std::time::Duration;
 
     let (mut hosts, id, identity) = setup_host(true);
     let mut coord = WorkCoordinator::new();
@@ -3596,21 +3538,8 @@ fn m3_publish_queue_saturation_cleans_up_staging_file_and_budget_zero_orphans() 
         &mut hosts,
     );
 
-    let srv = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let mut srv = PassiveLoopbackServer::spawn(&identity, "m3_sat_tok", 7);
     let port = srv.port();
-    let (tx, rx) = std::sync::mpsc::channel::<()>();
-    let th = std::thread::spawn(move || {
-        let mut tr = srv
-            .accept_transport("m3_sat_tok", 7, Duration::from_secs(5))
-            .unwrap();
-        let _ = rx.recv();
-        tr.close();
-    });
     let ticket = AttachmentTicket {
         resume_binding: None,
         attachment_token: "m3_sat_tok".into(),
@@ -3634,6 +3563,7 @@ fn m3_publish_queue_saturation_cleans_up_staging_file_and_budget_zero_orphans() 
         &mut launcher,
         &mut hosts,
     );
+    srv.wait_accepted();
 
     // Create a real verified staging file & reservation, then stage it on the runtime.
     let payload = b"orphan-check-verified-payload";
@@ -3679,9 +3609,8 @@ fn m3_publish_queue_saturation_cleans_up_staging_file_and_budget_zero_orphans() 
         .expect("transfer snapshot exists");
     assert_eq!(snap.status, TransferStatus::FailedIntegrity);
 
-    let _ = tx.send(());
     coord.shutdown();
-    th.join().unwrap();
+    srv.close();
 }
 
 #[test]
@@ -4083,7 +4012,6 @@ fn b1_displays_single_renegotiation_preserves_retries_and_no_app_only_perpetual_
 
 #[test]
 fn b2_transport_loss_closes_launcher_confirmation_dialog_and_blocks_stale_attachment_intents() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use nightjar_desktop_ui::ui::work::WorkDialog;
     use std::time::Duration;
 
@@ -4103,28 +4031,10 @@ fn b2_transport_loss_closes_launcher_confirmation_dialog_and_blocks_stale_attach
         &mut hosts,
     );
 
-    let spawn_live_server = |token: &'static str| {
-        let srv = LoopbackWorkServer::bind(
-            &identity,
-            identity.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let port = srv.port();
-        let (drop_tx, drop_rx) = std::sync::mpsc::channel::<()>();
-        let th = std::thread::spawn(move || {
-            let mut tr = srv
-                .accept_transport(token, 7, Duration::from_secs(5))
-                .expect("accept");
-            let _ = drop_rx.recv();
-            tr.close();
-        });
-        (port, drop_tx, th)
-    };
-
     // Attachment #1: open EndConfirm dialog on launcher, then kill transport ->
     // `poll_runtime_with_launcher` MUST close the launcher dialog immediately!
-    let (port1, drop1, th1) = spawn_live_server("b2_tok_1");
+    let mut srv1 = PassiveLoopbackServer::spawn(&identity, "b2_tok_1", 7);
+    let port1 = srv1.port();
     coord.register_pending_session_request_for_test(id, 1, SessionAction::Start {});
     coord.handle_event(
         id,
@@ -4147,6 +4057,7 @@ fn b2_transport_loss_closes_launcher_confirmation_dialog_and_blocks_stale_attach
         &mut launcher,
         &mut hosts,
     );
+    srv1.wait_accepted();
     let tag1 = coord.current_attachment_tag().expect("attachment tag #1");
     assert_eq!(launcher.work_ui.active_attachment(), Some(tag1));
 
@@ -4158,8 +4069,7 @@ fn b2_transport_loss_closes_launcher_confirmation_dialog_and_blocks_stale_attach
     assert!(launcher.work_ui.dialog.is_open());
     assert_eq!(launcher.work_ui.dialog_attachment(), Some(tag1));
 
-    let _ = drop1.send(());
-    th1.join().unwrap();
+    srv1.close();
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline && coord.has_active_session() {
         let _ = coord.poll_runtime_with_launcher(&mut launcher);
@@ -4174,7 +4084,8 @@ fn b2_transport_loss_closes_launcher_confirmation_dialog_and_blocks_stale_attach
     // Attachment #2: SAME (host_id, generation=7), new attachment_epoch ->
     // kill transport via `poll_runtime()` (without launcher) and prove `drain_intents`
     // closes the dialog BEFORE any queued stale confirmation intent can fire!
-    let (port2, drop2, th2) = spawn_live_server("b2_tok_2");
+    let mut srv2 = PassiveLoopbackServer::spawn(&identity, "b2_tok_2", 7);
+    let port2 = srv2.port();
     coord.register_pending_session_request_for_test(id, 2, SessionAction::Resume {});
     coord.handle_event(
         id,
@@ -4197,6 +4108,7 @@ fn b2_transport_loss_closes_launcher_confirmation_dialog_and_blocks_stale_attach
         &mut launcher,
         &mut hosts,
     );
+    srv2.wait_accepted();
     let tag2 = coord.current_attachment_tag().expect("attachment tag #2");
     assert_ne!(tag1.attachment_epoch, tag2.attachment_epoch);
     launcher
@@ -4208,8 +4120,7 @@ fn b2_transport_loss_closes_launcher_confirmation_dialog_and_blocks_stale_attach
         });
     assert!(launcher.work_ui.dialog.is_open());
 
-    let _ = drop2.send(());
-    th2.join().unwrap();
+    srv2.close();
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline && coord.has_active_session() {
         let _ = coord.poll_runtime();
@@ -4247,7 +4158,8 @@ fn b2_transport_loss_closes_launcher_confirmation_dialog_and_blocks_stale_attach
 
     // Attachment #3: live session with SAME (host_id, generation=7), newer epoch ->
     // stale confirmation intent carrying old tag1 MUST be rejected while live session stays intact!
-    let (port3, drop3, th3) = spawn_live_server("b2_tok_3");
+    let mut srv3 = PassiveLoopbackServer::spawn(&identity, "b2_tok_3", 7);
+    let port3 = srv3.port();
     coord.register_pending_session_request_for_test(id, 3, SessionAction::Resume {});
     coord.handle_event(
         id,
@@ -4270,6 +4182,7 @@ fn b2_transport_loss_closes_launcher_confirmation_dialog_and_blocks_stale_attach
         &mut launcher,
         &mut hosts,
     );
+    srv3.wait_accepted();
     launcher.push_work_intent(HostWorkIntent {
         host: id,
         intent: WorkIntent::EndConfirmed {
@@ -4291,9 +4204,8 @@ fn b2_transport_loss_closes_launcher_confirmation_dialog_and_blocks_stale_attach
         "B2: stale tag1 confirmation intent must NEVER dispatch on replacement attachment"
     );
 
-    let _ = drop3.send(());
     coord.shutdown();
-    th3.join().unwrap();
+    srv3.close();
 }
 
 #[test]
@@ -4453,21 +4365,8 @@ fn b3_invalidation_clears_pending_attach_and_superseded_refusals_cannot_block_li
     // 2. Register request #20, supersede it with request #21, attach #21 live, then deliver
     //    delayed `SessionReply::Refused` for superseded #20 AND invalidated #11 ->
     //    NEITHER refusal may disturb or transition the live Active session to Blocked!
-    let srv2 = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let mut srv2 = PassiveLoopbackServer::spawn(&identity, "b3_tok_2", 7);
     let port2 = srv2.port();
-    let (drop2_tx, drop2_rx) = std::sync::mpsc::channel::<()>();
-    let th2 = std::thread::spawn(move || {
-        let mut tr = srv2
-            .accept_transport("b3_tok_2", 7, Duration::from_secs(5))
-            .expect("accept 2");
-        let _ = drop2_rx.recv();
-        tr.close();
-    });
 
     coord.register_pending_session_request_for_test(id, 20, SessionAction::Start {});
     coord.register_pending_session_request_for_test(id, 21, SessionAction::Start {});
@@ -4492,6 +4391,7 @@ fn b3_invalidation_clears_pending_attach_and_superseded_refusals_cannot_block_li
         &mut launcher,
         &mut hosts,
     );
+    srv2.wait_accepted();
     assert!(coord.has_active_session());
     assert_eq!(
         hosts.get(id).unwrap().native.work.as_ref().unwrap().phase,
@@ -4544,14 +4444,12 @@ fn b3_invalidation_clears_pending_attach_and_superseded_refusals_cannot_block_li
         Some("post-invalidation refusal")
     );
 
-    let _ = drop2_tx.send(());
     coord.shutdown();
-    th2.join().unwrap();
+    srv2.close();
 }
 
 #[test]
 fn b4_coordinator_cancel_aborts_mid_copy_worker_publish_leaving_zero_files() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use nightjar_desktop_ui::ui::work::TransferStatus;
     use std::io::Write;
     use std::time::Duration;
@@ -4572,21 +4470,8 @@ fn b4_coordinator_cancel_aborts_mid_copy_worker_publish_leaving_zero_files() {
         &mut hosts,
     );
 
-    let srv = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let mut srv = PassiveLoopbackServer::spawn(&identity, "b4_cancel_tok", 7);
     let port = srv.port();
-    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-    let th = std::thread::spawn(move || {
-        let mut tr = srv
-            .accept_transport("b4_cancel_tok", 7, Duration::from_secs(5))
-            .expect("accept");
-        let _ = done_rx.recv();
-        tr.close();
-    });
     coord.register_pending_session_request_for_test(id, 1, SessionAction::Start {});
     coord.handle_event(
         id,
@@ -4609,6 +4494,7 @@ fn b4_coordinator_cancel_aborts_mid_copy_worker_publish_leaving_zero_files() {
         &mut launcher,
         &mut hosts,
     );
+    srv.wait_accepted();
 
     // Create isolated temp destination dir & 256 KiB verified staging payload (> 1 copy chunk).
     let dest_dir = std::env::temp_dir().join(format!(
@@ -4747,9 +4633,8 @@ fn b4_coordinator_cancel_aborts_mid_copy_worker_publish_leaving_zero_files() {
     assert_eq!(snap.status, TransferStatus::Cancelled);
 
     let _ = std::fs::remove_dir_all(&dest_dir);
-    let _ = done_tx.send(());
     coord.shutdown();
-    th.join().unwrap();
+    srv.close();
 }
 
 #[test]
@@ -4933,9 +4818,7 @@ fn b5_empty_status_clears_cached_viewers_and_rejects_older_viewer_reply() {
 
 #[test]
 fn h1_fallback_drop_releases_toolbar_gui_before_destroying_runtime_windows() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::sync::Mutex;
-    use std::time::Duration;
 
     let (mut hosts, id, identity) = setup_host(true);
     let trace = Arc::new(Mutex::new(Vec::<&'static str>::new()));
@@ -4949,21 +4832,8 @@ fn h1_fallback_drop_releases_toolbar_gui_before_destroying_runtime_windows() {
         &mut hosts,
     );
 
-    let srv = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let mut srv = PassiveLoopbackServer::spawn(&identity, "h1_drop_tok", 7);
     let port = srv.port();
-    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-    let th = std::thread::spawn(move || {
-        let mut tr = srv
-            .accept_transport("h1_drop_tok", 7, Duration::from_secs(5))
-            .expect("accept");
-        let _ = done_rx.recv();
-        tr.close();
-    });
 
     coord.register_pending_session_request_for_test(id, 1, SessionAction::Start {});
     coord.handle_event(
@@ -4987,6 +4857,7 @@ fn h1_fallback_drop_releases_toolbar_gui_before_destroying_runtime_windows() {
         &mut launcher,
         &mut hosts,
     );
+    srv.wait_accepted();
     coord.toolbar_gui = Some(crate::gui::Gui::new());
     coord
         .runtime
@@ -5008,8 +4879,7 @@ fn h1_fallback_drop_releases_toolbar_gui_before_destroying_runtime_windows() {
         "H1: fallback Drop must release toolbar GUI textures strictly BEFORE runtime destroys SDL renderers"
     );
 
-    let _ = done_tx.send(());
-    th.join().unwrap();
+    srv.close();
 }
 
 #[test]
@@ -5240,6 +5110,12 @@ fn h3_native_pen_contact_locked_to_scaled_expanded_toolbar_and_remote_surface() 
     };
     let sdl_btn_x = button_pt.x * 2.0;
     let sdl_btn_y = button_pt.y * 2.0;
+    // Place remote surface pen contact clearly below the expanded 2-row toolbar.
+    let sdl_remote_y = ((toolbar_rect.bottom() + 40.0) * 2.0).max(500.0);
+    assert!(
+        sdl_remote_y < 720.0,
+        "H3: expanded toolbar rect ({toolbar_rect:?}) must leave remote surface room below it"
+    );
 
     coord.toolbar_gui = Some(gui);
     coord.toolbar_window = Some(handle);
@@ -5305,7 +5181,7 @@ fn h3_native_pen_contact_locked_to_scaled_expanded_toolbar_and_remote_surface() 
     // Contact 2: PEN_DOWN on remote surface -> drag directly over expanded toolbar -> PEN_UP.
     // Ownership MUST stay locked to RemoteSurface for the entire contact (never flipping mid-contact!).
     let gui_events_before = coord.toolbar_gui.as_ref().unwrap().pending_events_len();
-    let down_remote = make_pen_touch(SDL_EVENT_PEN_DOWN, 400.0, 500.0, true);
+    let down_remote = make_pen_touch(SDL_EVENT_PEN_DOWN, 400.0, sdl_remote_y, true);
     let drag_over_tb = make_pen_motion(sdl_btn_x, sdl_btn_y);
     let up_over_tb = make_pen_touch(SDL_EVENT_PEN_UP, sdl_btn_x, sdl_btn_y, false);
 
@@ -5341,7 +5217,7 @@ fn h3_native_pen_contact_locked_to_scaled_expanded_toolbar_and_remote_surface() 
     // suppress the remainder of the stroke until lift (NEVER transferring ownership into LocalUi!).
     let gui_events_before_modal = coord.toolbar_gui.as_ref().unwrap().pending_events_len();
     let packets_before_c3 = remote_pen_packets.load(Ordering::SeqCst);
-    let down_remote_2 = make_pen_touch(SDL_EVENT_PEN_DOWN, 400.0, 500.0, true);
+    let down_remote_2 = make_pen_touch(SDL_EVENT_PEN_DOWN, 400.0, sdl_remote_y, true);
     let motion_mid_modal = make_pen_motion(sdl_btn_x, sdl_btn_y);
     let up_mid_modal = make_pen_touch(SDL_EVENT_PEN_UP, sdl_btn_x, sdl_btn_y, false);
     assert!(coord.route_sdl_pen_event_with_scale(handle, Some(scale), &down_remote_2));
@@ -5452,8 +5328,6 @@ fn h3_native_pen_contact_locked_to_scaled_expanded_toolbar_and_remote_surface() 
 #[test]
 fn h4_reset_aborts_on_generation_mismatch_and_fresh_offer_ids_match_by_wire_tuple() {
     use nightjar_core::work_clipboard::{Access as ClipboardAccess, FileEntry, Item};
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
-    use std::time::Duration;
 
     let (mut hosts, id, identity) = setup_host(true);
     let mut coord = WorkCoordinator::new();
@@ -5554,21 +5428,8 @@ fn h4_reset_aborts_on_generation_mismatch_and_fresh_offer_ids_match_by_wire_tupl
         &mut launcher,
         &mut hosts,
     );
-    let srv = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let mut srv = PassiveLoopbackServer::spawn(&identity, "h4_reuse_tok", 7);
     let port = srv.port();
-    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-    let th = std::thread::spawn(move || {
-        let mut transport = srv
-            .accept_transport("h4_reuse_tok", 7, Duration::from_secs(5))
-            .expect("accept");
-        let _ = done_rx.recv_timeout(Duration::from_secs(3));
-        transport.close();
-    });
     let ticket = AttachmentTicket {
         resume_binding: None,
         attachment_token: "h4_reuse_tok".into(),
@@ -5592,6 +5453,7 @@ fn h4_reset_aborts_on_generation_mismatch_and_fresh_offer_ids_match_by_wire_tupl
         &mut launcher,
         &mut hosts,
     );
+    srv.wait_accepted();
     let new_identity = coord.active_identity.clone().unwrap();
     // Queue rebound old offer (`offer_id: 1`, `source: 101`, `requires_fresh_host_offer: true`).
     coord.pending_file_queue.push_back(
@@ -5662,9 +5524,8 @@ fn h4_reset_aborts_on_generation_mismatch_and_fresh_offer_ids_match_by_wire_tupl
             if offer.source == 101
     ));
 
-    let _ = done_tx.send(());
     coord.shutdown();
-    th.join().unwrap();
+    srv.close();
 }
 
 #[test]
@@ -6243,8 +6104,12 @@ fn work_toolbar_syncs_local_agent_hud_and_drains_takeover_actions() {
     coord.sync_local_agent_hud(Some(bridge.hud_snapshot()));
     assert!(coord.overlay_dirty);
     assert_eq!(
-        coord.toolbar_state.agent_hud.as_ref().map(|h| h.state),
-        Some(AgentState::Active)
+        coord
+            .toolbar_state
+            .agent_hud
+            .as_ref()
+            .map(|h| (h.origin, h.snapshot.state)),
+        Some((WorkAgentOrigin::Local, AgentState::Active))
     );
 
     // Run three warmup frames so egui settles both the collapsed toolbar height and the
@@ -6300,13 +6165,23 @@ fn work_toolbar_syncs_local_agent_hud_and_drains_takeover_actions() {
         out.textures_delta.clear();
     }
 
-    assert_eq!(coord.take_agent_action(), Some(AgentBannerAction::TakeOver));
+    assert_eq!(
+        coord.take_agent_action(),
+        Some(WorkAgentAction {
+            action: AgentBannerAction::TakeOver,
+            target: WorkAgentActionTarget::All,
+        })
+    );
     let _ = bridge.trigger_panic_kill_switch();
     coord.release_local_input_for_agent_takeover();
     coord.sync_local_agent_hud(Some(bridge.hud_snapshot()));
     assert_eq!(
-        coord.toolbar_state.agent_hud.as_ref().map(|h| h.state),
-        Some(AgentState::Killed)
+        coord
+            .toolbar_state
+            .agent_hud
+            .as_ref()
+            .map(|h| (h.origin, h.snapshot.state)),
+        Some((WorkAgentOrigin::Local, AgentState::Killed))
     );
 }
 
@@ -6595,8 +6470,11 @@ fn work_panic_chord_ctrl_alt_esc_triggers_local_kill_switch_and_is_not_forwarded
     );
     assert_eq!(
         coord.take_agent_action(),
-        Some(AgentBannerAction::TakeOver),
-        "Ctrl+Alt+Esc must emit AgentBannerAction::TakeOver for local McpBridge kill switch"
+        Some(WorkAgentAction {
+            action: AgentBannerAction::TakeOver,
+            target: WorkAgentActionTarget::All,
+        }),
+        "Ctrl+Alt+Esc must emit global AgentBannerAction::TakeOver for local + remote kill switches"
     );
     let _ = bridge.trigger_panic_kill_switch();
     coord.sync_local_agent_hud(Some(bridge.hud_snapshot()));
@@ -6650,4 +6528,887 @@ fn work_panic_chord_ctrl_alt_esc_triggers_local_kill_switch_and_is_not_forwarded
 
     coord.shutdown();
     th.join().unwrap();
+}
+
+#[test]
+fn remote_agent_hud_merges_priorities_rejects_stale_replies_and_surfaces_errors() {
+    use nightjar_core::http::native_api::mcp_ipc::{AgentHudSnapshot, AgentState};
+    use nightjar_core::http::native_api::workstation_agent::{
+        WorkstationAgentAction, WorkstationAgentAuditRow, WorkstationAgentState,
+        WorkstationAgentStatus,
+    };
+    use nightjar_desktop_ui::ui::stream_hud::AgentBannerAction;
+
+    let hud_of = |state: AgentState, ts: u64| AgentHudSnapshot {
+        enabled: state != AgentState::Disabled,
+        active: state == AgentState::Active,
+        paused: state == AgentState::HumanPaused,
+        state,
+        takeover_hotkey: "Ctrl+Alt+Esc".to_owned(),
+        cooldown_remaining_ms: 0,
+        recent_actions: vec![nightjar_core::http::native_api::mcp_ipc::AgentActionEntry {
+            timestamp_ms: ts,
+            tool: "mouse_action".to_owned(),
+            summary: "click".to_owned(),
+            outcome: nightjar_core::http::native_api::mcp_ipc::AgentActionOutcome::Allowed,
+        }],
+    };
+
+    // Priority ordering: Killed > AwaitingApproval > Active > HumanPaused > Idle > Disabled,
+    // preserving exact origin provenance on the winning projection.
+    let local_idle = hud_of(AgentState::Idle, 100);
+    let remote_active = hud_of(AgentState::Active, 200);
+    let merged = merge_agent_hud(Some(&local_idle), Some(&remote_active)).unwrap();
+    assert_eq!(merged.origin, WorkAgentOrigin::Remote);
+    assert_eq!(merged.snapshot.state, AgentState::Active);
+
+    let local_killed = hud_of(AgentState::Killed, 50);
+    let merged = merge_agent_hud(Some(&local_killed), Some(&remote_active)).unwrap();
+    assert_eq!(merged.origin, WorkAgentOrigin::Local);
+    assert_eq!(merged.snapshot.state, AgentState::Killed);
+
+    let remote_awaiting = hud_of(AgentState::AwaitingApproval, 300);
+    let merged = merge_agent_hud(Some(&remote_active), Some(&remote_awaiting)).unwrap();
+    assert_eq!(merged.origin, WorkAgentOrigin::Remote);
+    assert_eq!(merged.snapshot.state, AgentState::AwaitingApproval);
+
+    // Coordinator capability gating + reply projection + stale sequence filtering + error feedback.
+    let (mut hosts, host_id, _identity) = setup_host(true);
+    assert!(
+        !hosts.offers_workstation_agent(host_id),
+        "workstation_agent must be off until advertised in capabilities"
+    );
+
+    // Enable workstation_agent capability on the host.
+    let caps_with_agent: NativeCapabilities = serde_json::from_str(
+        r#"{"api_version":1,"host":{"name":"WorkPC","version":"8","unique_id":"work-pc-1"},"features":["workstation.control.v1","workstation_agent"],"permissions":{"list":true,"view":true,"launch":true,"host_control":true}}"#,
+    )
+    .unwrap();
+    let updated_caps = hosts.list[0]
+        .info
+        .as_ref()
+        .unwrap()
+        .capabilities
+        .with_native(&caps_with_agent);
+    hosts.list[0].info.as_mut().unwrap().capabilities = updated_caps;
+    hosts.list[0].native.capabilities = Some(caps_with_agent);
+    assert!(hosts.offers_workstation_agent(host_id));
+
+    let mut coord = WorkCoordinator::new();
+    let mut launcher = test_launcher();
+    coord.active_identity = Some(AttachmentIdentity::from_ticket(
+        host_id,
+        1,
+        &AttachmentTicket {
+            attachment_token: "tok".into(),
+            generation: 7,
+            role: WireRole::Control,
+            scope: "desktop".into(),
+            work_alpn: WORK_ALPN.into(),
+            work_port: 47991,
+            resume_binding: None,
+        },
+    ));
+
+    // Apply authoritative remote awaiting-approval status.
+    let awaiting_status = WorkstationAgentStatus {
+        available: true,
+        state: WorkstationAgentState::AwaitingApproval,
+        active: false,
+        paused: false,
+        awaiting_approval: true,
+        killed: false,
+        control_session_id: Some("spectator-1".into()),
+        pending_request_id: Some("req-1".into()),
+        agent_name: Some("MCP Computer Use".into()),
+        reason: Some("Inspect IDE".into()),
+        actions_per_sec: 0,
+        max_actions_per_sec: 10,
+        panic_hotkey: "Ctrl+Shift+F12".into(),
+        panic_hotkey_registered: true,
+        spectator_isolated: true,
+        cooldown_remaining_ms: 0,
+        audit_tail: vec![WorkstationAgentAuditRow {
+            timestamp_ms: 1000,
+            tool: "agent_control".into(),
+            outcome: "allowed".into(),
+            summary: "awaiting approval: Inspect IDE".into(),
+        }],
+    };
+    assert!(coord.apply_remote_agent_reply(
+        WorkstationAgentReply {
+            host_id,
+            seq: 2,
+            action: None,
+            request_id: None,
+            result: Ok(awaiting_status.clone()),
+        },
+        &mut launcher,
+    ));
+    assert!(coord.has_active_remote_agent());
+    assert_eq!(
+        coord
+            .toolbar_state
+            .agent_hud
+            .as_ref()
+            .unwrap()
+            .snapshot
+            .state,
+        AgentState::AwaitingApproval
+    );
+    assert_eq!(
+        coord.toolbar_state.agent_hud.as_ref().unwrap().origin,
+        WorkAgentOrigin::Remote
+    );
+    assert_eq!(
+        coord
+            .toolbar_state
+            .agent_hud
+            .as_ref()
+            .unwrap()
+            .snapshot
+            .takeover_hotkey,
+        "Ctrl+Shift+F12"
+    );
+
+    // Wrong host ID is rejected cleanly.
+    assert!(!coord.apply_remote_agent_reply(
+        WorkstationAgentReply {
+            host_id: host_id + 99,
+            seq: 3,
+            action: None,
+            request_id: None,
+            result: Ok(WorkstationAgentStatus::unavailable()),
+        },
+        &mut launcher,
+    ));
+    assert_eq!(
+        coord
+            .toolbar_state
+            .agent_hud
+            .as_ref()
+            .unwrap()
+            .snapshot
+            .state,
+        AgentState::AwaitingApproval
+    );
+
+    // Action error surfaces visible toolbar feedback and preserves existing HUD state.
+    coord.remote_agent_min_seq = 5;
+    assert!(coord.apply_remote_agent_reply(
+        WorkstationAgentReply {
+            host_id,
+            seq: 5,
+            action: Some(WorkstationAgentAction::Approve),
+            request_id: Some("req-1".into()),
+            result: Err("Turn on Host control for this device.".into()),
+        },
+        &mut launcher,
+    ));
+    assert_eq!(
+        coord.toolbar_state.agent_feedback,
+        Some(("Turn on Host control for this device.".into(), true))
+    );
+
+    // Stale poll reply below remote_agent_min_seq is ignored.
+    assert!(!coord.apply_remote_agent_reply(
+        WorkstationAgentReply {
+            host_id,
+            seq: 4,
+            action: None,
+            request_id: None,
+            result: Ok(WorkstationAgentStatus::unavailable()),
+        },
+        &mut launcher,
+    ));
+
+    // Successful remote Takeover updates toolbar HUD to Killed and clears prior error feedback.
+    let killed_status = WorkstationAgentStatus {
+        state: WorkstationAgentState::Killed,
+        awaiting_approval: false,
+        killed: true,
+        pending_request_id: None,
+        ..awaiting_status
+    };
+    assert!(coord.apply_remote_agent_reply(
+        WorkstationAgentReply {
+            host_id,
+            seq: 6,
+            action: Some(WorkstationAgentAction::Takeover),
+            request_id: None,
+            result: Ok(killed_status),
+        },
+        &mut launcher,
+    ));
+    assert_eq!(
+        coord
+            .toolbar_state
+            .agent_hud
+            .as_ref()
+            .unwrap()
+            .snapshot
+            .state,
+        AgentState::Killed
+    );
+    assert!(coord.toolbar_state.agent_feedback.is_none());
+
+    // ToggleFeed never dispatches a remote POST.
+    assert!(!coord.dispatch_remote_agent_action(AgentBannerAction::ToggleFeed, &hosts));
+
+    // Attachment invalidation clears remote agent state cleanly.
+    coord.invalidate_active_attachment();
+    assert!(!coord.has_active_remote_agent());
+    assert!(coord.toolbar_state.agent_hud.is_none());
+    assert!(coord.toolbar_state.agent_feedback.is_none());
+}
+
+#[test]
+fn remote_agent_seq_tracking_feedback_expiry_and_dual_custom_hotkeys() {
+    use nightjar_core::http::native_api::mcp_ipc::{AgentHudSnapshot, AgentState};
+    use nightjar_core::http::native_api::workstation_agent::{
+        WorkstationAgentAction, WorkstationAgentStatus,
+    };
+
+    let (hosts, host_id, _identity) = setup_host(true);
+    let mut coord = WorkCoordinator::new();
+    let mut launcher = test_launcher();
+    coord.active_identity = Some(AttachmentIdentity::from_ticket(
+        host_id,
+        1,
+        &AttachmentTicket {
+            attachment_token: "tok".into(),
+            generation: 7,
+            role: WireRole::Control,
+            scope: "desktop".into(),
+            work_alpn: WORK_ALPN.into(),
+            work_port: 47991,
+            resume_binding: None,
+        },
+    ));
+
+    // Action #6 (Takeover) supersedes Action #5 (Pause): late reply #5 must NOT clear
+    // `remote_agent_action_seq = Some(6)` so no GET poll can race ahead of Action #6.
+    coord.remote_agent_seq = 6;
+    coord.remote_agent_min_seq = 6;
+    coord.remote_agent_action_seq = Some(6);
+    assert!(!coord.apply_remote_agent_reply(
+        WorkstationAgentReply {
+            host_id,
+            seq: 5,
+            action: Some(WorkstationAgentAction::Pause),
+            request_id: None,
+            result: Ok(WorkstationAgentStatus::unavailable()),
+        },
+        &mut launcher,
+    ));
+    assert_eq!(
+        coord.remote_agent_action_seq,
+        Some(6),
+        "stale earlier action reply must never clear a newer in-flight action sequence"
+    );
+
+    // Matching reply #6 clears `remote_agent_action_seq`.
+    assert!(coord.apply_remote_agent_reply(
+        WorkstationAgentReply {
+            host_id,
+            seq: 6,
+            action: Some(WorkstationAgentAction::Takeover),
+            request_id: None,
+            result: Err("Host control disabled".into()),
+        },
+        &mut launcher,
+    ));
+    assert_eq!(coord.remote_agent_action_seq, None);
+    assert_eq!(
+        coord.toolbar_state.agent_feedback,
+        Some(("Host control disabled".into(), true))
+    );
+
+    // Error feedback expires once REMOTE_AGENT_ERROR_FEEDBACK_TTL elapses (never stuck forever).
+    coord.remote_agent_feedback = Some((
+        "Host control disabled".into(),
+        true,
+        Instant::now() - REMOTE_AGENT_ERROR_FEEDBACK_TTL - Duration::from_secs(1),
+    ));
+    assert!(coord.poll_remote_agent(&mut launcher, &hosts));
+    assert!(coord.remote_agent_feedback.is_none());
+    assert!(coord.toolbar_state.agent_feedback.is_none());
+
+    // Losing Feature::WorkstationAgent clears any live error feedback too.
+    coord.remote_agent_feedback = Some(("Stale error".into(), true, Instant::now()));
+    coord.refresh_toolbar_agent_projection();
+    assert!(coord.toolbar_state.agent_feedback.is_some());
+    assert!(coord.poll_remote_agent(&mut launcher, &hosts));
+    assert!(coord.remote_agent_feedback.is_none());
+    assert!(coord.toolbar_state.agent_feedback.is_none());
+
+    // Dual local + remote custom takeover_hotkey specs: neither may mask the other.
+    let local_hud = AgentHudSnapshot {
+        enabled: true,
+        active: true,
+        paused: false,
+        state: AgentState::Active,
+        takeover_hotkey: "Ctrl+Shift+F12".into(),
+        cooldown_remaining_ms: 0,
+        recent_actions: Vec::new(),
+    };
+    let remote_hud = AgentHudSnapshot {
+        enabled: true,
+        active: false,
+        paused: false,
+        state: AgentState::AwaitingApproval,
+        takeover_hotkey: "Super+Backspace".into(),
+        cooldown_remaining_ms: 0,
+        recent_actions: Vec::new(),
+    };
+    let both = [Some(&local_hud), Some(&remote_hud)];
+    assert!(is_work_agent_panic_chord_any(
+        SDL_SCANCODE_F12,
+        SDL_Keymod(SDL_KMOD_LCTRL.0 | SDL_KMOD_LSHIFT.0),
+        &both,
+    ));
+    assert!(is_work_agent_panic_chord_any(
+        SDL_SCANCODE_BACKSPACE,
+        SDL_KMOD_LGUI,
+        &both,
+    ));
+    assert!(is_work_agent_panic_modifier_any(SDL_SCANCODE_LSHIFT, &both));
+    assert!(is_work_agent_panic_modifier_any(SDL_SCANCODE_LGUI, &both));
+}
+
+#[test]
+fn agent_approve_deny_reset_route_exclusively_to_displayed_origin_while_takeover_is_global() {
+    use nightjar_core::http::native_api::mcp_ipc::{
+        AgentControlAction, AgentGuardConfig, AgentState, IPC_PROTOCOL_VERSION, McpIpcRequest,
+        McpOp, McpProfile,
+    };
+    use nightjar_core::http::native_api::workstation_agent::{
+        WorkstationAgentAction, WorkstationAgentAuditRow, WorkstationAgentState,
+        WorkstationAgentStatus,
+    };
+    use nightjar_desktop_ui::ui::stream_hud::AgentBannerAction;
+
+    // Helper: construct a host advertising `workstation_agent` pointed at a closed loopback port
+    // so any dispatched remote action records `remote_agent_action_seq` and fails fast locally.
+    let make_agent_host = || {
+        let closed_port = std::net::TcpListener::bind("127.0.0.1:0")
+            .expect("bind ephemeral loopback port")
+            .local_addr()
+            .unwrap()
+            .port();
+        let (mut hosts, host_id, _id) = setup_host(true);
+        hosts.list[0].record.https_port = closed_port;
+        let caps_with_agent: NativeCapabilities = serde_json::from_str(
+            r#"{"api_version":1,"host":{"name":"WorkPC","version":"8","unique_id":"work-pc-1"},"features":["workstation.control.v1","workstation_agent"],"permissions":{"list":true,"view":true,"launch":true,"host_control":true}}"#,
+        )
+        .unwrap();
+        let updated_caps = hosts.list[0]
+            .info
+            .as_ref()
+            .unwrap()
+            .capabilities
+            .with_native(&caps_with_agent);
+        hosts.list[0].info.as_mut().unwrap().capabilities = updated_caps;
+        hosts.list[0].native.capabilities = Some(caps_with_agent);
+        (hosts, host_id)
+    };
+
+    let make_coord = |host_id: u64| {
+        let mut coord = WorkCoordinator::new();
+        coord.active_identity = Some(AttachmentIdentity::from_ticket(
+            host_id,
+            1,
+            &AttachmentTicket {
+                attachment_token: "tok".into(),
+                generation: 7,
+                role: WireRole::Control,
+                scope: "desktop".into(),
+                work_alpn: WORK_ALPN.into(),
+                work_port: 47991,
+                resume_binding: None,
+            },
+        ));
+        coord
+    };
+
+    let make_awaiting_local_bridge = || {
+        let wake: crate::hosts::Waker = Arc::new(|| {});
+        let bridge = crate::mcp_bridge::McpBridge::new_for_test(
+            AgentGuardConfig {
+                enabled: true,
+                require_session_approval: true,
+                human_takeover_cooldown_ms: 5_000,
+                ..AgentGuardConfig::default()
+            },
+            wake,
+        );
+        let req = bridge.dispatch_ipc_for_test(McpIpcRequest {
+            id: 1,
+            version: IPC_PROTOCOL_VERSION,
+            profile: McpProfile::ComputerUse,
+            op: McpOp::AgentControl {
+                action: AgentControlAction::RequestControl,
+                reason: Some("local agent request".to_owned()),
+                limit: None,
+            },
+        });
+        assert!(req.ok);
+        assert_eq!(bridge.hud_snapshot().state, AgentState::AwaitingApproval);
+        bridge
+    };
+
+    let remote_status = |state: WorkstationAgentState, ts: u64| WorkstationAgentStatus {
+        available: true,
+        state,
+        active: state == WorkstationAgentState::Active,
+        paused: state == WorkstationAgentState::Paused,
+        awaiting_approval: state == WorkstationAgentState::AwaitingApproval,
+        killed: state == WorkstationAgentState::Killed,
+        control_session_id: Some("remote-1".into()),
+        pending_request_id: (state == WorkstationAgentState::AwaitingApproval)
+            .then(|| "req-42".into()),
+        agent_name: Some("Host Agent".into()),
+        reason: Some("remote agent request".into()),
+        actions_per_sec: 0,
+        max_actions_per_sec: 10,
+        panic_hotkey: "Ctrl+Alt+Esc".into(),
+        panic_hotkey_registered: true,
+        spectator_isolated: true,
+        cooldown_remaining_ms: 0,
+        audit_tail: vec![WorkstationAgentAuditRow {
+            timestamp_ms: ts,
+            tool: "agent_control".into(),
+            outcome: "allowed".into(),
+            summary: "remote event".into(),
+        }],
+    };
+
+    let click_toolbar_button = |coord: &mut WorkCoordinator, button_id: &'static str| {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
+        let ctx = egui::Context::default();
+        for time in [1.0, 1.05, 1.1] {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ui| {
+                    let _ = coord.toolbar.show(ui.ctx(), &coord.toolbar_state);
+                },
+            );
+            out.textures_delta.clear();
+        }
+        let resolved_id = match button_id {
+            "agent-banner-approve"
+            | "agent-banner-deny"
+            | "agent-banner-reset"
+            | "agent-banner-feed-toggle" => coord
+                .toolbar_state
+                .agent_hud
+                .as_ref()
+                .expect("expected agent_hud for origin-scoped button")
+                .origin
+                .banner_button_id(button_id),
+            _ => egui::Id::unique(button_id),
+        };
+        let center = ctx
+            .read_response(resolved_id)
+            .unwrap_or_else(|| panic!("expected {button_id} button in WorkToolbar"))
+            .rect
+            .center();
+        for events in [
+            vec![
+                egui::Event::PointerMoved(center),
+                egui::Event::PointerButton {
+                    pos: center,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            vec![egui::Event::PointerButton {
+                pos: center,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ] {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(1.15),
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let _ = coord.toolbar.show(ui.ctx(), &coord.toolbar_state);
+                },
+            );
+            out.textures_delta.clear();
+        }
+        coord
+            .take_agent_action()
+            .unwrap_or_else(|| panic!("clicking {button_id} must emit a WorkAgentAction"))
+    };
+
+    // 1a. Both local AND remote await approval; remote has newer timestamp -> HUD shows Remote.
+    //     Clicking Approve MUST dispatch ONLY to Remote and leave local AwaitingApproval!
+    {
+        let (hosts, host_id) = make_agent_host();
+        let mut coord = make_coord(host_id);
+        let mut launcher = test_launcher();
+        let bridge = make_awaiting_local_bridge();
+        coord.sync_local_agent_hud(Some(bridge.hud_snapshot()));
+        assert!(coord.apply_remote_agent_reply(
+            WorkstationAgentReply {
+                host_id,
+                seq: 1,
+                action: None,
+                request_id: None,
+                result: Ok(remote_status(
+                    WorkstationAgentState::AwaitingApproval,
+                    u64::MAX - 1,
+                )),
+            },
+            &mut launcher,
+        ));
+        assert_eq!(
+            coord.toolbar_state.agent_hud.as_ref().unwrap().origin,
+            WorkAgentOrigin::Remote
+        );
+
+        let clicked = click_toolbar_button(&mut coord, "agent-banner-approve");
+        assert_eq!(
+            clicked,
+            WorkAgentAction {
+                action: AgentBannerAction::Approve,
+                target: WorkAgentActionTarget::Origin(WorkAgentOrigin::Remote),
+            }
+        );
+        let (applied_local, dispatched_remote) =
+            coord.apply_agent_action(clicked, Some(&bridge), &hosts);
+        assert!(
+            !applied_local,
+            "approving visible Remote agent must NOT touch local bridge"
+        );
+        assert!(dispatched_remote, "visible Remote agent must be approved");
+        assert_eq!(
+            bridge.hud_snapshot().state,
+            AgentState::AwaitingApproval,
+            "local agent must stay AwaitingApproval when Remote was approved"
+        );
+        let reply = coord
+            .remote_agent_rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("remote Approve reply");
+        assert_eq!(reply.action, Some(WorkstationAgentAction::Approve));
+        assert_eq!(reply.request_id.as_deref(), Some("req-42"));
+    }
+
+    // 1c. Desktop refuses blind Approve when pending_request_id is absent or blank without
+    //     sending any remote request, surfacing a clear stale-approval error pill.
+    {
+        let (hosts, host_id) = make_agent_host();
+        let mut coord = make_coord(host_id);
+        let mut launcher = test_launcher();
+        let mut missing_id_status =
+            remote_status(WorkstationAgentState::AwaitingApproval, u64::MAX - 1);
+        missing_id_status.pending_request_id = None;
+        assert!(coord.apply_remote_agent_reply(
+            WorkstationAgentReply {
+                host_id,
+                seq: 1,
+                action: None,
+                request_id: None,
+                result: Ok(missing_id_status),
+            },
+            &mut launcher,
+        ));
+        assert!(
+            !coord.dispatch_remote_agent_action(AgentBannerAction::Approve, &hosts),
+            "Desktop must refuse blind Approve when pending_request_id is absent"
+        );
+        assert_eq!(coord.remote_agent_action_seq, None);
+        assert!(
+            coord
+                .toolbar_state
+                .agent_feedback
+                .as_ref()
+                .is_some_and(|(msg, is_err)| *is_err && msg.contains("no longer pending"))
+        );
+        assert!(coord.remote_agent_rx.try_recv().is_err());
+    }
+
+    // 1b. Both local AND remote await approval; local has newer timestamp -> HUD shows Local.
+    //     Clicking Approve MUST approve ONLY Local and dispatch ZERO remote actions!
+    {
+        let (hosts, host_id) = make_agent_host();
+        let mut coord = make_coord(host_id);
+        let mut launcher = test_launcher();
+        let bridge = make_awaiting_local_bridge();
+        coord.sync_local_agent_hud(Some(bridge.hud_snapshot()));
+        assert!(coord.apply_remote_agent_reply(
+            WorkstationAgentReply {
+                host_id,
+                seq: 1,
+                action: None,
+                request_id: None,
+                result: Ok(remote_status(WorkstationAgentState::AwaitingApproval, 1)),
+            },
+            &mut launcher,
+        ));
+        assert_eq!(
+            coord.toolbar_state.agent_hud.as_ref().unwrap().origin,
+            WorkAgentOrigin::Local
+        );
+
+        let clicked = click_toolbar_button(&mut coord, "agent-banner-approve");
+        assert_eq!(
+            clicked,
+            WorkAgentAction {
+                action: AgentBannerAction::Approve,
+                target: WorkAgentActionTarget::Origin(WorkAgentOrigin::Local),
+            }
+        );
+        let (applied_local, dispatched_remote) =
+            coord.apply_agent_action(clicked, Some(&bridge), &hosts);
+        assert!(applied_local, "visible Local agent must be approved");
+        assert!(
+            !dispatched_remote,
+            "approving visible Local agent must NOT authorize Remote agent"
+        );
+        assert_eq!(bridge.hud_snapshot().state, AgentState::Active);
+        assert_eq!(coord.remote_agent_action_seq, None);
+    }
+
+    // 2a. Deny routes exclusively to Remote (local stays AwaitingApproval) and vice versa.
+    {
+        let (hosts, host_id) = make_agent_host();
+        let mut coord = make_coord(host_id);
+        let mut launcher = test_launcher();
+        let bridge = make_awaiting_local_bridge();
+        coord.sync_local_agent_hud(Some(bridge.hud_snapshot()));
+        assert!(coord.apply_remote_agent_reply(
+            WorkstationAgentReply {
+                host_id,
+                seq: 1,
+                action: None,
+                request_id: None,
+                result: Ok(remote_status(
+                    WorkstationAgentState::AwaitingApproval,
+                    u64::MAX - 1,
+                )),
+            },
+            &mut launcher,
+        ));
+
+        let clicked = click_toolbar_button(&mut coord, "agent-banner-deny");
+        assert_eq!(
+            clicked,
+            WorkAgentAction {
+                action: AgentBannerAction::Deny,
+                target: WorkAgentActionTarget::Origin(WorkAgentOrigin::Remote),
+            }
+        );
+        let (applied_local, dispatched_remote) =
+            coord.apply_agent_action(clicked, Some(&bridge), &hosts);
+        assert!(!applied_local);
+        assert!(dispatched_remote);
+        assert_eq!(
+            bridge.hud_snapshot().state,
+            AgentState::AwaitingApproval,
+            "denying Remote must leave local agent untouched"
+        );
+        let reply = coord
+            .remote_agent_rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("remote Deny reply");
+        assert_eq!(reply.action, Some(WorkstationAgentAction::Deny));
+    }
+
+    // 2b. Reset routes exclusively to the displayed origin (both Local & Remote Killed):
+    //     clicking Reset on Remote leaves Local Killed; clicking Reset on Local leaves Remote untouched.
+    {
+        let (hosts, host_id) = make_agent_host();
+        let mut coord = make_coord(host_id);
+        let mut launcher = test_launcher();
+        let bridge = make_awaiting_local_bridge();
+        let _ = bridge.trigger_panic_kill_switch();
+        assert_eq!(bridge.hud_snapshot().state, AgentState::Killed);
+        coord.sync_local_agent_hud(Some(bridge.hud_snapshot()));
+        assert!(coord.apply_remote_agent_reply(
+            WorkstationAgentReply {
+                host_id,
+                seq: 1,
+                action: None,
+                request_id: None,
+                result: Ok(remote_status(WorkstationAgentState::Killed, u64::MAX - 1)),
+            },
+            &mut launcher,
+        ));
+        assert_eq!(
+            coord.toolbar_state.agent_hud.as_ref().unwrap().origin,
+            WorkAgentOrigin::Remote
+        );
+
+        let clicked = click_toolbar_button(&mut coord, "agent-banner-reset");
+        assert_eq!(
+            clicked,
+            WorkAgentAction {
+                action: AgentBannerAction::Reset,
+                target: WorkAgentActionTarget::Origin(WorkAgentOrigin::Remote),
+            }
+        );
+        let (applied_local, dispatched_remote) =
+            coord.apply_agent_action(clicked, Some(&bridge), &hosts);
+        assert!(!applied_local);
+        assert!(dispatched_remote);
+        assert_eq!(
+            bridge.hud_snapshot().state,
+            AgentState::Killed,
+            "resetting visible Remote agent must NOT reset local killed agent"
+        );
+        let reply = coord
+            .remote_agent_rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("remote Reset reply");
+        assert_eq!(reply.action, Some(WorkstationAgentAction::Reset));
+
+        // Now flip HUD to show Local Killed (remote timestamp older): Reset touches ONLY Local.
+        coord.remote_agent_action_seq = None;
+        assert!(coord.apply_remote_agent_reply(
+            WorkstationAgentReply {
+                host_id,
+                seq: 10,
+                action: None,
+                request_id: None,
+                result: Ok(remote_status(WorkstationAgentState::Killed, 1)),
+            },
+            &mut launcher,
+        ));
+        assert_eq!(
+            coord.toolbar_state.agent_hud.as_ref().unwrap().origin,
+            WorkAgentOrigin::Local
+        );
+        let clicked_local = click_toolbar_button(&mut coord, "agent-banner-reset");
+        assert_eq!(
+            clicked_local,
+            WorkAgentAction {
+                action: AgentBannerAction::Reset,
+                target: WorkAgentActionTarget::Origin(WorkAgentOrigin::Local),
+            }
+        );
+        let (applied_local, dispatched_remote) =
+            coord.apply_agent_action(clicked_local, Some(&bridge), &hosts);
+        assert!(applied_local);
+        assert!(!dispatched_remote);
+        assert_eq!(bridge.hud_snapshot().state, AgentState::Idle);
+        assert_eq!(coord.remote_agent_action_seq, None);
+    }
+
+    // 2c. Fail-closed defense: EVERY non-emergency action (Approve/Deny/Reset/ToggleFeed) with
+    //     Target::All must be rejected BEFORE any side effects (no local input teardown, no HUD
+    //     sync mutation, no remote dispatch).
+    {
+        let (hosts, host_id) = make_agent_host();
+        let mut coord = make_coord(host_id);
+        let bridge = make_awaiting_local_bridge();
+        for forbidden in [
+            AgentBannerAction::Approve,
+            AgentBannerAction::Deny,
+            AgentBannerAction::Reset,
+            AgentBannerAction::ToggleFeed,
+        ] {
+            coord.overlay_dirty = false;
+            coord.toolbar_state.agent_hud = None;
+            let res = coord.apply_agent_action(
+                WorkAgentAction {
+                    action: forbidden,
+                    target: WorkAgentActionTarget::All,
+                },
+                Some(&bridge),
+                &hosts,
+            );
+            assert_eq!(
+                res,
+                (false, false),
+                "{forbidden:?} with Target::All must fail closed"
+            );
+            assert!(
+                !coord.overlay_dirty,
+                "{forbidden:?} with Target::All must not trigger input-release side effects"
+            );
+            assert!(
+                coord.toolbar_state.agent_hud.is_none(),
+                "{forbidden:?} with Target::All must not mutate local HUD state"
+            );
+            assert_eq!(bridge.hud_snapshot().state, AgentState::AwaitingApproval);
+            assert_eq!(coord.remote_agent_action_seq, None);
+        }
+    }
+
+    // 3. Emergency Pause & TakeOver remain GLOBAL across BOTH local and remote agents!
+    {
+        let (hosts, host_id) = make_agent_host();
+        let mut coord = make_coord(host_id);
+        let mut launcher = test_launcher();
+        let bridge = make_awaiting_local_bridge();
+        assert_eq!(bridge.approve_session().unwrap(), AgentState::Active);
+        coord.sync_local_agent_hud(Some(bridge.hud_snapshot()));
+        assert!(coord.apply_remote_agent_reply(
+            WorkstationAgentReply {
+                host_id,
+                seq: 1,
+                action: None,
+                request_id: None,
+                result: Ok(remote_status(WorkstationAgentState::Active, u64::MAX - 1)),
+            },
+            &mut launcher,
+        ));
+        assert_eq!(
+            coord.toolbar_state.agent_hud.as_ref().unwrap().origin,
+            WorkAgentOrigin::Remote
+        );
+
+        // Clicking Pause pauses BOTH local and remote even though HUD displays Remote.
+        let pause = click_toolbar_button(&mut coord, "agent-banner-pause");
+        assert_eq!(
+            pause,
+            WorkAgentAction {
+                action: AgentBannerAction::PauseAgent,
+                target: WorkAgentActionTarget::All,
+            }
+        );
+        let (applied_local, dispatched_remote) =
+            coord.apply_agent_action(pause, Some(&bridge), &hosts);
+        assert!(applied_local);
+        assert!(dispatched_remote);
+        assert_eq!(bridge.hud_snapshot().state, AgentState::HumanPaused);
+        let reply = coord
+            .remote_agent_rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("remote Pause reply");
+        assert_eq!(reply.action, Some(WorkstationAgentAction::Pause));
+
+        // Clicking Take over kills BOTH local and remote even though HUD displays Remote.
+        let takeover = click_toolbar_button(&mut coord, "agent-banner-takeover");
+        assert_eq!(
+            takeover,
+            WorkAgentAction {
+                action: AgentBannerAction::TakeOver,
+                target: WorkAgentActionTarget::All,
+            }
+        );
+        let (applied_local, dispatched_remote) =
+            coord.apply_agent_action(takeover, Some(&bridge), &hosts);
+        assert!(applied_local);
+        assert!(dispatched_remote);
+        assert_eq!(bridge.hud_snapshot().state, AgentState::Killed);
+        let reply = coord
+            .remote_agent_rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("remote Takeover reply");
+        assert_eq!(reply.action, Some(WorkstationAgentAction::Takeover));
+    }
 }

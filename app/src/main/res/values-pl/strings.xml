@@ -736,6 +736,7 @@
     <string name="title_vulkan_front_buffer">Przedni bufor Vulkan</string>
     <string name="summary_vulkan_front_buffer">W trybie „Najniższe opóźnienie” PyroWave lub „Renderowanie przez Vulkan” pozwalają rysować bezpośrednio na wyświetlanym obrazie. Wyłącz, jeśli obraz się rozrywa lub używasz nakładki do generowania klatek.</string>
     <string name="vulkan_front_buffer_unavailable">Przedni bufor jest niedostępny dla tego strumienia. Vulkan używa standardowej prezentacji.</string>
+    <string name="vulkan_front_buffer_compression_unconfirmed">Sterownik GPU utrzymał kompresję bufora ramki. Wyłącz Przedni bufor Vulkan, jeśli na linii rozdarcia pojawią się artefakty.</string>
     <string name="title_phase_lock">Blokada fazy ekranu</string>
     <string name="summary_phase_lock">Przekazuje zgodnemu komputerowi taktowanie odświeżania ekranu, aby klatki trafiały tuż przed wyświetleniem, zmniejszając opóźnienie i zacięcia bez dodatkowego opóźnienia. Pozostaw włączone, chyba że taktowanie ekranu jest niestabilne.</string>
     <string name="title_wifi_keepawake">Utrzymuj Wi-Fi aktywne</string>
@@ -1102,4 +1103,7 @@
     <string name="ws_err_upload_publication_failed">Host nie mógł zapisać tego pliku. Sprawdź miejsce docelowe i wyślij plik ponownie.</string>
     <string name="ws_state_expanded">Rozwinięte</string>
     <string name="ws_state_collapsed">Zwinięte</string>
+    <string name="controller_studio_rumble_test">Testuj wibracje</string>
+    <string name="controller_studio_rumble_visual_only">Testuj wibracje (tylko wizualnie)</string>
+    <string name="controller_studio_rumble_unsupported_a11y">Testuj wibracje. Podłączony kontroler nie obsługuje wibracji; odtwarzany jest tylko podgląd wizualny.</string>
 </resources>

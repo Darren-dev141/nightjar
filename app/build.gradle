@@ -198,7 +198,7 @@ android {
         targetSdk 36
 
         versionName "8.0.0"
-        versionCode = 454
+        versionCode = 455
 
         resValue "string", "app_name", brandName
         buildConfigField "String", "BRAND_NAME", "\"${brandName}\""

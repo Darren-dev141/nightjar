@@ -47,4 +47,7 @@
     <string name="ws_toolbar_agent_actions">Aktionen</string>
     <string name="ws_toolbar_agent_actions_desc">Letzte Aktionen des KI-Agents ein- oder ausblenden</string>
     <string name="ws_toolbar_agent_feed_empty">Keine aktuellen Agent-Aktionen</string>
+    <string name="ws_toolbar_agent_pause">Pausieren</string>
+    <string name="ws_toolbar_agent_awaiting_approval">KI-AGENT BITTET UM STEUERUNG</string>
+    <string name="ws_toolbar_agent_killed">KI-AGENT GESTOPPT — Not-Aus aktiv</string>
 </resources>

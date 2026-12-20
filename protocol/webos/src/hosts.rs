@@ -9,12 +9,12 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
+use nightjar_core::hosts::HostEntry;
 use nightjar_core::hosts::manager::{HostManager, HostSnapshot};
 use nightjar_core::hosts::pairing::{PairSecret, execute_pair_checked};
-use nightjar_core::hosts::HostEntry;
 use nightjar_core::http::HostClient;
-use nightjar_policy::hosts::pairing::PairFailureKind;
 use nightjar_policy::hosts::DEFAULT_HTTP_PORT;
+use nightjar_policy::hosts::pairing::PairFailureKind;
 use nightjar_policy::http::{App, ServerInfo};
 
 use crate::app::{Event, send_event};
@@ -317,7 +317,10 @@ impl Hosts {
                         .then(|| client.host_update().ok())
                         .flatten();
                     let pairing_requests = if capabilities.may_approve_pairing() {
-                        client.pairing_requests().map(|r| r.requests).unwrap_or_default()
+                        client
+                            .pairing_requests()
+                            .map(|r| r.requests)
+                            .unwrap_or_default()
                     } else {
                         Vec::new()
                     };
@@ -451,7 +454,11 @@ fn add_in_background(
             .remove(&address);
         logf!(
             "add {address}: {}",
-            if added.is_some() { "found" } else { "no answer" }
+            if added.is_some() {
+                "found"
+            } else {
+                "no answer"
+            }
         );
         if manual {
             let result = added
@@ -470,107 +477,112 @@ fn add_in_background(
 fn start_cover_worker(events: Sender<Event>) -> Sender<CoverJob> {
     let (tx, rx) = std::sync::mpsc::channel::<CoverJob>();
     let root = crate::paths::data_dir().join("covers");
-    let _ = std::thread::Builder::new().name("covers".into()).spawn(move || {
-        let mut cache_bytes = prune_cover_disk_cache(&root, COVER_DISK_BUDGET);
-        while let Ok(job) = rx.recv() {
-            let dir = root.join(safe_name(&job.uuid));
-            let _ = std::fs::create_dir_all(&dir);
-            let file = dir.join(format!("{}-{}.png", job.app_id, safe_name(&job.version)));
-            enum CoverOutcome {
-                Ready(image::RgbaImage),
-                Missing,
-                Transient,
-            }
-            let mut wrote_cache = false;
-            let cover = match std::fs::read(&file) {
-                Ok(cached) if cached.is_empty() => CoverOutcome::Missing,
-                Ok(cached) => match image::load_from_memory(&cached) {
-                    Ok(img) => CoverOutcome::Ready(img.to_rgba8()),
-                    Err(_) => {
-                        let _ = std::fs::remove_file(&file);
-                        CoverOutcome::Transient
-                    }
-                },
-                Err(_) => match job.client.as_ref().map(|c| c.box_art(job.app_id)) {
-                    Ok(Ok(bytes)) if nightjar_core::http::is_placeholder_box_art(&bytes) => {
-                        if std::fs::write(&file, b"").is_ok() {
-                            let freed = remove_stale_cover_versions(&dir, job.app_id, &file);
-                            cache_bytes = cache_bytes.saturating_sub(freed);
-                            wrote_cache = true;
+    let _ = std::thread::Builder::new()
+        .name("covers".into())
+        .spawn(move || {
+            let mut cache_bytes = prune_cover_disk_cache(&root, COVER_DISK_BUDGET);
+            while let Ok(job) = rx.recv() {
+                let dir = root.join(safe_name(&job.uuid));
+                let _ = std::fs::create_dir_all(&dir);
+                let file = dir.join(format!("{}-{}.png", job.app_id, safe_name(&job.version)));
+                enum CoverOutcome {
+                    Ready(image::RgbaImage),
+                    Missing,
+                    Transient,
+                }
+                let mut wrote_cache = false;
+                let cover = match std::fs::read(&file) {
+                    Ok(cached) if cached.is_empty() => CoverOutcome::Missing,
+                    Ok(cached) => match image::load_from_memory(&cached) {
+                        Ok(img) => CoverOutcome::Ready(img.to_rgba8()),
+                        Err(_) => {
+                            let _ = std::fs::remove_file(&file);
+                            CoverOutcome::Transient
                         }
-                        CoverOutcome::Missing
-                    }
-                    Ok(Ok(bytes)) => match thumbnail(&bytes) {
-                        Some(thumb) => {
-                            let part = file.with_extension("part");
-                            match thumb.save_with_format(&part, image::ImageFormat::Png) {
-                                Ok(()) => {
-                                    let added = std::fs::metadata(&part).map_or(0, |m| m.len());
-                                    if std::fs::rename(&part, &file).is_ok() {
-                                        let freed =
-                                            remove_stale_cover_versions(&dir, job.app_id, &file);
-                                        cache_bytes =
-                                            cache_bytes.saturating_sub(freed).saturating_add(added);
-                                        wrote_cache = true;
-                                    } else {
+                    },
+                    Err(_) => match job.client.as_ref().map(|c| c.box_art(job.app_id)) {
+                        Ok(Ok(bytes)) if nightjar_core::http::is_placeholder_box_art(&bytes) => {
+                            if std::fs::write(&file, b"").is_ok() {
+                                let freed = remove_stale_cover_versions(&dir, job.app_id, &file);
+                                cache_bytes = cache_bytes.saturating_sub(freed);
+                                wrote_cache = true;
+                            }
+                            CoverOutcome::Missing
+                        }
+                        Ok(Ok(bytes)) => match thumbnail(&bytes) {
+                            Some(thumb) => {
+                                let part = file.with_extension("part");
+                                match thumb.save_with_format(&part, image::ImageFormat::Png) {
+                                    Ok(()) => {
+                                        let added = std::fs::metadata(&part).map_or(0, |m| m.len());
+                                        if std::fs::rename(&part, &file).is_ok() {
+                                            let freed = remove_stale_cover_versions(
+                                                &dir, job.app_id, &file,
+                                            );
+                                            cache_bytes = cache_bytes
+                                                .saturating_sub(freed)
+                                                .saturating_add(added);
+                                            wrote_cache = true;
+                                        } else {
+                                            let _ = std::fs::remove_file(&part);
+                                        }
+                                    }
+                                    Err(e) => {
                                         let _ = std::fs::remove_file(&part);
+                                        logf!("cover {} not cached: {e}", job.app_id);
                                     }
                                 }
-                                Err(e) => {
-                                    let _ = std::fs::remove_file(&part);
-                                    logf!("cover {} not cached: {e}", job.app_id);
-                                }
+                                CoverOutcome::Ready(thumb)
                             }
-                            CoverOutcome::Ready(thumb)
+                            None => CoverOutcome::Missing,
+                        },
+                        Ok(Err(e)) => {
+                            logf!("cover {}: {e}", job.app_id);
+                            CoverOutcome::Transient
                         }
-                        None => CoverOutcome::Missing,
+                        Err(e) => {
+                            logf!("cover {}: {e}", job.app_id);
+                            CoverOutcome::Transient
+                        }
                     },
-                    Ok(Err(e)) => {
-                        logf!("cover {}: {e}", job.app_id);
-                        CoverOutcome::Transient
+                };
+                if wrote_cache && cache_bytes > COVER_DISK_HIGH_WATER {
+                    cache_bytes = prune_cover_disk_cache(&root, COVER_DISK_BUDGET);
+                }
+                let event = match cover {
+                    CoverOutcome::Ready(cover) => {
+                        let size = [cover.width() as usize, cover.height() as usize];
+                        let image = egui::ColorImage::from_rgba_unmultiplied(size, cover.as_raw());
+                        // Both the ambient backdrop and the 97-tap Gaussian hero wash are baked here
+                        // off the ARM UI thread.
+                        let ambient = nightjar_desktop_ui::ambient::bake(&image);
+                        let prepared =
+                            nightjar_desktop_ui::ambient::PreparedCover::from_cover(&image);
+                        Event::Cover {
+                            uuid: job.uuid,
+                            app_id: job.app_id,
+                            version: job.version,
+                            image,
+                            ambient,
+                            prepared,
+                        }
                     }
-                    Err(e) => {
-                        logf!("cover {}: {e}", job.app_id);
-                        CoverOutcome::Transient
-                    }
-                },
-            };
-            if wrote_cache && cache_bytes > COVER_DISK_HIGH_WATER {
-                cache_bytes = prune_cover_disk_cache(&root, COVER_DISK_BUDGET);
-            }
-            let event = match cover {
-                CoverOutcome::Ready(cover) => {
-                    let size = [cover.width() as usize, cover.height() as usize];
-                    let image = egui::ColorImage::from_rgba_unmultiplied(size, cover.as_raw());
-                    // Both the ambient backdrop and the 97-tap Gaussian hero wash are baked here
-                    // off the ARM UI thread.
-                    let ambient = nightjar_desktop_ui::ambient::bake(&image);
-                    let prepared = nightjar_desktop_ui::ambient::PreparedCover::from_cover(&image);
-                    Event::Cover {
+                    CoverOutcome::Missing => Event::CoverMissing {
                         uuid: job.uuid,
                         app_id: job.app_id,
                         version: job.version,
-                        image,
-                        ambient,
-                        prepared,
-                    }
+                    },
+                    CoverOutcome::Transient => Event::CoverFailed {
+                        uuid: job.uuid,
+                        app_id: job.app_id,
+                        version: job.version,
+                    },
+                };
+                if !send_event(&events, event) {
+                    return;
                 }
-                CoverOutcome::Missing => Event::CoverMissing {
-                    uuid: job.uuid,
-                    app_id: job.app_id,
-                    version: job.version,
-                },
-                CoverOutcome::Transient => Event::CoverFailed {
-                    uuid: job.uuid,
-                    app_id: job.app_id,
-                    version: job.version,
-                },
-            };
-            if !send_event(&events, event) {
-                return;
             }
-        }
-    });
+        });
     tx
 }
 
@@ -650,13 +662,24 @@ fn prune_cover_disk_cache(root: &Path, budget: u64) -> u64 {
 
 /// A cover from the PC (PNG or JPEG) at a little over the size a tile draws it.
 fn thumbnail(bytes: &[u8]) -> Option<image::RgbaImage> {
-    Some(image::load_from_memory(bytes).ok()?.thumbnail(360, 480).to_rgba8())
+    Some(
+        image::load_from_memory(bytes)
+            .ok()?
+            .thumbnail(360, 480)
+            .to_rgba8(),
+    )
 }
 
 /// A file name from a PC's id or an art version.
 fn safe_name(text: &str) -> String {
     text.chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect()
 }
 
@@ -674,17 +697,22 @@ fn split_port(text: &str) -> (String, u16) {
 
 fn pair_failure_text(kind: PairFailureKind) -> String {
     match kind {
-        PairFailureKind::PinWrong | PairFailureKind::OneTimePinWrong | PairFailureKind::LinkPinWrong => {
+        PairFailureKind::PinWrong
+        | PairFailureKind::OneTimePinWrong
+        | PairFailureKind::LinkPinWrong => {
             "The PIN did not match. Start pairing again and type the PIN shown on the TV.".into()
         }
         PairFailureKind::AlreadyInProgress => {
             "The PC is pairing with another device. Try again in a moment.".into()
         }
-        PairFailureKind::InGame => "The PC is streaming a game. Quit it on the PC, then pair.".into(),
+        PairFailureKind::InGame => {
+            "The PC is streaming a game. Quit it on the PC, then pair.".into()
+        }
         PairFailureKind::Network => "The PC could not be reached while pairing.".into(),
         PairFailureKind::ServerUnverified => "The PC's answer could not be verified.".into(),
         PairFailureKind::Declined | PairFailureKind::Refused => {
-            "The PC refused to pair. Allow new devices in the host's settings, then try again.".into()
+            "The PC refused to pair. Allow new devices in the host's settings, then try again."
+                .into()
         }
         PairFailureKind::LinkCertMismatch | PairFailureKind::Failed => {
             "Pairing failed. Try again; if it keeps failing, restart the host on the PC.".into()
@@ -710,7 +738,7 @@ fn local_broadcasts() -> std::collections::BTreeSet<Ipv4Addr> {
                 && ifa.ifa_flags & libc::IFF_LOOPBACK as u32 == 0
             {
                 let broad = ifa.ifa_ifu;
-                if !broad.is_null() {
+                if !broad.is_null() && i32::from((*broad).sa_family) == libc::AF_INET {
                     let sin = &*(broad as *const libc::sockaddr_in);
                     out.insert(Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr)));
                 }
@@ -720,22 +748,6 @@ fn local_broadcasts() -> std::collections::BTreeSet<Ipv4Addr> {
         libc::freeifaddrs(list);
     }
     out
-}
-
-/// One PC's client for a game page's Neural Rendering (`nightjar_desktop_ui::neural_page`): the
-/// panel reads and writes from its own worker, as on the desktop.
-pub struct NeuralClient(pub HostClient);
-
-impl nightjar_desktop_ui::neural_page::NeuralSource for NeuralClient {
-    fn neural(&self, app: &str) -> Result<nightjar_core::http::Neural, nightjar_core::http::Error> {
-        self.0.neural(app)
-    }
-    fn write(&self, write: &nightjar_core::http::NeuralWrite) -> Result<nightjar_core::http::Neural, nightjar_core::http::Error> {
-        self.0.write_neural(write)
-    }
-    fn cancel(&self) {
-        self.0.cancel_pending_requests();
-    }
 }
 
 #[cfg(test)]
@@ -764,7 +776,10 @@ mod tests {
         assert!(!old_v1.exists(), "stale v1 should be removed");
         assert!(!old_v2.exists(), "stale v2 should be removed");
         assert!(current.exists(), "current version must remain");
-        assert!(other_app.exists(), "other app_id with shared prefix must remain");
+        assert!(
+            other_app.exists(),
+            "other app_id with shared prefix must remain"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

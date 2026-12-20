@@ -205,7 +205,46 @@ fn dock_now(
         party_audio: available.party_audio,
         ..Gates::default()
     };
-    stream_menu::dock(&available, saved, pads.menu_buttons(), &gates)
+    let mut offers = stream_menu::offers(&available);
+    if let Some(recording) = available.dvr {
+        offers.push(nightjar_policy::stream_menu::Offer::action("save_clip"));
+        offers.push(nightjar_policy::stream_menu::Offer::switch(
+            "record", recording,
+        ));
+    }
+    if available.party_audio {
+        offers.push(nightjar_policy::stream_menu::Offer::action("party_mix"));
+    }
+    if s.local_audio_available() {
+        offers.push(nightjar_policy::stream_menu::Offer::action("stream_volume"));
+    }
+    if s.facts.role == nightjar_core::http::AppRole::Stream {
+        if s.plan
+            .info
+            .capabilities
+            .has(nightjar_core::http::Feature::MonitorSwitch)
+        {
+            offers.push(nightjar_policy::stream_menu::Offer::action(
+                "monitor_switch",
+            ));
+        }
+        if s.plan
+            .info
+            .capabilities
+            .has(nightjar_core::http::Feature::PrivacyCurtain)
+        {
+            offers.push(nightjar_policy::stream_menu::Offer::action(
+                "privacy_curtain",
+            ));
+        }
+    }
+    nightjar_policy::control_center::dock(
+        &offers,
+        available.shortcuts.then_some(saved),
+        pads.menu_buttons(),
+        &gates,
+    )
+    .expect("the desktop offers only tiles the model knows")
 }
 
 /// Builds the compact live telemetry line from structured `Measures` fields and optional health dot.
@@ -286,6 +325,33 @@ pub(crate) fn show(
 ) -> bool {
     if !overlay.menu.center.is_open() {
         overlay.menu.triggers.prime();
+        if s.facts.role == nightjar_core::http::AppRole::Stream
+            && let Some(client) = s.host_client()
+        {
+            let waker = s.shared.waker();
+            if s.plan
+                .info
+                .capabilities
+                .has(nightjar_core::http::Feature::PrivacyCurtain)
+            {
+                overlay
+                    .privacy_curtain
+                    .refresh(client.clone(), waker.clone());
+            }
+            if s.plan
+                .info
+                .capabilities
+                .has(nightjar_core::http::Feature::MonitorSwitch)
+            {
+                overlay.monitor_switch.refresh(client, waker);
+            }
+        }
+    }
+    if let Some(toast) = overlay.privacy_curtain.poll() {
+        s.show_toast(toast);
+    }
+    if let Some(toast) = overlay.monitor_switch.poll() {
+        s.show_toast(toast);
     }
     let dock = dock_now(s, overlay, pads, shortcuts.data.len());
     let was_party_audio = overlay.menu.page == stream_menu::Page::PartyAudio;
@@ -324,6 +390,9 @@ pub(crate) fn show(
         osc_editor: &mut overlay.osc_editor,
         pc_keyboard: &mut overlay.pc_keyboard,
         open_soft_keyboard: &mut overlay.open_soft_keyboard,
+        privacy_curtain: &mut overlay.privacy_curtain,
+        monitor_switch: &mut overlay.monitor_switch,
+        screenshot_after_menu: &mut overlay.screenshot_after_menu,
         next: None,
         select: None,
         shortcuts_changed: false,

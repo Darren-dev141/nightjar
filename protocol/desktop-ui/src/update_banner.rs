@@ -57,7 +57,9 @@ pub fn show(ctx: &egui::Context, state: &UpdateBannerState) -> Option<UpdateBann
                     ui.horizontal_wrapped(|ui| {
                         if state.can_install
                             && ui
-                                .add_enabled_ui(!state.held, |ui| crate::ui::primary_button(ui, "Update now"))
+                                .add_enabled_ui(!state.held, |ui| {
+                                    crate::ui::primary_button(ui, "Update now")
+                                })
                                 .inner
                                 .clicked()
                         {

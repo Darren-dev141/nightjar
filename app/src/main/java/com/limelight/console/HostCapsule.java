@@ -7,6 +7,7 @@ import android.view.ViewGroup;
 import androidx.activity.ComponentActivity;
 
 import com.limelight.AppView;
+import com.limelight.DvrClipsActivity;
 import com.limelight.FolderBrowserActivity;
 import com.limelight.R;
 import com.limelight.computers.ComputerManagerService;
@@ -272,6 +273,9 @@ final class HostCapsule {
                 break;
             case HostMenu.SHARED_FOLDERS:
                 FolderBrowserActivity.open(activity, details);
+                break;
+            case HostMenu.DVR_CLIPS:
+                DvrClipsActivity.open(activity, details);
                 break;
             case HostMenu.RENAME:
                 actions.rename(details);

@@ -163,6 +163,19 @@ final class PreferenceMigrations {
         return wasOff;
     }
 
+    static boolean migrateDisableWarningsDefault(SharedPreferences prefs) {
+        if (prefs.getBoolean(DISABLE_WARNINGS_DEFAULT_ON_PREF_STRING, false)) {
+            return false;
+        }
+        boolean wasOff = !prefs.getBoolean(DISABLE_TOASTS_PREF_STRING, DEFAULT_DISABLE_TOASTS);
+        SharedPreferences.Editor editor = prefs.edit().putBoolean(DISABLE_WARNINGS_DEFAULT_ON_PREF_STRING, true);
+        if (wasOff) {
+            editor.putBoolean(DISABLE_TOASTS_PREF_STRING, true);
+        }
+        editor.apply();
+        return wasOff;
+    }
+
     /** Migrates legacy packed 4:4:4 toggle into the unified Sharper colored text key before cleanup. */
     static void migratePacked444ToYuv444(SharedPreferences prefs) {
         if (prefs.getBoolean(PACKED_444_PREF_STRING, false) && !prefs.getBoolean(YUV444_PREF_STRING, false)) {

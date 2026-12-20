@@ -23,7 +23,8 @@ pub fn of(
     event: &SDL_Event,
     real_pad: impl Fn(SDL_JoystickID) -> Option<SDL_GamepadType>,
 ) -> Option<InputSource> {
-    let pad = |id| real_pad(id).map(|kind| InputSource::Pad(Style::of_brands([brand_of_sdl_type(kind)])));
+    let pad =
+        |id| real_pad(id).map(|kind| InputSource::Pad(Style::of_brands([brand_of_sdl_type(kind)])));
     // SAFETY: union members read by event type.
     unsafe {
         match SDL_EventType(event.r#type) {

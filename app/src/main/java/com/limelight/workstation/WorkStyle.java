@@ -84,6 +84,16 @@ final class WorkStyle {
                 highContrast ? R.color.nj_hc_color_moon : R.color.nj_color_moon);
     }
 
+    /** Text-safe accent ink meeting WCAG 4.5:1 (>= 7:1 in High Contrast) over Work surfaces. */
+    static int accentInk(Context context) {
+        if (AppTheme.isHighContrast(context)) {
+            return ContextCompat.getColor(context, R.color.nj_hc_color_moon);
+        }
+        return ContextCompat.getColor(context,
+                AppTheme.look(context) == AppTheme.Look.DAY
+                        ? R.color.nj_day_color_moon_ink : R.color.nj_color_moon_ink);
+    }
+
     static int onAccent(Context context) {
         boolean highContrast = AppTheme.isHighContrast(context);
         return ContextCompat.getColor(context,
@@ -252,7 +262,7 @@ final class WorkStyle {
                         separator(context),
                         primary ? accent : color(context, R.attr.glassControlRim, separator(context))
                 }));
-        button.setStrokeWidth(dp(context, 1));
+        button.setStrokeWidth(dp(context, AppTheme.isHighContrast(context) ? 2 : 1));
     }
 
     static LinearLayout row(Context context) {

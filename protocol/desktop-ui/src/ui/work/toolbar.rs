@@ -46,6 +46,64 @@ pub const TOOLBAR_PIN_ID: &str = "work-toolbar-pin";
 const TOP_EDGE_HOTZONE_PX: f32 = 14.0;
 const DEFAULT_AUTO_HIDE_SECS: f64 = 3.5;
 
+/// Which AI agent supervision bridge owns the projected [`WorkAgentHud`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum WorkAgentOrigin {
+    /// Nightjar Desktop's local MCP computer-use bridge.
+    Local,
+    /// The remote Work host's `/api/native/v1/workstation/agent` bridge.
+    Remote,
+}
+
+impl WorkAgentOrigin {
+    /// Stable egui scope [`Id`] for origin-bound agent banner controls so a mid-click origin
+    /// switch changes widget IDs and never cross-authorizes an unseen second agent.
+    pub fn banner_scope_id(self) -> Id {
+        Id::unique(("work-agent-origin", self))
+    }
+
+    /// Exact egui widget [`Id`] for an origin-scoped agent banner button
+    /// (`agent-banner-approve`, `agent-banner-deny`, `agent-banner-reset`,
+    /// `agent-banner-feed-toggle`).
+    pub fn banner_button_id(self, base: &'static str) -> Id {
+        crate::ui::stream_hud::agent_banner_button_id(base, Some(self.banner_scope_id()))
+    }
+}
+
+/// Projected AI agent HUD snapshot tagged with its authoritative origin so actions triggered from
+/// the banner (`Approve`, `Deny`, `Reset`) never cross-authorize an unseen second agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkAgentHud {
+    pub origin: WorkAgentOrigin,
+    pub snapshot: rubylight_native_api::mcp_ipc::AgentHudSnapshot,
+}
+
+/// Target for an AI agent supervision action from the Work toolbar or panic shortcut.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkAgentActionTarget {
+    /// Route exclusively to the single agent origin that was displayed when clicked.
+    Origin(WorkAgentOrigin),
+    /// Global emergency stop/pause targeting both local and remote agents simultaneously.
+    All,
+}
+
+impl WorkAgentActionTarget {
+    pub const fn includes_local(self) -> bool {
+        matches!(self, Self::Origin(WorkAgentOrigin::Local) | Self::All)
+    }
+
+    pub const fn includes_remote(self) -> bool {
+        matches!(self, Self::Origin(WorkAgentOrigin::Remote) | Self::All)
+    }
+}
+
+/// An AI agent banner or panic-shortcut action paired with its authoritative routing target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkAgentAction {
+    pub action: crate::ui::stream_hud::AgentBannerAction,
+    pub target: WorkAgentActionTarget,
+}
+
 /// Live snapshot consumed by [`WorkToolbar`] during an active workstation stream.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkToolbarState {
@@ -69,8 +127,10 @@ pub struct WorkToolbarState {
     pub mic_muted: bool,
     pub clipboard_active: bool,
     pub active_transfers: usize,
-    pub agent_hud: Option<rubylight_native_api::mcp_ipc::AgentHudSnapshot>,
+    pub agent_hud: Option<WorkAgentHud>,
     pub agent_feed_open: bool,
+    /// Optional status/error feedback from a remote host agent control action `(message, is_error)`.
+    pub agent_feedback: Option<(String, bool)>,
 }
 
 impl Default for WorkToolbarState {
@@ -98,6 +158,7 @@ impl Default for WorkToolbarState {
             active_transfers: 0,
             agent_hud: None,
             agent_feed_open: false,
+            agent_feedback: None,
         }
     }
 }
@@ -139,6 +200,7 @@ impl From<&WorkHostState> for WorkToolbarState {
             active_transfers: work.active_transfer_count(),
             agent_hud: None,
             agent_feed_open: false,
+            agent_feedback: None,
         }
     }
 }
@@ -153,8 +215,10 @@ pub struct WorkToolbar {
     focus_first: bool,
     last_area_rect: Option<egui::Rect>,
     last_agent_banner_rect: Option<egui::Rect>,
-    agent_feed_open: bool,
-    last_agent_action: Option<crate::ui::stream_hud::AgentBannerAction>,
+    agent_feed_open_local: bool,
+    agent_feed_open_remote: bool,
+    last_agent_origin: Option<WorkAgentOrigin>,
+    last_agent_action: Option<WorkAgentAction>,
     dialog: WorkDialogState,
     handoff_confirm_open: bool,
     focus_handoff_cancel: bool,
@@ -170,7 +234,9 @@ impl Default for WorkToolbar {
             focus_first: false,
             last_area_rect: None,
             last_agent_banner_rect: None,
-            agent_feed_open: false,
+            agent_feed_open_local: false,
+            agent_feed_open_remote: false,
+            last_agent_origin: None,
             last_agent_action: None,
             dialog: WorkDialogState::default(),
             handoff_confirm_open: false,
@@ -231,18 +297,32 @@ impl WorkToolbar {
         self.focus_first = false;
         self.last_area_rect = None;
         self.last_agent_banner_rect = None;
-        self.agent_feed_open = false;
+        self.agent_feed_open_local = false;
+        self.agent_feed_open_remote = false;
+        self.last_agent_origin = None;
         self.last_agent_action = None;
     }
 
-    /// Consumes the latest action clicked on the non-auto-hiding AI agent HUD banner.
-    pub fn take_agent_action(&mut self) -> Option<crate::ui::stream_hud::AgentBannerAction> {
+    /// Consumes the latest action clicked on the non-auto-hiding AI agent HUD banner, tagged
+    /// with its routing target (`Origin(origin)` for Approve/Deny/Reset/ToggleFeed; `All` for
+    /// emergency Pause/TakeOver).
+    pub fn take_agent_action(&mut self) -> Option<WorkAgentAction> {
         self.last_agent_action.take()
     }
 
-    /// Returns whether the AI agent banner's last-5 actions mini-feed is currently expanded.
+    /// Returns whether the currently projected AI agent banner's last-5 actions mini-feed is
+    /// expanded.
     pub fn agent_feed_open(&self) -> bool {
-        self.agent_feed_open
+        self.last_agent_origin
+            .is_some_and(|origin| self.agent_feed_open_for(origin))
+    }
+
+    /// Returns whether the last-5 actions mini-feed is expanded for a specific agent `origin`.
+    pub fn agent_feed_open_for(&self, origin: WorkAgentOrigin) -> bool {
+        match origin {
+            WorkAgentOrigin::Local => self.agent_feed_open_local,
+            WorkAgentOrigin::Remote => self.agent_feed_open_remote,
+        }
     }
 
     /// Returns the exact egui logical point rect of the rendered toolbar / popover area from
@@ -327,8 +407,9 @@ impl WorkToolbar {
 
         // Non-auto-hiding AI agent safety HUD sits OUTSIDE `show_expanded` so auto-hide never
         // suppresses the perimeter border, pinned badge, or Pause/Take over controls.
-        let mut feed_open = self.agent_feed_open || state.agent_feed_open;
-        if let Some(hud) = state.agent_hud.as_ref().filter(|h| {
+        let mut feedback_y = (area_resp.response.rect.bottom() + 8.0).max(12.0);
+        if let Some(projected) = state.agent_hud.as_ref().filter(|projected| {
+            let h = &projected.snapshot;
             h.active
                 || h.paused
                 || matches!(
@@ -337,16 +418,87 @@ impl WorkToolbar {
                         | rubylight_native_api::mcp_ipc::AgentState::Killed
                 )
         }) {
-            let y_offset = (area_resp.response.rect.bottom() + 8.0).max(12.0);
-            let (action, rect) =
-                crate::ui::stream_hud::agent_banner_with_rect(ctx, hud, &mut feed_open, y_offset);
+            self.last_agent_origin = Some(projected.origin);
+            let origin_feed_open = match projected.origin {
+                WorkAgentOrigin::Local => &mut self.agent_feed_open_local,
+                WorkAgentOrigin::Remote => &mut self.agent_feed_open_remote,
+            };
+            let mut feed_open = *origin_feed_open || state.agent_feed_open;
+            let y_offset = feedback_y;
+            let (action, rect) = crate::ui::stream_hud::agent_banner_with_rect_scoped(
+                ctx,
+                &projected.snapshot,
+                &mut feed_open,
+                y_offset,
+                Some(projected.origin.banner_scope_id()),
+            );
             self.last_agent_banner_rect = rect;
-            self.agent_feed_open = feed_open;
+            *origin_feed_open = feed_open;
+            if let Some(banner_rect) = rect {
+                feedback_y = banner_rect.bottom() + 6.0;
+            }
             if let Some(action) = action {
-                self.last_agent_action = Some(action);
+                let target = match action {
+                    // Emergency stop/pause stays global across local + remote bridges.
+                    crate::ui::stream_hud::AgentBannerAction::TakeOver
+                    | crate::ui::stream_hud::AgentBannerAction::PauseAgent => {
+                        WorkAgentActionTarget::All
+                    }
+                    // Approval, denial, reset, and feed toggles apply exclusively to the
+                    // displayed agent's origin so clicking one never mutates an unseen second.
+                    crate::ui::stream_hud::AgentBannerAction::Approve
+                    | crate::ui::stream_hud::AgentBannerAction::Deny
+                    | crate::ui::stream_hud::AgentBannerAction::Reset
+                    | crate::ui::stream_hud::AgentBannerAction::ToggleFeed => {
+                        WorkAgentActionTarget::Origin(projected.origin)
+                    }
+                };
+                self.last_agent_action = Some(WorkAgentAction { action, target });
             }
         } else {
             self.last_agent_banner_rect = None;
+            self.last_agent_origin = None;
+        }
+        if let Some((message, is_error)) = state
+            .agent_feedback
+            .as_ref()
+            .filter(|(msg, _)| !msg.trim().is_empty())
+        {
+            let (fill, rim, ink) = if *is_error {
+                (*ERROR_CONTAINER, *ERROR, *ON_ERROR_CONTAINER)
+            } else {
+                (*SURFACE_LOW, *OUTLINE_VARIANT, *ON_SURFACE)
+            };
+            Area::new(Id::unique("work-agent-feedback"))
+                .order(Order::Foreground)
+                .interactable(false)
+                .fade_in(false)
+                .anchor(Align2::CENTER_TOP, vec2(0.0, feedback_y))
+                .show(ctx, |ui| {
+                    let place = ui.painter().add(Shape::Noop);
+                    let frame =
+                        Frame::new()
+                            .inner_margin(Margin::symmetric(12, 6))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(message)
+                                        .font(semibold(text::CAPTION))
+                                        .color(ink),
+                                );
+                            });
+                    ui.painter().set(
+                        place,
+                        Shape::Vec(vec![
+                            Shape::rect_filled(frame.response.rect, 10.0, fill),
+                            Shape::rect_stroke(
+                                frame.response.rect,
+                                10.0,
+                                Stroke::new(if high_contrast() { 2.0 } else { 1.0 }, rim),
+                                StrokeKind::Inside,
+                            ),
+                        ]),
+                    );
+                });
         }
 
         // Lifecycle confirmation dialogs render above everything with Cancel focused by default.
@@ -757,6 +909,13 @@ impl WorkToolbar {
                     self.last_activity_secs = Some(now);
                     intents.push(WorkIntent::OpenWorkTab(WorkTab::Devices));
                 }
+            });
+
+            // Clean two-row structure eliminates orphaned wrapping dividers, saves vertical
+            // stream space, and separates session lifecycle actions from display/media controls.
+            ui.add_space(space::XS);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(space::S, space::XS);
 
                 let audience_label = if state.viewers.is_empty() {
                     tr("Audience (0)").to_owned()
@@ -856,6 +1015,9 @@ impl WorkToolbar {
                     }
                 }
 
+                bar_divider(ui);
+
+                // Keep Pin / Auto-hide visually neutral so it never blends with destructive End.
                 let pin_label = if self.pinned {
                     tr("Auto-hide")
                 } else {
@@ -864,13 +1026,9 @@ impl WorkToolbar {
                 let pin = compact_button(
                     ui,
                     Id::unique(TOOLBAR_PIN_ID),
-                    None,
+                    Some(if self.pinned { Icon::Eye } else { Icon::Lock }),
                     pin_label,
-                    if self.pinned {
-                        Tone::Selected
-                    } else {
-                        Tone::Quiet
-                    },
+                    Tone::Quiet,
                 );
                 if pin.clicked() {
                     self.last_activity_secs = Some(now);
@@ -1006,6 +1164,8 @@ fn opaque_bar_surface(ui: &mut Ui, margin: Margin, radius: f32, add: impl FnOnce
     // Opaque neutral surface with hairline border; zero stream-time blur.
     let (fill, rim, stroke_w) = if high_contrast() {
         (*SURFACE_LOWEST, *OUTLINE, 2.0)
+    } else if theme::look() == theme::Look::Day {
+        (*SURFACE_LOWEST, theme::obsidian_ruby::DAY_TINT_RIM, 1.0)
     } else {
         (*SURFACE_LOW, *OUTLINE_VARIANT, 1.0)
     };
@@ -1019,10 +1179,11 @@ fn opaque_bar_surface(ui: &mut Ui, margin: Margin, radius: f32, add: impl FnOnce
 }
 
 fn bar_divider(ui: &mut Ui) {
-    let (rect, _) = ui.allocate_exact_size(vec2(1.0, 24.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(1.0, t::SIZE_TOUCH_MIN), Sense::hover());
+    let mid = rect.center().y;
     ui.painter().vline(
         rect.center().x,
-        rect.y_range(),
+        (mid - 12.0)..=(mid + 12.0),
         Stroke::new(1.0, *OUTLINE_VARIANT),
     );
 }
@@ -1067,8 +1228,11 @@ fn status_pill(ui: &mut Ui, bg: Color32, fg: Color32, text_label: &str) {
     let galley = ui
         .painter()
         .layout_no_wrap(text_label.to_owned(), semibold(text::CAPTION), ink);
-    let size = vec2(galley.size().x + 16.0, 26.0);
-    let (id, rect) = ui.allocate_space(size);
+    let pill_h = 26.0;
+    let dot_room = 10.0;
+    let size = vec2(galley.size().x + dot_room + 18.0, t::SIZE_TOUCH_MIN);
+    let (id, slot) = ui.allocate_space(size);
+    let rect = egui::Rect::from_center_size(slot.center(), vec2(size.x, pill_h));
     let resp = ui.interact(rect, id, Sense::hover());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text_label));
     ui.painter().rect_filled(rect, 13.0, fill);
@@ -1086,7 +1250,15 @@ fn status_pill(ui: &mut Ui, bg: Color32, fg: Color32, text_label: &str) {
         StrokeKind::Inside,
     );
     ui.painter()
-        .galley(rect.center() - galley.size() / 2.0, galley, ink);
+        .circle_filled(egui::pos2(rect.left() + 11.0, rect.center().y), 3.0, ink);
+    ui.painter().galley(
+        egui::pos2(
+            rect.left() + 11.0 + dot_room,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        ink,
+    );
     focus_ring(ui, rect, &resp, 13);
 }
 
@@ -1105,128 +1277,668 @@ mod agent_hud_tests {
 
     #[test]
     fn agent_banner_stays_visible_when_toolbar_auto_hides_and_hit_tests_only_badge() {
-        let ctx = Context::default();
-        theme::own_look(theme::Look::Night);
-        theme::apply(&ctx);
-        theme::set_over_video(&ctx, true);
+        crate::strings::with_lang(crate::strings::Lang::En, || {
+            let ctx = Context::default();
+            theme::own_look(theme::Look::Night);
+            theme::apply(&ctx);
+            theme::set_over_video(&ctx, true);
 
-        let mut toolbar = WorkToolbar::default();
-        toolbar.reveal(0.0);
-        let state = WorkToolbarState {
-            agent_hud: Some(AgentHudSnapshot {
-                enabled: true,
-                active: true,
-                paused: false,
-                state: AgentState::Active,
-                takeover_hotkey: DEFAULT_PANIC_HOTKEY.to_owned(),
-                cooldown_remaining_ms: 0,
-                recent_actions: vec![AgentActionEntry {
-                    timestamp_ms: 1000,
-                    tool: "mouse_click".to_owned(),
-                    summary: "left click".to_owned(),
-                    outcome: AgentActionOutcome::Allowed,
-                }],
-            }),
-            ..WorkToolbarState::default()
-        };
+            let mut toolbar = WorkToolbar::default();
+            toolbar.reveal(0.0);
+            let state = WorkToolbarState {
+                agent_hud: Some(WorkAgentHud {
+                    origin: WorkAgentOrigin::Local,
+                    snapshot: AgentHudSnapshot {
+                        enabled: true,
+                        active: true,
+                        paused: false,
+                        state: AgentState::Active,
+                        takeover_hotkey: DEFAULT_PANIC_HOTKEY.to_owned(),
+                        cooldown_remaining_ms: 0,
+                        recent_actions: vec![AgentActionEntry {
+                            timestamp_ms: 1000,
+                            tool: "mouse_click".to_owned(),
+                            summary: "left click".to_owned(),
+                            outcome: AgentActionOutcome::Allowed,
+                        }],
+                    },
+                }),
+                ..WorkToolbarState::default()
+            };
 
-        // Run past DEFAULT_AUTO_HIDE_SECS without focus on the toolbar so it collapses.
-        let mut out_shapes = Vec::new();
-        for time in [0.0, 10.0, 10.1] {
-            if time == 10.0 {
-                ctx.memory_mut(|m| m.surrender_focus(Id::unique(TOOLBAR_RELEASE_INPUT_ID)));
+            // Run past DEFAULT_AUTO_HIDE_SECS without focus on the toolbar so it collapses.
+            let mut out_shapes = Vec::new();
+            for time in [0.0, 10.0, 10.1] {
+                if time == 10.0 {
+                    ctx.memory_mut(|m| m.surrender_focus(Id::unique(TOOLBAR_RELEASE_INPUT_ID)));
+                }
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        time: Some(time),
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            vec2(1280.0, 720.0),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let _ = toolbar.show(ui.ctx(), &state);
+                    },
+                );
+                out.textures_delta.clear();
+                out_shapes = out.shapes;
             }
-            let mut out = ctx.run_ui(
-                egui::RawInput {
-                    time: Some(time),
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        vec2(1280.0, 720.0),
-                    )),
-                    ..Default::default()
-                },
-                |ui| {
-                    let _ = toolbar.show(ui.ctx(), &state);
-                },
+            assert!(
+                !toolbar.is_expanded(10.1),
+                "toolbar must collapse after auto-hide timeout"
             );
-            out.textures_delta.clear();
-            out_shapes = out.shapes;
-        }
-        assert!(
-            !toolbar.is_expanded(10.1),
-            "toolbar must collapse after auto-hide timeout"
-        );
-        let badge_rect = toolbar
-            .last_agent_banner_rect
-            .expect("agent badge must remain rendered while collapsed");
-        assert!(
-            toolbar.hit_test_point(badge_rect.center()),
-            "clickable badge must hit-test true"
-        );
-        assert!(
-            !toolbar.hit_test_point(egui::pos2(1.0, 360.0)),
-            "2 px perimeter border must NOT intercept stream pointer input"
-        );
+            let badge_rect = toolbar
+                .last_agent_banner_rect
+                .expect("agent badge must remain rendered while collapsed");
+            assert!(
+                toolbar.hit_test_point(badge_rect.center()),
+                "clickable badge must hit-test true"
+            );
+            assert!(
+                !toolbar.hit_test_point(egui::pos2(1.0, 360.0)),
+                "2 px perimeter border must NOT intercept stream pointer input"
+            );
 
-        let mut saw_blur = false;
-        let mut saw_label = false;
-        fn walk(shape: &Shape, saw_blur: &mut bool, saw_label: &mut bool) {
-            match shape {
-                Shape::Vec(v) => v.iter().for_each(|s| walk(s, saw_blur, saw_label)),
-                Shape::Rect(r) if r.blur_width > 0.0 => *saw_blur = true,
-                Shape::Text(t) if t.galley.text().contains("AI AGENT ACTIVE") => *saw_label = true,
-                _ => {}
+            let mut saw_blur = false;
+            let mut saw_label = false;
+            fn walk(shape: &Shape, saw_blur: &mut bool, saw_label: &mut bool) {
+                match shape {
+                    Shape::Vec(v) => v.iter().for_each(|s| walk(s, saw_blur, saw_label)),
+                    Shape::Rect(r) if r.blur_width > 0.0 => *saw_blur = true,
+                    Shape::Text(t) if t.galley.text().contains("AI AGENT ACTIVE") => {
+                        *saw_label = true
+                    }
+                    _ => {}
+                }
             }
-        }
-        out_shapes
-            .iter()
-            .for_each(|c| walk(&c.shape, &mut saw_blur, &mut saw_label));
-        assert!(saw_label, "AI AGENT ACTIVE badge must stay visible");
-        assert!(!saw_blur, "Work toolbar agent HUD must be zero-blur");
+            out_shapes
+                .iter()
+                .for_each(|c| walk(&c.shape, &mut saw_blur, &mut saw_label));
+            assert!(saw_label, "AI AGENT ACTIVE badge must stay visible");
+            assert!(!saw_blur, "Work toolbar agent HUD must be zero-blur");
 
-        // Clicking Pause through WorkToolbar records PauseAgent on take_agent_action().
-        let pause_pos = ctx
-            .read_response(Id::unique("agent-banner-pause"))
-            .unwrap()
-            .rect
-            .center();
-        for events in [
-            vec![
-                egui::Event::PointerMoved(pause_pos),
-                egui::Event::PointerButton {
+            // Clicking Pause through WorkToolbar records PauseAgent on take_agent_action().
+            let pause_pos = ctx
+                .read_response(Id::unique("agent-banner-pause"))
+                .unwrap()
+                .rect
+                .center();
+            for events in [
+                vec![
+                    egui::Event::PointerMoved(pause_pos),
+                    egui::Event::PointerButton {
+                        pos: pause_pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Default::default(),
+                    },
+                ],
+                vec![egui::Event::PointerButton {
                     pos: pause_pos,
                     button: egui::PointerButton::Primary,
-                    pressed: true,
+                    pressed: false,
                     modifiers: Default::default(),
-                },
-            ],
-            vec![egui::Event::PointerButton {
-                pos: pause_pos,
-                button: egui::PointerButton::Primary,
-                pressed: false,
-                modifiers: Default::default(),
-            }],
-        ] {
-            let mut out = ctx.run_ui(
-                egui::RawInput {
-                    time: Some(10.2),
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        vec2(1280.0, 720.0),
-                    )),
-                    events,
-                    ..Default::default()
-                },
-                |ui| {
-                    let _ = toolbar.show(ui.ctx(), &state);
-                },
+                }],
+            ] {
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        time: Some(10.2),
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            vec2(1280.0, 720.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let _ = toolbar.show(ui.ctx(), &state);
+                    },
+                );
+                out.textures_delta.clear();
+            }
+            assert_eq!(
+                toolbar.take_agent_action(),
+                Some(WorkAgentAction {
+                    action: crate::ui::stream_hud::AgentBannerAction::PauseAgent,
+                    target: WorkAgentActionTarget::All,
+                })
             );
-            out.textures_delta.clear();
-        }
-        assert_eq!(
-            toolbar.take_agent_action(),
-            Some(crate::ui::stream_hud::AgentBannerAction::PauseAgent)
-        );
-        theme::own_palette();
+            theme::own_palette();
+        });
+    }
+
+    #[test]
+    fn agent_banner_emits_all_five_actions_and_renders_zero_blur_feedback() {
+        crate::strings::with_lang(crate::strings::Lang::En, || {
+            let click_button = |state: &WorkToolbarState, button_id: &'static str| {
+                let ctx = Context::default();
+                theme::own_look(theme::Look::Night);
+                theme::apply(&ctx);
+                theme::set_over_video(&ctx, true);
+                let mut toolbar = WorkToolbar::default();
+                for settle_time in [0.0, 0.03, 0.06, 0.09] {
+                    let mut out = ctx.run_ui(
+                        egui::RawInput {
+                            time: Some(settle_time),
+                            screen_rect: Some(egui::Rect::from_min_size(
+                                egui::Pos2::ZERO,
+                                vec2(1280.0, 720.0),
+                            )),
+                            ..Default::default()
+                        },
+                        |ui| {
+                            let _ = toolbar.show(ui.ctx(), state);
+                        },
+                    );
+                    out.textures_delta.clear();
+                }
+                let resolved_id = match button_id {
+                    "agent-banner-approve"
+                    | "agent-banner-deny"
+                    | "agent-banner-reset"
+                    | "agent-banner-feed-toggle" => state
+                        .agent_hud
+                        .as_ref()
+                        .expect("expected agent_hud for origin-scoped button")
+                        .origin
+                        .banner_button_id(button_id),
+                    _ => Id::unique(button_id),
+                };
+                let pos = ctx
+                    .read_response(resolved_id)
+                    .unwrap_or_else(|| panic!("missing button {button_id}"))
+                    .rect
+                    .center();
+                let mut shapes = Vec::new();
+                for (time, events) in [
+                    (0.10, vec![egui::Event::PointerMoved(pos)]),
+                    (
+                        0.15,
+                        vec![
+                            egui::Event::PointerMoved(pos),
+                            egui::Event::PointerButton {
+                                pos,
+                                button: egui::PointerButton::Primary,
+                                pressed: true,
+                                modifiers: Default::default(),
+                            },
+                        ],
+                    ),
+                    (
+                        0.20,
+                        vec![egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed: false,
+                            modifiers: Default::default(),
+                        }],
+                    ),
+                ] {
+                    let mut out = ctx.run_ui(
+                        egui::RawInput {
+                            time: Some(time),
+                            screen_rect: Some(egui::Rect::from_min_size(
+                                egui::Pos2::ZERO,
+                                vec2(1280.0, 720.0),
+                            )),
+                            events,
+                            ..Default::default()
+                        },
+                        |ui| {
+                            let _ = toolbar.show(ui.ctx(), state);
+                        },
+                    );
+                    out.textures_delta.clear();
+                    shapes = out.shapes;
+                }
+                let mut saw_blur = false;
+                fn check_blur(shape: &Shape, saw_blur: &mut bool) {
+                    match shape {
+                        Shape::Vec(v) => v.iter().for_each(|s| check_blur(s, saw_blur)),
+                        Shape::Rect(r) if r.blur_width > 0.0 => *saw_blur = true,
+                        _ => {}
+                    }
+                }
+                shapes
+                    .iter()
+                    .for_each(|c| check_blur(&c.shape, &mut saw_blur));
+                assert!(!saw_blur, "zero blur required for {button_id}");
+                toolbar.take_agent_action()
+            };
+
+            let awaiting = WorkToolbarState {
+                agent_hud: Some(WorkAgentHud {
+                    origin: WorkAgentOrigin::Remote,
+                    snapshot: AgentHudSnapshot {
+                        enabled: true,
+                        active: false,
+                        paused: false,
+                        state: AgentState::AwaitingApproval,
+                        takeover_hotkey: DEFAULT_PANIC_HOTKEY.to_owned(),
+                        cooldown_remaining_ms: 0,
+                        recent_actions: Vec::new(),
+                    },
+                }),
+                agent_feedback: Some(("Turn on Host control for this device.".to_owned(), true)),
+                ..WorkToolbarState::default()
+            };
+            assert_eq!(
+                click_button(&awaiting, "agent-banner-approve"),
+                Some(WorkAgentAction {
+                    action: crate::ui::stream_hud::AgentBannerAction::Approve,
+                    target: WorkAgentActionTarget::Origin(WorkAgentOrigin::Remote),
+                })
+            );
+            assert_eq!(
+                click_button(&awaiting, "agent-banner-deny"),
+                Some(WorkAgentAction {
+                    action: crate::ui::stream_hud::AgentBannerAction::Deny,
+                    target: WorkAgentActionTarget::Origin(WorkAgentOrigin::Remote),
+                })
+            );
+
+            let active = WorkToolbarState {
+                agent_hud: Some(WorkAgentHud {
+                    origin: WorkAgentOrigin::Local,
+                    snapshot: AgentHudSnapshot {
+                        enabled: true,
+                        active: true,
+                        paused: false,
+                        state: AgentState::Active,
+                        takeover_hotkey: DEFAULT_PANIC_HOTKEY.to_owned(),
+                        cooldown_remaining_ms: 0,
+                        recent_actions: Vec::new(),
+                    },
+                }),
+                ..WorkToolbarState::default()
+            };
+            assert_eq!(
+                click_button(&active, "agent-banner-pause"),
+                Some(WorkAgentAction {
+                    action: crate::ui::stream_hud::AgentBannerAction::PauseAgent,
+                    target: WorkAgentActionTarget::All,
+                })
+            );
+            assert_eq!(
+                click_button(&active, "agent-banner-takeover"),
+                Some(WorkAgentAction {
+                    action: crate::ui::stream_hud::AgentBannerAction::TakeOver,
+                    target: WorkAgentActionTarget::All,
+                })
+            );
+
+            let killed = WorkToolbarState {
+                agent_hud: Some(WorkAgentHud {
+                    origin: WorkAgentOrigin::Local,
+                    snapshot: AgentHudSnapshot {
+                        enabled: true,
+                        active: false,
+                        paused: false,
+                        state: AgentState::Killed,
+                        takeover_hotkey: DEFAULT_PANIC_HOTKEY.to_owned(),
+                        cooldown_remaining_ms: 0,
+                        recent_actions: Vec::new(),
+                    },
+                }),
+                ..WorkToolbarState::default()
+            };
+            assert_eq!(
+                click_button(&killed, "agent-banner-reset"),
+                Some(WorkAgentAction {
+                    action: crate::ui::stream_hud::AgentBannerAction::Reset,
+                    target: WorkAgentActionTarget::Origin(WorkAgentOrigin::Local),
+                })
+            );
+            theme::own_palette();
+        });
+    }
+
+    #[test]
+    fn mid_click_origin_switch_cannot_cross_authorize_approve_deny_reset_or_feed_toggle() {
+        crate::strings::with_lang(crate::strings::Lang::En, || {
+            for base in [
+                "agent-banner-approve",
+                "agent-banner-deny",
+                "agent-banner-reset",
+                "agent-banner-feed-toggle",
+            ] {
+                assert_ne!(
+                    WorkAgentOrigin::Local.banner_button_id(base),
+                    WorkAgentOrigin::Remote.banner_button_id(base),
+                    "{base} widget ID must differ between Local and Remote origins"
+                );
+            }
+
+            let make_state = |origin: WorkAgentOrigin, state: AgentState| WorkToolbarState {
+                agent_hud: Some(WorkAgentHud {
+                    origin,
+                    snapshot: AgentHudSnapshot {
+                        enabled: true,
+                        active: state == AgentState::Active,
+                        paused: false,
+                        state,
+                        takeover_hotkey: DEFAULT_PANIC_HOTKEY.to_owned(),
+                        cooldown_remaining_ms: 0,
+                        recent_actions: Vec::new(),
+                    },
+                }),
+                ..WorkToolbarState::default()
+            };
+
+            let run_mid_click_switch =
+                |from: WorkAgentOrigin,
+                 to: WorkAgentOrigin,
+                 agent_state: AgentState,
+                 button_base: &'static str| {
+                    let ctx = Context::default();
+                    theme::own_look(theme::Look::Night);
+                    theme::apply(&ctx);
+                    theme::set_over_video(&ctx, true);
+                    let mut toolbar = WorkToolbar::default();
+                    let before = make_state(from, agent_state);
+                    let after = make_state(to, agent_state);
+                    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0));
+
+                    for t in [0.0, 0.03, 0.06, 0.09] {
+                        let mut out = ctx.run_ui(
+                            egui::RawInput {
+                                time: Some(t),
+                                screen_rect: Some(screen),
+                                ..Default::default()
+                            },
+                            |ui| {
+                                let _ = toolbar.show(ui.ctx(), &before);
+                            },
+                        );
+                        out.textures_delta.clear();
+                    }
+                    let pos = ctx
+                        .read_response(from.banner_button_id(button_base))
+                        .unwrap_or_else(|| panic!("missing {button_base} for {from:?}"))
+                        .rect
+                        .center();
+
+                    // Frame A: press pointer on `from` origin's button.
+                    let mut out = ctx.run_ui(
+                        egui::RawInput {
+                            time: Some(0.12),
+                            screen_rect: Some(screen),
+                            events: vec![
+                                egui::Event::PointerMoved(pos),
+                                egui::Event::PointerButton {
+                                    pos,
+                                    button: egui::PointerButton::Primary,
+                                    pressed: true,
+                                    modifiers: Default::default(),
+                                },
+                            ],
+                            ..Default::default()
+                        },
+                        |ui| {
+                            let _ = toolbar.show(ui.ctx(), &before);
+                        },
+                    );
+                    out.textures_delta.clear();
+                    assert_eq!(toolbar.take_agent_action(), None);
+
+                    // Frame B: remote poll flips projected origin to `to` before pointer release!
+                    let mut out = ctx.run_ui(
+                        egui::RawInput {
+                            time: Some(0.16),
+                            screen_rect: Some(screen),
+                            events: vec![egui::Event::PointerButton {
+                                pos,
+                                button: egui::PointerButton::Primary,
+                                pressed: false,
+                                modifiers: Default::default(),
+                            }],
+                            ..Default::default()
+                        },
+                        |ui| {
+                            let _ = toolbar.show(ui.ctx(), &after);
+                        },
+                    );
+                    out.textures_delta.clear();
+                    (toolbar.take_agent_action(), toolbar)
+                };
+
+            // Press Approve on Local -> switch to Remote -> release: ZERO approval emitted!
+            let (action, _) = run_mid_click_switch(
+                WorkAgentOrigin::Local,
+                WorkAgentOrigin::Remote,
+                AgentState::AwaitingApproval,
+                "agent-banner-approve",
+            );
+            assert_eq!(
+                action, None,
+                "Local->Remote mid-click switch on Approve must emit ZERO approval"
+            );
+
+            // Reverse: press Approve on Remote -> switch to Local -> release: ZERO approval emitted!
+            let (action, _) = run_mid_click_switch(
+                WorkAgentOrigin::Remote,
+                WorkAgentOrigin::Local,
+                AgentState::AwaitingApproval,
+                "agent-banner-approve",
+            );
+            assert_eq!(
+                action, None,
+                "Remote->Local mid-click switch on Approve must emit ZERO approval"
+            );
+
+            // Deny, Reset, and ToggleFeed also reject mid-click origin switches without side effects.
+            let (action, _) = run_mid_click_switch(
+                WorkAgentOrigin::Local,
+                WorkAgentOrigin::Remote,
+                AgentState::AwaitingApproval,
+                "agent-banner-deny",
+            );
+            assert_eq!(action, None);
+
+            let (action, _) = run_mid_click_switch(
+                WorkAgentOrigin::Remote,
+                WorkAgentOrigin::Local,
+                AgentState::Killed,
+                "agent-banner-reset",
+            );
+            assert_eq!(action, None);
+
+            let (action, toolbar) = run_mid_click_switch(
+                WorkAgentOrigin::Local,
+                WorkAgentOrigin::Remote,
+                AgentState::Active,
+                "agent-banner-feed-toggle",
+            );
+            assert_eq!(action, None);
+            assert!(!toolbar.agent_feed_open_for(WorkAgentOrigin::Local));
+            assert!(!toolbar.agent_feed_open_for(WorkAgentOrigin::Remote));
+            theme::own_palette();
+        });
+    }
+
+    #[test]
+    fn agent_feed_visibility_is_scoped_per_origin() {
+        crate::strings::with_lang(crate::strings::Lang::En, || {
+            let ctx = Context::default();
+            theme::own_look(theme::Look::Night);
+            theme::apply(&ctx);
+            theme::set_over_video(&ctx, true);
+
+            let make_active = |origin: WorkAgentOrigin, summary: &str| WorkToolbarState {
+                agent_hud: Some(WorkAgentHud {
+                    origin,
+                    snapshot: AgentHudSnapshot {
+                        enabled: true,
+                        active: true,
+                        paused: false,
+                        state: AgentState::Active,
+                        takeover_hotkey: DEFAULT_PANIC_HOTKEY.to_owned(),
+                        cooldown_remaining_ms: 0,
+                        recent_actions: vec![AgentActionEntry {
+                            timestamp_ms: 2000,
+                            tool: "mouse_click".to_owned(),
+                            summary: summary.to_owned(),
+                            outcome: AgentActionOutcome::Allowed,
+                        }],
+                    },
+                }),
+                ..WorkToolbarState::default()
+            };
+
+            let local_state = make_active(WorkAgentOrigin::Local, "local-only-feed-entry");
+            let remote_state = make_active(WorkAgentOrigin::Remote, "remote-only-feed-entry");
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0));
+            let mut toolbar = WorkToolbar::default();
+
+            let pump = |toolbar: &mut WorkToolbar,
+                        state: &WorkToolbarState,
+                        time: f64,
+                        events: Vec<egui::Event>| {
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        time: Some(time),
+                        screen_rect: Some(screen),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let _ = toolbar.show(ui.ctx(), state);
+                    },
+                );
+                out.textures_delta.clear();
+                out.shapes
+            };
+
+            fn shapes_contain_text(shapes: &[egui::epaint::ClippedShape], needle: &str) -> bool {
+                fn walk(shape: &Shape, needle: &str) -> bool {
+                    match shape {
+                        Shape::Vec(v) => v.iter().any(|s| walk(s, needle)),
+                        Shape::Text(t) => t.galley.text().contains(needle),
+                        _ => false,
+                    }
+                }
+                shapes.iter().any(|c| walk(&c.shape, needle))
+            }
+
+            // Settle Local active banner and open Local's feed.
+            for t in [0.0, 0.03, 0.06, 0.09] {
+                let _ = pump(&mut toolbar, &local_state, t, Vec::new());
+            }
+            let local_toggle_pos = ctx
+                .read_response(WorkAgentOrigin::Local.banner_button_id("agent-banner-feed-toggle"))
+                .expect("missing Local feed toggle")
+                .rect
+                .center();
+            let _ = pump(
+                &mut toolbar,
+                &local_state,
+                0.12,
+                vec![
+                    egui::Event::PointerMoved(local_toggle_pos),
+                    egui::Event::PointerButton {
+                        pos: local_toggle_pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Default::default(),
+                    },
+                ],
+            );
+            let local_shapes = pump(
+                &mut toolbar,
+                &local_state,
+                0.15,
+                vec![egui::Event::PointerButton {
+                    pos: local_toggle_pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Default::default(),
+                }],
+            );
+            assert_eq!(
+                toolbar.take_agent_action(),
+                Some(WorkAgentAction {
+                    action: crate::ui::stream_hud::AgentBannerAction::ToggleFeed,
+                    target: WorkAgentActionTarget::Origin(WorkAgentOrigin::Local),
+                })
+            );
+            assert!(toolbar.agent_feed_open());
+            assert!(toolbar.agent_feed_open_for(WorkAgentOrigin::Local));
+            assert!(!toolbar.agent_feed_open_for(WorkAgentOrigin::Remote));
+            assert!(shapes_contain_text(&local_shapes, "local-only-feed-entry"));
+
+            // Switch projected origin to Remote: Local's open feed MUST NOT carry over!
+            let remote_shapes = pump(&mut toolbar, &remote_state, 0.20, Vec::new());
+            assert!(
+                !toolbar.agent_feed_open(),
+                "Remote feed must stay closed when switching from Local"
+            );
+            assert!(toolbar.agent_feed_open_for(WorkAgentOrigin::Local));
+            assert!(!toolbar.agent_feed_open_for(WorkAgentOrigin::Remote));
+            assert!(
+                !shapes_contain_text(&remote_shapes, "remote-only-feed-entry"),
+                "Remote feed entries must NOT render while Remote feed is closed"
+            );
+            assert!(!shapes_contain_text(
+                &remote_shapes,
+                "local-only-feed-entry"
+            ));
+
+            // Opening Remote's feed toggles only Remote and renders Remote entries.
+            let remote_toggle_pos = ctx
+                .read_response(WorkAgentOrigin::Remote.banner_button_id("agent-banner-feed-toggle"))
+                .expect("missing Remote feed toggle")
+                .rect
+                .center();
+            let _ = pump(
+                &mut toolbar,
+                &remote_state,
+                0.24,
+                vec![
+                    egui::Event::PointerMoved(remote_toggle_pos),
+                    egui::Event::PointerButton {
+                        pos: remote_toggle_pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Default::default(),
+                    },
+                ],
+            );
+            let remote_open_shapes = pump(
+                &mut toolbar,
+                &remote_state,
+                0.28,
+                vec![egui::Event::PointerButton {
+                    pos: remote_toggle_pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Default::default(),
+                }],
+            );
+            assert_eq!(
+                toolbar.take_agent_action(),
+                Some(WorkAgentAction {
+                    action: crate::ui::stream_hud::AgentBannerAction::ToggleFeed,
+                    target: WorkAgentActionTarget::Origin(WorkAgentOrigin::Remote),
+                })
+            );
+            assert!(toolbar.agent_feed_open());
+            assert!(toolbar.agent_feed_open_for(WorkAgentOrigin::Remote));
+            assert!(shapes_contain_text(
+                &remote_open_shapes,
+                "remote-only-feed-entry"
+            ));
+
+            // reset_for_attachment clears both origins cleanly.
+            toolbar.reset_for_attachment();
+            assert!(!toolbar.agent_feed_open());
+            assert!(!toolbar.agent_feed_open_for(WorkAgentOrigin::Local));
+            assert!(!toolbar.agent_feed_open_for(WorkAgentOrigin::Remote));
+            theme::own_palette();
+        });
     }
 }

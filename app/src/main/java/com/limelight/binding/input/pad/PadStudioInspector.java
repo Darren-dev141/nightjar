@@ -33,11 +33,11 @@ final class PadStudioInspector {
     private final PadEditorPanel panel;
     private final LinearLayout bar;
     private final View tools, actions, grip;
-    private final MaterialButton add, mirror, undo, more;
+    private final MaterialButton add, mirror, undo, redo, test, more;
     private final int rowWidth, toolsWidth, gripWidth;
     private int tray = NONE;
 
-    PadStudioInspector(View dock, PadEditor editor, PadEditorPanel panel) {
+    PadStudioInspector(View dock, View modeCapsule, PadEditor editor, PadEditorPanel panel) {
         this.editor = editor;
         this.panel = panel;
         bar = dock.findViewById(R.id.pad_studio_bar);
@@ -46,14 +46,43 @@ final class PadStudioInspector {
         add = tool(dock, R.id.pad_studio_add);
         mirror = tool(dock, R.id.pad_studio_mirror);
         undo = tool(dock, R.id.pad_studio_undo);
+        redo = modeCapsule.findViewById(R.id.pad_studio_redo);
+        String redoLabel = cleanRedoLabel(dock.getContext().getString(R.string.stylus_action_key_ctrl_y));
+        redo.setContentDescription(redoLabel);
+        TooltipCompat.setTooltipText(redo, redoLabel);
+        test = modeCapsule.findViewById(R.id.pad_studio_test);
+        TooltipCompat.setTooltipText(test, dock.getContext().getString(R.string.controller_live_start));
         more = tool(dock, R.id.pad_studio_more);
-        add.setOnClickListener(v -> show(tray == ADD ? NONE : ADD));
-        more.setOnClickListener(v -> show(tray == MORE ? NONE : MORE));
+        add.setOnClickListener(v -> {
+            if (editor.isTestMode()) editor.setTestMode(false);
+            show(tray == ADD ? NONE : ADD);
+        });
+        more.setOnClickListener(v -> {
+            if (editor.isTestMode()) editor.setTestMode(false);
+            show(tray == MORE ? NONE : MORE);
+        });
         // A checkable button has turned itself by the time its click is heard.
-        mirror.setOnClickListener(v -> editor.setMirror(mirror.isChecked()));
-        undo.setOnClickListener(v -> editor.undo());
-        tool(dock, R.id.pad_editor_preset).setOnClickListener(v -> editor.choosePreset());
-        tool(dock, R.id.pad_editor_reset).setOnClickListener(v -> editor.resetDraft());
+        mirror.setOnClickListener(v -> {
+            if (editor.isTestMode()) editor.setTestMode(false);
+            editor.setMirror(mirror.isChecked());
+        });
+        undo.setOnClickListener(v -> {
+            if (editor.isTestMode()) editor.setTestMode(false);
+            editor.undo();
+        });
+        redo.setOnClickListener(v -> {
+            if (editor.isTestMode()) editor.setTestMode(false);
+            editor.redo();
+        });
+        test.setOnClickListener(v -> editor.setTestMode(test.isChecked()));
+        tool(dock, R.id.pad_editor_preset).setOnClickListener(v -> {
+            if (editor.isTestMode()) editor.setTestMode(false);
+            editor.choosePreset();
+        });
+        tool(dock, R.id.pad_editor_reset).setOnClickListener(v -> {
+            if (editor.isTestMode()) editor.setTestMode(false);
+            editor.resetDraft();
+        });
         tool(dock, R.id.pad_editor_cancel).setOnClickListener(v -> editor.finishEditing(false));
         View done = dock.findViewById(R.id.pad_editor_done);
         done.setOnClickListener(v -> editor.finishEditing(true));
@@ -67,6 +96,15 @@ final class PadStudioInspector {
         gripWidth = grip.getMeasuredWidth();
         toolsWidth = dock.getPaddingLeft() + tools.getMeasuredWidth() + dock.getPaddingRight();
         rowWidth = Math.max(Math.round(ROW_WIDTH_DP * density), toolsWidth + actions.getMeasuredWidth());
+    }
+
+    /** Strips keyboard-shortcut suffix like {@code " (Ctrl+Y)"} from the localized Redo label. */
+    static String cleanRedoLabel(String raw) {
+        if (raw == null) return "";
+        int paren = raw.indexOf(" (");
+        if (paren <= 0) paren = raw.indexOf('(');
+        String trimmed = paren > 0 ? raw.substring(0, paren).trim() : raw.trim();
+        return trimmed.isEmpty() ? raw : trimmed;
     }
 
     /** An icon tool: its description is its tooltip too, for a long press and a pointer that hovers. */
@@ -100,12 +138,21 @@ final class PadStudioInspector {
 
     /** The tools' states: which is on and which has nothing to do. {@code addable} says the layout leaves a control out. */
     void update(boolean addable) {
-        if (!addable && tray == ADD) tray = NONE;
+        boolean testing = editor.isTestMode();
+        if (testing || (!addable && tray == ADD)) tray = NONE;
         add.setEnabled(addable);
         add.setChecked(tray == ADD);
         more.setChecked(tray == MORE);
         mirror.setChecked(editor.mirror());
         undo.setEnabled(editor.canUndo());
+        redo.setEnabled(editor.canRedo());
+        test.setChecked(testing);
+        test.setIconResource(testing ? R.drawable.ic_edit : R.drawable.ic_glass_play);
+        CharSequence testDesc = test.getContext().getString(
+                testing ? R.string.controller_live_end : R.string.controller_live_start);
+        test.setText(testDesc);
+        test.setContentDescription(testDesc);
+        TooltipCompat.setTooltipText(test, testDesc);
     }
 
     /** Whether tools and actions share one row on a surface {@code surfaceWidth} pixels wide. */

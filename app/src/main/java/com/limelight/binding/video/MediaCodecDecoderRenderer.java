@@ -109,6 +109,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     final PyroWaveDecoderRenderer pyroWaveRenderer = new PyroWaveDecoderRenderer();
     final com.limelight.utils.LateFrames lateFrames = new com.limelight.utils.LateFrames();
     final FrameLatencyStats frameLatencyStats;
+    // Guarded by reconfigure.vulkanRateLock. A rate can arrive before start or during cleanup.
+    private boolean mediaClockConfigured;
+    private boolean mediaClockSync;
     final HostFrameClock hostFrameClock = new HostFrameClock();
     final PresentScheduler presentScheduler = new PresentScheduler(hostFrameClock);
     final DecoderQueuePolicy.Residency residency = new DecoderQueuePolicy.Residency();
@@ -605,18 +608,12 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             return;
         }
         session.prepareMediaCodecStart();
-        hostFrameTimes = prefs.vrr;
-        boolean trackContentRate = prefs.contentRateFrameRate && hostAnnouncesClockSync();
-        session.trackContentRate = trackContentRate;
+        boolean clockSync = hostAnnouncesClockSync();
+        boolean trackContentRate = prefs.contentRateFrameRate && clockSync;
         hostPhaseLock = prefs.phaseLock
                 && MoonBridge.hostSupportsControlMessage(MoonBridge.CONTROL_MESSAGE_PHASE_LOCK);
         refreshSlotsEnabled = MediaCodecHelper.debugSwitch("refresh_slots", true);
-        boolean adaptive;
-        synchronized (vsyncMonitor) {
-            adaptive = adaptiveInUse();
-        }
-        hostFrameClock.start(hostFrameTimes ? maxDisplayRefreshRate() : 0, hostFrameTimes,
-                hostAnnouncesClockSync(), trackContentRate || hostFrameTimes, hostFrameTimes && adaptive);
+        startHostFrameClock(trackContentRate, clockSync);
         if (asyncMode.isActive()) {
             asyncMode.commitMode();
             asyncMode.startPerformanceHints();
@@ -626,11 +623,68 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         if (vulkanRenderer == null) vsyncPacer.startChoreographerThread();
     }
 
+    void startHostFrameClock(boolean trackContentRate, boolean clockSync) {
+        synchronized (reconfigure.vulkanRateLock) {
+            if (stopping) return;
+            session.trackContentRate = trackContentRate;
+            mediaClockSync = clockSync;
+            configureHostFrameClockLocked(trackContentRate, clockSync);
+            mediaClockConfigured = true;
+        }
+    }
+
+    void refreshHostFrameClockLocked() {
+        if (mediaClockConfigured && !stopping) {
+            configureHostFrameClockLocked(session.trackContentRate, mediaClockSync);
+        }
+    }
+
+    private void configureHostFrameClockLocked(boolean trackContentRate, boolean clockSync) {
+        float reportedDisplayMaxHz = reportedDisplayMaxRefreshRate();
+        int targetFpsMilliHz = streamFrameRateMilliHz > 0
+                ? streamFrameRateMilliHz
+                : (refreshRate > 0 ? refreshRate : prefs.fps) * 1000;
+        boolean unlockedAboveRefresh = DisplayFrameRatePolicy.unlockedExceedsDisplayRefresh(
+                prefs.unlockFps, targetFpsMilliHz, reportedDisplayMaxHz);
+        boolean hostFrameTimes = DisplayFrameRatePolicy.usesHostFrameTimes(
+                prefs.vrr, prefs.unlockFps, targetFpsMilliHz, reportedDisplayMaxHz);
+        // Preserve the probe and content-rate history across ordinary fixed-refresh changes.
+        if (mediaClockConfigured && !this.hostFrameTimes && !hostFrameTimes) return;
+        boolean adaptive;
+        synchronized (vsyncMonitor) {
+            adaptive = adaptiveInUse();
+        }
+        boolean hostClockAdaptive = DisplayFrameRatePolicy.hostClockAdaptive(
+                adaptive, prefs.unlockFps, targetFpsMilliHz, reportedDisplayMaxHz);
+        if (unlockedAboveRefresh && !prefs.vrr) {
+            LimeLog.info(String.format(java.util.Locale.US,
+                    "Unlock FPS (%.2f fps) exceeds reported display refresh (%.2f Hz); using PC frame times (adaptive jitter)",
+                    targetFpsMilliHz / 1000.0, reportedDisplayMaxHz));
+        }
+        float clockMaxHz = hostFrameTimes ? Math.max(maxDisplayRefreshRate(), targetFpsMilliHz / 1000f) : 0;
+        // Stop owns and joins the old probe. Never wait for it under the vsync monitor.
+        this.hostFrameTimes = false;
+        if (mediaClockConfigured) hostFrameClock.stop();
+        hostFrameClock.start(clockMaxHz, hostFrameTimes,
+                clockSync, trackContentRate || hostFrameTimes, hostFrameTimes && hostClockAdaptive);
+        this.hostFrameTimes = hostFrameTimes;
+    }
+
+    private float reportedDisplayMaxRefreshRate() {
+        Display display = outputDisplay;
+        if (display == null) return 0f;
+        float maxHz = DisplayFrameRatePolicy.maxRefreshRate(display, initialWidth, initialHeight);
+        return Math.max(maxHz, display.getRefreshRate());
+    }
+
     private static boolean hostAnnouncesClockSync() { return MediaCodecSession.hostAnnouncesClockSync(); }
     private float maxDisplayRefreshRate() { return session.maxDisplayRefreshRate(); }
     public void prepareForStop() { session.prepareForStop(); }
     @Override public void stop() { session.stop(); }
     @Override public void cleanup() {
+        synchronized (reconfigure.vulkanRateLock) {
+            mediaClockConfigured = false;
+        }
         colorLut.shutdown();
         session.cleanup();
     }

@@ -26,7 +26,10 @@ pub(super) struct FbCache<V> {
 
 impl<V> FbCache<V> {
     pub fn new(capacity: usize) -> Self {
-        Self { capacity: capacity.max(1), entries: Vec::new() }
+        Self {
+            capacity: capacity.max(1),
+            entries: Vec::new(),
+        }
     }
 
     #[cfg(test)]
@@ -53,7 +56,9 @@ impl<V> FbCache<V> {
         self.entries.push((key, value));
         while self.entries.len() > self.capacity {
             let newest = self.entries.len() - 1;
-            let Some(index) = self.entries[..newest].iter().position(|(_, v)| !busy(v)) else { break };
+            let Some(index) = self.entries[..newest].iter().position(|(_, v)| !busy(v)) else {
+                break;
+            };
             out.push(self.entries.remove(index).1);
         }
         out
@@ -78,7 +83,11 @@ mod tests {
     fn a_recycled_buffer_gets_its_framebuffer_back_without_another_one_made() {
         let mut cache = FbCache::new(4);
         for surface in 0..3 {
-            assert!(cache.insert(key(surface), surface * 10, |_| false).is_empty());
+            assert!(
+                cache
+                    .insert(key(surface), surface * 10, |_| false)
+                    .is_empty()
+            );
         }
         // The pool goes round: every picture finds its framebuffer.
         for _ in 0..5 {

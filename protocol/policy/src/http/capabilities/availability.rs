@@ -391,10 +391,6 @@ impl Evidence {
             // No permission reason: a device without Join co-op still sees the sessions and
             // returns to its own slot; each session says why it cannot take a free one.
             Feature::Coop => self.native_feature(self.coop_offered, None),
-            Feature::NeuralFrameGeneration => {
-                let refused = (!self.view_permission).then_some(Reason::ViewPermission);
-                self.native_feature(self.neural_offered, refused)
-            }
             Feature::MicOnly => self.native_feature(self.mic_only_offered, None),
             Feature::ContinueHere => self.native_feature(self.continue_here_offered, None),
             Feature::PcRestart => self.native_feature(
@@ -500,6 +496,10 @@ impl Evidence {
                 (!self.view_permission).then_some(Reason::ViewPermission),
             ),
             Feature::WifiKeepAwake => self.serverinfo_version(self.wifi_keepawake_version),
+            Feature::PrivacyCurtain => self.native_feature(self.privacy_curtain_offered, None),
+            Feature::MonitorSwitch => self.native_feature(self.monitor_switch_offered, None),
+            Feature::DvrDownload => self.native_feature(self.dvr_download_offered, None),
+            Feature::WorkstationAgent => self.native_feature(self.workstation_agent_offered, None),
         }
     }
 

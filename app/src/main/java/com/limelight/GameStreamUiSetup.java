@@ -633,6 +633,7 @@ final class GameStreamUiSetup {
      * grant for us. No promise is made that either keeps a stream alive.
      */
     static void maybeShowBatteryHint(Game game) {
+        if (game.prefConfig != null && game.prefConfig.disableWarnings) return;
         if (DualScreen.isSecond(game.getIntent())) return;
         android.content.SharedPreferences hints =
                 game.getSharedPreferences("stream_hints", Context.MODE_PRIVATE);

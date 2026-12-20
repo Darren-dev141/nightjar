@@ -567,14 +567,16 @@ public class GameSirHidController extends AbstractController {
         }
     }
 
+    private final byte[] rumbleReportBuf = new byte[RUMBLE_REPORT_SIZE];
+
     private boolean writeRumbleReportLocked(short lowFreqMotor, short highFreqMotor) {
         if (closed || outEndpt == null) {
             return false;
         }
-        byte[] report = buildRumbleReport(lowFreqMotor, highFreqMotor);
+        fillRumbleReport(rumbleReportBuf, lowFreqMotor, highFreqMotor);
         try {
-            int res = connection.bulkTransfer(outEndpt, report, report.length, RUMBLE_TRANSFER_TIMEOUT_MS);
-            if (res != report.length) {
+            int res = connection.bulkTransfer(outEndpt, rumbleReportBuf, rumbleReportBuf.length, RUMBLE_TRANSFER_TIMEOUT_MS);
+            if (res != rumbleReportBuf.length) {
                 LimeLog.warning("GameSir HID rumble transfer failed: " + res);
                 return false;
             }
@@ -585,12 +587,16 @@ public class GameSirHidController extends AbstractController {
         }
     }
 
-    static byte[] buildRumbleReport(short lowFreqMotor, short highFreqMotor) {
-        byte[] report = new byte[RUMBLE_REPORT_SIZE];
+    static void fillRumbleReport(byte[] report, short lowFreqMotor, short highFreqMotor) {
         report[0] = (byte) 0xA2;
         report[1] = 0x03;
         report[2] = (byte) ((lowFreqMotor >>> 8) & 0xFF);
         report[3] = (byte) ((highFreqMotor >>> 8) & 0xFF);
+    }
+
+    static byte[] buildRumbleReport(short lowFreqMotor, short highFreqMotor) {
+        byte[] report = new byte[RUMBLE_REPORT_SIZE];
+        fillRumbleReport(report, lowFreqMotor, highFreqMotor);
         return report;
     }
 

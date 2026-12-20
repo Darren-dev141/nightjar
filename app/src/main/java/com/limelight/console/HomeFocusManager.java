@@ -111,7 +111,6 @@ final class HomeFocusManager {
             host.chrome().fitSetupCard();
             if (host.chrome().form() == com.limelight.ui.GlassForm.PHONE) {
                 activity.findViewById(R.id.home_bottom_row).setVisibility(View.VISIBLE);
-                activity.findViewById(R.id.home_foot_fade).setVisibility(View.VISIBLE);
             }
         });
         host.chrome().setSearch(search);

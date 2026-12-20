@@ -21,30 +21,41 @@ use std::time::{Duration, Instant};
 use sdl3_sys::everything::*;
 
 use super::gpu_planes::{Handover, Lease, Planes, SetGpu};
-use super::pyrowave_sdk::zero_copy::{PlaneHandoff, SharedImages, TEXTURE_IMAGE_PROPERTY};
 use super::pyrowave_sdk::GpuConfig;
+use super::pyrowave_sdk::zero_copy::{PlaneHandoff, SharedImages, TEXTURE_IMAGE_PROPERTY};
 use super::stage_times::Stages;
 
 mod fill;
-use fill::{fill_planes, fill_semi_planar, semi_planar};
 #[cfg(test)]
 use fill::high_bit_planes;
+use fill::{fill_planes, fill_semi_planar, semi_planar};
 
 mod direct;
-pub use direct::{SdlLook, Uniforms};
 #[cfg(test)]
-use direct::{direct_uniforms, DIRECT_FLAG, GAMMA22_TARGET_FLAG, MASK_ROW_BYTES, PQ_TARGET_FLAG, SRGB_TARGET_FLAG};
+use direct::{
+    DIRECT_FLAG, GAMMA22_TARGET_FLAG, MASK_ROW_BYTES, PQ_TARGET_FLAG, SRGB_TARGET_FLAG,
+    direct_uniforms,
+};
+pub use direct::{SdlLook, Uniforms};
 
 fn device_of(renderer: *mut SDL_Renderer) -> *mut SDL_GPUDevice {
     crate::sdl::renderer_pointer(renderer, SDL_PROP_RENDERER_GPU_DEVICE_POINTER).cast()
 }
 
 fn plane_format(ten_bit: bool) -> SDL_GPUTextureFormat {
-    if ten_bit { SDL_GPU_TEXTUREFORMAT_R16_UNORM } else { SDL_GPU_TEXTUREFORMAT_R8_UNORM }
+    if ten_bit {
+        SDL_GPU_TEXTUREFORMAT_R16_UNORM
+    } else {
+        SDL_GPU_TEXTUREFORMAT_R8_UNORM
+    }
 }
 
 fn chroma_format(ten_bit: bool) -> SDL_GPUTextureFormat {
-    if ten_bit { SDL_GPU_TEXTUREFORMAT_R16G16_UNORM } else { SDL_GPU_TEXTUREFORMAT_R8G8_UNORM }
+    if ten_bit {
+        SDL_GPU_TEXTUREFORMAT_R16G16_UNORM
+    } else {
+        SDL_GPU_TEXTUREFORMAT_R8G8_UNORM
+    }
 }
 
 /// # Safety
@@ -80,7 +91,8 @@ pub struct PlanesPass {
     /// The render states drawing the wrapped images of VA-API pictures sampled in place
     /// (`vulkan_video::Planes::sample`), by their luma texture, made on first use, with the
     /// textures they draw. The textures belong to the presenter's planes, which outlive the pass.
-    sampled_states: std::collections::HashMap<usize, (*mut SDL_GPURenderState, [*mut SDL_GPUTexture; 3])>,
+    sampled_states:
+        std::collections::HashMap<usize, (*mut SDL_GPURenderState, [*mut SDL_GPUTexture; 3])>,
     /// The state of the picture sampled last, which the next draw uses; null: the planes' copies.
     sampled_active: *mut SDL_GPURenderState,
     /// Last fragment uniforms uploaded per live `SDL_GPURenderState` (keyed by pointer, bitwise
@@ -161,7 +173,14 @@ struct Sets<'a> {
 impl SetGpu for Sets<'_> {
     fn flush(&mut self) -> Result<(), String> {
         // SAFETY: The pass's live renderer, on its thread.
-        if unsafe { SDL_FlushRenderer(self.renderer) } { Ok(()) } else { Err(format!("the renderer cannot flush: {}", crate::sdl::error())) }
+        if unsafe { SDL_FlushRenderer(self.renderer) } {
+            Ok(())
+        } else {
+            Err(format!(
+                "the renderer cannot flush: {}",
+                crate::sdl::error()
+            ))
+        }
     }
 
     fn sampled(&mut self, set: usize) -> Result<(), String> {
@@ -184,12 +203,23 @@ impl PlanesPass {
         }
         // SAFETY: Caller guarantees `device` is a live SDL_GPUDevice on its own thread.
         unsafe {
-            if !SDL_GPUTextureSupportsFormat(device, plane_format(ten_bit), SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER) {
-                return Err(format!("the GPU renderer cannot sample {} planes", if ten_bit { "R16" } else { "R8" }));
+            if !SDL_GPUTextureSupportsFormat(
+                device,
+                plane_format(ten_bit),
+                SDL_GPU_TEXTURETYPE_2D,
+                SDL_GPU_TEXTUREUSAGE_SAMPLER,
+            ) {
+                return Err(format!(
+                    "the GPU renderer cannot sample {} planes",
+                    if ten_bit { "R16" } else { "R8" }
+                ));
             }
             let shader = create_shader(device);
             if shader.is_null() {
-                return Err(format!("the PyroWave plane shader does not load: {}", crate::sdl::error()));
+                return Err(format!(
+                    "the PyroWave plane shader does not load: {}",
+                    crate::sdl::error()
+                ));
             }
             SDL_ReleaseGPUShader(device, shader);
         }
@@ -202,7 +232,13 @@ impl PlanesPass {
     /// `renderer` must be the live SDL GPU renderer of the calling thread.
     pub unsafe fn new(renderer: *mut SDL_Renderer, config: GpuConfig) -> Result<Self, String> {
         // SAFETY: Caller guarantees `renderer` is live on the calling thread.
-        unsafe { Self::with_planes(renderer, [0, 1, 2].map(|plane| config.plane_size(plane)), config.ten_bit) }
+        unsafe {
+            Self::with_planes(
+                renderer,
+                [0, 1, 2].map(|plane| config.plane_size(plane)),
+                config.ten_bit,
+            )
+        }
     }
 
     /// The pass for the decoder's `planes`: one without plane textures of its own when it samples
@@ -217,7 +253,11 @@ impl PlanesPass {
             if !samples_in_place(planes) {
                 return Self::new(renderer, config);
             }
-            Self::shader_only(renderer, [0, 1, 2].map(|plane| config.plane_size(plane)), if config.ten_bit { 2 } else { 1 })
+            Self::shader_only(
+                renderer,
+                [0, 1, 2].map(|plane| config.plane_size(plane)),
+                if config.ten_bit { 2 } else { 1 },
+            )
         }
     }
 
@@ -235,9 +275,18 @@ impl PlanesPass {
     ///
     /// # Safety
     /// `renderer` must be the live SDL GPU renderer of the calling thread.
-    pub unsafe fn for_frames(renderer: *mut SDL_Renderer, layout: crate::media::PlanarLayout) -> Result<Self, String> {
+    pub unsafe fn for_frames(
+        renderer: *mut SDL_Renderer,
+        layout: crate::media::PlanarLayout,
+    ) -> Result<Self, String> {
         // SAFETY: Caller guarantees `renderer` is live on the calling thread.
-        unsafe { Self::with_planes(renderer, [0, 1, 2].map(|plane| layout.plane_size(plane)), layout.ten_bit) }
+        unsafe {
+            Self::with_planes(
+                renderer,
+                [0, 1, 2].map(|plane| layout.plane_size(plane)),
+                layout.ten_bit,
+            )
+        }
     }
 
     /// The pass for semi-planar NV12/P010 pictures: uploads luma (`R8`/`R16`) and interleaved
@@ -245,29 +294,61 @@ impl PlanesPass {
     ///
     /// # Safety
     /// `renderer` must be the live SDL GPU renderer of the calling thread.
-    pub unsafe fn for_semi_planar(renderer: *mut SDL_Renderer, layout: crate::media::PlanarLayout) -> Result<Self, String> {
+    pub unsafe fn for_semi_planar(
+        renderer: *mut SDL_Renderer,
+        layout: crate::media::PlanarLayout,
+    ) -> Result<Self, String> {
         let sizes = [layout.plane_size(0), layout.plane_size(1), (0, 0)];
         // SAFETY: Caller guarantees `renderer` is live on the calling thread.
         unsafe {
             let mut pass = Self::shader_only(renderer, sizes, if layout.ten_bit { 2 } else { 1 })?;
             pass.semi_planar = true;
             let device = pass.device;
-            for (plane, format) in [plane_format(layout.ten_bit), chroma_format(layout.ten_bit)].into_iter().enumerate() {
+            for (plane, format) in [plane_format(layout.ten_bit), chroma_format(layout.ten_bit)]
+                .into_iter()
+                .enumerate()
+            {
                 let (width, height) = sizes[plane];
-                pass.textures[plane] = SDL_CreateGPUTexture(device, &SDL_GPUTextureCreateInfo {
-                    r#type: SDL_GPU_TEXTURETYPE_2D, format, usage: SDL_GPU_TEXTUREUSAGE_SAMPLER,
-                    width, height, layer_count_or_depth: 1, num_levels: 1, sample_count: SDL_GPU_SAMPLECOUNT_1, ..Default::default() });
+                pass.textures[plane] = SDL_CreateGPUTexture(
+                    device,
+                    &SDL_GPUTextureCreateInfo {
+                        r#type: SDL_GPU_TEXTURETYPE_2D,
+                        format,
+                        usage: SDL_GPU_TEXTUREUSAGE_SAMPLER,
+                        width,
+                        height,
+                        layer_count_or_depth: 1,
+                        num_levels: 1,
+                        sample_count: SDL_GPU_SAMPLECOUNT_1,
+                        ..Default::default()
+                    },
+                );
                 if pass.textures[plane].is_null() {
-                    return Err(format!("a {width}x{height} semi-planar texture cannot be created: {}", crate::sdl::error()));
+                    return Err(format!(
+                        "a {width}x{height} semi-planar texture cannot be created: {}",
+                        crate::sdl::error()
+                    ));
                 }
             }
             let bytes = pass.plane_bytes(0) + pass.plane_bytes(1);
-            pass.transfer = SDL_CreateGPUTransferBuffer(device, &SDL_GPUTransferBufferCreateInfo {
-                usage: SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size: bytes as u32, ..Default::default() });
+            pass.transfer = SDL_CreateGPUTransferBuffer(
+                device,
+                &SDL_GPUTransferBufferCreateInfo {
+                    usage: SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+                    size: bytes as u32,
+                    ..Default::default()
+                },
+            );
             if pass.transfer.is_null() {
-                return Err(format!("the plane transfer buffer cannot be created: {}", crate::sdl::error()));
+                return Err(format!(
+                    "the plane transfer buffer cannot be created: {}",
+                    crate::sdl::error()
+                ));
             }
-            pass.bind(renderer, [pass.textures[0], pass.textures[1], pass.textures[1]])?;
+            pass.bind(
+                renderer,
+                [pass.textures[0], pass.textures[1], pass.textures[1]],
+            )?;
             Ok(pass)
         }
     }
@@ -280,7 +361,10 @@ impl PlanesPass {
     /// `renderer` must be the live SDL GPU renderer of the calling thread, and `textures` live
     /// textures of its device that outlive the pass.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    pub unsafe fn for_vulkan(renderer: *mut SDL_Renderer, textures: [*mut SDL_GPUTexture; 2]) -> Result<Self, String> {
+    pub unsafe fn for_vulkan(
+        renderer: *mut SDL_Renderer,
+        textures: [*mut SDL_GPUTexture; 2],
+    ) -> Result<Self, String> {
         // SAFETY: Caller guarantees `renderer` and `textures` are live and `textures` outlive the pass.
         unsafe {
             let mut pass = Self::shader_only(renderer, [(0, 0); 3], 1)?;
@@ -306,7 +390,12 @@ impl PlanesPass {
     ///
     /// # Safety
     /// `renderer` and `target` must be live and the pass the one made on this renderer.
-    pub unsafe fn draw_bound(&mut self, renderer: *mut SDL_Renderer, target: *mut SDL_Texture, parameters: &[u32; 8]) -> Result<(), String> {
+    pub unsafe fn draw_bound(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        target: *mut SDL_Texture,
+        parameters: &[u32; 8],
+    ) -> Result<(), String> {
         // SAFETY: Caller guarantees `renderer` and `target` are live and match this pass.
         unsafe { self.convert(renderer, target, parameters, None) }
     }
@@ -345,12 +434,31 @@ impl PlanesPass {
     /// # Safety
     /// As `draw_bound`, and `textures` live textures of the renderer's device that outlive the pass.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    pub unsafe fn draw_sampled_textures(&mut self, renderer: *mut SDL_Renderer, target: *mut SDL_Texture, textures: [*mut SDL_GPUTexture; 2], parameters: &[u32; 8]) -> Result<(), String> {
+    pub unsafe fn draw_sampled_textures(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        target: *mut SDL_Texture,
+        textures: [*mut SDL_GPUTexture; 2],
+        parameters: &[u32; 8],
+    ) -> Result<(), String> {
         // SAFETY: NV12 binds the same interleaved chroma texture to both chroma samplers.
-        unsafe { self.draw_sampled_planes(renderer, target, [textures[0], textures[1], textures[1]], parameters) }
+        unsafe {
+            self.draw_sampled_planes(
+                renderer,
+                target,
+                [textures[0], textures[1], textures[1]],
+                parameters,
+            )
+        }
     }
 
-    unsafe fn draw_sampled_planes(&mut self, renderer: *mut SDL_Renderer, target: *mut SDL_Texture, textures: [*mut SDL_GPUTexture; 3], parameters: &[u32; 8]) -> Result<(), String> {
+    unsafe fn draw_sampled_planes(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        target: *mut SDL_Texture,
+        textures: [*mut SDL_GPUTexture; 3],
+        parameters: &[u32; 8],
+    ) -> Result<(), String> {
         let key = textures[0] as usize;
         // SAFETY: Caller guarantees `renderer`, `target`, and `textures` are live and outlive the pass.
         unsafe {
@@ -367,25 +475,52 @@ impl PlanesPass {
         }
     }
 
-    unsafe fn with_planes(renderer: *mut SDL_Renderer, sizes: [(u32, u32); 3], ten_bit: bool) -> Result<Self, String> {
+    unsafe fn with_planes(
+        renderer: *mut SDL_Renderer,
+        sizes: [(u32, u32); 3],
+        ten_bit: bool,
+    ) -> Result<Self, String> {
         // SAFETY: Caller guarantees `renderer` is live on the calling thread.
         unsafe {
             let mut pass = Self::shader_only(renderer, sizes, if ten_bit { 2 } else { 1 })?;
             let device = pass.device;
             for (plane, texture) in pass.textures.iter_mut().enumerate() {
                 let (width, height) = sizes[plane];
-                *texture = SDL_CreateGPUTexture(device, &SDL_GPUTextureCreateInfo {
-                    r#type: SDL_GPU_TEXTURETYPE_2D, format: plane_format(ten_bit), usage: SDL_GPU_TEXTUREUSAGE_SAMPLER,
-                    width, height, layer_count_or_depth: 1, num_levels: 1, sample_count: SDL_GPU_SAMPLECOUNT_1, ..Default::default() });
+                *texture = SDL_CreateGPUTexture(
+                    device,
+                    &SDL_GPUTextureCreateInfo {
+                        r#type: SDL_GPU_TEXTURETYPE_2D,
+                        format: plane_format(ten_bit),
+                        usage: SDL_GPU_TEXTUREUSAGE_SAMPLER,
+                        width,
+                        height,
+                        layer_count_or_depth: 1,
+                        num_levels: 1,
+                        sample_count: SDL_GPU_SAMPLECOUNT_1,
+                        ..Default::default()
+                    },
+                );
                 if texture.is_null() {
-                    return Err(format!("a {width}x{height} plane texture cannot be created: {}", crate::sdl::error()));
+                    return Err(format!(
+                        "a {width}x{height} plane texture cannot be created: {}",
+                        crate::sdl::error()
+                    ));
                 }
             }
             let bytes: usize = (0..3).map(|plane| pass.plane_bytes(plane)).sum();
-            pass.transfer = SDL_CreateGPUTransferBuffer(device, &SDL_GPUTransferBufferCreateInfo {
-                usage: SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size: bytes as u32, ..Default::default() });
+            pass.transfer = SDL_CreateGPUTransferBuffer(
+                device,
+                &SDL_GPUTransferBufferCreateInfo {
+                    usage: SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+                    size: bytes as u32,
+                    ..Default::default()
+                },
+            );
             if pass.transfer.is_null() {
-                return Err(format!("the plane transfer buffer cannot be created: {}", crate::sdl::error()));
+                return Err(format!(
+                    "the plane transfer buffer cannot be created: {}",
+                    crate::sdl::error()
+                ));
             }
             pass.bind(renderer, pass.textures)?;
             Ok(pass)
@@ -393,32 +528,65 @@ impl PlanesPass {
     }
 
     /// The pass's shader and sampler, without textures or a render state yet.
-    unsafe fn shader_only(renderer: *mut SDL_Renderer, sizes: [(u32, u32); 3], sample_bytes: usize) -> Result<Self, String> {
+    unsafe fn shader_only(
+        renderer: *mut SDL_Renderer,
+        sizes: [(u32, u32); 3],
+        sample_bytes: usize,
+    ) -> Result<Self, String> {
         let device = device_of(renderer);
         if device.is_null() {
             return Err("it needs the SDL GPU renderer".into());
         }
         let mut pass = Self {
-            renderer, device, shader: ptr::null_mut(), sampler: ptr::null_mut(), textures: [ptr::null_mut(); 3],
-            transfer: ptr::null_mut(), state: ptr::null_mut(), bound: [ptr::null_mut(); 3], sizes, sample_bytes, semi_planar: false,
+            renderer,
+            device,
+            shader: ptr::null_mut(),
+            sampler: ptr::null_mut(),
+            textures: [ptr::null_mut(); 3],
+            transfer: ptr::null_mut(),
+            state: ptr::null_mut(),
+            bound: [ptr::null_mut(); 3],
+            sizes,
+            sample_bytes,
+            semi_planar: false,
             #[cfg(pyrowave_metal)]
             metal_held: None,
-            wrapped: None, handover: Handover::default(), sampled_states: Default::default(), sampled_active: ptr::null_mut(),
+            wrapped: None,
+            handover: Handover::default(),
+            sampled_states: Default::default(),
+            sampled_active: ptr::null_mut(),
             last_uniforms: Default::default(),
-            mask: ptr::null_mut(), mask_made: None, mask_failed: false, decode_watchdog: DecodeWatchdog::default(),
+            mask: ptr::null_mut(),
+            mask_made: None,
+            mask_failed: false,
+            decode_watchdog: DecodeWatchdog::default(),
         };
         // SAFETY: `device` is the live GPU device of `renderer` on the calling thread.
         unsafe {
             pass.shader = create_shader(device);
             if pass.shader.is_null() {
-                return Err(format!("the plane shader does not load: {}", crate::sdl::error()));
+                return Err(format!(
+                    "the plane shader does not load: {}",
+                    crate::sdl::error()
+                ));
             }
-            pass.sampler = SDL_CreateGPUSampler(device, &SDL_GPUSamplerCreateInfo {
-                min_filter: SDL_GPU_FILTER_LINEAR, mag_filter: SDL_GPU_FILTER_LINEAR, mipmap_mode: SDL_GPU_SAMPLERMIPMAPMODE_NEAREST,
-                address_mode_u: SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE, address_mode_v: SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
-                address_mode_w: SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE, ..Default::default() });
+            pass.sampler = SDL_CreateGPUSampler(
+                device,
+                &SDL_GPUSamplerCreateInfo {
+                    min_filter: SDL_GPU_FILTER_LINEAR,
+                    mag_filter: SDL_GPU_FILTER_LINEAR,
+                    mipmap_mode: SDL_GPU_SAMPLERMIPMAPMODE_NEAREST,
+                    address_mode_u: SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+                    address_mode_v: SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+                    address_mode_w: SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+                    ..Default::default()
+                },
+            );
             if pass.sampler.is_null() {
-                return Err(format!("the plane sampler cannot be created: {}", crate::sdl::error()));
+                return Err(format!(
+                    "the plane sampler cannot be created: {}",
+                    crate::sdl::error()
+                ));
             }
         }
         // The shader reads the mask only while Frame Warp shifts with one, so its texture waits
@@ -427,7 +595,11 @@ impl PlanesPass {
     }
 
     /// The render state drawing `textures` in the shader's three plane slots.
-    unsafe fn bind(&mut self, renderer: *mut SDL_Renderer, textures: [*mut SDL_GPUTexture; 3]) -> Result<(), String> {
+    unsafe fn bind(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        textures: [*mut SDL_GPUTexture; 3],
+    ) -> Result<(), String> {
         let old = self.state;
         // SAFETY: Caller guarantees `renderer` and `textures` are live on the calling thread.
         self.state = unsafe { self.make_state(renderer, textures) }?;
@@ -454,9 +626,19 @@ impl PlanesPass {
                 let state = self.make_state(renderer, self.bound)?;
                 SDL_DestroyGPURenderState(std::mem::replace(&mut self.state, state));
             }
-            let sets = self.wrapped.as_ref().map(|wrapped| wrapped.sets.clone()).unwrap_or_default();
+            let sets = self
+                .wrapped
+                .as_ref()
+                .map(|wrapped| wrapped.sets.clone())
+                .unwrap_or_default();
             for (set, textures) in sets.into_iter().enumerate() {
-                let Some(old) = self.wrapped.as_ref().and_then(|wrapped| wrapped.states.get(set).copied()) else { break };
+                let Some(old) = self
+                    .wrapped
+                    .as_ref()
+                    .and_then(|wrapped| wrapped.states.get(set).copied())
+                else {
+                    break;
+                };
                 if old.is_null() {
                     continue;
                 }
@@ -466,7 +648,11 @@ impl PlanesPass {
                 }
                 SDL_DestroyGPURenderState(old);
             }
-            let sampled: Vec<_> = self.sampled_states.iter().map(|(&key, &made)| (key, made)).collect();
+            let sampled: Vec<_> = self
+                .sampled_states
+                .iter()
+                .map(|(&key, &made)| (key, made))
+                .collect();
             for (key, (old, textures)) in sampled {
                 let state = self.make_state(renderer, textures)?;
                 self.sampled_states.insert(key, (state, textures));
@@ -479,17 +665,40 @@ impl PlanesPass {
         Ok(())
     }
 
-    unsafe fn make_state(&self, renderer: *mut SDL_Renderer, textures: [*mut SDL_GPUTexture; 3]) -> Result<*mut SDL_GPURenderState, String> {
+    unsafe fn make_state(
+        &self,
+        renderer: *mut SDL_Renderer,
+        textures: [*mut SDL_GPUTexture; 3],
+    ) -> Result<*mut SDL_GPURenderState, String> {
         // The fourth slot is Frame Warp's HUD mask; the shader loads it, so the sampler is any.
-        let mask = if self.mask.is_null() { textures[0] } else { self.mask };
-        let bindings = [textures[0], textures[1], textures[2], mask].map(|texture| SDL_GPUTextureSamplerBinding { texture, sampler: self.sampler });
+        let mask = if self.mask.is_null() {
+            textures[0]
+        } else {
+            self.mask
+        };
+        let bindings = [textures[0], textures[1], textures[2], mask].map(|texture| {
+            SDL_GPUTextureSamplerBinding {
+                texture,
+                sampler: self.sampler,
+            }
+        });
         // SAFETY: Caller guarantees `renderer` and `textures` are live on the calling thread.
         let state = unsafe {
-            SDL_CreateGPURenderState(renderer, &SDL_GPURenderStateCreateInfo {
-                fragment_shader: self.shader, num_sampler_bindings: 4, sampler_bindings: bindings.as_ptr(), ..Default::default() })
+            SDL_CreateGPURenderState(
+                renderer,
+                &SDL_GPURenderStateCreateInfo {
+                    fragment_shader: self.shader,
+                    num_sampler_bindings: 4,
+                    sampler_bindings: bindings.as_ptr(),
+                    ..Default::default()
+                },
+            )
         };
         if state.is_null() {
-            return Err(format!("the plane render state cannot be created: {}", crate::sdl::error()));
+            return Err(format!(
+                "the plane render state cannot be created: {}",
+                crate::sdl::error()
+            ));
         }
         Ok(state)
     }
@@ -514,7 +723,15 @@ impl PlanesPass {
     ///
     /// # Safety
     /// `renderer` and `target` must be live and the pass the one made on this renderer.
-    pub unsafe fn draw(&mut self, renderer: *mut SDL_Renderer, target: *mut SDL_Texture, lease: &Lease, decode_value: u64, parameters: &[u32; 8], stages: &mut Stages<2>) -> Result<(), String> {
+    pub unsafe fn draw(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        target: *mut SDL_Texture,
+        lease: &Lease,
+        decode_value: u64,
+        parameters: &[u32; 8],
+        stages: &mut Stages<2>,
+    ) -> Result<(), String> {
         #[cfg(pyrowave_metal)]
         if let Some(textures) = lease.planes().metal_textures() {
             // Flush draws of the previous set before returning its lease. SDL cycles textures
@@ -522,11 +739,17 @@ impl PlanesPass {
             // SAFETY: The lease keeps this decoder's textures alive across redraws and the
             // renderer owns the device on which they were created.
             unsafe {
-                if !SDL_FlushRenderer(renderer) { return Err(crate::sdl::error()); }
+                if !SDL_FlushRenderer(renderer) {
+                    return Err(crate::sdl::error());
+                }
                 // Clear cached state pointer before replacing the Metal lease so a failure
                 // in `hand_over` or `draw_sampled_planes` never leaves `sampled_active` stale.
                 self.sampled_active = ptr::null_mut();
-                self.metal_held = Some(lease.hand_over().ok_or("the Metal plane set was already returned")?);
+                self.metal_held = Some(
+                    lease
+                        .hand_over()
+                        .ok_or("the Metal plane set was already returned")?,
+                );
                 let step = Instant::now();
                 self.draw_sampled_planes(renderer, target, textures.set(lease.set()), parameters)?;
                 stages.add(super::pyrowave_gpu::PASSES, step);
@@ -536,14 +759,33 @@ impl PlanesPass {
         if let Some(images) = lease.planes().images() {
             let images = images.clone();
             if !self.suits(lease.planes()) {
-                return Err("the plane pass was made for the other way of reading the decoder's images".into());
+                return Err(
+                    "the plane pass was made for the other way of reading the decoder's images"
+                        .into(),
+                );
             }
             // SAFETY: Caller guarantees `renderer` and `target` are live and match this pass.
             return unsafe {
                 if images.handoff() == PlaneHandoff::Sample {
-                    self.draw_sampled(renderer, target, lease, decode_value, &images, parameters, stages)
+                    self.draw_sampled(
+                        renderer,
+                        target,
+                        lease,
+                        decode_value,
+                        &images,
+                        parameters,
+                        stages,
+                    )
                 } else {
-                    self.draw_shared(renderer, target, lease, decode_value, &images, parameters, stages)
+                    self.draw_shared(
+                        renderer,
+                        target,
+                        lease,
+                        decode_value,
+                        &images,
+                        parameters,
+                        stages,
+                    )
                 }
             };
         }
@@ -555,7 +797,13 @@ impl PlanesPass {
             lease.with_buffers(|buffers| {
                 for (plane, buffer) in buffers.iter().enumerate() {
                     // SAFETY: `mapped` holds at least `offsets[plane] + bytes[plane]` bytes and `buffer` holds `bytes[plane]`.
-                    unsafe { ptr::copy_nonoverlapping(buffer.as_ptr(), mapped.add(offsets[plane]), bytes[plane]); }
+                    unsafe {
+                        ptr::copy_nonoverlapping(
+                            buffer.as_ptr(),
+                            mapped.add(offsets[plane]),
+                            bytes[plane],
+                        );
+                    }
                 }
             });
         };
@@ -567,12 +815,24 @@ impl PlanesPass {
     /// signals the reuse timeline behind the copy and gives the set back with that value, so the
     /// decoder can write it again as soon as the copy is done, not after the draw.
     #[allow(clippy::too_many_arguments)]
-    unsafe fn draw_shared(&mut self, renderer: *mut SDL_Renderer, target: *mut SDL_Texture, lease: &Lease, decode_value: u64, images: &SharedImages, parameters: &[u32; 8], stages: &mut Stages<2>) -> Result<(), String> {
+    unsafe fn draw_shared(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        target: *mut SDL_Texture,
+        lease: &Lease,
+        decode_value: u64,
+        images: &SharedImages,
+        parameters: &[u32; 8],
+        stages: &mut Stages<2>,
+    ) -> Result<(), String> {
         let step = Instant::now();
         // SAFETY: Caller guarantees `renderer` and `target` are live on the calling thread.
         unsafe {
             if !SDL_FlushRenderer(renderer) {
-                return Err(format!("the renderer cannot flush: {}", crate::sdl::error()));
+                return Err(format!(
+                    "the renderer cannot flush: {}",
+                    crate::sdl::error()
+                ));
             }
             let sources = self.wrap(lease.planes(), images)?.sets[lease.set()];
             if decode_value > 0 {
@@ -593,19 +853,36 @@ impl PlanesPass {
             }
             let commands = SDL_AcquireGPUCommandBuffer(self.device);
             if commands.is_null() {
-                return Err(format!("no GPU command buffer for the plane copy: {}", crate::sdl::error()));
+                return Err(format!(
+                    "no GPU command buffer for the plane copy: {}",
+                    crate::sdl::error()
+                ));
             }
             let copy = SDL_BeginGPUCopyPass(commands);
             for (plane, source) in sources.into_iter().enumerate() {
                 let (width, height) = self.sizes[plane];
-                SDL_CopyGPUTextureToTexture(copy,
-                    &SDL_GPUTextureLocation { texture: source, ..Default::default() },
-                    &SDL_GPUTextureLocation { texture: self.textures[plane], ..Default::default() },
-                    width, height, 1, true);
+                SDL_CopyGPUTextureToTexture(
+                    copy,
+                    &SDL_GPUTextureLocation {
+                        texture: source,
+                        ..Default::default()
+                    },
+                    &SDL_GPUTextureLocation {
+                        texture: self.textures[plane],
+                        ..Default::default()
+                    },
+                    width,
+                    height,
+                    1,
+                    true,
+                );
             }
             SDL_EndGPUCopyPass(copy);
             if !SDL_SubmitGPUCommandBuffer(commands) {
-                return Err(format!("the plane copy cannot be submitted: {}", crate::sdl::error()));
+                return Err(format!(
+                    "the plane copy cannot be submitted: {}",
+                    crate::sdl::error()
+                ));
             }
             lease.release_after(images.signal_reuse()?);
             stages.add(super::pyrowave_gpu::UPLOAD, step);
@@ -617,7 +894,16 @@ impl PlanesPass {
     /// and gives the set it replaces back behind the draws recorded so far (`Handover::show`),
     /// then draws from it (now, into `target`, or at present time).
     #[allow(clippy::too_many_arguments)]
-    unsafe fn draw_sampled(&mut self, renderer: *mut SDL_Renderer, target: *mut SDL_Texture, lease: &Lease, decode_value: u64, images: &Arc<SharedImages>, parameters: &[u32; 8], stages: &mut Stages<2>) -> Result<(), String> {
+    unsafe fn draw_sampled(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        target: *mut SDL_Texture,
+        lease: &Lease,
+        decode_value: u64,
+        images: &Arc<SharedImages>,
+        parameters: &[u32; 8],
+        stages: &mut Stages<2>,
+    ) -> Result<(), String> {
         let step = Instant::now();
         // SAFETY: Caller guarantees `renderer` and `target` are live on the calling thread.
         unsafe {
@@ -635,8 +921,17 @@ impl PlanesPass {
                     ));
                 }
             }
-            let next = lease.hand_over().ok_or("the picture's plane set was given back already")?;
-            self.handover.show(&mut Sets { renderer, images: images.as_ref(), decode_value }, next)?;
+            let next = lease
+                .hand_over()
+                .ok_or("the picture's plane set was given back already")?;
+            self.handover.show(
+                &mut Sets {
+                    renderer,
+                    images: images.as_ref(),
+                    decode_value,
+                },
+                next,
+            )?;
             stages.add(super::pyrowave_gpu::UPLOAD, step);
             self.convert(renderer, target, parameters, Some(stages))
         }
@@ -645,10 +940,18 @@ impl PlanesPass {
     /// The textures wrapping each plane set of `planes`' images (and, sampled in place, a render
     /// state per set), made on first use. Those of earlier planes (an earlier decoder's) are
     /// released first, the set held from them given back.
-    unsafe fn wrap(&mut self, planes: &Arc<Planes>, images: &SharedImages) -> Result<&Wrapped, String> {
+    unsafe fn wrap(
+        &mut self,
+        planes: &Arc<Planes>,
+        images: &SharedImages,
+    ) -> Result<&Wrapped, String> {
         // SAFETY: `self.renderer`, `self.device`, and `images` are live on the calling thread.
         unsafe {
-            if self.wrapped.as_ref().is_some_and(|wrapped| !Arc::ptr_eq(&wrapped.planes, planes)) {
+            if self
+                .wrapped
+                .as_ref()
+                .is_some_and(|wrapped| !Arc::ptr_eq(&wrapped.planes, planes))
+            {
                 self.unwrap();
             }
             if self.wrapped.is_none() {
@@ -657,22 +960,47 @@ impl PlanesPass {
                 // Sampled, SDL expects the image in SHADER_READ_ONLY_OPTIMAL whenever it draws it (the
                 // held set is, `SharedImages::sampled`); as compute storage, in GENERAL, where the
                 // decoder leaves it, for the copy.
-                let usage = if sampled { SDL_GPU_TEXTUREUSAGE_SAMPLER } else { SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE };
+                let usage = if sampled {
+                    SDL_GPU_TEXTUREUSAGE_SAMPLER
+                } else {
+                    SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE
+                };
                 // Kept as it is made, so `unwrap` releases what was made on a failure.
-                self.wrapped = Some(Wrapped { planes: planes.clone(), sets: Vec::new(), states: Vec::new() });
+                self.wrapped = Some(Wrapped {
+                    planes: planes.clone(),
+                    sets: Vec::new(),
+                    states: Vec::new(),
+                });
                 for set in 0..config.slots {
                     let mut textures = [ptr::null_mut(); 3];
                     for (plane, texture) in textures.iter_mut().enumerate() {
                         let (width, height) = config.plane_size(plane);
                         let props = SDL_CreateProperties();
-                        SDL_SetNumberProperty(props, TEXTURE_IMAGE_PROPERTY.as_ptr(), ash::vk::Handle::as_raw(images.image(set, plane)) as i64);
-                        *texture = SDL_CreateGPUTexture(self.device, &SDL_GPUTextureCreateInfo {
-                            r#type: SDL_GPU_TEXTURETYPE_2D, format: plane_format(config.ten_bit), usage,
-                            width, height, layer_count_or_depth: 1, num_levels: 1, sample_count: SDL_GPU_SAMPLECOUNT_1, props });
+                        SDL_SetNumberProperty(
+                            props,
+                            TEXTURE_IMAGE_PROPERTY.as_ptr(),
+                            ash::vk::Handle::as_raw(images.image(set, plane)) as i64,
+                        );
+                        *texture = SDL_CreateGPUTexture(
+                            self.device,
+                            &SDL_GPUTextureCreateInfo {
+                                r#type: SDL_GPU_TEXTURETYPE_2D,
+                                format: plane_format(config.ten_bit),
+                                usage,
+                                width,
+                                height,
+                                layer_count_or_depth: 1,
+                                num_levels: 1,
+                                sample_count: SDL_GPU_SAMPLECOUNT_1,
+                                props,
+                            },
+                        );
                         SDL_DestroyProperties(props);
                     }
                     let failed = textures.iter().any(|texture| texture.is_null());
-                    if let Some(wrapped) = self.wrapped.as_mut() { wrapped.sets.push(textures); }
+                    if let Some(wrapped) = self.wrapped.as_mut() {
+                        wrapped.sets.push(textures);
+                    }
                     let state = if failed || !sampled {
                         Ok(ptr::null_mut())
                     } else {
@@ -680,25 +1008,41 @@ impl PlanesPass {
                     };
                     match state {
                         Ok(state) if !failed => {
-                            if sampled && let Some(wrapped) = self.wrapped.as_mut() { wrapped.states.push(state); }
+                            if sampled && let Some(wrapped) = self.wrapped.as_mut() {
+                                wrapped.states.push(state);
+                            }
                         }
                         outcome => {
                             let error = outcome.err().unwrap_or_else(crate::sdl::error);
                             self.unwrap();
-                            return Err(format!("the decoder's plane images cannot be wrapped as textures: {error}"));
+                            return Err(format!(
+                                "the decoder's plane images cannot be wrapped as textures: {error}"
+                            ));
                         }
                     }
                 }
             }
         }
-        self.wrapped.as_ref().ok_or_else(|| "the decoder's plane images are not wrapped".into())
+        self.wrapped
+            .as_ref()
+            .ok_or_else(|| "the decoder's plane images are not wrapped".into())
     }
 
     /// Gives the set the shown picture is sampled from back to the decoder, behind the draws
     /// recorded so far (flushed first).
     unsafe fn give_back_held(&mut self) {
-        let Some(images) = self.wrapped.as_ref().and_then(|wrapped| wrapped.planes.images().cloned()) else { return };
-        self.handover.finish(&mut Sets { renderer: self.renderer, images: images.as_ref(), decode_value: 0 });
+        let Some(images) = self
+            .wrapped
+            .as_ref()
+            .and_then(|wrapped| wrapped.planes.images().cloned())
+        else {
+            return;
+        };
+        self.handover.finish(&mut Sets {
+            renderer: self.renderer,
+            images: images.as_ref(),
+            decode_value: 0,
+        });
     }
 
     /// Gives the held set back, releases the wrapped textures and their render states and lets
@@ -709,18 +1053,32 @@ impl PlanesPass {
         unsafe {
             self.give_back_held();
             self.decode_watchdog.clear();
-            let Some(Wrapped { planes, sets, states }) = self.wrapped.take() else { return };
+            let Some(Wrapped {
+                planes,
+                sets,
+                states,
+            }) = self.wrapped.take()
+            else {
+                return;
+            };
             for state in states.into_iter().filter(|state| !state.is_null()) {
                 self.last_uniforms.remove(&(state as usize));
                 SDL_DestroyGPURenderState(state);
             }
-            for texture in sets.into_iter().flatten().filter(|texture| !texture.is_null()) {
+            for texture in sets
+                .into_iter()
+                .flatten()
+                .filter(|texture| !texture.is_null())
+            {
                 SDL_ReleaseGPUTexture(self.device, texture);
             }
             let idle = SDL_WaitForGPUIdle(self.device);
             if !idle {
                 // The views may still be in use: keep the images rather than free them under the GPU.
-                eprintln!("nightjar: the GPU did not go idle after the PyroWave planes ({}), so their images stay allocated", crate::sdl::error());
+                eprintln!(
+                    "nightjar: the GPU did not go idle after the PyroWave planes ({}), so their images stay allocated",
+                    crate::sdl::error()
+                );
                 std::mem::forget(planes);
             }
         }
@@ -733,9 +1091,17 @@ impl PlanesPass {
     /// # Safety
     /// `renderer` and `target` must be live, the pass the one made on this renderer for pictures
     /// shaped like `info`, and `info` the description of a live frame.
-    pub unsafe fn draw_frame(&mut self, renderer: *mut SDL_Renderer, target: *mut SDL_Texture, info: &crate::media::FrameInfo, parameters: &[u32; 8]) -> Result<(), String> {
+    pub unsafe fn draw_frame(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        target: *mut SDL_Texture,
+        info: &crate::media::FrameInfo,
+        parameters: &[u32; 8],
+    ) -> Result<(), String> {
         let planes = if semi_planar(info) { 2 } else { 3 };
-        if let Some(plane) = (0..planes).find(|&plane| info.data[plane].is_null() || info.linesize[plane] <= 0) {
+        if let Some(plane) =
+            (0..planes).find(|&plane| info.data[plane].is_null() || info.linesize[plane] <= 0)
+        {
             return Err(format!("plane {plane} of the picture is missing"));
         }
         let (sizes, sample_bytes, fast_semi) = (self.sizes, self.sample_bytes, self.semi_planar);
@@ -743,7 +1109,13 @@ impl PlanesPass {
             // SAFETY: `info` matches `sizes` and `mapped` holds the packed planes at `offsets`.
             unsafe {
                 if fast_semi {
-                    fill_semi_planar(info, [sizes[0], sizes[1]], sample_bytes, mapped, [offsets[0], offsets[1]]);
+                    fill_semi_planar(
+                        info,
+                        [sizes[0], sizes[1]],
+                        sample_bytes,
+                        mapped,
+                        [offsets[0], offsets[1]],
+                    );
                 } else {
                     fill_planes(info, sizes, sample_bytes, mapped, offsets);
                 }
@@ -762,16 +1134,29 @@ impl PlanesPass {
 
     /// Fills the transfer buffer with `fill` (given the mapped buffer and each plane's offset in
     /// it), uploads it into the plane textures and draws them over `target`.
-    unsafe fn draw_with(&mut self, renderer: *mut SDL_Renderer, target: *mut SDL_Texture, parameters: &[u32; 8], mut stages: Option<&mut Stages<2>>, fill: impl FnOnce(*mut u8, [usize; 3])) -> Result<(), String> {
+    unsafe fn draw_with(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        target: *mut SDL_Texture,
+        parameters: &[u32; 8],
+        mut stages: Option<&mut Stages<2>>,
+        fill: impl FnOnce(*mut u8, [usize; 3]),
+    ) -> Result<(), String> {
         let step = Instant::now();
         // SAFETY: Caller guarantees `renderer` and `target` are live on the calling thread.
         unsafe {
             if !SDL_FlushRenderer(renderer) {
-                return Err(format!("the renderer cannot flush: {}", crate::sdl::error()));
+                return Err(format!(
+                    "the renderer cannot flush: {}",
+                    crate::sdl::error()
+                ));
             }
             let mapped = SDL_MapGPUTransferBuffer(self.device, self.transfer, true).cast::<u8>();
             if mapped.is_null() {
-                return Err(format!("the plane transfer buffer cannot be mapped: {}", crate::sdl::error()));
+                return Err(format!(
+                    "the plane transfer buffer cannot be mapped: {}",
+                    crate::sdl::error()
+                ));
             }
             let mut offsets = [0usize; 3];
             for plane in 1..3 {
@@ -781,46 +1166,91 @@ impl PlanesPass {
             SDL_UnmapGPUTransferBuffer(self.device, self.transfer);
             let commands = SDL_AcquireGPUCommandBuffer(self.device);
             if commands.is_null() {
-                return Err(format!("no GPU command buffer for the plane upload: {}", crate::sdl::error()));
+                return Err(format!(
+                    "no GPU command buffer for the plane upload: {}",
+                    crate::sdl::error()
+                ));
             }
             let copy = SDL_BeginGPUCopyPass(commands);
             let count = if self.semi_planar { 2 } else { 3 };
             for (plane, offset) in offsets.into_iter().enumerate().take(count) {
                 let (width, height) = self.sizes[plane];
-                SDL_UploadToGPUTexture(copy,
-                    &SDL_GPUTextureTransferInfo { transfer_buffer: self.transfer, offset: offset as u32, pixels_per_row: width, rows_per_layer: height },
-                    &SDL_GPUTextureRegion { texture: self.textures[plane], w: width, h: height, d: 1, ..Default::default() },
-                    true);
+                SDL_UploadToGPUTexture(
+                    copy,
+                    &SDL_GPUTextureTransferInfo {
+                        transfer_buffer: self.transfer,
+                        offset: offset as u32,
+                        pixels_per_row: width,
+                        rows_per_layer: height,
+                    },
+                    &SDL_GPUTextureRegion {
+                        texture: self.textures[plane],
+                        w: width,
+                        h: height,
+                        d: 1,
+                        ..Default::default()
+                    },
+                    true,
+                );
             }
             SDL_EndGPUCopyPass(copy);
             if !SDL_SubmitGPUCommandBuffer(commands) {
-                return Err(format!("the plane upload cannot be submitted: {}", crate::sdl::error()));
+                return Err(format!(
+                    "the plane upload cannot be submitted: {}",
+                    crate::sdl::error()
+                ));
             }
-            if let Some(stages) = stages.as_deref_mut() { stages.add(super::pyrowave_gpu::UPLOAD, step); }
+            if let Some(stages) = stages.as_deref_mut() {
+                stages.add(super::pyrowave_gpu::UPLOAD, step);
+            }
             self.convert(renderer, target, parameters, stages)
         }
     }
 
     /// Draws the plane textures, converted, over `target`. A null `target` leaves the planes
     /// copied and undrawn, for `draw_direct` (or a later `draw_bound`) to draw.
-    unsafe fn convert(&mut self, renderer: *mut SDL_Renderer, target: *mut SDL_Texture, parameters: &[u32; 8], stages: Option<&mut Stages<2>>) -> Result<(), String> {
+    unsafe fn convert(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        target: *mut SDL_Texture,
+        parameters: &[u32; 8],
+        stages: Option<&mut Stages<2>>,
+    ) -> Result<(), String> {
         if target.is_null() {
             return Ok(());
         }
         let step = Instant::now();
         // SAFETY: Caller guarantees `renderer` and `target` are live on the calling thread.
         unsafe {
-            self.set_uniforms(&Uniforms { parameters: *parameters, ..Default::default() })?;
+            self.set_uniforms(&Uniforms {
+                parameters: *parameters,
+                ..Default::default()
+            })?;
             let previous = SDL_GetRenderTarget(renderer);
             if !SDL_SetRenderTarget(renderer, target) {
-                return Err(format!("the picture texture cannot be the render target: {}", crate::sdl::error()));
+                return Err(format!(
+                    "the picture texture cannot be the render target: {}",
+                    crate::sdl::error()
+                ));
             }
-            let drawn = SDL_SetGPURenderState(renderer, self.active_state()) && SDL_RenderFillRect(renderer, ptr::null()) && SDL_FlushRenderer(renderer);
-            let error = if drawn { String::new() } else { crate::sdl::error() };
+            let drawn = SDL_SetGPURenderState(renderer, self.active_state())
+                && SDL_RenderFillRect(renderer, ptr::null())
+                && SDL_FlushRenderer(renderer);
+            let error = if drawn {
+                String::new()
+            } else {
+                crate::sdl::error()
+            };
             SDL_SetGPURenderState(renderer, ptr::null_mut());
             SDL_SetRenderTarget(renderer, previous);
-            if let Some(stages) = stages { stages.add(super::pyrowave_gpu::PASSES, step); }
-            if drawn { Ok(()) } else { Err(format!("the planes cannot be drawn: {error}")) }
+            if let Some(stages) = stages {
+                stages.add(super::pyrowave_gpu::PASSES, step);
+            }
+            if drawn {
+                Ok(())
+            } else {
+                Err(format!("the planes cannot be drawn: {error}"))
+            }
         }
     }
 }
@@ -828,8 +1258,12 @@ impl PlanesPass {
 /// Whether the presenter samples `planes` in place (images on the renderer's device, not copied).
 fn samples_in_place(planes: &Planes) -> bool {
     #[cfg(pyrowave_metal)]
-    if planes.metal_textures().is_some() { return true; }
-    planes.images().is_some_and(|images| images.handoff() == PlaneHandoff::Sample)
+    if planes.metal_textures().is_some() {
+        return true;
+    }
+    planes
+        .images()
+        .is_some_and(|images| images.handoff() == PlaneHandoff::Sample)
 }
 
 impl Drop for PlanesPass {
@@ -841,14 +1275,30 @@ impl Drop for PlanesPass {
             if !self.sampled_states.is_empty() {
                 // The held picture's draws may still read the images the states are of.
                 SDL_WaitForGPUIdle(self.device);
-                for (_, (state, _)) in self.sampled_states.drain() { SDL_DestroyGPURenderState(state); }
+                for (_, (state, _)) in self.sampled_states.drain() {
+                    SDL_DestroyGPURenderState(state);
+                }
             }
-            if !self.state.is_null() { SDL_DestroyGPURenderState(self.state); }
-            if !self.transfer.is_null() { SDL_ReleaseGPUTransferBuffer(self.device, self.transfer); }
-            for texture in self.textures { if !texture.is_null() { SDL_ReleaseGPUTexture(self.device, texture); } }
-            if !self.mask.is_null() { SDL_ReleaseGPUTexture(self.device, self.mask); }
-            if !self.sampler.is_null() { SDL_ReleaseGPUSampler(self.device, self.sampler); }
-            if !self.shader.is_null() { SDL_ReleaseGPUShader(self.device, self.shader); }
+            if !self.state.is_null() {
+                SDL_DestroyGPURenderState(self.state);
+            }
+            if !self.transfer.is_null() {
+                SDL_ReleaseGPUTransferBuffer(self.device, self.transfer);
+            }
+            for texture in self.textures {
+                if !texture.is_null() {
+                    SDL_ReleaseGPUTexture(self.device, texture);
+                }
+            }
+            if !self.mask.is_null() {
+                SDL_ReleaseGPUTexture(self.device, self.mask);
+            }
+            if !self.sampler.is_null() {
+                SDL_ReleaseGPUSampler(self.device, self.sampler);
+            }
+            if !self.shader.is_null() {
+                SDL_ReleaseGPUShader(self.device, self.shader);
+            }
         }
     }
 }

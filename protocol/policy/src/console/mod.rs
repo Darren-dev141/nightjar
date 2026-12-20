@@ -11,24 +11,25 @@ pub mod projections;
 mod tests;
 
 pub use filters::{
-    effective_sort_for_filter, filtered, fit_row, home_rows, library_filters, offered_groups,
-    offered_sorts, same_collection, shown_group, store_name, FilterChip, HomeFilterKey,
-    HomeProjection, HomeRow, LibraryFilter, LibraryMemo, Played, ProjectedCard, ProjectedChip,
-    RowKind, Sort,
+    FilterChip, HomeFilterKey, HomeProjection, HomeRow, LibraryFilter, LibraryMemo, Played,
+    ProjectedCard, ProjectedChip, RowKind, Sort, effective_sort_for_filter, filtered, fit_row,
+    home_rows, library_filters, offered_groups, offered_sorts, same_collection, shown_group,
+    store_name,
 };
 pub use hidden::{
-    build_hidden_listings, hide_keys, hide_keys_by_id, is_hidden, is_hidden_entry, not_hidden,
-    not_hidden_by_id, reconcile_starred, split_hidden, HiddenEntry, HiddenListing, HiddenTracker,
+    HiddenEntry, HiddenListing, HiddenTracker, build_hidden_listings, hide_keys, hide_keys_by_id,
+    is_hidden, is_hidden_entry, not_hidden, not_hidden_by_id, reconcile_starred, split_hidden,
 };
 pub use merge::{
-    classic_library, has_library, has_native_library, merge_library, merge_rich_library,
-    opens_on_home, Copy, Entry, Merged, RichSource, Source, CLASSIC_REVISION,
+    CLASSIC_REVISION, Copy, Entry, Merged, RichSource, Source, classic_library, has_library,
+    has_native_library, merge_library, merge_rich_library, opens_on_home,
 };
 pub use projections::{
-    active, classic_app, continue_playing, detail, entry_key_of, favourite_for, favourite_games,
+    Continue, Detail, EndAction, GameState, HostLine, Playing, Recently, Running, Starred, active,
+    classic_app, continue_playing, detail, entry_key_of, favourite_for, favourite_games,
     favourite_of, has_live_library, host_line, is_starred, last_played, live, neighbour,
-    recheck_quit, recheck_running, recently_shown, runs_for_another_device, saved_classic_app, stream_summary, Continue, Detail,
-    EndAction, GameState, HostLine, Playing, Recently, Running, Starred,
+    recently_shown, recheck_quit, recheck_running, runs_for_another_device, saved_classic_app,
+    stream_summary,
 };
 
 use crate::http::App;
@@ -94,7 +95,12 @@ pub enum HomeSort {
 }
 
 impl HomeSort {
-    pub const ALL: [Self; 4] = [Self::Title, Self::LastPlayed, Self::Playtime, Self::HostOrder];
+    pub const ALL: [Self; 4] = [
+        Self::Title,
+        Self::LastPlayed,
+        Self::Playtime,
+        Self::HostOrder,
+    ];
 
     pub fn english_label(self) -> &'static str {
         match self {
@@ -184,13 +190,21 @@ pub struct OpenGame {
 // An app number is only a fallback when at least one side lacks a stable ID.
 // Callers differ on whether zero is a valid fallback for their saved format.
 fn same_install(a: &str, b: &str, same_app: bool) -> bool {
-    if a.is_empty() || b.is_empty() { same_app } else { a.eq_ignore_ascii_case(b) }
+    if a.is_empty() || b.is_empty() {
+        same_app
+    } else {
+        a.eq_ignore_ascii_case(b)
+    }
 }
 
 impl OpenGame {
     pub fn same_game(&self, other: &OpenGame) -> bool {
         self.host == other.host
-            && same_install(&self.install_id, &other.install_id, self.app_id == other.app_id)
+            && same_install(
+                &self.install_id,
+                &other.install_id,
+                self.app_id == other.app_id,
+            )
     }
 }
 
@@ -212,11 +226,19 @@ pub const ANDROID_RECENT_LIMIT: usize = 20;
 impl Recent {
     pub fn same_game(&self, other: &Recent) -> bool {
         self.host == other.host
-            && same_install(&self.install_id, &other.install_id, self.app_id == other.app_id)
+            && same_install(
+                &self.install_id,
+                &other.install_id,
+                self.app_id == other.app_id,
+            )
     }
 
     fn matches_install(&self, install_id: &str, app_id: u32) -> bool {
-        same_install(&self.install_id, install_id, self.app_id != 0 && self.app_id == app_id)
+        same_install(
+            &self.install_id,
+            install_id,
+            self.app_id != 0 && self.app_id == app_id,
+        )
     }
 }
 
@@ -246,15 +268,22 @@ pub struct Favourite {
 impl Favourite {
     pub fn same_game(&self, other: &Favourite) -> bool {
         self.host == other.host
-            && same_install(&self.install_id, &other.install_id, self.app_id == other.app_id)
+            && same_install(
+                &self.install_id,
+                &other.install_id,
+                self.app_id == other.app_id,
+            )
     }
 
     /// Like [`Self::same_game`], except `app_id` fallback requires `app_id != 0` so two
     /// bare/unadded `app_id == 0` entries never collide.
     pub fn same_game_or_bare(&self, other: &Favourite) -> bool {
-        self.host == other.host && same_install(
-            &self.install_id, &other.install_id, self.app_id != 0 && self.app_id == other.app_id,
-        )
+        self.host == other.host
+            && same_install(
+                &self.install_id,
+                &other.install_id,
+                self.app_id != 0 && self.app_id == other.app_id,
+            )
     }
 
     /// A hidden game by either id: the PC's list knows it by its classic UUID and Home by its
@@ -319,7 +348,9 @@ pub fn set_hidden_strict(list: &mut Vec<Favourite>, games: Vec<Favourite>, hidde
 }
 
 fn update_hidden(
-    list: &mut Vec<Favourite>, games: Vec<Favourite>, hidden: bool,
+    list: &mut Vec<Favourite>,
+    games: Vec<Favourite>,
+    hidden: bool,
     matches: impl Fn(&Favourite, &Favourite) -> bool,
 ) -> bool {
     if games.is_empty() {

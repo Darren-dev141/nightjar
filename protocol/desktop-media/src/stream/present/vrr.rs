@@ -67,10 +67,7 @@ pub fn kms_vrr_verdict(tearing: bool, kms_vrr: bool) -> crate::stream::scanline:
             capability,
         )
     } else {
-        crate::stream::scanline::Verdict::Off(
-            crate::stream::scanline::Reason::NoVrr,
-            capability,
-        )
+        crate::stream::scanline::Verdict::Off(crate::stream::scanline::Reason::NoVrr, capability)
     }
 }
 
@@ -276,8 +273,14 @@ impl VrrPacing {
     /// SDL picks its present mode again when given a sync interval. It needs the current
     /// interval even if it did not change when the presentation path changes under it.
     #[cfg(target_os = "linux")]
-    pub fn renderer_interval(&self, change: Option<i32>, was_vrr: bool, refresh_output: bool) -> Option<i32> {
-        change.or_else(|| (refresh_output || self.display_vrr() != was_vrr).then_some(self.interval))
+    pub fn renderer_interval(
+        &self,
+        change: Option<i32>,
+        was_vrr: bool,
+        refresh_output: bool,
+    ) -> Option<i32> {
+        change
+            .or_else(|| (refresh_output || self.display_vrr() != was_vrr).then_some(self.interval))
     }
 
     /// Whether the display check takes the presents as tearing ones: the pacing tears, or the

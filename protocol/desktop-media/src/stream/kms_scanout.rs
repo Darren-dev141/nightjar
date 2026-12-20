@@ -691,7 +691,8 @@ impl Scanout {
     /// an unchanged overlay needs neither canvas clear, rasterization, nor buffer sync.
     pub fn overlay_keeps_frame(&self) -> bool {
         self.engaged.as_ref().is_some_and(|e| {
-            overlay_keeps_frame(self.off.is_none(), e.overlay.shown, e.overlay.change)
+            !matches!(&self.overlay_canvas, OverlayCanvas::Gpu(gpu) if gpu.repaint_needed)
+                && overlay_keeps_frame(self.off.is_none(), e.overlay.shown, e.overlay.change)
         })
     }
 
@@ -706,7 +707,9 @@ impl Scanout {
         };
         let back = 1 - engaged.overlay.front;
         match &mut self.overlay_canvas {
-            OverlayCanvas::Gpu(gpu) => gpu.begin_paint(back),
+            OverlayCanvas::Gpu(gpu) => {
+                gpu.repaint_needed = !gpu.begin_paint(back);
+            }
             OverlayCanvas::Software {
                 canvas,
                 renderer,
@@ -748,11 +751,13 @@ impl Scanout {
             (OverlayCanvas::Gpu(gpu), OverlayBacking::GpuDmabuf { .. }) => {
                 let (width, height) = gpu.size();
                 let next = bounds.and_then(|b| DirtyRect::clamped(b, width, height));
-                gpu.finish_dmabuf_paint();
-                engaged.overlay.change = match next {
-                    Some(_) => Some(true),
-                    None => engaged.overlay.shown.then_some(false),
-                };
+                // Also discard a pending flip if this pass failed on the same back buffer.
+                engaged.overlay.change = gpu_overlay::dmabuf_change(
+                    !gpu.repaint_needed,
+                    || gpu.finish_dmabuf_paint(),
+                    next.is_some(),
+                    engaged.overlay.shown,
+                );
             }
             (
                 OverlayCanvas::Gpu(gpu),
@@ -763,7 +768,7 @@ impl Scanout {
             ) => {
                 let buffer = &buffers[back];
                 // SAFETY: `buffer.map` is valid for `buffer.height` rows of `buffer.pitch` bytes.
-                let next = unsafe {
+                let outcome = unsafe {
                     gpu.finish_readback_paint(
                         bounds,
                         buffer.map,
@@ -773,15 +778,13 @@ impl Scanout {
                         buffer_dirty[back],
                     )
                 };
-                match next {
-                    Some(_) => {
-                        buffer_dirty[back] = next;
-                        engaged.overlay.change = Some(true);
-                    }
-                    None => {
-                        engaged.overlay.change = engaged.overlay.shown.then_some(false);
-                    }
-                }
+                apply_readback_outcome(
+                    outcome,
+                    &mut buffer_dirty[back],
+                    engaged.overlay.shown,
+                    &mut engaged.overlay.change,
+                    &mut gpu.repaint_needed,
+                );
             }
             (
                 OverlayCanvas::Software {
@@ -1197,6 +1200,32 @@ impl Scanout {
     }
 }
 
+/// Applies a GPU-readback overlay pass outcome to the back buffer's dirty tracking, pending
+/// plane flip/hide state, and GPU repaint flag.
+fn apply_readback_outcome(
+    outcome: gpu_overlay::ReadbackOutcome,
+    back_dirty: &mut Option<DirtyRect>,
+    shown: bool,
+    change: &mut Option<bool>,
+    repaint_needed: &mut bool,
+) {
+    match outcome {
+        gpu_overlay::ReadbackOutcome::Painted(rect) => {
+            *back_dirty = Some(rect);
+            *change = Some(true);
+            *repaint_needed = false;
+        }
+        gpu_overlay::ReadbackOutcome::Hidden => {
+            *change = shown.then_some(false);
+            *repaint_needed = false;
+        }
+        gpu_overlay::ReadbackOutcome::Failed => {
+            *change = None;
+            *repaint_needed = true;
+        }
+    }
+}
+
 fn should_late_commit(vrr_on: bool, async_flip_possible: bool) -> bool {
     !vrr_on && !async_flip_possible
 }
@@ -1250,3 +1279,105 @@ fn picture_rect(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod readback_tests {
+    use super::gpu_overlay::{ReadbackOutcome, readback_outcome};
+    use super::*;
+
+    #[test]
+    fn failed_readback_preserves_front_plane_and_requests_repaint_while_hidden_hides_plane() {
+        let prev_rect = DirtyRect {
+            x0: 0,
+            y0: 0,
+            x1: 64,
+            y1: 32,
+        };
+        let next_rect = DirtyRect {
+            x0: 8,
+            y0: 8,
+            x1: 120,
+            y1: 90,
+        };
+
+        // Failed bind, failed flush, and failed pixel readback all preserve the existing front
+        // plane, cancel any pending flip, keep back_dirty intact, and set repaint_needed = true.
+        for outcome in [
+            readback_outcome(false, || true, Some(next_rect), |_| true),
+            readback_outcome(true, || false, Some(next_rect), |_| true),
+            readback_outcome(true, || true, Some(next_rect), |_| false),
+        ] {
+            assert_eq!(outcome, ReadbackOutcome::Failed);
+            let mut back_dirty = Some(prev_rect);
+            let mut change = Some(true);
+            let mut repaint_needed = false;
+            apply_readback_outcome(
+                outcome,
+                &mut back_dirty,
+                true,
+                &mut change,
+                &mut repaint_needed,
+            );
+            assert_eq!(
+                change, None,
+                "failed readback must cancel pending flip and never hide"
+            );
+            assert_eq!(overlay_commit_mode(true, change), OverlayCommit::None);
+            assert_eq!(back_dirty, Some(prev_rect));
+            assert!(
+                repaint_needed,
+                "failed readback must request repaint on next frame"
+            );
+        }
+
+        // Intentional Hidden hides a currently shown plane and clears repaint_needed.
+        let mut back_dirty = Some(prev_rect);
+        let mut change = Some(true);
+        let mut repaint_needed = true;
+        apply_readback_outcome(
+            readback_outcome(true, || true, None, |_| unreachable!()),
+            &mut back_dirty,
+            true,
+            &mut change,
+            &mut repaint_needed,
+        );
+        assert_eq!(change, Some(false));
+        assert_eq!(
+            overlay_commit_mode(true, change),
+            OverlayCommit::FullPlane { show: false }
+        );
+        assert_eq!(back_dirty, Some(prev_rect));
+        assert!(!repaint_needed);
+
+        // Intentional Hidden when already hidden emits no plane change.
+        let mut change_hidden = Some(true);
+        let mut repaint_hidden = true;
+        apply_readback_outcome(
+            ReadbackOutcome::Hidden,
+            &mut back_dirty,
+            false,
+            &mut change_hidden,
+            &mut repaint_hidden,
+        );
+        assert_eq!(change_hidden, None);
+        assert!(!repaint_hidden);
+
+        // Successful Painted updates back_dirty, schedules a show/flip, and clears repaint_needed.
+        let mut change_painted = None;
+        let mut repaint_painted = true;
+        apply_readback_outcome(
+            readback_outcome(true, || true, Some(next_rect), |_| true),
+            &mut back_dirty,
+            true,
+            &mut change_painted,
+            &mut repaint_painted,
+        );
+        assert_eq!(back_dirty, Some(next_rect));
+        assert_eq!(change_painted, Some(true));
+        assert_eq!(
+            overlay_commit_mode(true, change_painted),
+            OverlayCommit::FlipFb
+        );
+        assert!(!repaint_painted);
+    }
+}

@@ -187,7 +187,8 @@ final class HomeChrome {
         GradientDrawable dot = new GradientDrawable();
         dot.setShape(GradientDrawable.OVAL);
         dot.setColor(card.online ? MaterialColors.getColor(pc, R.attr.glassOk)
-                : ResourcesCompat.getColor(pc.getResources(), R.color.nj_color_label_secondary, null));
+                : MaterialColors.getColor(pc, com.google.android.material.R.attr.colorOnSurfaceVariant,
+                        ResourcesCompat.getColor(pc.getResources(), R.color.nj_color_label_secondary, null)));
         pc.findViewById(R.id.home_pc_dot).setBackground(dot);
         pc.setContentDescription(card.name);
         pc.setOnClickListener(open);
@@ -563,12 +564,15 @@ final class HomeChrome {
 
     private void placeSearch(int left, int right, int rowTop, int capsule, int gap, int foot, int side) {
         android.content.res.Resources res = activity.getResources();
-        ViewGroup.MarginLayoutParams bar = (ViewGroup.MarginLayoutParams) activity.findViewById(R.id.home_search_bar).getLayoutParams();
+        View barView = activity.findViewById(R.id.home_search_bar);
+        ViewGroup.MarginLayoutParams bar = (ViewGroup.MarginLayoutParams) barView.getLayoutParams();
         bar.setMargins(left + side, rowTop, right + side, 0);
         if (search == null) return;
         // The covers line up under the field: each card stands in its slot by this much on every side.
         int inset = res.getDimensionPixelSize(R.dimen.space_s);
-        int barHeight = bar.height > 0 ? bar.height : capsule;
+        int barHeight = bar.height > 0 ? bar.height
+                : (barView.getHeight() > 0 ? barView.getHeight()
+                        : (barView.getMinimumHeight() > 0 ? barView.getMinimumHeight() : capsule));
         search.place(left + side - inset, rowTop + barHeight, gap, right + side - inset, foot);
     }
 

@@ -223,16 +223,10 @@ fn ceil_div(a: i64, b: i64) -> i64 {
 fn knee(sorted: &[i64]) -> i64 {
     let n = sorted.len();
     let top = (n - 1) * 97 / 100;
+    let step = KNEE_SHARE_PERCENT * n / 100 + 1;
+    let limit = top.min(n.saturating_sub(step));
     let mut k = (n - 1) / 2;
-    // The last value within reach of `sorted[k]`; it only moves up as `k` does.
-    let mut within = k;
-    while k < top {
-        while within + 1 < n && sorted[within + 1] <= sorted[k] + KNEE_REACH_US {
-            within += 1;
-        }
-        if (within - k) * 100 <= KNEE_SHARE_PERCENT * n {
-            break;
-        }
+    while k < limit && sorted[k + step] <= sorted[k] + KNEE_REACH_US {
         k += 1;
     }
     sorted[k]
@@ -249,6 +243,8 @@ pub struct PresentClock {
     sorted: [i64; MAX_WINDOW],
     len: usize,
     next: usize,
+    /// Active ring capacity matching `window[..window_cap]`; any resize rebuilds cleanly.
+    window_cap: usize,
     /// Active latency vs jitter-absorption tuning profile.
     link_profile: LinkProfile,
     /// Time constant of the adaptive burst-hold fall, in host microseconds.
@@ -320,6 +316,7 @@ impl PresentClock {
             sorted: [0; MAX_WINDOW],
             len: 0,
             next: 0,
+            window_cap: 0,
             link_profile: LinkProfile::Default,
             release_tau_us: RELEASE_TAU_US,
             unwrap: None,
@@ -344,6 +341,7 @@ impl PresentClock {
     pub fn reset(&mut self) {
         self.len = 0;
         self.next = 0;
+        self.window_cap = 0;
         self.unwrap = None;
         self.delay_us = None;
         self.last_present = None;
@@ -428,11 +426,18 @@ impl PresentClock {
         ticks * 100 / 9
     }
 
+    fn latency_us(&self, host: i64, target: i64) -> Option<i64> {
+        self.offset
+            .offset_at(target)
+            .and_then(|offset| host.checked_add(offset).and_then(|h| target.checked_sub(h)))
+    }
+
     fn record_lateness(&mut self, lateness: i64, window: usize) {
-        if self.len > window || self.next >= window {
-            // The window was made smaller: discard old samples and rebuild cleanly.
+        if self.window_cap != window || self.len > window || self.next >= window {
+            // The window size changed (grown or shrunk): discard old samples and rebuild cleanly.
             self.len = 0;
             self.next = 0;
+            self.window_cap = window;
         }
         if self.len == window {
             let evicted = self.window[self.next];
@@ -458,7 +463,10 @@ impl PresentClock {
             self.len += 1;
         }
         self.window[self.next] = lateness;
-        self.next = (self.next + 1) % window;
+        self.next += 1;
+        if self.next == window {
+            self.next = 0;
+        }
     }
 
     fn quantile(&self, percentile: u8) -> i64 {
@@ -558,10 +566,7 @@ impl PresentClock {
             present_us: present as u64,
             late,
             hold_us: present - ready,
-            latency_us: self
-                .offset
-                .offset_at(present)
-                .map(|offset| present - (host + offset)),
+            latency_us: self.latency_us(host, present),
         }
     }
 
@@ -602,10 +607,7 @@ impl PresentClock {
             late_by_us,
             shares_vsync: shares,
             hold_us: base.hold_us,
-            latency_us: self
-                .offset
-                .offset_at(vsync)
-                .map(|offset| vsync - (host + offset)),
+            latency_us: self.latency_us(host, vsync),
         }
     }
 
@@ -734,10 +736,7 @@ impl PresentClock {
             late_by_us,
             shares_vsync: shares,
             hold_us: release - ready,
-            latency_us: self
-                .offset
-                .offset_at(vsync)
-                .map(|offset| vsync - (host + offset)),
+            latency_us: self.latency_us(host, vsync),
         }
     }
 
@@ -776,18 +775,25 @@ impl PresentClock {
     fn second_recent_lateness(&self, lateness: i64) -> i64 {
         let window = self.settings.window.clamp(1, MAX_WINDOW);
         let recent = self.len.min(ADAPTIVE_OUTLIER_WINDOW);
-        if recent < 2 {
+        if recent < 2 || self.window_cap != window {
             return lateness;
         }
         let (mut highest, mut second) = (i64::MIN, i64::MIN);
-        for k in 0..recent {
-            let v = self.window[(self.next + window - 1 - k) % window];
-            if v >= highest {
-                second = highest;
-                highest = v;
-            } else if v > second {
-                second = v;
+        let mut scan = |slice: &[i64]| {
+            for &v in slice {
+                if v >= highest {
+                    second = highest;
+                    highest = v;
+                } else if v > second {
+                    second = v;
+                }
             }
+        };
+        let tail = recent.min(self.next);
+        scan(&self.window[self.next - tail..self.next]);
+        let wrap = recent - tail;
+        if wrap > 0 {
+            scan(&self.window[window - wrap..window]);
         }
         second
     }
@@ -815,6 +821,9 @@ impl PresentClock {
             }
             _ => floor,
         };
+        if lateness <= delay || delay >= top {
+            return (delay, 0);
+        }
         let burst = lateness.min(self.second_recent_lateness(lateness));
         let raised = (burst.min(top) - delay).max(0);
         (delay + raised, raised)
@@ -870,10 +879,7 @@ impl PresentClock {
             present_us: present as u64,
             late,
             hold_us: present - ready,
-            latency_us: self
-                .offset
-                .offset_at(present)
-                .map(|offset| present - (host + offset)),
+            latency_us: self.latency_us(host, present),
         };
         (schedule, late_by, host)
     }

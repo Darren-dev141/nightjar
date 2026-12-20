@@ -43,6 +43,10 @@ public class AndroidAudioDirectTest {
         int arraySubmitCalls;
         int reopenCalls;
         int fallbackCalls;
+        int nativeGainCalls;
+        long lastNativeGainHandle;
+        float lastNativeGain = -1.0f;
+        final java.util.List<Float> nativeGainHistory = new java.util.ArrayList<>();
         String reopenReason;
         String fallbackReason;
         boolean reopenSucceeds = true;
@@ -204,6 +208,13 @@ public class AndroidAudioDirectTest {
         @Override long uptimeMillis() {
             return now;
         }
+
+        @Override void setNativeLocalGain(long handle, float gain) {
+            nativeGainCalls++;
+            lastNativeGainHandle = handle;
+            lastNativeGain = gain;
+            nativeGainHistory.add(gain);
+        }
     }
 
     @Test
@@ -229,14 +240,115 @@ public class AndroidAudioDirectTest {
     }
 
     @Test
-    public void directPathReturnsNegativeOneWhenAAudioInactiveOrSurround() {
+    public void directPathReturnsNegativeOneWhenAAudioInactiveOrInvalidChannelsAndSubmitsSurround() {
         DirectHarness renderer = new DirectHarness();
         // nativeAudio == 0 -> -1 (caller stops trying direct).
         assertEquals(-1, renderer.playDecodedAudioDirect(0x1234L, 480, 0));
         renderer.configureAAudioStereo();
-        ReflectionHelpers.setField(renderer, "channels", 6);
-        assertEquals(-1, renderer.playDecodedAudioDirect(0x1234L, 1440, 0));
+        // channels <= 0 -> -1 with zero native submissions.
+        ReflectionHelpers.setField(renderer, "channels", 0);
+        assertEquals(-1, renderer.playDecodedAudioDirect(0x1234L, 480, 0));
+        ReflectionHelpers.setField(renderer, "channels", -1);
+        assertEquals(-1, renderer.playDecodedAudioDirect(0x1234L, 480, 0));
         assertEquals(0, renderer.submitCalls);
+
+        // 5.1 surround (6 channels) submits length / 6 frames directly via AAudio.
+        ReflectionHelpers.setField(renderer, "channels", 6);
+        assertEquals(1, renderer.playDecodedAudioDirect(0x2345L, 1440, 3));
+        assertEquals(1, renderer.submitCalls);
+        assertEquals(0x2345L, renderer.lastPcmPtr);
+        assertEquals(240, renderer.lastFrames);
+        assertEquals(3, renderer.lastPendingMs);
+
+        // 7.1 surround (8 channels) submits length / 8 frames directly via AAudio.
+        ReflectionHelpers.setField(renderer, "channels", 8);
+        assertEquals(1, renderer.playDecodedAudioDirect(0x3456L, 1920, 4));
+        assertEquals(2, renderer.submitCalls);
+        assertEquals(0x3456L, renderer.lastPcmPtr);
+        assertEquals(240, renderer.lastFrames);
+        assertEquals(4, renderer.lastPendingMs);
+        ReflectionHelpers.setField(renderer, "nativeAudio", 0L);
+    }
+
+    @Test
+    public void localVolumeAndMuteBypassDirectOnlyWhenAttenuatedAndScaleCleanly() {
+        DirectHarness renderer = new DirectHarness();
+        renderer.configureAAudioStereo();
+
+        // Default 100% unmuted stays on direct AAudio fast path with zero overhead.
+        assertEquals(1.0f, renderer.getLocalVolume(), 0.0001f);
+        assertFalse(renderer.isLocalMuted());
+        assertEquals(1.0f, renderer.effectiveLocalGain(), 0.0001f);
+        assertEquals(1, renderer.playDecodedAudioDirect(0x1234L, 480, 2));
+        assertEquals(1, renderer.submitCalls);
+
+        // Lowering local volume to 50% transiently falls back to short[] (0) and ramps smoothly.
+        renderer.setLocalVolume(0.5f);
+        assertEquals(0.5f, renderer.effectiveLocalGain(), 0.0001f);
+        assertEquals(0, renderer.playDecodedAudioDirect(0x1234L, 480, 2));
+        short[] pcm = new short[480];
+        java.util.Arrays.fill(pcm, (short) 20000);
+        renderer.playDecodedAudio(pcm, 480, 2);
+        assertEquals(1, renderer.arraySubmitCalls);
+        // First frame started near prior gain (1.0), final frame reached target gain (0.5).
+        assertEquals(20000, renderer.lastArraySamples[0]);
+        assertEquals(10000, renderer.lastArraySamples[478]);
+        assertEquals(10000, renderer.lastArraySamples[479]);
+        // Caller's input PCM buffer stays unmutated.
+        assertEquals(20000, pcm[479]);
+
+        // Muting ramps to silence (0), then sustained mute writes all zeros.
+        renderer.setLocalMuted(true);
+        assertEquals(0.0f, renderer.effectiveLocalGain(), 0.0001f);
+        assertEquals(0, renderer.playDecodedAudioDirect(0x1234L, 480, 2));
+        renderer.playDecodedAudio(pcm, 480, 2);
+        assertEquals(0, renderer.lastArraySamples[478]);
+        assertEquals(0, renderer.lastArraySamples[479]);
+        renderer.playDecodedAudio(pcm, 480, 2);
+        for (int i = 0; i < 480; i++) {
+            assertEquals("Sustained mute must output silence", 0, renderer.lastArraySamples[i]);
+        }
+
+        // Restoring 100% unmuted ramps up over one packet, then returns immediately to direct AAudio.
+        renderer.setLocalMuted(false);
+        renderer.setLocalVolume(1.0f);
+        assertEquals(0, renderer.playDecodedAudioDirect(0x1234L, 480, 2));
+        renderer.playDecodedAudio(pcm, 480, 2);
+        assertEquals(0, renderer.lastArraySamples[0]);
+        assertEquals(20000, renderer.lastArraySamples[479]);
+        assertEquals("Direct AAudio resumes once ramp reaches unity",
+                1, renderer.playDecodedAudioDirect(0x1234L, 480, 2));
+        assertEquals(2, renderer.submitCalls);
+        ReflectionHelpers.setField(renderer, "nativeAudio", 0L);
+    }
+
+    @Test
+    public void localVolumeScalesHeadphoneSinkAndClampsInvalidInputs() {
+        float[] seenVolume = {-1f};
+        DirectHarness renderer = new DirectHarness(new AndroidAudioRenderer.HeadphoneSink() {
+            @Override public boolean write(short[] pcm, int length, float volume) {
+                seenVolume[0] = volume;
+                return true;
+            }
+            @Override public boolean active() { return true; }
+        });
+        renderer.configureAAudioStereo();
+        ReflectionHelpers.setField(renderer, "streamVolume", 0.8f);
+        ReflectionHelpers.setField(renderer, "volumeReadAt", 1000L);
+
+        renderer.setLocalVolume(1.5f);
+        assertEquals(1.0f, renderer.getLocalVolume(), 0.0001f);
+        renderer.setLocalVolume(-0.25f);
+        assertEquals(0.0f, renderer.getLocalVolume(), 0.0001f);
+        renderer.setLocalVolume(Float.NaN);
+        assertEquals(0.0f, renderer.getLocalVolume(), 0.0001f);
+        renderer.setLocalVolume(0.5f);
+        renderer.playDecodedAudio(new short[480], 480, 0);
+        assertEquals(0.4f, seenVolume[0], 0.001f);
+
+        renderer.setLocalMuted(true);
+        renderer.playDecodedAudio(new short[480], 480, 0);
+        assertEquals(0.0f, seenVolume[0], 0.001f);
         ReflectionHelpers.setField(renderer, "nativeAudio", 0L);
     }
 
@@ -514,6 +626,59 @@ public class AndroidAudioDirectTest {
                 1, renderer.shortWriteCalls);
         assertEquals(0, renderer.checkCalls);
         assertEquals(Long.valueOf(0), ReflectionHelpers.<Long>getField(renderer, "droppedWrites"));
+        ReflectionHelpers.setField(renderer, "nativeAudio", 0L);
+    }
+
+    @Test
+    public void localGainAndMutePushToNativeAAudioConcealer() throws Exception {
+        DirectHarness renderer = new DirectHarness();
+        // Before AAudio is active (nativeAudio == 0), gain updates do not invoke native setter.
+        renderer.setLocalVolume(0.5f);
+        renderer.setLocalMuted(true);
+        assertEquals(0, renderer.nativeGainCalls);
+
+        renderer.configureAAudioStereo();
+        renderer.setLocalMuted(false);
+        assertEquals(1, renderer.nativeGainCalls);
+        assertEquals(1L, renderer.lastNativeGainHandle);
+        assertEquals(0.5f, renderer.lastNativeGain, 0.0001f);
+
+        renderer.setLocalMuted(true);
+        assertEquals(2, renderer.nativeGainCalls);
+        assertEquals(0.0f, renderer.lastNativeGain, 0.0001f);
+
+        // Changing volume while muted still keeps native gain at 0.0f.
+        renderer.setLocalVolume(0.8f);
+        assertEquals(3, renderer.nativeGainCalls);
+        assertEquals(0.0f, renderer.lastNativeGain, 0.0001f);
+
+        // Unmuting restores the 0.8f volume to native concealment immediately.
+        renderer.setLocalMuted(false);
+        assertEquals(4, renderer.nativeGainCalls);
+        assertEquals(0.8f, renderer.lastNativeGain, 0.0001f);
+
+        // Concurrent mute + volume updates are serialized by nativeLock so mute is never overwritten.
+        for (int i = 0; i < 100; i++) {
+            renderer.setLocalMuted(false);
+            renderer.setLocalVolume(1.0f);
+            java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+            Thread tVol = new Thread(() -> {
+                try { start.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                renderer.setLocalVolume(0.75f);
+            });
+            Thread tMute = new Thread(() -> {
+                try { start.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                renderer.setLocalMuted(true);
+            });
+            tVol.start();
+            tMute.start();
+            start.countDown();
+            tVol.join(2000);
+            tMute.join(2000);
+            assertTrue(renderer.isLocalMuted());
+            assertEquals("Final native gain must stay muted after concurrent volume+mute",
+                    0.0f, renderer.lastNativeGain, 0.0001f);
+        }
         ReflectionHelpers.setField(renderer, "nativeAudio", 0L);
     }
 }

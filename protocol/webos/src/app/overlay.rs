@@ -148,7 +148,9 @@ impl<'a> App<'a> {
             },
         );
         match pressed {
-            Some(nightjar_desktop_ui::ui::launch_curtain::Pressed::ShowScreen) => self.curtain_show_screen(),
+            Some(nightjar_desktop_ui::ui::launch_curtain::Pressed::ShowScreen) => {
+                self.curtain_show_screen()
+            }
             Some(nightjar_desktop_ui::ui::launch_curtain::Pressed::Cancel) => self.curtain_cancel(),
             None => {}
         }
@@ -159,7 +161,10 @@ impl<'a> App<'a> {
             return;
         };
         let title = running.app_name.clone();
-        let line = format!("{}×{} · {} fps · {}", running.width, running.height, running.fps, running.codec);
+        let line = format!(
+            "{}×{} · {} fps · {}",
+            running.width, running.height, running.fps, running.codec
+        );
         let runtime_bitrate = running.runtime_bitrate;
         let commands: Vec<String> = running.server_commands.clone();
         if self.launcher.settings.overlay && !self.overlay.stats.is_empty() {
@@ -173,7 +178,10 @@ impl<'a> App<'a> {
                 },
             );
         }
-        if self.overlay.poor {
+        if should_show_poor_connection_toast(
+            self.overlay.poor,
+            self.launcher.settings.hide_connection_warnings,
+        ) {
             stream_hud::toast(ctx, "Poor connection");
         } else if let Some((text, _)) = &self.overlay.toast {
             stream_hud::toast(ctx, text);
@@ -205,14 +213,20 @@ impl<'a> App<'a> {
         };
         let shortcuts = &self.launcher.shortcuts;
         // The editor works on a copy, kept when it saves or deletes.
-        let mut edited_shortcuts = (self.overlay.page == MenuPage::Editor).then(|| shortcuts.clone());
+        let mut edited_shortcuts =
+            (self.overlay.page == MenuPage::Editor).then(|| shortcuts.clone());
         let mut draft = std::mem::take(&mut self.overlay.draft);
         let mut editor_done = None;
         let gates = Gates {
             stream_dvr: available.dvr.is_some(),
             ..Gates::default()
         };
-        let dock = stream_menu::dock(&available, shortcuts.data.len(), &Default::default(), &gates);
+        let dock = stream_menu::dock(
+            &available,
+            shortcuts.data.len(),
+            &Default::default(),
+            &gates,
+        );
         let page = self.overlay.page;
         let focus_first = std::mem::take(&mut self.overlay.focus_first);
         let heading = match page {
@@ -226,7 +240,10 @@ impl<'a> App<'a> {
         };
         // The Doctor's verdict, from what this stream measured.
         let (diagnosis, technical) = if page == MenuPage::Doctor {
-            let report = self.overlay.health.report(self.overlay.started.elapsed().as_millis() as u64);
+            let report = self
+                .overlay
+                .health
+                .report(self.overlay.started.elapsed().as_millis() as u64);
             let facts = nightjar_policy::doctor_v2::StreamFacts {
                 width: running.width,
                 height: running.height,
@@ -253,8 +270,15 @@ impl<'a> App<'a> {
                 resize: false,
                 wifi_keepawake: false,
             };
-            let diagnosis = nightjar_policy::doctor_v2::diagnose(&report, None, &facts, &device, &can);
-            let technical = self.overlay.stats.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("\n");
+            let diagnosis =
+                nightjar_policy::doctor_v2::diagnose(&report, None, &facts, &device, &can);
+            let technical = self
+                .overlay
+                .stats
+                .iter()
+                .map(|(k, v)| format!("{k}: {v}"))
+                .collect::<Vec<_>>()
+                .join("\n");
             (Some(diagnosis), technical)
         } else {
             (None, String::new())
@@ -281,7 +305,8 @@ impl<'a> App<'a> {
         let audio_switches = self.overlay.host_audio.switches();
         let audio_problem = self.overlay.host_audio.problem();
         let mut audio_set: Option<(&'static str, bool)> = None;
-        let mut guest_actions: Vec<nightjar_desktop_ui::stream_overlay_widgets::GuestUiAction> = Vec::new();
+        let mut guest_actions: Vec<nightjar_desktop_ui::stream_overlay_widgets::GuestUiAction> =
+            Vec::new();
         if std::mem::take(&mut self.overlay.select_guests) && page == MenuPage::Grid {
             // Who waits to join is on the Control Center's Guests page.
             self.overlay.center.select(ctx, Module::Guests);
@@ -290,9 +315,15 @@ impl<'a> App<'a> {
         let may_invite = self.overlay.guests.may_invite();
         let invite = &self.overlay.guests.invite;
         let invite_view = || match invite {
-            crate::guests::Invite::None => nightjar_desktop_ui::stream_overlay_widgets::GuestsInviteView::None,
-            crate::guests::Invite::Making => nightjar_desktop_ui::stream_overlay_widgets::GuestsInviteView::Making,
-            crate::guests::Invite::Made(made) => nightjar_desktop_ui::stream_overlay_widgets::GuestsInviteView::Made(made),
+            crate::guests::Invite::None => {
+                nightjar_desktop_ui::stream_overlay_widgets::GuestsInviteView::None
+            }
+            crate::guests::Invite::Making => {
+                nightjar_desktop_ui::stream_overlay_widgets::GuestsInviteView::Making
+            }
+            crate::guests::Invite::Made(made) => {
+                nightjar_desktop_ui::stream_overlay_widgets::GuestsInviteView::Made(made)
+            }
         };
         let back_hint = match self.input_source {
             InputSource::Pad(_) => {
@@ -317,7 +348,8 @@ impl<'a> App<'a> {
                 nightjar_desktop_ui::gui::follow_focus(ui, menu_focus);
                 match page {
                     MenuPage::Grid => {
-                        chosen = stream_menu::tab_cards(ui, &dock, tab, shortcuts, None, focus_first);
+                        chosen =
+                            stream_menu::tab_cards(ui, &dock, tab, shortcuts, None, focus_first);
                         let pages = || tab.modules().iter().filter_map(|m| dock.page(*m));
                         let slider = pages().any(|p| {
                             p.cards.iter().any(|cell| {
@@ -334,11 +366,27 @@ impl<'a> App<'a> {
                         // what a TV does: exporting statistics and Help are the desktop's.
                         let rows: Vec<&'static str> = pages()
                             .flat_map(|p| p.rows.iter().copied())
-                            .filter(|id| matches!(*id, "picture" | "reconnect" | "night_mode" | "guests" | "controller_settings"))
+                            .filter(|id| {
+                                matches!(
+                                    *id,
+                                    "picture"
+                                        | "reconnect"
+                                        | "night_mode"
+                                        | "guests"
+                                        | "controller_settings"
+                                )
+                            })
                             .collect();
                         if tab == center::DrawerTab::Picture {
                             ui.add_space(cards::GAP);
-                            if menu_style::action(ui, Icon::Gauge, "Why did my stream stutter?", None).clicked() {
+                            if menu_style::action(
+                                ui,
+                                Icon::Gauge,
+                                "Why did my stream stutter?",
+                                None,
+                            )
+                            .clicked()
+                            {
                                 next = Some(MenuPage::Doctor);
                             }
                         }
@@ -370,7 +418,12 @@ impl<'a> App<'a> {
                                             let label = crate::extras::audio_label(switch.id);
                                             let changed = ui
                                                 .add_enabled_ui(switch.enabled, |ui| {
-                                                    menu_style::switch(ui, Icon::Speaker, label, &mut on)
+                                                    menu_style::switch(
+                                                        ui,
+                                                        Icon::Speaker,
+                                                        label,
+                                                        &mut on,
+                                                    )
                                                 })
                                                 .inner
                                                 .changed();
@@ -395,21 +448,37 @@ impl<'a> App<'a> {
                                                 ui,
                                                 "Opening controller settings leaves the stream; the game keeps running on the PC.",
                                             );
-                                            menu_style::action(ui, Icon::Controller, "Leave and open controller settings", None)
-                                                .clicked()
+                                            menu_style::action(
+                                                ui,
+                                                Icon::Controller,
+                                                "Leave and open controller settings",
+                                                None,
+                                            )
+                                            .clicked()
                                         }
-                                        "controller_settings" => {
-                                            menu_style::action(ui, Icon::Controller, "Controller settings", None).clicked()
-                                        }
+                                        "controller_settings" => menu_style::action(
+                                            ui,
+                                            Icon::Controller,
+                                            "Controller settings",
+                                            None,
+                                        )
+                                        .clicked(),
                                         "picture" => {
                                             let label = if overlay_on {
                                                 "Performance overlay: On"
                                             } else {
                                                 "Performance overlay: Off"
                                             };
-                                            menu_style::action(ui, Icon::Overlay, label, None).clicked()
+                                            menu_style::action(ui, Icon::Overlay, label, None)
+                                                .clicked()
                                         }
-                                        _ => menu_style::action(ui, Icon::Reconnect, "Reconnect", None).clicked(),
+                                        _ => menu_style::action(
+                                            ui,
+                                            Icon::Reconnect,
+                                            "Reconnect",
+                                            None,
+                                        )
+                                        .clicked(),
                                     };
                                     if clicked {
                                         row_chosen = Some(id);
@@ -419,7 +488,8 @@ impl<'a> App<'a> {
                         }
                     }
                     MenuPage::Confirm(exit) => {
-                        confirmed = stream_menu::confirm(ui, exit, focus_first).map(|yes| (exit, yes));
+                        confirmed =
+                            stream_menu::confirm(ui, exit, focus_first).map(|yes| (exit, yes));
                     }
                     MenuPage::Doctor => {
                         if let Some(diagnosis) = &diagnosis {
@@ -449,18 +519,22 @@ impl<'a> App<'a> {
                             next = Some(MenuPage::Grid);
                         }
                     }
-                    MenuPage::Shortcuts => match stream_menu::shortcuts_page(ui, shortcuts, focus_first) {
-                        Some(stream_menu::ShortcutChoice::Send(shortcut)) => send = Some(shortcut.keys.clone()),
-                        Some(stream_menu::ShortcutChoice::Edit(index)) => {
-                            draft = stream_menu::Draft::edit(&shortcuts.data[index]);
-                            next = Some(MenuPage::Editor);
+                    MenuPage::Shortcuts => {
+                        match stream_menu::shortcuts_page(ui, shortcuts, focus_first) {
+                            Some(stream_menu::ShortcutChoice::Send(shortcut)) => {
+                                send = Some(shortcut.keys.clone())
+                            }
+                            Some(stream_menu::ShortcutChoice::Edit(index)) => {
+                                draft = stream_menu::Draft::edit(&shortcuts.data[index]);
+                                next = Some(MenuPage::Editor);
+                            }
+                            Some(stream_menu::ShortcutChoice::Add) => {
+                                draft = stream_menu::Draft::default();
+                                next = Some(MenuPage::Editor);
+                            }
+                            None => {}
                         }
-                        Some(stream_menu::ShortcutChoice::Add) => {
-                            draft = stream_menu::Draft::default();
-                            next = Some(MenuPage::Editor);
-                        }
-                        None => {}
-                    },
+                    }
                     MenuPage::Editor => {
                         if let Some(saved) = edited_shortcuts.as_mut() {
                             match stream_menu::editor(ui, &mut draft, saved, focus_first) {
@@ -557,12 +631,16 @@ impl<'a> App<'a> {
             match action {
                 GuestUiAction::Guest(action) => self.guest_action(action),
                 GuestUiAction::CreateInvite => self.create_invite(),
-                GuestUiAction::ResetInvite => self.overlay.guests.invite = crate::guests::Invite::None,
+                GuestUiAction::ResetInvite => {
+                    self.overlay.guests.invite = crate::guests::Invite::None
+                }
                 GuestUiAction::Toast(text) => self.toast(text.to_owned()),
             }
         }
         match row_chosen {
-            Some("controller_settings") if !self.overlay.settings_asked => self.overlay.settings_asked = true,
+            Some("controller_settings") if !self.overlay.settings_asked => {
+                self.overlay.settings_asked = true
+            }
             Some("controller_settings") => {
                 // Disconnect: the game keeps running on the PC.
                 self.end_stream(false, None);
@@ -617,4 +695,10 @@ impl<'a> App<'a> {
             self.dirty = true;
         }
     }
+}
+
+/// Whether the live `"Poor connection"` HUD toast should be drawn; suppressed by default while
+/// `hide_connection_warnings` is enabled (the Stream Doctor still receives `poor_connection`).
+pub(super) fn should_show_poor_connection_toast(poor: bool, hide_warnings: bool) -> bool {
+    poor && !hide_warnings
 }

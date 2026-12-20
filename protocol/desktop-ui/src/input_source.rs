@@ -99,17 +99,30 @@ mod tests {
     fn shared_hints_match_the_launcher_bindings() {
         for swap in [false, true] {
             for style in [Style::Xbox, Style::PlayStation, Style::Nintendo] {
-                for (action, hint) in [(Action::Select, InputSource::Pad(style).go(swap)), (Action::Options, InputSource::Pad(style).more(swap))] {
+                for (action, hint) in [
+                    (Action::Select, InputSource::Pad(style).go(swap)),
+                    (Action::Options, InputSource::Pad(style).more(swap)),
+                ] {
                     let button = [Button::South, Button::East, Button::North, Button::West]
                         .into_iter()
                         .find(|button| shortcuts::pad_action(*button, swap) == Some(action))
                         .unwrap();
-                    assert_eq!(hint, vec![style.piece(button)], "{style:?} {action:?} swap={swap}");
+                    assert_eq!(
+                        hint,
+                        vec![style.piece(button)],
+                        "{style:?} {action:?} swap={swap}"
+                    );
                 }
             }
         }
         assert!(InputSource::None.go(false).is_empty() && InputSource::None.back(true).is_empty());
-        assert_eq!(InputSource::Keyboard.go(false), glyphs::chord(Chord::key(Key::Enter), false));
-        assert_eq!(InputSource::Keyboard.back(false), glyphs::chord(Chord::key(Key::Escape), false));
+        assert_eq!(
+            InputSource::Keyboard.go(false),
+            glyphs::chord(Chord::key(Key::Enter), false)
+        );
+        assert_eq!(
+            InputSource::Keyboard.back(false),
+            glyphs::chord(Chord::key(Key::Escape), false)
+        );
     }
 }

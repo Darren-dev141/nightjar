@@ -52,16 +52,18 @@ final class StreamMenuModulePage {
     private TileGrid grid;
     // What each of the model's cards became: a card or a status row. Hotkeys go by the model's order.
     private View[] cells = new View[0];
-    private StepSlider bitrateSlider;
-    private TextView bitrateShown, audioNote, launchNotice, encoderLoad, dvrSaveNote, dvrRecordNote;
+    private StepSlider bitrateSlider, volumeSlider;
+    private TextView bitrateShown, volumeShown, audioNote, launchNotice, encoderLoad, dvrSaveNote, dvrRecordNote;
     private MaterialButton hostUpdateBanner;
     private String hostUpdateShown;
-    private MenuRow bitrateRow;
+    private MenuRow bitrateRow, monitorSwitchRow;
+    private TileGrid.Tile streamMuteCard, privacyCurtainCard;
     // What Quick shows of Instant Replay's state; null on another page.
     private String dvrShown;
     // Whether the Controls & PC tab rendered the quick touch-preset switcher row (#302).
     private boolean padPresetRowShown;
     private String padPresetNameShown;
+    private boolean streamVolumeShown, streamMuteShown, privacyCurtainShown, monitorSwitchShown, screenshotShown;
 
     StreamMenuModulePage(Activity activity, android.content.Context context, ControlCenterPage view, Host host) {
         this.activity = activity;
@@ -75,14 +77,16 @@ final class StreamMenuModulePage {
         cellsById.clear();
         grid = null;
         cells = new View[0];
-        bitrateSlider = null;
-        bitrateShown = audioNote = launchNotice = encoderLoad = dvrSaveNote = dvrRecordNote = null;
+        bitrateSlider = volumeSlider = null;
+        bitrateShown = volumeShown = audioNote = launchNotice = encoderLoad = dvrSaveNote = dvrRecordNote = null;
         hostUpdateBanner = null;
         hostUpdateShown = null;
-        bitrateRow = null;
+        bitrateRow = monitorSwitchRow = null;
+        streamMuteCard = privacyCurtainCard = null;
         dvrShown = null;
         padPresetRowShown = false;
         padPresetNameShown = null;
+        streamVolumeShown = streamMuteShown = privacyCurtainShown = monitorSwitchShown = screenshotShown = false;
     }
 
     TileGrid grid() {
@@ -101,6 +105,10 @@ final class StreamMenuModulePage {
 
     StepSlider bitrateSlider() {
         return bitrateSlider;
+    }
+
+    StepSlider volumeSlider() {
+        return volumeSlider;
     }
 
     TextView audioNote() {
@@ -128,11 +136,22 @@ final class StreamMenuModulePage {
         boolean padPreset = (ControlCenterModel.CONTROLS_PC.equals(tab) || ControlCenterModel.CONTROLLER.equals(tab))
                 && o.padPresetSwitch != null;
         String padPresetName = padPreset ? o.activePadPresetName : null;
+        boolean volume = ControlCenterModel.AUDIO.equals(tab) && o.streamVolumeChange != null;
+        boolean mute = ControlCenterModel.AUDIO.equals(tab) && o.streamMuteAvailable;
+        boolean curtain = ControlCenterModel.CONTROLS_PC.equals(tab) && o.privacyCurtainOffered;
+        boolean monitorSwitch = ControlCenterModel.PICTURE.equals(tab)
+                && o.monitorDisplays != null && o.monitorDisplays.canSwitch();
+        boolean screenshot = quick && o.screenshotAvailable;
         return audio == (audioNote != null) && notice == (launchNotice != null) && encoder == (encoderLoad != null)
                 && java.util.Objects.equals(dvr, dvrShown)
                 && java.util.Objects.equals(update, hostUpdateShown)
                 && padPreset == padPresetRowShown
-                && java.util.Objects.equals(padPresetName, padPresetNameShown);
+                && java.util.Objects.equals(padPresetName, padPresetNameShown)
+                && volume == streamVolumeShown
+                && mute == streamMuteShown
+                && curtain == privacyCurtainShown
+                && monitorSwitch == monitorSwitchShown
+                && screenshot == screenshotShown;
     }
 
     /**
@@ -142,7 +161,18 @@ final class StreamMenuModulePage {
     static boolean shows(ControlCenterModel.Page page, List<Entry> offered, Options o) {
         if (ControlCenterModel.QUICK.equals(page.module) && ((o.launchNotice != null && !o.launchNotice.isEmpty())
                 || (o.hostUpdateVersion != null && !o.hostUpdateVersion.isEmpty())
-                || (o.role == com.limelight.nvstream.http.NvApp.Role.STREAM && o.hostAudioUnread))) return true;
+                || (o.role == com.limelight.nvstream.http.NvApp.Role.STREAM && o.hostAudioUnread)
+                || o.screenshotAvailable)) return true;
+        if (ControlCenterModel.AUDIO.equals(page.module) && (o.streamVolumeChange != null || o.streamMuteAvailable)) {
+            return true;
+        }
+        if (ControlCenterModel.PICTURE.equals(page.module)
+                && o.monitorDisplays != null && o.monitorDisplays.canSwitch()) {
+            return true;
+        }
+        if (ControlCenterModel.CONTROLS_PC.equals(page.module) && o.privacyCurtainOffered) {
+            return true;
+        }
         for (StreamMenuModel.Cell card : page.cards) {
             if (card.kind != StreamMenuModel.Cell.Kind.TILE || StreamMenuCatalog.find(offered, card.id) != null) return true;
         }
@@ -212,10 +242,58 @@ final class StreamMenuModulePage {
                 below.add(entry);
             }
         }
+        // Pure video-surface Screenshot card on Quick (API 26+).
+        if (quick && o.screenshotAvailable) {
+            screenshotShown = true;
+            Entry shotEntry = StreamMenuCatalog.action(Section.QUICK, Item.SCREENSHOT,
+                    R.string.stream_screenshot, R.drawable.ic_camera);
+            TileGrid.Tile shotCard = card(shotEntry, activity.getString(R.string.stream_screenshot),
+                    null, null, capsShown);
+            grid.addView(shotCard);
+            cellsById.put(StreamMenuCatalog.id(Item.SCREENSHOT), shotCard);
+            if (grid.getChildCount() == 1) view.setFirstAction(shotCard);
+        }
+        // Client-side local stream quick mute card on Audio (works on every host).
+        if (ControlCenterModel.AUDIO.equals(page.module) && o.streamMuteAvailable) {
+            streamMuteShown = true;
+            Entry muteEntry = StreamMenuCatalog.entry(Section.QUICK, Item.STREAM_MUTE,
+                    R.string.stream_audio_mute,
+                    o.streamAudioMuted ? R.drawable.ic_volume_off : R.drawable.ic_speaker,
+                    o.streamAudioMuted);
+            streamMuteCard = card(muteEntry, activity.getString(R.string.stream_audio_mute),
+                    o.streamAudioMuted, null, capsShown);
+            grid.addView(streamMuteCard);
+            cellsById.put(StreamMenuCatalog.id(Item.STREAM_MUTE), streamMuteCard);
+            if (grid.getChildCount() == 1) view.setFirstAction(streamMuteCard);
+        }
+        // Live physical monitor privacy curtain cycle card on Controls & PC (Feature.PRIVACY_CURTAIN).
+        if (ControlCenterModel.CONTROLS_PC.equals(page.module) && o.privacyCurtainOffered) {
+            privacyCurtainShown = true;
+            boolean curtainActive = privacyCurtainActive(o);
+            Entry curtainEntry = StreamMenuCatalog.entry(Section.HOST, Item.PRIVACY_CURTAIN,
+                    R.string.stream_privacy_curtain,
+                    curtainActive ? R.drawable.ic_visibility_off : R.drawable.ic_visibility,
+                    curtainActive);
+            privacyCurtainCard = ControlCenterCards.card(context, curtainEntry.icon,
+                    activity.getString(R.string.stream_privacy_curtain),
+                    privacyCurtainStateText(o), curtainActive, null, capsShown, view.windowHeightDp());
+            privacyCurtainCard.setEnabled(privacyCurtainEnabled(o));
+            names.put(curtainEntry.item, activity.getString(R.string.stream_privacy_curtain));
+            host.put(curtainEntry, privacyCurtainCard);
+            privacyCurtainCard.setOnClickListener(pressed -> host.choose(curtainEntry));
+            grid.addView(privacyCurtainCard);
+            cellsById.put(StreamMenuCatalog.id(Item.PRIVACY_CURTAIN), privacyCurtainCard);
+            if (grid.getChildCount() == 1) view.setFirstAction(privacyCurtainCard);
+        }
         if (grid.getChildCount() == 0) grid.setVisibility(View.GONE);
         // Live Bitrate slider directly on Quick when the stream offers runtime bitrate control.
         if (quick && hasRuntimeBitrate(offered, o)) {
             addBitrateSlider(o);
+        }
+        // Client-side local stream volume slider directly on Audio (works on every host).
+        if (ControlCenterModel.AUDIO.equals(page.module) && o.streamVolumeChange != null) {
+            streamVolumeShown = true;
+            addVolumeSlider(o);
         }
         // One-tap host update banner directly on Quick when the host advertises Feature.HOST_UPDATE and an available update.
         if (quick && o.hostUpdateVersion != null && !o.hostUpdateVersion.isEmpty()) {
@@ -239,10 +317,24 @@ final class StreamMenuModulePage {
             dvrSaveNote = dvrNotes[0];
             dvrRecordNote = dvrNotes[1];
         }
+        boolean showMonitorSwitch = ControlCenterModel.PICTURE.equals(page.module)
+                && o.monitorDisplays != null && o.monitorDisplays.canSwitch();
         boolean showPadPresetRow = (ControlCenterModel.CONTROLS_PC.equals(page.module)
                 || ControlCenterModel.CONTROLLER.equals(page.module)) && o.padPresetSwitch != null;
-        if (!below.isEmpty() || showPadPresetRow) {
+        if (!below.isEmpty() || showPadPresetRow || showMonitorSwitch) {
             LinearLayout group = view.addRowGroup();
+            if (showMonitorSwitch) {
+                monitorSwitchShown = true;
+                Entry displayEntry = StreamMenuCatalog.action(Section.DISPLAY, Item.SWITCH_DISPLAY,
+                        R.string.stream_switch_display, R.drawable.ic_monitor);
+                com.limelight.nativeapi.NativeDisplays.DisplayInfo active = o.monitorDisplays.current();
+                String value = active != null ? active.shortLabel(activity) : null;
+                monitorSwitchRow = view.addStatusRow(group,
+                        activity.getString(R.string.stream_switch_display), value, null);
+                host.put(displayEntry, monitorSwitchRow);
+                cellsById.put(StreamMenuCatalog.id(Item.SWITCH_DISPLAY), monitorSwitchRow);
+                monitorSwitchRow.setOnClickListener(pressed -> host.choose(displayEntry));
+            }
             for (Entry entry : below) {
                 MaterialButton row = entry.opensPage() ? view.addPageAction(group, entry.icon, activity.getString(entry.label))
                         : view.addAction(group, entry.icon, activity.getString(entry.label));
@@ -280,6 +372,135 @@ final class StreamMenuModulePage {
         shown[0] = view.addSliderCard(activity.getString(R.string.stream_bitrate), BitrateSlider.text(activity, o.bitrateKbps), bitrateSlider);
         bitrateShown = shown[0];
         bitrateSlider.setEnabled(!o.bitrateWaiting);
+    }
+
+    private void addVolumeSlider(Options o) {
+        if (volumeSlider != null || o.streamVolumeChange == null) return;
+        StepSlider slider = new StepSlider(context);
+        slider.setMax(100);
+        slider.setKeyStep(5);
+        int pct = Math.max(0, Math.min(100, o.streamVolumePct));
+        slider.setPosition(pct);
+        slider.setEnabled(o.streamVolumeSupported);
+        slider.showValueAboveOnly();
+        slider.setPositionText(pos -> activity.getString(R.string.stream_audio_volume_percent, pos));
+        slider.setContentDescription(activity.getString(R.string.stream_audio_volume));
+        TextView shown = view.addSliderCard(activity.getString(R.string.stream_audio_volume),
+                volumeText(pct, o.streamAudioMuted, o.streamVolumeSupported), slider);
+        slider.setOnPositionChangeListener((bar, position) -> {
+            if (!bar.isEnabled()) return;
+            o.streamVolumeChange.accept(position);
+            boolean liveMuted = streamMuteCard != null && streamMuteCard.isChecked();
+            boolean mutedAfter = position == 0 && liveMuted;
+            shown.setText(volumeText(position, mutedAfter, true));
+            if (position > 0 && liveMuted) {
+                streamMuteCard.setChecked(false);
+                streamMuteCard.setIconResource(R.drawable.ic_speaker);
+                ControlCenterCards.write(streamMuteCard,
+                        activity.getString(R.string.stream_audio_mute),
+                        ControlCenterCards.switchState(activity, false));
+            }
+        });
+        volumeSlider = slider;
+        volumeShown = shown;
+    }
+
+    private CharSequence volumeText(int pct, boolean muted, boolean gainSupported) {
+        if (muted) {
+            return activity.getString(R.string.stream_audio_muted);
+        }
+        if (!gainSupported) {
+            return activity.getString(R.string.stream_audio_passthrough_volume);
+        }
+        return activity.getString(R.string.stream_audio_volume_percent, Math.max(0, Math.min(100, pct)));
+    }
+
+    private static boolean privacyCurtainActive(Options o) {
+        return o.privacyCurtainStatus != null
+                && o.privacyCurtainStatus.active
+                && o.privacyCurtainStatus.monitorsCovered > 0
+                && (o.privacyCurtainStatus.mode == com.limelight.nativeapi.NativePrivacyCurtain.Mode.BLANK
+                    || o.privacyCurtainStatus.mode == com.limelight.nativeapi.NativePrivacyCurtain.Mode.POSTER);
+    }
+
+    private static boolean privacyCurtainEnabled(Options o) {
+        return !o.privacyCurtainBusy && (o.privacyCurtainStatus != null || o.privacyCurtainUnread);
+    }
+
+    private CharSequence privacyCurtainStateText(Options o) {
+        if (o.privacyCurtainStatus == null) {
+            return activity.getString(o.privacyCurtainUnread
+                    ? R.string.stream_privacy_curtain_unread
+                    : R.string.stream_privacy_curtain_checking);
+        }
+        if (privacyCurtainActive(o)) {
+            return privacyCurtainModeLabel(activity, o.privacyCurtainStatus.mode);
+        }
+        com.limelight.nativeapi.NativePrivacyCurtain.Mode mode = o.privacyCurtainStatus.mode;
+        if (mode == com.limelight.nativeapi.NativePrivacyCurtain.Mode.OFF
+                && !o.privacyCurtainStatus.active
+                && o.privacyCurtainStatus.monitorsCovered == 0) {
+            return activity.getString(R.string.stream_privacy_curtain_off);
+        }
+        String failed = activity.getString(R.string.ws_files_state_failed);
+        if (mode == com.limelight.nativeapi.NativePrivacyCurtain.Mode.BLANK
+                || mode == com.limelight.nativeapi.NativePrivacyCurtain.Mode.POSTER) {
+            return privacyCurtainModeLabel(activity, mode) + " · " + failed;
+        }
+        return activity.getString(R.string.stream_privacy_curtain_off) + " · " + failed;
+    }
+
+    /** Localized label for a {@link com.limelight.nativeapi.NativePrivacyCurtain.Mode}. */
+    static String privacyCurtainModeLabel(android.content.Context ctx,
+                                          com.limelight.nativeapi.NativePrivacyCurtain.Mode mode) {
+        if (mode == null) return ctx.getString(R.string.stream_privacy_curtain_off);
+        switch (mode) {
+            case BLANK: return ctx.getString(R.string.stream_privacy_curtain_blank);
+            case POSTER: return ctx.getString(R.string.stream_privacy_curtain_poster);
+            case OFF:
+            default:
+                return ctx.getString(R.string.stream_privacy_curtain_off);
+        }
+    }
+
+    /** Refreshes the local stream mute card and volume slider in place without rebuilding the Audio page. */
+    void showLocalAudio(Options o, boolean sliding) {
+        if (streamMuteCard != null) {
+            streamMuteCard.setChecked(o.streamAudioMuted);
+            streamMuteCard.setIconResource(o.streamAudioMuted ? R.drawable.ic_volume_off : R.drawable.ic_speaker);
+            ControlCenterCards.write(streamMuteCard,
+                    activity.getString(R.string.stream_audio_mute),
+                    ControlCenterCards.switchState(activity, o.streamAudioMuted));
+        }
+        int pct = Math.max(0, Math.min(100, o.streamVolumePct));
+        if (volumeSlider != null) {
+            volumeSlider.setEnabled(o.streamVolumeSupported);
+            if (!sliding) {
+                volumeSlider.setPosition(pct);
+            }
+        }
+        if (volumeShown != null && !sliding) {
+            volumeShown.setText(volumeText(pct, o.streamAudioMuted, o.streamVolumeSupported));
+        }
+    }
+
+    /** Refreshes the Privacy curtain card in place when the host's async status arrives or cycles. */
+    void showPrivacyCurtain(Options o) {
+        if (privacyCurtainCard == null) return;
+        boolean active = privacyCurtainActive(o);
+        privacyCurtainCard.setChecked(active);
+        privacyCurtainCard.setEnabled(privacyCurtainEnabled(o));
+        privacyCurtainCard.setIconResource(active ? R.drawable.ic_visibility_off : R.drawable.ic_visibility);
+        ControlCenterCards.write(privacyCurtainCard,
+                activity.getString(R.string.stream_privacy_curtain),
+                privacyCurtainStateText(o));
+    }
+
+    /** Refreshes the Switch display row value in place after a display switch completes. */
+    void showMonitorSwitch(Options o) {
+        if (monitorSwitchRow == null || o.monitorDisplays == null) return;
+        com.limelight.nativeapi.NativeDisplays.DisplayInfo active = o.monitorDisplays.current();
+        monitorSwitchRow.setValue(active != null ? active.shortLabel(activity) : null);
     }
 
     private TileGrid.Tile card(Entry entry, CharSequence name, Boolean on, String hotkey, boolean capsShown) {

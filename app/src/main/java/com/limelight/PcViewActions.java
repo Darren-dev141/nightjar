@@ -191,6 +191,10 @@ final class PcViewActions {
                 FolderBrowserActivity.open(view, computer.details);
                 return true;
 
+            case HostMenu.DVR_CLIPS:
+                DvrClipsActivity.open(view, computer.details);
+                return true;
+
             case HostMenu.PAIRING_HELP:
                 showPairingGuide();
                 return true;

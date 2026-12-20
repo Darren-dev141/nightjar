@@ -214,10 +214,13 @@ fn is_hid_modifier(code: u16) -> bool {
 }
 
 /// Stateful dispatch result from [`WorkInputTranslator::translate_key_stateful`], carrying any
-/// held remote modifier releases that must be sent before a local OS shortcut takes over.
+/// held remote modifier releases that must be sent before a local OS shortcut takes over, and
+/// any deferred Smart-mode `LGUI`/`RGUI` modifier presses that must precede a remote `Win+<key>`
+/// chord.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkKeyDispatch {
     pub modifier_releases: Vec<u16>,
+    pub modifier_presses: Vec<u16>,
     pub key: TranslatedKey,
 }
 
@@ -305,6 +308,14 @@ pub struct WorkInputTranslator {
     released_locally: bool,
     shortcut_policy: WorkShortcutPolicy,
     held_remote_keys: BTreeSet<u16>,
+    /// Physically held local `LGUI` (`0xE3`) / `RGUI` (`0xE7`) HID codes tracked independently
+    /// of remotely submitted keys so intervening local-only media/volume keys do not drop Win
+    /// before a subsequent `Win+<key>` chord.
+    held_physical_gui: BTreeSet<u16>,
+    /// Deferred `LGUI` (`0xE3`) / `RGUI` (`0xE7`) HID keycode buffered in
+    /// [`WorkShortcutMode::Smart`] until either a mapped remote chord key (`Win+E`, `Win+Arrow`)
+    /// flushes it or bare release / local OS chord (`Win+Tab`) discards it.
+    pending_smart_gui: Option<u16>,
     pen: WorkPenState,
 }
 
@@ -362,6 +373,8 @@ impl WorkInputTranslator {
     pub fn release_all_held(&mut self, controller: &mut WindowController) -> ReleaseReport {
         self.released_locally = true;
         self.held_remote_keys.clear();
+        self.held_physical_gui.clear();
+        self.pending_smart_gui = None;
         self.pen.clear();
         controller.emergency_release()
     }
@@ -401,8 +414,10 @@ impl WorkInputTranslator {
     }
 
     /// Stateful variant of [`Self::translate_key`] that tracks held remote keys so key-up
-    /// events are never dropped across out-of-order releases or policy changes, and emits
-    /// releases for held remote modifiers whenever a local OS shortcut intercepts.
+    /// events are never dropped across out-of-order releases or policy changes, buffers bare
+    /// `LGUI`/`RGUI` downs in [`WorkShortcutMode::Smart`] so `Win+E` / `Win+Arrow` chords
+    /// never lose their Win modifier, and emits releases for held remote modifiers whenever a
+    /// local OS shortcut intercepts.
     pub fn translate_key_stateful(
         &mut self,
         scancode: SDL_Scancode,
@@ -410,7 +425,20 @@ impl WorkInputTranslator {
         down: bool,
         repeat: bool,
     ) -> WorkKeyDispatch {
+        let effective_mode = self.shortcut_policy.effective_mode();
+        if effective_mode != WorkShortcutMode::Smart {
+            self.pending_smart_gui = None;
+        }
         let code = sdl_scancode_to_hid(scancode);
+        if is_bare_gui(scancode)
+            && let Some(gui_code) = code
+        {
+            if down {
+                self.held_physical_gui.insert(gui_code);
+            } else {
+                self.held_physical_gui.remove(&gui_code);
+            }
+        }
         let held_remote = code.is_some_and(|c| self.held_remote_keys.contains(&c));
         match self.shortcut_policy.evaluate_with_held(
             scancode,
@@ -422,19 +450,48 @@ impl WorkInputTranslator {
         ) {
             WorkShortcutDecision::ReleaseInput => {
                 self.held_remote_keys.clear();
+                self.held_physical_gui.clear();
+                self.pending_smart_gui = None;
                 WorkKeyDispatch {
                     modifier_releases: Vec::new(),
+                    modifier_presses: Vec::new(),
                     key: TranslatedKey::ReleaseInput,
                 }
             }
             WorkShortcutDecision::LocalOnly => {
-                let modifier_releases = if down
-                    && !repeat
+                if effective_mode == WorkShortcutMode::Smart
                     && !self.released_locally
+                    && is_bare_gui(scancode)
+                {
+                    if down {
+                        if !repeat && let Some(c) = code {
+                            self.pending_smart_gui = Some(c);
+                        }
+                    } else if self.pending_smart_gui == code {
+                        self.pending_smart_gui = self.held_physical_gui.iter().next().copied();
+                    }
+                    return WorkKeyDispatch {
+                        modifier_releases: Vec::new(),
+                        modifier_presses: Vec::new(),
+                        key: TranslatedKey::Ignored,
+                    };
+                }
+                if self.released_locally {
+                    self.pending_smart_gui = None;
+                    self.held_physical_gui.clear();
+                    return WorkKeyDispatch {
+                        modifier_releases: Vec::new(),
+                        modifier_presses: Vec::new(),
+                        key: TranslatedKey::Ignored,
+                    };
+                }
+                let intercepts_os = down
+                    && !repeat
                     && self
                         .shortcut_policy
-                        .intercepts_local_os_shortcut(scancode, modifiers)
-                {
+                        .intercepts_local_os_shortcut(scancode, modifiers);
+                let modifier_releases = if intercepts_os {
+                    self.pending_smart_gui = None;
                     let to_release: Vec<u16> = self
                         .held_remote_keys
                         .iter()
@@ -450,12 +507,28 @@ impl WorkInputTranslator {
                 };
                 WorkKeyDispatch {
                     modifier_releases,
+                    modifier_presses: Vec::new(),
                     key: TranslatedKey::Ignored,
                 }
             }
             WorkShortcutDecision::ForwardToWorkstation => {
+                let mut modifier_presses = Vec::new();
                 let key = match code {
                     Some(c) => {
+                        if down && !is_bare_gui(scancode) {
+                            if (modifiers & SDL_KMOD_GUI) != 0 {
+                                if let Some(gui_code) = self.pending_smart_gui.take()
+                                    && self.held_remote_keys.insert(gui_code)
+                                {
+                                    modifier_presses.push(gui_code);
+                                }
+                            } else {
+                                // Missed GUI key-up followed by a plain key without GUI modifier:
+                                // discard stale buffered GUI state.
+                                self.pending_smart_gui = None;
+                                self.held_physical_gui.clear();
+                            }
+                        }
                         if down {
                             self.held_remote_keys.insert(c);
                         } else {
@@ -467,10 +540,21 @@ impl WorkInputTranslator {
                 };
                 WorkKeyDispatch {
                     modifier_releases: Vec::new(),
+                    modifier_presses,
                     key,
                 }
             }
         }
+    }
+
+    /// Bit-exact branchless round-half-away-from-zero for finite `f32` values already clamped within
+    /// `i16::MIN..=i16::MAX`, avoiding `roundf` PLT/GOT calls on baseline x86-64.
+    #[inline(always)]
+    fn round_bounded_i32(x: f32) -> i32 {
+        // SAFETY: Every caller clamps finite input strictly within `[-32768.0, 32767.0]`, well inside `i32`.
+        let i = unsafe { x.to_int_unchecked::<i32>() };
+        let rem = x - i as f32;
+        i + i32::from(rem >= 0.5) - i32::from(rem <= -0.5)
     }
 
     /// Scales an SDL3 `SDL_EVENT_MOUSE_WHEEL` `(dx, dy)` delta into canonical `i16`
@@ -486,11 +570,13 @@ impl WorkInputTranslator {
             if v.abs() <= 1e-4 {
                 return 0;
             }
-            let scaled = (v * WHEEL_TICKS_PER_UNIT).round();
-            if scaled == 0.0 {
+            let clamped =
+                (v * WHEEL_TICKS_PER_UNIT).clamp(f32::from(i16::MIN), f32::from(i16::MAX));
+            let scaled = Self::round_bounded_i32(clamped);
+            if scaled == 0 {
                 if v > 0.0 { 1 } else { -1 }
             } else {
-                scaled.clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16
+                scaled as i16
             }
         };
         let tick_x = scale_axis(dx);
@@ -564,11 +650,58 @@ impl WorkInputTranslator {
             }
         };
 
-        if let Some(active) = self.pen.active_id {
-            if active != which {
+        if self.pen.active_id.is_some_and(|active| active != which) {
+            return TranslatedPen::Ignored;
+        }
+        let mapped = map_point(raw_x, raw_y);
+        let is_terminal_lift = matches!(kind, SDL_EVENT_PEN_UP | SDL_EVENT_PEN_BUTTON_UP);
+        // Never mutate `active_id`, button latches, or pressure for out-of-bounds events
+        // (e.g. letterbox black bars), except terminal lifts for an already-tracked pen.
+        let (x, y) = match mapped {
+            Some(pos) => pos,
+            None => {
+                if is_terminal_lift && self.pen.active_id == Some(which) {
+                    self.pen.sync_sdl_flags(pen_state);
+                    // SAFETY: variant-specific fields guarded by `kind`.
+                    unsafe {
+                        match kind {
+                            SDL_EVENT_PEN_UP => {
+                                self.pen.buttons &= !PEN_BUTTON_TIP;
+                                self.pen.pressure = 0;
+                                if event.ptouch.eraser {
+                                    self.pen.inverted = true;
+                                }
+                            }
+                            SDL_EVENT_PEN_BUTTON_UP => match event.pbutton.button {
+                                1 => self.pen.buttons &= !PEN_BUTTON_BARREL,
+                                2 => self.pen.buttons &= !PEN_BUTTON_ERASER,
+                                _ => {}
+                            },
+                            _ => {}
+                        }
+                    }
+                    if let Some((lx, ly)) = self.pen.last_pos {
+                        let pressure = if (self.pen.buttons & PEN_BUTTON_TIP) != 0 {
+                            self.pen.pressure.min(PEN_MAX_PRESSURE)
+                        } else {
+                            0
+                        };
+                        return TranslatedPen::Sample(PenSample {
+                            x: lx,
+                            y: ly,
+                            pressure,
+                            tilt_x: self.pen.tilt_x.clamp(-PEN_MAX_TILT, PEN_MAX_TILT),
+                            tilt_y: self.pen.tilt_y.clamp(-PEN_MAX_TILT, PEN_MAX_TILT),
+                            buttons: self.pen.buttons & PEN_BUTTON_MASK,
+                            flags: self.pen.flags(true),
+                        });
+                    }
+                }
                 return TranslatedPen::Ignored;
             }
-        } else {
+        };
+
+        if self.pen.active_id.is_none() {
             self.pen.active_id = Some(which);
         }
 
@@ -600,19 +733,20 @@ impl WorkInputTranslator {
                     if value.is_finite() {
                         match event.paxis.axis {
                             SDL_PEN_AXIS_PRESSURE => {
-                                let scaled =
-                                    (value.clamp(0.0, 1.0) * f32::from(PEN_MAX_PRESSURE)).round();
+                                let scaled = Self::round_bounded_i32(
+                                    value.clamp(0.0, 1.0) * f32::from(PEN_MAX_PRESSURE),
+                                );
                                 self.pen.pressure = (scaled as u16).min(PEN_MAX_PRESSURE);
                             }
                             SDL_PEN_AXIS_XTILT => {
                                 let clamped =
                                     value.clamp(-f32::from(PEN_MAX_TILT), f32::from(PEN_MAX_TILT));
-                                self.pen.tilt_x = clamped.round() as i8;
+                                self.pen.tilt_x = Self::round_bounded_i32(clamped) as i8;
                             }
                             SDL_PEN_AXIS_YTILT => {
                                 let clamped =
                                     value.clamp(-f32::from(PEN_MAX_TILT), f32::from(PEN_MAX_TILT));
-                                self.pen.tilt_y = clamped.round() as i8;
+                                self.pen.tilt_y = Self::round_bounded_i32(clamped) as i8;
                             }
                             _ => {}
                         }
@@ -639,24 +773,6 @@ impl WorkInputTranslator {
             0
         };
 
-        let Some((x, y)) = map_point(raw_x, raw_y) else {
-            // H3: if pen tip or button lifted outside the mapped content area, still emit a
-            // terminal lift sample at the last valid coordinates so contact never sticks down.
-            if matches!(kind, SDL_EVENT_PEN_UP | SDL_EVENT_PEN_BUTTON_UP)
-                && let Some((lx, ly)) = self.pen.last_pos
-            {
-                return TranslatedPen::Sample(PenSample {
-                    x: lx,
-                    y: ly,
-                    pressure,
-                    tilt_x: self.pen.tilt_x.clamp(-PEN_MAX_TILT, PEN_MAX_TILT),
-                    tilt_y: self.pen.tilt_y.clamp(-PEN_MAX_TILT, PEN_MAX_TILT),
-                    buttons: self.pen.buttons & PEN_BUTTON_MASK,
-                    flags: self.pen.flags(true),
-                });
-            }
-            return TranslatedPen::Ignored;
-        };
         self.pen.last_pos = Some((x, y));
 
         TranslatedPen::Sample(PenSample {
@@ -718,9 +834,21 @@ impl WorkInputTranslator {
         down: bool,
         repeat: bool,
     ) -> Result<Option<InputId>, WindowError> {
+        let was_held =
+            sdl_scancode_to_hid(scancode).is_some_and(|code| self.held_remote_keys.contains(&code));
         let dispatch = self.translate_key_stateful(scancode, modifiers, down, repeat);
         for code in dispatch.modifier_releases {
-            let _ = controller.queue_key(u32::from(code), false);
+            if controller.queue_key(u32::from(code), false).is_err() {
+                self.held_remote_keys.insert(code);
+            }
+        }
+        let mut pushed_modifiers = Vec::new();
+        for code in dispatch.modifier_presses {
+            if controller.queue_key(u32::from(code), true).is_ok() {
+                pushed_modifiers.push(code);
+            } else {
+                self.held_remote_keys.remove(&code);
+            }
         }
         match dispatch.key {
             TranslatedKey::ReleaseInput => {
@@ -728,7 +856,21 @@ impl WorkInputTranslator {
                 Ok(None)
             }
             TranslatedKey::HidKey { code, down } => {
-                controller.queue_key(u32::from(code), down).map(Some)
+                match controller.queue_key(u32::from(code), down) {
+                    Ok(id) => Ok(Some(id)),
+                    Err(err) => {
+                        if was_held {
+                            self.held_remote_keys.insert(code);
+                        } else {
+                            self.held_remote_keys.remove(&code);
+                        }
+                        for mod_code in pushed_modifiers.into_iter().rev() {
+                            let _ = controller.queue_key(u32::from(mod_code), false);
+                            self.held_remote_keys.remove(&mod_code);
+                        }
+                        Err(err)
+                    }
+                }
             }
             TranslatedKey::Ignored => Ok(None),
         }
@@ -1484,5 +1626,268 @@ mod tests {
             .unwrap();
         assert!(tab_queued.is_none());
         assert!(translator.held_remote_keys().is_empty());
+    }
+
+    #[test]
+    fn smart_mode_buffers_gui_for_remote_chords_and_keeps_bare_win_and_win_tab_local() {
+        let mut translator = WorkInputTranslator::new();
+        translator
+            .shortcut_policy_mut()
+            .set_mode(WorkShortcutMode::Smart);
+
+        // 1. Bare Win tap stays completely local (zero remote keys emitted).
+        let bare_down =
+            translator.translate_key_stateful(SDL_SCANCODE_LGUI, SDL_KMOD_NONE, true, false);
+        assert_eq!(bare_down.key, TranslatedKey::Ignored);
+        assert!(bare_down.modifier_presses.is_empty());
+        assert!(bare_down.modifier_releases.is_empty());
+        assert!(translator.held_remote_keys().is_empty());
+        let bare_up =
+            translator.translate_key_stateful(SDL_SCANCODE_LGUI, SDL_KMOD_NONE, false, false);
+        assert_eq!(bare_up.key, TranslatedKey::Ignored);
+        assert!(translator.held_remote_keys().is_empty());
+
+        // 2. Win+E buffers LGUI down, then flushes LGUI down ahead of E down so remote PC
+        //    receives Win+E instead of a bare 'e', and releases both cleanly on key-up.
+        let gui_down =
+            translator.translate_key_stateful(SDL_SCANCODE_LGUI, SDL_KMOD_NONE, true, false);
+        assert_eq!(gui_down.key, TranslatedKey::Ignored);
+        let e_down = translator.translate_key_stateful(SDL_SCANCODE_E, SDL_KMOD_LGUI, true, false);
+        assert_eq!(e_down.modifier_presses, vec![0xE3]);
+        assert_eq!(
+            e_down.key,
+            TranslatedKey::HidKey {
+                code: 0x08,
+                down: true
+            }
+        );
+        assert!(translator.held_remote_keys().contains(&0xE3));
+        assert!(translator.held_remote_keys().contains(&0x08));
+
+        // Release LGUI first, then E (out-of-order): both emit key-up and clear cleanly.
+        let gui_up =
+            translator.translate_key_stateful(SDL_SCANCODE_LGUI, SDL_KMOD_NONE, false, false);
+        assert_eq!(
+            gui_up.key,
+            TranslatedKey::HidKey {
+                code: 0xE3,
+                down: false
+            }
+        );
+        let e_up = translator.translate_key_stateful(SDL_SCANCODE_E, SDL_KMOD_NONE, false, false);
+        assert_eq!(
+            e_up.key,
+            TranslatedKey::HidKey {
+                code: 0x08,
+                down: false
+            }
+        );
+        assert!(translator.held_remote_keys().is_empty());
+
+        // 3. Win+Arrow (Right) flushes RGUI down before Right Arrow.
+        let rgui_down =
+            translator.translate_key_stateful(SDL_SCANCODE_RGUI, SDL_KMOD_NONE, true, false);
+        assert_eq!(rgui_down.key, TranslatedKey::Ignored);
+        let right_down =
+            translator.translate_key_stateful(SDL_SCANCODE_RIGHT, SDL_KMOD_RGUI, true, false);
+        assert_eq!(right_down.modifier_presses, vec![0xE7]);
+        assert_eq!(
+            right_down.key,
+            TranslatedKey::HidKey {
+                code: 0x4F,
+                down: true
+            }
+        );
+        let _ = translator.translate_key_stateful(SDL_SCANCODE_RIGHT, SDL_KMOD_RGUI, false, false);
+        let rgui_up =
+            translator.translate_key_stateful(SDL_SCANCODE_RGUI, SDL_KMOD_NONE, false, false);
+        assert_eq!(
+            rgui_up.key,
+            TranslatedKey::HidKey {
+                code: 0xE7,
+                down: false
+            }
+        );
+        assert!(translator.held_remote_keys().is_empty());
+
+        // 4. Win+Tab discards buffered LGUI and stays completely local.
+        let _ = translator.translate_key_stateful(SDL_SCANCODE_LGUI, SDL_KMOD_NONE, true, false);
+        let tab_down =
+            translator.translate_key_stateful(SDL_SCANCODE_TAB, SDL_KMOD_LGUI, true, false);
+        assert_eq!(tab_down.key, TranslatedKey::Ignored);
+        assert!(tab_down.modifier_presses.is_empty());
+        assert!(translator.held_remote_keys().is_empty());
+        let tab_up =
+            translator.translate_key_stateful(SDL_SCANCODE_TAB, SDL_KMOD_LGUI, false, false);
+        assert_eq!(tab_up.key, TranslatedKey::Ignored);
+        let gui_up2 =
+            translator.translate_key_stateful(SDL_SCANCODE_LGUI, SDL_KMOD_NONE, false, false);
+        assert_eq!(gui_up2.key, TranslatedKey::Ignored);
+
+        // 5. Missed LGUI-up followed by plain 'a' (no GUI modifier) discards stale buffered LGUI.
+        let _ = translator.translate_key_stateful(SDL_SCANCODE_LGUI, SDL_KMOD_NONE, true, false);
+        let a_down = translator.translate_key_stateful(SDL_SCANCODE_A, SDL_KMOD_NONE, true, false);
+        assert!(a_down.modifier_presses.is_empty());
+        assert_eq!(
+            a_down.key,
+            TranslatedKey::HidKey {
+                code: 0x04,
+                down: true
+            }
+        );
+        assert!(!translator.held_remote_keys().contains(&0xE3));
+    }
+
+    #[test]
+    fn smart_gui_survives_local_volume_keys_and_ignores_unmapped_keys() {
+        let mut translator = WorkInputTranslator::new();
+        translator
+            .shortcut_policy_mut()
+            .set_mode(WorkShortcutMode::Smart);
+
+        // 1. Win + local Volume Up + E still flushes LGUI ahead of E (Win+E).
+        let gui_down =
+            translator.translate_key_stateful(SDL_SCANCODE_LGUI, SDL_KMOD_NONE, true, false);
+        assert_eq!(gui_down.key, TranslatedKey::Ignored);
+        assert!(gui_down.modifier_presses.is_empty());
+
+        let vol_down =
+            translator.translate_key_stateful(SDL_SCANCODE_VOLUMEUP, SDL_KMOD_LGUI, true, false);
+        assert_eq!(vol_down.key, TranslatedKey::Ignored);
+        assert!(vol_down.modifier_presses.is_empty());
+        assert!(translator.held_remote_keys().is_empty());
+
+        let vol_up =
+            translator.translate_key_stateful(SDL_SCANCODE_VOLUMEUP, SDL_KMOD_LGUI, false, false);
+        assert_eq!(vol_up.key, TranslatedKey::Ignored);
+
+        let e_down = translator.translate_key_stateful(SDL_SCANCODE_E, SDL_KMOD_LGUI, true, false);
+        assert_eq!(e_down.modifier_presses, vec![0xE3]);
+        assert_eq!(
+            e_down.key,
+            TranslatedKey::HidKey {
+                code: 0x08,
+                down: true
+            }
+        );
+        assert!(translator.held_remote_keys().contains(&0xE3));
+        assert!(translator.held_remote_keys().contains(&0x08));
+
+        let _ = translator.translate_key_stateful(SDL_SCANCODE_E, SDL_KMOD_LGUI, false, false);
+        let gui_up =
+            translator.translate_key_stateful(SDL_SCANCODE_LGUI, SDL_KMOD_NONE, false, false);
+        assert_eq!(
+            gui_up.key,
+            TranslatedKey::HidKey {
+                code: 0xE3,
+                down: false
+            }
+        );
+        assert!(translator.held_remote_keys().is_empty());
+
+        // 2. Win + unmapped scancode (code.is_none()) must NEVER emit an orphaned remote Win key
+        //    and must keep pending_smart_gui intact for a subsequent mapped key.
+        let _ = translator.translate_key_stateful(SDL_SCANCODE_LGUI, SDL_KMOD_NONE, true, false);
+        let unmapped = SDL_Scancode(400);
+        assert_eq!(sdl_scancode_to_hid(unmapped), None);
+        let unmapped_down = translator.translate_key_stateful(unmapped, SDL_KMOD_LGUI, true, false);
+        assert_eq!(unmapped_down.key, TranslatedKey::Ignored);
+        assert!(
+            unmapped_down.modifier_presses.is_empty(),
+            "unmapped key must not emit an orphaned remote Win press"
+        );
+        assert!(translator.held_remote_keys().is_empty());
+
+        let e_after_unmapped =
+            translator.translate_key_stateful(SDL_SCANCODE_E, SDL_KMOD_LGUI, true, false);
+        assert_eq!(e_after_unmapped.modifier_presses, vec![0xE3]);
+        assert_eq!(
+            e_after_unmapped.key,
+            TranslatedKey::HidKey {
+                code: 0x08,
+                down: true
+            }
+        );
+        let _ = translator.translate_key_stateful(SDL_SCANCODE_E, SDL_KMOD_LGUI, false, false);
+        let _ = translator.translate_key_stateful(SDL_SCANCODE_LGUI, SDL_KMOD_NONE, false, false);
+        assert!(translator.held_remote_keys().is_empty());
+    }
+
+    #[test]
+    fn out_of_bounds_pen_down_does_not_latch_tip_or_pressure() {
+        let mut translator = WorkInputTranslator::new();
+        let down = SDL_Event {
+            ptouch: SDL_PenTouchEvent {
+                r#type: SDL_EVENT_PEN_DOWN,
+                which: SDL_PenID(7),
+                pen_state: SDL_PEN_INPUT_DOWN,
+                x: -10.0,
+                y: 20.0,
+                eraser: false,
+                down: true,
+                ..Default::default()
+            },
+        };
+        assert!(matches!(
+            translator.translate_sdl_pen(&down, |_, _| None),
+            TranslatedPen::Ignored
+        ));
+        assert!(!translator.has_active_pen());
+
+        let hover = SDL_Event {
+            pmotion: SDL_PenMotionEvent {
+                r#type: SDL_EVENT_PEN_MOTION,
+                which: SDL_PenID(7),
+                pen_state: SDL_PenInputFlags(0),
+                x: 100.0,
+                y: 120.0,
+                ..Default::default()
+            },
+        };
+        match translator.translate_sdl_pen(&hover, |x, y| Some((x as u32, y as u32))) {
+            TranslatedPen::Sample(s) => {
+                assert_eq!(s.pressure, 0);
+                assert_eq!(s.buttons & PEN_BUTTON_TIP, 0);
+                assert_eq!((s.x, s.y), (100, 120));
+            }
+            _ => panic!("expected in-bounds hover sample"),
+        }
+    }
+
+    #[test]
+    fn queue_sdl_key_rolls_back_smart_modifier_on_queue_error() {
+        let mut translator = WorkInputTranslator::new();
+        translator
+            .shortcut_policy_mut()
+            .set_mode(WorkShortcutMode::Smart);
+        let (mut controller, _surface) = ready_controller();
+        // Press LGUI (deferred in Smart mode).
+        assert_eq!(
+            translator.queue_sdl_key(
+                &mut controller,
+                SDL_SCANCODE_LGUI,
+                SDL_KMOD_NONE,
+                true,
+                false
+            ),
+            Ok(None)
+        );
+        // Fill the pending input queue to capacity, then free exactly one slot so LGUI down
+        // succeeds and E down fails with QueueFull.
+        let mut first = None;
+        while let Ok(id) = controller.queue_key(0x04, true) {
+            if first.is_none() {
+                first = Some(id);
+            }
+        }
+        let freed = first.expect("queued at least one key");
+        controller.dispatch(freed).unwrap();
+        assert!(
+            translator
+                .queue_sdl_key(&mut controller, SDL_SCANCODE_E, SDL_KMOD_LGUI, true, false)
+                .is_err()
+        );
+        assert!(!translator.held_remote_keys().contains(&0xE3));
+        assert!(!translator.held_remote_keys().contains(&0x08));
     }
 }

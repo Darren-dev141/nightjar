@@ -225,19 +225,50 @@ fn another_devices_running_game_offers_play_and_quit_not_a_resume_the_pc_refuses
         uuid: "install-0".into(),
         ..game(1000)
     }]));
-    f.l.go(Screen::Game { host: id, app: 1000 });
+    f.l.go(Screen::Game {
+        host: id,
+        app: 1000,
+    });
     no_start(&f.settle());
-    assert!(!shows(&f, "Resume") && shows(&f, "Play") && shows(&f, "Quit game"), "{:?}", f.drawn);
-    let play = f.placed.iter().find(|(t, ..)| t == "Play").map(|p| p.1).expect("Play");
+    assert!(
+        !shows(&f, "Resume") && shows(&f, "Play") && shows(&f, "Quit game"),
+        "{:?}",
+        f.drawn
+    );
+    let play = f
+        .placed
+        .iter()
+        .find(|(t, ..)| t == "Play")
+        .map(|p| p.1)
+        .expect("Play");
     let commands = f.click_at(play.center(), egui::PointerButton::Primary);
     assert!(
-        commands.iter().any(|c| matches!(c, Command::Launch { app: 1000, resume: false, .. })),
+        commands.iter().any(|c| matches!(
+            c,
+            Command::Launch {
+                app: 1000,
+                resume: false,
+                ..
+            }
+        )),
         "Play starts it, not a resume"
     );
     // Its Quit game asks first, then names no running app: the app's recheck lets it go ahead.
-    let quit = f.placed.iter().find(|(t, ..)| t == "Quit game").map(|p| p.1).expect("Quit game");
+    let quit = f
+        .placed
+        .iter()
+        .find(|(t, ..)| t == "Quit game")
+        .map(|p| p.1)
+        .expect("Quit game");
     f.click_at(quit.center(), egui::PointerButton::Primary);
-    assert!(matches!(&f.l.dialog, Dialog::ConfirmQuit { start: None, named: None, .. }));
+    assert!(matches!(
+        &f.l.dialog,
+        Dialog::ConfirmQuit {
+            start: None,
+            named: None,
+            ..
+        }
+    ));
 }
 
 #[test]

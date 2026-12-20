@@ -108,7 +108,10 @@ pub fn nav_rail_rect(screen: Rect, safe: SafeAreaInsets, duo: Duo, tabs: usize) 
 /// the rail's own tabs keep their places whether or not a page has a Back, and no page's header row
 /// has to hold it. Not as high as it is wide: folded sideways, the camera can be right below it.
 pub fn rail_back_rect(rail: Rect, height: f32) -> Rect {
-    Rect::from_min_size(pos2(rail.left(), rail.bottom() + RAIL_BACK_GAP), egui::vec2(rail.width(), height))
+    Rect::from_min_size(
+        pos2(rail.left(), rail.bottom() + RAIL_BACK_GAP),
+        egui::vec2(rail.width(), height),
+    )
 }
 
 /// The strip outside `tab` up to the window's edge, which counts as the tab: the rail stands that
@@ -124,7 +127,11 @@ pub fn rail_touch_rect(screen: Rect, rail: Rect, tab: Rect) -> Rect {
 /// How far a page's scroll bar stands from the window's right edge on iPhone Duo: just outside the
 /// page's `right` margin where the rail or the camera strip takes that side, else at the edge.
 pub fn page_bar_margin(ctx: &Context, right: f32) -> f32 {
-    if safe_area(ctx).right >= CAMERA_STRIP { (right - 10.0).max(0.0) } else { 0.0 }
+    if safe_area(ctx).right >= CAMERA_STRIP {
+        (right - 10.0).max(0.0)
+    } else {
+        0.0
+    }
 }
 
 /// iPhone Duo's outer screen: the corner with the camera, at one end of the strip iOS keeps free
@@ -137,8 +144,16 @@ pub fn outer_camera(ctx: &Context, screen: Rect) -> Option<Rect> {
         return None;
     }
     let right = safe.right > safe.left;
-    let x = if right { screen.right() - strip } else { screen.left() };
-    let y = if right && screen.width() > screen.height() { screen.bottom() - strip } else { screen.top() };
+    let x = if right {
+        screen.right() - strip
+    } else {
+        screen.left()
+    };
+    let y = if right && screen.width() > screen.height() {
+        screen.bottom() - strip
+    } else {
+        screen.top()
+    };
     Some(Rect::from_min_size(pos2(x, y), Vec2::splat(strip)))
 }
 
@@ -153,7 +168,11 @@ impl MobileContext {
         if let Some(duo) = &mut self.duo {
             duo.rail_right = right;
             if screen.min_elem() >= 600.0 {
-                let side = if right { &mut self.safe.right } else { &mut self.safe.left };
+                let side = if right {
+                    &mut self.safe.right
+                } else {
+                    &mut self.safe.left
+                };
                 *side += RAIL_GAP + RAIL_W + RAIL_CLEAR;
             }
         }
@@ -199,7 +218,12 @@ pub fn duo_column_gap(ctx: &Context, screen: Rect) -> Option<egui::Rangef> {
 /// at each side of the fold. Elsewhere `None`, and a row divides its width as it likes.
 pub fn duo_columns(ctx: &Context, left: f32, right: f32) -> Option<[egui::Rangef; 2]> {
     let gap = duo_column_gap(ctx, ctx.content_rect())?;
-    (left < gap.min && gap.max < right).then(|| [egui::Rangef::new(left, gap.min), egui::Rangef::new(gap.max, right)])
+    (left < gap.min && gap.max < right).then(|| {
+        [
+            egui::Rangef::new(left, gap.min),
+            egui::Rangef::new(gap.max, right),
+        ]
+    })
 }
 
 /// The fold across iPhone Duo's inner screen while it stands half open like a laptop. A page with a
@@ -214,13 +238,19 @@ pub fn duo_dialog_room(ctx: &Context, size: Vec2) -> Rect {
     let mobile = mobile_context(ctx);
     let screen = ctx.content_rect();
     let room = screen.with_max_y((screen.bottom() - keyboard_inset_bottom(ctx)).max(screen.top()));
-    let Some(fold) = mobile.duo.and_then(|duo| duo.fold) else { return room };
+    let Some(fold) = mobile.duo.and_then(|duo| duo.fold) else {
+        return room;
+    };
     let pane = if fold.width() > fold.height() {
         room.with_max_y(room.bottom().min(fold.top()))
     } else {
         room.with_min_x(fold.right())
     };
-    if size.x <= pane.width() && size.y <= pane.height() { pane } else { room }
+    if size.x <= pane.width() && size.y <= pane.height() {
+        pane
+    } else {
+        room
+    }
 }
 
 /// Whether what has the focus shows it. Not on iPhone Duo while a finger works the launcher: each
@@ -288,7 +318,12 @@ pub fn keyboard_inset_bottom(ctx: &Context) -> f32 {
 /// Classifies a logical viewport size into [`FormFactor`] when running on iOS/iPadOS (`is_ios`).
 /// iPhones map to [`FormFactor::Phone`] (portrait bottom-sheet Control Center), while iPads and
 /// desktops map to [`FormFactor::Desktop`] (right-edge dock).
-pub fn classify_form_factor(is_ios: bool, is_pad: bool, width_pt: f32, height_pt: f32) -> FormFactor {
+pub fn classify_form_factor(
+    is_ios: bool,
+    is_pad: bool,
+    width_pt: f32,
+    height_pt: f32,
+) -> FormFactor {
     if !is_ios {
         return FormFactor::Desktop;
     }
@@ -338,57 +373,152 @@ mod tests {
     /// iPhone Duo's windows and insets as its simulator reports them (iOS 27.1).
     #[test]
     fn the_duo_rail_keeps_to_the_camera_strip_and_clear_of_the_camera() {
-        let safe = SafeAreaInsets { bottom: 34.0, ..SafeAreaInsets::ZERO };
+        let safe = SafeAreaInsets {
+            bottom: 34.0,
+            ..SafeAreaInsets::ZERO
+        };
         let upright = window(466.0, 678.0);
-        let rail = nav_rail_rect(upright, SafeAreaInsets { right: CAMERA, ..safe }, Duo::default(), 4);
+        let rail = nav_rail_rect(
+            upright,
+            SafeAreaInsets {
+                right: CAMERA,
+                ..safe
+            },
+            Duo::default(),
+            4,
+        );
         assert!(rail.left() >= 382.0 && rail.right() <= 466.0, "{rail:?}");
-        assert!(rail.top() > 82.0 && rail.bottom() < 678.0 - 34.0, "{rail:?}");
+        assert!(
+            rail.top() > 82.0 && rail.bottom() < 678.0 - 34.0,
+            "{rail:?}"
+        );
         let back = rail_back_rect(rail, 44.0);
-        assert_eq!((back.left(), back.right()), (rail.left(), rail.right()), "Back lines up with the rail");
-        assert!(back.top() > rail.bottom() && back.bottom() < 678.0 - 34.0 && back.left() >= 382.0, "{back:?}");
+        assert_eq!(
+            (back.left(), back.right()),
+            (rail.left(), rail.right()),
+            "Back lines up with the rail"
+        );
+        assert!(
+            back.top() > rail.bottom() && back.bottom() < 678.0 - 34.0 && back.left() >= 382.0,
+            "{back:?}"
+        );
         let turned = window(678.0, 466.0);
         for (left, right) in [(CAMERA, 0.0), (0.0, CAMERA)] {
-            let rail = nav_rail_rect(turned, SafeAreaInsets { left, right, ..safe }, Duo::default(), 4);
+            let rail = nav_rail_rect(
+                turned,
+                SafeAreaInsets {
+                    left,
+                    right,
+                    ..safe
+                },
+                Duo::default(),
+                4,
+            );
             assert!(rail.right() <= 84.0 || rail.left() >= 594.0, "{rail:?}");
-            assert!(rail.top() > 82.0 && rail.bottom() < 466.0 - 34.0, "the camera's corner: {rail:?}");
+            assert!(
+                rail.top() > 82.0 && rail.bottom() < 466.0 - 34.0,
+                "the camera's corner: {rail:?}"
+            );
             // Turned around, the camera's hole starts 400 points down.
-            assert!(rail_back_rect(rail, 44.0).bottom() <= 392.0, "Back keeps clear of the camera too");
+            assert!(
+                rail_back_rect(rail, 44.0).bottom() <= 392.0,
+                "Back keeps clear of the camera too"
+            );
         }
     }
 
     #[test]
     fn the_duo_rail_stands_by_the_thumb_inside_and_below_the_fold() {
-        let safe = SafeAreaInsets { bottom: 34.0, left: RAIL_GAP + RAIL_W, ..SafeAreaInsets::ZERO };
+        let safe = SafeAreaInsets {
+            bottom: 34.0,
+            left: RAIL_GAP + RAIL_W,
+            ..SafeAreaInsets::ZERO
+        };
         let screen = window(669.0, 951.0);
         let fold = Rect::from_min_size(pos2(0.0, 455.5), vec2(669.0, 40.0));
-        let rail = nav_rail_rect(screen, safe, Duo { fold: Some(fold), ..Duo::default() }, 4);
+        let rail = nav_rail_rect(
+            screen,
+            safe,
+            Duo {
+                fold: Some(fold),
+                ..Duo::default()
+            },
+            4,
+        );
         assert!(rail.left() >= 0.0 && rail.right() <= safe.left, "{rail:?}");
-        assert!(rail.top() > fold.bottom() && rail.bottom() < 951.0 - 34.0, "{rail:?}");
-        assert!(rail_back_rect(rail, 44.0).bottom() < 951.0 - 34.0, "Back fits under it too");
+        assert!(
+            rail.top() > fold.bottom() && rail.bottom() < 951.0 - 34.0,
+            "{rail:?}"
+        );
+        assert!(
+            rail_back_rect(rail, 44.0).bottom() < 951.0 - 34.0,
+            "Back fits under it too"
+        );
         // The same at the other edge when the player wants it there.
-        let safe = SafeAreaInsets { bottom: 34.0, right: RAIL_GAP + RAIL_W, ..SafeAreaInsets::ZERO };
-        let right = nav_rail_rect(screen, safe, Duo { fold: Some(fold), rail_right: true, ..Duo::default() }, 4);
-        assert!(right.right() <= screen.right() && right.left() >= screen.right() - safe.right, "{right:?}");
-        assert_eq!((right.top(), screen.right() - right.right()), (rail.top(), rail.left()));
+        let safe = SafeAreaInsets {
+            bottom: 34.0,
+            right: RAIL_GAP + RAIL_W,
+            ..SafeAreaInsets::ZERO
+        };
+        let right = nav_rail_rect(
+            screen,
+            safe,
+            Duo {
+                fold: Some(fold),
+                rail_right: true,
+                ..Duo::default()
+            },
+            4,
+        );
+        assert!(
+            right.right() <= screen.right() && right.left() >= screen.right() - safe.right,
+            "{right:?}"
+        );
+        assert_eq!(
+            (right.top(), screen.right() - right.right()),
+            (rail.top(), rail.left())
+        );
     }
 
     #[test]
     fn the_strip_outside_the_rail_is_the_rails_and_the_scroll_bar_stands_inside_it() {
         let screen = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(466.0, 678.0));
-        let safe = SafeAreaInsets { right: 84.0, ..SafeAreaInsets::ZERO };
+        let safe = SafeAreaInsets {
+            right: 84.0,
+            ..SafeAreaInsets::ZERO
+        };
         let rail = nav_rail_rect(screen, safe, Duo::default(), 4);
         let touch = rail_touch_rect(screen, rail, rail.shrink(4.0));
         assert_eq!(touch.right(), screen.right());
         assert_eq!(touch.left(), rail.left() + 4.0);
         let ctx = Context::default();
-        set_mobile_context(&ctx, MobileContext { safe, duo: Some(Duo::default()), ..MobileContext::default() });
+        set_mobile_context(
+            &ctx,
+            MobileContext {
+                safe,
+                duo: Some(Duo::default()),
+                ..MobileContext::default()
+            },
+        );
         let (_, right) = page_sides(&ctx, 24.0);
-        assert!(screen.right() - page_bar_margin(&ctx, right) <= rail.left(), "the bar is clear of the rail");
+        assert!(
+            screen.right() - page_bar_margin(&ctx, right) <= rail.left(),
+            "the bar is clear of the rail"
+        );
         // A rail at the left leaves the right edge to the bar.
-        set_mobile_context(&ctx, MobileContext { duo: Some(Duo::default()), ..MobileContext::default() });
+        set_mobile_context(
+            &ctx,
+            MobileContext {
+                duo: Some(Duo::default()),
+                ..MobileContext::default()
+            },
+        );
         assert_eq!(page_bar_margin(&ctx, 24.0), 0.0);
         let left = Rect::from_min_size(pos2(12.0, 200.0), rail.size());
-        assert_eq!(rail_touch_rect(screen, left, left.shrink(4.0)).left(), screen.left());
+        assert_eq!(
+            rail_touch_rect(screen, left, left.shrink(4.0)).left(),
+            screen.left()
+        );
     }
 
     /// Rows stand at the two sides of an open Duo's fold; anywhere else a row divides itself.
@@ -396,52 +526,117 @@ mod tests {
     fn only_an_open_duo_held_sideways_puts_a_row_at_both_sides_of_the_fold() {
         let ctx = Context::default();
         let columns = |size: egui::Vec2, duo: Option<Duo>| {
-            set_mobile_context(&ctx, MobileContext { duo, ..MobileContext::default() });
+            set_mobile_context(
+                &ctx,
+                MobileContext {
+                    duo,
+                    ..MobileContext::default()
+                },
+            );
             let mut found = None;
-            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), size)), ..Default::default() };
-            let mut out = ctx.run_ui(input, |ui| found = duo_columns(ui.ctx(), 94.0, size.x - 36.0));
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), size)),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                found = duo_columns(ui.ctx(), 94.0, size.x - 36.0)
+            });
             out.textures_delta.clear();
             found
         };
         let [left, right] = columns(vec2(951.0, 669.0), Some(Duo::default())).expect("two columns");
-        assert_eq!((left.min, left.max, right.min, right.max), (94.0, 455.5, 495.5, 915.0));
-        assert_eq!(columns(vec2(669.0, 951.0), Some(Duo::default())), None, "held upright");
-        assert_eq!(columns(vec2(466.0, 678.0), Some(Duo::default())), None, "closed");
+        assert_eq!(
+            (left.min, left.max, right.min, right.max),
+            (94.0, 455.5, 495.5, 915.0)
+        );
+        assert_eq!(
+            columns(vec2(669.0, 951.0), Some(Duo::default())),
+            None,
+            "held upright"
+        );
+        assert_eq!(
+            columns(vec2(466.0, 678.0), Some(Duo::default())),
+            None,
+            "closed"
+        );
         assert_eq!(columns(vec2(951.0, 669.0), None), None, "another device");
     }
 
     #[test]
     fn a_duo_dialog_stands_clear_of_the_keyboard_and_of_the_fold_when_it_fits() {
         let ctx = Context::default();
-        let room = |size: egui::Vec2, keyboard_bottom: f32, fold: Option<Rect>, dialog: egui::Vec2| {
-            set_mobile_context(&ctx, MobileContext { keyboard_bottom, duo: Some(Duo { fold, ..Duo::default() }), ..MobileContext::default() });
-            let mut found = Rect::NOTHING;
-            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), size)), ..Default::default() };
-            let mut out = ctx.run_ui(input, |ui| found = duo_dialog_room(ui.ctx(), dialog));
-            out.textures_delta.clear();
-            found
-        };
+        let room =
+            |size: egui::Vec2, keyboard_bottom: f32, fold: Option<Rect>, dialog: egui::Vec2| {
+                set_mobile_context(
+                    &ctx,
+                    MobileContext {
+                        keyboard_bottom,
+                        duo: Some(Duo {
+                            fold,
+                            ..Duo::default()
+                        }),
+                        ..MobileContext::default()
+                    },
+                );
+                let mut found = Rect::NOTHING;
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), size)),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| found = duo_dialog_room(ui.ctx(), dialog));
+                out.textures_delta.clear();
+                found
+            };
         let (wide, tall) = (vec2(951.0, 669.0), vec2(669.0, 951.0));
         let dialog = vec2(400.0, 200.0);
-        assert_eq!(room(wide, 264.0, None, dialog).bottom(), 405.0, "above the keyboard");
+        assert_eq!(
+            room(wide, 264.0, None, dialog).bottom(),
+            405.0,
+            "above the keyboard"
+        );
         let across = Rect::from_min_max(pos2(0.0, 455.0), pos2(669.0, 495.0));
-        assert_eq!(room(tall, 0.0, Some(across), dialog).bottom(), 455.0, "above the fold");
-        assert_eq!(room(tall, 0.0, Some(across), vec2(400.0, 600.0)).bottom(), 951.0, "too tall for a pane");
+        assert_eq!(
+            room(tall, 0.0, Some(across), dialog).bottom(),
+            455.0,
+            "above the fold"
+        );
+        assert_eq!(
+            room(tall, 0.0, Some(across), vec2(400.0, 600.0)).bottom(),
+            951.0,
+            "too tall for a pane"
+        );
         let upright = Rect::from_min_max(pos2(455.0, 0.0), pos2(495.0, 669.0));
-        assert_eq!(room(wide, 0.0, Some(upright), dialog).left(), 495.0, "right of the fold");
-        assert_eq!(room(wide, 0.0, Some(upright), vec2(475.0, 200.0)).left(), 0.0, "too wide for a pane");
+        assert_eq!(
+            room(wide, 0.0, Some(upright), dialog).left(),
+            495.0,
+            "right of the fold"
+        );
+        assert_eq!(
+            room(wide, 0.0, Some(upright), vec2(475.0, 200.0)).left(),
+            0.0,
+            "too wide for a pane"
+        );
     }
 
     #[test]
     fn a_finger_on_a_duo_draws_no_focus_ring_and_a_controller_does() {
         let ctx = Context::default();
         let rings = |duo: Option<Duo>| {
-            set_mobile_context(&ctx, MobileContext { duo, ..MobileContext::default() });
+            set_mobile_context(
+                &ctx,
+                MobileContext {
+                    duo,
+                    ..MobileContext::default()
+                },
+            );
             let mut out = Vec::new();
             super::super::glass::focus(&mut out, &ctx, window(100.0, 40.0), 8.0, false);
             !out.is_empty()
         };
-        assert!(!rings(Some(Duo { finger: true, ..Duo::default() })));
+        assert!(!rings(Some(Duo {
+            finger: true,
+            ..Duo::default()
+        })));
         assert!(rings(Some(Duo::default())));
         assert!(rings(None), "other devices keep theirs");
     }
@@ -449,14 +644,24 @@ mod tests {
     #[test]
     fn only_a_duo_gets_the_rail_and_its_room() {
         let ctx = Context::default();
-        let phone = MobileContext { touch_device: true, form: FormFactor::Phone, ..MobileContext::default() };
+        let phone = MobileContext {
+            touch_device: true,
+            form: FormFactor::Phone,
+            ..MobileContext::default()
+        };
         set_mobile_context(&ctx, phone);
         let screen = window(393.0, 852.0);
         assert!(uses_bottom_tab_bar(&ctx, screen));
         assert_eq!(page_sides(&ctx, 24.0), (24.0, 24.0));
         assert_eq!(phone.with_rail_room(vec2(744.0, 1133.0), true), phone);
         assert_eq!(duo_column_gap(&ctx, window(1133.0, 744.0)), None);
-        set_mobile_context(&ctx, MobileContext { duo: Some(Duo::default()), ..phone });
+        set_mobile_context(
+            &ctx,
+            MobileContext {
+                duo: Some(Duo::default()),
+                ..phone
+            },
+        );
         assert!(!uses_bottom_tab_bar(&ctx, screen));
     }
 
@@ -464,7 +669,15 @@ mod tests {
     fn a_tap_on_a_duo_never_shows_the_hover_look() {
         let hovered_with = |duo: Option<Duo>| {
             let ctx = Context::default();
-            set_mobile_context(&ctx, MobileContext { touch_device: true, form: FormFactor::Phone, duo, ..MobileContext::default() });
+            set_mobile_context(
+                &ctx,
+                MobileContext {
+                    touch_device: true,
+                    form: FormFactor::Phone,
+                    duo,
+                    ..MobileContext::default()
+                },
+            );
             let mut seen = false;
             for _ in 0..3 {
                 let input = egui::RawInput {
@@ -473,8 +686,15 @@ mod tests {
                     ..Default::default()
                 };
                 let mut output = ctx.run_ui(input, |ui| {
-                    let response = ui.interact(Rect::from_min_size(egui::Pos2::ZERO, vec2(100.0, 100.0)), egui::Id::unique("cover"), egui::Sense::CLICK);
-                    assert_eq!(super::super::glass::feel(&ctx, &response, 1.06, 1.03).hovered, shows_hover(&ctx, response.hovered()));
+                    let response = ui.interact(
+                        Rect::from_min_size(egui::Pos2::ZERO, vec2(100.0, 100.0)),
+                        egui::Id::unique("cover"),
+                        egui::Sense::CLICK,
+                    );
+                    assert_eq!(
+                        super::super::glass::feel(&ctx, &response, 1.06, 1.03).hovered,
+                        shows_hover(&ctx, response.hovered())
+                    );
                     seen = super::super::glass::feel(&ctx, &response, 1.06, 1.03).hovered;
                 });
                 output.textures_delta.clear();
@@ -487,10 +707,25 @@ mod tests {
 
     #[test]
     fn classify_form_factor_separates_desktop_iphone_and_ipad() {
-        assert_eq!(classify_form_factor(false, false, 390.0, 844.0), FormFactor::Desktop);
-        assert_eq!(classify_form_factor(true, false, 393.0, 852.0), FormFactor::Phone);
-        assert_eq!(classify_form_factor(true, false, 852.0, 393.0), FormFactor::Phone);
-        assert_eq!(classify_form_factor(true, true, 1024.0, 768.0), FormFactor::Desktop);
-        assert_eq!(classify_form_factor(true, false, 744.0, 1133.0), FormFactor::Desktop);
+        assert_eq!(
+            classify_form_factor(false, false, 390.0, 844.0),
+            FormFactor::Desktop
+        );
+        assert_eq!(
+            classify_form_factor(true, false, 393.0, 852.0),
+            FormFactor::Phone
+        );
+        assert_eq!(
+            classify_form_factor(true, false, 852.0, 393.0),
+            FormFactor::Phone
+        );
+        assert_eq!(
+            classify_form_factor(true, true, 1024.0, 768.0),
+            FormFactor::Desktop
+        );
+        assert_eq!(
+            classify_form_factor(true, false, 744.0, 1133.0),
+            FormFactor::Desktop
+        );
     }
 }

@@ -20,7 +20,7 @@ pub mod guests;
 pub mod hub;
 pub mod library;
 pub mod mcp_ipc;
-pub mod neural;
+pub mod monitor_switch;
 pub mod pairing;
 pub mod party_audio;
 pub mod power;
@@ -33,6 +33,7 @@ pub mod wake;
 pub mod wake_relay;
 pub mod workspace;
 pub mod workstation;
+pub mod workstation_agent;
 pub mod workstation_workspaces;
 
 /// The version this crate describes. It is also the `NativeApiVersion` value
@@ -54,9 +55,6 @@ pub mod feature {
     pub const SESSION_LAUNCHER: &str = "session.launcher";
     /// `Session::radeon_profile` is filled in, and apps carry a Radeon profile.
     pub const RADEON_PROFILE: &str = "radeon.profile";
-    /// [`crate::neural`]: `GET /neural` and `POST /neural/settings` turn a
-    /// game's frame generation on and off.
-    pub const NEURAL_FRAME_GENERATION: &str = "neural.frame_generation";
     /// `POST /session/couch-menu` opens and closes the menu the host draws into
     /// the stream (since 1.1.0).
     pub const COUCH_MENU: &str = "session.couch_menu";
@@ -146,4 +144,15 @@ pub mod feature {
     /// [`crate::privacy_curtain`]: `GET` and `POST /session/privacy-curtain` read and toggle
     /// the host's physical monitor privacy curtain (`off` / `blank` / `poster`).
     pub const PRIVACY_CURTAIN: &str = "session.privacy_curtain";
+    /// [`crate::monitor_switch`]: `GET /session/displays` lists active displays for live
+    /// mid-stream monitor switching and `POST /session/displays/switch` moves the caller's
+    /// eligible stream to a chosen display.
+    pub const MONITOR_SWITCH: &str = "session.monitor_switch";
+    /// [`crate::dvr`]: `GET /dvr/clips/{id}/content` streams a saved MP4 clip with RFC-9110
+    /// byte-range support (`Accept-Ranges: bytes`, `200`/`206`/`416`).
+    pub const DVR_DOWNLOAD: &str = "stream.dvr.download";
+    /// [`crate::workstation_agent`]: `GET` and `POST /workstation/agent` expose the host AI
+    /// agent safety HUD and remote human-supervision controls (`approve`, `deny`, `pause`,
+    /// `takeover`, `reset`).
+    pub const WORKSTATION_AGENT: &str = "workstation_agent";
 }

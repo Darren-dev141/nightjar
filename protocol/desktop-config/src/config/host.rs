@@ -119,7 +119,9 @@ impl HostRecord {
     }
 
     pub fn settings(&self, global: &Settings) -> Settings {
-        self.settings.as_ref().map_or_else(|| global.clone(), |own| own.apply(global))
+        self.settings
+            .as_ref()
+            .map_or_else(|| global.clone(), |own| own.apply(global))
     }
 
     /// True the first time `notice` is shown for this PC, and remembered (Android's `HostNotices.claim`).
@@ -141,7 +143,10 @@ impl HostRecord {
                 .filter(|(key, own)| key.starts_with(prefix) && !own.is_empty())
                 .count()
         };
-        (self.settings.as_ref().is_some_and(|own| !own.is_empty()), count("id:").max(count("uuid:")))
+        (
+            self.settings.as_ref().is_some_and(|own| !own.is_empty()),
+            count("id:").max(count("uuid:")),
+        )
     }
 
     /// Drops the PC's and its games' own settings, so they follow the profile or main settings.
@@ -378,7 +383,11 @@ pub fn source(
 }
 
 fn app_key(uuid: &str, id: i32) -> String {
-    if uuid.is_empty() { format!("id:{id}") } else { format!("uuid:{uuid}") }
+    if uuid.is_empty() {
+        format!("id:{id}")
+    } else {
+        format!("uuid:{uuid}")
+    }
 }
 
 /// The part of a manual address to correct before trying to reach the PC.
@@ -402,13 +411,25 @@ pub fn parse_manual_address(text: &str) -> Result<(String, Option<u16>), Address
     }
     let (host, port) = if let Some(rest) = text.strip_prefix('[') {
         let (host, tail) = rest.split_once(']').ok_or(Host)?;
-        (host, if tail.is_empty() { None } else { Some(tail.strip_prefix(':').ok_or(Host)?) })
-    } else if let Some((host, port)) = text.split_once(':') && !port.contains(':') {
+        (
+            host,
+            if tail.is_empty() {
+                None
+            } else {
+                Some(tail.strip_prefix(':').ok_or(Host)?)
+            },
+        )
+    } else if let Some((host, port)) = text.split_once(':')
+        && !port.contains(':')
+    {
         (host, Some(port))
     } else {
         (text, None)
     };
-    if host.is_empty() || host.contains(['[', ']']) || host.chars().any(|c| c.is_control() || c.is_whitespace()) {
+    if host.is_empty()
+        || host.contains(['[', ']'])
+        || host.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
         return Err(Host);
     }
     if host.contains(':') || text.starts_with('[') {

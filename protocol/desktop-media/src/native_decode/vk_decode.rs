@@ -2542,7 +2542,7 @@ impl Session {
             reserved2: 0,
             frame_num: info.frame_num as u16,
             idr_pic_id: info.idr_pic_id,
-            PicOrderCnt: [info.poc, info.poc + info.delta_poc_bottom],
+            PicOrderCnt: [info.poc, info.poc.saturating_add(info.delta_poc_bottom)],
         };
         let mut h264_picture = vk::VideoDecodeH264PictureInfoKHR::default()
             .std_picture_info(&std_picture)
@@ -2769,7 +2769,7 @@ fn build_setup_reference_info(
         flags,
         FrameNum: frame_num as u16,
         reserved: 0,
-        PicOrderCnt: [poc, poc + delta_poc_bottom],
+        PicOrderCnt: [poc, poc.saturating_add(delta_poc_bottom)],
     }
 }
 

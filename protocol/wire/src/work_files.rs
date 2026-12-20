@@ -7,7 +7,13 @@ use chacha20poly1305::{ChaCha20Poly1305, KeyInit, aead::AeadInPlace};
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+
+const _: fn() = || {
+    fn assert_zeroize_on_drop<T: ZeroizeOnDrop>() {}
+    assert_zeroize_on_drop::<ChaCha20Poly1305>();
+    assert_zeroize_on_drop::<Zeroizing<[u8; 32]>>();
+};
 
 const MAGIC: &[u8; 4] = b"RWFT";
 const VERSION: u8 = 1;
@@ -192,7 +198,11 @@ fn derive_key(
     mac.update(&request.file.size.to_le_bytes());
     mac.update(&request.file.sha256);
     mac.update(&request.offset.to_le_bytes());
-    Zeroizing::new(mac.finalize().into_bytes().into())
+    let mut out = Zeroizing::new([0u8; 32]);
+    let mut tag = mac.finalize().into_bytes();
+    out.copy_from_slice(&tag);
+    tag.as_mut_slice().zeroize();
+    out
 }
 
 fn nonce(sequence: u64) -> [u8; 12] {
@@ -219,7 +229,7 @@ fn check_ack(offset: u64, request: &Request) -> Result<(), Error> {
     Ok(())
 }
 
-fn encode_payload(record: &Record, request: &Request) -> Result<Zeroizing<Vec<u8>>, Error> {
+fn payload_len(record: &Record, request: &Request) -> Result<usize, Error> {
     match record {
         Record::Data { offset, bytes } => {
             let len = bytes.len();
@@ -227,39 +237,48 @@ fn encode_payload(record: &Record, request: &Request) -> Result<Zeroizing<Vec<u8
                 return Err(Error::Invalid);
             }
             check_data(*offset, len as u64, request)?;
-            let mut payload = Zeroizing::new(Vec::with_capacity(DATA_HEADER + len));
-            payload.push(KIND_DATA);
-            payload.extend_from_slice(&offset.to_le_bytes());
-            payload.extend_from_slice(&bytes[..]);
-            Ok(payload)
+            Ok(DATA_HEADER + len)
         }
         Record::Ack { offset } => {
             check_ack(*offset, request)?;
-            let mut payload = Zeroizing::new(Vec::with_capacity(1 + 8));
-            payload.push(KIND_ACK);
-            payload.extend_from_slice(&offset.to_le_bytes());
-            Ok(payload)
+            Ok(1 + 8)
         }
-        Record::Finish { sha256 } => {
-            let mut payload = Zeroizing::new(Vec::with_capacity(1 + 32));
-            payload.push(KIND_FINISH);
-            payload.extend_from_slice(sha256);
-            Ok(payload)
-        }
-        Record::Commit { sha256 } | Record::PublicationFailed { sha256 } => {
-            let mut payload = Zeroizing::new(Vec::with_capacity(1 + 32));
-            payload.push(if matches!(record, Record::Commit { .. }) {
-                KIND_COMMIT
-            } else {
-                KIND_PUBLICATION_FAILED
-            });
-            payload.extend_from_slice(sha256);
-            Ok(payload)
+        Record::Finish { .. } | Record::Commit { .. } | Record::PublicationFailed { .. } => {
+            Ok(1 + 32)
         }
     }
 }
 
-fn decode_payload(payload: &[u8], request: &Request) -> Result<Record, Error> {
+fn encode_payload_into(record: &Record, out: &mut Vec<u8>) {
+    match record {
+        Record::Data { offset, bytes } => {
+            out.push(KIND_DATA);
+            out.extend_from_slice(&offset.to_le_bytes());
+            out.extend_from_slice(&bytes[..]);
+        }
+        Record::Ack { offset } => {
+            out.push(KIND_ACK);
+            out.extend_from_slice(&offset.to_le_bytes());
+        }
+        Record::Finish { sha256 } => {
+            out.push(KIND_FINISH);
+            out.extend_from_slice(sha256);
+        }
+        Record::Commit { sha256 } | Record::PublicationFailed { sha256 } => {
+            out.push(if matches!(record, Record::Commit { .. }) {
+                KIND_COMMIT
+            } else {
+                KIND_PUBLICATION_FAILED
+            });
+            out.extend_from_slice(sha256);
+        }
+    }
+}
+
+fn decode_payload_owned(
+    mut payload: Zeroizing<Vec<u8>>,
+    request: &Request,
+) -> Result<Record, Error> {
     let kind = *payload.first().ok_or(Error::Invalid)?;
     match kind {
         KIND_DATA => {
@@ -267,11 +286,14 @@ fn decode_payload(payload: &[u8], request: &Request) -> Result<Record, Error> {
                 return Err(Error::Invalid);
             }
             let offset = u64::from_le_bytes(payload[1..9].try_into().unwrap());
-            let bytes = &payload[DATA_HEADER..];
-            check_data(offset, bytes.len() as u64, request)?;
+            let data_len = payload.len() - DATA_HEADER;
+            check_data(offset, data_len as u64, request)?;
+            payload.copy_within(DATA_HEADER.., 0);
+            payload[data_len..].zeroize();
+            payload.truncate(data_len);
             Ok(Record::Data {
                 offset,
-                bytes: Zeroizing::new(bytes.to_vec()),
+                bytes: payload,
             })
         }
         KIND_ACK => {
@@ -342,8 +364,8 @@ impl Invitation {
 /// One live route with its own derived keys and counters. The keys are wiped on
 /// poisoning and drop; neither endpoint can clone or format the channel.
 pub struct Channel {
-    send_key: [u8; 32],
-    recv_key: [u8; 32],
+    send_key: Zeroizing<[u8; 32]>,
+    recv_key: Zeroizing<[u8; 32]>,
     id: [u8; 16],
     generation: u64,
     role: Role,
@@ -369,39 +391,42 @@ impl Channel {
         generation: u64,
         request: Request,
     ) -> Result<(Self, Invitation), Error> {
-        let secret = Zeroizing::new(std::mem::take(secret));
-        if id == [0; 16] || generation == 0 || *secret == [0; 32] {
+        let mut secret_buf = Zeroizing::new([0u8; 32]);
+        secret_buf.copy_from_slice(secret);
+        secret.zeroize();
+        if id == [0; 16] || generation == 0 || *secret_buf == [0; 32] {
             return Err(Error::Invalid);
         }
         request.validate()?;
         let attachment = attachment_digest(attachment)?;
-        let host_key = derive_key(&secret, id, attachment, generation, request, Role::Host);
-        let client_key = derive_key(&secret, id, attachment, generation, request, Role::Client);
-        let create = |role| {
-            let (out, inbound) = match role {
-                Role::Host => (&*host_key, &*client_key),
-                Role::Client => (&*client_key, &*host_key),
-            };
-            let mut send_key = [0; 32];
-            send_key.copy_from_slice(out);
-            let mut recv_key = [0; 32];
-            recv_key.copy_from_slice(inbound);
-            Self {
-                send_key,
-                recv_key,
-                id,
-                generation,
-                role,
-                request,
-                sent: 0,
-                received: 0,
-                retired: false,
-            }
+        let host_key = derive_key(&secret_buf, id, attachment, generation, request, Role::Host);
+        let client_key = derive_key(
+            &secret_buf,
+            id,
+            attachment,
+            generation,
+            request,
+            Role::Client,
+        );
+        let mut host_recv = Zeroizing::new([0u8; 32]);
+        host_recv.copy_from_slice(&*client_key);
+        let mut client_recv = Zeroizing::new([0u8; 32]);
+        client_recv.copy_from_slice(&*host_key);
+        let create = |role, send_key, recv_key| Self {
+            send_key,
+            recv_key,
+            id,
+            generation,
+            role,
+            request,
+            sent: 0,
+            received: 0,
+            retired: false,
         };
         Ok((
-            create(Role::Host),
+            create(Role::Host, host_key, host_recv),
             Invitation {
-                receiver: create(Role::Client),
+                receiver: create(Role::Client, client_key, client_recv),
                 attachment: Zeroizing::new(attachment),
                 request,
             },
@@ -424,7 +449,7 @@ impl Channel {
         if !allowed(self.role, self.request.file.direction, record) {
             return Err(Error::Denied);
         }
-        let mut payload = encode_payload(record, &self.request)?;
+        let body_len = payload_len(record, &self.request)?;
         let seq = match self.sent.checked_add(1) {
             Some(seq) => seq,
             None => {
@@ -432,30 +457,29 @@ impl Channel {
                 return Err(Error::Stale);
             }
         };
-        let mut header = [0u8; HEADER];
-        header[..4].copy_from_slice(MAGIC);
-        header[4..8].copy_from_slice(&[
+        let mut record_bytes = Vec::with_capacity(HEADER + body_len + TAG);
+        record_bytes.extend_from_slice(MAGIC);
+        record_bytes.extend_from_slice(&[
             VERSION,
             self.request.file.direction as u8,
             self.role as u8,
             0,
         ]);
-        header[8..16].copy_from_slice(&self.generation.to_le_bytes());
-        header[16..32].copy_from_slice(&self.id);
-        header[32..40].copy_from_slice(&seq.to_le_bytes());
+        record_bytes.extend_from_slice(&self.generation.to_le_bytes());
+        record_bytes.extend_from_slice(&self.id);
+        record_bytes.extend_from_slice(&seq.to_le_bytes());
+        encode_payload_into(record, &mut record_bytes);
+        let (header, body) = record_bytes.split_at_mut(HEADER);
+        let cipher = ChaCha20Poly1305::new((&*self.send_key).into());
         let nonce = nonce(seq);
-        let cipher = ChaCha20Poly1305::new((&self.send_key).into());
-        let tag = match cipher.encrypt_in_place_detached((&nonce).into(), &header, &mut payload[..])
-        {
+        let tag = match cipher.encrypt_in_place_detached((&nonce).into(), header, body) {
             Ok(tag) => tag,
             Err(_) => {
+                body.zeroize();
                 self.retire();
                 return Err(Error::Invalid);
             }
         };
-        let mut record_bytes = Vec::with_capacity(HEADER + payload.len() + TAG);
-        record_bytes.extend_from_slice(&header);
-        record_bytes.extend_from_slice(&payload[..]);
         record_bytes.extend_from_slice(&tag);
         self.sent = seq;
         Ok(record_bytes)
@@ -496,12 +520,12 @@ impl Channel {
         }
         let (ciphertext, tag) = body.split_at(body.len() - TAG);
         let mut plaintext = Zeroizing::new(ciphertext.to_vec());
+        let cipher = ChaCha20Poly1305::new((&*self.recv_key).into());
         let nonce = nonce(seq);
-        let cipher = ChaCha20Poly1305::new((&self.recv_key).into());
         cipher
             .decrypt_in_place_detached((&nonce).into(), header, &mut plaintext[..], tag.into())
             .map_err(|_| Error::Invalid)?;
-        let record = decode_payload(&plaintext[..], &self.request)?;
+        let record = decode_payload_owned(plaintext, &self.request)?;
         if !allowed(sender, self.request.file.direction, &record) {
             return Err(Error::Denied);
         }
@@ -1375,8 +1399,8 @@ mod tests {
                     Error::Invalid | Error::Stale
                 ));
                 assert!(receiver.retired);
-                assert_eq!(receiver.send_key, [0; 32]);
-                assert_eq!(receiver.recv_key, [0; 32]);
+                assert_eq!(*receiver.send_key, [0; 32]);
+                assert_eq!(*receiver.recv_key, [0; 32]);
                 assert_eq!(error(receiver.open(&record)), Error::Unavailable);
                 assert_eq!(
                     error(receiver.seal(&Record::Ack { offset: 4 })),
@@ -1469,7 +1493,7 @@ mod tests {
             header[32..40].copy_from_slice(&seq.to_le_bytes());
             let mut data = Zeroizing::new(payload.to_vec());
             let nonce = nonce(seq);
-            let cipher = ChaCha20Poly1305::new((&channel.send_key).into());
+            let cipher = ChaCha20Poly1305::new((&*channel.send_key).into());
             let tag = cipher
                 .encrypt_in_place_detached((&nonce).into(), &header, &mut data[..])
                 .unwrap();
@@ -1551,7 +1575,7 @@ mod tests {
             Error::Stale
         );
         assert!(host.retired);
-        assert_eq!(host.send_key, [0; 32]);
+        assert_eq!(*host.send_key, [0; 32]);
         assert_data(client.open(&last).unwrap(), 0, b"aa");
         assert_eq!(client.received, u64::MAX);
         assert_eq!(error(client.open(&last)), Error::Stale);

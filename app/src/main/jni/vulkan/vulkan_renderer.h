@@ -171,6 +171,11 @@ public:
     bool frontBufferUnavailable() const { return frontBufferUnavailable_; }
     // The swapchain is a front buffer
     bool frontBufferActive() const { return frontBuffer_; }
+    // The swapchain is a front buffer, compression disable was requested, and the driver did not
+    // confirm framebuffer compression is disabled (e.g. Adreno UBWC stayed active).
+    bool frontBufferCompressionUnconfirmed() const {
+        return frontBufferCompressionUnconfirmed_.load(std::memory_order_acquire);
+    }
     // The PC sends HDR, but the surface took no HDR format or dataspace, so it is tone mapped to SDR
     bool hdrToneMapped() const { return hdrToneMapped_; }
     // Frame Warp is drawn: the stream asked for it and its pass was set up (init())
@@ -434,6 +439,7 @@ private:
     std::atomic<bool> gpuDecodeWait_ {false};
     std::atomic<bool> frontBuffer_ {false};
     std::atomic<bool> frontBufferUnavailable_ {false};
+    std::atomic<bool> frontBufferCompressionUnconfirmed_ {false};
     // The continuous-refresh image stays acquired until the swapchain is retired.
     VkImage sharedImage_ = VK_NULL_HANDLE;
     bool sharedImagePresented_ = false;

@@ -223,19 +223,39 @@ impl Tunnel {
                 match end.socket.recv_from(&mut slot[payload_start..payload_end]) {
                     Ok((length, from)) => {
                         consecutive_errors = 0;
-                        lengths[count] = length;
-                        count += 1;
-                        if matches!(&self.shared.bridge, Bridge::Device { .. }) {
-                            // Replies go back to wherever the client last sent from.
-                            if last_client != Some(from) {
-                                last_client = Some(from);
-                                end.client.store(Some(from));
+                        match &self.shared.bridge {
+                            Bridge::Device { .. } => {
+                                // Replies go back to wherever the client last sent from.
+                                if last_client != Some(from) {
+                                    last_client = Some(from);
+                                    end.client.store(Some(from));
+                                }
+                                let now = self.shared.node.now();
+                                if self.shared.last_used.load(Ordering::Relaxed) < now {
+                                    self.shared.last_used.fetch_max(now, Ordering::Relaxed);
+                                }
                             }
-                            let now = self.shared.node.now();
-                            if self.shared.last_used.load(Ordering::Relaxed) < now {
-                                self.shared.last_used.fetch_max(now, Ordering::Relaxed);
+                            Bridge::Host {
+                                service,
+                                source,
+                                ports,
+                                ..
+                            } => {
+                                // Only accept datagrams from the local host service on this
+                                // channel's bound port, rejecting LAN/local UDP injection.
+                                let sender = node::unmap_ipv4(from);
+                                let ip_ok = sender.ip() == *service
+                                    || sender.ip() == *source
+                                    || (service.is_loopback() && sender.ip().is_loopback());
+                                let port_ok = media_port(ports, channel)
+                                    .is_some_and(|port| port != 0 && sender.port() == port);
+                                if !ip_ok || !port_ok {
+                                    continue;
+                                }
                             }
                         }
+                        lengths[count] = length;
+                        count += 1;
                     }
                     Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                         // Queue drained: no spin and no error backoff for WouldBlock.
@@ -291,9 +311,9 @@ impl Tunnel {
         };
         let to = match &self.shared.bridge {
             Bridge::Device { .. } => end.client.load(),
-            Bridge::Host { service, ports, .. } => {
-                media_port(ports, channel).map(|port| SocketAddr::new(*service, port))
-            }
+            Bridge::Host { service, ports, .. } => media_port(ports, channel)
+                .filter(|port| *port != 0)
+                .map(|port| SocketAddr::new(*service, port)),
         };
         if let Some(to) = to
             && let Err(error) = end.socket.send_to(payload, to)
@@ -358,8 +378,9 @@ impl Tunnel {
             }
             self.dispatch();
             if self.transmit() == Some(0) {
-                // The stream layer died: its event closes the path.
-                self.dispatch();
+                // The stream layer died: close even if receive queue backpressure is active.
+                self.close("the other side stopped answering");
+                return;
             }
             self.sleep();
         }

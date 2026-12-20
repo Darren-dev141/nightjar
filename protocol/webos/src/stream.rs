@@ -383,7 +383,8 @@ fn offered_formats(codec: Codec, hdr: bool) -> u32 {
 pub fn start(client: Result<HostClient, String>, request: Request, events: Sender<Event>, interrupt: Interrupt) {
     let session_id = request.session_id;
     let connect_guard = connect_gate().begin_stop();
-    std::thread::Builder::new()
+    let spawn_events = events.clone();
+    if let Err(e) = std::thread::Builder::new()
         .name("connect".into())
         .spawn(move || {
             let _connect_guard = connect_guard;
@@ -418,7 +419,15 @@ pub fn start(client: Result<HostClient, String>, request: Request, events: Sende
                 }
             }
         })
-        .expect("connect thread");
+    {
+        send_event(
+            &spawn_events,
+            Event::StreamFailed {
+                session_id,
+                message: format!("The stream could not start: {e}"),
+            },
+        );
+    }
 }
 
 fn connect(

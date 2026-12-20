@@ -13,9 +13,9 @@ use std::time::{Duration, Instant};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, TextureId, Vec2};
 use sdl3_sys::everything::*;
 
-#[cfg(test)]
-use crate::live_glass::{Stage, LIVE_BACKDROP};
 use crate::live_glass::{self, Chain, Glass, Tier};
+#[cfg(test)]
+use crate::live_glass::{LIVE_BACKDROP, Stage};
 
 /// A text field's keyboard on tvOS (`Gui::text_field`).
 #[derive(Clone, Copy, Debug, Default)]
@@ -127,13 +127,24 @@ struct OverlayShown {
 /// Whether an overlay pass runs egui, or repaints the shapes the last pass drew. Egui runs when a
 /// screen that takes input is up (`live`), when input reached egui, when egui asked for another
 /// pass, or when what the pass draws (`digest`, against `shown`) differs from the last one's.
-pub fn overlay_must_run(shown: Option<u64>, digest: u64, live: bool, input: bool, animating: bool) -> bool {
+pub fn overlay_must_run(
+    shown: Option<u64>,
+    digest: u64,
+    live: bool,
+    input: bool,
+    animating: bool,
+) -> bool {
     live || input || animating || shown != Some(digest)
 }
 
 /// Whether a pass that ran egui can skip painting because the KMS overlay plane already shows
 /// exactly these shapes: the plane keeps its frame, the shapes print as before, no texture changed.
-pub fn overlay_paint_skippable(keeps_frame: bool, shown: Option<u64>, print: u64, textures: bool) -> bool {
+pub fn overlay_paint_skippable(
+    keeps_frame: bool,
+    shown: Option<u64>,
+    print: u64,
+    textures: bool,
+) -> bool {
     keeps_frame && !textures && shown == Some(print)
 }
 
@@ -145,7 +156,9 @@ pub fn clipboard_text() -> Option<String> {
         if text.is_null() {
             return None;
         }
-        let pasted = std::ffi::CStr::from_ptr(text).to_string_lossy().into_owned();
+        let pasted = std::ffi::CStr::from_ptr(text)
+            .to_string_lossy()
+            .into_owned();
         SDL_free(text.cast());
         Some(pasted).filter(|t| !t.is_empty())
     }
@@ -167,7 +180,10 @@ impl Scale {
         // SAFETY: a live window.
         let (display, density) = unsafe {
             SDL_GetWindowSize(window, &mut w, &mut h);
-            (SDL_GetWindowDisplayScale(window), SDL_GetWindowPixelDensity(window))
+            (
+                SDL_GetWindowDisplayScale(window),
+                SDL_GetWindowPixelDensity(window),
+            )
         };
         let density = if density > 0.0 { density } else { 1.0 };
         let pixels_per_point = if display > 0.0 { display } else { density };
@@ -208,9 +224,20 @@ fn monitor_size(window: *mut SDL_Window, scale: &Scale) -> Option<Vec2> {
             return None;
         }
         let mode = &*mode;
-        let density = if mode.pixel_density > 0.0 { mode.pixel_density } else { 1.0 };
-        let points = if scale.pixels_per_point > 0.0 { scale.pixels_per_point } else { 1.0 };
-        Some(Vec2::new(mode.w.max(0) as f32 * density / points, mode.h.max(0) as f32 * density / points))
+        let density = if mode.pixel_density > 0.0 {
+            mode.pixel_density
+        } else {
+            1.0
+        };
+        let points = if scale.pixels_per_point > 0.0 {
+            scale.pixels_per_point
+        } else {
+            1.0
+        };
+        Some(Vec2::new(
+            mode.w.max(0) as f32 * density / points,
+            mode.h.max(0) as f32 * density / points,
+        ))
     }
 }
 
@@ -326,9 +353,13 @@ fn follow_focus_inset(ui: &mut egui::Ui, last: &mut Option<egui::Id>, top_inset:
     }
     *last = focused;
     if let Some(response) = focused.and_then(|id| ui.ctx().read_response(id))
-        && holds(ui, &response) {
-            ui.scroll_to_rect(response.rect.with_min_y(response.rect.top() - top_inset), None);
-        }
+        && holds(ui, &response)
+    {
+        ui.scroll_to_rect(
+            response.rect.with_min_y(response.rect.top() - top_inset),
+            None,
+        );
+    }
 }
 
 /// Whether the scroll area whose content `ui` is holds the widget: not a header or a side list
@@ -579,7 +610,11 @@ impl Gui {
     }
 
     /// Gives screen readers the launcher and the stream menu. Call before the window is shown.
-    pub fn attach_accessibility(&mut self, window: *mut SDL_Window, wake: crate::hosts::Waker) -> Result<(), String> {
+    pub fn attach_accessibility(
+        &mut self,
+        window: *mut SDL_Window,
+        wake: crate::hosts::Waker,
+    ) -> Result<(), String> {
         self.a11y = Some(crate::a11y::Accessibility::attach(window, wake)?);
         Ok(())
     }
@@ -644,7 +679,9 @@ impl Gui {
             self.push_primary(at, true);
             return true;
         }
-        let Some((held, since)) = self.resting else { return false };
+        let Some((held, since)) = self.resting else {
+            return false;
+        };
         if self.tapping.is_some()
             || !self.touch_button_down
             || since.elapsed() < RESTED
@@ -662,7 +699,12 @@ impl Gui {
     }
 
     fn push_primary(&mut self, pos: Pos2, pressed: bool) {
-        self.push_event(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: self.modifiers });
+        self.push_event(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: self.modifiers,
+        });
     }
 
     /// A press and release of `key`, as a key the launcher binds would send them.
@@ -756,7 +798,10 @@ impl Gui {
                         if self.tapping.is_some() {
                             return true;
                         }
-                        if self.resting.is_some_and(|(from, _)| from.distance(point(m.x, m.y)) > REST_SLOP) {
+                        if self
+                            .resting
+                            .is_some_and(|(from, _)| from.distance(point(m.x, m.y)) > REST_SLOP)
+                        {
                             self.resting = Some((point(m.x, m.y), Instant::now()));
                         }
                         // In real SDL3 (`SDL_touch.c`), touch-down emits `MOUSE_MOTION(TOUCH)`
@@ -854,7 +899,10 @@ impl Gui {
                 // is what egui's pointer sees, as a mouse's would: a tap clicks and a drag scrolls
                 // a scroll area, whose drag-to-scroll egui turns on once a touch has been seen.
                 // The finger itself is the touch egui tracks for that, never a second pointer.
-                SDL_EVENT_FINGER_DOWN | SDL_EVENT_FINGER_MOTION | SDL_EVENT_FINGER_UP | SDL_EVENT_FINGER_CANCELED => {
+                SDL_EVENT_FINGER_DOWN
+                | SDL_EVENT_FINGER_MOTION
+                | SDL_EVENT_FINGER_UP
+                | SDL_EVENT_FINGER_CANCELED => {
                     let f = event.tfinger;
                     let at = point(f.x * scale.size.x, f.y * scale.size.y);
                     if self.tapping == Some(f.fingerID.0) {
@@ -990,15 +1038,23 @@ impl Gui {
                         });
                     }
                 }
-                SDL_EVENT_TEXT_EDITING => ime::handle_text_editing(&mut self.ime_composing, &mut self.events, &event.edit),
+                SDL_EVENT_TEXT_EDITING => {
+                    ime::handle_text_editing(&mut self.ime_composing, &mut self.events, &event.edit)
+                }
                 SDL_EVENT_TEXT_INPUT => {
-                    if !ime::handle_text_input(&mut self.ime_composing, &mut self.events, &event.text) {
+                    if !ime::handle_text_input(
+                        &mut self.ime_composing,
+                        &mut self.events,
+                        &event.text,
+                    ) {
                         return false;
                     }
                 }
                 SDL_EVENT_WINDOW_FOCUS_GAINED => {
                     self.focused = true;
-                    if let Some(a11y) = &mut self.a11y { a11y.focus(true); }
+                    if let Some(a11y) = &mut self.a11y {
+                        a11y.focus(true);
+                    }
                     self.sync_modifiers(modifiers_of(SDL_GetModState()));
                     self.events.push(Event::WindowFocused(true));
                 }
@@ -1007,7 +1063,9 @@ impl Gui {
                     self.clear_touch_state();
                     self.deferred_events.clear();
                     self.deferring_touch_frame = false;
-                    if let Some(a11y) = &mut self.a11y { a11y.focus(false); }
+                    if let Some(a11y) = &mut self.a11y {
+                        a11y.focus(false);
+                    }
                     self.sync_modifiers(Modifiers::NONE);
                     ime::clear_composition(&mut self.ime_composing, &mut self.events);
                     self.events.push(Event::WindowFocused(false));
@@ -1130,7 +1188,9 @@ impl Gui {
 
     fn note_repaint(&mut self, output: &egui::FullOutput) {
         // egui says "never" with Duration::MAX; anything past a minute is the same here.
-        self.repaint_delay = output.viewport_output.get(&egui::ViewportId::ROOT)
+        self.repaint_delay = output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
             .map(|v| v.repaint_delay)
             .filter(|d| *d < Duration::from_secs(60))
             .unwrap_or(Duration::MAX);
@@ -1174,10 +1234,11 @@ impl Gui {
         unsafe { ime::sync_platform_text_input(window, &mut self.ime_area, ime, factor) };
         for command in &output.commands {
             if let egui::OutputCommand::CopyText(text) = command
-                && let Ok(text) = CString::new(text.as_str()) {
-                    // SAFETY: a NUL-terminated string.
-                    unsafe { SDL_SetClipboardText(text.as_ptr()) };
-                }
+                && let Ok(text) = CString::new(text.as_str())
+            {
+                // SAFETY: a NUL-terminated string.
+                unsafe { SDL_SetClipboardText(text.as_ptr()) };
+            }
         }
         if self.cursor != Some(output.cursor_icon) {
             self.cursor = Some(output.cursor_icon);
@@ -1210,7 +1271,11 @@ impl Gui {
 
     /// The window's size in pixels and egui's points per pixel: what an overlay pass depends on
     /// besides its content.
-    pub fn surface(&self, window: *mut SDL_Window, renderer: *mut SDL_Renderer) -> ((i32, i32), f32) {
+    pub fn surface(
+        &self,
+        window: *mut SDL_Window,
+        renderer: *mut SDL_Renderer,
+    ) -> ((i32, i32), f32) {
         let (mut w, mut h) = (0, 0);
         // SAFETY: a live renderer and two live integers.
         unsafe { SDL_GetCurrentRenderOutputSize(renderer, &mut w, &mut h) };
@@ -1258,18 +1323,32 @@ impl Gui {
     /// [`Self::overlay_shown`] is the digest of the frame being drawn.
     pub fn overlay_repaint(&mut self, renderer: *mut SDL_Renderer) {
         self.on_screen = None;
-        let output = egui::FullOutput { pixels_per_point: self.overlay.ppp, ..Default::default() };
+        let output = egui::FullOutput {
+            pixels_per_point: self.overlay.ppp,
+            ..Default::default()
+        };
         self.paint_stored_overlay(renderer, output);
     }
 
     /// Draws a stream overlay pass that ran egui for `digest`, and keeps its shapes for
     /// [`Self::overlay_repaint`].
-    pub fn overlay_paint(&mut self, renderer: *mut SDL_Renderer, mut output: egui::FullOutput, digest: u64) {
+    pub fn overlay_paint(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        mut output: egui::FullOutput,
+        digest: u64,
+    ) {
         self.on_screen = None;
         let ppp = output.pixels_per_point;
         let primitives = self.ctx.tessellate(std::mem::take(&mut output.shapes), ppp);
         let bounds = overlay_bounds::primitive_bounds(&primitives, ppp);
-        self.overlay = OverlayShown { digest: Some(digest), primitives, ppp, bounds, print: None };
+        self.overlay = OverlayShown {
+            digest: Some(digest),
+            primitives,
+            ppp,
+            bounds,
+            print: None,
+        };
         self.paint_stored_overlay(renderer, output);
     }
 
@@ -1291,9 +1370,24 @@ impl Gui {
         // SAFETY: a live renderer and two live integers.
         unsafe { SDL_GetCurrentRenderOutputSize(renderer, &mut w, &mut h) };
         let print = live_glass::frame_print(&primitives, ppp, (w, h));
-        let skip = overlay_paint_skippable(keeps_frame, self.overlay.print, print, !output.textures_delta.is_empty());
-        let bounds = if skip { self.overlay.bounds } else { overlay_bounds::primitive_bounds(&primitives, ppp) };
-        self.overlay = OverlayShown { digest: Some(digest), primitives, ppp, bounds, print: Some(print) };
+        let skip = overlay_paint_skippable(
+            keeps_frame,
+            self.overlay.print,
+            print,
+            !output.textures_delta.is_empty(),
+        );
+        let bounds = if skip {
+            self.overlay.bounds
+        } else {
+            overlay_bounds::primitive_bounds(&primitives, ppp)
+        };
+        self.overlay = OverlayShown {
+            digest: Some(digest),
+            primitives,
+            ppp,
+            bounds,
+            print: Some(print),
+        };
         if skip {
             return false;
         }
@@ -1305,7 +1399,13 @@ impl Gui {
         true
     }
 
-    pub fn paint_if_changed(&mut self, renderer: *mut SDL_Renderer, mut output: egui::FullOutput, must_draw: bool, clear: impl FnOnce()) -> bool {
+    pub fn paint_if_changed(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        mut output: egui::FullOutput,
+        must_draw: bool,
+        clear: impl FnOnce(),
+    ) -> bool {
         let ppp = output.pixels_per_point;
         let primitives = self.ctx.tessellate(std::mem::take(&mut output.shapes), ppp);
         let (mut w, mut h) = (0, 0);
@@ -1342,7 +1442,11 @@ impl Gui {
 /// egui allocates the full width immediately and requires at least 1024 pixels. Keep the
 /// usual 8192 on large and unbounded renderers, but fit smaller ones (Rubylight #274).
 fn font_atlas_side(limit: i64) -> usize {
-    if limit <= 0 { 8192 } else { limit.clamp(1024, 8192) as usize }
+    if limit <= 0 {
+        8192
+    } else {
+        limit.clamp(1024, 8192) as usize
+    }
 }
 
 /// Makes egui build its fonts again, so the next frame sends the font atlas whole instead of only
@@ -1363,7 +1467,8 @@ mod overlay_rerun_tests;
 /// `SDL_CursorVisible` and the window is not in relative mouse mode, which hides it without
 /// changing that flag (a stream's Captured mouse mode).
 fn software_pointer(renderer: *mut SDL_Renderer) -> bool {
-    if !crate::kms::active() || !crate::kms::sdl_cursor_hidden(&crate::sdl::renderer_name(renderer)) {
+    if !crate::kms::active() || !crate::kms::sdl_cursor_hidden(&crate::sdl::renderer_name(renderer))
+    {
         return false;
     }
     // SAFETY: SDL's mouse state, on the main thread; a live renderer and its window.
@@ -1375,20 +1480,50 @@ fn software_pointer(renderer: *mut SDL_Renderer) -> bool {
 
 /// An arrow at egui's pointer, over everything else, in points: white with a black outline.
 fn paint_pointer(ctx: &egui::Context) {
-    let Some(at) = ctx.input(|input| input.pointer.latest_pos()) else { return };
+    let Some(at) = ctx.input(|input| input.pointer.latest_pos()) else {
+        return;
+    };
     if ctx.input(|input| input.pointer.is_moving()) {
         ctx.request_repaint();
     }
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Debug, egui::Id::unique("nightjar-kms-pointer")));
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Debug,
+        egui::Id::unique("nightjar-kms-pointer"),
+    ));
     let p = |x: f32, y: f32| at + Vec2::new(x, y);
     let white = egui::Color32::WHITE;
     let black = egui::Stroke::new(1.2, egui::Color32::BLACK);
     // The arrow is concave, so it is filled as convex pieces that stay inside its outline:
     // three triangles fanned from the tip, then the tail.
-    let outline = [p(0.0, 0.0), p(0.0, 17.0), p(4.0, 12.5), p(7.5, 20.0), p(10.0, 19.0), p(6.5, 11.5), p(12.0, 12.0)];
-    let [tip, left, notch_left, tail_left, tail_right, notch_right, right] = outline;
-    for piece in [vec![tip, left, notch_left], vec![tip, notch_left, notch_right], vec![tip, notch_right, right], vec![notch_left, tail_left, tail_right, notch_right]] {
-        painter.add(egui::Shape::convex_polygon(piece, white, egui::Stroke::NONE));
+    let outline = [
+        p(0.0, 0.0),
+        p(0.0, 17.0),
+        p(4.0, 12.5),
+        p(7.5, 20.0),
+        p(10.0, 19.0),
+        p(6.5, 11.5),
+        p(12.0, 12.0),
+    ];
+    let [
+        tip,
+        left,
+        notch_left,
+        tail_left,
+        tail_right,
+        notch_right,
+        right,
+    ] = outline;
+    for piece in [
+        vec![tip, left, notch_left],
+        vec![tip, notch_left, notch_right],
+        vec![tip, notch_right, right],
+        vec![notch_left, tail_left, tail_right, notch_right],
+    ] {
+        painter.add(egui::Shape::convex_polygon(
+            piece,
+            white,
+            egui::Stroke::NONE,
+        ));
     }
     painter.add(egui::Shape::closed_line(outline.to_vec(), black));
 }

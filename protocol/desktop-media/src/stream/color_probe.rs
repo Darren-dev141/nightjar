@@ -146,7 +146,9 @@ pub fn probe_base(hardware: media::Hardware, wanted: u32, budget: &mut ProbeBudg
         reason: String::new(),
         backends: Vec::new(),
     };
-    if wanted == 0 { return base; }
+    if wanted == 0 {
+        return base;
+    }
     let mut failures = Vec::new();
     let probe = media::ProbeHardware::isolate(hardware);
     // VAAPI on the GPU the stream will decode on.
@@ -171,13 +173,23 @@ pub fn probe_base(hardware: media::Hardware, wanted: u32, budget: &mut ProbeBudg
         budget.reclaim(format_budget);
         match result {
             Ok((_, backend, map_state)) => {
-                eprintln!("nightjar: decoder probe: {name} {} ok{}", backend.label(), map_state.note());
+                eprintln!(
+                    "nightjar: decoder probe: {name} {} ok{}",
+                    backend.label(),
+                    map_state.note()
+                );
                 base.decodable |= format;
-                let reported = if matches!(backend, media::Hardware::D3d11(_)) { hardware } else { backend };
+                let reported = if matches!(backend, media::Hardware::D3d11(_)) {
+                    hardware
+                } else {
+                    backend
+                };
                 base.backends.push((format, reported));
             }
             Err(reason) => {
-                eprintln!("nightjar: decoder probe: {name} failed, so it is not offered: no hardware decoder decodes it here: {reason}");
+                eprintln!(
+                    "nightjar: decoder probe: {name} failed, so it is not offered: no hardware decoder decodes it here: {reason}"
+                );
                 failures.push(format!("{name}: {reason}"));
             }
         }
@@ -197,7 +209,9 @@ pub fn probe(
     budget: &mut ProbeBudget,
 ) -> (u32, String) {
     let mut decodable = 0;
-    if wanted == 0 { return (0, String::new()); }
+    if wanted == 0 {
+        return (0, String::new());
+    }
     let mut failures = Vec::new();
     let probe = media::ProbeHardware::isolate(hardware);
     // VAAPI on the GPU the stream will decode on.
@@ -221,15 +235,17 @@ pub fn probe(
         });
         let result = decode(probe.hardware, pictures, codec, data, &mut format_budget);
         budget.reclaim(format_budget);
-        match result
-            .and_then(|(info, backend, map_state)| {
-                drawable(&info, yuv444, &planes)?;
-                keeps_depth(&info, pictures.ten_bit)?;
-                Ok((backend, map_state))
-            })
-        {
+        match result.and_then(|(info, backend, map_state)| {
+            drawable(&info, yuv444, &planes)?;
+            keeps_depth(&info, pictures.ten_bit)?;
+            Ok((backend, map_state))
+        }) {
             Ok((backend, map_state)) => {
-                eprintln!("nightjar: decoder probe: {name} {} ok{}", backend.label(), map_state.note());
+                eprintln!(
+                    "nightjar: decoder probe: {name} {} ok{}",
+                    backend.label(),
+                    map_state.note()
+                );
                 decodable |= format;
             }
             Err(reason) => {
@@ -249,7 +265,9 @@ pub fn probe(
 /// another GPU of this PC (a laptop drawing on its integrated GPU): how to move Nightjar there.
 #[cfg(windows)]
 fn other_gpu_hint(hardware: media::Hardware, failed: u32) -> Option<String> {
-    let media::Hardware::D3d11(device) = hardware else { return None };
+    let media::Hardware::D3d11(device) = hardware else {
+        return None;
+    };
     let ten_bit = if failed & VIDEO_FORMAT_H265_REXT8_444 != 0 {
         false
     } else if failed & VIDEO_FORMAT_H265_REXT10_444 != 0 {
@@ -261,12 +279,18 @@ fn other_gpu_hint(hardware: media::Hardware, failed: u32) -> Option<String> {
     match crate::gpu_adapters::others_decoding_hevc444(device, ten_bit)? {
         (renderer, crate::gpu_adapters::Hevc444Gpus::Renderer) => {
             // Moving to another GPU would not help: the decoder itself lacks the profile.
-            eprintln!("nightjar: decoder probe ran on {renderer}, whose DXVA lists HEVC 4:4:4{depth}, so this build's decoder failed, not the GPU choice");
+            eprintln!(
+                "nightjar: decoder probe ran on {renderer}, whose DXVA lists HEVC 4:4:4{depth}, so this build's decoder failed, not the GPU choice"
+            );
             None
         }
         (renderer, crate::gpu_adapters::Hevc444Gpus::Others(others)) => {
-            eprintln!("nightjar: decoder probe ran on {renderer}; other GPUs that decode HEVC 4:4:4{depth}: {others:?}");
-            others.first().map(|other| crate::gpu_adapters::hint(&renderer, other))
+            eprintln!(
+                "nightjar: decoder probe ran on {renderer}; other GPUs that decode HEVC 4:4:4{depth}: {others:?}"
+            );
+            others
+                .first()
+                .map(|other| crate::gpu_adapters::hint(&renderer, other))
         }
     }
 }
@@ -306,7 +330,8 @@ fn decode(
     loop {
         // The stream's decoder order, as the stream goes on after a backend that fails mid-stream.
         let tried = first_that_decodes(attempt_order.clone(), |order| {
-            let mut decoder = media::VideoDecoder::open_any(codec, pictures, order, true, |_, _| {})?;
+            let mut decoder =
+                media::VideoDecoder::open_any(codec, pictures, order, true, |_, _| {})?;
             // When running on the Vulkan GPU renderer, verify VAAPI -> Vulkan image mapping
             // for ordinary NV12/P010 as well as 4:4:4 surfaces so the probe exercises the same
             // hand-off path the stream uses (on OpenGL `map_to_vulkan` is a no-op).
@@ -345,7 +370,11 @@ fn decode(
                     "nightjar: decoder probe: V4L2 M2M made no picture of the fixture ({reason}); trying it once more on a decoder opened anew"
                 );
                 std::thread::sleep(V4L2_PROBE_SETTLE);
-                attempt_order = order.iter().copied().skip_while(|&backend| backend != media::Hardware::V4l2m2m).collect();
+                attempt_order = order
+                    .iter()
+                    .copied()
+                    .skip_while(|&backend| backend != media::Hardware::V4l2m2m)
+                    .collect();
             }
             Ok(((info, map_state), backend)) => return Ok((info, backend, map_state)),
             Err(reason) => return Err(reason),
@@ -385,7 +414,10 @@ pub struct ProbeBudget {
 
 impl Default for ProbeBudget {
     fn default() -> Self {
-        Self { left: V4L2_PROBE_BUDGET, attempt_cap: ASYNC_PROBE_WAIT }
+        Self {
+            left: V4L2_PROBE_BUDGET,
+            attempt_cap: ASYNC_PROBE_WAIT,
+        }
     }
 }
 
@@ -405,11 +437,15 @@ impl ProbeBudget {
         };
         self.left = self.left.saturating_sub(share);
         let attempt_cap = if share > V4L2_PROBE_SETTLE + ASYNC_PROBE_FLOOR {
-            (share - V4L2_PROBE_SETTLE - ASYNC_PROBE_FLOOR).clamp(ASYNC_PROBE_FLOOR, ASYNC_PROBE_WAIT)
+            (share - V4L2_PROBE_SETTLE - ASYNC_PROBE_FLOOR)
+                .clamp(ASYNC_PROBE_FLOOR, ASYNC_PROBE_WAIT)
         } else {
             ASYNC_PROBE_WAIT
         };
-        Self { left: share, attempt_cap }
+        Self {
+            left: share,
+            attempt_cap,
+        }
     }
 
     /// Returns any unspent portion of a per-format slice to the shared start budget.
@@ -453,7 +489,9 @@ const V4L2_PROBE_SETTLE: std::time::Duration = std::time::Duration::from_millis(
 fn retry_worthwhile(order: &[media::Hardware], reason: &str) -> bool {
     let label = media::Hardware::V4l2m2m.label();
     order.contains(&media::Hardware::V4l2m2m)
-        && reason.split("; ").any(|failure| failure.starts_with(label) && failure.contains("made no picture"))
+        && reason
+            .split("; ")
+            .any(|failure| failure.starts_with(label) && failure.contains("made no picture"))
 }
 
 /// The first backend of `order` that decodes: `attempt` opens the first of the backends it is
@@ -536,7 +574,11 @@ fn feed_async_probe<D, F>(
 }
 
 /// Decodes the fixture `data` with `decoder`, required to stay its backend.
-fn decode_with(decoder: &mut media::VideoDecoder, data: &[u8], budget: &mut ProbeBudget) -> Result<media::FrameInfo, String> {
+fn decode_with(
+    decoder: &mut media::VideoDecoder,
+    data: &[u8],
+    budget: &mut ProbeBudget,
+) -> Result<media::FrameInfo, String> {
     if decoder.asynchronous() {
         let now = std::time::Instant::now();
         let early = feed_async_probe(
@@ -552,9 +594,15 @@ fn decode_with(decoder: &mut media::VideoDecoder, data: &[u8], budget: &mut Prob
         )
         .map_err(|(draining, status)| {
             if draining {
-                format!("the decoder refused the end of input ({status}: {})", media::error(status))
+                format!(
+                    "the decoder refused the end of input ({status}: {})",
+                    media::error(status)
+                )
             } else {
-                format!("the decoder rejected the fixture ({status}: {})", media::error(status))
+                format!(
+                    "the decoder rejected the fixture ({status}: {})",
+                    media::error(status)
+                )
             }
         })?;
         if let Some(frame) = early {
@@ -583,7 +631,10 @@ fn decode_with(decoder: &mut media::VideoDecoder, data: &[u8], budget: &mut Prob
     }
     let status = decoder.send(data, 0);
     if status < 0 {
-        return Err(format!("the decoder rejected the fixture ({status}: {})", media::error(status)));
+        return Err(format!(
+            "the decoder rejected the fixture ({status}: {})",
+            media::error(status)
+        ));
     }
     match decoder.receive() {
         media::Received::Frame(_) if decoder.refused() => {
@@ -604,7 +655,9 @@ fn drawable(
     // A Vulkan video picture is drawn with the plane shader too, from its copied planes, and a
     // D3D11VA 4:4:4 surface (AYUV, Y410, Y416) from its copy.
     let vulkan = media::PlanarLayout::of_vulkan(info);
-    let planar = media::PlanarLayout::of(info).or(vulkan).or_else(|| media::PlanarLayout::of_d3d11(info));
+    let planar = media::PlanarLayout::of(info)
+        .or(vulkan)
+        .or_else(|| media::PlanarLayout::of_d3d11(info));
     if yuv444 && !planar.is_some_and(|layout| layout.chroma444) {
         return Err(format!(
             "the decoder's pictures (kind {}) are not 4:4:4 pictures this app draws",
@@ -638,7 +691,10 @@ fn drawable(
 /// 8-bit pictures would be drawn without its two low bits.
 fn keeps_depth(info: &media::FrameInfo, ten_bit: bool) -> Result<(), String> {
     if ten_bit && info.ten_bit == 0 {
-        return Err(format!("the decoder's pictures (kind {}) are 8-bit, not the 10-bit pictures asked for", info.kind));
+        return Err(format!(
+            "the decoder's pictures (kind {}) are 8-bit, not the 10-bit pictures asked for",
+            info.kind
+        ));
     }
     Ok(())
 }
@@ -649,7 +705,10 @@ fn keeps_depth(info: &media::FrameInfo, ten_bit: bool) -> Result<(), String> {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // macOS checks it at start.
 pub fn planes_drawable(renderer: *mut SDL_Renderer, ten_bit: bool) -> Result<(), String> {
     #[cfg(windows)]
-    let device = crate::render_device::live_renderer_pointer(renderer, SDL_PROP_RENDERER_D3D11_DEVICE_POINTER);
+    let device = crate::render_device::live_renderer_pointer(
+        renderer,
+        SDL_PROP_RENDERER_D3D11_DEVICE_POINTER,
+    );
     // Linux (Vulkan) and macOS/iOS (Metal) share SDL's GPU device for the planar shader pass.
     #[cfg(unix)]
     let device = crate::sdl::renderer_pointer(renderer, SDL_PROP_RENDERER_GPU_DEVICE_POINTER);

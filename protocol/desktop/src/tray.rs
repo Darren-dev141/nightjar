@@ -69,7 +69,7 @@ pub fn tray_available() -> bool {
 #[cfg(target_os = "linux")]
 fn query_tray_watcher() -> bool {
     {
-        use zbus::blocking::{connection::Builder, Proxy};
+        use zbus::blocking::{Proxy, connection::Builder};
         let query = || -> zbus::Result<bool> {
             let connection = Builder::session()?
                 .method_timeout(std::time::Duration::from_secs(2))
@@ -538,7 +538,7 @@ mod platform {
             let _ = ready.send(Ok(hwnd.0 as isize));
 
             let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            while should_continue_message_loop(GetMessageW(&mut msg, None, 0, 0).0) {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
@@ -906,6 +906,11 @@ mod platform {
 
 use platform::PlatformTray;
 
+#[cfg(windows)]
+fn should_continue_message_loop(get_message_ret: i32) -> bool {
+    get_message_ret > 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1059,5 +1064,13 @@ mod tests {
         tray.destroy();
         assert!(!tray.is_active());
         assert!(tray.last_sync.is_none());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn message_loop_exits_on_zero_and_error() {
+        assert!(should_continue_message_loop(1));
+        assert!(!should_continue_message_loop(0));
+        assert!(!should_continue_message_loop(-1));
     }
 }

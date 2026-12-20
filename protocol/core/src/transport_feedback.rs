@@ -200,6 +200,9 @@ pub struct FeedbackTally {
     opened_us: u64,
     flags: u8,
     late: u32,
+    /// Consecutive packets arriving behind `base` without an in-window arrival, used to detect
+    /// a >= 32,768 sequence gap or renumbering when the open report is empty.
+    consecutive_late: u32,
     seq: u32,
     /// Packets since the last report, sampled or not, for the next stride.
     seen: u64,
@@ -217,6 +220,7 @@ impl Default for FeedbackTally {
             opened_us: 0,
             flags: 0,
             late: 0,
+            consecutive_late: 0,
             seq: 0,
             seen: 0,
             last_report_us: None,
@@ -244,6 +248,20 @@ impl FeedbackTally {
         if ahead >= 0x8000 {
             // Before the open report: its report has gone.
             self.late = self.late.saturating_add(1);
+            self.consecutive_late = self.consecutive_late.saturating_add(1);
+            // If an outage, roam, or sequence renumbering advances the 16-bit ID by
+            // 32,768..=65,535 while no in-window packets arrive (`used == 0`), re-anchor
+            // with `FLAG_SKIPPED` instead of blacking out feedback for tens of seconds.
+            if self.used == 0
+                && self.consecutive_late >= 16
+                && (now_us.saturating_sub(self.opened_us) >= INTERVAL_US
+                    || self.consecutive_late >= MAX_ENTRIES as u32)
+            {
+                self.late = 0;
+                self.open(id, now_us, FLAG_SKIPPED);
+                self.place(0, now_us);
+                return None;
+            }
             return self.due(now_us);
         }
         let stride = self.stride;
@@ -290,6 +308,7 @@ impl FeedbackTally {
         self.used = 0;
         self.opened_us = now_us;
         self.flags |= flags;
+        self.consecutive_late = 0;
     }
 
     fn place(&mut self, slot: usize, now_us: u64) {
@@ -300,6 +319,7 @@ impl FeedbackTally {
             self.slots[slot] = now_us;
         }
         self.used = self.used.max(slot + 1);
+        self.consecutive_late = 0;
     }
 
     fn due(&mut self, now_us: u64) -> Option<TransportFeedback> {
@@ -629,5 +649,30 @@ mod tests {
         let before = buf.clone();
         assert!(!invalid.encode_into(&mut buf));
         assert_eq!(buf, before);
+    }
+
+    #[test]
+    fn sequence_gap_over_half_u16_space_reanchors_with_flag_skipped() {
+        let mut tally = FeedbackTally::default();
+        assert!(tally.packet(0, 0).is_none());
+        let first = tally.flush(50_000).unwrap();
+        assert_eq!(first.base, 0);
+
+        // Simulate a 4-second outage during which the 16-bit sequence advances by 35,000
+        // (ahead >= 0x8000, appearing behind `base`). Feedback must re-anchor promptly
+        // with FLAG_SKIPPED instead of stalling for 30,000+ packets.
+        let mut report = None;
+        for i in 0..40u16 {
+            let id = 35_001u16.wrapping_add(i);
+            let now = 4_050_000 + u64::from(i) * 5_000;
+            if let Some(r) = tally.packet(id, now) {
+                report = Some(r);
+                break;
+            }
+        }
+        let report = report.expect("must emit a re-anchored report within one interval");
+        assert_eq!(report.flags & FLAG_SKIPPED, FLAG_SKIPPED);
+        assert!(report.base >= 35_001 && report.base <= 35_040);
+        assert_eq!(report.late, 0);
     }
 }

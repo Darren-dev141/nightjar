@@ -446,7 +446,11 @@ fn dispatch_in_batches(
     for &size in batch_sizes {
         let end = (start + size).min(packets.len());
         if start < end {
-            dispatch_batch(&staged_batch(&packets[start..end]), &mut scratch, &mut flush);
+            dispatch_batch(
+                &staged_batch(&packets[start..end]),
+                &mut scratch,
+                &mut flush,
+            );
         }
         start = end;
         if start >= packets.len() {
@@ -632,11 +636,7 @@ fn chunks_drop_an_unfinished_run_at_a_first_boundary() {
     let mut scratch = ChunkScratch::default();
     let mut flushes = 0;
     assert_eq!(
-        dispatch_batch(
-            &ChunkBatch::default(),
-            &mut scratch,
-            |_, _| flushes += 1
-        ),
+        dispatch_batch(&ChunkBatch::default(), &mut scratch, |_, _| flushes += 1),
         0
     );
     assert_eq!(flushes, 0);

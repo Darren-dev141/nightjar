@@ -207,33 +207,52 @@ pub const DRAW_TIMES: usize = 32;
 /// the margin unless it is added to it (`held_margin_us`).
 #[derive(Clone, Debug, Default)]
 pub struct DrawTime {
-    times: VecDeque<u64>,
+    times: [u64; DRAW_TIMES],
+    len: usize,
+    next: usize,
 }
 
 impl DrawTime {
     pub fn record(&mut self, us: u64) {
-        if self.times.len() == DRAW_TIMES {
-            self.times.pop_front();
+        self.times[self.next] = us;
+        self.next = (self.next + 1) % DRAW_TIMES;
+        if self.len < DRAW_TIMES {
+            self.len += 1;
         }
-        self.times.push_back(us);
     }
 
     /// The 90th percentile of the last `DRAW_TIMES` draws, None before the first.
     pub fn p90_us(&self) -> Option<u64> {
-        let len = self.times.len().min(DRAW_TIMES);
+        let len = self.len;
         if len == 0 {
             return None;
         }
-        let mut sorted = [0u64; DRAW_TIMES];
-        for (dst, &src) in sorted[..len].iter_mut().zip(self.times.iter()) {
-            *dst = src;
+        // For `len` in 1..=32, `(len * 9).div_ceil(10) - 1` is always within the top 4 values
+        // (`rank_from_top = len - 1 - k` is in `0..=3`), so a single scan tracking the 4 largest
+        // samples gives the exact same order statistic as sorting all `len` entries.
+        let k = (len * 9).div_ceil(10) - 1;
+        let rank_from_top = len - 1 - k;
+        let mut top = [0u64; 4];
+        for &v in &self.times[..len] {
+            if v > top[3] {
+                top[3] = v;
+                if top[3] > top[2] {
+                    top.swap(2, 3);
+                    if top[2] > top[1] {
+                        top.swap(1, 2);
+                        if top[1] > top[0] {
+                            top.swap(0, 1);
+                        }
+                    }
+                }
+            }
         }
-        sorted[..len].sort_unstable();
-        Some(sorted[(len * 9).div_ceil(10) - 1])
+        Some(top[rank_from_top])
     }
 
     pub fn reset(&mut self) {
-        self.times.clear();
+        self.len = 0;
+        self.next = 0;
     }
 }
 
@@ -759,7 +778,8 @@ impl Pacer {
             PacingMode::HostTimes => {
                 let s = if self.decode_queue_observed {
                     let behind = self.clock.is_decoder_behind();
-                    self.clock.schedule_with_behind(decoded.rtp, decoded.ready_us, behind)
+                    self.clock
+                        .schedule_with_behind(decoded.rtp, decoded.ready_us, behind)
                 } else {
                     self.clock
                         .schedule_queued(decoded.rtp, decoded.ready_us, self.decode_queue)
@@ -845,7 +865,11 @@ impl Pacer {
     /// arrival across the commit deadline shows both frames in turn, while a genuine standing
     /// queue (`>= 4` consecutive refreshes, a stale front frame, or `>= 3` due frames) drains
     /// immediately to keep display latency low.
-    pub fn take_due_for_kms(&mut self, now_us: u64, kms_late_commit: bool) -> (Option<Pending>, u32) {
+    pub fn take_due_for_kms(
+        &mut self,
+        now_us: u64,
+        kms_late_commit: bool,
+    ) -> (Option<Pending>, u32) {
         const KMS_SUSTAINED_QUEUE_REFRESHES: u8 = 4;
         let mut chosen = None;
         let mut dropped = 0;

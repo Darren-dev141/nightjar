@@ -1,5 +1,5 @@
-use super::*;
 use super::super::Error;
+use super::*;
 use std::path::PathBuf;
 
 fn scratch(name: &str) -> PathBuf {
@@ -77,8 +77,15 @@ fn a_part_file_that_is_already_there_does_not_block_the_download() {
     assert_eq!(result.unwrap(), 5);
     assert!(called, "the download ran, into a numbered part file");
     assert_eq!(std::fs::read(&dest).unwrap(), b"whole");
-    assert_eq!(std::fs::read(&part).unwrap(), b"a browser's download", "the other part file is left alone");
-    assert!(!numbered_part_path(&dest, 1).exists(), "the numbered part moved into place");
+    assert_eq!(
+        std::fs::read(&part).unwrap(),
+        b"a browser's download",
+        "the other part file is left alone"
+    );
+    assert!(
+        !numbered_part_path(&dest, 1).exists(),
+        "the numbered part moved into place"
+    );
     std::fs::remove_dir_all(dest.parent().unwrap()).unwrap();
 }
 
@@ -86,7 +93,10 @@ fn a_part_file_that_is_already_there_does_not_block_the_download() {
 fn a_part_file_is_stale_only_after_a_day() {
     let now = std::time::SystemTime::now();
     assert!(!part_is_stale(Some(now), now));
-    assert!(part_is_stale(Some(now - std::time::Duration::from_secs(25 * 60 * 60)), now));
+    assert!(part_is_stale(
+        Some(now - std::time::Duration::from_secs(25 * 60 * 60)),
+        now
+    ));
     assert!(!part_is_stale(None, now));
 }
 
@@ -149,4 +159,3 @@ fn copy_new_and_unlink_opens_source_before_creating_target() {
     assert!(!src.exists());
     std::fs::remove_dir_all(dest.parent().unwrap()).unwrap();
 }
-

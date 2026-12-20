@@ -7,6 +7,7 @@ import static com.limelight.nativeapi.NativeApiFixtures.nativeHost;
 import static com.limelight.nativeapi.NativeApiFixtures.ok;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
@@ -15,6 +16,7 @@ import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
 import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.View;
 
@@ -28,8 +30,12 @@ import com.limelight.nativeapi.KnownCapabilities;
 import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nativeapi.NativeApiFixtures;
 import com.limelight.nativeapi.NativeApiException;
+import com.limelight.nativeapi.NativeApiTransport;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.PairingManager;
+import com.limelight.nvstream.jni.Json;
+import com.limelight.workstation.WorkSessionBridge;
+import com.limelight.workstation.WorkSessionController;
 import com.limelight.workstation.WorkspaceBindings;
 
 import org.junit.After;
@@ -41,8 +47,15 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.util.ReflectionHelpers;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, application = Application.class, shadows = PcViewLifecycleTest.NoNativeMoonBridge.class,
@@ -343,6 +356,259 @@ public class HomeDestinationsTest extends HomeShellCase {
             assertNull(ReflectionHelpers.getField(pages.workView(), "attachedPanel"));
             assertNull(ReflectionHelpers.getField(pages, "binding"));
             assertEquals(1, calls.get());
+        }
+    }
+
+    @Test public void agentStatusRemainsVisibleWhenActionGrantsAreWithdrawn() throws Exception {
+        ComputerDetails pc = nativeHost("agent-permissions", "Agent PC", true);
+        for (boolean launch : new boolean[]{true, false}) {
+            for (boolean control : new boolean[]{true, false}) {
+                NativeApiFixtures.FakeTransport transport = new NativeApiFixtures.FakeTransport();
+                transport.reply(pc.uuid, "capabilities", ok("{\"api_version\":1,"
+                        + "\"host\":{\"name\":\"Agent PC\",\"version\":\"8.0.0\",\"unique_id\":\"" + pc.uuid + "\"},"
+                        + "\"features\":[\"workstation.control.v1\",\"workstation_agent\"],"
+                        + "\"permissions\":{\"list\":true,\"view\":true,\"launch\":" + launch
+                        + ",\"host_control\":" + control + "}}"));
+                new NativeApiClient(transport, HostEndpoint.of(pc, "unique", NativeApiFixtures.crypto())).capabilities();
+                assertTrue("Read-only agent status remains eligible (launch=" + launch
+                        + ", host_control=" + control + ")", HomeDestinations.agentOffered(pc));
+                assertEquals("Agent action control requires both launch and host_control (launch="
+                                + launch + ", host_control=" + control + ")",
+                        launch && control, HomeDestinations.agentControlAllowed(pc));
+            }
+        }
+    }
+
+    @Test public void agentOfferedTracksWorkstationAgentCapabilityAndDisconnect() throws Exception {
+        ComputerDetails pc = nativeHost("agent-pc", "Agent PC", true);
+        NativeApiFixtures.FakeTransport withoutAgent = new NativeApiFixtures.FakeTransport();
+        withoutAgent.reply(pc.uuid, "capabilities", ok("{\"api_version\":1,"
+                + "\"host\":{\"name\":\"Agent PC\",\"version\":\"8.0.0\",\"unique_id\":\"" + pc.uuid + "\"},"
+                + "\"features\":[\"library\",\"workstation.control.v1\"],"
+                + "\"permissions\":{\"list\":true,\"view\":true,\"launch\":true,\"host_control\":true}}"));
+        new NativeApiClient(withoutAgent, HostEndpoint.of(pc, "unique", NativeApiFixtures.crypto())).capabilities();
+        assertFalse(HomeDestinations.agentOffered(pc));
+
+        NativeApiFixtures.FakeTransport withAgent = new NativeApiFixtures.FakeTransport();
+        withAgent.reply(pc.uuid, "capabilities", ok("{\"api_version\":1,"
+                + "\"host\":{\"name\":\"Agent PC\",\"version\":\"8.0.0\",\"unique_id\":\"" + pc.uuid + "\"},"
+                + "\"features\":[\"library\",\"workstation.control.v1\",\"workstation_agent\"],"
+                + "\"permissions\":{\"list\":true,\"view\":true,\"launch\":true,\"host_control\":true}}"));
+        new NativeApiClient(withAgent, HostEndpoint.of(pc, "unique", NativeApiFixtures.crypto())).capabilities();
+        assertTrue(HomeDestinations.agentOffered(pc));
+
+        KnownCapabilities.disconnected(pc.uuid);
+        assertFalse(HomeDestinations.agentOffered(pc));
+    }
+
+    private static void agentCapabilities(ComputerDetails pc, boolean agentFeature,
+                                          boolean launch, boolean hostControl) throws Exception {
+        NativeApiFixtures.FakeTransport transport = new NativeApiFixtures.FakeTransport();
+        transport.reply(pc.uuid, "capabilities", ok("{\"api_version\":1,"
+                + "\"host\":{\"name\":\"" + pc.name + "\",\"version\":\"8.0.0\",\"unique_id\":\"" + pc.uuid + "\"},"
+                + "\"features\":[\"library\",\"workstation.control.v1\""
+                + (agentFeature ? ",\"workstation_agent\"" : "")
+                + "],\"permissions\":{\"list\":true,\"view\":true,"
+                + "\"launch\":" + launch + ",\"host_control\":" + hostControl + "}}"));
+        new NativeApiClient(transport, HostEndpoint.of(pc, "unique", NativeApiFixtures.crypto())).capabilities();
+    }
+
+    @Test public void withdrawThenRegrantBeforeUiRefreshSkipsStaleQueuedApproveWhileFreshDispatches()
+            throws Exception {
+        ComputerDetails pc = nativeHost("agent-race-pc", "Agent Race PC", true);
+        agentCapabilities(pc, true, true, true);
+
+        final String statusActive = "{"
+                + "\"revision\":7,\"generation\":2,\"phase\":\"active\",\"ready\":true,"
+                + "\"caller\":{\"role\":\"control\",\"wan\":false,\"control\":true,\"terminal\":false,"
+                + "\"clipboard_read\":false,\"clipboard_write\":false,\"files_read\":false,\"files_write\":false,"
+                + "\"notifications\":true,\"approval_required\":false,\"peripherals\":[]},"
+                + "\"displays\":1,\"apps\":1}";
+        final String agentAwaiting = "{"
+                + "\"available\":true,\"state\":\"awaiting_approval\",\"active\":false,\"paused\":false,"
+                + "\"awaiting_approval\":true,\"killed\":false,\"pending_request_id\":\"req-1\","
+                + "\"panic_hotkey\":\"Ctrl+Alt+Esc\",\"audit_tail\":[]}";
+        final String agentActive = "{"
+                + "\"available\":true,\"state\":\"active\",\"active\":true,\"paused\":false,"
+                + "\"awaiting_approval\":false,\"killed\":false,\"panic_hotkey\":\"Ctrl+Alt+Esc\",\"audit_tail\":[]}";
+        final String agentPaused = "{"
+                + "\"available\":true,\"state\":\"paused\",\"active\":false,\"paused\":true,"
+                + "\"awaiting_approval\":false,\"killed\":false,\"panic_hotkey\":\"Ctrl+Alt+Esc\",\"audit_tail\":[]}";
+
+        final CountDownLatch[] pauseStarted = {new CountDownLatch(1)};
+        final CountDownLatch[] allowPauseToFinish = {new CountDownLatch(1)};
+        List<String> dispatchedActions = Collections.synchronizedList(new ArrayList<>());
+
+        NativeApiTransport transport = (host, op, arg) -> {
+            if ("workstation.status".equals(op)) return ok(statusActive);
+            if ("workstation.agent".equals(op)) return ok(agentAwaiting);
+            if ("workstation.agent.action".equals(op)) {
+                String action = Json.parseObject(arg).getString("action");
+                dispatchedActions.add(action);
+                if ("pause".equals(action)) {
+                    pauseStarted[0].countDown();
+                    try {
+                        assertTrue(allowPauseToFinish[0].await(5, TimeUnit.SECONDS));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError("Pause interrupted unexpectedly", e);
+                    }
+                    return ok(agentPaused);
+                }
+                return ok(agentActive);
+            }
+            throw new AssertionError("unexpected op " + op);
+        };
+
+        ExecutorService bgPoller = Executors.newSingleThreadExecutor();
+        try (ActivityController<HomeShellTest.Home> activityController = home()) {
+            HomeShellTest.Home screen = activityController.get();
+            HomeDestinations pages = WorkDestinationTest.destinationsOf(screen);
+            pages.setSessionFactory((act, target, host) -> new WorkSessionController(
+                    new NativeApiClient(transport, HostEndpoint.of(target, "unique", NativeApiFixtures.crypto())),
+                    WorkSessionBridge.UNBOUND, new byte[]{1, 2, 3}, host));
+            show(screen, pc);
+            screen.findViewById(R.id.home_work).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+
+            WorkSessionController session = pages.sessionController();
+            assertNotNull(session);
+            assertTrue(session.canControlAgent());
+            ExecutorService safetyWorker = ReflectionHelpers.getField(session, "agentSafetyWorker");
+            AtomicLong localGen = ReflectionHelpers.getField(session, "agentAuthGeneration");
+            long initialLocalGen = localGen.get();
+
+            // Withdraw host_control, launch, and workstation_agent on a background thread and
+            // immediately re-grant BEFORE the UI thread pumps either observer notification.
+            boolean[][] cases = new boolean[][]{
+                    // {agentFeature, launch, hostControl, pumpUiBeforeUnblockingPause}
+                    {true, true, false, true},
+                    {true, false, true, false},
+                    {false, true, true, true},
+            };
+            for (boolean[] c : cases) {
+                dispatchedActions.clear();
+                pauseStarted[0] = new CountDownLatch(1);
+                allowPauseToFinish[0] = new CountDownLatch(1);
+                session.refreshAgentStatus();
+                ExecutorService worker = ReflectionHelpers.getField(session, "worker");
+                worker.submit(() -> { }).get(5, TimeUnit.SECONDS);
+                shadowOf(Looper.getMainLooper()).idle();
+
+                session.requestAgentPause();
+                assertTrue("Pause must start executing on agentSafetyWorker",
+                        pauseStarted[0].await(5, TimeUnit.SECONDS));
+                session.requestAgentApprove();
+
+                bgPoller.submit(() -> {
+                    agentCapabilities(pc, c[0], c[1], c[2]);
+                    agentCapabilities(pc, true, true, true);
+                    return null;
+                }).get(5, TimeUnit.SECONDS);
+
+                if (c[3]) {
+                    // Pumping both queued UI notifications sees only the re-granted listing and
+                    // never increments WorkSessionController's local agentAuthGeneration.
+                    shadowOf(Looper.getMainLooper()).idle();
+                    assertEquals("UI thread saw only re-granted snapshot", initialLocalGen, localGen.get());
+                }
+
+                allowPauseToFinish[0].countDown();
+                safetyWorker.submit(() -> { }).get(5, TimeUnit.SECONDS);
+                shadowOf(Looper.getMainLooper()).idle();
+
+                assertEquals("Pre-withdrawal Approve must NOT dispatch even after immediate re-grant",
+                        List.of("pause"), dispatchedActions);
+
+                // A fresh Approve queued AFTER the re-grant DOES dispatch once awaiting status is current.
+                session.refreshAgentStatus();
+                worker.submit(() -> { }).get(5, TimeUnit.SECONDS);
+                shadowOf(Looper.getMainLooper()).idle();
+                session.requestAgentApprove();
+                safetyWorker.submit(() -> { }).get(5, TimeUnit.SECONDS);
+                shadowOf(Looper.getMainLooper()).idle();
+                assertEquals("Fresh Approve queued after re-grant must dispatch",
+                        List.of("pause", "approve"), dispatchedActions);
+            }
+        } finally {
+            allowPauseToFinish[0].countDown();
+            bgPoller.shutdownNow();
+        }
+    }
+
+    @Test public void acceptedEmergencyTakeoverCompletesAcrossOrdinaryHomeDestinationsTeardown()
+            throws Exception {
+        ComputerDetails pc = nativeHost("agent-takeover-pc", "Agent Takeover PC", true);
+        agentCapabilities(pc, true, true, true);
+
+        final String statusActive = "{"
+                + "\"revision\":7,\"generation\":2,\"phase\":\"active\",\"ready\":true,"
+                + "\"caller\":{\"role\":\"control\",\"wan\":false,\"control\":true,\"terminal\":false,"
+                + "\"clipboard_read\":false,\"clipboard_write\":false,\"files_read\":false,\"files_write\":false,"
+                + "\"notifications\":true,\"approval_required\":false,\"peripherals\":[]},"
+                + "\"displays\":1,\"apps\":1}";
+        final String agentActive = "{"
+                + "\"available\":true,\"state\":\"active\",\"active\":true,\"paused\":false,"
+                + "\"awaiting_approval\":false,\"killed\":false,\"panic_hotkey\":\"Ctrl+Alt+Esc\",\"audit_tail\":[]}";
+        final String agentKilled = "{"
+                + "\"available\":true,\"state\":\"killed\",\"active\":false,\"paused\":false,"
+                + "\"awaiting_approval\":false,\"killed\":true,\"panic_hotkey\":\"Ctrl+Alt+Esc\",\"audit_tail\":[]}";
+
+        CountDownLatch takeoverStarted = new CountDownLatch(1);
+        CountDownLatch allowTakeoverToFinish = new CountDownLatch(1);
+        CountDownLatch takeoverCompleted = new CountDownLatch(1);
+        List<String> dispatchedActions = Collections.synchronizedList(new ArrayList<>());
+
+        NativeApiTransport transport = (host, op, arg) -> {
+            if ("workstation.status".equals(op)) return ok(statusActive);
+            if ("workstation.agent".equals(op)) return ok(agentActive);
+            if ("workstation.agent.action".equals(op)) {
+                String action = Json.parseObject(arg).getString("action");
+                dispatchedActions.add(action);
+                takeoverStarted.countDown();
+                try {
+                    assertTrue(allowTakeoverToFinish.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError("Emergency takeover must not be interrupted by teardown", e);
+                }
+                takeoverCompleted.countDown();
+                return ok(agentKilled);
+            }
+            throw new AssertionError("unexpected op " + op);
+        };
+
+        try (ActivityController<HomeShellTest.Home> activityController = home()) {
+            HomeShellTest.Home screen = activityController.get();
+            HomeDestinations pages = WorkDestinationTest.destinationsOf(screen);
+            pages.setSessionFactory((act, target, host) -> new WorkSessionController(
+                    new NativeApiClient(transport, HostEndpoint.of(target, "unique", NativeApiFixtures.crypto())),
+                    WorkSessionBridge.UNBOUND, new byte[]{1, 2, 3}, host));
+            show(screen, pc);
+            screen.findViewById(R.id.home_work).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+
+            WorkSessionController session = pages.sessionController();
+            assertNotNull(session);
+            ExecutorService takeoverWorker = ReflectionHelpers.getField(session, "agentTakeoverWorker");
+
+            session.requestAgentTakeOver();
+            assertTrue("Takeover must start on dedicated takeover lane",
+                    takeoverStarted.await(5, TimeUnit.SECONDS));
+
+            // Ordinary controller teardown (switching back to Games) while permissions are still granted.
+            screen.findViewById(R.id.home_games).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertNull("Switching to Games must release the active session controller",
+                    pages.sessionController());
+
+            allowTakeoverToFinish.countDown();
+            assertTrue("Accepted emergency TAKEOVER must complete across ordinary teardown",
+                    takeoverCompleted.await(5, TimeUnit.SECONDS));
+            assertEquals(List.of("takeover"), dispatchedActions);
+            assertTrue(takeoverWorker.awaitTermination(5, TimeUnit.SECONDS));
+        } finally {
+            allowTakeoverToFinish.countDown();
         }
     }
 }

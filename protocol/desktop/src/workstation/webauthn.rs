@@ -40,8 +40,79 @@ pub const NTE_DEVICE_NOT_FOUND: u32 = 0x8009_0027;
 /// Windows `E_INVALIDARG` HRESULT for malformed WebAuthn request CBOR payloads.
 pub const E_INVALIDARG: u32 = 0x8007_0057;
 /// FIDO Alliance CTAP2 HID Usage Page (`0xF1D0`).
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub const FIDO_HID_USAGE_PAGE: u16 = 0xF1D0;
+/// `WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS_VERSION_2` (`webauthn.h`),
+/// required so `webauthn.dll` honors `pCancellationId`.
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(crate) const WEBAUTHN_MAKE_CREDENTIAL_OPTIONS_VERSION_2: u32 = 2;
+/// `WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS_VERSION_3` (`webauthn.h`),
+/// required so `webauthn.dll` honors `pCancellationId` (version 2 only adds
+/// `pwszU2fAppId` / `pbU2fAppId`).
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(crate) const WEBAUTHN_GET_ASSERTION_OPTIONS_VERSION_3: u32 = 3;
+
+/// ABI-exact Win32 `GUID` (`guiddef.h` / `windows::core::GUID`) with 4-byte
+/// alignment and 16-byte size, required by `WebAuthNGetCancellationId`,
+/// `WebAuthNCancelCurrentOperation`, and `pCancellationId` in
+/// `WEBAUTHN_AUTHENTICATOR_*_OPTIONS`.
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct WinGuid {
+    pub data1: u32,
+    pub data2: u16,
+    pub data3: u16,
+    pub data4: [u8; 8],
+}
+
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+impl WinGuid {
+    pub const ZERO: Self = Self {
+        data1: 0,
+        data2: 0,
+        data3: 0,
+        data4: [0; 8],
+    };
+
+    /// Constructs a 4-byte-aligned Win32 `GUID` from 16 raw bytes matching
+    /// in-memory Win32 `GUID` layout (`Data1`/`Data2`/`Data3` little-endian,
+    /// `Data4` raw).
+    pub const fn from_bytes(bytes: [u8; 16]) -> Self {
+        Self {
+            data1: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+            data2: u16::from_le_bytes([bytes[4], bytes[5]]),
+            data3: u16::from_le_bytes([bytes[6], bytes[7]]),
+            data4: [
+                bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14],
+                bytes[15],
+            ],
+        }
+    }
+
+    pub const fn is_zero(self) -> bool {
+        self.data1 == 0
+            && self.data2 == 0
+            && self.data3 == 0
+            && matches!(self.data4, [0, 0, 0, 0, 0, 0, 0, 0])
+    }
+}
+
+const _: () = {
+    assert!(std::mem::size_of::<WinGuid>() == 16);
+    assert!(std::mem::align_of::<WinGuid>() == 4);
+    assert!(std::mem::offset_of!(WinGuid, data1) == 0);
+    assert!(std::mem::offset_of!(WinGuid, data2) == 4);
+    assert!(std::mem::offset_of!(WinGuid, data3) == 6);
+    assert!(std::mem::offset_of!(WinGuid, data4) == 8);
+};
+
+/// Returns raw `clientDataJSON` bytes ONLY when present and non-empty so Windows
+/// `webauthn.dll` never double-hashes a pre-hashed 32-byte `clientDataHash`.
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(crate) fn resolve_windows_client_data_json(client_data_json: Option<&[u8]>) -> Option<&[u8]> {
+    client_data_json.filter(|bytes| !bytes.is_empty())
+}
 
 type CancelHook = Box<dyn FnOnce() + Send>;
 
@@ -251,6 +322,10 @@ struct InFlightCeremony {
 pub struct WorkWebAuthnBridge {
     pc_name: String,
     backend: Arc<dyn WorkWebAuthnBackend>,
+    /// Serializes authenticator backend calls across rapid cancel -> approve transitions so a
+    /// cancelled worker finishes releasing `/dev/hidraw*`, `SDL_hid_device`, or `webauthn.dll`
+    /// before the next ceremony opens it.
+    backend_gate: Arc<Mutex<()>>,
     ceremony: WebAuthnCeremony,
     pending: Option<PendingRequest>,
     in_flight: Option<InFlightCeremony>,
@@ -263,6 +338,7 @@ impl WorkWebAuthnBridge {
         Self {
             pc_name: pc_name.into(),
             backend,
+            backend_gate: Arc::new(Mutex::new(())),
             ceremony: WebAuthnCeremony::new(),
             pending: None,
             in_flight: None,
@@ -332,7 +408,14 @@ impl WorkWebAuthnBridge {
                 timeout_ms,
                 cbor,
             } => {
-                if !is_sanitized_ctap2_command(&cbor) {
+                let Some(parsed) = parse_ctap2_request(&cbor, "") else {
+                    return vec![WebAuthnOutbound::Response {
+                        ceremony_id,
+                        status: E_INVALIDARG,
+                        cbor: Vec::new(),
+                    }];
+                };
+                if parsed.rp_id().is_empty() || parsed.rp_id() != rp_id {
                     return vec![WebAuthnOutbound::Response {
                         ceremony_id,
                         status: E_INVALIDARG,
@@ -418,6 +501,7 @@ impl WorkWebAuthnBridge {
         let cancel = CancelHandle::new();
         let cancel_worker = cancel.clone();
         let backend = Arc::clone(&self.backend);
+        let backend_gate = Arc::clone(&self.backend_gate);
         let (tx, rx) = mpsc::channel();
         let request = AuthenticatorRequest {
             ceremony_id,
@@ -429,6 +513,15 @@ impl WorkWebAuthnBridge {
         let spawned = std::thread::Builder::new()
             .name("nightjar-webauthn".to_owned())
             .spawn(move || {
+                let _gate = backend_gate.lock().unwrap_or_else(|e| e.into_inner());
+                if cancel_worker.is_cancelled() {
+                    let _ = tx.send(BackendOutcome::Cancelled(
+                        cancel_worker
+                            .reason()
+                            .unwrap_or(WireCancelReason::UserCancelled),
+                    ));
+                    return;
+                }
                 let outcome = backend.execute(request, cancel_worker);
                 let _ = tx.send(outcome);
             });
@@ -811,23 +904,17 @@ fn extract_ctap2_cred_ids(value: Option<&CborValue>) -> Vec<Vec<u8>> {
     ids
 }
 
-/// Verifies that `bytes` carries ONLY a sanitized CTAP2 command (`0x01`
-/// `authenticatorMakeCredential` or `0x02` `authenticatorGetAssertion`)
-/// followed immediately by a valid CTAP2 CBOR parameter map (no `[MS-RDPEWA]`
-/// wrapper or Windows `HWND`).
-pub fn is_sanitized_ctap2_command(bytes: &[u8]) -> bool {
-    let Some((&cmd, rest)) = bytes.split_first() else {
-        return false;
-    };
-    if cmd != CTAP2_CMD_MAKE_CREDENTIAL && cmd != CTAP2_CMD_GET_ASSERTION {
-        return false;
+#[allow(dead_code)]
+impl Ctap2Request {
+    pub(crate) fn rp_id(&self) -> &str {
+        match self {
+            Self::MakeCredential { rp_id, .. } | Self::GetAssertion { rp_id, .. } => rp_id,
+        }
     }
-    matches!(decode_cbor(rest), Some(CborValue::Map(_)))
 }
 
 /// Parses sanitized CTAP2 command bytes (`0x01` MakeCredential or `0x02`
 /// GetAssertion followed immediately by the CTAP2 CBOR parameter map).
-#[allow(dead_code)]
 pub(crate) fn parse_ctap2_request(bytes: &[u8], fallback_rp_id: &str) -> Option<Ctap2Request> {
     let (&cmd, cbor_body) = bytes.split_first()?;
     let map = decode_cbor(cbor_body)?;
@@ -1111,10 +1198,13 @@ impl<'a> CborReader<'a> {
                     return None;
                 }
                 self.depth += 1;
-                let mut entries = Vec::with_capacity(count);
+                let mut entries: Vec<(CborValue, CborValue)> = Vec::with_capacity(count);
                 for _ in 0..count {
                     let k = self.read_value()?;
                     let v = self.read_value()?;
+                    if entries.iter().any(|(existing, _)| existing == &k) {
+                        return None;
+                    }
                     entries.push((k, v));
                 }
                 self.depth -= 1;
@@ -1262,6 +1352,19 @@ pub(crate) trait CtapHidDevice {
 }
 
 #[allow(dead_code)]
+fn check_hid_write_len(written: isize, expected: usize) -> Result<(), String> {
+    if written < 0 {
+        Err("FIDO HID write failed".to_owned())
+    } else if (written as usize) != expected {
+        Err(format!(
+            "FIDO HID short write: wrote {written} of {expected} bytes"
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+#[allow(dead_code)]
 fn send_ctaphid_message(
     dev: &mut dyn CtapHidDevice,
     cid: u32,
@@ -1399,6 +1502,34 @@ fn recv_ctaphid_message(
     }
 }
 
+/// Maps a raw CTAP2 CBOR response payload (leading status byte + CBOR map)
+/// into a [`BackendOutcome`], ensuring only `CTAP2_STATUS_OK` (`0x00`) with a
+/// non-empty CBOR body returns [`BackendOutcome::Signed`].
+#[allow(dead_code)]
+pub(crate) fn classify_ctap2_cbor_response(payload: Vec<u8>) -> BackendOutcome {
+    match payload.first().copied() {
+        Some(CTAP2_STATUS_OK) if payload.len() > 1 => BackendOutcome::Signed(payload),
+        Some(CTAP2_STATUS_OK) | None => BackendOutcome::Error(E_INVALIDARG),
+        Some(status) => map_ctap2_error_status(status),
+    }
+}
+
+#[allow(dead_code)]
+fn map_ctap2_error_status(status: u8) -> BackendOutcome {
+    match status {
+        // CTAP2_ERR_OPERATION_DENIED (0x27), CTAP2_ERR_KEEPALIVE_CANCEL (0x2D)
+        0x27 | 0x2D => BackendOutcome::Cancelled(WireCancelReason::UserCancelled),
+        // CTAP2_ERR_USER_ACTION_TIMEOUT (0x3A)
+        0x3A => BackendOutcome::Cancelled(WireCancelReason::Timeout),
+        // CTAP1_ERR_INVALID_COMMAND/PARAMETER/LENGTH, CTAP2_ERR_CBOR_UNEXPECTED_TYPE/INVALID_CBOR/MISSING_PARAMETER
+        0x01..=0x03 | 0x11 | 0x12 | 0x14 => BackendOutcome::Error(E_INVALIDARG),
+        // CTAP2_ERR_NO_CREDENTIALS (0x2E)
+        0x2E => BackendOutcome::Error(NTE_DEVICE_NOT_FOUND),
+        // All other non-zero CTAP2 status codes (unsupported alg/option/PIN/etc.)
+        _ => BackendOutcome::Error(NTE_NOT_SUPPORTED),
+    }
+}
+
 /// Runs a complete CTAPHID_INIT + CTAPHID_CBOR exchange against one FIDO2 HID
 /// device, honoring `cancel` and `timeout` at every 50 ms polling slice and
 /// sending `CTAPHID_CANCEL` on abort so a YubiKey stops blinking immediately.
@@ -1448,7 +1579,7 @@ pub(crate) fn ctaphid_exchange(
         Ok(RecvStatus::Complete {
             cmd: CTAPHID_CMD_CBOR,
             payload,
-        }) if !payload.is_empty() => BackendOutcome::Signed(payload),
+        }) => classify_ctap2_cbor_response(payload),
         Ok(RecvStatus::Complete {
             cmd: CTAPHID_CMD_ERROR,
             ..
@@ -1456,6 +1587,85 @@ pub(crate) fn ctaphid_exchange(
         Ok(RecvStatus::Cancelled(reason)) => BackendOutcome::Cancelled(reason),
         Ok(RecvStatus::TimedOut) => BackendOutcome::Cancelled(WireCancelReason::Timeout),
         _ => BackendOutcome::Error(NTE_USER_CANCELLED),
+    }
+}
+
+// ===========================================================================
+// Shared SDL3 HIDAPI FIDO2 transport (macOS primary + Windows raw-CTAP2 path)
+// ===========================================================================
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod sdl_fido_hid {
+    use std::ffi::CStr;
+
+    use sdl3_sys::everything::*;
+
+    use super::{CTAPHID_PACKET_LEN, CtapHidDevice, FIDO_HID_USAGE_PAGE};
+
+    pub(super) struct SdlFidoHidDevice(*mut SDL_hid_device);
+
+    // SAFETY: Exclusively owned by the single WebAuthn worker thread and closed on drop.
+    unsafe impl Send for SdlFidoHidDevice {}
+
+    impl Drop for SdlFidoHidDevice {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` was opened by `SDL_hid_open_path` and is closed once.
+            unsafe { SDL_hid_close(self.0) };
+        }
+    }
+
+    impl CtapHidDevice for SdlFidoHidDevice {
+        fn write_packet(&mut self, packet: &[u8; CTAPHID_PACKET_LEN]) -> Result<(), String> {
+            let mut report = [0u8; CTAPHID_PACKET_LEN + 1];
+            report[0] = 0;
+            report[1..].copy_from_slice(packet);
+            // SAFETY: `self.0` is open and `report` is valid for 65 bytes.
+            let n = unsafe { SDL_hid_write(self.0, report.as_ptr(), report.len()) };
+            super::check_hid_write_len(n as isize, report.len())
+                .map_err(|_| format!("SDL_hid_write failed or short on FIDO HID device (n={n})"))
+        }
+
+        fn read_packet(
+            &mut self,
+            timeout_ms: i32,
+        ) -> Result<Option<[u8; CTAPHID_PACKET_LEN]>, String> {
+            let mut buf = [0u8; CTAPHID_PACKET_LEN];
+            // SAFETY: `self.0` is open and `buf` is valid for 64 bytes.
+            let n =
+                unsafe { SDL_hid_read_timeout(self.0, buf.as_mut_ptr(), buf.len(), timeout_ms) };
+            if n < 0 {
+                Err("SDL_hid_read_timeout failed on FIDO HID device".to_owned())
+            } else if (n as usize) < CTAPHID_PACKET_LEN {
+                Ok(None)
+            } else {
+                Ok(Some(buf))
+            }
+        }
+    }
+
+    pub(super) fn open_first_sdl_fido_hid() -> Option<SdlFidoHidDevice> {
+        let mut handle = std::ptr::null_mut();
+        // SAFETY: `SDL_hid_enumerate` returns a linked list freed below by `SDL_hid_free_enumeration`.
+        unsafe {
+            let head = SDL_hid_enumerate(0, 0);
+            let mut cur = head;
+            while !cur.is_null() {
+                let info = &*cur;
+                if info.usage_page == FIDO_HID_USAGE_PAGE && !info.path.is_null() {
+                    let path = CStr::from_ptr(info.path);
+                    let opened = SDL_hid_open_path(path.as_ptr());
+                    if !opened.is_null() {
+                        handle = opened;
+                        break;
+                    }
+                }
+                cur = info.next;
+            }
+            if !head.is_null() {
+                SDL_hid_free_enumeration(head);
+            }
+        }
+        (!handle.is_null()).then_some(SdlFidoHidDevice(handle))
     }
 }
 
@@ -1478,19 +1688,23 @@ mod windows_backend {
 
     use super::{
         AuthenticatorRequest, BackendOutcome, CancelHandle, Ctap2Request, E_INVALIDARG,
-        NTE_NOT_SUPPORTED, NTE_USER_CANCELLED, WorkWebAuthnBackend,
+        NTE_NOT_SUPPORTED, NTE_USER_CANCELLED, WEBAUTHN_GET_ASSERTION_OPTIONS_VERSION_3,
+        WEBAUTHN_MAKE_CREDENTIAL_OPTIONS_VERSION_2, WinGuid, WorkWebAuthnBackend, ctaphid_exchange,
         encode_ctap2_get_assertion_response, encode_ctap2_make_credential_response,
-        parse_ctap2_request,
+        parse_ctap2_request, resolve_windows_client_data_json, sdl_fido_hid,
     };
     use nightjar_core::work_webauthn::CancelReason as WireCancelReason;
+
+    const _: () = {
+        assert!(std::mem::size_of::<WinGuid>() == std::mem::size_of::<windows::core::GUID>());
+        assert!(std::mem::align_of::<WinGuid>() == std::mem::align_of::<windows::core::GUID>());
+    };
 
     const WEBAUTHN_RP_ENTITY_INFORMATION_CURRENT_VERSION: u32 = 1;
     const WEBAUTHN_USER_ENTITY_INFORMATION_CURRENT_VERSION: u32 = 1;
     const WEBAUTHN_CLIENT_DATA_CURRENT_VERSION: u32 = 1;
     const WEBAUTHN_COSE_CREDENTIAL_PARAMETER_CURRENT_VERSION: u32 = 1;
     const WEBAUTHN_CREDENTIAL_CURRENT_VERSION: u32 = 1;
-    const WEBAUTHN_MAKE_CREDENTIAL_OPTIONS_VERSION_1: u32 = 1;
-    const WEBAUTHN_GET_ASSERTION_OPTIONS_VERSION_1: u32 = 1;
 
     #[repr(C)]
     struct WebAuthnRpEntityInformation {
@@ -1562,7 +1776,7 @@ mod windows_backend {
         dw_user_verification_requirement: u32,
         dw_attestation_conveyance_preference: u32,
         dw_flags: u32,
-        p_cancellation_id: *const [u8; 16],
+        p_cancellation_id: *const WinGuid,
     }
 
     #[repr(C)]
@@ -1576,7 +1790,7 @@ mod windows_backend {
         dw_flags: u32,
         pwsz_u2f_app_id: *const u16,
         pb_u2f_app_id: *mut i32,
-        p_cancellation_id: *const [u8; 16],
+        p_cancellation_id: *const WinGuid,
     }
 
     #[repr(C)]
@@ -1609,8 +1823,8 @@ mod windows_backend {
 
     type FnGetApiVersionNumber = unsafe extern "system" fn() -> u32;
     type FnIsUvpaa = unsafe extern "system" fn(*mut i32) -> i32;
-    type FnGetCancellationId = unsafe extern "system" fn(*mut [u8; 16]) -> i32;
-    type FnCancelCurrentOperation = unsafe extern "system" fn(*const [u8; 16]) -> i32;
+    type FnGetCancellationId = unsafe extern "system" fn(*mut WinGuid) -> i32;
+    type FnCancelCurrentOperation = unsafe extern "system" fn(*const WinGuid) -> i32;
     type FnMakeCredential = unsafe extern "system" fn(
         *mut c_void,
         *const WebAuthnRpEntityInformation,
@@ -1782,25 +1996,53 @@ mod windows_backend {
                     cancel.reason().unwrap_or(WireCancelReason::UserCancelled),
                 );
             }
-            let Ok(dll) = load_webauthn_dll() else {
-                return BackendOutcome::Error(NTE_NOT_SUPPORTED);
-            };
             let Some(ctap2) = parse_ctap2_request(&request.cbor, &request.rp_id) else {
                 return BackendOutcome::Error(E_INVALIDARG);
             };
+            let timeout_ms = request
+                .timeout_ms
+                .min(Duration::from_secs(120).as_millis() as u32);
 
-            let mut cancellation_id = request.ceremony_id;
+            let has_client_data_json = match &ctap2 {
+                Ctap2Request::MakeCredential {
+                    client_data_json, ..
+                }
+                | Ctap2Request::GetAssertion {
+                    client_data_json, ..
+                } => resolve_windows_client_data_json(client_data_json.as_deref()).is_some(),
+            };
+            if !has_client_data_json {
+                // `webauthn.dll` hashes `pbClientDataJSON` with `SHA-256`; passing raw
+                // `client_data_hash` would double-hash it. Route pre-hashed CTAP2 bytes
+                // directly over FIDO2 USB HID when available, or fail explicitly.
+                let Some(mut dev) = sdl_fido_hid::open_first_sdl_fido_hid() else {
+                    return BackendOutcome::Error(NTE_NOT_SUPPORTED);
+                };
+                return ctaphid_exchange(
+                    &mut dev,
+                    request.ceremony_id,
+                    &request.cbor,
+                    Duration::from_millis(u64::from(timeout_ms)),
+                    &cancel,
+                );
+            }
+
+            let Ok(dll) = load_webauthn_dll() else {
+                return BackendOutcome::Error(NTE_NOT_SUPPORTED);
+            };
+
+            let mut cancellation_id = WinGuid::from_bytes(request.ceremony_id);
             if let Some(get_id) = dll.get_cancellation_id {
-                let mut guid = [0u8; 16];
-                // SAFETY: valid 16-byte GUID out-pointer.
-                if unsafe { get_id(&mut guid) } >= 0 && guid != [0u8; 16] {
+                let mut guid = WinGuid::ZERO;
+                // SAFETY: valid 4-byte-aligned 16-byte Win32 `GUID` out-pointer.
+                if unsafe { get_id(&mut guid) } >= 0 && !guid.is_zero() {
                     cancellation_id = guid;
                 }
             }
             let cancel_fn = dll.cancel_current_operation;
             let cancel_guid = cancellation_id;
             cancel.set_hook(move || {
-                // SAFETY: `cancel_guid` is a stack-local 16-byte GUID passed by pointer
+                // SAFETY: `cancel_guid` is a 4-byte-aligned 16-byte Win32 `GUID` passed by pointer
                 // to `WebAuthNCancelCurrentOperation`, which is thread-safe per Microsoft docs.
                 let _ = unsafe { cancel_fn(&cancel_guid) };
             });
@@ -1809,13 +2051,10 @@ mod windows_backend {
             let hwnd = unsafe { GetForegroundWindow() }.0;
             let hash_alg = to_wide_nul("SHA-256");
             let public_key_wide = to_wide_nul("public-key");
-            let timeout_ms = request
-                .timeout_ms
-                .min(Duration::from_secs(120).as_millis() as u32);
 
             match ctap2 {
                 Ctap2Request::MakeCredential {
-                    client_data_hash,
+                    client_data_hash: _,
                     client_data_json,
                     rp_id,
                     rp_name,
@@ -1827,7 +2066,11 @@ mod windows_backend {
                     require_resident_key,
                     user_verification,
                 } => {
-                    let client_bytes = client_data_json.as_deref().unwrap_or(&client_data_hash);
+                    let Some(client_bytes) =
+                        resolve_windows_client_data_json(client_data_json.as_deref())
+                    else {
+                        return BackendOutcome::Error(NTE_NOT_SUPPORTED);
+                    };
                     let client_data = WebAuthnClientData {
                         dw_version: WEBAUTHN_CLIENT_DATA_CURRENT_VERSION,
                         cb_client_data_json: client_bytes.len() as u32,
@@ -1883,7 +2126,7 @@ mod windows_backend {
                         .collect();
 
                     let options = WebAuthnMakeCredentialOptions {
-                        dw_version: WEBAUTHN_MAKE_CREDENTIAL_OPTIONS_VERSION_1,
+                        dw_version: WEBAUTHN_MAKE_CREDENTIAL_OPTIONS_VERSION_2,
                         dw_timeout_milliseconds: timeout_ms,
                         credential_list: WebAuthnCredentials {
                             c_credentials: exclude_creds.len() as u32,
@@ -1956,12 +2199,16 @@ mod windows_backend {
                 }
                 Ctap2Request::GetAssertion {
                     rp_id,
-                    client_data_hash,
+                    client_data_hash: _,
                     client_data_json,
                     allow_cred_ids,
                     user_verification,
                 } => {
-                    let client_bytes = client_data_json.as_deref().unwrap_or(&client_data_hash);
+                    let Some(client_bytes) =
+                        resolve_windows_client_data_json(client_data_json.as_deref())
+                    else {
+                        return BackendOutcome::Error(NTE_NOT_SUPPORTED);
+                    };
                     let client_data = WebAuthnClientData {
                         dw_version: WEBAUTHN_CLIENT_DATA_CURRENT_VERSION,
                         cb_client_data_json: client_bytes.len() as u32,
@@ -1980,7 +2227,7 @@ mod windows_backend {
                         .collect();
 
                     let options = WebAuthnGetAssertionOptions {
-                        dw_version: WEBAUTHN_GET_ASSERTION_OPTIONS_VERSION_1,
+                        dw_version: WEBAUTHN_GET_ASSERTION_OPTIONS_VERSION_3,
                         dw_timeout_milliseconds: timeout_ms,
                         credential_list: WebAuthnCredentials {
                             c_credentials: allow_creds.len() as u32,
@@ -2107,7 +2354,9 @@ mod linux_backend {
                     }
                     return Err(format!("hidraw write failed: {err}"));
                 }
-                return Ok(());
+                return super::check_hid_write_len(n, report.len()).map_err(|_| {
+                    format!("hidraw short write: wrote {n} of {} bytes", report.len())
+                });
             }
         }
 
@@ -2239,85 +2488,13 @@ mod linux_backend {
 
 #[cfg(target_os = "macos")]
 mod macos_backend {
-    use std::ffi::CStr;
     use std::time::Duration;
 
-    use sdl3_sys::everything::*;
-
     use super::{
-        AuthenticatorRequest, BackendOutcome, CTAPHID_PACKET_LEN, CancelHandle, CtapHidDevice,
-        FIDO_HID_USAGE_PAGE, NTE_DEVICE_NOT_FOUND, WorkWebAuthnBackend, ctaphid_exchange,
+        AuthenticatorRequest, BackendOutcome, CancelHandle, NTE_DEVICE_NOT_FOUND,
+        WorkWebAuthnBackend, ctaphid_exchange, sdl_fido_hid,
     };
     use nightjar_core::work_webauthn::CancelReason as WireCancelReason;
-
-    struct SdlFidoHidDevice(*mut SDL_hid_device);
-
-    // SAFETY: Exclusively owned by the single WebAuthn worker thread and closed on drop.
-    unsafe impl Send for SdlFidoHidDevice {}
-
-    impl Drop for SdlFidoHidDevice {
-        fn drop(&mut self) {
-            // SAFETY: `self.0` was opened by `SDL_hid_open_path` and is closed once.
-            unsafe { SDL_hid_close(self.0) };
-        }
-    }
-
-    impl CtapHidDevice for SdlFidoHidDevice {
-        fn write_packet(&mut self, packet: &[u8; CTAPHID_PACKET_LEN]) -> Result<(), String> {
-            let mut report = [0u8; CTAPHID_PACKET_LEN + 1];
-            report[0] = 0;
-            report[1..].copy_from_slice(packet);
-            // SAFETY: `self.0` is open and `report` is valid for 65 bytes.
-            let n = unsafe { SDL_hid_write(self.0, report.as_ptr(), report.len()) };
-            if n < 0 {
-                Err("SDL_hid_write failed on FIDO HID device".to_owned())
-            } else {
-                Ok(())
-            }
-        }
-
-        fn read_packet(
-            &mut self,
-            timeout_ms: i32,
-        ) -> Result<Option<[u8; CTAPHID_PACKET_LEN]>, String> {
-            let mut buf = [0u8; CTAPHID_PACKET_LEN];
-            // SAFETY: `self.0` is open and `buf` is valid for 64 bytes.
-            let n =
-                unsafe { SDL_hid_read_timeout(self.0, buf.as_mut_ptr(), buf.len(), timeout_ms) };
-            if n < 0 {
-                Err("SDL_hid_read_timeout failed on FIDO HID device".to_owned())
-            } else if (n as usize) < CTAPHID_PACKET_LEN {
-                Ok(None)
-            } else {
-                Ok(Some(buf))
-            }
-        }
-    }
-
-    fn open_first_macos_fido_hid() -> Option<SdlFidoHidDevice> {
-        let mut handle = std::ptr::null_mut();
-        // SAFETY: `SDL_hid_enumerate` returns a linked list freed below by `SDL_hid_free_enumeration`.
-        unsafe {
-            let head = SDL_hid_enumerate(0, 0);
-            let mut cur = head;
-            while !cur.is_null() {
-                let info = &*cur;
-                if info.usage_page == FIDO_HID_USAGE_PAGE && !info.path.is_null() {
-                    let path = CStr::from_ptr(info.path);
-                    let opened = SDL_hid_open_path(path.as_ptr());
-                    if !opened.is_null() {
-                        handle = opened;
-                        break;
-                    }
-                }
-                cur = info.next;
-            }
-            if !head.is_null() {
-                SDL_hid_free_enumeration(head);
-            }
-        }
-        (!handle.is_null()).then_some(SdlFidoHidDevice(handle))
-    }
 
     /// Native macOS CTAP2 USB HID backend targeting FIDO2 keys (`Usage Page 0xF1D0`)
     /// through SDL3's IOKit HIDAPI without extra crate dependencies.
@@ -2334,7 +2511,7 @@ mod macos_backend {
                     cancel.reason().unwrap_or(WireCancelReason::UserCancelled),
                 );
             }
-            let Some(mut dev) = open_first_macos_fido_hid() else {
+            let Some(mut dev) = sdl_fido_hid::open_first_sdl_fido_hid() else {
                 return BackendOutcome::Error(NTE_DEVICE_NOT_FOUND);
             };
             ctaphid_exchange(
@@ -2558,8 +2735,19 @@ mod tests {
 
     #[test]
     fn mid_ceremony_revoke_focus_loss_host_cancel_and_timeout_abort_and_drop_late_response() {
+        let wait_for_invocations = |count: &AtomicUsize, expected: usize, timeout: Duration| {
+            let deadline = Instant::now() + timeout;
+            while Instant::now() < deadline {
+                if count.load(Ordering::SeqCst) >= expected {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            count.load(Ordering::SeqCst) >= expected
+        };
+
         // 1. Mid-ceremony grant revocation aborts worker, clears banner, and drops late response.
-        let (backend, tx, _, cancel_seen) = BlockingMockBackend::gated();
+        let (backend, tx, invocations, cancel_seen) = BlockingMockBackend::gated();
         let mut bridge = WorkWebAuthnBridge::new("Work PC", backend);
         bridge.set_grant_live(true);
         let cid = [0x31; 16];
@@ -2574,6 +2762,11 @@ mod tests {
             Instant::now(),
         );
         bridge.approve(cid, Instant::now());
+        assert!(wait_for_invocations(
+            &invocations,
+            1,
+            Duration::from_secs(2)
+        ));
 
         let revoke_out = bridge.set_grant_live(false);
         assert_eq!(
@@ -2590,7 +2783,7 @@ mod tests {
         assert!(bridge.poll(Instant::now()).is_empty());
 
         // 2. Focus loss aborts in-flight ceremony immediately.
-        let (backend2, _tx2, _, cancel_seen2) = BlockingMockBackend::gated();
+        let (backend2, _tx2, invocations2, cancel_seen2) = BlockingMockBackend::gated();
         bridge.set_backend(backend2);
         bridge.set_grant_live(true);
         let cid2 = [0x32; 16];
@@ -2605,6 +2798,11 @@ mod tests {
             Instant::now(),
         );
         bridge.approve(cid2, Instant::now());
+        assert!(wait_for_invocations(
+            &invocations2,
+            1,
+            Duration::from_secs(2)
+        ));
         assert_eq!(
             bridge.on_focus_lost(),
             Some(WebAuthnOutbound::Cancel {
@@ -2616,7 +2814,7 @@ mod tests {
         assert!(wait_for_flag(&cancel_seen2, Duration::from_secs(2)));
 
         // 3. Host RWWA::Cancel aborts in-flight ceremony cleanly without echoing Cancel.
-        let (backend3, _tx3, _, cancel_seen3) = BlockingMockBackend::gated();
+        let (backend3, _tx3, invocations3, cancel_seen3) = BlockingMockBackend::gated();
         bridge.set_backend(backend3);
         bridge.set_focused(true);
         let cid3 = [0x33; 16];
@@ -2631,6 +2829,11 @@ mod tests {
             Instant::now(),
         );
         bridge.approve(cid3, Instant::now());
+        assert!(wait_for_invocations(
+            &invocations3,
+            1,
+            Duration::from_secs(2)
+        ));
         let host_cancel_out = bridge.handle_incoming(
             Record::cancel(cid3, WireCancelReason::UserCancelled).unwrap(),
             Instant::now(),
@@ -2640,7 +2843,7 @@ mod tests {
         assert!(wait_for_flag(&cancel_seen3, Duration::from_secs(2)));
 
         // 4. Bounded deadline timeout aborts worker and sends RWWA::Cancel(Timeout).
-        let (backend4, _tx4, _, cancel_seen4) = BlockingMockBackend::gated();
+        let (backend4, _tx4, invocations4, cancel_seen4) = BlockingMockBackend::gated();
         bridge.set_backend(backend4);
         let cid4 = [0x34; 16];
         let start = Instant::now();
@@ -2655,6 +2858,11 @@ mod tests {
             start,
         );
         bridge.approve(cid4, start);
+        assert!(wait_for_invocations(
+            &invocations4,
+            1,
+            Duration::from_secs(2)
+        ));
         let timeout_out = bridge.poll(start + Duration::from_millis(600));
         assert_eq!(
             timeout_out,
@@ -2843,5 +3051,391 @@ mod tests {
             decoded.map_get_uint(3).and_then(CborValue::as_bytes),
             Some(&[0xBB; 64][..])
         );
+    }
+
+    #[test]
+    fn ctaphid_exchange_maps_nonzero_ctap2_status_and_empty_ok_away_from_signed() {
+        struct OneShotCtapDevice {
+            reads: VecDeque<[u8; CTAPHID_PACKET_LEN]>,
+        }
+        impl CtapHidDevice for OneShotCtapDevice {
+            fn write_packet(&mut self, _packet: &[u8; CTAPHID_PACKET_LEN]) -> Result<(), String> {
+                Ok(())
+            }
+            fn read_packet(
+                &mut self,
+                _timeout_ms: i32,
+            ) -> Result<Option<[u8; CTAPHID_PACKET_LEN]>, String> {
+                Ok(self.reads.pop_front())
+            }
+        }
+
+        let run_with_payload = |cbor_payload: &[u8]| -> BackendOutcome {
+            let cid_bytes = [0x00, 0x00, 0x00, 0x55];
+            let ceremony = [0x3C; 16];
+            let mut init_reply = [0u8; CTAPHID_PACKET_LEN];
+            init_reply[0..4].copy_from_slice(&CTAPHID_BROADCAST_CID.to_be_bytes());
+            init_reply[4] = CTAPHID_CMD_INIT;
+            init_reply[5..7].copy_from_slice(&17u16.to_be_bytes());
+            init_reply[7..15].copy_from_slice(&ceremony[..8]);
+            init_reply[15..19].copy_from_slice(&cid_bytes);
+
+            let mut cbor_reply = [0u8; CTAPHID_PACKET_LEN];
+            cbor_reply[0..4].copy_from_slice(&cid_bytes);
+            cbor_reply[4] = CTAPHID_CMD_CBOR;
+            cbor_reply[5..7].copy_from_slice(&(cbor_payload.len() as u16).to_be_bytes());
+            cbor_reply[7..7 + cbor_payload.len()].copy_from_slice(cbor_payload);
+
+            let mut dev = OneShotCtapDevice {
+                reads: VecDeque::from([init_reply, cbor_reply]),
+            };
+            ctaphid_exchange(
+                &mut dev,
+                ceremony,
+                &[0x02, 0xA1, 0x01, 0x6A],
+                Duration::from_secs(2),
+                &CancelHandle::new(),
+            )
+        };
+
+        // Bare 0x00 status byte with no CBOR body MUST NOT be treated as Signed.
+        assert_eq!(
+            run_with_payload(&[0x00]),
+            BackendOutcome::Error(E_INVALIDARG)
+        );
+        // Empty payload MUST NOT be treated as Signed.
+        assert_eq!(run_with_payload(&[]), BackendOutcome::Error(E_INVALIDARG));
+        // CTAP2 user cancel / operation denied -> Cancelled(UserCancelled).
+        assert_eq!(
+            run_with_payload(&[0x2D]),
+            BackendOutcome::Cancelled(WireCancelReason::UserCancelled)
+        );
+        assert_eq!(
+            run_with_payload(&[0x27]),
+            BackendOutcome::Cancelled(WireCancelReason::UserCancelled)
+        );
+        // CTAP2 user action timeout -> Cancelled(Timeout).
+        assert_eq!(
+            run_with_payload(&[0x3A]),
+            BackendOutcome::Cancelled(WireCancelReason::Timeout)
+        );
+        // CTAP2 no credentials -> Error(NTE_DEVICE_NOT_FOUND).
+        assert_eq!(
+            run_with_payload(&[0x2E]),
+            BackendOutcome::Error(NTE_DEVICE_NOT_FOUND)
+        );
+        // CTAP2 invalid CBOR -> Error(E_INVALIDARG).
+        assert_eq!(
+            run_with_payload(&[0x12]),
+            BackendOutcome::Error(E_INVALIDARG)
+        );
+        // CTAP2 unsupported algorithm -> Error(NTE_NOT_SUPPORTED).
+        assert_eq!(
+            run_with_payload(&[0x26]),
+            BackendOutcome::Error(NTE_NOT_SUPPORTED)
+        );
+        // Valid 0x00 + CBOR map -> Signed.
+        assert_eq!(
+            run_with_payload(&[0x00, 0xA0]),
+            BackendOutcome::Signed(vec![0x00, 0xA0])
+        );
+    }
+
+    #[test]
+    fn windows_webauthn_options_versions_and_no_double_hash_client_data_json() {
+        assert_eq!(WEBAUTHN_MAKE_CREDENTIAL_OPTIONS_VERSION_2, 2);
+        assert_eq!(WEBAUTHN_GET_ASSERTION_OPTIONS_VERSION_3, 3);
+        assert_eq!(resolve_windows_client_data_json(None), None);
+        assert_eq!(resolve_windows_client_data_json(Some(&[])), None);
+        assert_eq!(
+            resolve_windows_client_data_json(Some(br#"{"type":"webauthn.get"}"#)),
+            Some(&br#"{"type":"webauthn.get"}"#[..])
+        );
+    }
+
+    #[test]
+    fn windows_cancellation_guid_matches_win32_abi_size_alignment_and_layout() {
+        assert_eq!(std::mem::size_of::<WinGuid>(), 16);
+        assert_eq!(std::mem::align_of::<WinGuid>(), 4);
+        assert_eq!(std::mem::offset_of!(WinGuid, data1), 0);
+        assert_eq!(std::mem::offset_of!(WinGuid, data2), 4);
+        assert_eq!(std::mem::offset_of!(WinGuid, data3), 6);
+        assert_eq!(std::mem::offset_of!(WinGuid, data4), 8);
+
+        assert!(WinGuid::ZERO.is_zero());
+        assert_eq!(WinGuid::from_bytes([0u8; 16]), WinGuid::ZERO);
+
+        let raw = [
+            0x78, 0x56, 0x34, 0x12, // data1 = 0x1234_5678 LE
+            0xBC, 0x9A, // data2 = 0x9ABC LE
+            0xF0, 0xDE, // data3 = 0xDEF0 LE
+            0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, // data4
+        ];
+        let guid = WinGuid::from_bytes(raw);
+        assert!(!guid.is_zero());
+        assert_eq!(guid.data1, 0x1234_5678);
+        assert_eq!(guid.data2, 0x9ABC);
+        assert_eq!(guid.data3, 0xDEF0);
+        assert_eq!(guid.data4, [0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF]);
+
+        // Even when embedded after a 1-byte field (like a closure capture or C struct),
+        // `WinGuid` stays 4-byte aligned, unlike `[u8; 16]` (align 1).
+        #[repr(C)]
+        struct AfterByte {
+            _pad: u8,
+            guid: WinGuid,
+        }
+        let sample = AfterByte { _pad: 1, guid };
+        assert_eq!((&sample.guid as *const WinGuid as usize) % 4, 0);
+    }
+
+    #[test]
+    fn incoming_request_rejects_mismatched_missing_or_malformed_cbor_rpid_before_approval() {
+        let (backend, invocations, _) = BlockingMockBackend::immediate(vec![0x00, 0xA0]);
+        let mut bridge = WorkWebAuthnBridge::new("Studio PC", backend);
+        bridge.set_grant_live(true);
+
+        // 1. GetAssertion with CBOR rpId != envelope rp_id -> E_INVALIDARG, stays Idle.
+        let cid1 = [0x41; 16];
+        let mismatched_ga = Record::request(
+            cid1,
+            "github.com",
+            30_000,
+            &sample_ctap2_get_assertion("evil.example"),
+        )
+        .unwrap();
+        assert_eq!(
+            bridge.handle_incoming(mismatched_ga, Instant::now()),
+            vec![WebAuthnOutbound::Response {
+                ceremony_id: cid1,
+                status: E_INVALIDARG,
+                cbor: Vec::new(),
+            }]
+        );
+        assert_eq!(bridge.state(), &CeremonyState::Idle);
+
+        // 2. MakeCredential with CBOR rp.id != envelope rp_id -> E_INVALIDARG, stays Idle.
+        let mut mc_mismatch = vec![CTAP2_CMD_MAKE_CREDENTIAL];
+        encode_cbor(
+            &CborValue::Map(vec![
+                (CborValue::Unsigned(1), CborValue::Bytes(vec![0x11; 32])),
+                (
+                    CborValue::Unsigned(2),
+                    CborValue::Map(vec![(
+                        CborValue::Text("id".into()),
+                        CborValue::Text("bank.example".into()),
+                    )]),
+                ),
+                (
+                    CborValue::Unsigned(3),
+                    CborValue::Map(vec![(
+                        CborValue::Text("id".into()),
+                        CborValue::Bytes(vec![1, 2, 3]),
+                    )]),
+                ),
+            ]),
+            &mut mc_mismatch,
+        );
+        let cid2 = [0x42; 16];
+        assert_eq!(
+            bridge.handle_incoming(
+                Record::request(cid2, "github.com", 30_000, &mc_mismatch).unwrap(),
+                Instant::now(),
+            ),
+            vec![WebAuthnOutbound::Response {
+                ceremony_id: cid2,
+                status: E_INVALIDARG,
+                cbor: Vec::new(),
+            }]
+        );
+        assert_eq!(bridge.state(), &CeremonyState::Idle);
+
+        // 3. GetAssertion missing rpId in CBOR (would rely on fallback) -> E_INVALIDARG.
+        let mut ga_no_rp = vec![CTAP2_CMD_GET_ASSERTION];
+        encode_cbor(
+            &CborValue::Map(vec![(
+                CborValue::Unsigned(2),
+                CborValue::Bytes(vec![0x22; 32]),
+            )]),
+            &mut ga_no_rp,
+        );
+        let cid3 = [0x43; 16];
+        assert_eq!(
+            bridge.handle_incoming(
+                Record::request(cid3, "github.com", 30_000, &ga_no_rp).unwrap(),
+                Instant::now(),
+            ),
+            vec![WebAuthnOutbound::Response {
+                ceremony_id: cid3,
+                status: E_INVALIDARG,
+                cbor: Vec::new(),
+            }]
+        );
+        assert_eq!(bridge.state(), &CeremonyState::Idle);
+
+        // 4. Empty CBOR map (passes old is_sanitized_ctap2_command, fails parse_ctap2_request) -> E_INVALIDARG.
+        let cid4 = [0x44; 16];
+        assert_eq!(
+            bridge.handle_incoming(
+                Record::request(cid4, "github.com", 30_000, &[CTAP2_CMD_GET_ASSERTION, 0xA0])
+                    .unwrap(),
+                Instant::now(),
+            ),
+            vec![WebAuthnOutbound::Response {
+                ceremony_id: cid4,
+                status: E_INVALIDARG,
+                cbor: Vec::new(),
+            }]
+        );
+        assert_eq!(bridge.state(), &CeremonyState::Idle);
+        assert_eq!(invocations.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn duplicate_cbor_map_keys_and_short_hid_writes_are_rejected() {
+        // Duplicate top-level key `1` (approved rpId first, attacker rpId second).
+        let mut dup_ga = vec![CTAP2_CMD_GET_ASSERTION];
+        encode_cbor(
+            &CborValue::Map(vec![
+                (CborValue::Unsigned(1), CborValue::Text("github.com".into())),
+                (CborValue::Unsigned(2), CborValue::Bytes(vec![0x22; 32])),
+                (
+                    CborValue::Unsigned(1),
+                    CborValue::Text("evil.example".into()),
+                ),
+            ]),
+            &mut dup_ga,
+        );
+        assert!(decode_cbor(&dup_ga[1..]).is_none());
+        assert!(parse_ctap2_request(&dup_ga, "").is_none());
+
+        // Duplicate nested `rp.id` in MakeCredential.
+        let mut dup_mc = vec![CTAP2_CMD_MAKE_CREDENTIAL];
+        encode_cbor(
+            &CborValue::Map(vec![
+                (CborValue::Unsigned(1), CborValue::Bytes(vec![0x11; 32])),
+                (
+                    CborValue::Unsigned(2),
+                    CborValue::Map(vec![
+                        (
+                            CborValue::Text("id".into()),
+                            CborValue::Text("github.com".into()),
+                        ),
+                        (
+                            CborValue::Text("id".into()),
+                            CborValue::Text("evil.example".into()),
+                        ),
+                    ]),
+                ),
+                (
+                    CborValue::Unsigned(3),
+                    CborValue::Map(vec![(
+                        CborValue::Text("id".into()),
+                        CborValue::Bytes(vec![1; 4]),
+                    )]),
+                ),
+            ]),
+            &mut dup_mc,
+        );
+        assert!(parse_ctap2_request(&dup_mc, "").is_none());
+
+        // Short positive HID writes must fail rather than silently truncating CTAPHID frames.
+        assert!(check_hid_write_len(65, 65).is_ok());
+        assert!(check_hid_write_len(64, 65).is_err());
+        assert!(check_hid_write_len(0, 65).is_err());
+        assert!(check_hid_write_len(-1, 65).is_err());
+    }
+
+    #[test]
+    fn rapid_cancel_and_reapprove_serializes_backend_execution() {
+        use std::sync::atomic::AtomicUsize;
+
+        struct SerialCheckBackend {
+            active: AtomicUsize,
+            max_active: AtomicUsize,
+            started_first: Arc<AtomicBool>,
+        }
+        impl WorkWebAuthnBackend for SerialCheckBackend {
+            fn api_version(&self) -> u32 {
+                4
+            }
+            fn execute(
+                &self,
+                _request: AuthenticatorRequest,
+                cancel: CancelHandle,
+            ) -> BackendOutcome {
+                let now = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+                self.max_active.fetch_max(now, Ordering::SeqCst);
+                let first = !self.started_first.swap(true, Ordering::SeqCst);
+                if first {
+                    let deadline = Instant::now() + Duration::from_millis(80);
+                    while Instant::now() < deadline {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                }
+                self.active.fetch_sub(1, Ordering::SeqCst);
+                if cancel.is_cancelled() {
+                    BackendOutcome::Cancelled(
+                        cancel.reason().unwrap_or(WireCancelReason::UserCancelled),
+                    )
+                } else {
+                    BackendOutcome::Signed(vec![CTAP2_STATUS_OK, 0xA0])
+                }
+            }
+        }
+
+        let backend = Arc::new(SerialCheckBackend {
+            active: AtomicUsize::new(0),
+            max_active: AtomicUsize::new(0),
+            started_first: Arc::new(AtomicBool::new(false)),
+        });
+        let mut bridge = WorkWebAuthnBridge::new("DeskPC", backend.clone());
+        bridge.set_grant_live(true);
+        let mut ga = vec![CTAP2_CMD_GET_ASSERTION];
+        encode_cbor(
+            &CborValue::Map(vec![
+                (CborValue::Unsigned(1), CborValue::Text("github.com".into())),
+                (CborValue::Unsigned(2), CborValue::Bytes(vec![0x22; 32])),
+            ]),
+            &mut ga,
+        );
+        let cid1 = [0x51; 16];
+        let now = Instant::now();
+        assert!(
+            bridge
+                .handle_incoming(
+                    Record::request(cid1, "github.com", 5_000, &ga).unwrap(),
+                    now
+                )
+                .is_empty()
+        );
+        assert!(bridge.approve(cid1, now).is_none());
+        let wait_start = Instant::now() + Duration::from_secs(2);
+        while !backend.started_first.load(Ordering::SeqCst) && Instant::now() < wait_start {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(bridge.cancel(Some(cid1)).is_some());
+
+        let cid2 = [0x52; 16];
+        assert!(
+            bridge
+                .handle_incoming(
+                    Record::request(cid2, "github.com", 5_000, &ga).unwrap(),
+                    now
+                )
+                .is_empty()
+        );
+        assert!(bridge.approve(cid2, now).is_none());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut got_second = false;
+        while Instant::now() < deadline {
+            if !bridge.poll(Instant::now()).is_empty() {
+                got_second = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(got_second);
+        assert_eq!(backend.max_active.load(Ordering::SeqCst), 1);
     }
 }

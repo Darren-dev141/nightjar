@@ -12,7 +12,12 @@ use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 use std::fmt;
 use subtle::ConstantTimeEq;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+
+const _: fn() = || {
+    fn assert_zeroize_on_drop<T: ZeroizeOnDrop>() {}
+    assert_zeroize_on_drop::<ChaCha20Poly1305>();
+};
 
 pub const MAGIC: &[u8; 4] = b"RWWA";
 pub const VERSION: u8 = 1;
@@ -142,14 +147,22 @@ impl Request {
 
 /// Validate a relying party identifier (`rp_id`) for wire and UI safety.
 ///
-/// Must be non-empty valid UTF-8 of at most [`MAX_RP_ID_LEN`] bytes with no
-/// control characters, whitespace, path separators, or NUL bytes.
+/// Must be a non-empty RFC 1035 / IDNA ToASCII domain string of at most
+/// [`MAX_RP_ID_LEN`] bytes: dot-separated ASCII alphanumeric/hyphen labels of
+/// 1..=63 bytes without leading or trailing hyphens (rejecting BiDi/Cf
+/// spoofing, homoglyphs, whitespace, controls, and URL/path delimiters).
 pub fn validate_rp_id(rp_id: &str) -> Result<(), Error> {
     if rp_id.is_empty()
         || rp_id.len() > MAX_RP_ID_LEN
-        || rp_id
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '/' | '\\' | '\0'))
+        || !rp_id.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
     {
         return Err(Error::Invalid);
     }
@@ -366,8 +379,24 @@ fn nonce(direction: Direction, sequence: u64) -> [u8; 12] {
     nonce
 }
 
-fn encode_payload(record: &Record) -> Result<Zeroizing<Vec<u8>>, Error> {
+fn payload_len(record: &Record) -> Result<usize, Error> {
     record.validate()?;
+    match record {
+        Record::Request { rp_id, cbor, .. } => {
+            let _ = u16::try_from(rp_id.len()).map_err(|_| Error::Invalid)?;
+            let _ = u32::try_from(cbor.len()).map_err(|_| Error::Invalid)?;
+            Ok(16 + 4 + 2 + rp_id.len() + 4 + cbor.len())
+        }
+        Record::Response { cbor, .. } => {
+            let _ = u32::try_from(cbor.len()).map_err(|_| Error::Invalid)?;
+            Ok(16 + 4 + 4 + cbor.len())
+        }
+        Record::Cancel { .. } => Ok(17),
+        Record::Version { .. } => Ok(8),
+    }
+}
+
+fn encode_payload_into(record: &Record, out: &mut Vec<u8>) {
     match record {
         Record::Request {
             ceremony_id,
@@ -376,51 +405,41 @@ fn encode_payload(record: &Record) -> Result<Zeroizing<Vec<u8>>, Error> {
             cbor,
         } => {
             let rp_bytes = rp_id.as_bytes();
-            let rp_len = u16::try_from(rp_bytes.len()).map_err(|_| Error::Invalid)?;
-            let cbor_len = u32::try_from(cbor.len()).map_err(|_| Error::Invalid)?;
-            let mut out = Zeroizing::new(Vec::with_capacity(
-                16 + 4 + 2 + rp_bytes.len() + 4 + cbor.len(),
-            ));
+            let rp_len = rp_bytes.len() as u16;
+            let cbor_len = cbor.len() as u32;
             out.extend_from_slice(ceremony_id);
             out.extend_from_slice(&timeout_ms.to_le_bytes());
             out.extend_from_slice(&rp_len.to_le_bytes());
             out.extend_from_slice(rp_bytes);
             out.extend_from_slice(&cbor_len.to_le_bytes());
             out.extend_from_slice(cbor);
-            Ok(out)
         }
         Record::Response {
             ceremony_id,
             status,
             cbor,
         } => {
-            let cbor_len = u32::try_from(cbor.len()).map_err(|_| Error::Invalid)?;
-            let mut out = Zeroizing::new(Vec::with_capacity(16 + 4 + 4 + cbor.len()));
+            let cbor_len = cbor.len() as u32;
             out.extend_from_slice(ceremony_id);
             out.extend_from_slice(&status.to_le_bytes());
             out.extend_from_slice(&cbor_len.to_le_bytes());
             out.extend_from_slice(cbor);
-            Ok(out)
         }
         Record::Cancel {
             ceremony_id,
             reason,
         } => {
-            let mut out = Zeroizing::new(Vec::with_capacity(17));
             out.extend_from_slice(ceremony_id);
             out.push(*reason as u8);
-            Ok(out)
         }
         Record::Version { api_version, flags } => {
-            let mut out = Zeroizing::new(Vec::with_capacity(8));
             out.extend_from_slice(&api_version.to_le_bytes());
             out.extend_from_slice(&flags.to_le_bytes());
-            Ok(out)
         }
     }
 }
 
-fn decode_payload(kind: Kind, payload: &[u8]) -> Result<Record, Error> {
+fn decode_payload_owned(kind: Kind, mut payload: Zeroizing<Vec<u8>>) -> Result<Record, Error> {
     let record = match kind {
         Kind::Request => {
             if payload.len() < 16 + 4 + 2 + 4 {
@@ -449,11 +468,14 @@ fn decode_payload(kind: Kind, payload: &[u8]) -> Result<Record, Error> {
             if payload.len() != expected_len {
                 return Err(Error::Invalid);
             }
+            payload.copy_within(cbor_len_end.., 0);
+            payload[cbor_len..].zeroize();
+            payload.truncate(cbor_len);
             Record::Request {
                 ceremony_id,
                 rp_id,
                 timeout_ms,
-                cbor: Zeroizing::new(payload[cbor_len_end..].to_vec()),
+                cbor: payload,
             }
         }
         Kind::Response => {
@@ -470,10 +492,13 @@ fn decode_payload(kind: Kind, payload: &[u8]) -> Result<Record, Error> {
             if payload.len() != expected_len {
                 return Err(Error::Invalid);
             }
+            payload.copy_within(24.., 0);
+            payload[cbor_len..].zeroize();
+            payload.truncate(cbor_len);
             Record::Response {
                 ceremony_id,
                 status,
-                cbor: Zeroizing::new(payload[24..].to_vec()),
+                cbor: payload,
             }
         }
         Kind::Cancel => {
@@ -620,22 +645,27 @@ impl Channel {
             return Err(Error::Denied);
         }
         let seq = self.sent.checked_add(1).ok_or(Error::Stale)?;
-        let mut payload = encode_payload(record)?;
-        let mut header = [0u8; HEADER_LEN];
-        header[0..4].copy_from_slice(MAGIC);
-        header[4..8].copy_from_slice(&[VERSION, self.role as u8, kind as u8, 0]);
-        header[8..16].copy_from_slice(&self.generation.to_le_bytes());
-        header[16..32].copy_from_slice(&self.id);
-        header[32..40].copy_from_slice(&seq.to_le_bytes());
+        let body_len = payload_len(record)?;
+        let mut wire = Vec::with_capacity(HEADER_LEN + body_len + TAG_LEN);
+        wire.extend_from_slice(MAGIC);
+        wire.extend_from_slice(&[VERSION, self.role as u8, kind as u8, 0]);
+        wire.extend_from_slice(&self.generation.to_le_bytes());
+        wire.extend_from_slice(&self.id);
+        wire.extend_from_slice(&seq.to_le_bytes());
+        encode_payload_into(record, &mut wire);
+        let (header, body) = wire.split_at_mut(HEADER_LEN);
         let nonce = nonce(self.role, seq);
-        let tag = self
+        let tag = match self
             .send_cipher
-            .encrypt_in_place_detached((&nonce).into(), &header, &mut payload)
-            .map_err(|_| Error::Unavailable)?;
+            .encrypt_in_place_detached((&nonce).into(), header, body)
+        {
+            Ok(tag) => tag,
+            Err(_) => {
+                body.zeroize();
+                return Err(Error::Unavailable);
+            }
+        };
         self.sent = seq;
-        let mut wire = Vec::with_capacity(HEADER_LEN + payload.len() + TAG_LEN);
-        wire.extend_from_slice(&header);
-        wire.extend_from_slice(&payload);
         wire.extend_from_slice(&tag);
         Ok(wire)
     }
@@ -673,13 +703,13 @@ impl Channel {
             return Err(Error::Stale);
         }
         let body_end = bytes.len() - TAG_LEN;
-        let mut plaintext = Zeroizing::new(bytes[HEADER_LEN..body_end].to_vec());
         let tag = &bytes[body_end..];
+        let mut plaintext = Zeroizing::new(bytes[HEADER_LEN..body_end].to_vec());
         let nonce = nonce(peer, seq);
         self.recv_cipher
             .decrypt_in_place_detached((&nonce).into(), header, &mut plaintext, tag.into())
             .map_err(|_| Error::Stale)?;
-        let record = decode_payload(kind, &plaintext)?;
+        let record = decode_payload_owned(kind, plaintext)?;
         self.received = seq;
         Ok(record)
     }
@@ -742,7 +772,10 @@ mod tests {
     #[test]
     fn max_64kib_payload_and_255_byte_rp_id_round_trip() {
         let (mut host, mut client) = make_pair();
-        let max_rp = "a".repeat(MAX_RP_ID_LEN);
+        // 4 RFC 1035 labels of 63 bytes separated by 3 dots = 255 bytes exact.
+        let label = "a".repeat(63);
+        let max_rp = format!("{label}.{label}.{label}.{label}");
+        assert_eq!(max_rp.len(), MAX_RP_ID_LEN);
         let max_cbor = vec![0xab; MAX_WEBAUTHN_PAYLOAD];
         let req = Record::request(CEREMONY, max_rp, MAX_TIMEOUT_MS, &max_cbor).unwrap();
         let wire = host.seal(&req).unwrap();
@@ -785,7 +818,22 @@ mod tests {
             Record::request(CEREMONY, "a".repeat(MAX_RP_ID_LEN + 1), 1000, &[1]),
             Err(Error::Invalid)
         );
-        for bad_rp in ["bad\nrp", "bad\0rp", "bad rp", "C:\\Windows", "a/b"] {
+        for bad_rp in [
+            "bad\nrp",
+            "bad\0rp",
+            "bad rp",
+            "C:\\Windows",
+            "a/b",
+            "evil.com\u{202E}moc.buhtig",
+            "github.com\u{200B}",
+            "github.com@evil.com",
+            "g\u{0456}thub.com",
+            "-leading.example",
+            "trailing-.example",
+            "empty..label",
+            ".leadingdot.com",
+            &"a".repeat(64),
+        ] {
             assert_eq!(
                 Record::request(CEREMONY, bad_rp, 1000, &[1]),
                 Err(Error::Invalid),

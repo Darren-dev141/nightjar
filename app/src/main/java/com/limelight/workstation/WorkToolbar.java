@@ -191,6 +191,8 @@ public final class WorkToolbar extends LinearLayout {
         compactRow.addView(audienceIndicator, audienceParams);
         HorizontalScrollView compactScroll = new HorizontalScrollView(context);
         compactScroll.setHorizontalScrollBarEnabled(false);
+        compactScroll.setHorizontalFadingEdgeEnabled(true);
+        compactScroll.setFadingEdgeLength(WorkStyle.dp(context, 16));
         compactScroll.setFocusable(false);
         compactScroll.setSaveEnabled(false);
         compactScroll.addView(compactRow, new HorizontalScrollView.LayoutParams(
@@ -214,6 +216,8 @@ public final class WorkToolbar extends LinearLayout {
 
         controlsScroll = new HorizontalScrollView(context);
         controlsScroll.setHorizontalScrollBarEnabled(false);
+        controlsScroll.setHorizontalFadingEdgeEnabled(true);
+        controlsScroll.setFadingEdgeLength(WorkStyle.dp(context, 16));
         controlsScroll.setFocusable(false);
         controlsScroll.setSaveEnabled(false);
         controlsRow = new LinearLayout(context);
@@ -301,7 +305,7 @@ public final class WorkToolbar extends LinearLayout {
                 ? context.getString(R.string.ws_toolbar_sharing_count, state.audienceCount())
                 : context.getString(R.string.ws_toolbar_not_sharing));
         sharingIndicator.setTextColor(state.isSharing()
-                ? WorkStyle.accent(context) : WorkStyle.onSurfaceVariant(context));
+                ? WorkStyle.accentInk(context) : WorkStyle.onSurfaceVariant(context));
         boolean recording = state.isRecording() || state.isMicrophoneActive();
         recordingIndicator.setText(context.getString(
                 recording ? R.string.ws_toolbar_recording : R.string.ws_toolbar_not_recording));
@@ -311,7 +315,7 @@ public final class WorkToolbar extends LinearLayout {
                         : R.string.ws_toolbar_recording_desc)
                 : R.string.ws_toolbar_mic_off_desc));
         recordingIndicator.setTextColor(recording
-                ? WorkStyle.accent(context) : WorkStyle.onSurfaceVariant(context));
+                ? WorkStyle.accentInk(context) : WorkStyle.onSurfaceVariant(context));
         audienceIndicator.setText(context.getString(R.string.ws_toolbar_audience_count,
                 state.audienceCount()));
         releaseButton.setText(context.getString(state.isInputReleased()
@@ -359,6 +363,7 @@ public final class WorkToolbar extends LinearLayout {
                 agentBadge.setBackground(WorkStyle.rounded(context, fill, rim, 8, 1));
                 agentBadge.setTextColor(ink);
                 styleAgentChip(agentTakeOverButton, context, paused);
+                styleAgentToggleChip(agentFeedToggleButton, context, paused);
                 agentFeedContainer.setBackground(WorkStyle.rounded(context, fill, rim, 8, 1));
             }
         }
@@ -392,6 +397,9 @@ public final class WorkToolbar extends LinearLayout {
     }
 
     private void renderAgentFeed(Context context, WorkHostState.AgentHudInfo hud, boolean paused) {
+        agentFeedToggleButton.setSelected(agentFeedExpanded);
+        androidx.core.view.ViewCompat.setStateDescription(agentFeedToggleButton,
+                context.getString(agentFeedExpanded ? R.string.native_on : R.string.native_off));
         agentFeedContainer.removeAllViews();
         if (!agentFeedExpanded) {
             agentFeedContainer.setVisibility(View.GONE);
@@ -468,7 +476,43 @@ public final class WorkToolbar extends LinearLayout {
                         {}
                 },
                 new int[]{ring, border}));
-        button.setStrokeWidth(WorkStyle.dp(context, 1));
+        button.setStrokeWidth(WorkStyle.dp(context, AppTheme.isHighContrast(context) ? 2 : 1));
+    }
+
+    /** Neutral at rest; uses the autonomous-agent teal/amber palette (never Ruby Play) when expanded/selected. */
+    private static void styleAgentToggleChip(MaterialButton button, Context context, boolean paused) {
+        int border = WorkStyle.agentBorder(context, paused);
+        int fill = WorkStyle.agentFill(context, paused);
+        int ink = WorkStyle.agentInk(context, paused);
+        int ring = WorkStyle.color(context, R.attr.glassRing, border);
+        int restStroke = WorkStyle.color(context, R.attr.glassControlRim, WorkStyle.separator(context));
+        button.setBackgroundTintList(new ColorStateList(
+                new int[][]{
+                        {android.R.attr.state_enabled, android.R.attr.state_focused},
+                        {android.R.attr.state_enabled, android.R.attr.state_selected},
+                        {android.R.attr.state_enabled, android.R.attr.state_pressed},
+                        {-android.R.attr.state_enabled},
+                        {}
+                },
+                new int[]{border, fill, WorkStyle.surfaceVariant(context), WorkStyle.surfaceVariant(context),
+                        WorkStyle.surfaceContainer(context)}));
+        button.setTextColor(new ColorStateList(
+                new int[][]{
+                        {android.R.attr.state_enabled, android.R.attr.state_focused},
+                        {android.R.attr.state_enabled, android.R.attr.state_selected},
+                        {-android.R.attr.state_enabled},
+                        {}
+                },
+                new int[]{fill, ink, WorkStyle.onSurfaceVariant(context), WorkStyle.onSurface(context)}));
+        button.setStrokeColor(new ColorStateList(
+                new int[][]{
+                        {android.R.attr.state_enabled, android.R.attr.state_focused},
+                        {android.R.attr.state_enabled, android.R.attr.state_selected},
+                        {-android.R.attr.state_enabled},
+                        {}
+                },
+                new int[]{ring, border, WorkStyle.separator(context), restStroke}));
+        button.setStrokeWidth(WorkStyle.dp(context, AppTheme.isHighContrast(context) ? 2 : 1));
     }
 
     /**

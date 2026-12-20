@@ -26,13 +26,27 @@ impl Streaming {
                 }
                 Notice::DecoderFallback(text) => {
                     self.decoder_fallback_notice = Some(text.clone());
-                    self.show_toast(text);
+                    if !self.settings.hide_connection_warnings {
+                        self.show_toast(text);
+                    }
                 }
-                Notice::HistogramFailed(text) => self.show_toast(text),
-                Notice::EchoCancelOff(text) => self.show_toast(text),
-                Notice::PassthroughOpus => self.show_toast(tr(
-                    "The PC did not offer PCM audio. This stream plays Opus.",
-                )),
+                Notice::HistogramFailed(text) => {
+                    if !self.settings.hide_connection_warnings {
+                        self.show_toast(text);
+                    }
+                }
+                Notice::EchoCancelOff(text) => {
+                    if !self.settings.hide_connection_warnings {
+                        self.show_toast(text);
+                    }
+                }
+                Notice::PassthroughOpus => {
+                    if !self.settings.hide_connection_warnings {
+                        self.show_toast(tr(
+                            "The PC did not offer PCM audio. This stream plays Opus.",
+                        ));
+                    }
+                }
                 Notice::LaunchWarning(warning) => {
                     if let Some(text) = launch_warning_text(&warning) {
                         // One surface per warning: the Control Center line only, no toast beside
@@ -295,7 +309,7 @@ impl Streaming {
         let sc26_send_live = sc26_live_forwarding_allowed(
             self.menu_visible,
             self.curtain_down(),
-            virtual_keyboard_open,
+            virtual_keyboard_open || self.radial_wheel_visible,
             self.focused,
             self.settings.background_controllers,
         );
@@ -305,7 +319,11 @@ impl Streaming {
             _ => {}
         }
         if let Some(notice) = pads.take_sc26_permission_notice() {
-            self.add_toast(notice);
+            if !self.settings.hide_connection_warnings {
+                self.add_toast(notice);
+            } else {
+                eprintln!("nightjar: {notice}");
+            }
         }
         self.route_microphones(pads);
         let audio_count = pads.pads.iter().filter(|p| p.audio.is_some()).count();
@@ -516,6 +534,7 @@ impl Streaming {
                     self.overlay_visible,
                     self.settings.lower_bitrate.keeps(),
                     self.bitrate_kept(),
+                    self.settings.hide_connection_warnings,
                 ) {
                     self.link_lowered_told = true;
                     self.show_toast(toast);
@@ -651,9 +670,11 @@ impl Streaming {
         eprintln!("nightjar: cursor: {error}");
         if !self.cursor_warning {
             self.cursor_warning = true;
-            self.show_toast(tr(
-                "The PC’s cursor could not be drawn; using the default pointer.",
-            ));
+            if !self.settings.hide_connection_warnings {
+                self.show_toast(tr(
+                    "The PC’s cursor could not be drawn; using the default pointer.",
+                ));
+            }
         }
     }
 }

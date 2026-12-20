@@ -35,12 +35,30 @@ struct Budget {
     bytes: usize,
 }
 
+fn quantize_timeout_ms(remaining: Duration) -> u64 {
+    let ms = u64::try_from(remaining.as_nanos().div_ceil(1_000_000))
+        .unwrap_or(u64::MAX)
+        .max(1);
+    let max_ms = MAX_RECORD_TIME.as_millis() as u64;
+    let quantized = if ms <= 100 {
+        ms
+    } else if ms <= 1_000 {
+        ms.div_ceil(10) * 10
+    } else {
+        ms.div_ceil(100) * 100
+    };
+    quantized.min(max_ms)
+}
+
 struct Socket {
     tcp: TcpStream,
     until: Instant,
     budget: Option<Budget>,
     first_byte: Option<Instant>,
     last_read: Option<Instant>,
+    nonblocking: bool,
+    last_read_timeout_ms: Option<u64>,
+    last_write_timeout_ms: Option<u64>,
 }
 
 impl Socket {
@@ -56,14 +74,42 @@ impl Socket {
             budget: None,
             first_byte: None,
             last_read: None,
+            nonblocking: false,
+            last_read_timeout_ms: None,
+            last_write_timeout_ms: None,
         })
+    }
+
+    fn set_nonblocking(&mut self, nonblocking: bool) -> io::Result<()> {
+        if self.nonblocking != nonblocking {
+            self.tcp.set_nonblocking(nonblocking)?;
+            self.nonblocking = nonblocking;
+        }
+        Ok(())
+    }
+
+    fn set_read_timeout(&mut self, remaining: Duration) -> io::Result<()> {
+        let ms = quantize_timeout_ms(remaining);
+        if self.last_read_timeout_ms != Some(ms) {
+            self.tcp.set_read_timeout(Some(Duration::from_millis(ms)))?;
+            self.last_read_timeout_ms = Some(ms);
+        }
+        Ok(())
+    }
+
+    fn set_write_timeout(&mut self, remaining: Duration) -> io::Result<()> {
+        let ms = quantize_timeout_ms(remaining);
+        if self.last_write_timeout_ms != Some(ms) {
+            self.tcp
+                .set_write_timeout(Some(Duration::from_millis(ms)))?;
+            self.last_write_timeout_ms = Some(ms);
+        }
+        Ok(())
     }
 
     fn start_poll(&mut self) -> Result<()> {
         self.remaining().map_err(|_| Error::Unavailable)?;
-        self.tcp
-            .set_nonblocking(true)
-            .map_err(|_| Error::Unavailable)?;
+        self.set_nonblocking(true).map_err(|_| Error::Unavailable)?;
         self.budget = Some(Budget {
             operations: POLL_OPERATIONS,
             bytes: POLL_BYTES,
@@ -72,9 +118,9 @@ impl Socket {
     }
 
     fn end_poll(&mut self) -> Result<()> {
-        self.tcp
-            .set_nonblocking(false)
-            .map_err(|_| Error::Unavailable)?;
+        // Leave the OS socket nonblocking until an actual blocking read or
+        // write enters `start_operation`, avoiding two ioctlsocket/fcntl
+        // syscalls on every idle receive_if_ready() poll.
         self.budget = None;
         Ok(())
     }
@@ -88,6 +134,7 @@ impl Socket {
                 .ok_or(io::ErrorKind::WouldBlock)?;
             Ok(None)
         } else {
+            self.set_nonblocking(false)?;
             Ok(Some(remaining))
         }
     }
@@ -103,7 +150,7 @@ impl Socket {
 impl Read for Socket {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if let Some(remaining) = self.start_operation()? {
-            self.tcp.set_read_timeout(Some(remaining))?;
+            self.set_read_timeout(remaining)?;
         }
         let n = if let Some(budget) = &mut self.budget {
             if budget.bytes == 0 {
@@ -128,9 +175,15 @@ impl Read for Socket {
 impl Write for Socket {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         if let Some(remaining) = self.start_operation()? {
-            self.tcp.set_write_timeout(Some(remaining))?;
+            self.set_write_timeout(remaining)?;
         }
         self.tcp.write(buf)
+    }
+    fn write_vectored(&mut self, bufs: &[io::IoSlice<'_>]) -> io::Result<usize> {
+        if let Some(remaining) = self.start_operation()? {
+            self.set_write_timeout(remaining)?;
+        }
+        self.tcp.write_vectored(bufs)
     }
     fn flush(&mut self) -> io::Result<()> {
         self.tcp.flush()
@@ -147,8 +200,23 @@ impl Drop for Socket {
 trait Wire: Read + Write + Send {
     fn socket(&mut self) -> &mut Socket;
     fn buffered(&mut self) -> io::Result<bool>;
+    fn write_framed(&mut self, len: [u8; 4], bytes: &[u8]) -> io::Result<()>;
     fn write_part(&mut self, frame: &[u8]) -> io::Result<()>;
     fn read_input(&mut self, buf: &mut [u8]) -> io::Result<usize>;
+}
+
+fn flush_tls<S>(conn: &mut rustls::ConnectionCommon<S>, sock: &mut Socket) -> io::Result<()> {
+    while conn.wants_write() {
+        match conn.write_tls(sock) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                sock.remaining()?;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 
 impl<C, S> Wire for StreamOwned<C, Socket>
@@ -160,6 +228,38 @@ where
         &mut self.sock
     }
 
+    fn write_framed(&mut self, len: [u8; 4], bytes: &[u8]) -> io::Result<()> {
+        // Coalesce the 4-byte length prefix and record body into a single
+        // rustls plaintext submission via write_vectored so normal packets
+        // produce one TLS record, one AEAD tag, one send(), and one TCP
+        // segment. If rustls's internal buffer fills on a very large record,
+        // flush TLS ciphertext and continue until the full frame is sent.
+        let mut head: &[u8] = &len;
+        let mut body: &[u8] = bytes;
+        while !head.is_empty() || !body.is_empty() {
+            let n = if head.is_empty() {
+                self.conn.writer().write(body)?
+            } else {
+                let slices = [io::IoSlice::new(head), io::IoSlice::new(body)];
+                self.conn.writer().write_vectored(&slices)?
+            };
+            if n == 0 {
+                if !self.conn.wants_write() {
+                    return Err(io::ErrorKind::WriteZero.into());
+                }
+                flush_tls(&mut self.conn, &mut self.sock)?;
+                continue;
+            }
+            if n <= head.len() {
+                head = &head[n..];
+            } else {
+                body = &body[n - head.len()..];
+                head = &[];
+            }
+        }
+        flush_tls(&mut self.conn, &mut self.sock)
+    }
+
     fn write_part(&mut self, frame: &[u8]) -> io::Result<()> {
         // Queue one whole framed piece in rustls before attempting socket
         // I/O. Only backpressure from the socket itself is retryable.
@@ -169,12 +269,7 @@ where
                 .write_all(frame)
                 .map_err(|_| io::ErrorKind::WriteZero)?;
         }
-        while self.conn.wants_write() {
-            if self.conn.write_tls(&mut self.sock)? == 0 {
-                return Err(io::ErrorKind::WriteZero.into());
-            }
-        }
-        Ok(())
+        flush_tls(&mut self.conn, &mut self.sock)
     }
 
     fn read_input(&mut self, buf: &mut [u8]) -> io::Result<usize> {
@@ -228,6 +323,7 @@ struct Records {
     incoming: Option<Incoming>,
     copies: clipboard::Copies,
     cancellations: cancel::Pending,
+    playback_buf: Vec<u8>,
 }
 
 fn frame_error(error: FrameError) -> Error {
@@ -254,10 +350,13 @@ impl Records {
 
     fn write_until(&mut self, bytes: &[u8], limit: Option<Instant>) -> Result<()> {
         self.begin_write(limit)?;
-        framing::write(&mut self.stream, self.sender, self.generation, bytes)
-            .map_err(frame_error)?;
-        // rustls can accept plaintext before the socket reports a failed write.
-        self.stream.flush().map_err(|_| Error::Unavailable)?;
+        let len =
+            framing::frame_length(self.sender, self.generation, bytes).map_err(frame_error)?;
+        // rustls can accept plaintext before the socket reports a failed write;
+        // write_framed coalesces length + body and flushes all TLS output.
+        self.stream
+            .write_framed(len, bytes)
+            .map_err(|_| Error::Unavailable)?;
         self.stream
             .socket()
             .remaining()
@@ -298,18 +397,30 @@ impl Records {
         // Stage the entire observed burst before the first possible socket
         // wait. A blocked write cannot lead to another authorization or seal
         // under the previous observation. The peer still reads ordinary RWAU.
-        let mut framed = Vec::with_capacity(records.len() * 1024);
+        self.playback_buf.clear();
+        let needed: usize = records.iter().map(|bytes| 4 + bytes.len()).sum();
+        if self.playback_buf.capacity() < needed {
+            self.playback_buf.reserve(needed);
+        }
         for bytes in records {
             if !bytes.starts_with(b"RWAU") {
+                self.playback_buf.clear();
                 return Err(Error::Invalid);
             }
-            framing::write(&mut framed, self.sender, self.generation, bytes)
-                .map_err(frame_error)?;
+            if let Err(err) =
+                framing::write(&mut self.playback_buf, self.sender, self.generation, bytes)
+            {
+                self.playback_buf.clear();
+                return Err(frame_error(err));
+            }
         }
         self.begin_write(None)?;
-        self.stream
-            .write_part(&framed)
-            .map_err(|_| Error::Unavailable)?;
+        let result = self
+            .stream
+            .write_part(&self.playback_buf)
+            .map_err(|_| Error::Unavailable);
+        self.playback_buf.clear();
+        result?;
         self.stream
             .socket()
             .remaining()
@@ -525,6 +636,7 @@ impl<B> Transport<B> {
                     incoming: None,
                     copies: clipboard::Copies::default(),
                     cancellations: cancel::Pending::default(),
+                    playback_buf: Vec::new(),
                 },
             }),
             id,
@@ -974,6 +1086,21 @@ mod tests {
         fn buffered(&mut self) -> io::Result<bool> {
             Ok(false)
         }
+        fn write_framed(&mut self, len: [u8; 4], bytes: &[u8]) -> io::Result<()> {
+            self.sock.remaining()?;
+            self.observed_deadlines
+                .lock()
+                .unwrap()
+                .push(self.sock.until);
+            if !self.write_delay.is_zero() {
+                std::thread::sleep(self.write_delay);
+                self.sock.remaining()?;
+            }
+            let mut written = self.written.lock().unwrap();
+            written.extend_from_slice(&len);
+            written.extend_from_slice(bytes);
+            Ok(())
+        }
         fn write_part(&mut self, frame: &[u8]) -> io::Result<()> {
             self.write_all(frame)
         }
@@ -1169,6 +1296,15 @@ mod tests {
         }
         fn buffered(&mut self) -> io::Result<bool> {
             Ok(false)
+        }
+        fn write_framed(&mut self, len: [u8; 4], bytes: &[u8]) -> io::Result<()> {
+            self.drain(&[])?;
+            self.sock.remaining()?;
+            self.deadlines.lock().unwrap().push(self.sock.until);
+            let mut written = self.written.lock().unwrap();
+            written.extend_from_slice(&len);
+            written.extend_from_slice(bytes);
+            Ok(())
         }
         fn write_part(&mut self, frame: &[u8]) -> io::Result<()> {
             self.drain(frame)
@@ -1446,5 +1582,89 @@ mod tests {
             Err(Error::Stale)
         );
         assert_eq!(harness.control.lock().unwrap().part_writes, 1);
+    }
+
+    #[test]
+    fn write_until_coalesces_length_and_body_into_single_framed_submission() {
+        let mut harness = test_transport(Duration::from_secs(15), Duration::ZERO);
+        let record = super::super::video_record(7, (1, 1), &[0xab; 128]).unwrap();
+        harness.transport.send(&record).unwrap();
+        assert_eq!(
+            harness.deadlines.lock().unwrap().len(),
+            1,
+            "length prefix and record body must be submitted in one coalesced write_framed call"
+        );
+        let mut expected = (record.len() as u32).to_le_bytes().to_vec();
+        expected.extend_from_slice(&record);
+        assert_eq!(*harness.written.lock().unwrap(), expected);
+    }
+
+    #[test]
+    fn write_playback_reuses_buffer_allocation_across_batches() {
+        let mut block = vec![0u8; 40 + 480 * 2 + 16];
+        block[..8].copy_from_slice(b"RWAU\x01\x01\0\0");
+        block[8..16].copy_from_slice(&PARTIAL_GENERATION.to_le_bytes());
+        let mut h = partial_transport(Peer::Host, Duration::from_secs(2));
+        let records = &mut h.transport.live.as_mut().unwrap().records;
+        let batch = vec![block.clone(), block.clone()];
+        records.write_playback(&batch).unwrap();
+        assert!(records.playback_buf.is_empty());
+        let cap = records.playback_buf.capacity();
+        let ptr = records.playback_buf.as_ptr();
+        assert!(cap >= 2 * (4 + block.len()));
+        records.write_playback(&batch).unwrap();
+        assert!(records.playback_buf.is_empty());
+        assert_eq!(records.playback_buf.capacity(), cap);
+        assert_eq!(records.playback_buf.as_ptr(), ptr);
+    }
+
+    #[test]
+    fn socket_tracks_nonblocking_and_quantizes_timeouts_conservatively() {
+        assert_eq!(quantize_timeout_ms(Duration::from_nanos(1)), 1);
+        assert_eq!(quantize_timeout_ms(Duration::from_millis(1)), 1);
+        assert_eq!(quantize_timeout_ms(Duration::from_millis(20)), 20);
+        assert_eq!(quantize_timeout_ms(Duration::from_millis(100)), 100);
+        assert_eq!(quantize_timeout_ms(Duration::from_millis(101)), 110);
+        assert_eq!(quantize_timeout_ms(Duration::from_millis(500)), 500);
+        assert_eq!(quantize_timeout_ms(Duration::from_millis(1000)), 1000);
+        assert_eq!(quantize_timeout_ms(Duration::from_millis(1901)), 2000);
+        assert_eq!(quantize_timeout_ms(Duration::from_millis(1999)), 2000);
+        assert_eq!(quantize_timeout_ms(Duration::from_millis(14_901)), 15_000);
+        assert_eq!(
+            quantize_timeout_ms(MAX_RECORD_TIME),
+            MAX_RECORD_TIME.as_millis() as u64
+        );
+
+        let (mut sock, mut peer) = loopback_socket(Duration::from_secs(5));
+        assert!(!sock.nonblocking);
+        assert_eq!(sock.last_read_timeout_ms, None);
+        assert_eq!(sock.last_write_timeout_ms, None);
+
+        // Poll enters nonblocking once and end_poll leaves it nonblocking.
+        sock.until = Instant::now() + Duration::from_secs(2);
+        sock.start_poll().unwrap();
+        assert!(sock.nonblocking);
+        let mut buf = [0u8; 8];
+        assert_eq!(
+            sock.read(&mut buf).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        sock.end_poll().unwrap();
+        assert!(sock.nonblocking);
+
+        // Blocking write transitions back to blocking and caches quantized write timeout.
+        sock.until = Instant::now() + Duration::from_secs(2);
+        assert_eq!(sock.write(b"ping").unwrap(), 4);
+        assert!(!sock.nonblocking);
+        assert_eq!(sock.last_write_timeout_ms, Some(2000));
+
+        // Blocking read caches quantized read timeout and reads peer data.
+        peer.write_all(b"pong").unwrap();
+        sock.until = Instant::now() + Duration::from_secs(2);
+        let mut out = [0u8; 4];
+        sock.read_exact(&mut out).unwrap();
+        assert_eq!(&out, b"pong");
+        assert!(!sock.nonblocking);
+        assert_eq!(sock.last_read_timeout_ms, Some(2000));
     }
 }

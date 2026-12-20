@@ -58,8 +58,18 @@ mod tests {
         };
         assert!(odd.token_for(PcPower::Restart).is_err());
         assert_eq!(
-            (PcPower::Restart.path(), PcPower::ShutDown.feature(), PcPower::Hibernate.path(), PcPower::Hibernate.feature()),
-            ("power/restart", "power.shutdown", "power/hibernate", "power.hibernate")
+            (
+                PcPower::Restart.path(),
+                PcPower::ShutDown.feature(),
+                PcPower::Hibernate.path(),
+                PcPower::Hibernate.feature()
+            ),
+            (
+                "power/restart",
+                "power.shutdown",
+                "power/hibernate",
+                "power.hibernate"
+            )
         );
         // Older hosts omit `hibernate`, which decodes as unavailable; newer hosts populate it.
         assert!(offer.token_for(PcPower::Hibernate).is_err());

@@ -313,6 +313,7 @@ final class MediaCodecReconfigure {
                 r.vsyncPacer.invalidateHeldTimingLocked();
                 MoonBridge.resetPhaseLock();
             }
+            r.refreshHostFrameClockLocked();
             syncVulkanFrameRateLocked(r.vulkanRenderer);
         }
         r.frameLatencyStats.resetDecodeTiming();

@@ -8,13 +8,13 @@
 use std::ffi::c_void;
 
 use nightjar_policy::color_lut::ParsedLut;
-use windows::core::{s, Interface};
 use windows::Win32::Foundation::E_POINTER;
 use windows::Win32::Graphics::Direct3D::{
     D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, D3D_SRV_DIMENSION_TEXTURE3D,
 };
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R16G16B16A16_FLOAT;
+use windows::core::{Interface, s};
 
 use super::super::lut::LutUniforms;
 use super::{compile, create_dynamic_cb, write_cb};
@@ -197,7 +197,11 @@ impl LutPass {
                 self.cached_src = Some((src_key, srv.ok_or("no D3D11 source SRV")?));
             }
             let dst_key = dst_tex as usize;
-            if self.cached_dst.as_ref().is_none_or(|(k, _, _)| *k != dst_key) {
+            if self
+                .cached_dst
+                .as_ref()
+                .is_none_or(|(k, _, _)| *k != dst_key)
+            {
                 let tex = ID3D11Texture2D::from_raw_borrowed(&dst_tex)
                     .ok_or_else(|| "missing D3D11 destination texture".to_owned())?;
                 let mut desc = D3D11_TEXTURE2D_DESC::default();
@@ -364,7 +368,10 @@ mod tests {
                 rgba16f: vec![0u8; (bad_size as usize).pow(3) * 8],
                 ..valid.clone()
             };
-            assert!(validate_lut_payload(&bad).is_err(), "size {bad_size} must fail");
+            assert!(
+                validate_lut_payload(&bad).is_err(),
+                "size {bad_size} must fail"
+            );
         }
     }
 }

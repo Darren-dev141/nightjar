@@ -19,7 +19,7 @@ use std::path::Path;
 // Linux and macOS (unix): Unix domain socket path type for the local MCP listener.
 #[cfg(unix)]
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -42,6 +42,8 @@ use crate::hosts::Waker;
 
 /// Maximum bounded commands queued from IPC threads to the main event loop.
 const CMD_QUEUE_CAPACITY: usize = 32;
+/// Maximum concurrent local IPC client connections (supports live control client + concurrent `--doctor` probes).
+const MAX_CONCURRENT_IPC_CONNS: usize = 8;
 /// Maximum timeout waiting for the main thread to fulfill a synchronous control command.
 const MAIN_REPLY_TIMEOUT: Duration = Duration::from_millis(DEFAULT_CONTROL_DEADLINE_MS);
 /// Maximum timeout waiting for a single-frame renderer readback capture.
@@ -81,6 +83,21 @@ impl OutgoingResponse {
     }
 }
 
+/// RAII slot accounting one active `PendingCapture` against `BridgeShared::pending_capture_count`.
+/// Guarantees every queued capture decrements the wake counter **exactly once** on completion,
+/// expiry, cancellation, KMS rejection, or queue drop.
+pub(crate) struct CaptureSlot(Arc<AtomicUsize>);
+
+impl Drop for CaptureSlot {
+    fn drop(&mut self) {
+        let _ = self
+            .0
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                Some(n.saturating_sub(1))
+            });
+    }
+}
+
 /// Request queued onto the main loop to capture a single RGBA frame off the hot path.
 pub(crate) struct PendingCapture {
     pub(crate) id: u64,
@@ -92,12 +109,17 @@ pub(crate) struct PendingCapture {
     pub(crate) raw_rgba: bool,
     pub(crate) deadline: Instant,
     pub(crate) cancelled: Arc<AtomicBool>,
+    pub(crate) slot: Option<CaptureSlot>,
     pub(crate) reply: SyncSender<OutgoingResponse>,
 }
 
 impl PendingCapture {
     pub(crate) fn is_expired_or_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Acquire) || Instant::now() >= self.deadline
+    }
+
+    pub(crate) fn release_slot(&mut self) {
+        self.slot = None;
     }
 }
 
@@ -168,10 +190,17 @@ pub(crate) enum BridgeCommand {
 
 struct BridgeShared {
     guard: Mutex<AgentGuard>,
+    lease_owner: Mutex<Option<u64>>,
+    /// Dedicated unbounded accumulator for safety `ReleaseHeld` payloads so they can never be
+    /// dropped when the 32-slot `cmd_tx` queue is saturated.
+    pending_releases: Mutex<HeldRelease>,
+    /// Explicit opt-in for Profile B (`dev_*`) diagnostic operations (`--mcp-allow-dev`).
+    /// Fails closed (`false`) by default so enabling Computer Use never exposes dev logs/telemetry.
+    allow_dev: bool,
     endpoint: String,
     shutdown: AtomicBool,
     capture_seq: AtomicU64,
-    pending_capture: AtomicBool,
+    pending_capture_count: Arc<AtomicUsize>,
     last_human_epoch: AtomicU64,
     last_idle_overhead_us: AtomicU64,
     cmd_tx: SyncSender<QueuedCommand>,
@@ -200,8 +229,43 @@ impl BridgeShared {
         self.guard.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn lock_lease_owner(&self) -> std::sync::MutexGuard<'_, Option<u64>> {
+        self.lease_owner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Enforces `lease_owner == conn_id` when both `conn_id` and an active owner are set.
+    /// Caller MUST hold `self.guard` first (lock ordering: `guard` -> `lease_owner`).
+    fn check_lease_owner(&self, conn_id: Option<u64>) -> Result<(), McpIpcError> {
+        let owner = self.lock_lease_owner();
+        if let (Some(cid), Some(current)) = (conn_id, *owner)
+            && current != cid
+        {
+            return Err(McpIpcError::new(
+                McpErrorCode::Busy,
+                "another MCP client already holds the agent control lease",
+            ));
+        }
+        Ok(())
+    }
+
     fn bridge_info(&self) -> BridgeInfo {
         let cfg = self.lock_guard().config().clone();
+        let mut capabilities = vec![
+            "session_status".to_owned(),
+            "screen_capture".to_owned(),
+            "mouse_action".to_owned(),
+            "keyboard_type".to_owned(),
+            "keyboard_hotkey".to_owned(),
+            "clipboard".to_owned(),
+            "agent_control".to_owned(),
+        ];
+        if self.allow_dev {
+            capabilities.extend([
+                "dev_telemetry".to_owned(),
+                "dev_logs".to_owned(),
+                "dev_watchdogs".to_owned(),
+            ]);
+        }
         BridgeInfo {
             target: McpTarget::Nightjar,
             version: crate::VERSION.to_owned(),
@@ -210,18 +274,7 @@ impl BridgeShared {
             session_id: std::env::var("NIGHTJAR_MCP_SESSION_ID")
                 .ok()
                 .filter(|s| !s.trim().is_empty()),
-            capabilities: vec![
-                "session_status".to_owned(),
-                "screen_capture".to_owned(),
-                "mouse_action".to_owned(),
-                "keyboard_type".to_owned(),
-                "keyboard_hotkey".to_owned(),
-                "clipboard".to_owned(),
-                "agent_control".to_owned(),
-                "dev_telemetry".to_owned(),
-                "dev_logs".to_owned(),
-                "dev_watchdogs".to_owned(),
-            ],
+            capabilities,
             effective_guard_config: Some(cfg),
             endpoint: self.endpoint.clone(),
         }
@@ -241,15 +294,34 @@ impl BridgeShared {
         if held.is_empty() {
             return;
         }
-        let _ = self.cmd_tx.try_send(QueuedCommand {
-            cmd: BridgeCommand::ReleaseHeld(held),
-            deadline: Instant::now() + Duration::from_secs(3600),
-            cancelled: Arc::new(AtomicBool::new(false)),
-        });
+        {
+            let mut pending = self
+                .pending_releases
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            for key in held.keys {
+                if !pending.keys.contains(&key) {
+                    pending.keys.push(key);
+                }
+            }
+            for button in held.buttons {
+                if !pending.buttons.contains(&button) {
+                    pending.buttons.push(button);
+                }
+            }
+        }
         (self.wake)();
     }
 
-    fn handle_request(&self, req: McpIpcRequest) -> OutgoingResponse {
+    fn take_pending_release(&self) -> HeldRelease {
+        let mut pending = self
+            .pending_releases
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *pending)
+    }
+
+    fn handle_request(&self, conn_id: Option<u64>, req: McpIpcRequest) -> OutgoingResponse {
         if req.version != IPC_PROTOCOL_VERSION {
             return OutgoingResponse::plain(McpIpcResponse::err(
                 req.id,
@@ -260,12 +332,21 @@ impl BridgeShared {
                 ),
             ));
         }
-        if req.op.required_profile() == McpProfile::Dev && req.profile != McpProfile::Dev {
-            return OutgoingResponse::plain(McpIpcResponse::err(
-                req.id,
-                McpErrorCode::Invalid,
-                format!("operation {} requires dev profile", req.op.tool_name()),
-            ));
+        if req.op.required_profile() == McpProfile::Dev {
+            if req.profile != McpProfile::Dev {
+                return OutgoingResponse::plain(McpIpcResponse::err(
+                    req.id,
+                    McpErrorCode::Invalid,
+                    format!("operation {} requires dev profile", req.op.tool_name()),
+                ));
+            }
+            if !self.allow_dev {
+                return OutgoingResponse::plain(McpIpcResponse::err(
+                    req.id,
+                    McpErrorCode::Disabled,
+                    "dev profile is disabled on this desktop bridge; launch with --mcp-allow-dev to enable",
+                ));
+            }
         }
         let now = now_ms();
         match req.op {
@@ -274,6 +355,7 @@ impl BridgeShared {
                 reason,
                 limit,
             } => OutgoingResponse::plain(self.handle_agent_control(
+                conn_id,
                 req.id,
                 now,
                 action,
@@ -295,6 +377,13 @@ impl BridgeShared {
             } => {
                 {
                     let mut guard = self.lock_guard();
+                    if let Err(err) = self.check_lease_owner(conn_id) {
+                        return OutgoingResponse::plain(McpIpcResponse::err(
+                            req.id,
+                            err.code,
+                            err.message,
+                        ));
+                    }
                     if let Err(err) =
                         guard.authorize_action(now, "screen_capture", "single-frame capture")
                     {
@@ -305,8 +394,9 @@ impl BridgeShared {
                         ));
                     }
                 }
-                self.pending_capture.store(true, Ordering::Release);
-                let out = self.dispatch_and_wait(
+                self.pending_capture_count.fetch_add(1, Ordering::AcqRel);
+                let slot = CaptureSlot(Arc::clone(&self.pending_capture_count));
+                self.dispatch_and_wait(
                     req.id,
                     CAPTURE_REPLY_TIMEOUT,
                     |reply, deadline, cancelled| {
@@ -320,14 +410,11 @@ impl BridgeShared {
                             raw_rgba,
                             deadline,
                             cancelled,
+                            slot: Some(slot),
                             reply,
                         })
                     },
-                );
-                if !out.resp.ok {
-                    self.pending_capture.store(false, Ordering::Release);
-                }
-                out
+                )
             }
             McpOp::MouseAction(action) => {
                 let summary = format!("{:?}", action.kind);
@@ -335,6 +422,13 @@ impl BridgeShared {
                 let btn = action.button.unwrap_or(MouseButton::Left);
                 let expected_epoch = {
                     let mut guard = self.lock_guard();
+                    if let Err(err) = self.check_lease_owner(conn_id) {
+                        return OutgoingResponse::plain(McpIpcResponse::err(
+                            req.id,
+                            err.code,
+                            err.message,
+                        ));
+                    }
                     if let Err(err) = guard.authorize_action(now, "mouse_action", &summary) {
                         return OutgoingResponse::plain(McpIpcResponse::err(
                             req.id,
@@ -385,6 +479,13 @@ impl BridgeShared {
                 let summary = format!("{} chars", text.chars().count());
                 let expected_epoch = {
                     let mut guard = self.lock_guard();
+                    if let Err(err) = self.check_lease_owner(conn_id) {
+                        return OutgoingResponse::plain(McpIpcResponse::err(
+                            req.id,
+                            err.code,
+                            err.message,
+                        ));
+                    }
                     if let Err(err) = guard.authorize_action(now, "keyboard_type", &summary) {
                         return OutgoingResponse::plain(McpIpcResponse::err(
                             req.id,
@@ -407,6 +508,20 @@ impl BridgeShared {
                 let summary = keys.join("+");
                 let expected_epoch = {
                     let mut guard = self.lock_guard();
+                    if let Err(err) = self.check_lease_owner(conn_id) {
+                        return OutgoingResponse::plain(McpIpcResponse::err(
+                            req.id,
+                            err.code,
+                            err.message,
+                        ));
+                    }
+                    if guard.is_panic_hotkey(&keys) {
+                        return OutgoingResponse::plain(McpIpcResponse::err(
+                            req.id,
+                            McpErrorCode::Invalid,
+                            "agent cannot invoke the panic kill-switch hotkey",
+                        ));
+                    }
                     if let Err(err) = guard.authorize_action(now, "keyboard_hotkey", &summary) {
                         return OutgoingResponse::plain(McpIpcResponse::err(
                             req.id,
@@ -428,6 +543,13 @@ impl BridgeShared {
             McpOp::ClipboardGet => {
                 let expected_epoch = {
                     let mut guard = self.lock_guard();
+                    if let Err(err) = self.check_lease_owner(conn_id) {
+                        return OutgoingResponse::plain(McpIpcResponse::err(
+                            req.id,
+                            err.code,
+                            err.message,
+                        ));
+                    }
                     if let Err(err) =
                         guard.authorize_action(now, "clipboard_get", &redact_clipboard_summary(0))
                     {
@@ -451,6 +573,13 @@ impl BridgeShared {
                 let redacted = redact_clipboard_summary(text.len());
                 let expected_epoch = {
                     let mut guard = self.lock_guard();
+                    if let Err(err) = self.check_lease_owner(conn_id) {
+                        return OutgoingResponse::plain(McpIpcResponse::err(
+                            req.id,
+                            err.code,
+                            err.message,
+                        ));
+                    }
                     if let Err(err) = guard.authorize_action(now, "clipboard_set", &redacted) {
                         return OutgoingResponse::plain(McpIpcResponse::err(
                             req.id,
@@ -508,6 +637,7 @@ impl BridgeShared {
 
     fn handle_agent_control(
         &self,
+        conn_id: Option<u64>,
         id: u64,
         now: u64,
         action: AgentControlAction,
@@ -517,12 +647,41 @@ impl BridgeShared {
         let mut guard = self.lock_guard();
         let (result, released) = match action {
             AgentControlAction::RequestControl => {
-                (guard.request_control(now, reason), HeldRelease::default())
+                let mut owner = self.lock_lease_owner();
+                if !matches!(
+                    guard.state(now),
+                    AgentState::Active | AgentState::AwaitingApproval
+                ) {
+                    *owner = None;
+                }
+                if let (Some(cid), Some(current)) = (conn_id, *owner)
+                    && current != cid
+                {
+                    (
+                        Err(McpIpcError::new(
+                            McpErrorCode::Busy,
+                            "another MCP client already holds the agent control lease",
+                        )),
+                        HeldRelease::default(),
+                    )
+                } else {
+                    let res = guard.request_control(now, reason);
+                    if let Ok(AgentState::Active | AgentState::AwaitingApproval) = res
+                        && conn_id.is_some()
+                    {
+                        *owner = conn_id;
+                    }
+                    (res, HeldRelease::default())
+                }
             }
-            AgentControlAction::ReleaseControl => {
-                let held = guard.release_control(now);
-                (Ok(guard.state(now)), held)
-            }
+            AgentControlAction::ReleaseControl => match self.check_lease_owner(conn_id) {
+                Err(err) => (Err(err), HeldRelease::default()),
+                Ok(()) => {
+                    *self.lock_lease_owner() = None;
+                    let held = guard.release_control(now);
+                    (Ok(guard.state(now)), held)
+                }
+            },
             AgentControlAction::SelectSpectatorDisplay => (
                 Err(nightjar_core::http::native_api::mcp_ipc::McpIpcError::new(
                     McpErrorCode::Unsupported,
@@ -530,10 +689,13 @@ impl BridgeShared {
                 )),
                 HeldRelease::default(),
             ),
-            AgentControlAction::PauseForHuman => {
-                let held = guard.note_human_input(now).unwrap_or_default();
-                (Ok(guard.state(now)), held)
-            }
+            AgentControlAction::PauseForHuman => match self.check_lease_owner(conn_id) {
+                Err(err) => (Err(err), HeldRelease::default()),
+                Ok(()) => {
+                    let held = guard.note_human_input(now).unwrap_or_default();
+                    (Ok(guard.state(now)), held)
+                }
+            },
             AgentControlAction::ApproveSession => (
                 Err(McpIpcError::new(
                     McpErrorCode::Invalid,
@@ -607,18 +769,49 @@ impl BridgeShared {
                 "MCP main-loop command queue is full",
             ));
         }
-        rx.recv_timeout(timeout).unwrap_or_else(|_| {
-            cancelled.store(true, Ordering::Release);
-            OutgoingResponse::plain(McpIpcResponse::err(
-                id,
-                McpErrorCode::Internal,
-                "timed out waiting for Nightjar main thread",
-            ))
-        })
+        loop {
+            if self.shutdown.load(Ordering::Acquire) {
+                cancelled.store(true, Ordering::Release);
+                return OutgoingResponse::plain(McpIpcResponse::err(
+                    id,
+                    McpErrorCode::NoSession,
+                    "MCP bridge shutting down",
+                ));
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                cancelled.store(true, Ordering::Release);
+                return OutgoingResponse::plain(McpIpcResponse::err(
+                    id,
+                    McpErrorCode::Internal,
+                    "timed out waiting for Nightjar main thread",
+                ));
+            }
+            match rx.recv_timeout(remaining.min(Duration::from_millis(50))) {
+                Ok(resp) => return resp,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    cancelled.store(true, Ordering::Release);
+                    return OutgoingResponse::plain(McpIpcResponse::err(
+                        id,
+                        McpErrorCode::NoSession,
+                        "Nightjar main thread dropped the pending request",
+                    ));
+                }
+            }
+        }
     }
 
-    fn on_disconnect(&self) {
-        let held = self.lock_guard().on_client_disconnect(now_ms());
+    fn on_disconnect(&self, conn_id: u64) {
+        let held = {
+            let mut guard = self.lock_guard();
+            let mut owner = self.lock_lease_owner();
+            if *owner != Some(conn_id) {
+                return;
+            }
+            *owner = None;
+            guard.on_client_disconnect(now_ms())
+        };
         self.enqueue_release(held);
         (self.wake)();
     }
@@ -630,13 +823,17 @@ impl BridgeShared {
     }
 
     fn deny_local(&self) -> HeldRelease {
-        let held = self.lock_guard().deny_session(now_ms());
+        let held = {
+            let mut guard = self.lock_guard();
+            *self.lock_lease_owner() = None;
+            guard.deny_session(now_ms())
+        };
         (self.wake)();
         held
     }
 
     fn reset_kill_local(&self) {
-        self.lock_guard().reset_kill_switch();
+        self.lock_guard().reset_kill_switch(now_ms());
         (self.wake)();
     }
 }
@@ -647,9 +844,12 @@ pub struct McpBridge {
     cmd_rx: Receiver<QueuedCommand>,
     pending_captures: Vec<PendingCapture>,
     listener_thread: Option<JoinHandle<()>>,
-    // Linux and macOS (unix): path to unlink when dropping the bridge listener.
+    // Linux and macOS (unix): path and inode to verify before unlinking on Drop.
     #[cfg(unix)]
     socket_path: PathBuf,
+    // Linux and macOS (unix): device/inode pair of the bound Unix socket.
+    #[cfg(unix)]
+    socket_identity: Option<(u64, u64)>,
     // Windows: named pipe endpoint string (kernel destroys pipe on handle close).
     #[cfg(windows)]
     _pipe_name: String,
@@ -667,20 +867,33 @@ impl McpBridge {
             enabled: cli.allow_control,
             ..AgentGuardConfig::default()
         };
-        Self::start_with_config(guard_cfg, cli.socket.as_deref(), wake)
+        Self::start_with_options(guard_cfg, cli.allow_dev, cli.socket.as_deref(), wake)
     }
 
     /// Creates an in-process [`McpBridge`] without binding a socket or named pipe, for
     /// cross-platform unit tests covering IPC dispatch and local UI control transitions.
     #[cfg(test)]
     pub(crate) fn new_for_test(guard_cfg: AgentGuardConfig, wake: Waker) -> Self {
+        Self::new_for_test_with_dev(guard_cfg, false, wake)
+    }
+
+    /// Creates an in-process [`McpBridge`] with explicit `allow_dev` opt-in for unit tests.
+    #[cfg(test)]
+    pub(crate) fn new_for_test_with_dev(
+        guard_cfg: AgentGuardConfig,
+        allow_dev: bool,
+        wake: Waker,
+    ) -> Self {
         let (cmd_tx, cmd_rx) = mpsc::sync_channel(CMD_QUEUE_CAPACITY);
         let shared = Arc::new(BridgeShared {
             guard: Mutex::new(AgentGuard::new(guard_cfg)),
+            lease_owner: Mutex::new(None),
+            pending_releases: Mutex::new(HeldRelease::default()),
+            allow_dev,
             endpoint: "test://in-process".to_owned(),
             shutdown: AtomicBool::new(false),
             capture_seq: AtomicU64::new(0),
-            pending_capture: AtomicBool::new(false),
+            pending_capture_count: Arc::new(AtomicUsize::new(0)),
             last_human_epoch: AtomicU64::new(0),
             last_idle_overhead_us: AtomicU64::new(0),
             cmd_tx,
@@ -694,6 +907,9 @@ impl McpBridge {
             // Linux and macOS (unix): empty path skips unlink on Drop.
             #[cfg(unix)]
             socket_path: PathBuf::new(),
+            // Linux and macOS (unix): no bound socket inode for in-process test bridge.
+            #[cfg(unix)]
+            socket_identity: None,
             #[cfg(windows)]
             _pipe_name: String::new(),
         }
@@ -702,12 +918,25 @@ impl McpBridge {
     /// Dispatches a single [`McpIpcRequest`] directly through the IPC boundary in unit tests.
     #[cfg(test)]
     pub(crate) fn dispatch_ipc_for_test(&self, req: McpIpcRequest) -> McpIpcResponse {
-        self.shared.handle_request(req).resp
+        self.shared.handle_request(None, req).resp
     }
 
-    /// Starts the localhost IPC listener with an explicit [`AgentGuardConfig`] and optional path.
+    /// Starts the localhost IPC listener with an explicit [`AgentGuardConfig`] and optional path
+    /// (Profile B `dev_*` operations stay disabled unless enabled via [`Self::start_with_options`]).
+    #[allow(dead_code)]
     pub fn start_with_config(
         guard_cfg: AgentGuardConfig,
+        socket_override: Option<&Path>,
+        wake: Waker,
+    ) -> Result<Self, String> {
+        Self::start_with_options(guard_cfg, false, socket_override, wake)
+    }
+
+    /// Starts the localhost IPC listener with explicit [`AgentGuardConfig`], Profile B `allow_dev`
+    /// opt-in (`--mcp-allow-dev`), and optional socket/pipe override path.
+    pub fn start_with_options(
+        guard_cfg: AgentGuardConfig,
+        allow_dev: bool,
         socket_override: Option<&Path>,
         wake: Waker,
     ) -> Result<Self, String> {
@@ -729,10 +958,13 @@ impl McpBridge {
 
         let shared = Arc::new(BridgeShared {
             guard: Mutex::new(AgentGuard::new(guard_cfg)),
+            lease_owner: Mutex::new(None),
+            pending_releases: Mutex::new(HeldRelease::default()),
+            allow_dev,
             endpoint,
             shutdown: AtomicBool::new(false),
             capture_seq: AtomicU64::new(0),
-            pending_capture: AtomicBool::new(false),
+            pending_capture_count: Arc::new(AtomicUsize::new(0)),
             last_human_epoch: AtomicU64::new(0),
             last_idle_overhead_us: AtomicU64::new(0),
             cmd_tx,
@@ -741,7 +973,8 @@ impl McpBridge {
 
         // Linux and macOS (unix): spawn the Unix domain socket listener thread.
         #[cfg(unix)]
-        let listener_thread = os_unix::spawn_listener(&socket_path, shared.clone())?;
+        let (listener_thread, socket_identity) =
+            os_unix::spawn_listener(&socket_path, shared.clone())?;
         #[cfg(windows)]
         let listener_thread = os_win::spawn_listener(&pipe_name, shared.clone())?;
 
@@ -750,9 +983,12 @@ impl McpBridge {
             cmd_rx,
             pending_captures: Vec::new(),
             listener_thread: Some(listener_thread),
-            // Linux and macOS (unix): store socket path for unlink on Drop.
+            // Linux and macOS (unix): store socket path & inode for safe unlink on Drop.
             #[cfg(unix)]
             socket_path,
+            // Linux and macOS (unix): store bound socket inode for safe unlink on Drop.
+            #[cfg(unix)]
+            socket_identity: Some(socket_identity),
             #[cfg(windows)]
             _pipe_name: pipe_name,
         })
@@ -760,9 +996,21 @@ impl McpBridge {
 
     /// Updates the live [`AgentGuardConfig`] and returns any held inputs to release if disabled.
     pub fn update_config(&self, config: AgentGuardConfig) -> HeldRelease {
-        let held = self.shared.lock_guard().update_config(config);
+        let disabled = !config.enabled;
+        let held = {
+            let mut guard = self.shared.lock_guard();
+            if disabled {
+                *self.shared.lock_lease_owner() = None;
+            }
+            guard.update_config(config)
+        };
         (self.shared.wake)();
         held
+    }
+
+    /// Returns the currently configured panic kill-switch hotkey spec.
+    pub fn panic_hotkey(&self) -> String {
+        self.shared.lock_guard().config().panic_hotkey.clone()
     }
 
     /// Approves a pending `AwaitingApproval` agent control request from the human UI.
@@ -812,7 +1060,9 @@ impl McpBridge {
 
     /// Triggers the global panic kill switch and returns any held agent inputs to release.
     pub fn trigger_panic_kill_switch(&self) -> HeldRelease {
-        self.shared.lock_guard().trigger_panic_kill_switch(now_ms())
+        let mut guard = self.shared.lock_guard();
+        *self.shared.lock_lease_owner() = None;
+        guard.trigger_panic_kill_switch(now_ms())
     }
 
     /// Pauses active agent control for human override cooldown without modifying the physical
@@ -829,17 +1079,30 @@ impl McpBridge {
     /// Releases any active agent lease and returns held inputs when the stream ends.
     pub fn on_stream_end(&mut self) -> HeldRelease {
         self.fail_pending_captures(McpErrorCode::NoSession, "streaming session ended");
-        self.shared.lock_guard().release_control(now_ms())
+        let mut guard = self.shared.lock_guard();
+        *self.shared.lock_lease_owner() = None;
+        guard.release_control(now_ms())
     }
 
-    /// Returns `true` when at least one single-frame `ScreenCapture` is awaiting readback.
+    /// Returns `true` when at least one non-expired, non-cancelled single-frame `ScreenCapture`
+    /// is awaiting readback.
     pub fn has_pending_capture(&self) -> bool {
-        !self.pending_captures.is_empty() || self.shared.pending_capture.load(Ordering::Acquire)
+        self.pending_captures
+            .iter()
+            .any(|cap| !cap.is_expired_or_cancelled())
+            || self.shared.pending_capture_count.load(Ordering::Acquire) > 0
+    }
+
+    /// Drops any expired or cancelled queued captures (each `CaptureSlot` decrements the wake
+    /// counter exactly once on drop).
+    pub fn prune_expired_captures(&mut self) {
+        self.pending_captures
+            .retain(|cap| !cap.is_expired_or_cancelled());
     }
 
     /// Queues a `PendingCapture` so the render callback fulfills it on the next frame.
+    /// Caller assumes ownership of the counter slot reserved before `send_cmd`.
     pub(crate) fn queue_capture(&mut self, cap: PendingCapture) {
-        self.shared.pending_capture.store(true, Ordering::Release);
         self.pending_captures.push(cap);
     }
 
@@ -925,11 +1188,16 @@ impl McpBridge {
     /// whose IPC waiter was cancelled.
     pub(crate) fn drain_commands(&mut self) -> Vec<QueuedCommand> {
         let mut out = Vec::new();
+        let held = self.shared.take_pending_release();
+        if !held.is_empty() {
+            out.push(QueuedCommand {
+                cmd: BridgeCommand::ReleaseHeld(held),
+                deadline: Instant::now() + Duration::from_secs(3600),
+                cancelled: Arc::new(AtomicBool::new(false)),
+            });
+        }
         while let Ok(queued) = self.cmd_rx.try_recv() {
             if queued.is_expired_or_cancelled() {
-                if matches!(queued.cmd, BridgeCommand::CaptureFrame(_)) {
-                    self.shared.pending_capture.store(false, Ordering::Release);
-                }
                 continue;
             }
             out.push(queued);
@@ -945,11 +1213,13 @@ impl McpBridge {
         captured: Result<(u32, u32, Vec<u8>), String>,
         geometry: DisplayGeometry,
     ) {
-        self.shared.pending_capture.store(false, Ordering::Release);
         let pending: Vec<PendingCapture> = self
             .pending_captures
             .drain(..)
-            .filter(|cap| !cap.is_expired_or_cancelled())
+            .filter_map(|mut cap| {
+                cap.release_slot();
+                (!cap.is_expired_or_cancelled()).then_some(cap)
+            })
             .collect();
         if pending.is_empty() {
             return;
@@ -993,7 +1263,6 @@ impl McpBridge {
 
     /// Fails all queued captures immediately (e.g. when no session is active).
     pub fn fail_pending_captures(&mut self, code: McpErrorCode, message: &str) {
-        self.shared.pending_capture.store(false, Ordering::Release);
         for cap in self.pending_captures.drain(..) {
             let _ = cap.reply.send(OutgoingResponse::plain(McpIpcResponse::err(
                 cap.id,
@@ -1030,14 +1299,20 @@ impl McpBridge {
     ) -> Result<Vec<DevLogEntry>, String> {
         let dir = crate::logfile::logs_dir().map_err(|e| e.to_string())?;
         let path = dir.join(crate::logfile::CURRENT);
-        let mut file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
+        let mut file = match std::fs::File::open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.to_string()),
+        };
         let file_len = file.metadata().map_err(|e| e.to_string())?.len();
         let read_len = file_len.min(MAX_DEV_LOG_TAIL_BYTES);
         let start = file_len - read_len;
         file.seek(SeekFrom::Start(start))
             .map_err(|e| e.to_string())?;
         let mut raw = Vec::with_capacity(read_len as usize);
-        file.read_to_end(&mut raw).map_err(|e| e.to_string())?;
+        file.take(MAX_DEV_LOG_TAIL_BYTES)
+            .read_to_end(&mut raw)
+            .map_err(|e| e.to_string())?;
         let text = String::from_utf8_lossy(&raw);
         let lines = if start > 0 {
             text.split_once('\n').map_or("", |(_, rest)| rest)
@@ -1090,17 +1365,29 @@ impl Drop for McpBridge {
         if let Some(handle) = self.listener_thread.take() {
             let _ = handle.join();
         }
-        // Linux and macOS (unix): unlink the socket file when the bridge shuts down.
+        // Linux and macOS (unix): unlink only if `(dev, ino)` still matches the bound socket.
         #[cfg(unix)]
-        if !self.socket_path.as_os_str().is_empty() {
-            let _ = std::fs::remove_file(&self.socket_path);
+        if !self.socket_path.as_os_str().is_empty()
+            && let Some((dev, ino)) = self.socket_identity
+        {
+            use std::os::unix::fs::MetadataExt;
+            let same_inode = std::fs::symlink_metadata(&self.socket_path)
+                .is_ok_and(|meta| meta.dev() == dev && meta.ino() == ino);
+            if same_inode {
+                let _ = std::fs::remove_file(&self.socket_path);
+            }
         }
     }
 }
 
-/// Reads bounded NDJSON lines from `reader`, dispatches each request, writes responses to `writer`,
-/// and unconditionally runs `shared.on_disconnect()` when the connection closes.
-fn serve_connection<R: Read, W: Write>(mut reader: R, mut writer: W, shared: &Arc<BridgeShared>) {
+/// Reads bounded NDJSON lines from `reader`, dispatches each request scoped to `conn_id`,
+/// writes responses to `writer`, and runs `shared.on_disconnect(conn_id)` when the connection closes.
+fn serve_connection<R: Read, W: Write>(
+    mut reader: R,
+    mut writer: W,
+    conn_id: u64,
+    shared: &Arc<BridgeShared>,
+) {
     let mut buf = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
     let mut overflow = false;
@@ -1141,12 +1428,12 @@ fn serve_connection<R: Read, W: Write>(mut reader: R, mut writer: W, shared: &Ar
                     continue;
                 }
                 match parse_request_line(&line) {
-                    Ok(req) => shared.handle_request(req),
+                    Ok(req) => shared.handle_request(Some(conn_id), req),
                     Err(resp) => OutgoingResponse::plain(*resp),
                 }
             };
             if !write_response(&mut writer, out, shared) {
-                shared.on_disconnect();
+                shared.on_disconnect(conn_id);
                 return;
             }
         }
@@ -1159,7 +1446,7 @@ fn serve_connection<R: Read, W: Write>(mut reader: R, mut writer: W, shared: &Ar
             }
         }
     }
-    shared.on_disconnect();
+    shared.on_disconnect(conn_id);
 }
 
 fn parse_request_line(line: &[u8]) -> Result<McpIpcRequest, Box<McpIpcResponse>> {
@@ -1439,7 +1726,7 @@ fn encode_capture_response(
 mod os_unix {
     use super::*;
     use std::os::fd::AsRawFd;
-    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
     use std::os::unix::net::{UnixListener, UnixStream};
 
     const IO_POLL_TIMEOUT: Duration = Duration::from_millis(100);
@@ -1453,14 +1740,40 @@ mod os_unix {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
         {
-            if !parent.exists() {
-                std::fs::DirBuilder::new()
-                    .recursive(true)
-                    .mode(0o700)
-                    .create(parent)
-                    .map_err(|e| format!("create MCP socket dir {}: {e}", parent.display()))?;
+            // SAFETY: `geteuid` takes no arguments and cannot fail.
+            let me = unsafe { libc::geteuid() };
+            match std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(parent)
+            {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => {
+                    return Err(format!("create MCP socket dir {}: {e}", parent.display()));
+                }
             }
-            let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+            let meta = std::fs::symlink_metadata(parent)
+                .map_err(|e| format!("inspect MCP socket dir {}: {e}", parent.display()))?;
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return Err(format!(
+                    "MCP socket dir {} is not a real directory",
+                    parent.display()
+                ));
+            }
+            if meta.uid() != me {
+                return Err(format!(
+                    "MCP socket dir {} is not owned by this user",
+                    parent.display()
+                ));
+            }
+            if (meta.mode() & 0o077) != 0 {
+                return Err(format!(
+                    "MCP socket dir {} permissions must be 0700 (got {:o})",
+                    parent.display(),
+                    meta.mode() & 0o777
+                ));
+            }
         }
         Ok(path)
     }
@@ -1523,10 +1836,18 @@ mod os_unix {
     pub(super) fn spawn_listener(
         path: &Path,
         shared: Arc<BridgeShared>,
-    ) -> Result<JoinHandle<()>, String> {
+    ) -> Result<(JoinHandle<()>, (u64, u64)), String> {
         let listener = match UnixListener::bind(path) {
             Ok(l) => l,
             Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                let existing = std::fs::symlink_metadata(path)
+                    .map_err(|me| format!("inspect stale MCP socket {}: {me}", path.display()))?;
+                if !existing.file_type().is_socket() {
+                    return Err(format!(
+                        "refusing to remove non-socket path {}",
+                        path.display()
+                    ));
+                }
                 if UnixStream::connect(path).is_ok() {
                     return Err(format!("MCP socket already in use: {}", path.display()));
                 }
@@ -1537,14 +1858,28 @@ mod os_unix {
             }
             Err(e) => return Err(format!("bind MCP socket {}: {e}", path.display())),
         };
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        let bound_meta = std::fs::symlink_metadata(path)
+            .map_err(|e| format!("inspect bound MCP socket {}: {e}", path.display()))?;
+        if !bound_meta.file_type().is_socket() {
+            return Err(format!("bound path {} is not a socket", path.display()));
+        }
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("set MCP socket permissions {}: {e}", path.display()))?;
+        let identity = (bound_meta.dev(), bound_meta.ino());
         listener
             .set_nonblocking(true)
             .map_err(|e| format!("set MCP socket nonblocking: {e}"))?;
-        std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .name("nightjar-mcp-ipc".into())
             .spawn(move || {
+                let mut next_conn_id = 1u64;
+                let mut workers: Vec<JoinHandle<()>> = Vec::new();
                 while !shared.shutdown.load(Ordering::Acquire) {
+                    workers.retain(|h| !h.is_finished());
+                    if workers.len() >= MAX_CONCURRENT_IPC_CONNS {
+                        std::thread::sleep(Duration::from_millis(20));
+                        continue;
+                    }
                     match listener.accept() {
                         Ok((conn, _)) => {
                             if !with_this_user(&conn) {
@@ -1559,7 +1894,17 @@ mod os_unix {
                             let Ok(writer) = conn.try_clone() else {
                                 continue;
                             };
-                            serve_connection(conn, writer, &shared);
+                            let conn_id = next_conn_id;
+                            next_conn_id = next_conn_id.wrapping_add(1).max(1);
+                            let conn_shared = Arc::clone(&shared);
+                            if let Ok(handle) = std::thread::Builder::new()
+                                .name("nightjar-mcp-conn".into())
+                                .spawn(move || {
+                                    serve_connection(conn, writer, conn_id, &conn_shared)
+                                })
+                            {
+                                workers.push(handle);
+                            }
                         }
                         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                             std::thread::sleep(Duration::from_millis(20));
@@ -1570,8 +1915,12 @@ mod os_unix {
                         }
                     }
                 }
+                for handle in workers {
+                    let _ = handle.join();
+                }
             })
-            .map_err(|e| format!("spawn MCP listener thread: {e}"))
+            .map_err(|e| format!("spawn MCP listener thread: {e}"))?;
+        Ok((handle, identity))
     }
 }
 
@@ -1679,7 +2028,13 @@ mod os_win {
 
     pub(super) fn resolve_pipe_name(override_path: Option<&Path>) -> Result<String, String> {
         if let Some(custom) = override_path {
-            return Ok(custom.to_string_lossy().into_owned());
+            let name = custom.to_string_lossy().into_owned();
+            if !name.starts_with(r"\\.\pipe\") {
+                return Err(format!(
+                    "MCP pipe path must start with \\\\.\\pipe\\: {name}"
+                ));
+            }
+            return Ok(name);
         }
         Ok(nightjar_core::http::native_api::mcp_ipc::default_desktop_endpoint())
     }
@@ -1732,7 +2087,9 @@ mod os_win {
                 unsafe {
                     if WaitForSingleObject(self.done.0, timeout_ms) != WAIT_OBJECT_0 {
                         let _ = CancelIoEx(self.pipe.0, Some(overlapped));
-                        let _ = GetOverlappedResult(self.pipe.0, overlapped, &mut moved, true);
+                        if GetOverlappedResult(self.pipe.0, overlapped, &mut moved, true).is_ok() {
+                            return Ok(moved);
+                        }
                         return Err(io::ErrorKind::TimedOut.into());
                     }
                 }
@@ -1780,15 +2137,20 @@ mod os_win {
         }
     }
 
-    fn create_pipe(name: &str) -> Result<Owned, String> {
+    fn create_pipe(name: &str, first_instance: bool) -> Result<Owned, String> {
         let user = User::current().ok_or_else(|| "cannot read current user SID".to_owned())?;
         let sid = user
             .text()
             .ok_or_else(|| "current user has no SID".to_owned())?;
         let rules = wide(&format!("O:{sid}D:P(A;;GA;;;{sid})"));
         let pipe_name = wide(name);
+        let open_mode = if first_instance {
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED
+        } else {
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED
+        };
         let mut descriptor = PSECURITY_DESCRIPTOR::default();
-        // SAFETY: owner-only DACL, first instance, reject remote clients.
+        // SAFETY: owner-only DACL, first instance check on initial bind, reject remote clients.
         let pipe = unsafe {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 PCWSTR(rules.as_ptr()),
@@ -1804,9 +2166,9 @@ mod os_win {
             };
             let handle = CreateNamedPipeW(
                 PCWSTR(pipe_name.as_ptr()),
-                PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
+                open_mode,
                 PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                1,
+                MAX_CONCURRENT_IPC_CONNS as u32,
                 64 * 1024,
                 64 * 1024,
                 0,
@@ -1830,17 +2192,56 @@ mod os_win {
         name: &str,
         shared: Arc<BridgeShared>,
     ) -> Result<JoinHandle<()>, String> {
-        let pipe = create_pipe(name)?;
-        let conn = Conn::new(pipe).map_err(|e| e.to_string())?;
+        let pipe = create_pipe(name, true)?;
+        let first_conn = Conn::new(pipe).map_err(|e| e.to_string())?;
+        let pipe_name = name.to_owned();
         std::thread::Builder::new()
             .name("nightjar-mcp-ipc".into())
             .spawn(move || {
+                let mut next_conn_id = 1u64;
+                let mut listening: Option<Conn> = Some(first_conn);
+                let mut workers: Vec<JoinHandle<()>> = Vec::new();
                 while !shared.shutdown.load(Ordering::Acquire) {
+                    workers.retain(|h| !h.is_finished());
+                    let Some(conn) = listening.as_ref() else {
+                        if workers.len() >= MAX_CONCURRENT_IPC_CONNS {
+                            std::thread::sleep(Duration::from_millis(20));
+                            continue;
+                        }
+                        match create_pipe(&pipe_name, false)
+                            .and_then(|p| Conn::new(p).map_err(|e| e.to_string()))
+                        {
+                            Ok(next) => listening = Some(next),
+                            Err(e) => {
+                                eprintln!("nightjar: mcp_bridge: pipe instance create error: {e}");
+                                std::thread::sleep(Duration::from_millis(100));
+                            }
+                        }
+                        continue;
+                    };
                     match conn.accept_poll() {
                         Ok(true) => {
-                            serve_connection(&conn, &conn, &shared);
-                            // SAFETY: owned pipe handle.
-                            let _ = unsafe { DisconnectNamedPipe(conn.pipe.0) };
+                            let client_conn = listening.take().expect("listening conn present");
+                            let conn_id = next_conn_id;
+                            next_conn_id = next_conn_id.wrapping_add(1).max(1);
+                            let conn_shared = Arc::clone(&shared);
+                            match std::thread::Builder::new()
+                                .name("nightjar-mcp-conn".into())
+                                .spawn(move || {
+                                    serve_connection(
+                                        &client_conn,
+                                        &client_conn,
+                                        conn_id,
+                                        &conn_shared,
+                                    );
+                                    // SAFETY: owned pipe handle.
+                                    let _ = unsafe { DisconnectNamedPipe(client_conn.pipe.0) };
+                                }) {
+                                Ok(handle) => workers.push(handle),
+                                Err(_) => {
+                                    // `client_conn` was moved into the closure and closed on drop.
+                                }
+                            }
                         }
                         Ok(false) => continue,
                         Err(e) if e.raw_os_error() == Some(ERROR_NO_DATA.0 as i32) => {
@@ -1852,6 +2253,10 @@ mod os_win {
                             std::thread::sleep(Duration::from_millis(100));
                         }
                     }
+                }
+                drop(listening);
+                for handle in workers {
+                    let _ = handle.join();
                 }
             })
             .map_err(|e| format!("spawn MCP pipe thread: {e}"))
@@ -1911,6 +2316,7 @@ mod tests {
                 raw_rgba: true,
                 deadline: Instant::now() + Duration::from_secs(5),
                 cancelled: Arc::new(AtomicBool::new(false)),
+                slot: None,
                 reply: tx,
             };
             let out = encode_capture_response(
@@ -2144,6 +2550,7 @@ mod tests {
             let cli = McpBridgeCli {
                 enabled: true,
                 allow_control: false,
+                allow_dev: false,
                 socket: Some(sock.clone()),
             };
             let bridge = McpBridge::start(&cli, wake).unwrap();
@@ -2495,5 +2902,443 @@ mod tests {
             drop(bridge);
             let _ = std::fs::remove_dir(sock.parent().unwrap());
         }
+
+        #[test]
+        fn concurrent_probe_disconnect_preserves_owner_lease_and_blocks_configured_panic_hotkey() {
+            let sock = temp_socket("concurrent-probe");
+            let (_woken, wake) = test_waker();
+            let cfg = AgentGuardConfig {
+                enabled: true,
+                require_session_approval: false,
+                panic_hotkey: "Ctrl+Shift+F12".to_owned(),
+                ..AgentGuardConfig::default()
+            };
+            let mut bridge = McpBridge::start_with_config(cfg, Some(&sock), wake).unwrap();
+
+            let mut owner = UnixStream::connect(&sock).unwrap();
+            owner
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let r1 = send_req(
+                &mut owner,
+                1,
+                McpProfile::ComputerUse,
+                McpOp::AgentControl {
+                    action: AgentControlAction::RequestControl,
+                    reason: Some("owner".to_owned()),
+                    limit: None,
+                },
+            );
+            assert!(r1.ok);
+            assert_eq!(bridge.hud_snapshot().state, AgentState::Active);
+
+            // Both Ctrl+Alt+Esc and configured Ctrl+Shift+F12 are rejected at the IPC guard.
+            for blocked in [
+                vec!["Ctrl".to_owned(), "Alt".to_owned(), "Esc".to_owned()],
+                vec!["Shift".to_owned(), "Ctrl".to_owned(), "F12".to_owned()],
+            ] {
+                let hk = send_req(
+                    &mut owner,
+                    2,
+                    McpProfile::ComputerUse,
+                    McpOp::KeyboardHotkey { keys: blocked },
+                );
+                assert!(!hk.ok);
+                assert_eq!(hk.error.unwrap().code, McpErrorCode::Invalid);
+            }
+
+            // Concurrent probe connects while owner stays connected, queries status, and disconnects.
+            let mut probe = UnixStream::connect(&sock).unwrap();
+            probe
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let probe_resp = send_req(
+                &mut probe,
+                3,
+                McpProfile::ComputerUse,
+                McpOp::AgentControl {
+                    action: AgentControlAction::Status,
+                    reason: None,
+                    limit: None,
+                },
+            );
+            assert!(probe_resp.ok);
+            drop(probe);
+            std::thread::sleep(Duration::from_millis(80));
+            assert_eq!(
+                bridge.hud_snapshot().state,
+                AgentState::Active,
+                "disconnecting a probe connection must not revoke owner's active lease"
+            );
+
+            // Owner disconnecting revokes lease cleanly.
+            drop(owner);
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while bridge.hud_snapshot().state != AgentState::Idle && Instant::now() < deadline {
+                let _ = bridge.drain_commands();
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert_eq!(bridge.hud_snapshot().state, AgentState::Idle);
+
+            drop(bridge);
+            let _ = std::fs::remove_dir(sock.parent().unwrap());
+        }
+
+        #[test]
+        fn non_owner_connection_receives_busy_on_all_active_lease_operations() {
+            let (_woken, wake) = test_waker();
+            let cfg = AgentGuardConfig {
+                enabled: true,
+                require_session_approval: false,
+                ..AgentGuardConfig::default()
+            };
+            let bridge = McpBridge::new_for_test(cfg, wake);
+
+            // Connection 1 acquires the active control lease.
+            let req1 = McpIpcRequest {
+                version: IPC_PROTOCOL_VERSION,
+                id: 1,
+                profile: McpProfile::ComputerUse,
+                op: McpOp::AgentControl {
+                    action: AgentControlAction::RequestControl,
+                    reason: Some("owner".into()),
+                    limit: None,
+                },
+            };
+            let res1 = bridge.shared.handle_request(Some(1), req1).resp;
+            assert!(res1.ok);
+            assert_eq!(bridge.hud_snapshot().state, AgentState::Active);
+
+            // Connection 2 MUST get Busy on every active-lease operation without mutating state.
+            let non_owner_ops = [
+                McpOp::ScreenCapture {
+                    crop: None,
+                    max_width: None,
+                    max_height: None,
+                    format: None,
+                    quality: None,
+                    raw_rgba: false,
+                },
+                McpOp::MouseAction(MouseActionReq {
+                    kind: MouseActionKind::Click,
+                    x: Some(100.0),
+                    y: Some(100.0),
+                    to_x: None,
+                    to_y: None,
+                    button: Some(MouseButton::Left),
+                    scroll_x: 0,
+                    scroll_y: 0,
+                }),
+                McpOp::KeyboardType {
+                    text: "hello".into(),
+                },
+                McpOp::KeyboardHotkey {
+                    keys: vec!["Ctrl".into(), "C".into()],
+                },
+                McpOp::ClipboardGet,
+                McpOp::ClipboardSet {
+                    text: "clip".into(),
+                },
+                McpOp::AgentControl {
+                    action: AgentControlAction::ReleaseControl,
+                    reason: None,
+                    limit: None,
+                },
+                McpOp::AgentControl {
+                    action: AgentControlAction::PauseForHuman,
+                    reason: None,
+                    limit: None,
+                },
+            ];
+            for (idx, op) in non_owner_ops.into_iter().enumerate() {
+                let req = McpIpcRequest {
+                    version: IPC_PROTOCOL_VERSION,
+                    id: 100 + idx as u64,
+                    profile: McpProfile::ComputerUse,
+                    op,
+                };
+                let resp = bridge.shared.handle_request(Some(2), req).resp;
+                assert!(!resp.ok, "op #{idx} must fail for non-owner conn_id");
+                assert_eq!(
+                    resp.error.unwrap().code,
+                    McpErrorCode::Busy,
+                    "op #{idx} must return Busy for non-owner conn_id"
+                );
+            }
+            assert_eq!(
+                bridge.hud_snapshot().state,
+                AgentState::Active,
+                "non-owner calls must leave owner's active lease intact"
+            );
+
+            // Owner (conn_id = 1) can release cleanly (Active -> Idle).
+            let release = bridge
+                .shared
+                .handle_request(
+                    Some(1),
+                    McpIpcRequest {
+                        version: IPC_PROTOCOL_VERSION,
+                        id: 200,
+                        profile: McpProfile::ComputerUse,
+                        op: McpOp::AgentControl {
+                            action: AgentControlAction::ReleaseControl,
+                            reason: None,
+                            limit: None,
+                        },
+                    },
+                )
+                .resp;
+            assert!(release.ok);
+            assert_eq!(bridge.hud_snapshot().state, AgentState::Idle);
+
+            // Re-acquire on conn_id = 1 and verify owner can pause (Active -> HumanPaused).
+            let req2 = bridge
+                .shared
+                .handle_request(
+                    Some(1),
+                    McpIpcRequest {
+                        version: IPC_PROTOCOL_VERSION,
+                        id: 201,
+                        profile: McpProfile::ComputerUse,
+                        op: McpOp::AgentControl {
+                            action: AgentControlAction::RequestControl,
+                            reason: Some("owner-2".into()),
+                            limit: None,
+                        },
+                    },
+                )
+                .resp;
+            assert!(req2.ok);
+            assert_eq!(bridge.hud_snapshot().state, AgentState::Active);
+            let pause = bridge
+                .shared
+                .handle_request(
+                    Some(1),
+                    McpIpcRequest {
+                        version: IPC_PROTOCOL_VERSION,
+                        id: 202,
+                        profile: McpProfile::ComputerUse,
+                        op: McpOp::AgentControl {
+                            action: AgentControlAction::PauseForHuman,
+                            reason: None,
+                            limit: None,
+                        },
+                    },
+                )
+                .resp;
+            assert!(pause.ok);
+            assert_eq!(bridge.hud_snapshot().state, AgentState::HumanPaused);
+        }
+    }
+
+    #[test]
+    fn enqueue_release_survives_full_command_queue() {
+        let (_woken, wake) = test_waker();
+        let mut bridge = McpBridge::new_for_test(AgentGuardConfig::default(), wake);
+        for i in 0..CMD_QUEUE_CAPACITY {
+            let (tx, _rx) = mpsc::sync_channel(1);
+            bridge
+                .shared
+                .send_cmd(QueuedCommand {
+                    cmd: BridgeCommand::SessionStatus {
+                        id: i as u64,
+                        reply: tx,
+                    },
+                    deadline: Instant::now() + Duration::from_secs(5),
+                    cancelled: Arc::new(AtomicBool::new(false)),
+                })
+                .expect("queue accepts up to capacity");
+        }
+        bridge.shared.enqueue_release(HeldRelease {
+            keys: vec!["KeyA".to_owned()],
+            buttons: vec![MouseButton::Left],
+        });
+        let drained = bridge.drain_commands();
+        assert_eq!(drained.len(), CMD_QUEUE_CAPACITY + 1);
+        match &drained[0].cmd {
+            BridgeCommand::ReleaseHeld(held) => {
+                assert_eq!(held.keys, vec!["KeyA".to_owned()]);
+                assert_eq!(held.buttons, vec![MouseButton::Left]);
+            }
+            _ => panic!("safety ReleaseHeld must drain before normal commands"),
+        }
+    }
+
+    #[test]
+    fn expired_capture_prunes_and_overlapping_captures_keep_wake_count() {
+        let (_woken, wake) = test_waker();
+        let mut bridge = McpBridge::new_for_test(AgentGuardConfig::default(), wake);
+
+        let shared = Arc::clone(&bridge.shared);
+        let make_cap = |id: u64, deadline: Instant| {
+            shared.pending_capture_count.fetch_add(1, Ordering::AcqRel);
+            let slot = CaptureSlot(Arc::clone(&shared.pending_capture_count));
+            let (tx, _rx) = mpsc::sync_channel(1);
+            PendingCapture {
+                id,
+                crop: None,
+                max_width: None,
+                max_height: None,
+                format: None,
+                quality: None,
+                raw_rgba: true,
+                deadline,
+                cancelled: Arc::new(AtomicBool::new(false)),
+                slot: Some(slot),
+                reply: tx,
+            }
+        };
+
+        // Expired capture alone prunes cleanly and clears wake flag.
+        let expired = make_cap(1, Instant::now() - Duration::from_secs(1));
+        bridge.queue_capture(expired);
+        bridge.prune_expired_captures();
+        assert!(!bridge.has_pending_capture());
+        assert_eq!(
+            bridge.shared.pending_capture_count.load(Ordering::Acquire),
+            0
+        );
+
+        // Overlapping captures: dropping one expired capture leaves the live one waking.
+        let cap_a = make_cap(2, Instant::now() - Duration::from_secs(1));
+        let cap_b = make_cap(3, Instant::now() + Duration::from_secs(5));
+        bridge.queue_capture(cap_a);
+        bridge.queue_capture(cap_b);
+        bridge.prune_expired_captures();
+        assert!(bridge.has_pending_capture());
+        assert_eq!(
+            bridge.shared.pending_capture_count.load(Ordering::Acquire),
+            1
+        );
+        bridge.fail_pending_captures(McpErrorCode::NoSession, "done");
+        assert!(!bridge.has_pending_capture());
+        assert_eq!(
+            bridge.shared.pending_capture_count.load(Ordering::Acquire),
+            0
+        );
+    }
+
+    // Linux and macOS (unix): tests Unix socket directory ownership/permission/symlink validation.
+    #[cfg(unix)]
+    #[test]
+    fn resolve_socket_path_rejects_broad_permissions_and_symlink_dir() {
+        use std::os::unix::fs::PermissionsExt;
+        let base =
+            std::env::temp_dir().join(format!("nightjar-mcp-hardening-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(
+            os_unix::resolve_socket_path(Some(&base.join("mcp.sock"))).is_err(),
+            "must reject 0o755 directory"
+        );
+        let real = base.join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let link = base.join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(
+            os_unix::resolve_socket_path(Some(&link.join("mcp.sock"))).is_err(),
+            "must reject symlinked directory"
+        );
+        assert!(os_unix::resolve_socket_path(Some(&real.join("mcp.sock"))).is_ok());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn dev_profile_is_disabled_by_default_and_gated_by_allow_dev() {
+        let (_woken, wake) = test_waker();
+        let cfg = AgentGuardConfig {
+            enabled: true,
+            ..AgentGuardConfig::default()
+        };
+
+        // 1. Default bridge (allow_dev = false): ComputerUse cannot call Dev ops (Invalid),
+        //    and Dev profile itself is rejected fail-closed with Disabled; capabilities omit dev_*.
+        let default_bridge = McpBridge::new_for_test(cfg.clone(), wake.clone());
+        let default_info = default_bridge.shared.bridge_info();
+        assert!(!default_info.capabilities.iter().any(|c| c == "dev_logs"));
+        assert!(
+            !default_info
+                .capabilities
+                .iter()
+                .any(|c| c == "dev_telemetry")
+        );
+        assert!(
+            !default_info
+                .capabilities
+                .iter()
+                .any(|c| c == "dev_watchdogs")
+        );
+
+        let wrong_profile = default_bridge.dispatch_ipc_for_test(McpIpcRequest {
+            id: 1,
+            version: IPC_PROTOCOL_VERSION,
+            profile: McpProfile::ComputerUse,
+            op: McpOp::DevTelemetry,
+        });
+        assert!(!wrong_profile.ok);
+        assert_eq!(wrong_profile.error.unwrap().code, McpErrorCode::Invalid);
+
+        for (id, op) in [
+            (2, McpOp::DevTelemetry),
+            (
+                3,
+                McpOp::DevLogs {
+                    level: None,
+                    target: None,
+                    limit: Some(10),
+                },
+            ),
+            (4, McpOp::DevWatchdogs),
+        ] {
+            let denied = default_bridge.dispatch_ipc_for_test(McpIpcRequest {
+                id,
+                version: IPC_PROTOCOL_VERSION,
+                profile: McpProfile::Dev,
+                op,
+            });
+            assert!(!denied.ok);
+            assert_eq!(denied.error.unwrap().code, McpErrorCode::Disabled);
+        }
+
+        // 2. Opt-in bridge (allow_dev = true): advertises dev capabilities and permits DevLogs.
+        let dev_bridge = McpBridge::new_for_test_with_dev(cfg, true, wake);
+        let dev_info = dev_bridge.shared.bridge_info();
+        assert!(dev_info.capabilities.iter().any(|c| c == "dev_logs"));
+        assert!(dev_info.capabilities.iter().any(|c| c == "dev_telemetry"));
+        assert!(dev_info.capabilities.iter().any(|c| c == "dev_watchdogs"));
+
+        let wrong_profile_still_invalid = dev_bridge.dispatch_ipc_for_test(McpIpcRequest {
+            id: 5,
+            version: IPC_PROTOCOL_VERSION,
+            profile: McpProfile::ComputerUse,
+            op: McpOp::DevLogs {
+                level: None,
+                target: None,
+                limit: Some(5),
+            },
+        });
+        assert!(!wrong_profile_still_invalid.ok);
+        assert_eq!(
+            wrong_profile_still_invalid.error.unwrap().code,
+            McpErrorCode::Invalid
+        );
+
+        let dev_logs = dev_bridge.dispatch_ipc_for_test(McpIpcRequest {
+            id: 6,
+            version: IPC_PROTOCOL_VERSION,
+            profile: McpProfile::Dev,
+            op: McpOp::DevLogs {
+                level: None,
+                target: None,
+                limit: Some(5),
+            },
+        });
+        assert!(
+            dev_logs.ok,
+            "DevLogs must succeed when allow_dev=true: {:?}",
+            dev_logs.error
+        );
     }
 }

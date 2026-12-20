@@ -426,48 +426,60 @@ pub fn crop_and_scale_rgba(
         }
     }
 
-    let dst_w = if scale < 1.0 {
+    let mut dst_w = if scale < 1.0 {
         (f64::from(cw) * scale).round().max(1.0) as u32
     } else {
         cw
     };
-    let dst_h = if scale < 1.0 {
+    let mut dst_h = if scale < 1.0 {
         (f64::from(ch) * scale).round().max(1.0) as u32
     } else {
         ch
     };
+    if let Some(mw) = max_width {
+        dst_w = dst_w.min(mw);
+    }
+    if let Some(mh) = max_height {
+        dst_h = dst_h.min(mh);
+    }
 
     let dst_len = (dst_w as usize)
         .checked_mul(dst_h as usize)
         .and_then(|px| px.checked_mul(4))
         .ok_or("destination dimensions overflow RGBA buffer size")?;
 
-    let src_stride = (src_w as usize) * 4;
     if dst_w == cw && dst_h == ch {
+        if cx == 0 && cy == 0 && cw == src_w && ch == src_h {
+            return Ok((rgba.to_vec(), dst_w, dst_h));
+        }
+        let src_stride = (src_w as usize) * 4;
         let mut out = Vec::with_capacity(dst_len);
         let row_bytes = (cw as usize) * 4;
+        let x_off = (cx as usize) * 4;
         for row in 0..ch {
-            let start = ((cy + row) as usize) * src_stride + (cx as usize) * 4;
+            let start = ((cy + row) as usize) * src_stride + x_off;
             out.extend_from_slice(&rgba[start..start + row_bytes]);
         }
         return Ok((out, dst_w, dst_h));
     }
 
-    // Nearest-center sampling over the cropped region (fast, allocation-minimal, zero deps).
+    // Nearest-center sampling over the cropped region (precomputed X indices, direct writes).
+    let src_stride = (src_w as usize) * 4;
+    let dst_row_bytes = (dst_w as usize) * 4;
+    let cw_u64 = u64::from(cw);
+    let ch_u64 = u64::from(ch);
+    let dst_w_u64 = u64::from(dst_w);
+    let dst_h_u64 = u64::from(dst_h);
+    let src_x: Vec<u32> = (0..dst_w)
+        .map(|dx| cx + ((u64::from(dx) * cw_u64) / dst_w_u64).min(cw_u64 - 1) as u32)
+        .collect();
     let mut out = vec![0u8; dst_len];
-    let dst_stride = (dst_w as usize) * 4;
-    for dy in 0..dst_h {
-        let sy =
-            cy + ((u64::from(dy) * u64::from(ch)) / u64::from(dst_h)).min(u64::from(ch - 1)) as u32;
-        let src_row = (sy as usize) * src_stride;
-        let dst_row = (dy as usize) * dst_stride;
-        for dx in 0..dst_w {
-            let sx = cx
-                + ((u64::from(dx) * u64::from(cw)) / u64::from(dst_w)).min(u64::from(cw - 1))
-                    as u32;
-            let si = src_row + (sx as usize) * 4;
-            let di = dst_row + (dx as usize) * 4;
-            out[di..di + 4].copy_from_slice(&rgba[si..si + 4]);
+    for (dy, dst_row) in out.chunks_exact_mut(dst_row_bytes).enumerate() {
+        let sy = cy + ((dy as u64 * ch_u64) / dst_h_u64).min(ch_u64 - 1) as u32;
+        let src_start = (sy as usize) * src_stride;
+        let src_row = rgba[src_start..src_start + src_stride].as_chunks::<4>().0;
+        for (dst_px, &sx) in dst_row.as_chunks_mut::<4>().0.iter_mut().zip(&src_x) {
+            *dst_px = src_row[sx as usize];
         }
     }
 
@@ -1346,5 +1358,83 @@ mod tests {
         let resp_back: CaptureResponse =
             serde_json::from_str(&resp_json).expect("deserialize CaptureResponse");
         assert_eq!(resp_back, cap_resp);
+    }
+
+    #[test]
+    fn crop_and_scale_rgba_clamps_bounds_preserves_pixels_and_guards_invalid_inputs() {
+        let w = 4u32;
+        let h = 4u32;
+        let mut src = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                src.extend_from_slice(&[x as u8, y as u8, (x + y) as u8, 255]);
+            }
+        }
+        // Full-frame unscaled fast path matches input identically.
+        let (full, fw, fh) = crop_and_scale_rgba(&src, w, h, None, None, None).expect("full frame");
+        assert_eq!((fw, fh), (w, h));
+        assert_eq!(full, src);
+
+        // Top-left unscaled crop must slice tightly to (cw, ch), never returning the full frame.
+        let (cropped, cw, ch) = crop_and_scale_rgba(
+            &src,
+            w,
+            h,
+            Some(CaptureCrop {
+                x: 0,
+                y: 0,
+                width: 2,
+                height: 2,
+            }),
+            None,
+            None,
+        )
+        .expect("top-left crop");
+        assert_eq!((cw, ch), (2, 2));
+        assert_eq!(
+            cropped,
+            vec![
+                0, 0, 0, 255, // (0, 0)
+                1, 0, 1, 255, // (1, 0)
+                0, 1, 1, 255, // (0, 1)
+                1, 1, 2, 255, // (1, 1)
+            ]
+        );
+
+        // Downscaling clamps strictly within max_width / max_height and samples exact coordinates.
+        let (scaled, sw, sh) =
+            crop_and_scale_rgba(&src, w, h, None, Some(2), Some(2)).expect("downscale");
+        assert_eq!((sw, sh), (2, 2));
+        assert_eq!(
+            scaled,
+            vec![
+                0, 0, 0, 255, // (0, 0)
+                2, 0, 2, 255, // (2, 0)
+                0, 2, 2, 255, // (0, 2)
+                2, 2, 4, 255, // (2, 2)
+            ]
+        );
+
+        // Invalid dimensions, mismatched lengths, zero max bounds, and u32 crop overflow fail.
+        assert!(crop_and_scale_rgba(&[], 0, 4, None, None, None).is_err());
+        assert!(crop_and_scale_rgba(&src[..4], w, h, None, None, None).is_err());
+        assert!(crop_and_scale_rgba(&src, w, h, None, Some(0), None).is_err());
+        assert!(crop_and_scale_rgba(&src, w, h, None, None, Some(0)).is_err());
+        assert!(
+            crop_and_scale_rgba(
+                &src,
+                w,
+                h,
+                Some(CaptureCrop {
+                    x: u32::MAX,
+                    y: 0,
+                    width: 1,
+                    height: 1,
+                }),
+                None,
+                None,
+            )
+            .is_err()
+        );
     }
 }

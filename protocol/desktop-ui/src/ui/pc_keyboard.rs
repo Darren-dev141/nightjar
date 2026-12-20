@@ -775,6 +775,11 @@ struct Palette {
     key_hover: Color32,
     key_pressed: Color32,
     key_rim: Color32,
+    key_top_sheen: Color32,
+    key_bottom_lip: Color32,
+    key_enter_fill: Color32,
+    key_enter_rim: Color32,
+    key_enter_text: Color32,
     key_text: Color32,
     secondary_text: Color32,
     mod_sticky_fill: Color32,
@@ -805,6 +810,11 @@ impl Palette {
                 key_hover: ob::DAY_SURFACE_HIGHEST,
                 key_pressed: ob::DAY_SURFACE_BRIGHT,
                 key_rim: ob::DAY_OUTLINE_VARIANT,
+                key_top_sheen: Color32::WHITE,
+                key_bottom_lip: Color32::from_rgb(0xC6, 0xCC, 0xDA),
+                key_enter_fill: ob::DAY_RUBY_SOFT,
+                key_enter_rim: ob::DAY_RUBY_HAIRLINE,
+                key_enter_text: ob::DAY_RUBY_TEXT,
                 key_text: ob::DAY_ON_SURFACE,
                 secondary_text: ob::DAY_ON_SURFACE_VARIANT,
                 mod_sticky_fill: ob::DAY_RUBY_FILL,
@@ -831,6 +841,11 @@ impl Palette {
                 key_hover: ob::HC_SURFACE_BRIGHT,
                 key_pressed: ob::HC_RUBY_FILL,
                 key_rim: ob::HC_RIM,
+                key_top_sheen: Color32::TRANSPARENT,
+                key_bottom_lip: Color32::TRANSPARENT,
+                key_enter_fill: ob::HC_RUBY_SOFT,
+                key_enter_rim: ob::HC_RUBY_TEXT,
+                key_enter_text: ob::HC_ON_SURFACE,
                 key_text: ob::HC_ON_SURFACE,
                 secondary_text: ob::HC_ON_SURFACE,
                 mod_sticky_fill: ob::HC_RUBY_FILL,
@@ -857,6 +872,11 @@ impl Palette {
                 key_hover: ob::NIGHT_SURFACE_BRIGHT,
                 key_pressed: ob::RUBY_FILL_STRONG,
                 key_rim: ob::NIGHT_OUTLINE_VARIANT,
+                key_top_sheen: Color32::from_rgba_unmultiplied(255, 255, 255, 28),
+                key_bottom_lip: Color32::from_rgba_unmultiplied(4, 5, 8, 175),
+                key_enter_fill: ob::RUBY_SOFT,
+                key_enter_rim: ob::RUBY_HAIRLINE,
+                key_enter_text: ob::NIGHT_ON_SURFACE,
                 key_text: ob::NIGHT_ON_SURFACE,
                 secondary_text: ob::NIGHT_ON_SURFACE_VARIANT,
                 mod_sticky_fill: ob::RUBY_FILL,
@@ -919,16 +939,15 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
                         let unit = ((avail_w - gaps) / total_w).max(16.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::splat(gap);
+                            let mut used = 0.0_f32;
                             for (c_idx, key) in row.iter().enumerate() {
                                 let w = if c_idx + 1 == row.len() {
                                     // Absorb sub-pixel flooring on the trailing key so rows align flush.
-                                    let used: f32 = row[..c_idx]
-                                        .iter()
-                                        .map(|k| (unit * k.weight).floor() + gap)
-                                        .sum();
                                     (avail_w - used).max((unit * key.weight).floor())
                                 } else {
-                                    (unit * key.weight).floor()
+                                    let kw = (unit * key.weight).floor();
+                                    used += kw + gap;
+                                    kw
                                 };
                                 let (rect, resp) =
                                     ui.allocate_exact_size(vec2(w, row_h), Sense::click());
@@ -991,26 +1010,29 @@ pub fn draw(ctx: &Context, state: &mut PcKeyboardState) -> Vec<PcKeyEvent> {
                 });
             let panel = frame.response.rect;
             let cr = CornerRadius::same(14);
-            let mut shapes = vec![
-                egui::Shape::rect_filled(panel, cr, pal.panel_fill),
-                egui::Shape::rect_stroke(
-                    panel,
-                    cr,
-                    Stroke::new(pal.panel_stroke_w, pal.panel_rim),
-                    StrokeKind::Inside,
-                ),
-            ];
-            if pal.panel_stroke_w <= 1.0 {
+            let rect_shape = egui::Shape::Rect(egui::epaint::RectShape::new(
+                panel,
+                cr,
+                pal.panel_fill,
+                Stroke::new(pal.panel_stroke_w, pal.panel_rim),
+                StrokeKind::Inside,
+            ));
+            let bg = if pal.panel_stroke_w <= 1.0 {
                 let top_inset = 12.0;
-                shapes.push(egui::Shape::line_segment(
-                    [
-                        pos2(panel.left() + top_inset, panel.top() + 0.5),
-                        pos2(panel.right() - top_inset, panel.top() + 0.5),
-                    ],
-                    Stroke::new(1.0, pal.panel_rim_top),
-                ));
-            }
-            ui.painter().set(bg_idx, egui::Shape::Vec(shapes));
+                egui::Shape::Vec(vec![
+                    rect_shape,
+                    egui::Shape::line_segment(
+                        [
+                            pos2(panel.left() + top_inset, panel.top() + 0.5),
+                            pos2(panel.right() - top_inset, panel.top() + 0.5),
+                        ],
+                        Stroke::new(1.0, pal.panel_rim_top),
+                    ),
+                ])
+            } else {
+                rect_shape
+            };
+            ui.painter().set(bg_idx, bg);
         });
     state.last_rect = state.visible.then_some(area_resp.response.rect);
     events
@@ -1061,10 +1083,10 @@ fn draw_header(
                 pal.pill_fill
             };
             let cr = CornerRadius::same(7);
-            ui.painter().rect_filled(close_rect, cr, close_fill);
-            ui.painter().rect_stroke(
+            ui.painter().rect(
                 close_rect,
                 cr,
+                close_fill,
                 Stroke::new(1.0, pal.pill_rim),
                 StrokeKind::Inside,
             );
@@ -1102,24 +1124,20 @@ fn draw_header(
             } else {
                 pal.pill_fill
             };
-            ui.painter().rect_filled(pill_rect, cr, pill_fill);
-            ui.painter().rect_stroke(
+            ui.painter().rect(
                 pill_rect,
                 cr,
+                pill_fill,
                 Stroke::new(1.0, pal.pill_rim),
                 StrokeKind::Inside,
             );
-            ui.painter().text(
-                pill_rect.center(),
-                Align2::CENTER_CENTER,
-                layout_text,
-                semibold(text::CAPTION),
-                if pill_resp.is_pointer_button_down_on() {
-                    pal.mod_text
-                } else {
-                    pal.key_text
-                },
-            );
+            let text_pos = pill_rect.center() - galley.size() * 0.5;
+            if pill_resp.is_pointer_button_down_on() {
+                ui.painter()
+                    .galley_with_override_text_color(text_pos, galley, pal.mod_text);
+            } else {
+                ui.painter().galley(text_pos, galley, pal.key_text);
+            }
             if pill_resp.clicked() {
                 state.toggle_layout();
             }
@@ -1139,18 +1157,15 @@ fn draw_mod_pill(ui: &mut Ui, label: &str, locked: bool, pal: &Palette) {
         pal.mod_sticky_fill
     };
     let cr = CornerRadius::same(6);
-    ui.painter().rect_filled(rect, cr, fill);
-    if locked {
-        ui.painter()
-            .rect_stroke(rect, cr, Stroke::new(1.0, pal.mod_rim), StrokeKind::Inside);
-    }
-    ui.painter().text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        label,
-        semibold(text::CAPTION),
-        pal.mod_text,
-    );
+    let stroke = if locked {
+        Stroke::new(1.0, pal.mod_rim)
+    } else {
+        Stroke::NONE
+    };
+    ui.painter()
+        .rect(rect, cr, fill, stroke, StrokeKind::Inside);
+    ui.painter()
+        .galley(rect.center() - galley.size() * 0.5, galley, pal.mod_text);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1165,18 +1180,60 @@ fn draw_keycap(
     pal: &Palette,
 ) {
     let pressed = resp.is_pointer_button_down_on();
+    let is_enter = key.vk == VK_ENTER;
     let (fill, rim, rim_w, ink) = match mod_state {
         ModifierState::Locked => (pal.mod_locked_fill, pal.mod_rim, 1.5, pal.mod_text),
         ModifierState::Sticky => (pal.mod_sticky_fill, pal.mod_rim, 1.25, pal.mod_text),
         ModifierState::Off if pressed => (pal.key_pressed, pal.mod_rim, 1.0, pal.mod_text),
+        ModifierState::Off if is_enter && resp.hovered() => {
+            (pal.mod_sticky_fill, pal.mod_rim, 1.25, pal.mod_text)
+        }
+        ModifierState::Off if is_enter => (
+            pal.key_enter_fill,
+            pal.key_enter_rim,
+            if pal.panel_stroke_w > 1.0 { 1.5 } else { 1.0 },
+            pal.key_enter_text,
+        ),
         ModifierState::Off if resp.hovered() => (pal.key_hover, pal.key_rim, 1.0, pal.key_text),
         ModifierState::Off if key.special => (pal.key_special, pal.key_rim, 1.0, pal.key_text),
         ModifierState::Off => (pal.key_alpha, pal.key_rim, 1.0, pal.key_text),
     };
     let cr = CornerRadius::same(7);
-    ui.painter().rect_filled(rect, cr, fill);
-    ui.painter()
-        .rect_stroke(rect, cr, Stroke::new(rim_w, rim), StrokeKind::Inside);
+    let painter = ui.painter();
+    painter.rect(rect, cr, fill, Stroke::new(rim_w, rim), StrokeKind::Inside);
+    // Tactile sculpted hardware keycap bevel: subtle bottom lip + top specular catchlight
+    // when unpressed (zero blur, omitted in High-Contrast).
+    if !pressed && pal.key_bottom_lip.a() > 0 {
+        let inset = 6.0;
+        let lip_y = rect.bottom() - 1.75;
+        let lip = if mod_state.is_active() {
+            Color32::from_black_alpha(64)
+        } else if is_enter {
+            pal.key_enter_rim
+        } else {
+            pal.key_bottom_lip
+        };
+        painter.line_segment(
+            [
+                pos2(rect.left() + inset, lip_y),
+                pos2(rect.right() - inset, lip_y),
+            ],
+            Stroke::new(1.5, lip),
+        );
+    }
+    if !pressed && pal.key_top_sheen.a() > 0 && !mod_state.is_active() {
+        let inset = 7.0;
+        let sheen_y = rect.top() + 1.25;
+        painter.line_segment(
+            [
+                pos2(rect.left() + inset, sheen_y),
+                pos2(rect.right() - inset, sheen_y),
+            ],
+            Stroke::new(1.0, pal.key_top_sheen),
+        );
+    }
+
+    let press_dy = if pressed { 1.0 } else { 0.0 };
 
     // Hardware-style LED indicator on active modifiers: dot for Sticky, bar for Locked.
     if mod_state.is_active() {
@@ -1186,10 +1243,11 @@ fn draw_keycap(
             6.0
         };
         let led_h = 2.5;
-        let led =
-            Rect::from_center_size(pos2(rect.center().x, rect.top() + 5.0), vec2(led_w, led_h));
-        ui.painter()
-            .rect_filled(led, CornerRadius::same(2), pal.mod_led);
+        let led = Rect::from_center_size(
+            pos2(rect.center().x, rect.top() + 5.5 + press_dy),
+            vec2(led_w, led_h),
+        );
+        painter.rect_filled(led, CornerRadius::same(2), pal.mod_led);
     }
 
     let primary = match key.shifted {
@@ -1197,11 +1255,20 @@ fn draw_keycap(
         _ => tr(key.label),
     };
     if key.vk == VK_BACKSPACE {
-        draw_backspace_icon(ui, rect.center(), (row_h * 0.42).clamp(14.0, 20.0), ink);
+        draw_backspace_icon(
+            ui,
+            rect.center() + vec2(0.0, press_dy),
+            (row_h * 0.42).clamp(14.0, 20.0),
+            ink,
+        );
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Backspace"));
         return;
     }
-    let chars = primary.chars().count();
+    let chars = if primary.is_ascii() {
+        primary.len()
+    } else {
+        primary.chars().count()
+    };
     let font_sz = if chars > 3 {
         (row_h * 0.28).clamp(10.0, 12.5)
     } else if chars > 1 {
@@ -1210,11 +1277,11 @@ fn draw_keycap(
         (row_h * 0.36).clamp(12.5, 16.0)
     };
     let text_center = if mod_state.is_active() {
-        pos2(rect.center().x, rect.center().y + 2.0)
+        pos2(rect.center().x, rect.center().y + 2.5 + press_dy)
     } else {
-        rect.center()
+        pos2(rect.center().x, rect.center().y - 0.5 + press_dy)
     };
-    ui.painter().text(
+    painter.text(
         text_center,
         Align2::CENTER_CENTER,
         primary,
@@ -1225,11 +1292,11 @@ fn draw_keycap(
     // Subtle secondary shifted legend in top-right corner for punctuation/number keys.
     if let Some(upper) = key.shifted
         && !shift_active
-        && !key.label.chars().all(|c| c.is_ascii_alphabetic())
+        && !key.label.bytes().all(|b| b.is_ascii_alphabetic())
         && row_h >= 34.0
         && rect.width() >= 30.0
     {
-        ui.painter().text(
+        painter.text(
             pos2(rect.right() - 5.0, rect.top() + 4.0),
             Align2::RIGHT_TOP,
             upper,
@@ -1273,20 +1340,15 @@ fn draw_gamepad_hints(ui: &mut Ui, style: Style, swap_face: bool, pal: &Palette)
                 let bw = (g.size().x + 10.0).max(20.0);
                 let (brect, _) = ui.allocate_exact_size(vec2(bw, 19.0), Sense::hover());
                 let cr = CornerRadius::same(5);
-                ui.painter().rect_filled(brect, cr, pal.badge_fill);
-                ui.painter().rect_stroke(
+                ui.painter().rect(
                     brect,
                     cr,
+                    pal.badge_fill,
                     Stroke::new(1.0, pal.key_rim),
                     StrokeKind::Inside,
                 );
-                ui.painter().text(
-                    brect.center(),
-                    Align2::CENTER_CENTER,
-                    btn,
-                    semibold(text::CAPTION),
-                    pal.key_text,
-                );
+                ui.painter()
+                    .galley(brect.center() - g.size() * 0.5, g, pal.key_text);
                 match desc {
                     Some(text) => {
                         ui.label(

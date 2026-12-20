@@ -47,4 +47,7 @@
     <string name="ws_toolbar_agent_actions">Actions</string>
     <string name="ws_toolbar_agent_actions_desc">Afficher ou masquer les actions récentes de l’agent IA</string>
     <string name="ws_toolbar_agent_feed_empty">Aucune action récente de l’agent</string>
+    <string name="ws_toolbar_agent_pause">Mettre en pause</string>
+    <string name="ws_toolbar_agent_awaiting_approval">AGENT IA DEMANDANT LE CONTRÔLE</string>
+    <string name="ws_toolbar_agent_killed">AGENT IA ARRÊTÉ — Arrêt d\'urgence actif</string>
 </resources>

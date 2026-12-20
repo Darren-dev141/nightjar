@@ -186,11 +186,25 @@ fn a_repeated_nonce_never_sends_a_second_burst() {
     assert_eq!(silent, Decision::Silent);
     // The same request replayed from elsewhere is a replay.
     let elsewhere: SocketAddr = "198.51.100.7:1234".parse().unwrap();
-    let replayed = relay.handle(&enrollment(), &device(), elsewhere, &bytes, NOW + 30, &lan());
+    let replayed = relay.handle(
+        &enrollment(),
+        &device(),
+        elsewhere,
+        &bytes,
+        NOW + 30,
+        &lan(),
+    );
     assert_eq!(status(&replayed), Some(Status::RejectedReplay));
     assert_eq!(bursts(&replayed), 0);
     // Remembered as long as the clock check could pass it.
-    let late = relay.handle(&enrollment(), &device(), elsewhere, &bytes, NOW + 120, &lan());
+    let late = relay.handle(
+        &enrollment(),
+        &device(),
+        elsewhere,
+        &bytes,
+        NOW + 120,
+        &lan(),
+    );
     assert_eq!(status(&late), Some(Status::RejectedReplay));
 }
 
@@ -238,8 +252,7 @@ fn two_devices_together_still_get_one_burst_per_ten_seconds() {
     listed.devices.push(other);
     let (_, bytes) = request(3, NOW);
     assert!(bursts(&relay.handle(&listed, &device(), from(), &bytes, NOW, &lan())) > 0);
-    let bytes =
-        WakeRequest::new(TARGET, other, 3, NOW).encode(&listed.device_secret(&other));
+    let bytes = WakeRequest::new(TARGET, other, 3, NOW).encode(&listed.device_secret(&other));
     let decision = relay.handle(&listed, &other, from(), &bytes, NOW + 1, &lan());
     assert_eq!(status(&decision), Some(Status::RateLimited));
     assert_eq!(bursts(&decision), 0);
@@ -370,7 +383,11 @@ fn a_burst_stays_bounded_and_skips_group_macs() {
         .collect();
     let sent = burst(&macs, &destinations);
     assert!(sent.packets.len() <= MAX_BURST_PACKETS);
-    assert!(sent.packets.iter().all(|(_, packet)| packet == &magic_packet(&MAC)));
+    assert!(
+        sent.packets
+            .iter()
+            .all(|(_, packet)| packet == &magic_packet(&MAC))
+    );
     let many: Vec<[u8; 6]> = (0..10).map(|n| [2, 0, 0, 0, 0, n]).collect();
     assert_eq!(burst(&many, &destinations).packets.len(), MAX_BURST_PACKETS);
     // An enrollment keeps only what a relay may act on.
@@ -435,7 +452,10 @@ fn device_secrets_depend_on_relay_pc_device_and_epoch() {
     assert_ne!(base, device_secret(&[1; 32], "other", &device(), 1));
     assert_ne!(base, device_secret(&[1; 32], TARGET, &[9; 32], 1));
     assert_ne!(base, device_secret(&[1; 32], TARGET, &device(), 2));
-    assert_eq!(parse_hex::<4>(&hex(&[0xde, 0xad, 0xbe, 0xef])), Some([0xde, 0xad, 0xbe, 0xef]));
+    assert_eq!(
+        parse_hex::<4>(&hex(&[0xde, 0xad, 0xbe, 0xef])),
+        Some([0xde, 0xad, 0xbe, 0xef])
+    );
     assert_eq!(parse_hex::<2>("zz00"), None);
     assert_eq!(parse_mac("10-7B-44-01-02-03"), Some(MAC));
     assert_eq!(parse_mac("10:7b:44:01:02"), None);
@@ -596,9 +616,7 @@ fn a_relay_with_only_a_v6_pc_address_wakes_by_unicast_and_scoped_multicast() {
         destination.ip() == &Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1)
             && destination.scope_id() == 7
     }));
-    assert!(
-        burst.packets.len() + burst.packets_v6.len() <= MAX_BURST_PACKETS
-    );
+    assert!(burst.packets.len() + burst.packets_v6.len() <= MAX_BURST_PACKETS);
     // Without any shared LAN destination at all (and no v6 one here), nothing is sent:
     // a public PC address sanitizes away and never becomes a destination.
     let mut public = enrollment();
@@ -715,4 +733,74 @@ fn probe_targets_and_destinations_scope_link_local_v6_per_matching_interface() {
     assert!(dests.contains(&SocketAddrV6::new(link_local, WOL_PORT, 0, 7)));
     assert!(dests.contains(&SocketAddrV6::new(link_local, WOL_PORT, 0, 9)));
     assert!(!dests.contains(&SocketAddrV6::new(link_local, WOL_PORT, 0, 0)));
+}
+
+#[test]
+fn ipv6_prefix_zero_and_foreign_v6_network_cannot_bypass_lan_check() {
+    let bad_prefix = Ipv6Interface {
+        ip: "fd00:1::1".parse().unwrap(),
+        prefix: 0,
+        scope_id: 7,
+    };
+    assert!(
+        !bad_prefix.contains("fd00:2::30".parse().unwrap()),
+        "prefix 0 must never match every IPv6 address"
+    );
+
+    // Relay sits on a foreign network with a link-local IPv6 interface (`fe80::/64`) and no
+    // matching IPv4 subnet for an IPv4-only enrolled PC: must return TargetNotOnLan and send
+    // zero IPv4/IPv6 WoL packets.
+    let foreign_v4 = [Interface {
+        ip: Ipv4Addr::new(10, 9, 9, 9),
+        prefix: 24,
+    }];
+    let foreign_v6 = [Ipv6Interface {
+        ip: "fe80::20".parse().unwrap(),
+        prefix: 64,
+        scope_id: 7,
+    }];
+    assert!(lan_destinations_v6(None, &foreign_v6).is_empty());
+
+    let mut relay = Relay::new();
+    let (_, bytes) = request(3, NOW);
+    let decision = relay.handle_at_with_v6(
+        &enrollment(),
+        &device(),
+        from(),
+        &bytes,
+        NOW,
+        NOW * 1_000,
+        &foreign_v4,
+        &foreign_v6,
+    );
+    assert_eq!(status(&decision), Some(Status::TargetNotOnLan));
+    assert_eq!(bursts(&decision), 0);
+
+    // A relay on a different ULA subnet must not fall back to unscoped unicast or emit
+    // link-local multicast on the mismatched interface.
+    let mismatched_ula_v6 = [Ipv6Interface {
+        ip: "fd00:99::20".parse().unwrap(),
+        prefix: 64,
+        scope_id: 7,
+    }];
+    let target_ula: Ipv6Addr = "fd00:1::30".parse().unwrap();
+    assert!(lan_destinations_v6(Some(target_ula), &mismatched_ula_v6).is_empty());
+
+    let mut ula_enrollment = enrollment();
+    ula_enrollment.broadcasts.clear();
+    ula_enrollment.address = Some(IpAddr::V6(target_ula));
+    let mut relay = Relay::new();
+    let (_, bytes) = request(3, NOW + BURST_GAP_SECONDS);
+    let decision = relay.handle_at_with_v6(
+        &ula_enrollment,
+        &device(),
+        from(),
+        &bytes,
+        NOW + BURST_GAP_SECONDS,
+        (NOW + BURST_GAP_SECONDS) * 1_000,
+        &[],
+        &mismatched_ula_v6,
+    );
+    assert_eq!(status(&decision), Some(Status::TargetNotOnLan));
+    assert_eq!(bursts(&decision), 0);
 }

@@ -71,14 +71,18 @@ impl ActiveCoverGuard {
 impl Drop for ActiveCoverGuard {
     fn drop(&mut self) {
         if self.armed {
-            let mut map = active_cover_hosts().lock().unwrap_or_else(|e| e.into_inner());
+            let mut map = active_cover_hosts()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             map.remove(&self.key);
         }
     }
 }
 
 fn enqueue_cover_job(key: usize, job: CoverJob) -> Option<CoverJob> {
-    let mut active = active_cover_hosts().lock().unwrap_or_else(|e| e.into_inner());
+    let mut active = active_cover_hosts()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     if let Some(pending_slot) = active.get_mut(&key) {
         *pending_slot = Some(job);
         return None;
@@ -88,7 +92,9 @@ fn enqueue_cover_job(key: usize, job: CoverJob) -> Option<CoverJob> {
 }
 
 fn next_cover_job(key: usize, guard: &mut ActiveCoverGuard) -> Option<CoverJob> {
-    let mut active = active_cover_hosts().lock().unwrap_or_else(|e| e.into_inner());
+    let mut active = active_cover_hosts()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     match active.get_mut(&key) {
         Some(slot) if slot.is_some() => slot.take(),
         _ => {
@@ -706,7 +712,9 @@ fn persist_engine(
     if let Some(dir) = store_dir.filter(|_| !unique_id.is_empty()) {
         let _ = hub_cache::save_snapshot(dir, unique_id, engine.snapshot.as_ref());
         let _ = hub_cache::save_outbox(dir, unique_id, &engine.outbox);
-        let mut states = cover_etag_states().lock().unwrap_or_else(|e| e.into_inner());
+        let mut states = cover_etag_states()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if persist_epoch.load(Ordering::Acquire) != expected_epoch {
             return;
         }
@@ -751,7 +759,9 @@ fn persist_cover_etag_batch(
     let Some(dir) = store_dir.filter(|_| !unique_id.is_empty()) else {
         return;
     };
-    let mut states = cover_etag_states().lock().unwrap_or_else(|e| e.into_inner());
+    let mut states = cover_etag_states()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     if persist_epoch.load(Ordering::Acquire) != expected_epoch {
         return;
     }
@@ -930,10 +940,8 @@ mod cover_handoff_tests {
 
     #[test]
     fn persist_engine_and_cover_batches_merge_without_clobbering_or_stale_resurrection() {
-        let dir = std::env::temp_dir().join(format!(
-            "nightjar-hub-cover-merge-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("nightjar-hub-cover-merge-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -1020,7 +1028,9 @@ mod cover_handoff_tests {
         // Worker 1's disarmed guard dropping must NOT remove Worker 2's registration or `job3`.
         drop(guard1);
         {
-            let active = active_cover_hosts().lock().unwrap_or_else(|e| e.into_inner());
+            let active = active_cover_hosts()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             assert!(active.get(&key).is_some_and(|slot| slot.is_some()));
         }
 

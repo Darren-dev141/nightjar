@@ -479,7 +479,8 @@ impl PresentSchedulerState {
             let remove_at = self.sorted[..self.count]
                 .binary_search(&evicted)
                 .unwrap_or_else(|i| i.min(self.count - 1));
-            self.sorted.copy_within(remove_at + 1..self.count, remove_at);
+            self.sorted
+                .copy_within(remove_at + 1..self.count, remove_at);
             let live = self.count - 1;
             let insert_at = self.sorted[..live]
                 .binary_search(&behind_us)
@@ -490,7 +491,8 @@ impl PresentSchedulerState {
             let insert_at = self.sorted[..self.count]
                 .binary_search(&behind_us)
                 .unwrap_or_else(|i| i);
-            self.sorted.copy_within(insert_at..self.count, insert_at + 1);
+            self.sorted
+                .copy_within(insert_at..self.count, insert_at + 1);
             self.sorted[insert_at] = behind_us;
         }
         self.lateness[self.next] = behind_us;
@@ -642,7 +644,12 @@ mod tests {
         assert!(step_until_drop(&mut watch, 10, 48 * MS, &mut t));
         let _ = watch.take_event();
         assert_eq!(step_count_drops(&mut watch, 5, 30 * MS, &mut t), 0);
-        assert!(watch.take_event().unwrap().contains("held a buffer too many"));
+        assert!(
+            watch
+                .take_event()
+                .unwrap()
+                .contains("held a buffer too many")
+        );
 
         // Miss 1 followed by an effective recovery resets consecutive_misses to 0.
         assert!(step_until_drop(&mut watch, 15, 48 * MS, &mut t));
@@ -656,14 +663,22 @@ mod tests {
         assert!(step_until_drop(&mut watch, 15, 48 * MS, &mut t));
         let _ = watch.take_event();
         assert_eq!(step_count_drops(&mut watch, 5, 30 * MS, &mut t), 0);
-        assert!(watch.take_event().unwrap().contains("held a buffer too many"));
+        assert!(
+            watch
+                .take_event()
+                .unwrap()
+                .contains("held a buffer too many")
+        );
 
         // Two consecutive misses enter 60 s backoff instead of disabling permanently.
         assert!(step_until_drop(&mut watch, 15, 48 * MS, &mut t));
         let _ = watch.take_event();
         assert_eq!(step_count_drops(&mut watch, 4, 48 * MS, &mut t), 0);
         let after_reset_miss1 = watch.take_event().unwrap();
-        assert!(!after_reset_miss1.contains("backing off"), "{after_reset_miss1}");
+        assert!(
+            !after_reset_miss1.contains("backing off"),
+            "{after_reset_miss1}"
+        );
 
         assert!(step_until_drop(&mut watch, 15, 48 * MS, &mut t));
         let _ = watch.take_event();
@@ -677,7 +692,12 @@ mod tests {
         assert!(step_until_drop(&mut watch, 20, 48 * MS, &mut t));
         let _ = watch.take_event();
         assert_eq!(step_count_drops(&mut watch, 5, 30 * MS, &mut t), 0);
-        assert!(watch.take_event().unwrap().contains("held a buffer too many"));
+        assert!(
+            watch
+                .take_event()
+                .unwrap()
+                .contains("held a buffer too many")
+        );
     }
 
     #[test]
@@ -691,7 +711,12 @@ mod tests {
         assert!(step_until_drop(&mut watch, 10, 48 * MS, &mut t));
         let _ = watch.take_event();
         assert_eq!(step_count_drops(&mut watch, 5, 30 * MS, &mut t), 0);
-        assert!(watch.take_event().unwrap().contains("held a buffer too many"));
+        assert!(
+            watch
+                .take_event()
+                .unwrap()
+                .contains("held a buffer too many")
+        );
 
         // Miss 1 (drop 2) and Miss 2 (drop 3) -> 60 s backoff.
         assert!(step_until_drop(&mut watch, 15, 48 * MS, &mut t));
@@ -709,7 +734,12 @@ mod tests {
         assert!(step_until_drop(&mut watch, 20, 48 * MS, &mut t));
         let _ = watch.take_event();
         assert_eq!(step_count_drops(&mut watch, 4, 48 * MS, &mut t), 0);
-        assert!(watch.take_event().unwrap().contains("backing off for 120 s"));
+        assert!(
+            watch
+                .take_event()
+                .unwrap()
+                .contains("backing off for 120 s")
+        );
         assert_eq!(step_count_drops(&mut watch, 50, 48 * MS, &mut t), 0);
 
         // Wait naturally returns below floor + refresh/4 -> resets backoff immediately.
@@ -728,7 +758,12 @@ mod tests {
             assert!(step_until_drop(&mut watch, 15, 48 * MS, &mut t));
             let _ = watch.take_event();
             assert_eq!(step_count_drops(&mut watch, 12, 30 * MS, &mut t), 0);
-            assert!(watch.take_event().unwrap().contains("held a buffer too many"));
+            assert!(
+                watch
+                    .take_event()
+                    .unwrap()
+                    .contains("held a buffer too many")
+            );
         }
 
         // 7th drop inside the 10-minute window is suppressed.
@@ -757,9 +792,19 @@ mod tests {
 
         // Sustained +1 FIFO buffer buildup (+15 ms >= 0.75 * 16.683 ms) sheds 1 frame.
         assert!(step_until_drop(&mut watch, 12, 75 * MS, &mut t));
-        assert!(watch.take_event().unwrap().contains("over its lowest level"));
+        assert!(
+            watch
+                .take_event()
+                .unwrap()
+                .contains("over its lowest level")
+        );
         assert_eq!(step_count_drops(&mut watch, 5, 60 * MS, &mut t), 0);
-        assert!(watch.take_event().unwrap().contains("held a buffer too many"));
+        assert!(
+            watch
+                .take_event()
+                .unwrap()
+                .contains("held a buffer too many")
+        );
 
         // Healthy again -> zero drops.
         assert_eq!(step_count_drops(&mut watch, 120, 60 * MS, &mut t), 0);

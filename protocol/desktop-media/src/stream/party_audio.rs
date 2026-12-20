@@ -511,11 +511,15 @@ mod tests {
             ..ApiState::default()
         };
         initial.own_mix.muted = false;
-        assert!(party.apply_answer(PartyAudioAnswer {
-            seq: read_seq,
-            is_write: false,
-            result: Ok(initial),
-        }).is_none());
+        assert!(
+            party
+                .apply_answer(PartyAudioAnswer {
+                    seq: read_seq,
+                    is_write: false,
+                    result: Ok(initial),
+                })
+                .is_none()
+        );
         assert!(!party.loading);
         assert_eq!(party.state.as_ref().unwrap().revision, 5);
 
@@ -534,11 +538,15 @@ mod tests {
             ..ApiState::default()
         };
         stale_read.own_mix.muted = false;
-        assert!(party.apply_answer(PartyAudioAnswer {
-            seq: stale_read_seq,
-            is_write: false,
-            result: Ok(stale_read),
-        }).is_none());
+        assert!(
+            party
+                .apply_answer(PartyAudioAnswer {
+                    seq: stale_read_seq,
+                    is_write: false,
+                    result: Ok(stale_read),
+                })
+                .is_none()
+        );
         assert!(!party.loading);
         assert!(party.state.as_ref().unwrap().own_mix.muted);
 
@@ -548,11 +556,15 @@ mod tests {
             ..ApiState::default()
         };
         committed.own_mix.muted = true;
-        assert!(party.apply_answer(PartyAudioAnswer {
-            seq: write_seq,
-            is_write: true,
-            result: Ok(committed),
-        }).is_none());
+        assert!(
+            party
+                .apply_answer(PartyAudioAnswer {
+                    seq: write_seq,
+                    is_write: true,
+                    result: Ok(committed),
+                })
+                .is_none()
+        );
         assert_eq!(party.state.as_ref().unwrap().revision, 6);
 
         // Lower-revision reply (even with a newer seq) is rejected.
@@ -562,11 +574,15 @@ mod tests {
             ..ApiState::default()
         };
         regressed.own_mix.muted = false;
-        assert!(party.apply_answer(PartyAudioAnswer {
-            seq: newer_seq,
-            is_write: false,
-            result: Ok(regressed),
-        }).is_none());
+        assert!(
+            party
+                .apply_answer(PartyAudioAnswer {
+                    seq: newer_seq,
+                    is_write: false,
+                    result: Ok(regressed),
+                })
+                .is_none()
+        );
         assert_eq!(party.state.as_ref().unwrap().revision, 6);
         assert!(party.state.as_ref().unwrap().own_mix.muted);
 

@@ -549,8 +549,7 @@ pub fn diagnose(
             .iter()
             .any(|r| r.id == RemedyId::BitrateStepdown && r.configurable)
     });
-    let bitrate = (can.bitrate
-        && can.live_kbps > rubylight_native_api::doctor::TRIAL_FLOOR_KBPS)
+    let bitrate = (can.bitrate && can.live_kbps > rubylight_native_api::doctor::TRIAL_FLOOR_KBPS)
         .then(|| Remedy::BitrateStepdown {
             target_kbps: rubylight_native_api::doctor::TRIAL_FLOOR_KBPS
                 .max((u64::from(can.live_kbps) * 4 / 5) as u32),

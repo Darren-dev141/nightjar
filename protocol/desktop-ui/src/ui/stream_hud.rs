@@ -198,11 +198,13 @@ pub fn stats_at(
                             .font(semibold(text::LABEL))
                             .color(*crate::theme::ACCENT_TEXT),
                     );
-                    ui.add_space(2.0);
+                    let div_y = ui.cursor().top() + 3.0;
+                    let div_idx = ui.painter().add(Shape::Noop);
+                    ui.add_space(7.0);
                     ui.spacing_mut().interact_size.y = 16.0;
-                    egui::Grid::new("stats")
+                    let grid_resp = egui::Grid::new("stats")
                         .num_columns(2)
-                        .spacing([14.0, 3.0])
+                        .spacing([16.0, 4.0])
                         .show(ui, |ui| {
                             if lines.is_empty() {
                                 ui.label(RichText::new(tr("Measuring…")).color(quiet));
@@ -213,11 +215,23 @@ pub fn stats_at(
                                     RichText::new(key).font(regular(text::CAPTION)).color(quiet),
                                 );
                                 ui.label(
-                                    RichText::new(value).font(regular(text::CAPTION)).color(ink),
+                                    RichText::new(value)
+                                        .font(semibold(text::CAPTION))
+                                        .color(ink),
                                 );
                                 ui.end_row();
                             }
                         });
+                    let x_range = grid_resp.response.rect.x_range();
+                    let div_color = if crate::theme::high_contrast() {
+                        ob::HC_RIM
+                    } else {
+                        ob::SURFACE_HUD_RIM.gamma_multiply(panel_alpha)
+                    };
+                    ui.painter().set(
+                        div_idx,
+                        Shape::hline(x_range, div_y, Stroke::new(1.0, div_color)),
+                    );
                 }
             });
         })
@@ -344,11 +358,17 @@ pub fn sw_decode_badge(ctx: &Context, notice: &str) -> Rect {
             let frame = egui::Frame::new()
                 .inner_margin(Margin::symmetric(12, 6))
                 .show(ui, |ui| {
-                    ui.label(
-                        RichText::new(label)
-                            .font(semibold(text::CAPTION))
-                            .color(ink),
-                    );
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 7.0;
+                        let (dot_r, _) =
+                            ui.allocate_exact_size(egui::vec2(8.0, 14.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot_r.center(), 3.5, rim);
+                        ui.label(
+                            RichText::new(label)
+                                .font(semibold(text::CAPTION))
+                                .color(ink),
+                        );
+                    });
                 });
             let stroke_w = if crate::theme::high_contrast() {
                 2.0
@@ -386,6 +406,18 @@ pub fn agent_banner(
     agent_banner_with_rect(ctx, hud, feed_open, 12.0).0
 }
 
+/// Computes the egui widget [`Id`] for an origin-scoped agent banner control
+/// (`agent-banner-approve`, `agent-banner-deny`, `agent-banner-reset`,
+/// `agent-banner-feed-toggle`). When `origin_scope` is `Some`, the widget ID is bound to that
+/// origin so a mid-click origin switch changes the ID and prevents pointer release or keyboard
+/// focus from completing an action against a different agent.
+pub fn agent_banner_button_id(base: &'static str, origin_scope: Option<Id>) -> Id {
+    match origin_scope {
+        Some(scope) => scope.with(base),
+        None => Id::unique(base),
+    }
+}
+
 /// Renders [`agent_banner`] at `y_offset` logical points from the top edge and returns both the
 /// emitted action and the clickable badge/feed bounding rect (excluding the 2 px perimeter border).
 pub fn agent_banner_with_rect(
@@ -394,13 +426,28 @@ pub fn agent_banner_with_rect(
     feed_open: &mut bool,
     y_offset: f32,
 ) -> (Option<AgentBannerAction>, Option<Rect>) {
+    agent_banner_with_rect_scoped(ctx, hud, feed_open, y_offset, None)
+}
+
+/// Renders [`agent_banner`] at `y_offset` logical points from the top edge while scoping
+/// origin-bound button widget IDs (`Approve`, `Deny`, `Reset`, `ToggleFeed`) with `origin_scope`.
+///
+/// Emergency global controls (`Pause`, `Take over`) remain unscoped so a background status poll
+/// switching origins can never drop an emergency stop click.
+pub fn agent_banner_with_rect_scoped(
+    ctx: &Context,
+    hud: &rubylight_native_api::mcp_ipc::AgentHudSnapshot,
+    feed_open: &mut bool,
+    y_offset: f32,
+    origin_scope: Option<Id>,
+) -> (Option<AgentBannerAction>, Option<Rect>) {
     use rubylight_native_api::mcp_ipc::AgentState;
 
     if hud.state == AgentState::AwaitingApproval {
-        return agent_approval_banner(ctx, y_offset);
+        return agent_approval_banner(ctx, y_offset, origin_scope);
     }
     if hud.state == AgentState::Killed {
-        return agent_killed_banner(ctx, y_offset);
+        return agent_killed_banner(ctx, y_offset, origin_scope);
     }
     if !hud.active && !hud.paused {
         return (None, None);
@@ -443,6 +490,7 @@ pub fn agent_banner_with_rect(
         .show(ctx, |ui| {
             ui.set_max_width((screen.width() - 32.0).clamp(260.0, 760.0));
             let place = ui.painter().add(Shape::Noop);
+            let mut feed_div: Option<(egui::layers::ShapeIdx, f32)> = None;
             let frame = egui::Frame::new()
                 .inner_margin(Margin::symmetric(14, 7))
                 .show(ui, |ui| {
@@ -450,6 +498,11 @@ pub fn agent_banner_with_rect(
                         ui.spacing_mut().item_spacing.y = 6.0;
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
+                            let (dot_r, _) = ui.allocate_exact_size(
+                                egui::vec2(10.0, 20.0),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().circle_filled(dot_r.center(), 4.0, border_color);
                             ui.label(
                                 RichText::new(label)
                                     .font(semibold(text::LABEL))
@@ -485,7 +538,7 @@ pub fn agent_banner_with_rect(
                             };
                             if agent_pill_button(
                                 ui,
-                                Id::unique("agent-banner-feed-toggle"),
+                                agent_banner_button_id("agent-banner-feed-toggle", origin_scope),
                                 toggle_label,
                                 badge_ink,
                                 badge_rim,
@@ -497,7 +550,12 @@ pub fn agent_banner_with_rect(
                             }
                         });
                         if *feed_open {
-                            ui.separator();
+                            // Draw a custom hairline across actual content width instead of
+                            // `ui.separator()` so the banner stays compact and never overlaps
+                            // the top-left Stats HUD at 1280 px.
+                            let div_y = ui.cursor().top() + 2.0;
+                            feed_div = Some((ui.painter().add(Shape::Noop), div_y));
+                            ui.add_space(5.0);
                             let recent = &hud.recent_actions;
                             if recent.is_empty() {
                                 ui.label(
@@ -530,6 +588,21 @@ pub fn agent_banner_with_rect(
                         }
                     });
                 });
+            if let Some((div_idx, div_y)) = feed_div {
+                let div_color = if crate::theme::high_contrast() {
+                    badge_rim
+                } else {
+                    badge_rim.gamma_multiply(0.45)
+                };
+                ui.painter().set(
+                    div_idx,
+                    Shape::hline(
+                        (frame.response.rect.left() + 14.0)..=(frame.response.rect.right() - 14.0),
+                        div_y,
+                        Stroke::new(1.0, div_color),
+                    ),
+                );
+            }
             let bg = Shape::Vec(vec![
                 Shape::rect_filled(frame.response.rect, TOAST_RADIUS, badge_fill),
                 Shape::rect_stroke(
@@ -550,6 +623,7 @@ pub fn agent_banner_with_rect(
 fn agent_approval_banner(
     ctx: &Context,
     y_offset: f32,
+    origin_scope: Option<Id>,
 ) -> (Option<AgentBannerAction>, Option<Rect>) {
     let screen = ctx.content_rect();
     let (border_color, badge_fill, badge_rim, badge_ink) = if crate::theme::high_contrast() {
@@ -603,7 +677,7 @@ fn agent_approval_banner(
                             );
                             if agent_pill_button(
                                 ui,
-                                Id::unique("agent-banner-approve"),
+                                agent_banner_button_id("agent-banner-approve", origin_scope),
                                 tr("Approve session"),
                                 badge_ink,
                                 approve_rim,
@@ -614,7 +688,7 @@ fn agent_approval_banner(
                             }
                             if agent_pill_button(
                                 ui,
-                                Id::unique("agent-banner-deny"),
+                                agent_banner_button_id("agent-banner-deny", origin_scope),
                                 tr("Deny"),
                                 badge_ink,
                                 border_color,
@@ -643,7 +717,11 @@ fn agent_approval_banner(
     (action, Some(rect))
 }
 
-fn agent_killed_banner(ctx: &Context, y_offset: f32) -> (Option<AgentBannerAction>, Option<Rect>) {
+fn agent_killed_banner(
+    ctx: &Context,
+    y_offset: f32,
+    origin_scope: Option<Id>,
+) -> (Option<AgentBannerAction>, Option<Rect>) {
     let screen = ctx.content_rect();
     let (border_color, badge_fill, badge_rim, badge_ink) = if crate::theme::high_contrast() {
         (
@@ -694,7 +772,7 @@ fn agent_killed_banner(ctx: &Context, y_offset: f32) -> (Option<AgentBannerActio
                             );
                             if agent_pill_button(
                                 ui,
-                                Id::unique("agent-banner-reset"),
+                                agent_banner_button_id("agent-banner-reset", origin_scope),
                                 tr("Reset / Allow new request"),
                                 badge_ink,
                                 badge_rim,
@@ -734,7 +812,7 @@ fn agent_pill_button(
         .painter()
         .layout_no_wrap(label.to_owned(), semibold(text::CAPTION), ink);
     let size = egui::vec2(galley.size().x + 16.0, (galley.size().y + 8.0).max(24.0));
-    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let (_, rect) = ui.allocate_space(size);
     let response = ui.interact(rect, id, egui::Sense::click());
     let fill = if response.is_pointer_button_down_on() {
         rim.gamma_multiply(0.32)
@@ -1109,18 +1187,27 @@ pub fn floating_orb(ctx: &Context, state: &mut FloatingOrbState) -> FloatingButt
 
             let radius = FLOATING_ORB_DIAMETER / 2.0;
             let center = btn_rect.center();
-            let (fill, rim, glyph_ink) = if crate::theme::high_contrast() {
+            let high = crate::theme::high_contrast();
+            let (fill, rim, glyph_ink) = if high {
                 (ob::GLASS_SOLID_FILL, Color32::WHITE, Color32::WHITE)
             } else {
-                let fill_alpha = if hovered { 0.86 } else { 0.56 };
-                let rim_alpha = if hovered { 0.92 } else { 0.65 };
+                let fill_alpha = if hovered { 0.94 } else { 0.76 };
+                let rim_alpha = if hovered { 0.96 } else { 0.78 };
                 (
                     crate::theme::MOON.gamma_multiply(fill_alpha),
                     Color32::WHITE.gamma_multiply(rim_alpha),
-                    Color32::WHITE.gamma_multiply(if hovered { 1.0 } else { 0.9 }),
+                    Color32::WHITE.gamma_multiply(if hovered { 1.0 } else { 0.95 }),
                 )
             };
             let painter = ui.painter();
+            if !high {
+                // Subtle dark outer separation hairline keeps the orb legible over bright skies.
+                painter.circle_stroke(
+                    center,
+                    radius + 0.5,
+                    Stroke::new(1.0, Color32::from_black_alpha(120)),
+                );
+            }
             painter.circle_filled(center, radius, fill);
             painter.circle_stroke(center, radius - 0.75, Stroke::new(1.5, rim));
             // Three crisp horizontal menu bars inside the ruby orb.

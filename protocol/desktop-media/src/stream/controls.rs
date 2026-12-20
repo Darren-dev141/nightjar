@@ -609,6 +609,7 @@ impl Streaming {
         self.direct_motion.set_active(
             on && !self.absolute
                 && self.focused
+                && !self.radial_wheel_visible
                 && !self.agent_banner_pointer_active
                 && !self.agent_approval_holds_cursor,
             self.settings.mouse_speed,
@@ -755,6 +756,24 @@ impl Streaming {
     pub fn trigger_panic_kill(&mut self) {
         self.raise_all_keys();
         self.direct_motion.trigger_panic_kill();
+    }
+
+    /// Records a pending in-stream SC26 `SDL_WarpMouseInWindow` target in the shared
+    /// [`direct_motion::Sc26PendingWarps`] guard so delayed warp echoes are dropped before
+    /// reaching the remote PC — even after relative capture is restored (`nightjar#418`).
+    pub fn record_sc26_warp(&self, x: f32, y: f32) {
+        self.direct_motion.record_sc26_warp(x, y);
+    }
+
+    /// Consumes a matching pending SC26 warp echo on the main-loop path (shared with
+    /// `DirectMotion`'s event filter so whichever path sees the echo first consumes it once).
+    pub fn consume_sc26_warp_echo(&self, event: &SDL_Event) -> bool {
+        self.direct_motion.consume_sc26_warp_echo(event)
+    }
+
+    /// Clears any pending in-stream SC26 warp-echo targets (called on stream begin/end).
+    pub fn clear_sc26_pending_warps(&self) {
+        self.direct_motion.clear_sc26_pending_warps();
     }
 
     /// Returns the active display geometry mapping logical window units to stream pixels.
@@ -1016,30 +1035,15 @@ impl Streaming {
     }
 
     /// Injects an authorized agent hotkey chord (press in order, release in reverse order)
-    /// through `self.session.input(...)`. Never bumps the physical human-input preemption epoch.
-    pub fn apply_agent_hotkey(&mut self, keys: &[String]) -> Result<(), String> {
-        if keys.is_empty() {
-            return Err("hotkey requires at least one key".to_owned());
-        }
-        let mut resolved = Vec::with_capacity(keys.len());
-        let mut combined_mods = 0u8;
-        let mut has_esc = false;
-        for name in keys {
-            let (vk, mod_bit, flags) =
-                agent_vk_for_name(name).ok_or_else(|| format!("unknown hotkey key: {name}"))?;
-            if mod_bit == modifier::META && !self.system_keys() {
-                return Err(tr(MSG_SHORTCUT_NEEDS_SYSTEM_KEYS).to_owned());
-            }
-            if vk == 0x1B {
-                has_esc = true;
-            }
-            combined_mods |= mod_bit;
-            resolved.push((vk, mod_bit, flags));
-        }
-        if has_esc && (combined_mods & modifier::CTRL) != 0 && (combined_mods & modifier::ALT) != 0
-        {
-            return Err("agent cannot invoke the panic kill-switch chord".to_owned());
-        }
+    /// through `self.session.input(...)`. Rejects `Ctrl+Alt+Esc` and any configured
+    /// `panic_hotkey`. Never bumps the physical human-input preemption epoch.
+    pub fn apply_agent_hotkey(
+        &mut self,
+        keys: &[String],
+        configured_panic_hotkey: Option<&str>,
+    ) -> Result<(), String> {
+        let resolved =
+            resolve_agent_hotkey_keys(keys, self.system_keys(), configured_panic_hotkey)?;
         let mut send_err: Option<String> = None;
         self.session.input(|q| {
             if let Err(e) = execute_agent_hotkey(q, &mut self.keys_down, &resolved) {
@@ -1052,6 +1056,109 @@ impl Streaming {
         match send_err {
             Some(e) => Err(e),
             None => Ok(()),
+        }
+    }
+
+    /// Routes an authorized MCP `ClipboardSet` through host clipboard sync without mutating
+    /// the local desktop clipboard, returning `Unsupported` when host clipboard sync is disabled.
+    pub fn spawn_agent_clipboard_set(
+        &self,
+        text: String,
+        on_done: impl FnOnce(Result<(), (rubylight_native_api::mcp_ipc::McpErrorCode, String)>)
+        + Send
+        + 'static,
+    ) {
+        use rubylight_native_api::mcp_ipc::McpErrorCode;
+        if !self.facts.clipboard {
+            on_done(Err((
+                McpErrorCode::Unsupported,
+                "host clipboard sync is disabled or unsupported".to_owned(),
+            )));
+            return;
+        }
+        let Some(client) = lock(&self.shared.host_client).clone() else {
+            on_done(Err((
+                McpErrorCode::NoSession,
+                "host clipboard client is unavailable".to_owned(),
+            )));
+            return;
+        };
+        let spawned = std::thread::Builder::new()
+            .name("nightjar-mcp-clip-set".into())
+            .spawn(move || {
+                let res = client
+                    .server_info_https()
+                    .map_err(|e| (McpErrorCode::Internal, e.to_string()))
+                    .and_then(|info| {
+                        if !info.capabilities.has(Feature::Clipboard)
+                            || info.permission.is_some_and(|p| {
+                                p & nightjar_core::http::PERMISSION_CLIPBOARD_SET == 0
+                            })
+                        {
+                            return Err((
+                                McpErrorCode::Unsupported,
+                                "host clipboard sync is disabled or denied by the PC".to_owned(),
+                            ));
+                        }
+                        client
+                            .send_clipboard(&text)
+                            .map_err(|e| (McpErrorCode::Internal, e.to_string()))
+                    });
+                on_done(res);
+            });
+        if let Err(e) = spawned {
+            eprintln!("nightjar: failed to spawn MCP clipboard-set worker: {e}");
+        }
+    }
+
+    /// Routes an authorized MCP `ClipboardGet` through host clipboard sync instead of leaking
+    /// the local desktop clipboard, returning `Unsupported` when host clipboard sync is disabled.
+    pub fn spawn_agent_clipboard_get(
+        &self,
+        on_done: impl FnOnce(Result<String, (rubylight_native_api::mcp_ipc::McpErrorCode, String)>)
+        + Send
+        + 'static,
+    ) {
+        use rubylight_native_api::mcp_ipc::McpErrorCode;
+        if !self.facts.clipboard {
+            on_done(Err((
+                McpErrorCode::Unsupported,
+                "host clipboard sync is disabled or unsupported".to_owned(),
+            )));
+            return;
+        }
+        let Some(client) = lock(&self.shared.host_client).clone() else {
+            on_done(Err((
+                McpErrorCode::NoSession,
+                "host clipboard client is unavailable".to_owned(),
+            )));
+            return;
+        };
+        let spawned = std::thread::Builder::new()
+            .name("nightjar-mcp-clip-get".into())
+            .spawn(move || {
+                let res = client
+                    .server_info_https()
+                    .map_err(|e| (McpErrorCode::Internal, e.to_string()))
+                    .and_then(|info| {
+                        if !info.capabilities.has(Feature::Clipboard)
+                            || info.permission.is_some_and(|p| {
+                                p & nightjar_core::http::PERMISSION_CLIPBOARD_READ == 0
+                            })
+                        {
+                            return Err((
+                                McpErrorCode::Unsupported,
+                                "host clipboard sync is disabled or denied by the PC".to_owned(),
+                            ));
+                        }
+                        client
+                            .clipboard()
+                            .map_err(|e| (McpErrorCode::Internal, e.to_string()))
+                    });
+                on_done(res);
+            });
+        if let Err(e) = spawned {
+            eprintln!("nightjar: failed to spawn MCP clipboard-get worker: {e}");
         }
     }
 
@@ -1673,6 +1780,38 @@ fn execute_agent_drag_with(
     }
 }
 
+fn resolve_agent_hotkey_keys(
+    keys: &[String],
+    system_keys: bool,
+    configured_panic_hotkey: Option<&str>,
+) -> Result<Vec<(u16, u8, u8)>, String> {
+    if keys.is_empty() {
+        return Err("hotkey requires at least one key".to_owned());
+    }
+    if rubylight_native_api::mcp_ipc::guard::hotkey_matches_panic(keys, configured_panic_hotkey) {
+        return Err("agent cannot invoke the panic kill-switch chord".to_owned());
+    }
+    let mut resolved = Vec::with_capacity(keys.len());
+    let mut combined_mods = 0u8;
+    let mut has_esc = false;
+    for name in keys {
+        let (vk, mod_bit, flags) =
+            agent_vk_for_name(name).ok_or_else(|| format!("unknown hotkey key: {name}"))?;
+        if mod_bit == modifier::META && !system_keys {
+            return Err(tr(MSG_SHORTCUT_NEEDS_SYSTEM_KEYS).to_owned());
+        }
+        if vk == 0x1B {
+            has_esc = true;
+        }
+        combined_mods |= mod_bit;
+        resolved.push((vk, mod_bit, flags));
+    }
+    if has_esc && (combined_mods & modifier::CTRL) != 0 && (combined_mods & modifier::ALT) != 0 {
+        return Err("agent cannot invoke the panic kill-switch chord".to_owned());
+    }
+    Ok(resolved)
+}
+
 fn execute_agent_hotkey(
     q: &mut nightjar_core::input::InputQueue,
     keys_down: &mut HashSet<u16>,
@@ -2179,5 +2318,33 @@ mod direct_motion_raise_keys_tests {
         let err = execute_agent_hotkey(&mut queue, &mut keys_down, &[(0xA2u16, modifier::CTRL, 0)]);
         assert!(err.is_err());
         assert!(keys_down.is_empty());
+    }
+
+    #[test]
+    fn resolve_agent_hotkey_rejects_default_and_configured_panic_hotkeys() {
+        assert!(
+            resolve_agent_hotkey_keys(
+                &["Ctrl".to_owned(), "Alt".to_owned(), "Esc".to_owned()],
+                true,
+                Some("Ctrl+Shift+F12"),
+            )
+            .is_err()
+        );
+        assert!(
+            resolve_agent_hotkey_keys(
+                &["Shift".to_owned(), "Ctrl".to_owned(), "F12".to_owned()],
+                true,
+                Some("Ctrl+Shift+F12"),
+            )
+            .is_err()
+        );
+        assert!(
+            resolve_agent_hotkey_keys(
+                &["Ctrl".to_owned(), "C".to_owned()],
+                true,
+                Some("Ctrl+Shift+F12"),
+            )
+            .is_ok()
+        );
     }
 }

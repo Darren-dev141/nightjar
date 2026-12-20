@@ -251,12 +251,31 @@ fn bt2020_sdr_colorspaces_use_bt2020_10bit_transfer_never_pq() {
         );
         assert!(!hdr_pq_frame(true, &explicit), "trc={trc}");
     }
-    let unspecified = FrameInfo {
-        ten_bit: 1,
-        ..frame(0, 9, 1)
-    };
-    assert_eq!(colorspace_for(&unspecified, true).0, SDL_COLORSPACE_BT2020_LIMITED.0);
-    assert!(hdr_pq_frame(true, &unspecified));
+    for trc in [0, 2] {
+        // Both internal 0 and FFmpeg AVCOL_TRC_UNSPECIFIED (2) treat unspecified 10-bit BT.2020
+        // in an HDR session as PQ (HDR10 without VUI transfer), and keep SDR when hdr == false.
+        let unspecified = FrameInfo {
+            ten_bit: 1,
+            ..frame(trc, 9, 1)
+        };
+        assert_eq!(
+            colorspace_for(&unspecified, true).0,
+            SDL_COLORSPACE_BT2020_LIMITED.0,
+            "trc={trc}"
+        );
+        assert_eq!(
+            colorspace(&unspecified).0,
+            SDL_COLORSPACE_BT2020_LIMITED.0,
+            "trc={trc}"
+        );
+        assert!(hdr_pq_frame(true, &unspecified), "trc={trc}");
+        assert_eq!(
+            colorspace_for(&unspecified, false).0,
+            SDL_COLORSPACE_BT2020_SDR_LIMITED.0,
+            "trc={trc}"
+        );
+        assert!(!hdr_pq_frame(false, &unspecified), "trc={trc}");
+    }
 
     #[cfg(windows)]
     {
@@ -301,7 +320,10 @@ fn unspecified_ffmpeg_color_metadata_falls_back_to_negotiated_setup() {
     apply_setup_color_defaults(&mut unspecified, &setup_full_601);
     assert_eq!(unspecified.color_range, 2);
     assert_eq!(unspecified.color_space, 5);
-    assert_eq!(colorspace_for(&unspecified, false).0, SDL_COLORSPACE_BT601_FULL.0);
+    assert_eq!(
+        colorspace_for(&unspecified, false).0,
+        SDL_COLORSPACE_BT601_FULL.0
+    );
 
     // Explicit bitstream values win over negotiated setup.
     let setup_limited_2020 = make_setup(COLORSPACE_REC_2020, COLOR_RANGE_LIMITED);
@@ -1127,11 +1149,7 @@ fn an_uploaded_padded_picture_is_shown_without_its_padding() {
             coded,
             &[(120, 120)],
         ));
-        assert!(
-            video.upload(renderer, &picture),
-            "{:?}",
-            video.failure
-        );
+        assert!(video.upload(renderer, &picture), "{:?}", video.failure);
         assert_eq!(video.size(), (120, 120));
         let rect = video
             .source_rect(video.texture)
@@ -1139,11 +1157,7 @@ fn an_uploaded_padded_picture_is_shown_without_its_padding() {
         assert_eq!((rect.x, rect.y, rect.w, rect.h), (0.0, 0.0, 119.5, 119.5));
         // A picture of the stream's size is drawn whole.
         picture.visible = Some(coded);
-        assert!(
-            video.upload(renderer, &picture),
-            "{:?}",
-            video.failure
-        );
+        assert!(video.upload(renderer, &picture), "{:?}", video.failure);
         assert_eq!(video.size(), coded);
         assert!(video.source_rect(video.texture).is_none());
         // A PyroWave or packed picture is never cropped by it.
@@ -1419,13 +1433,25 @@ fn a_duo_draws_a_picture_of_the_screens_size_pixel_for_pixel_and_fits_every_othe
         assert_eq!(on(picture, inner), Native, "{picture:?} open");
     }
     for picture in [(2560, 1600), (2560, 1440), (2670, 1808), inner] {
-        assert_eq!(on(picture, outer), Fit, "{picture:?} shrinks on the outer screen");
-        assert_eq!(on(picture, (inner.1, inner.0)), Fit, "{picture:?} shrinks on the upright screen");
+        assert_eq!(
+            on(picture, outer),
+            Fit,
+            "{picture:?} shrinks on the outer screen"
+        );
+        assert_eq!(
+            on(picture, (inner.1, inner.0)),
+            Fit,
+            "{picture:?} shrinks on the upright screen"
+        );
     }
     for area in [inner, outer] {
         assert_eq!(on((1920, 1080), area), Fit, "1080p still grows");
     }
-    assert_eq!(super::super::geometry::duo_scaling(inner, inner, Fill), Fill, "only Fit");
+    assert_eq!(
+        super::super::geometry::duo_scaling(inner, inner, Fill),
+        Fill,
+        "only Fit"
+    );
     // 16:10 fills the open screen's width.
     assert_eq!(on((2560, 1600), inner), Fit);
     let r = viewport((2560, 1600), inner, on((2560, 1600), inner), false);

@@ -2595,7 +2595,7 @@ impl<Ref, DpbSlot> SessionCore<Ref, DpbSlot> {
                         | vk::ImageUsageFlags::SAMPLED),
                 spec.output_features,
             ) | spec.output_extra_usage;
-            let mut core = Self {
+            let core = Self {
                 instance: spec.instance,
                 device_guard,
                 queue_lock: spec.queue_lock,
@@ -2651,6 +2651,18 @@ impl<Ref, DpbSlot> SessionCore<Ref, DpbSlot> {
                 bitstream_capacity,
                 min_bitstream_size_alignment: spec.probe.min_bitstream_size_alignment.max(1),
             };
+            // Ensure child Vulkan handles are destroyed cleanly if `open_decode_ring`,
+            // `reset_video_session`, or `make_picture_pools` fails after `open_guard.disarm()`.
+            struct CoreInitGuard<Ref, DpbSlot>(Option<SessionCore<Ref, DpbSlot>>);
+            impl<Ref, DpbSlot> Drop for CoreInitGuard<Ref, DpbSlot> {
+                fn drop(&mut self) {
+                    if let Some(mut core) = self.0.take() {
+                        core.quiesce_and_destroy(true);
+                    }
+                }
+            }
+            let mut guard = CoreInitGuard(Some(core));
+            let core = guard.0.as_mut().expect("core present");
             core.open_decode_ring(spec.mem_props, spec.profile)?;
             core.reset_video_session()?;
             core.make_picture_pools(
@@ -2661,7 +2673,7 @@ impl<Ref, DpbSlot> SessionCore<Ref, DpbSlot> {
                 spec.log_prefix,
                 spec.extra_pool_log,
             )?;
-            Ok(core)
+            Ok(guard.0.take().expect("core present"))
         }
     }
 

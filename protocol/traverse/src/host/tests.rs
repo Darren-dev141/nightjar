@@ -836,3 +836,89 @@ fn outer_peer_family_and_route_revision_track_connect_roam_disconnect_and_replac
 
     host.stop();
 }
+
+#[test]
+fn device_and_client_config_debug_redact_secrets() {
+    let device = Device {
+        id: "dev-1".into(),
+        name: "Phone".into(),
+        secret: [0xA5; 32],
+    };
+    let dev_dbg = format!("{device:?}");
+    assert!(!dev_dbg.contains("secret"), "{dev_dbg}");
+    assert!(!dev_dbg.contains("165"), "{dev_dbg}");
+
+    let cfg = crate::client::ClientConfig {
+        host_id: "host-1".into(),
+        secret: [0x5A; 32],
+        known: None,
+        stun_servers: Vec::new(),
+        bootstrap: Vec::new(),
+    };
+    let cfg_dbg = format!("{cfg:?}");
+    assert!(!cfg_dbg.contains("secret"), "{cfg_dbg}");
+    assert!(!cfg_dbg.contains("90"), "{cfg_dbg}");
+}
+
+#[test]
+fn unstamped_ended_session_stays_blocked_and_starting_deduplicates_per_tag() {
+    let host = HostService::start(config()).unwrap();
+    let device = Device {
+        id: "legacy-dev".into(),
+        name: "Phone".into(),
+        secret: [0x66; 32],
+    };
+    host.set_devices(vec![device.clone()]);
+    let keys = Keys::new(device.secret);
+    let tag = keys.device_tag(&host.session());
+    let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let from = probe.local_addr().unwrap();
+
+    // Unstamped legacy session (`epoch == 0`) stays recorded in `ended` with `u64::MAX`
+    // so it cannot be replayed after 240 s.
+    let legacy_session = [0x91; 16];
+    host.mark_ended(tag, legacy_session, 0);
+    assert_eq!(
+        host.shared
+            .ended
+            .lock()
+            .unwrap()
+            .get(&(tag, legacy_session))
+            .copied(),
+        Some(u64::MAX)
+    );
+    assert!(host.is_ended(tag, legacy_session));
+
+    // While `tag` is already in `starting`, a burst of punches for distinct sessions of the
+    // same device must not open a tunnel or insert a second concurrent start entry.
+    host.shared.starting.lock().unwrap().insert(tag);
+    let now = unix_now();
+    for b in 1u8..=4 {
+        let session = [b; 16];
+        let path = keys.path(&host.session(), &session);
+        let mut punch = wire::Sealer::new(&path.client_to_host, path.tag, session).seal(
+            wire::Kind::Punch,
+            0,
+            &wire::punch_stamp(now),
+        );
+        host.receive(&mut punch, from);
+    }
+    thread::sleep(Duration::from_millis(120));
+    assert!(
+        host.shared.tunnels.read().unwrap().is_empty(),
+        "punches arriving while tag is already starting must be coalesced"
+    );
+    host.shared.starting.lock().unwrap().remove(&tag);
+
+    // Once `starting` clears, a fresh punch opens normally.
+    let session = [0x99; 16];
+    let path = keys.path(&host.session(), &session);
+    let mut punch = wire::Sealer::new(&path.client_to_host, path.tag, session).seal(
+        wire::Kind::Punch,
+        0,
+        &wire::punch_stamp(now),
+    );
+    host.receive(&mut punch, from);
+    assert_eq!(paths(&host, 1).len(), 1);
+    host.stop();
+}

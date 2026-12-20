@@ -75,6 +75,9 @@ fn address(value: &[u8], xor: bool, transaction: &[u8; 12]) -> Option<SocketAddr
     if xor {
         port ^= (COOKIE >> 16) as u16;
     }
+    if port == 0 {
+        return None;
+    }
     let ip = match (value[1], value.len()) {
         (1, 8) => {
             let mut octets: [u8; 4] = value[4..8].try_into().unwrap();
@@ -98,7 +101,11 @@ fn address(value: &[u8], xor: bool, transaction: &[u8; 12]) -> Option<SocketAddr
         }
         _ => return None,
     };
-    Some(SocketAddr::new(ip, port))
+    let mapped = crate::node::unmap_ipv4(SocketAddr::new(ip, port));
+    if mapped.ip().is_unspecified() || mapped.ip().is_multicast() {
+        return None;
+    }
+    Some(mapped)
 }
 
 /// How a NAT maps one socket's datagrams to different destinations (RFC 4787).
@@ -277,5 +284,39 @@ mod tests {
         assert_eq!(mapping(mapped_local, &[other]), Mapping::Unknown);
         assert_eq!(mapping(mapped_local, &[other, other]), Mapping::Independent);
         assert_eq!(mapping(mapped_local, &[v6, v6]), Mapping::Unknown);
+    }
+
+    #[test]
+    fn mapped_address_rejects_invalid_and_unmaps_ipv4_mapped_v6() {
+        let tx = [7; 12];
+        // Port 0 rejected.
+        let zero_port = response(MAPPED_ADDRESS, &[0, 1, 0, 0, 203, 0, 113, 5], &tx);
+        assert_eq!(mapped_address(&zero_port, &tx), None);
+        // Unspecified IPv4 rejected.
+        let unspec_v4 = response(MAPPED_ADDRESS, &[0, 1, 0x1f, 0x90, 0, 0, 0, 0], &tx);
+        assert_eq!(mapped_address(&unspec_v4, &tx), None);
+        // Multicast IPv4 rejected.
+        let mcast_v4 = response(MAPPED_ADDRESS, &[0, 1, 0x1f, 0x90, 224, 0, 0, 1], &tx);
+        assert_eq!(mapped_address(&mcast_v4, &tx), None);
+        // Unspecified and multicast IPv6 rejected.
+        let mut unspec_v6 = vec![0, 2, 0x1f, 0x90];
+        unspec_v6.extend_from_slice(&Ipv6Addr::UNSPECIFIED.octets());
+        assert_eq!(
+            mapped_address(&response(MAPPED_ADDRESS, &unspec_v6, &tx), &tx),
+            None
+        );
+        let mut mcast_v6 = vec![0, 2, 0x1f, 0x90];
+        mcast_v6.extend_from_slice(&"ff02::1".parse::<Ipv6Addr>().unwrap().octets());
+        assert_eq!(
+            mapped_address(&response(MAPPED_ADDRESS, &mcast_v6, &tx), &tx),
+            None
+        );
+        // IPv4-mapped IPv6 canonicalizes to IPv4.
+        let mut mapped_v6 = vec![0, 2, 0x1f, 0x90];
+        mapped_v6.extend_from_slice(&Ipv4Addr::new(203, 0, 113, 5).to_ipv6_mapped().octets());
+        assert_eq!(
+            mapped_address(&response(MAPPED_ADDRESS, &mapped_v6, &tx), &tx),
+            Some("203.0.113.5:8080".parse().unwrap())
+        );
     }
 }

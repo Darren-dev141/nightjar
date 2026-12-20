@@ -81,12 +81,18 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
     /** Attaching or removing a mouse, keyboard or touchpad shows or hides their rows at once. */
     private final android.hardware.input.InputManager.InputDeviceListener deviceListener =
             new android.hardware.input.InputManager.InputDeviceListener() {
-                @Override public void onInputDeviceAdded(int deviceId) { devicesChanged(); }
+                @Override public void onInputDeviceAdded(int deviceId) {
+                    if (studioCard != null) studioCard.refreshRumbleButtonState();
+                    devicesChanged();
+                }
                 @Override public void onInputDeviceRemoved(int deviceId) {
                     if (studioCard != null) studioCard.deviceRemoved(deviceId);
                     devicesChanged();
                 }
-                @Override public void onInputDeviceChanged(int deviceId) { devicesChanged(); }
+                @Override public void onInputDeviceChanged(int deviceId) {
+                    if (studioCard != null) studioCard.refreshRumbleButtonState();
+                    devicesChanged();
+                }
             };
 
     private final SharedPreferences.OnSharedPreferenceChangeListener summaryUpdater =
@@ -212,10 +218,12 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
         if (list != null) {
             if (visible && !studioCardAdded) {
                 list.addHeaderView(studioCard, null, false);
+                list.setItemsCanFocus(true);
                 studioCardAdded = true;
             } else if (!visible && studioCardAdded) {
                 studioCard.clearInput();
                 list.removeHeaderView(studioCard);
+                list.setItemsCanFocus(false);
                 studioCardAdded = false;
             }
         }
@@ -649,6 +657,7 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
         if (list != null && StreamSettings.CONTROLLER_SECTION.equals(normalized)) {
             studioCard = new com.limelight.ui.ControllerStudioCardView(getActivity());
             list.addHeaderView(studioCard, null, false);
+            list.setItemsCanFocus(true);
             studioCardAdded = true;
             syncStudioCard();
         } else {

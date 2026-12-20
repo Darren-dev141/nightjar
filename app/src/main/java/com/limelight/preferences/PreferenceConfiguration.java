@@ -58,7 +58,8 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public int triggerDeadzonePercentage = DEFAULT_TRIGGER_DEADZONE;
     public int oscOpacity;
     // stretchVideo mirrors videoScaling == STRETCH for the renderers; change both with setVideoScaling.
-    public boolean stretchVideo, playHostAudio, disableWarnings;
+    public boolean stretchVideo, playHostAudio;
+    public boolean disableWarnings = DEFAULT_DISABLE_TOASTS;
     public int videoScaling = VideoScaling.FIT, videoAlignment = VideoScaling.CENTER;
     public int streamOrientation = StreamOrientation.AUTO;
     public boolean enableMic;
@@ -619,6 +620,10 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
 
     static boolean migrateAutoReconnectDefault(SharedPreferences prefs) {
         return PreferenceMigrations.migrateAutoReconnectDefault(prefs);
+    }
+
+    static boolean migrateDisableWarningsDefault(SharedPreferences prefs) {
+        return PreferenceMigrations.migrateDisableWarningsDefault(prefs);
     }
 
     public String resolutionSource() {

@@ -196,7 +196,7 @@ pub(crate) fn describe(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn derive_key(
+fn derive_key_prefix(
     version: u8,
     secret: &[u8; 32],
     id: [u8; 16],
@@ -206,8 +206,7 @@ fn derive_key(
     tracks: &[Track],
     applications: &[Application],
     topology: Option<&[u8]>,
-    index: usize,
-) -> Zeroizing<[u8; 16]> {
+) -> Hmac<Sha256> {
     let mut mac =
         <Hmac<Sha256> as Mac>::new_from_slice(secret).expect("HMAC accepts a 32-byte key");
     mac.update(DOMAIN);
@@ -228,11 +227,43 @@ fn derive_key(
     let displays = (version == TOPOLOGY_VERSION)
         .then(|| topology.expect("v3 key derivation requires topology"));
     describe(tracks, apps, displays, |bytes| mac.update(bytes));
+    mac
+}
+
+fn finish_key(mut mac: Hmac<Sha256>, index: usize) -> Zeroizing<[u8; 16]> {
     mac.update(&[index as u8]);
     let material = Zeroizing::new(<[u8; 32]>::from(mac.finalize().into_bytes()));
     let mut key = [0u8; 16];
     key.copy_from_slice(&material[..16]);
     Zeroizing::new(key)
+}
+
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+fn derive_key(
+    version: u8,
+    secret: &[u8; 32],
+    id: [u8; 16],
+    attachment: [u8; 32],
+    generation: u64,
+    request: Request,
+    tracks: &[Track],
+    applications: &[Application],
+    topology: Option<&[u8]>,
+    index: usize,
+) -> Zeroizing<[u8; 16]> {
+    let mac = derive_key_prefix(
+        version,
+        secret,
+        id,
+        attachment,
+        generation,
+        request,
+        tracks,
+        applications,
+        topology,
+    );
+    finish_key(mac, index)
 }
 
 /// One derived stream key for the existing AES-GCM video packetizer and
@@ -360,41 +391,43 @@ impl Invitation {
         if !(1..=MAX_TRACKS).contains(&tracks.len()) {
             return Err(Error::Invalid);
         }
-        let mut windows = std::collections::HashSet::with_capacity(tracks.len());
-        for track in tracks {
+        let mut seen_windows = [0u64; MAX_TRACKS];
+        for (i, track) in tracks.iter().enumerate() {
             track.validate()?;
-            if !windows.insert(track.window) {
+            if seen_windows[..i].contains(&track.window) {
                 return Err(Error::Invalid);
             }
+            seen_windows[i] = track.window;
         }
         if has_applications {
-            let mut ids = std::collections::HashSet::with_capacity(applications.len());
-            for application in applications {
+            let mut seen_ids = [0u64; MAX_TRACKS];
+            for (i, application) in applications.iter().enumerate() {
                 if application.id == 0
                     || application.reopen == Some(0)
-                    || !ids.insert(application.id)
+                    || seen_ids[..i].contains(&application.id)
                 {
                     return Err(Error::Invalid);
                 }
+                seen_ids[i] = application.id;
             }
         }
         let attachment = attachment_digest(attachment)?;
         let encoded_topology = topology.map(Topology::encode);
+        let base_mac = derive_key_prefix(
+            version,
+            &secret,
+            id,
+            attachment,
+            generation,
+            request,
+            tracks,
+            applications,
+            encoded_topology.as_deref(),
+        );
         let mut sender = Vec::with_capacity(tracks.len());
         let mut receiver = Vec::with_capacity(tracks.len());
         for (index, track) in tracks.iter().enumerate() {
-            let key = derive_key(
-                version,
-                &secret,
-                id,
-                attachment,
-                generation,
-                request,
-                tracks,
-                applications,
-                encoded_topology.as_deref(),
-                index,
-            );
+            let key = finish_key(base_mac.clone(), index);
             let receiver_key = Zeroizing::new(*key);
             sender.push(Stream { track: *track, key });
             receiver.push(Stream {

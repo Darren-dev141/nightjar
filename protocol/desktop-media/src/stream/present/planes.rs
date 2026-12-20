@@ -621,7 +621,11 @@ impl VideoTexture {
             self.vulkan = None;
             self.planes_invalidated = true;
         }
-        if self.vulkan.as_ref().is_some_and(|planes| !planes.has_copy_planes()) {
+        if self
+            .vulkan
+            .as_ref()
+            .is_some_and(|planes| !planes.has_copy_planes())
+        {
             // Native Vulkan left a sampled-only backing; drop any pass referencing it first and
             // recreate full copy-capable planes for packed 4:4:4 reconstruction.
             self.planes = None;
@@ -761,7 +765,11 @@ impl VideoTexture {
                 if coded.ten_bit { 10 } else { 8 }
             )
         };
-        if self.vulkan.as_ref().is_some_and(|planes| !planes.has_copy_planes()) {
+        if self
+            .vulkan
+            .as_ref()
+            .is_some_and(|planes| !planes.has_copy_planes())
+        {
             // Native Vulkan left a sampled-only backing; drop any pass referencing it first and
             // recreate full copy-capable planes for packed 4:4:4 reconstruction.
             self.planes = None;

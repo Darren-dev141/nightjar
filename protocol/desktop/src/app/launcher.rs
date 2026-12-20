@@ -422,6 +422,7 @@ impl App {
                 self.stick_nav.remove_pad(pad_id);
                 self.trigger_nav.remove_pad(pad_id);
                 self.nav_repeat.remove_pad(pad_id);
+                self.cancel_sc26_launcher_pointer_buttons();
                 continue;
             }
             if !self.ui_gamepad_enabled() {
@@ -446,21 +447,55 @@ impl App {
         }
     }
 
-    /// Translates physical SC26 trackpad movement and pad clicks into local launcher cursor
-    /// motion and clicks (updating both SDL's cursor via `SDL_WarpMouseInWindow` and egui's
-    /// pointer for KMS software cursor + hover/click routing, `nightjar#418`).
+    /// Cancels any SC26 trackpad mouse button currently held in `self.gui` (for example on focus
+    /// loss, controller removal / USB arbitration, or disabling controllers) without activating
+    /// hovered launcher buttons (`nightjar#418`).
+    pub(crate) fn cancel_sc26_launcher_pointer_buttons(&mut self) {
+        let mut held = Sc26StreamPointerButtons::load(&self.gui);
+        if !held.any_held() {
+            return;
+        }
+        let scale = Scale::of(self.window);
+        if cancel_sc26_stream_pointer_buttons_in_gui(&mut self.gui, scale, &mut held) {
+            held.store(&self.gui);
+            self.window_changed = true;
+        }
+    }
+
+    /// Translates physical SC26 trackpad movement, pad clicks, and forced cancels into local
+    /// launcher cursor motion, clicks, and non-clicking off-screen button releases (updating both
+    /// SDL's cursor via `SDL_WarpMouseInWindow` and egui's pointer for KMS software cursor +
+    /// hover/click routing, `nightjar#418`).
     pub(crate) fn handle_sc26_launcher_pointer(
         &mut self,
         events: &[nightjar_desktop_media::steam_controller_2026::Sc26PointerEvent],
     ) {
-        use nightjar_desktop_media::steam_controller_2026::Sc26MenuMouseAction;
-        if events.is_empty() || !self.ui_gamepad_enabled() {
+        // SAFETY: SDL window flags query on the main thread.
+        let flags = if self.window.is_null() {
+            SDL_WindowFlags(0)
+        } else {
+            unsafe { SDL_GetWindowFlags(self.window) }
+        };
+        let focused = (flags & SDL_WINDOW_INPUT_FOCUS) != 0;
+        let shown = window_shown(flags);
+        let route_local = self.ui_gamepad_enabled() && focused && shown && self.pads.has_sc26();
+        let mut held_before = Sc26StreamPointerButtons::load(&self.gui);
+        if events.is_empty() && !held_before.any_held() {
             return;
         }
         let scale = Scale::of(self.window);
+        let connected_pads = self.pads.connected_count();
+        let mut pad_drop_cancelled = false;
+        if held_before.any_held() && connected_pads < held_before.held_pad_count {
+            pad_drop_cancelled =
+                cancel_sc26_stream_pointer_buttons_in_gui(&mut self.gui, scale, &mut held_before);
+            if pad_drop_cancelled {
+                held_before.store(&self.gui);
+            }
+        }
         // SAFETY: SDL mouse query on the main thread.
         let seed_mouse = unsafe {
-            if SDL_HasMouse() {
+            if route_local && SDL_HasMouse() {
                 let (mut mx, mut my) = (0.0f32, 0.0f32);
                 SDL_GetMouseState(&mut mx, &mut my);
                 Some((mx, my))
@@ -468,47 +503,41 @@ impl App {
                 None
             }
         };
-        for &event in events {
-            let Some(action) =
-                self.pads
-                    .apply_sc26_menu_pointer(event, (scale.size.x, scale.size.y), seed_mouse)
-            else {
-                continue;
-            };
+        let pads = &mut self.pads;
+        let outcome = route_sc26_launcher_pointer(
+            events,
+            route_local,
+            scale,
+            &mut self.gui,
+            |ev, window_size| pads.apply_sc26_menu_pointer(ev, window_size, seed_mouse),
+        );
+        let mut held_after = Sc26StreamPointerButtons::load(&self.gui);
+        let target_pad_count = if held_after.any_held() {
+            connected_pads
+        } else {
+            0
+        };
+        if held_after.held_pad_count != target_pad_count {
+            held_after.held_pad_count = target_pad_count;
+            held_after.store(&self.gui);
+        }
+        if outcome.user_pointer_active {
             self.screen_awake.active(Instant::now());
-            match action {
-                Sc26MenuMouseAction::Motion { x, y, xrel, yrel } => {
-                    if self.pointer.input(handheld::Input::Mouse) == Some(true) {
-                        // SAFETY: SDL cursor call on the main thread.
-                        unsafe { SDL_ShowCursor() };
-                    }
-                    self.launcher.input_source = input_source::InputSource::None;
-                    if !self.window.is_null() {
-                        // SAFETY: live launcher window on the main thread.
-                        unsafe { SDL_WarpMouseInWindow(self.window, x, y) };
-                    }
-                    let sdl_event = synth_sc26_mouse_motion(x, y, xrel, yrel);
-                    self.gui.handle(&sdl_event, scale);
-                    self.window_changed = true;
-                }
-                Sc26MenuMouseAction::Button {
-                    x,
-                    y,
-                    primary,
-                    down,
-                } => {
-                    if down {
-                        if self.pointer.input(handheld::Input::Mouse) == Some(true) {
-                            // SAFETY: SDL cursor call on the main thread.
-                            unsafe { SDL_ShowCursor() };
-                        }
-                        self.launcher.input_source = input_source::InputSource::None;
-                    }
-                    let sdl_event = synth_sc26_mouse_button(x, y, primary, down);
-                    self.gui.handle(&sdl_event, scale);
-                    self.window_changed = true;
-                }
+            if self.pointer.input(handheld::Input::Mouse) == Some(true) {
+                // SAFETY: SDL cursor call on the main thread.
+                unsafe { SDL_ShowCursor() };
             }
+            self.launcher.input_source = input_source::InputSource::None;
+        }
+        if let Some((x, y)) = outcome.warp_to
+            && !self.window.is_null()
+            && focused
+        {
+            // SAFETY: live focused launcher window on the main thread.
+            unsafe { SDL_WarpMouseInWindow(self.window, x, y) };
+        }
+        if outcome.gui_changed || pad_drop_cancelled {
+            self.window_changed = true;
         }
     }
 
@@ -516,39 +545,9 @@ impl App {
         let Some(action) = self.work.take_agent_action() else {
             return;
         };
-        if let Some(bridge) = self.mcp_bridge.as_ref() {
-            match action {
-                ui::stream_hud::AgentBannerAction::PauseAgent => {
-                    let _ = bridge.pause_for_human();
-                    self.work.release_local_input_for_agent_takeover();
-                }
-                ui::stream_hud::AgentBannerAction::TakeOver => {
-                    let _ = bridge.trigger_panic_kill_switch();
-                    self.work.release_local_input_for_agent_takeover();
-                }
-                ui::stream_hud::AgentBannerAction::ToggleFeed => {}
-                ui::stream_hud::AgentBannerAction::Approve => {
-                    if let Err(e) = bridge.approve_session() {
-                        eprintln!("nightjar: MCP approve_session failed: {e}");
-                    }
-                }
-                ui::stream_hud::AgentBannerAction::Deny => {
-                    let _ = bridge.deny_session();
-                    self.work.release_local_input_for_agent_takeover();
-                }
-                ui::stream_hud::AgentBannerAction::Reset => {
-                    bridge.reset_killed();
-                }
-            }
-            self.work.sync_local_agent_hud(Some(bridge.hud_snapshot()));
-        } else if matches!(
-            action,
-            ui::stream_hud::AgentBannerAction::PauseAgent
-                | ui::stream_hud::AgentBannerAction::TakeOver
-                | ui::stream_hud::AgentBannerAction::Deny
-        ) {
-            self.work.release_local_input_for_agent_takeover();
-        }
+        let _ = self
+            .work
+            .apply_agent_action(action, self.mcp_bridge.as_ref(), &self.hosts);
     }
 
     pub(super) fn handle_launcher_event(&mut self, event: &SDL_Event) {
@@ -558,31 +557,45 @@ impl App {
             return;
         }
         // Global MCP panic kill-switch (`Ctrl+Alt+Esc` / configured `takeover_hotkey`) when the
-        // main launcher window holds focus alongside an active local MCP bridge or Work session.
+        // main launcher window holds focus alongside an active local MCP bridge or a Work host
+        // advertising `Feature::WorkstationAgent` (including before the first poll completes).
         // SAFETY: `event.r#type` is the leading union discriminant; `event.key` matches `KEY_DOWN`.
-        if self.mcp_bridge.is_some()
+        let remote_agent_reachable = self.work.has_active_remote_agent()
+            || self
+                .work
+                .active_host_id()
+                .is_some_and(|id| self.hosts.offers_workstation_agent(id));
+        if (self.mcp_bridge.is_some() || remote_agent_reachable)
             && SDL_EventType(unsafe { event.r#type }) == SDL_EVENT_KEY_DOWN
             && unsafe { !event.key.repeat }
         {
-            let hud = self
+            let local_hud = self
                 .mcp_bridge
                 .as_ref()
                 .map(mcp_bridge::McpBridge::hud_snapshot);
             // SAFETY: `event.key` is active because `event.r#type == SDL_EVENT_KEY_DOWN`.
             let matched = unsafe {
-                workstation::is_work_agent_panic_chord(
+                workstation::is_work_agent_panic_chord_any(
                     event.key.scancode,
                     event.key.r#mod,
-                    hud.as_ref(),
+                    &[local_hud.as_ref(), self.work.remote_agent_hud()],
                 )
             };
             if matched {
+                if self.work.has_active_session() {
+                    self.work.release_local_input_for_agent_takeover();
+                }
                 if let Some(bridge) = self.mcp_bridge.as_ref() {
                     let _ = bridge.trigger_panic_kill_switch();
                     if self.work.has_active_session() {
-                        self.work.release_local_input_for_agent_takeover();
                         self.work.sync_local_agent_hud(Some(bridge.hud_snapshot()));
                     }
+                }
+                if self.work.has_active_session() {
+                    let _ = self.work.dispatch_remote_agent_action(
+                        ui::stream_hud::AgentBannerAction::TakeOver,
+                        &self.hosts,
+                    );
                 }
                 self.window_changed = true;
                 return;
@@ -660,15 +673,21 @@ impl App {
         unsafe {
             match SDL_EventType(event.r#type) {
                 SDL_EVENT_QUIT => {
+                    self.pads.stop_rumble();
                     self.quit_requested = true;
                     self.running = false;
                 }
                 SDL_EVENT_WINDOW_CLOSE_REQUESTED => {
+                    self.pads.stop_rumble();
                     if self.can_hide_to_tray() {
                         self.hide_to_tray();
                     } else {
                         self.running = false;
                     }
+                }
+                SDL_EVENT_WINDOW_FOCUS_LOST => {
+                    self.pads.stop_rumble();
+                    self.cancel_sc26_launcher_pointer_buttons();
                 }
                 SDL_EVENT_GAMEPAD_ADDED => {
                     if let Err(why) = self.pads.added(event.gdevice.which) {
@@ -677,6 +696,7 @@ impl App {
                     }
                 }
                 SDL_EVENT_GAMEPAD_REMOVED => {
+                    self.pads.stop_rumble();
                     self.stick_nav.remove_pad(event.gdevice.which.0);
                     self.trigger_nav.remove_pad(event.gdevice.which.0);
                     self.nav_repeat.remove_pad(event.gdevice.which.0);
@@ -768,6 +788,8 @@ impl App {
             sc26_event = !sc26_events.is_empty() || !sc26_pointer.is_empty();
             self.handle_sc26_launcher_events(&sc26_events);
             self.handle_sc26_launcher_pointer(&sc26_pointer);
+        } else {
+            self.cancel_sc26_launcher_pointer_buttons();
         }
         // What Nightjar left shared in usbipd-win when it stopped: asked about once at start.
         #[cfg(windows)]
@@ -1382,6 +1404,10 @@ impl App {
                     .as_ref()
                     .map(mcp_bridge::McpBridge::hud_snapshot),
             );
+            if self.work.poll_remote_agent(&mut self.launcher, &self.hosts) {
+                self.window_changed = true;
+                self.gui.ctx.request_repaint();
+            }
             let work_display = stream_display_of(self.window);
             let client_display = nightjar_core::http::native_api::workstation::ClientDisplay {
                 width: work_display.width.max(240),
@@ -1713,6 +1739,10 @@ impl App {
         let launcher = &mut self.launcher;
         let hosts_view = self.hosts.ui_view();
         let pads_view = self.pads.view();
+        let rumble_map = self.pads.rumble_support_map();
+        if launcher.pad_rumble_support != rumble_map {
+            launcher.pad_rumble_support = rumble_map;
+        }
         let updates = &mut self.updates;
         self.gui.set_readable(true);
         self.gui.set_over_video(false);
@@ -1929,6 +1959,32 @@ impl App {
                 };
         }
     }
+}
+
+/// Routes drained SC26 trackpad pointer events locally against the launcher's `gui`, reusing
+/// the same off-screen non-clicking cancellation and held-button tracking as in-stream overlays
+/// (`nightjar#418`).
+pub(crate) fn route_sc26_launcher_pointer(
+    events: &[nightjar_desktop_media::steam_controller_2026::Sc26PointerEvent],
+    route_local: bool,
+    scale: Scale,
+    gui: &mut Gui,
+    apply_event: impl FnMut(
+        nightjar_desktop_media::steam_controller_2026::Sc26PointerEvent,
+        (f32, f32),
+    ) -> Option<
+        nightjar_desktop_media::steam_controller_2026::Sc26MenuMouseAction,
+    >,
+) -> Sc26StreamPointerOutcome {
+    route_sc26_pointer_with(
+        events,
+        route_local,
+        scale,
+        gui,
+        apply_event,
+        synth_sc26_mouse_motion,
+        synth_sc26_mouse_button,
+    )
 }
 
 /// The key egui gets for a controller button's launcher action (`shortcuts::PAD`).
@@ -2297,6 +2353,182 @@ mod idle_gate_tests {
         assert!(
             clicked,
             "SC26 right-pad click must click hovered launcher button"
+        );
+    }
+
+    #[test]
+    fn sc26_launcher_cancel_and_focus_loss_release_held_button_without_clicking() {
+        use super::{Sc26StreamPointerButtons, route_sc26_launcher_pointer};
+        use crate::gui::{Gui, Scale};
+        use nightjar_desktop_media::gamepad::Gamepads;
+        use nightjar_desktop_media::steam_controller_2026::Sc26PointerEvent;
+
+        let mut gui = Gui::new();
+        let scale = Scale {
+            pixels_per_point: 1.0,
+            density: 1.0,
+            size: egui::Vec2::new(1280.0, 720.0),
+        };
+        let mut pads = Gamepads::default();
+        let mut clicked = false;
+        let mut secondary_clicked = false;
+
+        let run_launcher_ui =
+            |gui: &mut Gui, time: f64, clicked: &mut bool, secondary_clicked: &mut bool| {
+                let events = gui.take_events();
+                let mut out = gui.ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::Vec2::new(1280.0, 720.0),
+                        )),
+                        time: Some(time),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        // Centered over the default SC26 cursor seed (640, 360).
+                        let rect = egui::Rect::from_center_size(
+                            egui::Pos2::new(640.0, 360.0),
+                            egui::Vec2::new(220.0, 72.0),
+                        );
+                        let resp = ui.put(rect, egui::Button::new("Launch"));
+                        if resp.clicked() {
+                            *clicked = true;
+                        }
+                        if resp.secondary_clicked() {
+                            *secondary_clicked = true;
+                        }
+                    },
+                );
+                out.textures_delta.clear();
+            };
+
+        run_launcher_ui(&mut gui, 0.0, &mut clicked, &mut secondary_clicked);
+
+        // 1. Move onto the launcher button and press & hold right-pad click (primary).
+        let press = route_sc26_launcher_pointer(
+            &[
+                Sc26PointerEvent::Move { dx: 0.0, dy: 0.0 },
+                Sc26PointerEvent::Button {
+                    primary: true,
+                    down: true,
+                },
+            ],
+            true,
+            scale,
+            &mut gui,
+            |ev, size| pads.apply_sc26_menu_pointer(ev, size, None),
+        );
+        assert!(press.gui_changed && press.user_pointer_active);
+        assert!(Sc26StreamPointerButtons::load(&gui).primary);
+        run_launcher_ui(&mut gui, 0.05, &mut clicked, &mut secondary_clicked);
+        assert!(gui.ctx.input(|i| i.pointer.primary_down()));
+        assert!(!clicked);
+
+        // 2. Unplug/cancel the SC26 while holding the launcher button (`Sc26PointerEvent::Cancel`
+        //    propagated through `apply_sc26_menu_pointer` -> `Sc26MenuMouseAction::Cancel`):
+        //    egui must release cleanly with zero `.clicked()`, zero `any_down()`, and no hover!
+        let cancel = route_sc26_launcher_pointer(
+            &[Sc26PointerEvent::Cancel],
+            true,
+            scale,
+            &mut gui,
+            |ev, size| pads.apply_sc26_menu_pointer(ev, size, None),
+        );
+        assert!(cancel.gui_changed);
+        assert!(!cancel.user_pointer_active);
+        assert_eq!(cancel.warp_to, None);
+        assert!(!Sc26StreamPointerButtons::load(&gui).any_held());
+        run_launcher_ui(&mut gui, 0.10, &mut clicked, &mut secondary_clicked);
+        assert!(
+            !clicked,
+            "unplugging/canceling SC26 in launcher must NEVER click the held button"
+        );
+        assert!(!secondary_clicked);
+        assert!(
+            gui.ctx.input(|i| !i.pointer.any_down()),
+            "egui pointer must not remain pressed after SC26 cancel"
+        );
+        assert!(gui.ctx.input(|i| !i.pointer.any_click()));
+        assert_eq!(gui.ctx.input(|i| i.pointer.latest_pos()), None);
+
+        // 3. Spurious post-cancel button release is ignored with zero GUI changes or clicks.
+        let stray = route_sc26_launcher_pointer(
+            &[Sc26PointerEvent::Button {
+                primary: true,
+                down: false,
+            }],
+            true,
+            scale,
+            &mut gui,
+            |ev, size| pads.apply_sc26_menu_pointer(ev, size, None),
+        );
+        assert!(!stray.gui_changed);
+        assert!(gui.take_events().is_empty());
+
+        // 4. Focus loss (`route_local == false`) while holding primary + secondary clicks in the
+        //    launcher also cancels off-screen with zero `.clicked()` / `.secondary_clicked()`.
+        let _ = route_sc26_launcher_pointer(
+            &[
+                Sc26PointerEvent::Button {
+                    primary: true,
+                    down: true,
+                },
+                Sc26PointerEvent::Button {
+                    primary: false,
+                    down: true,
+                },
+            ],
+            true,
+            scale,
+            &mut gui,
+            |ev, size| pads.apply_sc26_menu_pointer(ev, size, None),
+        );
+        run_launcher_ui(&mut gui, 0.15, &mut clicked, &mut secondary_clicked);
+        assert!(
+            gui.ctx
+                .input(|i| i.pointer.primary_down() && i.pointer.secondary_down())
+        );
+
+        let focus_lost = route_sc26_launcher_pointer(&[], false, scale, &mut gui, |ev, size| {
+            pads.apply_sc26_menu_pointer(ev, size, None)
+        });
+        assert!(focus_lost.gui_changed);
+        assert!(!Sc26StreamPointerButtons::load(&gui).any_held());
+        run_launcher_ui(&mut gui, 0.20, &mut clicked, &mut secondary_clicked);
+        assert!(!clicked);
+        assert!(!secondary_clicked);
+        assert!(gui.ctx.input(|i| !i.pointer.any_down()));
+        assert_eq!(gui.ctx.input(|i| i.pointer.latest_pos()), None);
+
+        // 5. Afterwards, a normal press + release clicks the launcher button cleanly!
+        let _ = route_sc26_launcher_pointer(
+            &[Sc26PointerEvent::Button {
+                primary: true,
+                down: true,
+            }],
+            true,
+            scale,
+            &mut gui,
+            |ev, size| pads.apply_sc26_menu_pointer(ev, size, None),
+        );
+        run_launcher_ui(&mut gui, 0.25, &mut clicked, &mut secondary_clicked);
+        assert!(gui.ctx.input(|i| i.pointer.primary_down()));
+        let _ = route_sc26_launcher_pointer(
+            &[Sc26PointerEvent::Button {
+                primary: true,
+                down: false,
+            }],
+            true,
+            scale,
+            &mut gui,
+            |ev, size| pads.apply_sc26_menu_pointer(ev, size, None),
+        );
+        run_launcher_ui(&mut gui, 0.30, &mut clicked, &mut secondary_clicked);
+        assert!(
+            clicked,
+            "normal launcher button clicks must still work cleanly after SC26 cancel/focus loss"
         );
     }
 }

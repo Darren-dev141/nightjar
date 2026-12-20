@@ -1085,20 +1085,28 @@ fn init_app_inner(
         settings.mcp_max_actions_per_sec,
         settings.mcp_spectator_virtual_display,
     );
-    let mcp_bridge = if settings.mcp_computer_use_enabled || mcp_bridge_cli.enabled {
-        match mcp_bridge::McpBridge::start_with_config(
+    let cli_mcp_requested =
+        mcp_bridge_cli.enabled || mcp_bridge_cli.allow_control || mcp_bridge_cli.allow_dev;
+    let mcp_bridge = if settings.mcp_computer_use_enabled || cli_mcp_requested {
+        match mcp_bridge::McpBridge::start_with_options(
             initial_mcp_cfg,
+            mcp_bridge_cli.allow_dev,
             mcp_bridge_cli.socket.as_deref(),
             waker.clone(),
         ) {
-            Ok(bridge) => Some(bridge),
-            Err(e) if mcp_bridge_cli.enabled => return Err(e),
+            Ok(bridge) => {
+                launcher.mcp_bridge_status = ui::McpBridgeStatus::Ready;
+                Some(bridge)
+            }
+            Err(e) if cli_mcp_requested => return Err(e),
             Err(e) => {
                 eprintln!("nightjar: MCP bridge failed to start: {e}");
+                launcher.mcp_bridge_status = ui::McpBridgeStatus::Failed(e);
                 None
             }
         }
     } else {
+        launcher.mcp_bridge_status = ui::McpBridgeStatus::Stopped;
         None
     };
     let mut app = App {

@@ -47,7 +47,13 @@ fn ioc_read(nr: u32, size: usize) -> libc::Ioctl {
 fn bits(file: &File, ev: u32, len: usize) -> Option<Vec<u8>> {
     let mut buffer = vec![0u8; len];
     // SAFETY: the kernel writes at most `len` bytes into the buffer.
-    let n = unsafe { libc::ioctl(file.as_raw_fd(), ioc_read(0x20 + ev, len), buffer.as_mut_ptr()) };
+    let n = unsafe {
+        libc::ioctl(
+            file.as_raw_fd(),
+            ioc_read(0x20 + ev, len),
+            buffer.as_mut_ptr(),
+        )
+    };
     (n >= 0).then_some(buffer)
 }
 
@@ -55,7 +61,13 @@ fn bits(file: &File, ev: u32, len: usize) -> Option<Vec<u8>> {
 fn properties(file: &File) -> Option<Vec<u8>> {
     let mut buffer = vec![0u8; 4];
     // SAFETY: the kernel writes at most the buffer's length.
-    let n = unsafe { libc::ioctl(file.as_raw_fd(), ioc_read(0x09, buffer.len()), buffer.as_mut_ptr()) };
+    let n = unsafe {
+        libc::ioctl(
+            file.as_raw_fd(),
+            ioc_read(0x09, buffer.len()),
+            buffer.as_mut_ptr(),
+        )
+    };
     (n >= 0).then_some(buffer)
 }
 
@@ -63,7 +75,13 @@ fn properties(file: &File) -> Option<Vec<u8>> {
 fn key_bits(file: &File) -> Option<Vec<u8>> {
     let mut buffer = vec![0u8; KEY_CNT / 8];
     // SAFETY: the kernel writes at most the buffer's length.
-    let n = unsafe { libc::ioctl(file.as_raw_fd(), ioc_read(0x18, buffer.len()), buffer.as_mut_ptr()) };
+    let n = unsafe {
+        libc::ioctl(
+            file.as_raw_fd(),
+            ioc_read(0x18, buffer.len()),
+            buffer.as_mut_ptr(),
+        )
+    };
     (n >= 0).then_some(buffer)
 }
 
@@ -73,7 +91,11 @@ fn absinfo(file: &File, code: u16) -> Option<libc::input_absinfo> {
     let mut info: libc::input_absinfo = unsafe { std::mem::zeroed() };
     // SAFETY: the kernel writes one input_absinfo.
     let n = unsafe {
-        libc::ioctl(file.as_raw_fd(), ioc_read(0x40 + u32::from(code), size_of::<libc::input_absinfo>()), &mut info as *mut libc::input_absinfo)
+        libc::ioctl(
+            file.as_raw_fd(),
+            ioc_read(0x40 + u32::from(code), size_of::<libc::input_absinfo>()),
+            &mut info as *mut libc::input_absinfo,
+        )
     };
     (n >= 0).then_some(info)
 }
@@ -83,12 +105,19 @@ fn slot_values(file: &File, code: u16, slots: usize) -> Option<Vec<i32>> {
     let mut buffer = vec![0i32; slots + 1];
     buffer[0] = i32::from(code);
     // SAFETY: the kernel reads the code and writes at most `slots` values after it.
-    let n = unsafe { libc::ioctl(file.as_raw_fd(), ioc_read(0x0a, buffer.len() * 4), buffer.as_mut_ptr()) };
+    let n = unsafe {
+        libc::ioctl(
+            file.as_raw_fd(),
+            ioc_read(0x0a, buffer.len() * 4),
+            buffer.as_mut_ptr(),
+        )
+    };
     (n >= 0).then(|| buffer[1..].to_vec())
 }
 
 fn has(bits: &[u8], index: usize) -> bool {
-    bits.get(index / 8).is_some_and(|byte| byte & (1 << (index % 8)) != 0)
+    bits.get(index / 8)
+        .is_some_and(|byte| byte & (1 << (index % 8)) != 0)
 }
 
 /// Whether the device's bits are a touchpad's: multi-touch protocol B positions on an indirect
@@ -127,10 +156,23 @@ pub struct State {
 }
 
 impl State {
-    fn new(device: usize, slots: usize, x: (i32, i32), y: (i32, i32), pressure: Option<(i32, i32)>, size_mm: (u16, u16)) -> State {
+    fn new(
+        device: usize,
+        slots: usize,
+        x: (i32, i32),
+        y: (i32, i32),
+        pressure: Option<(i32, i32)>,
+        size_mm: (u16, u16),
+    ) -> State {
         State {
             device,
-            slots: vec![Slot { tracking: -1, ..Slot::default() }; slots.clamp(1, MAX_SLOTS)],
+            slots: vec![
+                Slot {
+                    tracking: -1,
+                    ..Slot::default()
+                };
+                slots.clamp(1, MAX_SLOTS)
+            ],
             slot: 0,
             button: false,
             x,
@@ -180,14 +222,27 @@ impl State {
     }
 
     fn frame(&self) -> Frame {
-        let contacts = self.slots.iter().filter(|s| s.tracking >= 0).map(|s| RawContact {
-            pointer_id: s.tracking as u32,
-            x: unit(s.x as f32, self.x.0 as f32, self.x.1 as f32),
-            y: unit(s.y as f32, self.y.0 as f32, self.y.1 as f32),
-            pressure: self.pressure.map_or(0.0, |(min, max)| unit(s.pressure as f32, min as f32, max as f32)),
-            touching: !s.palm,
-        }).collect();
-        Frame { device: self.device, contacts: Some(contacts), button: self.button, width_mm: self.size_mm.0, height_mm: self.size_mm.1 }
+        let contacts = self
+            .slots
+            .iter()
+            .filter(|s| s.tracking >= 0)
+            .map(|s| RawContact {
+                pointer_id: s.tracking as u32,
+                x: unit(s.x as f32, self.x.0 as f32, self.x.1 as f32),
+                y: unit(s.y as f32, self.y.0 as f32, self.y.1 as f32),
+                pressure: self.pressure.map_or(0.0, |(min, max)| {
+                    unit(s.pressure as f32, min as f32, max as f32)
+                }),
+                touching: !s.palm,
+            })
+            .collect();
+        Frame {
+            device: self.device,
+            contacts: Some(contacts),
+            button: self.button,
+            width_mm: self.size_mm.0,
+            height_mm: self.size_mm.1,
+        }
     }
 
     /// Returns a snapshot frame when `self.changed` is set and clears the dirty flag.
@@ -232,20 +287,49 @@ struct Pad {
 
 impl Pad {
     fn open(path: &Path, device: usize) -> Result<Option<Pad>, std::io::Error> {
-        let file = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC).open(path)?;
-        let (Some(abs), Some(props)) = (bits(&file, u32::from(EV_ABS), ABS_CNT / 8), properties(&file)) else { return Ok(None) };
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .open(path)?;
+        let (Some(abs), Some(props)) = (
+            bits(&file, u32::from(EV_ABS), ABS_CNT / 8),
+            properties(&file),
+        ) else {
+            return Ok(None);
+        };
         if !is_touchpad(&abs, &props) {
             return Ok(None);
         }
-        let (Some(x), Some(y), Some(slot)) = (absinfo(&file, ABS_MT_POSITION_X), absinfo(&file, ABS_MT_POSITION_Y), absinfo(&file, ABS_MT_SLOT)) else {
+        let (Some(x), Some(y), Some(slot)) = (
+            absinfo(&file, ABS_MT_POSITION_X),
+            absinfo(&file, ABS_MT_POSITION_Y),
+            absinfo(&file, ABS_MT_SLOT),
+        ) else {
             return Ok(None);
         };
-        let pressure = has(&abs, usize::from(ABS_MT_PRESSURE)).then(|| absinfo(&file, ABS_MT_PRESSURE)).flatten().map(|p| (p.minimum, p.maximum));
-        let size_mm = (length_mm(x.minimum, x.maximum, x.resolution as f32), length_mm(y.minimum, y.maximum, y.resolution as f32));
+        let pressure = has(&abs, usize::from(ABS_MT_PRESSURE))
+            .then(|| absinfo(&file, ABS_MT_PRESSURE))
+            .flatten()
+            .map(|p| (p.minimum, p.maximum));
+        let size_mm = (
+            length_mm(x.minimum, x.maximum, x.resolution as f32),
+            length_mm(y.minimum, y.maximum, y.resolution as f32),
+        );
         let slots = usize::try_from(slot.maximum).map_or(1, |max| max + 1);
-        let mut state = State::new(device, slots, (x.minimum, x.maximum), (y.minimum, y.maximum), pressure, size_mm);
+        let mut state = State::new(
+            device,
+            slots,
+            (x.minimum, x.maximum),
+            (y.minimum, y.maximum),
+            pressure,
+            size_mm,
+        );
         state.set_slot(slot.value);
-        let mut pad = Pad { file, path: path.to_owned(), state };
+        let mut pad = Pad {
+            file,
+            path: path.to_owned(),
+            state,
+        };
         pad.resync();
         Ok(Some(pad))
     }
@@ -278,9 +362,11 @@ impl Pad {
                 Ok(n) => {
                     for chunk in buffer[..n].as_chunks::<SIZE>().0 {
                         // SAFETY: a whole input_event the kernel wrote; read unaligned.
-                        let event: libc::input_event = unsafe { std::ptr::read_unaligned(chunk.as_ptr().cast()) };
+                        let event: libc::input_event =
+                            unsafe { std::ptr::read_unaligned(chunk.as_ptr().cast()) };
                         let was_dropped = self.state.dropped;
-                        if let Some(frame) = self.state.event(event.type_, event.code, event.value) {
+                        if let Some(frame) = self.state.event(event.type_, event.code, event.value)
+                        {
                             out.push(Event::Frame(frame));
                         }
                         if was_dropped && !self.state.dropped {
@@ -361,7 +447,9 @@ fn scan_loop(dir: &std::path::Path, shared: &(Mutex<ScanShared>, Condvar)) {
         }
     }
     while !guard.stop {
-        let (next, _) = wake.wait_timeout(guard, RESCAN).unwrap_or_else(PoisonError::into_inner);
+        let (next, _) = wake
+            .wait_timeout(guard, RESCAN)
+            .unwrap_or_else(PoisonError::into_inner);
         if next.stop {
             return;
         }
@@ -431,8 +519,12 @@ impl Evdev {
             let denied_notice = if guard.denied_pending && !guard.denied_noted {
                 guard.denied_pending = false;
                 guard.denied_noted = true;
-                eprintln!("nightjar: touchpad hotplug: Nightjar may not read the touchpad. Add your user to the input group, then sign in again.");
-                Some("Nightjar may not read the touchpad. Add your user to the input group, then sign in again.")
+                eprintln!(
+                    "nightjar: touchpad hotplug: Nightjar may not read the touchpad. Add your user to the input group, then sign in again."
+                );
+                Some(
+                    "Nightjar may not read the touchpad. Add your user to the input group, then sign in again.",
+                )
             } else {
                 None
             };
@@ -465,7 +557,11 @@ impl Evdev {
                 guard.open_paths.remove(&path);
             }
         }
-        Take { events, scan_outcome, denied_notice }
+        Take {
+            events,
+            scan_outcome,
+            denied_notice,
+        }
     }
 }
 
@@ -489,7 +585,13 @@ mod tests {
     }
 
     fn ids(frame: &Frame) -> Vec<(u32, f32, f32, bool)> {
-        frame.contacts.as_ref().unwrap().iter().map(|c| (c.pointer_id, c.x, c.y, c.touching)).collect()
+        frame
+            .contacts
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|c| (c.pointer_id, c.x, c.y, c.touching))
+            .collect()
     }
 
     #[test]
@@ -501,7 +603,10 @@ mod tests {
         s.event(EV_ABS, ABS_MT_POSITION_Y, 250);
         let f = s.event(EV_SYN, SYN_REPORT, 0).unwrap();
         assert_eq!(ids(&f), [(40, 0.5, 0.5, true)]);
-        assert_eq!((f.device, f.width_mm, f.height_mm, f.button), (1, 100, 50, false));
+        assert_eq!(
+            (f.device, f.width_mm, f.height_mm, f.button),
+            (1, 100, 50, false)
+        );
         // A second finger in slot 1 and the click.
         s.event(EV_ABS, ABS_MT_SLOT, 1);
         s.event(EV_ABS, ABS_MT_TRACKING_ID, 41);
@@ -581,9 +686,15 @@ mod tests {
         assert_eq!(s.event(EV_SYN, SYN_REPORT, 0), None);
         s.set_slots(&[-1; 5], &[0; 5], &[0; 5]);
         s.set_button(false);
-        let resync_frame = s.take_changed_frame().expect("resync must emit updated contact state immediately");
+        let resync_frame = s
+            .take_changed_frame()
+            .expect("resync must emit updated contact state immediately");
         assert!(resync_frame.contacts.as_ref().unwrap().is_empty());
-        assert_eq!(s.take_changed_frame(), None, "second take without changes returns None");
+        assert_eq!(
+            s.take_changed_frame(),
+            None,
+            "second take without changes returns None"
+        );
     }
 
     #[test]
@@ -593,7 +704,13 @@ mod tests {
             abs[usize::from(code) / 8] |= 1 << (code % 8);
         }
         assert!(is_touchpad(&abs, &[1 << INPUT_PROP_POINTER]));
-        assert!(!is_touchpad(&abs, &[(1 << INPUT_PROP_POINTER) | (1 << INPUT_PROP_DIRECT)]), "a touchscreen");
+        assert!(
+            !is_touchpad(
+                &abs,
+                &[(1 << INPUT_PROP_POINTER) | (1 << INPUT_PROP_DIRECT)]
+            ),
+            "a touchscreen"
+        );
         assert!(!is_touchpad(&abs, &[0]));
         assert!(!is_touchpad(&[0; ABS_CNT / 8], &[1 << INPUT_PROP_POINTER]));
         // EVIOCGABS(ABS_MT_POSITION_X) as the kernel headers spell it.
@@ -620,7 +737,11 @@ mod tests {
 
         // Flagging denied_pending surfaces once alongside any pending events in a single `take()`.
         {
-            let mut guard = evdev.shared.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut guard = evdev
+                .shared
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             guard.denied_pending = true;
         }
         let first = evdev.take();

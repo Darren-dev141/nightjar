@@ -506,7 +506,10 @@ fn upscaler_choices_are_spatial_and_metalfx_only_on_macos() {
                 if platform == Platform::Android && (hdr || ten_bit || pyrowave) {
                     assert!(pick.is_err());
                 } else {
-                    assert!(pick.is_ok(), "{platform:?} {hdr} {ten_bit} {pyrowave}: {pick:?}");
+                    assert!(
+                        pick.is_ok(),
+                        "{platform:?} {hdr} {ten_bit} {pyrowave}: {pick:?}"
+                    );
                 }
                 every.push(format!("{pick:?}"));
             }
@@ -573,7 +576,13 @@ fn wifi_bursts_prioritize_keepawake_remedy_on_wireless_and_stay_quiet_on_wired()
         ..CAN
     };
     // Wired device never gets Keep Wi-Fi awake remedy or advice.
-    let wired = diagnose(&bursts, None, &stream(), &device(Platform::Windows), &can_ka);
+    let wired = diagnose(
+        &bursts,
+        None,
+        &stream(),
+        &device(Platform::Windows),
+        &can_ka,
+    );
     assert_eq!(wired.cause, RootCause::NetworkJitter);
     assert!(!wired.remedies.contains(&Remedy::WifiKeepAwake));
     assert!(!wired.advice.contains(&Advice::WifiKeepAwake));

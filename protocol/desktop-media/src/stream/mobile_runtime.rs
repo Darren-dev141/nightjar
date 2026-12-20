@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
-use nightjar_core::input::packets::{motion_type, mouse_button};
 use nightjar_core::input::InputQueue;
+use nightjar_core::input::packets::{motion_type, mouse_button};
 use nightjar_policy::audio_haptics::{
     AudioHapticsConfig, AudioHapticsDsp, OutputTarget, RumblePriorityMixer, SpscPcmRing,
 };
@@ -82,10 +82,7 @@ impl SafeInsets {
 
 /// Safe-area shrinking only applies to [`crate::config::VideoScaling::Fit`]: explicit
 /// `Fill`, `Stretch`, and `Native` modes always use the full display edge-to-edge.
-pub fn effective_safe_area_fit(
-    safe_area_fit: bool,
-    scaling: crate::config::VideoScaling,
-) -> bool {
+pub fn effective_safe_area_fit(safe_area_fit: bool, scaling: crate::config::VideoScaling) -> bool {
     safe_area_fit && scaling == crate::config::VideoScaling::Fit
 }
 
@@ -162,7 +159,11 @@ pub fn adjust_video_rect(
 }
 
 /// Applies mobile cellular/metered bitrate capping when `mobile_bitrate_kbps > 0`.
-pub fn cap_mobile_bitrate(requested_kbps: u32, mobile_cap_kbps: u32, is_mobile_or_metered: bool) -> u32 {
+pub fn cap_mobile_bitrate(
+    requested_kbps: u32,
+    mobile_cap_kbps: u32,
+    is_mobile_or_metered: bool,
+) -> u32 {
     if is_mobile_or_metered && mobile_cap_kbps > 0 {
         requested_kbps.min(mobile_cap_kbps)
     } else {
@@ -308,7 +309,12 @@ impl MobileRuntime {
 
     /// iPhone Duo half open with the fold across the window: where the picture goes, in pixels
     /// (`panel_follow::picture_above_fold`). `None` in every other posture and on other devices.
-    fn picture_above_fold(&self, picture: (i32, i32), area: (i32, i32), density: f32) -> Option<SDL_FRect> {
+    fn picture_above_fold(
+        &self,
+        picture: (i32, i32),
+        area: (i32, i32),
+        density: f32,
+    ) -> Option<SDL_FRect> {
         let controls = self.controls_pane.filter(|_| self.has_cached_safe_insets)?;
         let safe = self.cached_safe_insets;
         let pane = nightjar_policy::panel_follow::Insets {
@@ -323,7 +329,12 @@ impl MobileRuntime {
             pane,
             controls.top * density,
         )
-        .map(|r| SDL_FRect { x: r.x, y: r.y, w: r.w, h: r.h })
+        .map(|r| SDL_FRect {
+            x: r.x,
+            y: r.y,
+            w: r.w,
+            h: r.h,
+        })
     }
 
     /// Rendering and input must agree even before the first frame after a fold.
@@ -337,7 +348,12 @@ impl MobileRuntime {
     ) -> SDL_FRect {
         let above = self.picture_above_fold(picture, area, density);
         let base = above.unwrap_or_else(|| {
-            super::viewport(picture, area, settings.video_scaling, settings.align_video_top)
+            super::viewport(
+                picture,
+                area,
+                settings.video_scaling,
+                settings.align_video_top,
+            )
         });
         let fit = above.is_none()
             && (self.controls_pane.is_some()
@@ -346,8 +362,16 @@ impl MobileRuntime {
                     settings.video_scaling,
                 ));
         adjust_video_rect(
-            base, area, safe, density, fit, settings.picture_position_x, settings.picture_position_y,
-            self.zoom_scale, self.pan_x, self.pan_y,
+            base,
+            area,
+            safe,
+            density,
+            fit,
+            settings.picture_position_x,
+            settings.picture_position_y,
+            self.zoom_scale,
+            self.pan_x,
+            self.pan_y,
         )
     }
 
@@ -433,13 +457,21 @@ impl MobileRuntime {
                 }
                 TouchAction::Scroll { dx, dy } => {
                     if dy.abs() > 1e-4 {
-                        let _ = q.send_high_res_scroll((dy * 120.0).round().clamp(-32767.0, 32767.0) as i16);
+                        let _ = q.send_high_res_scroll(
+                            (dy * 120.0).round().clamp(-32767.0, 32767.0) as i16,
+                        );
                     }
                     if dx.abs() > 1e-4 {
-                        let _ = q.send_high_res_hscroll((dx * 120.0).round().clamp(-32767.0, 32767.0) as i16);
+                        let _ = q.send_high_res_hscroll(
+                            (dx * 120.0).round().clamp(-32767.0, 32767.0) as i16,
+                        );
                     }
                 }
-                TouchAction::ZoomPan { scale, pan_x, pan_y } => {
+                TouchAction::ZoomPan {
+                    scale,
+                    pan_x,
+                    pan_y,
+                } => {
                     self.zoom_scale = scale;
                     self.pan_x = pan_x;
                     self.pan_y = pan_y;
@@ -568,11 +600,7 @@ impl MobileRuntime {
         self.rumble_mixer.is_device_authored_active(now_ms)
     }
 
-    fn clear_controller_audio_haptics(
-        &self,
-        now_ms: u64,
-        pads: &crate::gamepad::Gamepads,
-    ) {
+    fn clear_controller_audio_haptics(&self, now_ms: u64, pads: &crate::gamepad::Gamepads) {
         let mut seen = 0u16;
         for pad in &pads.pads {
             let Some(slot) = pad.slot() else {
@@ -583,7 +611,10 @@ impl MobileRuntime {
                 continue;
             }
             seen |= bit;
-            if !self.rumble_mixer.is_authored_active(usize::from(slot), now_ms) {
+            if !self
+                .rumble_mixer
+                .is_authored_active(usize::from(slot), now_ms)
+            {
                 pads.rumble(u16::from(slot), 0, 0);
             }
         }
@@ -615,7 +646,8 @@ impl MobileRuntime {
         let cfg = Self::touch_config(settings, host_supports_multi_touch);
         let mut actions = std::mem::take(&mut self.touch_actions_scratch);
         actions.clear();
-        self.touch_sm.tick(now_ms, dt_ms, &cfg, viewport, &mut actions);
+        self.touch_sm
+            .tick(now_ms, dt_ms, &cfg, viewport, &mut actions);
         if !actions.is_empty() {
             self.apply_touch_actions(&actions, ref_size, q);
         }
@@ -671,7 +703,9 @@ impl MobileRuntime {
             let mut samples = [0i16; 960];
             let (n, sample_rate) = self.pcm_ring.pop_into(&mut samples);
             if n > 0 {
-                let frame = self.audio_haptics_dsp.process_mono(&samples[..n], sample_rate);
+                let frame = self
+                    .audio_haptics_dsp
+                    .process_mono(&samples[..n], sample_rate);
                 let host_busy = self.device_host_rumble_or_cooldown(now_ms);
                 self.rumble_mixer
                     .set_device_audio_amplitude(frame.device_amplitude);
@@ -698,9 +732,13 @@ impl MobileRuntime {
                             continue;
                         }
                         seen |= bit;
-                        if !self.rumble_mixer.is_authored_active(usize::from(slot), now_ms) {
-                            let (lo, hi) =
-                                self.rumble_mixer.effective_motors(usize::from(slot), now_ms);
+                        if !self
+                            .rumble_mixer
+                            .is_authored_active(usize::from(slot), now_ms)
+                        {
+                            let (lo, hi) = self
+                                .rumble_mixer
+                                .effective_motors(usize::from(slot), now_ms);
                             pads.rumble(u16::from(slot), lo, hi);
                         }
                     }
@@ -723,13 +761,8 @@ impl MobileRuntime {
                     gyro[1].to_degrees(),
                     gyro[2].to_degrees(),
                 );
-                let _ = q.send_controller_motion(
-                    0,
-                    motion_type::ACCEL,
-                    accel[0],
-                    accel[1],
-                    accel[2],
-                );
+                let _ =
+                    q.send_controller_motion(0, motion_type::ACCEL, accel[0], accel[1], accel[2]);
             }
         }
     }
@@ -753,9 +786,15 @@ mod tests {
     fn half_open_touch_matches_the_picture_before_and_after_a_redraw() {
         let mut mobile = MobileRuntime::new();
         let area = (1200, 1800);
-        let safe = SafeInsets { bottom: 470.0, ..Default::default() };
+        let safe = SafeInsets {
+            bottom: 470.0,
+            ..Default::default()
+        };
         mobile.set_cached_safe_insets(safe);
-        mobile.controls_pane = Some(SafeInsets { top: 470.0, ..Default::default() });
+        mobile.controls_pane = Some(SafeInsets {
+            top: 470.0,
+            ..Default::default()
+        });
         let rect = mobile.video_rect((1920, 1080), area, 2.0, safe, &Settings::default());
         let before = mobile.video_viewport(Some((rect, area)), (600.0, 900.0));
         mobile.last_video_rect = Some((rect, area));
@@ -786,13 +825,39 @@ mod tests {
         assert!(fitted.x >= 59.0 * 3.0 - 0.5);
         assert!(fitted.w <= 2532.0 - 118.0 * 3.0 + 1.0);
 
-        let zoomed = adjust_video_rect(base, (2532, 1170), SafeInsets::default(), 3.0, false, 0, 0, 2.0, 0.0, 0.0);
+        let zoomed = adjust_video_rect(
+            base,
+            (2532, 1170),
+            SafeInsets::default(),
+            3.0,
+            false,
+            0,
+            0,
+            2.0,
+            0.0,
+            0.0,
+        );
         assert!((zoomed.w - base.w * 2.0).abs() < 1.0);
-        assert!(effective_safe_area_fit(true, crate::config::VideoScaling::Fit));
-        assert!(!effective_safe_area_fit(true, crate::config::VideoScaling::Fill));
-        assert!(!effective_safe_area_fit(true, crate::config::VideoScaling::Stretch));
-        assert!(!effective_safe_area_fit(true, crate::config::VideoScaling::Native));
-        assert!(!effective_safe_area_fit(false, crate::config::VideoScaling::Fit));
+        assert!(effective_safe_area_fit(
+            true,
+            crate::config::VideoScaling::Fit
+        ));
+        assert!(!effective_safe_area_fit(
+            true,
+            crate::config::VideoScaling::Fill
+        ));
+        assert!(!effective_safe_area_fit(
+            true,
+            crate::config::VideoScaling::Stretch
+        ));
+        assert!(!effective_safe_area_fit(
+            true,
+            crate::config::VideoScaling::Native
+        ));
+        assert!(!effective_safe_area_fit(
+            false,
+            crate::config::VideoScaling::Fit
+        ));
     }
 
     #[test]
@@ -821,14 +886,20 @@ mod tests {
         assert_eq!(merged.left_trigger, 120);
         assert_eq!(merged.right_trigger, 200);
         assert_eq!((merged.left_stick_x, merged.left_stick_y), (12_000, -8_000));
-        assert_eq!((merged.right_stick_x, merged.right_stick_y), (-4_000, 6_000));
+        assert_eq!(
+            (merged.right_stick_x, merged.right_stick_y),
+            (-4_000, 6_000)
+        );
 
         // Releasing virtual input restores physical state cleanly rather than zeroing slot 0.
         let released =
             MobileRuntime::merge_virtual_with_physical(VirtualGamepadState::default(), phys);
         assert_eq!(released.buttons, 0x0010);
         assert_eq!(released.right_trigger, 200);
-        assert_eq!((released.left_stick_x, released.left_stick_y), (12_000, -8_000));
+        assert_eq!(
+            (released.left_stick_x, released.left_stick_y),
+            (12_000, -8_000)
+        );
     }
 
     #[test]
@@ -839,7 +910,9 @@ mod tests {
             audio_haptics_target: OutputTarget::Both,
             ..Settings::default()
         };
-        mobile.pcm_ring.try_push_interleaved(&[20_000i16; 960], 1, 48_000);
+        mobile
+            .pcm_ring
+            .try_push_interleaved(&[20_000i16; 960], 1, 48_000);
         let pads = crate::gamepad::Gamepads::default();
         let mut q = InputQueue::new(&nightjar_core::control::HostCapabilities::default());
         let vp = VideoViewport {
@@ -850,12 +923,34 @@ mod tests {
             window_w: 844.0,
             window_h: 390.0,
         };
-        mobile.tick(100, &settings, vp, (1920, 1080), false, false, true, &pads, &mut q);
+        mobile.tick(
+            100,
+            &settings,
+            vp,
+            (1920, 1080),
+            false,
+            false,
+            true,
+            &pads,
+            &mut q,
+        );
         assert!(mobile.audio_haptics_was_enabled);
 
         settings.audio_haptics = false;
-        mobile.pcm_ring.try_push_interleaved(&[20_000i16; 240], 1, 48_000);
-        mobile.tick(120, &settings, vp, (1920, 1080), false, false, true, &pads, &mut q);
+        mobile
+            .pcm_ring
+            .try_push_interleaved(&[20_000i16; 240], 1, 48_000);
+        mobile.tick(
+            120,
+            &settings,
+            vp,
+            (1920, 1080),
+            false,
+            false,
+            true,
+            &pads,
+            &mut q,
+        );
         assert!(!mobile.audio_haptics_was_enabled);
         assert_eq!(mobile.pcm_ring.buffered_len(), 0);
         assert_eq!(mobile.rumble_mixer.effective_device_amplitude(120), 0);
@@ -872,8 +967,14 @@ mod tests {
         mobile.rumble_mixer.set_device_host_amplitude(180, 100);
         assert!(mobile.device_host_rumble_or_cooldown(100));
         mobile.rumble_mixer.set_device_host_amplitude(0, 120);
-        assert!(mobile.device_host_rumble_or_cooldown(150), "within 150 ms cooldown");
-        assert!(!mobile.device_host_rumble_or_cooldown(300), "after cooldown expires");
+        assert!(
+            mobile.device_host_rumble_or_cooldown(150),
+            "within 150 ms cooldown"
+        );
+        assert!(
+            !mobile.device_host_rumble_or_cooldown(300),
+            "after cooldown expires"
+        );
         assert_eq!(mobile.rumble_mixer.effective_device_amplitude(300), 0);
     }
 }

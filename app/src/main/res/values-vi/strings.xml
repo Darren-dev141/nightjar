@@ -736,6 +736,7 @@
     <string name="title_vulkan_front_buffer">Bộ đệm trước Vulkan</string>
     <string name="summary_vulkan_front_buffer">Ở chế độ “Độ trễ thấp nhất”, PyroWave hoặc “Kết xuất qua Vulkan” cho phép vẽ trực tiếp lên hình ảnh đang hiển thị. Tắt nếu thấy xé hình hoặc dùng lớp phủ tạo khung hình.</string>
     <string name="vulkan_front_buffer_unavailable">Luồng này không dùng được bộ đệm trước. Đang dùng cách hiển thị Vulkan thông thường.</string>
+    <string name="vulkan_front_buffer_compression_unconfirmed">Trình điều khiển GPU vẫn bật nén bộ đệm khung hình. Hãy tắt Bộ đệm trước Vulkan nếu thấy lỗi hình ảnh dọc đường xé hình.</string>
     <string name="title_phase_lock">Khóa pha màn hình</string>
     <string name="summary_phase_lock">Báo thời điểm làm mới màn hình cho PC tương thích để khung hình đến ngay trước khi quét, giảm độ trễ và giật hình mà không thêm độ trễ. Giữ bật trừ khi nhịp làm mới màn hình không ổn định.</string>
     <string name="title_wifi_keepawake">Giữ Wi-Fi luôn thức</string>
@@ -1096,4 +1097,7 @@
     <string name="ws_err_upload_publication_failed">Máy chủ không thể lưu tệp này. Kiểm tra nơi lưu rồi gửi lại tệp.</string>
     <string name="ws_state_expanded">Đã mở rộng</string>
     <string name="ws_state_collapsed">Đã thu gọn</string>
+    <string name="controller_studio_rumble_test">Thử rung</string>
+    <string name="controller_studio_rumble_visual_only">Thử rung (chỉ hiển thị)</string>
+    <string name="controller_studio_rumble_unsupported_a11y">Thử rung. Tay cầm đang kết nối không hỗ trợ rung; chỉ phát hiệu ứng xem trước.</string>
 </resources>

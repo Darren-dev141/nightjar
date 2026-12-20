@@ -9,9 +9,7 @@ use super::design_tokens as t;
 use super::glass::{self, Material};
 use super::icons::{self, Icon};
 use crate::input_source::InputSource;
-use crate::theme::{
-    ON_SURFACE, ON_SURFACE_VARIANT, bold, regular, semibold,
-};
+use crate::theme::{ON_SURFACE, ON_SURFACE_VARIANT, bold, regular, semibold};
 
 /// Stable widget ID of the single active Search `TextEdit`.
 pub(super) const STAGE_SEARCH_ID: &str = "stage-search-input";
@@ -41,7 +39,11 @@ pub(super) fn dissolve_right(_screen: Rect, rect: Rect) -> Vec<Shape> {
         (rect.right_bottom(), color),
         (rect.left_bottom(), Color32::TRANSPARENT),
     ] {
-        mesh.vertices.push(Vertex { pos, uv: WHITE_UV, color });
+        mesh.vertices.push(Vertex {
+            pos,
+            uv: WHITE_UV,
+            color,
+        });
     }
     mesh.indices.extend([0, 1, 2, 0, 2, 3]);
     vec![Shape::mesh(mesh)]
@@ -68,7 +70,8 @@ pub(super) fn stage_bar(
         ui.spacing_mut().item_spacing.x = 14.0;
 
         // Back returns to the place that opened search.
-        let (close_slot, _) = ui.allocate_exact_size(Vec2::splat(t::SIZE_TOUCH_MIN), Sense::hover());
+        let (close_slot, _) =
+            ui.allocate_exact_size(Vec2::splat(t::SIZE_TOUCH_MIN), Sense::hover());
         let close_resp = ui.interact(
             close_slot,
             Id::unique("stage-search-close"),
@@ -79,11 +82,7 @@ pub(super) fn stage_bar(
             },
         );
         close_resp.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::Role::Button,
-                !blocked,
-                crate::strings::tr("Back"),
-            )
+            egui::WidgetInfo::labeled(egui::Role::Button, !blocked, crate::strings::tr("Back"))
         });
         let feel = glass::feel(&ctx, &close_resp, 1.0, 1.0);
         let r = t::RADIUS_CONTROL;
@@ -135,14 +134,11 @@ pub(super) fn stage_bar(
     // Keep a full touch target for clearing text, even beside the controller hint.
     let mut right_edge = pill_rect.right() - 16.0;
     if matches!(source, InputSource::Pad(_)) {
-        let badge_w = 34.0;
+        let badge_w = 28.0;
         let badge_rect = Rect::from_center_size(
             pos2(right_edge - badge_w / 2.0, pill_rect.center().y),
-            vec2(badge_w, 30.0),
+            vec2(badge_w, 28.0),
         );
-        let mut badge_shapes = Vec::new();
-        glass::control(&mut badge_shapes, &ctx, badge_rect, 15.0);
-        ui.painter().extend(badge_shapes);
         ui.scope_builder(egui::UiBuilder::new().max_rect(badge_rect), |ui| {
             ui.centered_and_justified(|ui| {
                 crate::glyphs::show(ui, &source.more(swap_face_buttons));
@@ -158,7 +154,9 @@ pub(super) fn stage_bar(
             Vec2::splat(target),
         );
         let clear_resp = ui.interact(clear_rect, Id::unique("stage-search-clear"), Sense::click());
-        clear_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::strings::tr("Clear search")));
+        clear_resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::strings::tr("Clear search"))
+        });
         let feel = glass::feel(&ctx, &clear_resp, 1.0, 1.0);
         if feel.hovered || feel.pressed {
             let mut hl = Vec::new();
@@ -192,10 +190,7 @@ pub(super) fn stage_bar(
 
     // Intercept ArrowDown before TextEdit consumes it so D-pad / keyboard steps cleanly into results.
     let had_focus = ctx.memory(|m| m.has_focus(field_id));
-    if !blocked
-        && had_focus
-        && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowDown))
-    {
+    if !blocked && had_focus && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowDown)) {
         ui.memory_mut(|m| m.surrender_focus(field_id));
         outcome.step_to_results = true;
     }

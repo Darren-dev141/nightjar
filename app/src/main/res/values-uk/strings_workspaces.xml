@@ -47,4 +47,7 @@
     <string name="ws_toolbar_agent_actions">Дії</string>
     <string name="ws_toolbar_agent_actions_desc">Показати або приховати недавні дії ШІ-агента</string>
     <string name="ws_toolbar_agent_feed_empty">Немає недавніх дій агента</string>
+    <string name="ws_toolbar_agent_pause">Пауза</string>
+    <string name="ws_toolbar_agent_awaiting_approval">ШІ-АГЕНТ ЗАПИТУЄ КЕРУВАННЯ</string>
+    <string name="ws_toolbar_agent_killed">ШІ-АГЕНТ ЗУПИНЕНИЙ — Аварійна зупинка активна</string>
 </resources>

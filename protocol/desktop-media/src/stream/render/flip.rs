@@ -448,7 +448,7 @@ impl Streaming {
         self.exit = Some(Exit::Ended(Some(tr(PYROWAVE_UNSHOWN).to_owned())));
     }
 
-    /// Whether `draw_overlay` has HUD, menu, toast, suspend banner, curtain, interactive HUD, or prompt meshes to draw.
+    /// Whether `draw_overlay` has HUD, menu, toast, suspend banner, curtain, interactive HUD, mute badge, or prompt meshes to draw.
     pub fn draws_overlay_meshes(&self) -> bool {
         draws_overlay_meshes(
             self.overlay_visible,
@@ -458,6 +458,7 @@ impl Streaming {
             self.curtain_down(),
             self.mic_only(),
             self.interactive_hud_visible(),
+            !self.menu_visible && self.local_audio_available() && self.stream_muted(),
             self.facts.role,
         )
     }

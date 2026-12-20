@@ -67,7 +67,10 @@ fn discovery_state_dedup_generation_and_answered_replacement() {
     );
     assert!(state.computers().is_empty());
 
-    assert_eq!(state.begin_candidate(pc_a.clone(), gen1), ProbeDecision::Probe);
+    assert_eq!(
+        state.begin_candidate(pc_a.clone(), gen1),
+        ProbeDecision::Probe
+    );
     assert_eq!(
         state.begin_candidate(pc_a.clone(), gen1),
         ProbeDecision::Duplicate
@@ -81,7 +84,10 @@ fn discovery_state_dedup_generation_and_answered_replacement() {
 
     // New session: PC at B is probed and replaces PC at A in `answered`.
     let gen2 = state.reset();
-    assert_eq!(state.begin_candidate(pc_b.clone(), gen2), ProbeDecision::Probe);
+    assert_eq!(
+        state.begin_candidate(pc_b.clone(), gen2),
+        ProbeDecision::Probe
+    );
     state.mark_answered(pc_b.clone(), gen2);
     assert_eq!(
         state.begin_candidate(other.clone(), gen2),
@@ -90,7 +96,10 @@ fn discovery_state_dedup_generation_and_answered_replacement() {
 
     // Moving back to A is probed again because answered kept only B for "PC".
     let gen3 = state.reset();
-    assert_eq!(state.begin_candidate(pc_a.clone(), gen3), ProbeDecision::Probe);
+    assert_eq!(
+        state.begin_candidate(pc_a.clone(), gen3),
+        ProbeDecision::Probe
+    );
     state.mark_answered(pc_a.clone(), gen3);
 
     // Same address in session 4 is skipped until forget_answered.
@@ -113,10 +122,16 @@ fn a_failed_recheck_only_releases_its_own_unanswered_endpoint() {
         local: Some("192.0.2.1".into()),
         v6: None,
     };
-    let new = CandidateKey { port: 48001, ..old.clone() };
+    let new = CandidateKey {
+        port: 48001,
+        ..old.clone()
+    };
     let generation = state.reset();
     for candidate in [&old, &new] {
-        assert_eq!(state.begin_candidate(candidate.clone(), generation), ProbeDecision::Probe);
+        assert_eq!(
+            state.begin_candidate(candidate.clone(), generation),
+            ProbeDecision::Probe
+        );
     }
     state.mark_answered(old.clone(), generation);
     state.mark_unreachable(&new, generation - 1);

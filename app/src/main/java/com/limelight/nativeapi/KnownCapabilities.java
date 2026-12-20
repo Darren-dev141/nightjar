@@ -5,6 +5,7 @@ import androidx.annotation.VisibleForTesting;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * The last GET /capabilities each host answered in this process, as the {@code capabilities} op returned it, for
@@ -23,14 +24,23 @@ public final class KnownCapabilities {
     static final class Read {
         final String last;
         final boolean current;
+        final boolean agentControlAllowed;
+        final long agentAuthEpoch;
+        final boolean present;
 
-        Read(String last, boolean current) {
+        Read(String last, boolean current, boolean agentControlAllowed,
+             long agentAuthEpoch, boolean present) {
             this.last = last;
             this.current = current;
+            this.agentControlAllowed = agentControlAllowed;
+            this.agentAuthEpoch = agentAuthEpoch;
+            this.present = present;
         }
     }
 
     private static final Map<String, Read> byHost = new ConcurrentHashMap<>();
+    private static final AtomicLong agentAuthEpochSeq = new AtomicLong(0L);
+    private static final AtomicLong globalAgentAuthEpoch = new AtomicLong(0L);
     private static volatile Listener listener;
     private static final CopyOnWriteArraySet<Listener> observers = new CopyOnWriteArraySet<>();
 
@@ -50,10 +60,22 @@ public final class KnownCapabilities {
         listener = newListener;
     }
 
+    private static boolean grantsAgentControl(String json) {
+        if (json == null) return false;
+        NativeCapabilities caps = NativeCapabilities.parseOptional(json);
+        return caps != null && caps.offersWorkstationAgent() && caps.hostControl && caps.launch;
+    }
+
     static Read begin(String hostUuid) {
         if (hostUuid == null) return null;
-        return byHost.compute(hostUuid, (id, prior) -> prior == null
-                ? new Read(null, false) : new Read(prior.last, prior.current));
+        return byHost.compute(hostUuid, (id, prior) -> {
+            long base = globalAgentAuthEpoch.get();
+            long epoch = prior == null ? base : Math.max(base, prior.agentAuthEpoch);
+            if (prior == null || !prior.present) {
+                return new Read(null, false, false, epoch, true);
+            }
+            return new Read(prior.last, prior.current, prior.agentControlAllowed, epoch, true);
+        });
     }
 
     @VisibleForTesting
@@ -62,9 +84,20 @@ public final class KnownCapabilities {
     }
 
     static void finish(String hostUuid, Read request, String json) {
-        if (request == null) return;
-        Read result = json == null ? new Read(request.last, false) : new Read(json, true);
-        if (!byHost.replace(hostUuid, request, result)) return;
+        if (hostUuid == null || request == null) return;
+        boolean allowsAgentControl = json != null && grantsAgentControl(json);
+        boolean[] updated = new boolean[1];
+        byHost.compute(hostUuid, (id, current) -> {
+            if (current != request) return current;
+            updated[0] = true;
+            long epoch = allowsAgentControl
+                    ? Math.max(globalAgentAuthEpoch.get(), current.agentAuthEpoch)
+                    : agentAuthEpochSeq.incrementAndGet();
+            return json == null
+                    ? new Read(request.last, false, false, epoch, true)
+                    : new Read(json, true, allowsAgentControl, epoch, true);
+        });
+        if (!updated[0]) return;
         for (Listener observer : observers) observer.onCapabilitiesRecorded(hostUuid);
         Listener active = listener;
         if (json != null && active != null) active.onCapabilitiesRecorded(hostUuid);
@@ -73,32 +106,72 @@ public final class KnownCapabilities {
     /** Existing menus can use the last known listing while offline. */
     public static String of(String hostUuid) {
         Read entry = hostUuid == null ? null : byHost.get(hostUuid);
-        return entry == null ? null : entry.last;
+        return entry == null || !entry.present ? null : entry.last;
     }
 
     /** Work requires a successful listing since the last disconnect or failed read. */
     public static String current(String hostUuid) {
         Read entry = hostUuid == null ? null : byHost.get(hostUuid);
-        return entry != null && entry.current ? entry.last : null;
+        return entry != null && entry.present && entry.current ? entry.last : null;
+    }
+
+    /**
+     * Monotonic revocation epoch for {@code hostUuid}'s workstation agent-control authorization
+     * ({@code workstation_agent}, {@code host_control} and {@code launch}). Increments
+     * synchronously at cache-mutation time whenever a capability update, failed read, disconnect,
+     * forget or clear leaves agent control revoked or absent, before asynchronous UI observers run.
+     */
+    public static long agentAuthEpoch(String hostUuid) {
+        Read entry = hostUuid == null ? null : byHost.get(hostUuid);
+        long base = globalAgentAuthEpoch.get();
+        return entry == null ? base : Math.max(base, entry.agentAuthEpoch);
+    }
+
+    /**
+     * True when {@code hostUuid} currently holds a live capabilities listing granting workstation
+     * agent control ({@code workstation_agent}, {@code host_control} and {@code launch}).
+     */
+    public static boolean agentControlAllowed(String hostUuid) {
+        Read entry = hostUuid == null ? null : byHost.get(hostUuid);
+        return entry != null && entry.present && entry.current && entry.agentControlAllowed;
     }
 
     public static void disconnected(String hostUuid) {
         if (hostUuid == null) return;
-        Read old = byHost.get(hostUuid);
-        if (old == null) return;
-        byHost.computeIfPresent(hostUuid, (id, entry) -> new Read(entry.last, false));
-        for (Listener observer : observers) observer.onCapabilitiesRecorded(hostUuid);
+        boolean[] hadEntry = new boolean[1];
+        byHost.compute(hostUuid, (id, entry) -> {
+            long epoch = agentAuthEpochSeq.incrementAndGet();
+            if (entry == null || !entry.present) {
+                return new Read(null, false, false, epoch, false);
+            }
+            hadEntry[0] = true;
+            return new Read(entry.last, false, false, epoch, true);
+        });
+        if (hadEntry[0]) {
+            for (Listener observer : observers) observer.onCapabilitiesRecorded(hostUuid);
+        }
     }
 
     /** Clears cached native capabilities when a host is forgotten or unpaired. */
     public static void forget(String hostUuid) {
-        if (hostUuid != null && byHost.remove(hostUuid) != null) {
+        if (hostUuid == null) return;
+        boolean[] hadEntry = new boolean[1];
+        byHost.compute(hostUuid, (id, entry) -> {
+            long epoch = agentAuthEpochSeq.incrementAndGet();
+            if (entry != null && entry.present) {
+                hadEntry[0] = true;
+            }
+            return new Read(null, false, false, epoch, false);
+        });
+        if (hadEntry[0]) {
             for (Listener observer : observers) observer.onCapabilitiesRecorded(hostUuid);
         }
     }
 
     @VisibleForTesting
     public static void clear() {
+        long next = agentAuthEpochSeq.incrementAndGet();
+        globalAgentAuthEpoch.accumulateAndGet(next, Math::max);
         byHost.clear();
     }
 }

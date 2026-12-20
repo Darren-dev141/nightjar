@@ -6,7 +6,13 @@ use chacha20poly1305::{ChaCha20Poly1305, KeyInit, aead::AeadInPlace};
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+
+const _: fn() = || {
+    fn assert_zeroize_on_drop<T: ZeroizeOnDrop>() {}
+    assert_zeroize_on_drop::<ChaCha20Poly1305>();
+    assert_zeroize_on_drop::<Zeroizing<[u8; 32]>>();
+};
 
 const MAGIC: &[u8; 4] = b"RWIP";
 const VERSION: u8 = 1;
@@ -191,7 +197,10 @@ impl Event {
         }
         let mut buffer = Zeroizing::new([0u8; PLAINTEXT]);
         buffer.copy_from_slice(bytes);
-        let raw: &[u8] = &buffer[..];
+        Self::decode_canonical(&buffer)
+    }
+
+    fn decode_canonical(raw: &[u8; PLAINTEXT]) -> Result<Self, Error> {
         if raw[1] != 0 {
             return Err(Error::Invalid);
         }
@@ -315,7 +324,11 @@ fn derive_key(
     mac.update(&request.first_picture.to_le_bytes());
     mac.update(&request.window.to_le_bytes());
     mac.update(&request.incarnation.to_le_bytes());
-    Zeroizing::new(mac.finalize().into_bytes().into())
+    let mut out = Zeroizing::new([0u8; 32]);
+    let mut tag = mac.finalize().into_bytes();
+    out.copy_from_slice(&tag);
+    tag.as_mut_slice().zeroize();
+    out
 }
 
 fn nonce(sequence: u64) -> [u8; 12] {
@@ -360,7 +373,7 @@ enum Role {
 /// One live route with its own derived key and counters. The key is wiped on
 /// retirement and drop; neither endpoint can clone or format the channel.
 pub struct Channel {
-    key: [u8; 32],
+    key: Zeroizing<[u8; 32]>,
     id: [u8; 16],
     generation: u64,
     role: Role,
@@ -380,37 +393,37 @@ impl Channel {
         generation: u64,
         request: Request,
     ) -> Result<(Self, Invitation), Error> {
-        let secret = Zeroizing::new(std::mem::take(secret));
+        let mut secret_buf = Zeroizing::new([0u8; 32]);
+        secret_buf.copy_from_slice(secret);
+        secret.zeroize();
         if id == [0; 16]
             || request.challenge == [0; 16]
             || generation == 0
             || request.window == 0
             || request.incarnation == 0
             || request.first_picture == 0
-            || *secret == [0; 32]
+            || *secret_buf == [0; 32]
         {
             return Err(Error::Invalid);
         }
         let attachment = attachment_digest(attachment)?;
-        let key = derive_key(&secret, id, attachment, generation, request);
-        let create = |role| {
-            let mut material = [0u8; 32];
-            material.copy_from_slice(&*key);
-            Self {
-                key: material,
-                id,
-                generation,
-                role,
-                picture: request.first_picture,
-                sent: 0,
-                received: 0,
-                retired: false,
-            }
+        let host_key = derive_key(&secret_buf, id, attachment, generation, request);
+        let mut client_key = Zeroizing::new([0u8; 32]);
+        client_key.copy_from_slice(&*host_key);
+        let create = |role, key| Self {
+            key,
+            id,
+            generation,
+            role,
+            picture: request.first_picture,
+            sent: 0,
+            received: 0,
+            retired: false,
         };
         Ok((
-            create(Role::Host),
+            create(Role::Host, host_key),
             Invitation {
-                receiver: create(Role::Client),
+                receiver: create(Role::Client, client_key),
                 attachment: Zeroizing::new(attachment),
                 request,
             },
@@ -442,28 +455,25 @@ impl Channel {
                 return Err(Error::Stale);
             }
         };
-        let mut header = [0u8; HEADER];
-        header[0..4].copy_from_slice(MAGIC);
-        header[4..8].copy_from_slice(&[VERSION, 0, 0, 0]);
-        header[8..16].copy_from_slice(&self.generation.to_le_bytes());
-        header[16..32].copy_from_slice(&self.id);
-        header[32..40].copy_from_slice(&seq.to_le_bytes());
-        header[40..48].copy_from_slice(&picture.to_le_bytes());
-        let mut ciphertext = Zeroizing::new([0u8; PLAINTEXT]);
-        ciphertext.copy_from_slice(&plaintext[..]);
-        let nonce = nonce(seq);
-        let cipher = ChaCha20Poly1305::new((&self.key).into());
-        let tag =
-            match cipher.encrypt_in_place_detached((&nonce).into(), &header, &mut ciphertext[..]) {
-                Ok(tag) => tag,
-                Err(_) => {
-                    self.retire();
-                    return Err(Error::Invalid);
-                }
-            };
         let mut record = Vec::with_capacity(RECORD);
-        record.extend_from_slice(&header);
-        record.extend_from_slice(&ciphertext[..]);
+        record.extend_from_slice(MAGIC);
+        record.extend_from_slice(&[VERSION, 0, 0, 0]);
+        record.extend_from_slice(&self.generation.to_le_bytes());
+        record.extend_from_slice(&self.id);
+        record.extend_from_slice(&seq.to_le_bytes());
+        record.extend_from_slice(&picture.to_le_bytes());
+        record.extend_from_slice(&plaintext[..]);
+        let (header, body) = record.split_at_mut(HEADER);
+        let cipher = ChaCha20Poly1305::new((&*self.key).into());
+        let nonce = nonce(seq);
+        let tag = match cipher.encrypt_in_place_detached((&nonce).into(), header, body) {
+            Ok(tag) => tag,
+            Err(_) => {
+                body.zeroize();
+                self.retire();
+                return Err(Error::Invalid);
+            }
+        };
         record.extend_from_slice(&tag);
         self.sent = seq;
         self.picture = picture;
@@ -521,12 +531,12 @@ impl Channel {
         let (encrypted, tag) = body.split_at(PLAINTEXT);
         let mut plaintext = Zeroizing::new([0u8; PLAINTEXT]);
         plaintext.copy_from_slice(encrypted);
+        let cipher = ChaCha20Poly1305::new((&*self.key).into());
         let nonce = nonce(seq);
-        let cipher = ChaCha20Poly1305::new((&self.key).into());
         cipher
             .decrypt_in_place_detached((&nonce).into(), header, &mut plaintext[..], tag.into())
             .map_err(|_| Error::Invalid)?;
-        let event = Event::decode(&plaintext[..])?;
+        let event = Event::decode_canonical(&plaintext)?;
         self.received = seq;
         self.picture = picture;
         Ok((picture, event))
@@ -898,7 +908,7 @@ mod tests {
                 Error::Invalid | Error::Stale
             ));
             assert!(host.retired);
-            assert_eq!(host.key, [0; 32]);
+            assert_eq!(*host.key, [0; 32]);
             assert_eq!(error(host.open(&record)), Error::Unavailable);
             assert_eq!(host.received, 0);
         }
@@ -916,7 +926,7 @@ mod tests {
                 .unwrap();
             assert_eq!(error(host.open(&record[..length])), Error::Invalid);
             assert!(host.retired);
-            assert_eq!(host.key, [0; 32]);
+            assert_eq!(*host.key, [0; 32]);
         }
         let (mut host, mut client) = peers();
         let record = client.seal(FIRST, Event::Release).unwrap();
@@ -1041,13 +1051,13 @@ mod tests {
         assert_eq!(picture, FIRST + 3);
         assert!(event == Event::Release);
         assert!(host.retired);
-        assert_eq!(host.key, [0; 32]);
+        assert_eq!(*host.key, [0; 32]);
         assert_eq!(error(host.open(&release)), Error::Unavailable);
 
         let (mut host2, mut client2) = peers();
         let release = client2.seal(FIRST, Event::Release).unwrap();
         assert!(client2.retired);
-        assert_eq!(client2.key, [0; 32]);
+        assert_eq!(*client2.key, [0; 32]);
         assert_eq!(
             error(client2.seal(
                 FIRST,
@@ -1060,7 +1070,7 @@ mod tests {
         );
         assert!(host2.open(&release).unwrap().1 == Event::Release);
         assert!(host2.retired);
-        assert_eq!(host2.key, [0; 32]);
+        assert_eq!(*host2.key, [0; 32]);
 
         // Rejected local encoding or stale picture does not consume a
         // sequence or retire the sender before any record was produced.
@@ -1135,7 +1145,7 @@ mod tests {
         let lower_first = client.seal(FIRST - 1, Event::Move { x: 1, y: 1 }).unwrap();
         assert_eq!(error(host.open(&lower_first)), Error::Stale);
         assert!(host.retired);
-        assert_eq!(host.key, [0; 32]);
+        assert_eq!(*host.key, [0; 32]);
 
         let (mut host, mut client) = peers();
         let first = client.seal(FIRST + 5, Event::Move { x: 2, y: 3 }).unwrap();
@@ -1170,7 +1180,7 @@ mod tests {
             Error::Stale
         );
         assert!(client.retired);
-        assert_eq!(client.key, [0; 32]);
+        assert_eq!(*client.key, [0; 32]);
         let (picture, event) = host.open(&last).unwrap();
         assert_eq!(picture, FIRST);
         assert!(
@@ -1183,7 +1193,7 @@ mod tests {
         assert_eq!(host.received, u64::MAX);
         assert_eq!(error(host.open(&last)), Error::Stale);
         assert!(host.retired);
-        assert_eq!(host.key, [0; 32]);
+        assert_eq!(*host.key, [0; 32]);
     }
 
     #[test]
@@ -1259,7 +1269,7 @@ mod tests {
             let (mut fresh_host, _) = peers();
             assert_eq!(error(fresh_host.open(&record)), Error::Invalid);
             assert!(fresh_host.retired);
-            assert_eq!(fresh_host.key, [0; 32]);
+            assert_eq!(*fresh_host.key, [0; 32]);
         }
 
         // Different binding identifiers are rejected before authentication.

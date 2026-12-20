@@ -37,7 +37,13 @@ public final class StreamMessages {
     // a dead stream. Guarded by the map itself.
     private static final Map<Context, StreamMessages> activeByContext = new HashMap<>();
 
+    /** Returns {@code true} while automatic non-fatal stream notices should stay in the status line only. */
+    public interface NoticeSuppressor {
+        boolean suppress();
+    }
+
     private final Context context;
+    private final NoticeSuppressor suppressNotices;
     private final Set<String> notes = new LinkedHashSet<>();
     private final Map<String, String> statuses = new LinkedHashMap<>();
     // When an alerted text may show again (its showing time plus ALERT_COOLDOWN_MS), keyed by text.
@@ -64,7 +70,12 @@ public final class StreamMessages {
     }
 
     public StreamMessages(Context context) {
+        this(context, () -> false);
+    }
+
+    public StreamMessages(Context context, NoticeSuppressor suppressNotices) {
         this.context = context;
+        this.suppressNotices = suppressNotices != null ? suppressNotices : () -> false;
         synchronized (activeByContext) {
             activeByContext.put(context, this);
         }
@@ -139,9 +150,11 @@ public final class StreamMessages {
     /**
      * A fact that stays true for this PC. It joins the status line, and shows once per PC when nothing
      * else shows; while something does, the PC is not marked, so a later stream says it instead.
+     * When automatic warnings/notices are suppressed, it records the status line only without toasting.
      */
     public void notice(String pcUuid, HostNotices.Notice notice, CharSequence text) {
         note(text);
+        if (suppressNotices.suppress()) return;
         if (!showing() && HostNotices.claim(context, pcUuid, notice)) {
             show(text, Toast.LENGTH_LONG);
         }
@@ -150,6 +163,7 @@ public final class StreamMessages {
     /** A fact the connection already counted once for this PC: it shows only when nothing else does. */
     public void countedNotice(CharSequence text) {
         note(text);
+        if (suppressNotices.suppress()) return;
         if (!showing()) show(text, Toast.LENGTH_LONG);
     }
 

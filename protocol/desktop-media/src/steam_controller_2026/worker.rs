@@ -100,7 +100,7 @@ pub(super) enum WorkerEvent {
     },
     Input {
         epoch: u64,
-        path: String,
+        path: Arc<str>,
         decoded: InputReport,
         at: Instant,
     },
@@ -147,7 +147,7 @@ pub(super) enum WorkerReport {
         path: String,
     },
     Input {
-        path: String,
+        path: Arc<str>,
         decoded: InputReport,
         at: Instant,
     },
@@ -165,9 +165,9 @@ impl WorkerReport {
         match self {
             Self::Linked { path, .. }
             | Self::Unlinked { path }
-            | Self::Input { path, .. }
             | Self::Battery { path, .. }
             | Self::Disconnected { path } => path,
+            Self::Input { path, .. } => path.as_ref(),
         }
     }
 }
@@ -197,7 +197,11 @@ pub(super) struct WorkerShared {
 }
 
 fn invoke_waker(shared: &WorkerShared) {
-    let waker = shared.waker.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let waker = shared
+        .waker
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
     if let Some(wake) = waker {
         wake();
     }
@@ -491,9 +495,7 @@ impl DeviceActor {
                 thread: Some(thread),
             }),
             Err(error) => {
-                eprintln!(
-                    "nightjar: SC26 device actor thread failed for {path}: {error}",
-                );
+                eprintln!("nightjar: SC26 device actor thread failed for {path}: {error}",);
                 None
             }
         }
@@ -564,7 +566,9 @@ fn run_device_actor(
     ble_keepalive_interval: Duration,
 ) {
     let mut buf = [0u8; FEATURE_REPORT_SIZE];
-    let read_slice = (ble_keepalive_interval / 4).clamp(Duration::from_millis(2), Duration::from_millis(8));
+    let path_arc: Arc<str> = Arc::from(dev.info.path.as_str());
+    let read_slice =
+        (ble_keepalive_interval / 4).clamp(Duration::from_millis(2), Duration::from_millis(8));
     let blocking_ms = i32::try_from(read_slice.as_millis()).unwrap_or(8);
 
     loop {
@@ -625,10 +629,7 @@ fn run_device_actor(
                     .send_feature_report(&sc26_hid::build_clear_digital_mappings_request());
                 let _ = dev
                     .device
-                    .send_feature_report(&sc26_hid::build_link_settings_request(
-                        true,
-                        imu_enabled,
-                    ));
+                    .send_feature_report(&sc26_hid::build_link_settings_request(true, imu_enabled));
             } else {
                 // USB and Wireless Puck also keep SETTING_STEAM_WATCHDOG_ENABLE armed so a
                 // crash recovers lizard mode; pet the watchdog without altering host-set IMU.
@@ -712,7 +713,7 @@ fn run_device_actor(
                     &shared,
                     WorkerEvent::Input {
                         epoch,
-                        path: dev.info.path.clone(),
+                        path: Arc::clone(&path_arc),
                         decoded,
                         at: Instant::now(),
                     },
@@ -1031,10 +1032,7 @@ fn run_sc26_worker(
                         let outcome =
                             open_failures.note_failed(&info.path, &error, backend.as_ref());
                         if outcome.logged {
-                            eprintln!(
-                                "nightjar: SC26 HID open failed for {}: {error}",
-                                info.path
-                            );
+                            eprintln!("nightjar: SC26 HID open failed for {}: {error}", info.path);
                         }
                         if outcome.emit_permission_notice {
                             push_worker_event(

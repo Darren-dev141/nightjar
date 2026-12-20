@@ -16,7 +16,8 @@ pub(crate) fn wake_step_at(ctx: &mut WakeContext<'_>, now: Instant) {
         return;
     };
     let (id, run) = (waking.host, waking.run);
-    ctx.hosts.set_wake_on_lan(ctx.launcher.wake_enabled_for(None));
+    ctx.hosts
+        .set_wake_on_lan(ctx.launcher.wake_enabled_for(None));
     let Some(host) = ctx.hosts.get(id) else {
         ctx.hosts.cancel_wake();
         ctx.waking.end();
@@ -124,7 +125,8 @@ pub(crate) fn on_wake_relay_done_at(
                 });
             } else {
                 // No retry is offered here, but waking can be asked again any time from the card.
-                ctx.launcher.toast(trf("Could not wake the PC: {}", &[&body]));
+                ctx.launcher
+                    .toast(trf("Could not wake the PC: {}", &[&body]));
             }
         }
     }

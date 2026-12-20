@@ -70,7 +70,8 @@ pub(super) fn duo_scaling(
     scaling: crate::config::VideoScaling,
 ) -> crate::config::VideoScaling {
     use crate::config::VideoScaling;
-    let enlarged = (area.0 as f32 / picture.0.max(1) as f32).min(area.1 as f32 / picture.1.max(1) as f32);
+    let enlarged =
+        (area.0 as f32 / picture.0.max(1) as f32).min(area.1 as f32 / picture.1.max(1) as f32);
     if scaling == VideoScaling::Fit && (1.0..=DUO_UNSCALED_UP_TO).contains(&enlarged) {
         VideoScaling::Native
     } else {

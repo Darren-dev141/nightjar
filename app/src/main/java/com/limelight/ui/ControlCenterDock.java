@@ -359,7 +359,8 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         primary.setText(inline ? null : primaryLabel);
         ViewCompat.setTooltipText(primary, inline ? primaryLabel : null);
         primary.setIconPadding(inline ? 0 : gap);
-        primary.setPaddingRelative(0, 0, 0, 0);
+        int primaryPadH = inline ? 0 : gap * 2;
+        primary.setPaddingRelative(primaryPadH, 0, primaryPadH, 0);
         primary.setLayoutParams(new LinearLayout.LayoutParams(inline ? touch : full, inline ? touch : wrap));
         LinearLayout.LayoutParams actions = new LinearLayout.LayoutParams(inline ? 0 : full, wrap, inline ? 1f : 0f);
         if (inline) actions.setMarginStart(gap);
@@ -535,6 +536,20 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         if (!capsShown) {
             capsShown = true;
             tabs.setCapsShown(true);
+            page.setCapsShown(true);
+            if (primary != null && primaryLabel != null) {
+                primary.setContentDescription(primaryLabel + ", B");
+            }
+            for (int i = 0; i < exits.getChildCount(); i++) {
+                View child = exits.getChildAt(i);
+                if (child instanceof TileGrid.Tile) {
+                    TileGrid.Tile tile = (TileGrid.Tile) child;
+                    tile.setCapShown(true);
+                    if (tile.hotkey() != null && tile.getText() != null) {
+                        tile.setContentDescription(tile.getText() + ", " + tile.hotkey());
+                    }
+                }
+            }
         }
     }
 

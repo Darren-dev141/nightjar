@@ -202,7 +202,8 @@ impl Ndl {
             let api = unsafe {
                 macro_rules! need {
                     ($sym:literal) => {
-                        *lib.get($sym).map_err(|e| format!("NDL lacks {}: {e}", stringify!($sym)))?
+                        *lib.get($sym)
+                            .map_err(|e| format!("NDL lacks {}: {e}", stringify!($sym)))?
                     };
                 }
                 Api {
@@ -262,7 +263,9 @@ impl Ndl {
             "unknown error".to_owned()
         } else {
             // SAFETY: as above.
-            unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned()
+            unsafe { CStr::from_ptr(text) }
+                .to_string_lossy()
+                .into_owned()
         }
     }
 
@@ -413,7 +416,10 @@ impl Ndl {
                 rc = unsafe { (self.api.load)(info, Some(load_callback)) };
             }
             if rc != 0 {
-                return Err(format!("The TV's decoder refused the stream: {}", self.error()));
+                return Err(format!(
+                    "The TV's decoder refused the stream: {}",
+                    self.error()
+                ));
             }
         }
         Ok(())
@@ -469,12 +475,16 @@ impl Ndl {
             AudioMode::Pcm { channels } => {
                 let mut silence = vec![0u8; usize::from(channels) * 2];
                 // SAFETY: a buffer of the stated size.
-                unsafe { (self.api.audio_play)(silence.as_mut_ptr().cast(), silence.len() as u32, 0) };
+                unsafe {
+                    (self.api.audio_play)(silence.as_mut_ptr().cast(), silence.len() as u32, 0)
+                };
             }
             AudioMode::Opus { channels: 6 } => {
                 let mut silence = OPUS_EMPTY_642;
                 // SAFETY: a valid 15-byte silent 6-channel Opus packet.
-                unsafe { (self.api.audio_play)(silence.as_mut_ptr().cast(), silence.len() as u32, 0) };
+                unsafe {
+                    (self.api.audio_play)(silence.as_mut_ptr().cast(), silence.len() as u32, 0)
+                };
             }
             AudioMode::Opus { .. } => {}
         }
@@ -560,10 +570,13 @@ impl Ndl {
         if !allow() {
             return Ok(false);
         }
+        let Ok(len) = u32::try_from(data.len()) else {
+            return Err("video frame too large".into());
+        };
         // Pass pts = 0 (free-run immediate playback, as ss4s/ndl-webos5 does) so webOS uMediaServer
         // does not engage A/V sync buffering (40–120 ms of hidden queue lag at 4K120).
-        // SAFETY: NDL reads `data.len()` bytes and copies them before returning.
-        let rc = unsafe { (self.api.video_play)(data.as_ptr().cast_mut().cast(), data.len() as u32, 0) };
+        // SAFETY: NDL reads `len` bytes and copies them before returning.
+        let rc = unsafe { (self.api.video_play)(data.as_ptr().cast_mut().cast(), len, 0) };
         if rc != 0 {
             return Err(self.error());
         }
@@ -588,7 +601,9 @@ impl Ndl {
         if !state.loaded {
             return Err("not loaded".into());
         }
-        let bytes = std::mem::size_of_val(pcm) as u32;
+        let Ok(bytes) = u32::try_from(std::mem::size_of_val(pcm)) else {
+            return Err("audio buffer too large".into());
+        };
         // Pass pts = 0 to match video free-run playback without uMediaServer A/V sync buffering.
         // SAFETY: as in `play_video`.
         let rc = unsafe { (self.api.audio_play)(pcm.as_ptr().cast_mut().cast(), bytes, 0) };
@@ -604,8 +619,11 @@ impl Ndl {
         if !state.loaded {
             return Err("not loaded".into());
         }
-        // SAFETY: NDL reads `data.len()` bytes before returning.
-        let rc = unsafe { (self.api.audio_play)(data.as_ptr().cast_mut().cast(), data.len() as u32, 0) };
+        let Ok(len) = u32::try_from(data.len()) else {
+            return Err("audio packet too large".into());
+        };
+        // SAFETY: NDL reads `len` bytes before returning.
+        let rc = unsafe { (self.api.audio_play)(data.as_ptr().cast_mut().cast(), len, 0) };
         if rc != 0 {
             return Err(self.error());
         }
@@ -636,13 +654,14 @@ impl Ndl {
             if *current == Some(info) {
                 return;
             }
-            *current = Some(info);
             if let Some(set) = self.api.set_hdr_info {
                 // SAFETY: after a load, pinned by the shared read lock.
                 if unsafe { set(info) } != 0 {
                     logf!("ndl: the TV refused the HDR metadata: {}", self.error());
+                    return;
                 }
             }
+            *current = Some(info);
             return;
         }
         let mut state = self.write();
@@ -765,7 +784,11 @@ pub(crate) mod test_support {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         VIDEO_IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
-        if VIDEO_FAIL.load(Ordering::SeqCst) { -1 } else { 0 }
+        if VIDEO_FAIL.load(Ordering::SeqCst) {
+            -1
+        } else {
+            0
+        }
     }
     unsafe extern "C" fn fake_audio_play(_data: *mut c_void, _len: u32, _pts: i64) -> c_int {
         0
@@ -862,7 +885,9 @@ mod tests {
         let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let ndl = fake_ndl();
 
-        let gen1 = ndl.load(3840, 2160, VIDEO_H265, 2).expect("load HDR stream");
+        let gen1 = ndl
+            .load(3840, 2160, VIDEO_H265, 2)
+            .expect("load HDR stream");
         let hdr = HdrInfo {
             max_display_mastering_luminance: 10_000_000,
             transfer_characteristics: 16,
@@ -874,9 +899,15 @@ mod tests {
         assert_eq!(HDR_CALLS.load(Ordering::SeqCst), 1);
 
         // Next stream loads without explicit unload (e.g. interrupted stream) — must NOT re-apply HDR.
-        let gen2 = ndl.load(1920, 1080, VIDEO_H264, 2).expect("load SDR stream");
+        let gen2 = ndl
+            .load(1920, 1080, VIDEO_H264, 2)
+            .expect("load SDR stream");
         assert!(gen2 > gen1);
-        assert_eq!(HDR_CALLS.load(Ordering::SeqCst), 1, "stale HDR must not be re-applied on new load");
+        assert_eq!(
+            HDR_CALLS.load(Ordering::SeqCst),
+            1,
+            "stale HDR must not be re-applied on new load"
+        );
         assert!(ndl.read().hdr.lock().unwrap().is_none());
     }
 
@@ -917,7 +948,11 @@ mod tests {
         let ndl_unload = Arc::clone(&ndl);
         let unload_thread = std::thread::spawn(move || ndl_unload.unload_generation(generation));
         std::thread::sleep(std::time::Duration::from_millis(20));
-        assert_eq!(UNLOAD_CALLS.load(Ordering::SeqCst), 0, "unload must wait for in-flight play_video");
+        assert_eq!(
+            UNLOAD_CALLS.load(Ordering::SeqCst),
+            0,
+            "unload must wait for in-flight play_video"
+        );
 
         BLOCK_VIDEO.store(false, Ordering::SeqCst);
         video_thread.join().expect("video join");
@@ -992,7 +1027,9 @@ mod tests {
 
         // If a firmware refuses Opus load, NDL falls back cleanly to PCM without failing the stream.
         REJECT_OPUS_LOAD.store(true, Ordering::SeqCst);
-        let gen2 = ndl.load(3840, 2160, VIDEO_H265, 6).expect("fallback to pcm");
+        let gen2 = ndl
+            .load(3840, 2160, VIDEO_H265, 6)
+            .expect("fallback to pcm");
         assert!(gen2 > gen1);
         assert_eq!(ndl.audio_mode(), AudioMode::Pcm { channels: 6 });
         assert_eq!(LAST_AUDIO_TYPE.load(Ordering::SeqCst), AUDIO_PCM);
@@ -1004,7 +1041,9 @@ mod tests {
 
         // If webOS 7+ firmware refuses BOTH 5.1 Opus and 6ch PCM, NDL falls all the way back to 2ch PCM.
         REJECT_PCM_6CH_LOAD.store(true, Ordering::SeqCst);
-        let gen3 = ndl.load(3840, 2160, VIDEO_H265, 6).expect("fallback to stereo pcm");
+        let gen3 = ndl
+            .load(3840, 2160, VIDEO_H265, 6)
+            .expect("fallback to stereo pcm");
         assert!(gen3 > gen2);
         assert_eq!(ndl.audio_mode(), AudioMode::Pcm { channels: 2 });
         assert_eq!(LAST_AUDIO_TYPE.load(Ordering::SeqCst), AUDIO_PCM);
@@ -1045,5 +1084,46 @@ mod tests {
             assert_eq!(handle.join().unwrap(), "serialized error");
         }
         assert_eq!(MAX_IN_FLIGHT.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn failed_hdr_update_does_not_cache_metadata_and_suppress_retry() {
+        use std::sync::atomic::AtomicBool;
+        static HDR_FAIL: AtomicBool = AtomicBool::new(true);
+        unsafe extern "C" fn maybe_fail_hdr(_hdr: HdrInfo) -> c_int {
+            HDR_CALLS.fetch_add(1, Ordering::SeqCst);
+            if HDR_FAIL.load(Ordering::SeqCst) {
+                -1
+            } else {
+                0
+            }
+        }
+
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        HDR_FAIL.store(true, Ordering::SeqCst);
+        let mut ndl = fake_ndl();
+        ndl.api.set_hdr_info = Some(maybe_fail_hdr);
+        let generation = ndl.load(1920, 1080, VIDEO_H265, 2).expect("load");
+        let hdr = HdrInfo {
+            max_display_mastering_luminance: 10_000_000,
+            transfer_characteristics: 16,
+            color_primaries: 9,
+            matrix_coeffs: 9,
+            ..Default::default()
+        };
+
+        ndl.set_hdr_generation(generation, Some(hdr));
+        assert_eq!(HDR_CALLS.load(Ordering::SeqCst), 1);
+        assert!(ndl.read().hdr.lock().unwrap().is_none());
+
+        // Retry after transient refusal must re-invoke `set_hdr_info` and cache on success.
+        HDR_FAIL.store(false, Ordering::SeqCst);
+        ndl.set_hdr_generation(generation, Some(hdr));
+        assert_eq!(HDR_CALLS.load(Ordering::SeqCst), 2);
+        assert_eq!(*ndl.read().hdr.lock().unwrap(), Some(hdr));
+
+        // Identical metadata already applied is deduplicated.
+        ndl.set_hdr_generation(generation, Some(hdr));
+        assert_eq!(HDR_CALLS.load(Ordering::SeqCst), 2);
     }
 }

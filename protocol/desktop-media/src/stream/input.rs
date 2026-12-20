@@ -443,7 +443,11 @@ impl Streaming {
                             return;
                         }
                         self.direct_motion.note_human_input();
-                        if b.down && !self.curtain_down() && !self.virtual_keyboard_visible {
+                        if b.down
+                            && !self.curtain_down()
+                            && !self.virtual_keyboard_visible
+                            && !self.radial_wheel_visible
+                        {
                             if self.facts.role == AppRole::RemoteMonitor {
                                 self.show_toast(tr(
                                     "Remote Monitor is view-only. Use Desktop for mouse and keyboard.",

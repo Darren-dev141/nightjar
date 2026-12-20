@@ -99,15 +99,58 @@ impl Canceller {
         if channels == 0 {
             return;
         }
-        let mut reference = lock(&self.reference);
-        for frame in pcm.chunks_exact(channels) {
-            let sum: i32 = frame.iter().map(|&s| i32::from(s)).sum();
-            reference.queued.push_back((sum / channels as i32) as i16);
+        let total_frames = pcm.len() / channels;
+        if total_frames == 0 {
+            lock(&self.reference).output_ms = output_ms.max(0);
+            return;
         }
-        let excess = reference.queued.len().saturating_sub(MAX_QUEUED);
-        reference.queued.drain(..excess);
-        reference.output_ms = output_ms.max(0);
-        reference.heard |= pcm.len() >= channels;
+        // Any prefix beyond MAX_QUEUED would be drained immediately; skip downmixing it.
+        let keep_frames = total_frames.min(MAX_QUEUED);
+        let skip_frames = total_frames - keep_frames;
+        let active_pcm = &pcm[skip_frames * channels..(skip_frames + keep_frames) * channels];
+
+        if channels == 1 {
+            let mut reference = lock(&self.reference);
+            if keep_frames == MAX_QUEUED {
+                reference.queued.clear();
+            }
+            reference.queued.extend(active_pcm);
+            let excess = reference.queued.len().saturating_sub(MAX_QUEUED);
+            if excess > 0 {
+                reference.queued.drain(..excess);
+            }
+            reference.output_ms = output_ms.max(0);
+            reference.heard = true;
+            return;
+        }
+
+        // Downmix outside the reference mutex in stack chunks (960 frames = 20 ms @ 48 kHz)
+        // using constant-divisor specializations to avoid runtime integer division.
+        const CHUNK_FRAMES: usize = 960;
+        let mut stack = [0i16; CHUNK_FRAMES];
+        let mut remaining = active_pcm;
+        let mut first_chunk = true;
+        while !remaining.is_empty() {
+            let chunk_frames = (remaining.len() / channels).min(CHUNK_FRAMES);
+            let chunk_samples = chunk_frames * channels;
+            let (head, tail) = remaining.split_at(chunk_samples);
+            remaining = tail;
+            let mono = &mut stack[..chunk_frames];
+            downmix_to_mono(head, channels, mono);
+
+            let mut reference = lock(&self.reference);
+            if first_chunk && keep_frames == MAX_QUEUED {
+                reference.queued.clear();
+            }
+            first_chunk = false;
+            reference.queued.extend(&*mono);
+            let excess = reference.queued.len().saturating_sub(MAX_QUEUED);
+            if excess > 0 {
+                reference.queued.drain(..excess);
+            }
+            reference.output_ms = output_ms.max(0);
+            reference.heard = true;
+        }
     }
 
     /// Drops the queued sound: the microphone starts reading again after a pause, and what
@@ -157,6 +200,47 @@ impl Canceller {
         let processing = lock(&self.processing);
         let stats = processing.apm.statistics();
         (stats.echo_return_loss_enhancement, stats.delay_ms, heard)
+    }
+}
+
+fn downmix_to_mono(pcm: &[i16], channels: usize, out: &mut [i16]) {
+    match channels {
+        2 => {
+            for (dst, frame) in out.iter_mut().zip(pcm.as_chunks::<2>().0) {
+                *dst = ((i32::from(frame[0]) + i32::from(frame[1])) / 2) as i16;
+            }
+        }
+        6 => {
+            for (dst, frame) in out.iter_mut().zip(pcm.as_chunks::<6>().0) {
+                let sum = i32::from(frame[0])
+                    + i32::from(frame[1])
+                    + i32::from(frame[2])
+                    + i32::from(frame[3])
+                    + i32::from(frame[4])
+                    + i32::from(frame[5]);
+                *dst = (sum / 6) as i16;
+            }
+        }
+        8 => {
+            for (dst, frame) in out.iter_mut().zip(pcm.as_chunks::<8>().0) {
+                let sum = i32::from(frame[0])
+                    + i32::from(frame[1])
+                    + i32::from(frame[2])
+                    + i32::from(frame[3])
+                    + i32::from(frame[4])
+                    + i32::from(frame[5])
+                    + i32::from(frame[6])
+                    + i32::from(frame[7]);
+                *dst = (sum / 8) as i16;
+            }
+        }
+        _ => {
+            let ch = channels as i32;
+            for (dst, frame) in out.iter_mut().zip(pcm.chunks_exact(channels)) {
+                let sum: i32 = frame.iter().map(|&s| i32::from(s)).sum();
+                *dst = (sum / ch) as i16;
+            }
+        }
     }
 }
 
@@ -217,7 +301,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_echoReference
             return;
         };
         samples.resize(length as usize, 0);
-        if crate::bridge::read_shorts(&env, &pcm, samples.as_mut_slice()) {
+        if crate::bridge::read_shorts_unchecked(&env, &pcm, samples.as_mut_slice()) {
             canceller.reference(samples.as_slice(), channels as usize, output_ms);
         }
     });
@@ -243,9 +327,9 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_echoProcess(
             return JNI_FALSE;
         };
         frame.resize(samples as usize, 0);
-        let done = crate::bridge::read_shorts(&env, &pcm, frame.as_mut_slice())
+        let done = crate::bridge::read_shorts_unchecked(&env, &pcm, frame.as_mut_slice())
             && canceller.process(frame.as_mut_slice())
-            && crate::bridge::write_shorts(&env, &pcm, frame.as_slice());
+            && crate::bridge::write_shorts_unchecked(&env, &pcm, frame.as_slice());
         if done { JNI_TRUE } else { JNI_FALSE }
     })
 }
@@ -467,6 +551,31 @@ mod tests {
             vec![200, -100]
         );
         assert_eq!(reference.output_ms, 12);
+    }
+
+    #[test]
+    fn downmix_specializations_match_scalar_division_across_channel_counts() {
+        for channels in [1usize, 2, 4, 6, 8, 12] {
+            let frames = 240;
+            let pcm: Vec<i16> = (0..frames * channels)
+                .map(|i| ((i as i32 * 997) % 65_535 - 32_767) as i16)
+                .collect();
+            let canceller = Canceller::new();
+            canceller.reference(&pcm, channels, 15);
+            let actual: Vec<i16> = canceller
+                .reference
+                .lock()
+                .unwrap()
+                .queued
+                .iter()
+                .copied()
+                .collect();
+            let expected: Vec<i16> = pcm
+                .chunks_exact(channels)
+                .map(|f| (f.iter().map(|&s| i32::from(s)).sum::<i32>() / channels as i32) as i16)
+                .collect();
+            assert_eq!(actual, expected, "channels={channels}");
+        }
     }
 
     #[test]

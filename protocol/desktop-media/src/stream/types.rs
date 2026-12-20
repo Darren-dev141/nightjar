@@ -5,16 +5,17 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use nightjar_core::http::{App, AppRole, Availability, ClientIdentity, NativeCapabilities, ServerInfo};
+use nightjar_core::http::{
+    App, AppRole, Availability, ClientIdentity, NativeCapabilities, ServerInfo,
+};
 use nightjar_core::session::Session;
 use rubylight_protocol::control::Reconfigure;
 
 use super::{
-    color_probe, overlay, pipeline, present::PacingMode, rate_change, recovery,
-    MSG_HOST_NOT_PNG, MSG_HOST_UNCONVERTIBLE_IMAGE,
-    MSG_HOST_UNREADABLE_IMAGE, MSG_IMAGE_CLIPBOARD_FORBIDDEN, MSG_IMAGE_CLIPBOARD_NO_ANSWER,
-    MSG_IMAGE_TOO_LARGE, MSG_LOCAL_NOT_PNG, MSG_SHORTCUT_NEEDS_SYSTEM_KEYS,
-    MSG_SHORTCUT_NOT_TAKING_INPUT,
+    MSG_HOST_NOT_PNG, MSG_HOST_UNCONVERTIBLE_IMAGE, MSG_HOST_UNREADABLE_IMAGE,
+    MSG_IMAGE_CLIPBOARD_FORBIDDEN, MSG_IMAGE_CLIPBOARD_NO_ANSWER, MSG_IMAGE_TOO_LARGE,
+    MSG_LOCAL_NOT_PNG, MSG_SHORTCUT_NEEDS_SYSTEM_KEYS, MSG_SHORTCUT_NOT_TAKING_INPUT, color_probe,
+    overlay, pipeline, present::PacingMode, rate_change, recovery,
 };
 use crate::config::{HostRecord, OverlayCorner, OverlayMode, QualityMode, Settings};
 use crate::media::Hardware;
@@ -232,7 +233,8 @@ pub struct Facts {
     pub wireless: bool,
     /// Host negotiated Wi-Fi radio keep-awake (`a=x-rl-video[0].wifiKeepAwake`) at launch.
     pub wifi_keepawake_active: bool,
-    #[cfg_attr(not(windows), allow(dead_code))] pub wlan_streaming: bool,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub wlan_streaming: bool,
 }
 
 /// Why a stream ended.
@@ -311,7 +313,11 @@ pub enum SheetChord {
 
 /// The chord's step for the menu's state; `session_page` is whether the Session page is open and
 /// busy. The sheet draws only without the Session page, so the chord there leaves the page for it.
-pub fn sheet_chord(menu_visible: bool, sheet: Option<Sheet>, session_page: Option<bool>) -> SheetChord {
+pub fn sheet_chord(
+    menu_visible: bool,
+    sheet: Option<Sheet>,
+    session_page: Option<bool>,
+) -> SheetChord {
     if !menu_visible {
         return SheetChord::Open(Sheet::FromChord);
     }
@@ -323,7 +329,10 @@ pub fn sheet_chord(menu_visible: bool, sheet: Option<Sheet>, session_page: Optio
 }
 
 /// What the main loop should do next.
-pub enum Wait { Now, For(Duration) }
+pub enum Wait {
+    Now,
+    For(Duration),
+}
 
 const TEARDOWN_PENDING: u8 = 0;
 const TEARDOWN_CLEAN: u8 = 1;
@@ -453,13 +462,20 @@ pub fn spawn_background_checked(work: impl FnOnce() -> bool + Send + 'static) ->
     let spawned = std::thread::Builder::new()
         .name("nightjar teardown".into())
         .spawn(move || {
-            let work = taken.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+            let work = taken
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
             let clean = match work {
                 Some(work) => work(),
                 None => true,
             };
             worker_outcome.store(
-                if clean { TEARDOWN_CLEAN } else { TEARDOWN_ABANDONED },
+                if clean {
+                    TEARDOWN_CLEAN
+                } else {
+                    TEARDOWN_ABANDONED
+                },
                 Ordering::Release,
             );
             clean
@@ -476,7 +492,10 @@ pub fn spawn_background_checked(work: impl FnOnce() -> bool + Send + 'static) ->
                  session it owns instead of stopping it on the UI thread — restart \
                  Nightjar so the wedged session ends with the process"
             );
-            let work = work.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+            let work = work
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
             if let Some(work) = work {
                 std::mem::forget(work);
             }
@@ -503,7 +522,9 @@ pub const LATENCY_CSV: &str = "nightjar-latency.csv";
 
 /// The once-a-second measurements as CSV, with their header.
 pub(super) fn statistics_csv(rows: &VecDeque<String>) -> String {
-    let mut csv = String::from("elapsed_ms,received_fps,decoded_fps,shown_fps,loss_percent,rtt_ms,decode_ms,render_ms,host_to_network_ms,latency_ms,bitrate_kbps\n");
+    let mut csv = String::from(
+        "elapsed_ms,received_fps,decoded_fps,shown_fps,loss_percent,rtt_ms,decode_ms,render_ms,host_to_network_ms,latency_ms,bitrate_kbps\n",
+    );
     for row in rows {
         csv.push_str(row);
     }
@@ -527,17 +548,31 @@ pub(super) fn image_error(error: nightjar_core::http::ImageClipboardError, send:
 
 /// Whether something automatic owns the bitrate, so the doctor's trial stays out of its way:
 /// the PC's adaptive bitrate, automatic quality, or the client-hint controller over 0x553C.
-pub(super) fn bitrate_automatic(adaptive_bitrate: bool, quality_mode: QualityMode, rate_change: Option<&rate_change::RateChange>) -> bool {
-    adaptive_bitrate || quality_mode != QualityMode::Off || rate_change.is_some_and(|rates| rates.hint_active())
+pub(super) fn bitrate_automatic(
+    adaptive_bitrate: bool,
+    quality_mode: QualityMode,
+    rate_change: Option<&rate_change::RateChange>,
+) -> bool {
+    adaptive_bitrate
+        || quality_mode != QualityMode::Off
+        || rate_change.is_some_and(|rates| rates.hint_active())
 }
 
 /// Why a shortcut cannot go to the PC now, as its toast says it; `None` sends it. A shortcut
 /// picked while the window had lost focus used to vanish without a word.
-pub(super) fn shortcut_refusal(ready: bool, system_keys: bool, keys: &[String]) -> Option<&'static str> {
+pub(super) fn shortcut_refusal(
+    ready: bool,
+    system_keys: bool,
+    keys: &[String],
+) -> Option<&'static str> {
     if !ready {
         return Some(MSG_SHORTCUT_NOT_TAKING_INPUT);
     }
-    if !system_keys && keys.iter().any(|key| matches!(crate::shortcuts::key_code(key), Some(0x5B | 0x5C))) {
+    if !system_keys
+        && keys
+            .iter()
+            .any(|key| matches!(crate::shortcuts::key_code(key), Some(0x5B | 0x5C)))
+    {
         return Some(MSG_SHORTCUT_NEEDS_SYSTEM_KEYS);
     }
     None
@@ -549,8 +584,17 @@ pub type OverlayChange = (Option<bool>, Option<OverlayMode>, Option<OverlayCorne
 
 /// What differs between the overlay the settings keep and the one on the stream; `None` when
 /// nothing does.
-pub(super) fn overlay_change(kept: (bool, OverlayMode, OverlayCorner), now: (bool, OverlayMode, OverlayCorner)) -> Option<OverlayChange> {
-    (now != kept).then(|| ((now.0 != kept.0).then_some(now.0), (now.1 != kept.1).then_some(now.1), (now.2 != kept.2).then_some(now.2)))
+pub(super) fn overlay_change(
+    kept: (bool, OverlayMode, OverlayCorner),
+    now: (bool, OverlayMode, OverlayCorner),
+) -> Option<OverlayChange> {
+    (now != kept).then(|| {
+        (
+            (now.0 != kept.0).then_some(now.0),
+            (now.1 != kept.1).then_some(now.1),
+            (now.2 != kept.2).then_some(now.2),
+        )
+    })
 }
 
 /// How long a stream's notice shows (the lost-network notice stays until a network returns).
@@ -562,7 +606,11 @@ pub const TOAST_SHOWN: Duration = Duration::from_secs(4);
 pub(super) fn joined_toast(showing: Option<(&str, Duration)>, text: &str) -> String {
     match showing {
         Some((shown, age)) if age <= TOAST_SHOWN && !shown.is_empty() => {
-            if shown.lines().any(|line| line == text) { shown.to_owned() } else { format!("{shown}\n{text}") }
+            if shown.lines().any(|line| line == text) {
+                shown.to_owned()
+            } else {
+                format!("{shown}\n{text}")
+            }
         }
         _ => text.to_owned(),
     }

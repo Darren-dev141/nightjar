@@ -51,7 +51,6 @@
     "image_clipboard": "unknown",
     "shared_folders": "unknown",
     "coop": "unknown",
-    "neural_frame_generation": "unknown",
     "mic_only": "unknown",
     "continue_here": "unknown",
     "pc_restart": "unknown",
@@ -78,6 +77,10 @@
     "workstation_workspaces": "unknown",
     "workstation_control": "unknown",
     "pairing_guide": "unsupported",
-    "wifi_keep_awake": "unsupported"
+    "wifi_keep_awake": "unsupported",
+    "privacy_curtain": "unknown",
+    "monitor_switch": "unknown",
+    "dvr_download": "unknown",
+    "workstation_agent": "unknown"
   }
 }

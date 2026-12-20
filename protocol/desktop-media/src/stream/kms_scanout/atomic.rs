@@ -222,18 +222,29 @@ impl Scanout {
             mode_blob,
             false,
         ) {
-            Ok((sets, hdr_blob)) => match card.commit(&sets, drm::ATOMIC_ALLOW_MODESET) {
-                Ok(()) => {
-                    engaged.hdr_blob = hdr_blob;
-                    Ok(())
-                }
-                Err(e) => {
-                    if let Some(blob) = hdr_blob {
-                        card.destroy_blob(blob);
+            Ok((sets, hdr_blob)) => {
+                // `engage_sets` populates `engaged.restore` with `HDR_OUTPUT_METADATA`'s raw
+                // pre-stream blob ID, so clone it NOW before `card.commit` can free the old blob.
+                let _ = Self::clone_hdr_restore_blob(
+                    card,
+                    self.output.connector_id,
+                    &engaged.snapshot.connector,
+                    &mut engaged.restore,
+                    &mut engaged.blobs,
+                );
+                match card.commit(&sets, drm::ATOMIC_ALLOW_MODESET) {
+                    Ok(()) => {
+                        engaged.hdr_blob = hdr_blob;
+                        Ok(())
                     }
-                    Err(format!("the card refused the stream's first commit: {e}"))
+                    Err(e) => {
+                        if let Some(blob) = hdr_blob {
+                            card.destroy_blob(blob);
+                        }
+                        Err(format!("the card refused the stream's first commit: {e}"))
+                    }
                 }
-            },
+            }
             Err(e) => Err(e),
         };
         if let Err(why) = committed {
@@ -261,7 +272,15 @@ impl Scanout {
                         entry.2 = u64::from(blob);
                     }
                 }
-                (_, Err(e)) => eprintln!(
+                (Some(prop), Err(e)) => {
+                    eprintln!(
+                        "nightjar: kms: the display mode to go back to cannot be made ({e}); omitting stale MODE_ID from restore"
+                    );
+                    engaged
+                        .restore
+                        .retain(|(o, p, _)| !(*o == self.output.crtc_id && *p == prop));
+                }
+                (None, Err(e)) => eprintln!(
                     "nightjar: kms: the display mode to go back to cannot be made ({e}); the old one is asked for"
                 ),
                 (None, Ok(blob)) => card.destroy_blob(blob),
@@ -546,6 +565,51 @@ impl Scanout {
             Self::put(engaged, output, sets, set.object, set.name, value);
         }
         Ok(hdr_blob)
+    }
+
+    /// Clones a non-zero pre-commit `HDR_OUTPUT_METADATA` blob into an owned blob before the
+    /// engaging atomic commit frees the original kernel blob ID; if cloning fails, removes the
+    /// stale ID from `restore` so restoring never fails with `ENOENT`.
+    pub(crate) fn clone_hdr_restore_blob(
+        card: &drm::Card,
+        connector_id: u32,
+        connector_props: &drm::Props,
+        restore: &mut Vec<(u32, u32, u64)>,
+        owned_blobs: &mut Vec<u32>,
+    ) -> Option<u32> {
+        let (hdr_prop, before) = connector_props
+            .get("HDR_OUTPUT_METADATA")
+            .map(|(info, v)| (info.id, *v))?;
+        if before == 0
+            || !restore
+                .iter()
+                .any(|(o, p, _)| *o == connector_id && *p == hdr_prop)
+        {
+            return None;
+        }
+        let cloned = u32::try_from(before)
+            .ok()
+            .and_then(|id| card.blob(id).ok())
+            .and_then(|bytes| card.create_blob(&bytes).ok());
+        match cloned {
+            Some(blob) => {
+                owned_blobs.push(blob);
+                for entry in restore
+                    .iter_mut()
+                    .filter(|(o, p, _)| *o == connector_id && *p == hdr_prop)
+                {
+                    entry.2 = u64::from(blob);
+                }
+                Some(blob)
+            }
+            None => {
+                eprintln!(
+                    "nightjar: kms: previous HDR_OUTPUT_METADATA blob {before} could not be cloned; omitting from atomic restore"
+                );
+                restore.retain(|(o, p, _)| !(*o == connector_id && *p == hdr_prop));
+                None
+            }
+        }
     }
 
     /// The engaging commit: mode, stream properties, zpos, the picture plane with the first

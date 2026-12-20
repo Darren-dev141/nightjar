@@ -446,6 +446,150 @@ public final class NativeApiClient {
         call("session.curtain.dismiss", "");
     }
 
+    /** Reads the host's physical monitor privacy curtain state ({@code session.privacy_curtain}). */
+    public NativePrivacyCurtain.Status privacyCurtain() throws NativeApiException {
+        try {
+            return NativePrivacyCurtain.Status.parse(call("session.privacy_curtain", ""));
+        } catch (Json.SyntaxException e) {
+            throw malformed("privacy curtain", e);
+        }
+    }
+
+    /** Updates the host's physical monitor privacy curtain mode ({@code session.privacy_curtain.set}). */
+    public NativePrivacyCurtain.Status setPrivacyCurtain(NativePrivacyCurtain.Mode mode) throws NativeApiException {
+        if (mode == null || mode == NativePrivacyCurtain.Mode.UNKNOWN) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "privacy curtain: mode must be off, blank, or poster");
+        }
+        try {
+            return NativePrivacyCurtain.Status.parse(
+                    call("session.privacy_curtain.set", Json.obj().put("mode", mode.wire).toString()));
+        } catch (Json.SyntaxException e) {
+            throw malformed("privacy curtain", e);
+        }
+    }
+
+    /** Lists active host displays for live mid-stream monitor switching ({@code session.displays}). */
+    public NativeDisplays.Response sessionDisplays() throws NativeApiException {
+        try {
+            return NativeDisplays.Response.parse(call("session.displays", ""));
+        } catch (Json.SyntaxException e) {
+            throw malformed("session displays", e);
+        }
+    }
+
+    /** Moves the caller's eligible active stream to {@code displayName} ({@code session.displays.switch}). */
+    public NativeDisplays.Response switchSessionDisplay(String displayName) throws NativeApiException {
+        if (displayName == null || displayName.trim().isEmpty()) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "monitor switch: display name must not be empty");
+        }
+        try {
+            return NativeDisplays.Response.parse(
+                    call("session.displays.switch", Json.obj().put("name", displayName.trim()).toString()));
+        } catch (Json.SyntaxException e) {
+            throw malformed("session displays", e);
+        }
+    }
+
+    /** Reads host AI agent HUD status ({@code GET /api/native/v1/workstation/agent}). */
+    public NativeWorkstationAgent.Status workstationAgentStatus() throws NativeApiException {
+        try {
+            return NativeWorkstationAgent.Status.parse(decode(transport.workstationAgentStatus(host)));
+        } catch (Json.SyntaxException e) {
+            throw malformed("workstation agent", e);
+        }
+    }
+
+    /** Runs a host AI agent supervision action ({@code POST /api/native/v1/workstation/agent}). */
+    public NativeWorkstationAgent.Status workstationAgentAction(
+            NativeWorkstationAgent.Action action) throws NativeApiException {
+        return workstationAgentAction(action, null);
+    }
+
+    /**
+     * Runs a host AI agent supervision action ({@code POST /api/native/v1/workstation/agent}),
+     * binding {@link NativeWorkstationAgent.Action#APPROVE} to the pending request generation ID.
+     */
+    public NativeWorkstationAgent.Status workstationAgentAction(
+            NativeWorkstationAgent.Action action, String requestId) throws NativeApiException {
+        if (action == null) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "workstation agent: missing action");
+        }
+        String normalizedId = requestId == null ? null : requestId.trim();
+        if (normalizedId != null && normalizedId.isEmpty()) {
+            normalizedId = null;
+        }
+        if (action == NativeWorkstationAgent.Action.APPROVE && normalizedId == null) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "workstation agent: approve requires a non-empty pending request_id");
+        }
+        String payloadId = action == NativeWorkstationAgent.Action.APPROVE ? normalizedId : null;
+        try {
+            return NativeWorkstationAgent.Status.parse(
+                    decode(transport.workstationAgentAction(host, action.wire, payloadId)));
+        } catch (Json.SyntaxException e) {
+            throw malformed("workstation agent", e);
+        }
+    }
+
+    /** Pages saved DVR clips on the host ({@code dvr.clips}), newest first. */
+    public NativeDvrClips.ClipPage dvrClips(int limit, String cursor) throws NativeApiException {
+        Json.Obj query = Json.obj();
+        if (limit > 0) query.put("limit", limit);
+        if (cursor != null && !cursor.isEmpty()) query.put("cursor", cursor);
+        String arg = query.keys().hasNext() ? query.toString() : "";
+        try {
+            return NativeDvrClips.ClipPage.parse(call("dvr.clips", arg));
+        } catch (Json.SyntaxException e) {
+            throw malformed("dvr clips", e);
+        }
+    }
+
+    /** Creates a per-transfer cancellation handle for {@link #downloadDvrClip}. */
+    public NativeApiTransport.DvrDownloadHandle createDvrDownloadHandle() {
+        return transport.createDvrDownloadHandle();
+    }
+
+    /** Downloads one saved DVR clip MP4 to {@code destPath} ({@code dvr.clips.download}). */
+    public NativeDvrClips.DownloadResult downloadDvrClip(String id, String destPath) throws NativeApiException {
+        return downloadDvrClip(id, destPath, null, null);
+    }
+
+    /**
+     * Downloads one saved DVR clip MP4 to {@code destPath} ({@code dvr.clips.download}) with
+     * optional throttled byte progress and per-transfer cancellation.
+     */
+    public NativeDvrClips.DownloadResult downloadDvrClip(
+            String id, String destPath,
+            NativeApiTransport.DvrDownloadHandle handle,
+            NativeApiTransport.DvrDownloadProgress progress) throws NativeApiException {
+        if (!NativeDvrClips.isValidClipId(id)) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "dvr download: invalid clip id");
+        }
+        if (destPath == null || destPath.trim().isEmpty()) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "dvr download: dest_path must not be empty");
+        }
+        try {
+            String reply = transport.downloadDvrClip(host, id, destPath.trim(), handle, progress);
+            return NativeDvrClips.DownloadResult.parse(decode(reply, true));
+        } catch (Json.SyntaxException e) {
+            throw malformed("dvr download", e);
+        }
+    }
+
+    /** Deletes one saved DVR clip on the host ({@code dvr.clips.delete}); requires Host control. */
+    public void deleteDvrClip(String id) throws NativeApiException {
+        if (!NativeDvrClips.isValidClipId(id)) {
+            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT,
+                    "dvr delete: invalid clip id");
+        }
+        call("dvr.clips.delete", Json.obj().put("id", id).toString());
+    }
+
     private NativeQuickSuspend quickSuspend(String op) throws NativeApiException {
         try {
             return NativeQuickSuspend.parse(call(op, ""));
@@ -480,30 +624,6 @@ public final class NativeApiClient {
             return NativeStreamDoctor.parse(call(op, argument));
         } catch (Json.SyntaxException e) {
             throw malformed("stream doctor", e);
-        }
-    }
-
-    /** A game's Neural Rendering switches; {@code app} is the library's app id. */
-    public NativeNeural neural(String app) throws NativeApiException {
-        try {
-            return NativeNeural.parse(call("neural", app));
-        } catch (Json.SyntaxException e) {
-            throw malformed("Neural Rendering", e);
-        }
-    }
-
-    /** Turns the game's frame generation on or off; needs View streams and Host control. */
-    public NativeNeural writeNeural(String app, boolean on, boolean acceptNotice) throws NativeApiException {
-        String body;
-        try {
-            body = NativeNeural.writeJson(app, on, acceptNotice);
-        } catch (Json.SyntaxException e) {
-            throw new NativeApiException(NativeApiException.Kind.INVALID_ARGUMENT, "Neural write: " + e.getMessage());
-        }
-        try {
-            return NativeNeural.parse(call("neural.write", body));
-        } catch (Json.SyntaxException e) {
-            throw malformed("Neural Rendering", e);
         }
     }
 

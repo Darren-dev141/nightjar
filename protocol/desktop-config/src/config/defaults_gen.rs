@@ -74,6 +74,7 @@ pub const DESKTOP_SETTING_KEYS: &[&str] = &[
     "gamepad_menu_combo",
     "stream_menu_buttons",
     "controller_mouse",
+    "gamepad_radial_wheel",
     "analog_scrolling",
     "mouse_fixed_step",
     "mouse_emulation_sensitivity",
@@ -248,6 +249,7 @@ pub const DESKTOP_OVERRIDE_KEYS: &[&str] = &[
     "gamepad_menu_combo",
     "stream_menu_buttons",
     "controller_mouse",
+    "gamepad_radial_wheel",
     "analog_scrolling",
     "mouse_fixed_step",
     "mouse_emulation_sensitivity",
@@ -325,7 +327,7 @@ pub const DESKTOP_OVERRIDE_KEYS: &[&str] = &[
 /// Generated default values for [`Settings`].
 pub(super) fn default_settings() -> Settings {
     Settings {
-        settings_version: 2,
+        settings_version: 3,
         width: 0,
         height: 0,
         native_scale: 100,
@@ -383,6 +385,7 @@ pub(super) fn default_settings() -> Settings {
         gamepad_menu_combo: GamepadMenuCombo::StartSelect,
         stream_menu_buttons: Default::default(),
         controller_mouse: true,
+        gamepad_radial_wheel: false,
         analog_scrolling: AnalogScrolling::Right,
         mouse_fixed_step: false,
         mouse_emulation_sensitivity: 100,
@@ -408,7 +411,7 @@ pub(super) fn default_settings() -> Settings {
         mic_auto_gain: false,
         cursor_shapes: true,
         network_grace_ms: 3000,
-        hide_connection_warnings: false,
+        hide_connection_warnings: true,
         client_roaming: true,
         roaming_metered: false,
         jumbo_frames: false,

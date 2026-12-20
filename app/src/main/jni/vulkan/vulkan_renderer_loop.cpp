@@ -595,6 +595,15 @@ bool VulkanRenderer::warpRefresh(int64_t vsyncNs) {
     if (!frameWarpMoved(warpDrawn_.px[0], warpDrawn_.px[1], warpDrawn_.cross[0], warpDrawn_.cross[1],
                         active ? out[2] : 0.0f, active ? out[3] : 0.0f,
                         active ? out[10] : 0.0f, active ? out[11] : 0.0f)) {
+        if (!active && warpDrawn_.px[0] == 0.0f && warpDrawn_.px[1] == 0.0f &&
+                warpDrawn_.cross[0] == 0.0f && warpDrawn_.cross[1] == 0.0f) {
+            warpDrawn_.active = false;
+            if (presentAhead_ && warpHoldsAhead_) {
+                warpHoldsAhead_ = false;
+                std::lock_guard<std::mutex> lock(mutex_);
+                pacer_.setPresentAhead(presentsAhead());
+            }
+        }
         return false;
     }
 

@@ -736,6 +736,7 @@
     <string name="title_vulkan_front_buffer">Vulkan ön tamponu</string>
     <string name="summary_vulkan_front_buffer">“En düşük gecikme” modunda PyroWave veya “Vulkan ile işle” ile doğrudan ekrandaki görüntüye çizim yapılır. Görüntüde yırtılma olursa veya kare üretimi için bir katman kullanıyorsanız kapatın.</string>
     <string name="vulkan_front_buffer_unavailable">Bu yayın için ön tampon kullanılamıyor. Standart Vulkan sunumu kullanılıyor.</string>
+    <string name="vulkan_front_buffer_compression_unconfirmed">GPU sürücüsü kare tamponu sıkıştırmasını etkin bıraktı. Yırtılma çizgisinde bozulmalar görünürse Vulkan ön tamponu ayarını kapatın.</string>
     <string name="title_phase_lock">Ekran faz kilidi</string>
     <string name="summary_phase_lock">Uyumlu bir PC\'ye ekran yenileme zamanlamasını bildirerek karelerin tarama öncesinde ulaşmasını sağlar, ek gecikme olmadan gecikmeyi ve takılmayı azaltır. Ekran yenileme zamanlaması kararsız değilse açık bırakın.</string>
     <string name="title_wifi_keepawake">Wi-Fi’yi uyanık tut</string>
@@ -1098,4 +1099,7 @@
     <string name="ws_err_upload_publication_failed">Ana makine bu dosyayı kaydedemedi. Hedefi kontrol edip dosyayı yeniden gönderin.</string>
     <string name="ws_state_expanded">Genişletildi</string>
     <string name="ws_state_collapsed">Daraltıldı</string>
+    <string name="controller_studio_rumble_test">Titreşimi test et</string>
+    <string name="controller_studio_rumble_visual_only">Titreşimi test et (yalnızca görsel)</string>
+    <string name="controller_studio_rumble_unsupported_a11y">Titreşimi test et. Bağlı kumanda titreşimi desteklemiyor; yalnızca görsel önizleme oynatılır.</string>
 </resources>

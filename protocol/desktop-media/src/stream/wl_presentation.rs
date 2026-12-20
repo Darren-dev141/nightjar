@@ -25,7 +25,10 @@ pub const MAX_PENDING: usize = 32;
 pub enum Outcome {
     /// On the glass `to_glass_ns` after the feedback request (None when the compositor's clock is not
     /// a monotonic one), with the feedback's kind bits.
-    Presented { to_glass_ns: Option<u64>, flags: u32 },
+    Presented {
+        to_glass_ns: Option<u64>,
+        flags: u32,
+    },
     /// Replaced before it was shown.
     Discarded,
     /// No answer within [`TIMEOUT_NS`], or more than [`MAX_PENDING`] waiting.
@@ -47,7 +50,10 @@ impl Shown {
     /// When the picture reached the glass on the session clock, if known.
     pub fn glass_us(&self) -> Option<u64> {
         match self.outcome {
-            Outcome::Presented { to_glass_ns: Some(ns), .. } => Some(self.requested_us + ns / 1000),
+            Outcome::Presented {
+                to_glass_ns: Some(ns),
+                ..
+            } => Some(self.requested_us + ns / 1000),
             _ => None,
         }
     }
@@ -55,8 +61,18 @@ impl Shown {
 
 /// The kind bits by name, `|`-separated, for the timing CSV.
 pub fn flag_names(flags: u32) -> String {
-    let names = [(VSYNC, "vsync"), (HW_CLOCK, "hw_clock"), (HW_COMPLETION, "hw_completion"), (ZERO_COPY, "zero_copy")];
-    names.iter().filter(|(bit, _)| flags & bit != 0).map(|(_, name)| *name).collect::<Vec<_>>().join("|")
+    let names = [
+        (VSYNC, "vsync"),
+        (HW_CLOCK, "hw_clock"),
+        (HW_COMPLETION, "hw_completion"),
+        (ZERO_COPY, "zero_copy"),
+    ];
+    names
+        .iter()
+        .filter(|(bit, _)| flags & bit != 0)
+        .map(|(_, name)| *name)
+        .collect::<Vec<_>>()
+        .join("|")
 }
 
 /// Present to glass from the feedback's timestamp and the request's, both in the compositor's
@@ -69,8 +85,12 @@ pub fn to_glass_ns(monotonic: bool, requested_ns: u64, presented_ns: u64) -> Opt
 /// The 64-bit seconds of a `presented` event and its nanoseconds as one count, None when out of range.
 pub fn timestamp_ns(seconds_hi: u32, seconds_lo: u32, nanoseconds: u32) -> Option<u64> {
     let seconds = u64::from(seconds_hi) << 32 | u64::from(seconds_lo);
-    if nanoseconds >= 1_000_000_000 { return None; }
-    seconds.checked_mul(1_000_000_000)?.checked_add(u64::from(nanoseconds))
+    if nanoseconds >= 1_000_000_000 {
+        return None;
+    }
+    seconds
+        .checked_mul(1_000_000_000)?
+        .checked_add(u64::from(nanoseconds))
 }
 
 /// Histogram resolution and range of present to glass (longer counts in the last bucket); the
@@ -91,7 +111,15 @@ pub struct Stats {
 
 impl Default for Stats {
     fn default() -> Self {
-        Self { presented: 0, discarded: 0, unanswered: 0, zero_copy: 0, vsync: 0, glass: vec![0; BUCKETS], timed: 0 }
+        Self {
+            presented: 0,
+            discarded: 0,
+            unanswered: 0,
+            zero_copy: 0,
+            vsync: 0,
+            glass: vec![0; BUCKETS],
+            timed: 0,
+        }
     }
 }
 
@@ -115,7 +143,10 @@ impl Stats {
 
     /// `presentation: zero-copy x%, vsync y%, present-to-glass p50/p95 a/b ms over n presents (...)`.
     pub fn line(&self) -> String {
-        let tail = format!("{} discarded, {} unanswered", self.discarded, self.unanswered);
+        let tail = format!(
+            "{} discarded, {} unanswered",
+            self.discarded, self.unanswered
+        );
         if self.presented == 0 {
             return format!("presentation: no picture reported shown ({tail})");
         }
@@ -126,7 +157,12 @@ impl Stats {
             let at = |p| f64::from(percentile(&self.glass, self.timed, p)) / 1000.0;
             format!("present-to-glass p50/p95 {:.2}/{:.2} ms", at(50), at(95))
         };
-        format!("presentation: zero-copy {:.1}%, vsync {:.1}%, {glass} over {} presents ({tail})", share(self.zero_copy), share(self.vsync), self.presented)
+        format!(
+            "presentation: zero-copy {:.1}%, vsync {:.1}%, {glass} over {} presents ({tail})",
+            share(self.zero_copy),
+            share(self.vsync),
+            self.presented
+        )
     }
 }
 
@@ -176,7 +212,9 @@ impl Glass {
 
     /// Right before the present: asks for its feedback if it shows a picture (`next_picture`).
     pub fn request(&mut self, window: *mut sdl3_sys::everything::SDL_Window, now_us: u64) {
-        let Some((frame, ready_us)) = self.next.take() else { return };
+        let Some((frame, ready_us)) = self.next.take() else {
+            return;
+        };
         if self.feedback.is_none() {
             let begun = Feedback::begin(window);
             if let Err(why) = &begun {
@@ -189,7 +227,7 @@ impl Glass {
             feedback.request(frame, ready_us, now_us);
         }
         self.first_request_us.get_or_insert(now_us);
-        use super::wl_scanout::{env_on, Probe, SCANOUT_PROBE_ENV};
+        use super::wl_scanout::{Probe, SCANOUT_PROBE_ENV, env_on};
         if self.pictures == 0 && env_on(SCANOUT_PROBE_ENV) {
             self.scanout = Some(Probe::begin(window));
         }
@@ -210,7 +248,9 @@ impl Glass {
                 eprintln!("nightjar: presentation: wp_presentation feedback on every picture");
             }
             Some(Ok(false)) => {
-                eprintln!("nightjar: presentation: wp_presentation feedback on every picture, without times (the compositor's clock is not monotonic)");
+                eprintln!(
+                    "nightjar: presentation: wp_presentation feedback on every picture, without times (the compositor's clock is not monotonic)"
+                );
             }
             Some(Err(why)) => {
                 eprintln!("nightjar: presentation: feedback not offered ({why})");
@@ -230,7 +270,9 @@ impl Glass {
             feedback.pump(now_us);
         }
         self.check_feedback_setup();
-        let Some(Ok(feedback)) = &mut self.feedback else { return &[] };
+        let Some(Ok(feedback)) = &mut self.feedback else {
+            return &[];
+        };
         let shown = feedback.take_out(self.display_since_us);
         for answer in shown {
             self.stats.add(answer.outcome);
@@ -245,7 +287,12 @@ impl Glass {
 
     /// Latest Wayland presentation timestamp and refresh period for 1:1 phase lock (`held == 1`).
     pub fn phase_timing(&self, now_us: u64, refresh_hz: f32) -> Option<(i64, i64)> {
-        super::phase::glass_phase_timing(self.last_glass_us, self.last_refresh_ns, now_us, refresh_hz)
+        super::phase::glass_phase_timing(
+            self.last_glass_us,
+            self.last_refresh_ns,
+            now_us,
+            refresh_hz,
+        )
     }
 
     /// Validated display refresh period in nanoseconds from Wayland presentation feedback, or nominal.
@@ -256,7 +303,8 @@ impl Glass {
     /// Whether the glass times stand in for the present call's return (a timed answer within
     /// the last second), so the doctor's display time runs to the glass.
     pub fn timing(&self, now_us: u64) -> bool {
-        self.last_timed_us.is_some_and(|at| now_us.saturating_sub(at) < 1_000_000)
+        self.last_timed_us
+            .is_some_and(|at| now_us.saturating_sub(at) < 1_000_000)
     }
 
     /// Whether the glass times can count fractional V-Sync's turns (`phase::glass_times`): not
@@ -280,14 +328,30 @@ impl Glass {
     /// The end-of-stream lines: presentation, then what stood for or against direct scanout;
     /// none when no picture was presented.
     pub fn lines(&mut self) -> Vec<String> {
-        let Some(presentation) = self.line() else { return Vec::new() };
+        let Some(presentation) = self.line() else {
+            return Vec::new();
+        };
         let scanout = match &mut self.scanout {
-            None => format!("scanout: not looked at ({} is 0)", super::wl_scanout::SCANOUT_PROBE_ENV),
+            None => format!(
+                "scanout: not looked at ({} is 0)",
+                super::wl_scanout::SCANOUT_PROBE_ENV
+            ),
             Some(Err(why)) => format!("scanout: not looked at ({why})"),
             Some(Ok(probe)) => {
                 let label = super::wl_scanout::label();
-                let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| desktop.split(':').any(|name| name.eq_ignore_ascii_case("KDE")));
-                super::wl_scanout::Report { seen: probe.seen(), label: label.as_ref(), facts: self.facts, zero_copy_seen: self.stats.zero_copy > 0, kde }.line()
+                let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
+                    desktop
+                        .split(':')
+                        .any(|name| name.eq_ignore_ascii_case("KDE"))
+                });
+                super::wl_scanout::Report {
+                    seen: probe.seen(),
+                    label: label.as_ref(),
+                    facts: self.facts,
+                    zero_copy_seen: self.stats.zero_copy > 0,
+                    kde,
+                }
+                .line()
             }
         };
         vec![presentation, scanout]
@@ -297,13 +361,13 @@ impl Glass {
 #[cfg(target_os = "linux")]
 pub(crate) mod wayland {
     use std::collections::VecDeque;
-    use std::ffi::{c_char, c_int, c_void, CStr};
+    use std::ffi::{CStr, c_char, c_int, c_void};
     use std::ptr::{null, null_mut};
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use sdl3_sys::everything::*;
 
-    use super::{timestamp_ns, to_glass_ns, Outcome, Shown, MAX_PENDING, TIMEOUT_NS};
+    use super::{MAX_PENDING, Outcome, Shown, TIMEOUT_NS, timestamp_ns, to_glass_ns};
 
     #[repr(C)]
     pub(crate) struct Message {
@@ -330,12 +394,25 @@ pub(crate) mod wayland {
 
     // presentation-time.xml, version 1: what wayland-scanner would generate.
     static NO_TYPES: Shared<[*const Interface; 7]> = Shared([null(); 7]);
-    static FEEDBACK_REQUEST_TYPES: Shared<[*const Interface; 2]> = Shared([null(), &FEEDBACK_INTERFACE.0]);
+    static FEEDBACK_REQUEST_TYPES: Shared<[*const Interface; 2]> =
+        Shared([null(), &FEEDBACK_INTERFACE.0]);
     static PRESENTATION_REQUESTS: Shared<[Message; 2]> = Shared([
-        Message { name: c"destroy".as_ptr(), signature: c"".as_ptr(), types: NO_TYPES.0.as_ptr() },
-        Message { name: c"feedback".as_ptr(), signature: c"on".as_ptr(), types: FEEDBACK_REQUEST_TYPES.0.as_ptr() },
+        Message {
+            name: c"destroy".as_ptr(),
+            signature: c"".as_ptr(),
+            types: NO_TYPES.0.as_ptr(),
+        },
+        Message {
+            name: c"feedback".as_ptr(),
+            signature: c"on".as_ptr(),
+            types: FEEDBACK_REQUEST_TYPES.0.as_ptr(),
+        },
     ]);
-    static PRESENTATION_EVENTS: Shared<[Message; 1]> = Shared([Message { name: c"clock_id".as_ptr(), signature: c"u".as_ptr(), types: NO_TYPES.0.as_ptr() }]);
+    static PRESENTATION_EVENTS: Shared<[Message; 1]> = Shared([Message {
+        name: c"clock_id".as_ptr(),
+        signature: c"u".as_ptr(),
+        types: NO_TYPES.0.as_ptr(),
+    }]);
     static PRESENTATION_INTERFACE: Shared<Interface> = Shared(Interface {
         name: c"wp_presentation".as_ptr(),
         version: 1,
@@ -345,9 +422,21 @@ pub(crate) mod wayland {
         events: PRESENTATION_EVENTS.0.as_ptr(),
     });
     static FEEDBACK_EVENTS: Shared<[Message; 3]> = Shared([
-        Message { name: c"sync_output".as_ptr(), signature: c"o".as_ptr(), types: NO_TYPES.0.as_ptr() },
-        Message { name: c"presented".as_ptr(), signature: c"uuuuuuu".as_ptr(), types: NO_TYPES.0.as_ptr() },
-        Message { name: c"discarded".as_ptr(), signature: c"".as_ptr(), types: NO_TYPES.0.as_ptr() },
+        Message {
+            name: c"sync_output".as_ptr(),
+            signature: c"o".as_ptr(),
+            types: NO_TYPES.0.as_ptr(),
+        },
+        Message {
+            name: c"presented".as_ptr(),
+            signature: c"uuuuuuu".as_ptr(),
+            types: NO_TYPES.0.as_ptr(),
+        },
+        Message {
+            name: c"discarded".as_ptr(),
+            signature: c"".as_ptr(),
+            types: NO_TYPES.0.as_ptr(),
+        },
     ]);
     static FEEDBACK_INTERFACE: Shared<Interface> = Shared(Interface {
         name: c"wp_presentation_feedback".as_ptr(),
@@ -380,13 +469,15 @@ pub(crate) mod wayland {
 
     pub(crate) type Proxy = c_void;
     pub(crate) type Queue = c_void;
-    pub(crate) type MarshalFlags = unsafe extern "C" fn(*mut Proxy, u32, *const Interface, u32, u32, ...) -> *mut Proxy;
+    pub(crate) type MarshalFlags =
+        unsafe extern "C" fn(*mut Proxy, u32, *const Interface, u32, u32, ...) -> *mut Proxy;
 
     /// libwayland-client's calls, from the library SDL's Wayland driver already loaded (also
     /// `wl_scanout`'s).
     pub(crate) struct Api {
         pub(crate) marshal_flags: MarshalFlags,
-        pub(crate) add_listener: unsafe extern "C" fn(*mut Proxy, *const c_void, *mut c_void) -> c_int,
+        pub(crate) add_listener:
+            unsafe extern "C" fn(*mut Proxy, *const c_void, *mut c_void) -> c_int,
         pub(crate) destroy: unsafe extern "C" fn(*mut Proxy),
         pub(crate) get_version: unsafe extern "C" fn(*mut Proxy) -> u32,
         pub(crate) create_wrapper: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
@@ -410,13 +501,18 @@ pub(crate) mod wayland {
             // SAFETY: libwayland-client's exported functions with their wayland-client-core.h
             // signatures, and its wl_registry_interface table.
             unsafe {
-                let library = libloading::Library::new("libwayland-client.so.0").map_err(|e| format!("cannot load libwayland-client.so.0: {e}"))?;
+                let library = libloading::Library::new("libwayland-client.so.0")
+                    .map_err(|e| format!("cannot load libwayland-client.so.0: {e}"))?;
                 macro_rules! get {
                     ($name:literal) => {
-                        *library.get(concat!($name, "\0").as_bytes()).map_err(|e| format!("{}: {e}", $name))?
+                        *library
+                            .get(concat!($name, "\0").as_bytes())
+                            .map_err(|e| format!("{}: {e}", $name))?
                     };
                 }
-                let registry: libloading::Symbol<*const Interface> = library.get(b"wl_registry_interface\0").map_err(|e| format!("wl_registry_interface: {e}"))?;
+                let registry: libloading::Symbol<*const Interface> = library
+                    .get(b"wl_registry_interface\0")
+                    .map_err(|e| format!("wl_registry_interface: {e}"))?;
                 let registry_interface = *registry;
                 Ok(Self {
                     marshal_flags: get!("wl_proxy_marshal_flags"),
@@ -463,7 +559,11 @@ pub(crate) mod wayland {
 
     #[derive(Clone, Copy)]
     enum Answer {
-        Presented { ns: Option<u64>, refresh_ns: u32, flags: u32 },
+        Presented {
+            ns: Option<u64>,
+            refresh_ns: u32,
+            flags: u32,
+        },
         Discarded,
     }
 
@@ -478,7 +578,11 @@ pub(crate) mod wayland {
         ///
         /// # Safety
         /// `display` and `queue` must be live libwayland objects.
-        pub(crate) unsafe fn issue(api: &Api, display: *mut c_void, queue: *mut Queue) -> Option<Self> {
+        pub(crate) unsafe fn issue(
+            api: &Api,
+            display: *mut c_void,
+            queue: *mut Queue,
+        ) -> Option<Self> {
             unsafe {
                 let wrapper = (api.create_wrapper)(display);
                 if wrapper.is_null() {
@@ -499,11 +603,7 @@ pub(crate) mod wayland {
                     return None;
                 }
                 let done = Box::into_raw(Box::new(AtomicBool::new(false)));
-                (api.add_listener)(
-                    proxy,
-                    CALLBACK_LISTENER.0.as_ptr().cast(),
-                    done.cast(),
-                );
+                (api.add_listener)(proxy, CALLBACK_LISTENER.0.as_ptr().cast(), done.cast());
                 Some(Self { proxy, done })
             }
         }
@@ -563,16 +663,37 @@ pub(crate) mod wayland {
     // from one at a time (the stream's presenting thread).
     unsafe impl Send for Feedback {}
 
-    unsafe extern "C" fn global(data: *mut c_void, registry: *mut Proxy, name: u32, interface: *const c_char, version: u32) {
+    unsafe extern "C" fn global(
+        data: *mut c_void,
+        registry: *mut Proxy,
+        name: u32,
+        interface: *const c_char,
+        version: u32,
+    ) {
         let globals = data.cast::<Globals>();
         // SAFETY: `data` is `Feedback::globals`, alive while the registry is, and `api` outlives it;
         // `interface` is a string from libwayland.
         unsafe {
             let api = (*globals).api;
-            if !(*globals).presentation.is_null() || CStr::from_ptr(interface) != c"wp_presentation" { return; }
+            if !(*globals).presentation.is_null() || CStr::from_ptr(interface) != c"wp_presentation"
+            {
+                return;
+            }
             // Version 1 is all this needs (Nonary binds the same).
-            let bound = ((*api).marshal_flags)(registry, REGISTRY_BIND, &PRESENTATION_INTERFACE.0, 1, 0, name, PRESENTATION_INTERFACE.0.name, version.min(1), null_mut::<c_void>());
-            if bound.is_null() { return; }
+            let bound = ((*api).marshal_flags)(
+                registry,
+                REGISTRY_BIND,
+                &PRESENTATION_INTERFACE.0,
+                1,
+                0,
+                name,
+                PRESENTATION_INTERFACE.0.name,
+                version.min(1),
+                null_mut::<c_void>(),
+            );
+            if bound.is_null() {
+                return;
+            }
             (*globals).presentation = bound;
             ((*api).add_listener)(bound, PRESENTATION_LISTENER.0.as_ptr().cast(), data);
         }
@@ -585,12 +706,33 @@ pub(crate) mod wayland {
         unsafe { (*data.cast::<Globals>()).clock = Some(clock) };
     }
 
-    unsafe extern "C" fn sync_output(_data: *mut c_void, _feedback: *mut Proxy, _output: *mut Proxy) {}
+    unsafe extern "C" fn sync_output(
+        _data: *mut c_void,
+        _feedback: *mut Proxy,
+        _output: *mut Proxy,
+    ) {
+    }
 
     #[allow(clippy::too_many_arguments)]
-    unsafe extern "C" fn presented(data: *mut c_void, _feedback: *mut Proxy, hi: u32, lo: u32, ns: u32, refresh: u32, _seq_hi: u32, _seq_lo: u32, flags: u32) {
+    unsafe extern "C" fn presented(
+        data: *mut c_void,
+        _feedback: *mut Proxy,
+        hi: u32,
+        lo: u32,
+        ns: u32,
+        refresh: u32,
+        _seq_hi: u32,
+        _seq_lo: u32,
+        flags: u32,
+    ) {
         // SAFETY: the Pending slot the feedback was given; the slot outlives the proxy.
-        unsafe { (*data.cast::<Pending>()).answer = Some(Answer::Presented { ns: timestamp_ns(hi, lo, ns), refresh_ns: refresh, flags }) };
+        unsafe {
+            (*data.cast::<Pending>()).answer = Some(Answer::Presented {
+                ns: timestamp_ns(hi, lo, ns),
+                refresh_ns: refresh,
+                flags,
+            })
+        };
     }
 
     unsafe extern "C" fn discarded(data: *mut c_void, _feedback: *mut Proxy) {
@@ -608,7 +750,8 @@ pub(crate) mod wayland {
     type ClockFn = unsafe extern "C" fn(*mut c_void, *mut Proxy, u32);
     type SyncCallbackFn = unsafe extern "C" fn(*mut c_void, *mut Proxy, u32);
     type SyncFn = unsafe extern "C" fn(*mut c_void, *mut Proxy, *mut Proxy);
-    type PresentedFn = unsafe extern "C" fn(*mut c_void, *mut Proxy, u32, u32, u32, u32, u32, u32, u32);
+    type PresentedFn =
+        unsafe extern "C" fn(*mut c_void, *mut Proxy, u32, u32, u32, u32, u32, u32, u32);
     type DiscardedFn = unsafe extern "C" fn(*mut c_void, *mut Proxy);
 
     /// wl_registry_listener and wp_presentation_feedback_listener, laid out as C does.
@@ -625,15 +768,26 @@ pub(crate) mod wayland {
         discarded: DiscardedFn,
     }
 
-    static REGISTRY_LISTENER: RegistryListener = RegistryListener { global, global_remove };
+    static REGISTRY_LISTENER: RegistryListener = RegistryListener {
+        global,
+        global_remove,
+    };
     static PRESENTATION_LISTENER: Shared<[ClockFn; 1]> = Shared([clock_id]);
     static CALLBACK_LISTENER: Shared<[SyncCallbackFn; 1]> = Shared([sync_done]);
-    static FEEDBACK_LISTENER: FeedbackListener = FeedbackListener { sync_output, presented, discarded };
+    static FEEDBACK_LISTENER: FeedbackListener = FeedbackListener {
+        sync_output,
+        presented,
+        discarded,
+    };
 
     fn clock_ns(clock: libc::clockid_t) -> Option<u64> {
-        let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        let mut now = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
         // SAFETY: a valid out pointer.
-        (unsafe { libc::clock_gettime(clock, &mut now) } == 0).then(|| now.tv_sec as u64 * 1_000_000_000 + now.tv_nsec as u64)
+        (unsafe { libc::clock_gettime(clock, &mut now) } == 0)
+            .then(|| now.tv_sec as u64 * 1_000_000_000 + now.tv_nsec as u64)
     }
 
     impl Feedback {
@@ -656,8 +810,16 @@ pub(crate) mod wayland {
             let (display, surface) = unsafe {
                 let props = SDL_GetWindowProperties(window);
                 (
-                    SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, null_mut()),
-                    SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, null_mut()),
+                    SDL_GetPointerProperty(
+                        props,
+                        SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER,
+                        null_mut(),
+                    ),
+                    SDL_GetPointerProperty(
+                        props,
+                        SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER,
+                        null_mut(),
+                    ),
                 )
             };
             if display.is_null() || surface.is_null() {
@@ -666,7 +828,11 @@ pub(crate) mod wayland {
             Self::begin_with_api(Api::load()?, display, surface)
         }
 
-        pub(super) fn begin_with_api(api: Api, display: *mut c_void, surface: *mut Proxy) -> Result<Self, String> {
+        pub(super) fn begin_with_api(
+            api: Api,
+            display: *mut c_void,
+            surface: *mut Proxy,
+        ) -> Result<Self, String> {
             let api = Box::into_raw(Box::new(api));
             // SAFETY: live display; every object made here belongs to the private queue, and any
             // early return after constructing `Feedback` tears down via `Feedback::drop`.
@@ -715,13 +881,28 @@ pub(crate) mod wayland {
                 // Through a wrapper the registry is on the private queue from its creation, before
                 // SDL's thread could read an event for it.
                 let wrapper = (feedback.api().create_wrapper)(display);
-                if wrapper.is_null() { return Err("no Wayland display wrapper".into()); }
+                if wrapper.is_null() {
+                    return Err("no Wayland display wrapper".into());
+                }
                 (feedback.api().set_queue)(wrapper, queue);
                 let version = (feedback.api().get_version)(wrapper);
-                feedback.registry = (feedback.api().marshal_flags)(wrapper, DISPLAY_GET_REGISTRY, feedback.api().registry_interface, version, 0, null_mut::<c_void>());
+                feedback.registry = (feedback.api().marshal_flags)(
+                    wrapper,
+                    DISPLAY_GET_REGISTRY,
+                    feedback.api().registry_interface,
+                    version,
+                    0,
+                    null_mut::<c_void>(),
+                );
                 (feedback.api().wrapper_destroy)(wrapper);
-                if feedback.registry.is_null() { return Err("no Wayland registry".into()); }
-                (feedback.api().add_listener)(feedback.registry, (&raw const REGISTRY_LISTENER).cast(), feedback.globals.cast());
+                if feedback.registry.is_null() {
+                    return Err("no Wayland registry".into());
+                }
+                (feedback.api().add_listener)(
+                    feedback.registry,
+                    (&raw const REGISTRY_LISTENER).cast(),
+                    feedback.globals.cast(),
+                );
                 let Some(sync) = SyncFence::issue(feedback.api(), display, queue) else {
                     return Err("no Wayland sync callback".into());
                 };
@@ -735,9 +916,13 @@ pub(crate) mod wayland {
         #[cfg_attr(not(test), allow(dead_code))]
         pub fn open(window: *mut SDL_Window) -> Result<Self, String> {
             let mut feedback = Self::begin(window)?;
-            while matches!(feedback.setup, SetupState::Registry(_) | SetupState::Clock(_)) {
+            while matches!(
+                feedback.setup,
+                SetupState::Registry(_) | SetupState::Clock(_)
+            ) {
                 // SAFETY: live display and private queue owned by `feedback`.
-                if unsafe { (feedback.api().roundtrip_queue)(feedback.display, feedback.queue) } < 0 {
+                if unsafe { (feedback.api().roundtrip_queue)(feedback.display, feedback.queue) } < 0
+                {
                     return Err("the Wayland presentation round trip failed".into());
                 }
                 feedback.advance_setup();
@@ -751,7 +936,8 @@ pub(crate) mod wayland {
         fn advance_setup(&mut self) {
             // SAFETY: `self.globals` stays live until `Feedback::drop` after queue teardown,
             // and no queue dispatch runs concurrently with `advance_setup`.
-            let (presentation, clock) = unsafe { ((*self.globals).presentation, (*self.globals).clock) };
+            let (presentation, clock) =
+                unsafe { ((*self.globals).presentation, (*self.globals).clock) };
             let prev = std::mem::replace(&mut self.setup, SetupState::Ready);
             self.setup = match prev {
                 SetupState::Registry(sync) => {
@@ -775,7 +961,8 @@ pub(crate) mod wayland {
                                     SetupState::Clock(clock_sync)
                                 }
                                 None => {
-                                    self.setup_transition = Some(Err("no Wayland sync callback".into()));
+                                    self.setup_transition =
+                                        Some(Err("no Wayland sync callback".into()));
                                     SetupState::Failed
                                 }
                             }
@@ -784,7 +971,8 @@ pub(crate) mod wayland {
                         // `sync.is_done()` fired without `wp_presentation` in the registry.
                         // SAFETY: `sync` belongs to `self.api`.
                         unsafe { sync.destroy(self.api()) };
-                        self.setup_transition = Some(Err("the compositor does not offer wp_presentation".into()));
+                        self.setup_transition =
+                            Some(Err("the compositor does not offer wp_presentation".into()));
                         SetupState::Failed
                     }
                 }
@@ -800,7 +988,8 @@ pub(crate) mod wayland {
                     } else if sync.is_done() {
                         // SAFETY: `sync` belongs to `self.api`.
                         unsafe { sync.destroy(self.api()) };
-                        self.setup_transition = Some(Err("the compositor sent no presentation clock".into()));
+                        self.setup_transition =
+                            Some(Err("the compositor sent no presentation clock".into()));
                         SetupState::Failed
                     } else {
                         SetupState::Clock(sync)
@@ -838,26 +1027,49 @@ pub(crate) mod wayland {
                 }
             }
             // The poll before the present read what had arrived; only a full queue reads again.
-            if self.pending.len() >= MAX_PENDING { self.pump(now_us); }
+            if self.pending.len() >= MAX_PENDING {
+                self.pump(now_us);
+            }
             if self.pending.len() >= MAX_PENDING
                 && let Some(oldest) = self.pending.pop_front()
             {
                 self.finish(oldest, Some(Outcome::Unanswered));
             }
-            let Some(requested_ns) = clock_ns(self.clock) else { return };
+            let Some(requested_ns) = clock_ns(self.clock) else {
+                return;
+            };
             // The slots are as many as the requests allowed in flight, so one is free here.
             let Some(slot) = self.free.pop() else { return };
             // SAFETY: live objects on the private queue; the slot outlives the proxy (`finish`).
             unsafe {
                 let presentation = (*self.globals).presentation;
-                let proxy = (self.api().marshal_flags)(presentation, PRESENTATION_FEEDBACK, &FEEDBACK_INTERFACE.0, (self.api().get_version)(presentation), 0, self.surface, null_mut::<c_void>());
+                let proxy = (self.api().marshal_flags)(
+                    presentation,
+                    PRESENTATION_FEEDBACK,
+                    &FEEDBACK_INTERFACE.0,
+                    (self.api().get_version)(presentation),
+                    0,
+                    self.surface,
+                    null_mut::<c_void>(),
+                );
                 if proxy.is_null() {
                     self.free.push(slot);
                     return;
                 }
                 let slot_ptr = self.slot_ptr(slot);
-                slot_ptr.write(Pending { proxy, frame, ready_us, requested_us: now_us, requested_ns, answer: None });
-                (self.api().add_listener)(proxy, (&raw const FEEDBACK_LISTENER).cast(), slot_ptr.cast());
+                slot_ptr.write(Pending {
+                    proxy,
+                    frame,
+                    ready_us,
+                    requested_us: now_us,
+                    requested_ns,
+                    answer: None,
+                });
+                (self.api().add_listener)(
+                    proxy,
+                    (&raw const FEEDBACK_LISTENER).cast(),
+                    slot_ptr.cast(),
+                );
             }
             // No commit here: the present's own swap commits the surface and carries the request.
             // The match is by order, not by identity: the feedback belongs to the surface's next
@@ -889,7 +1101,11 @@ pub(crate) mod wayland {
                 let api = self.api();
                 if (api.prepare_read_queue)(self.display, self.queue) == 0 {
                     (api.flush)(self.display);
-                    let mut fd = libc::pollfd { fd: (api.get_fd)(self.display), events: libc::POLLIN, revents: 0 };
+                    let mut fd = libc::pollfd {
+                        fd: (api.get_fd)(self.display),
+                        events: libc::POLLIN,
+                        revents: 0,
+                    };
                     if libc::poll(&mut fd, 1, 0) > 0 && fd.revents & libc::POLLIN != 0 {
                         (api.read_events)(self.display);
                     } else {
@@ -904,7 +1120,9 @@ pub(crate) mod wayland {
             // One pass over the queue in place: each request leaves from the front and the
             // waiting ones go back to the back, in order, without a queue of its own.
             for _ in 0..self.pending.len() {
-                let Some(slot) = self.pending.pop_front() else { break };
+                let Some(slot) = self.pending.pop_front() else {
+                    break;
+                };
                 // SAFETY: `slot` is an in-flight index (`< MAX_PENDING`) read between dispatches.
                 let pending = unsafe { *self.slot_ptr(slot) };
                 let expired = now_us.saturating_sub(pending.requested_us) * 1000 > TIMEOUT_NS;
@@ -923,32 +1141,79 @@ pub(crate) mod wayland {
             // SAFETY: the feedback proxy, destroyed once; later events for it are dropped.
             unsafe { (self.api().destroy)(pending.proxy) };
             let (refresh_ns, default_outcome) = match pending.answer {
-                Some(Answer::Presented { ns, refresh_ns, flags }) => (refresh_ns, Outcome::Presented { to_glass_ns: ns.and_then(|ns| to_glass_ns(self.monotonic, pending.requested_ns, ns)), flags }),
+                Some(Answer::Presented {
+                    ns,
+                    refresh_ns,
+                    flags,
+                }) => (
+                    refresh_ns,
+                    Outcome::Presented {
+                        to_glass_ns: ns
+                            .and_then(|ns| to_glass_ns(self.monotonic, pending.requested_ns, ns)),
+                        flags,
+                    },
+                ),
                 Some(Answer::Discarded) => (0, Outcome::Discarded),
                 None => (0, Outcome::Unanswered),
             };
             let outcome = outcome.unwrap_or(default_outcome);
-            self.done.push(Shown { frame: pending.frame, ready_us: pending.ready_us, requested_us: pending.requested_us, refresh_ns, outcome });
+            self.done.push(Shown {
+                frame: pending.frame,
+                ready_us: pending.ready_us,
+                requested_us: pending.requested_us,
+                refresh_ns,
+                outcome,
+            });
             self.free.push(slot);
         }
 
         #[cfg(test)]
         pub(crate) fn test_stub_api() -> Api {
-            unsafe extern "C" fn noop_marshal(_: *mut Proxy, _: u32, _: *const Interface, _: u32, _: u32) -> *mut Proxy { null_mut() }
-            unsafe extern "C" fn noop_add_listener(_: *mut Proxy, _: *const c_void, _: *mut c_void) -> c_int { 0 }
+            unsafe extern "C" fn noop_marshal(
+                _: *mut Proxy,
+                _: u32,
+                _: *const Interface,
+                _: u32,
+                _: u32,
+            ) -> *mut Proxy {
+                null_mut()
+            }
+            unsafe extern "C" fn noop_add_listener(
+                _: *mut Proxy,
+                _: *const c_void,
+                _: *mut c_void,
+            ) -> c_int {
+                0
+            }
             unsafe extern "C" fn noop_destroy(_: *mut Proxy) {}
-            unsafe extern "C" fn noop_get_version(_: *mut Proxy) -> u32 { 0 }
-            unsafe extern "C" fn noop_create_wrapper(_: *mut c_void) -> *mut c_void { null_mut() }
+            unsafe extern "C" fn noop_get_version(_: *mut Proxy) -> u32 {
+                0
+            }
+            unsafe extern "C" fn noop_create_wrapper(_: *mut c_void) -> *mut c_void {
+                null_mut()
+            }
             unsafe extern "C" fn noop_wrapper_destroy(_: *mut c_void) {}
             unsafe extern "C" fn noop_set_queue(_: *mut Proxy, _: *mut Queue) {}
-            unsafe extern "C" fn noop_create_queue(_: *mut c_void) -> *mut Queue { null_mut() }
+            unsafe extern "C" fn noop_create_queue(_: *mut c_void) -> *mut Queue {
+                null_mut()
+            }
             unsafe extern "C" fn noop_queue_destroy(_: *mut Queue) {}
-            unsafe extern "C" fn noop_display_ret(_: *mut c_void, _: *mut Queue) -> c_int { 0 }
-            unsafe extern "C" fn noop_prepare_read(_: *mut c_void, _: *mut Queue) -> c_int { -1 }
-            unsafe extern "C" fn noop_read_events(_: *mut c_void) -> c_int { 0 }
+            unsafe extern "C" fn noop_display_ret(_: *mut c_void, _: *mut Queue) -> c_int {
+                0
+            }
+            unsafe extern "C" fn noop_prepare_read(_: *mut c_void, _: *mut Queue) -> c_int {
+                -1
+            }
+            unsafe extern "C" fn noop_read_events(_: *mut c_void) -> c_int {
+                0
+            }
             unsafe extern "C" fn noop_cancel_read(_: *mut c_void) {}
-            unsafe extern "C" fn noop_flush(_: *mut c_void) -> c_int { 0 }
-            unsafe extern "C" fn noop_get_fd(_: *mut c_void) -> c_int { -1 }
+            unsafe extern "C" fn noop_flush(_: *mut c_void) -> c_int {
+                0
+            }
+            unsafe extern "C" fn noop_get_fd(_: *mut c_void) -> c_int {
+                -1
+            }
 
             // SAFETY: test-only stub pointer matching C variadic `MarshalFlags` signature.
             let marshal_flags: MarshalFlags = unsafe {
@@ -999,7 +1264,14 @@ pub(crate) mod wayland {
             let free: Vec<usize> = (1..MAX_PENDING).rev().collect();
             let slots = Box::into_raw(
                 vec![
-                    Pending { proxy: null_mut(), frame: 0, ready_us: 0, requested_us: 0, requested_ns: 0, answer: None };
+                    Pending {
+                        proxy: null_mut(),
+                        frame: 0,
+                        ready_us: 0,
+                        requested_us: 0,
+                        requested_ns: 0,
+                        answer: None
+                    };
                     MAX_PENDING
                 ]
                 .into_boxed_slice(),
@@ -1012,7 +1284,11 @@ pub(crate) mod wayland {
                     ready_us,
                     requested_us,
                     requested_ns,
-                    answer: Some(Answer::Presented { ns: presented_ns, refresh_ns, flags }),
+                    answer: Some(Answer::Presented {
+                        ns: presented_ns,
+                        refresh_ns,
+                        flags,
+                    }),
                 });
             }
             let mut pending = VecDeque::with_capacity(MAX_PENDING);
@@ -1045,7 +1321,9 @@ pub(crate) mod wayland {
             unsafe {
                 let setup = std::mem::replace(&mut self.setup, SetupState::Failed);
                 match setup {
-                    SetupState::Registry(sync) | SetupState::Clock(sync) => sync.destroy(self.api()),
+                    SetupState::Registry(sync) | SetupState::Clock(sync) => {
+                        sync.destroy(self.api())
+                    }
                     SetupState::Ready | SetupState::Failed => {}
                 }
                 while let Some(slot) = self.pending.pop_front() {
@@ -1083,7 +1361,10 @@ mod tests {
         let mut stats = Stats::default();
         for i in 0..100u64 {
             let flags = VSYNC | if i < 75 { ZERO_COPY } else { 0 };
-            stats.add(Outcome::Presented { to_glass_ns: Some((1_000 + i * 100) * 1000), flags });
+            stats.add(Outcome::Presented {
+                to_glass_ns: Some((1_000 + i * 100) * 1000),
+                flags,
+            });
         }
         stats.add(Outcome::Discarded);
         stats.add(Outcome::Unanswered);
@@ -1098,16 +1379,35 @@ mod tests {
     fn stats_without_answers_or_a_monotonic_clock_say_so() {
         let mut stats = Stats::default();
         stats.add(Outcome::Unanswered);
-        assert_eq!(stats.line(), "presentation: no picture reported shown (0 discarded, 1 unanswered)");
-        stats.add(Outcome::Presented { to_glass_ns: None, flags: ZERO_COPY });
-        assert!(stats.line().starts_with("presentation: zero-copy 100.0%, vsync 0.0%, present-to-glass unknown"), "{}", stats.line());
+        assert_eq!(
+            stats.line(),
+            "presentation: no picture reported shown (0 discarded, 1 unanswered)"
+        );
+        stats.add(Outcome::Presented {
+            to_glass_ns: None,
+            flags: ZERO_COPY,
+        });
+        assert!(
+            stats.line().starts_with(
+                "presentation: zero-copy 100.0%, vsync 0.0%, present-to-glass unknown"
+            ),
+            "{}",
+            stats.line()
+        );
     }
 
     #[test]
     fn a_long_present_counts_in_the_last_bucket() {
         let mut stats = Stats::default();
-        stats.add(Outcome::Presented { to_glass_ns: Some(5_000_000_000), flags: 0 });
-        assert!(stats.line().contains("p50/p95 99.99/99.99 ms"), "{}", stats.line());
+        stats.add(Outcome::Presented {
+            to_glass_ns: Some(5_000_000_000),
+            flags: 0,
+        });
+        assert!(
+            stats.line().contains("p50/p95 99.99/99.99 ms"),
+            "{}",
+            stats.line()
+        );
     }
 
     #[test]
@@ -1123,10 +1423,36 @@ mod tests {
 
     #[test]
     fn shown_puts_the_glass_on_the_session_clock() {
-        let shown = Shown { frame: 7, ready_us: 900, requested_us: 1_000, refresh_ns: 0, outcome: Outcome::Presented { to_glass_ns: Some(6_500_000), flags: VSYNC } };
+        let shown = Shown {
+            frame: 7,
+            ready_us: 900,
+            requested_us: 1_000,
+            refresh_ns: 0,
+            outcome: Outcome::Presented {
+                to_glass_ns: Some(6_500_000),
+                flags: VSYNC,
+            },
+        };
         assert_eq!(shown.glass_us(), Some(7_500));
-        assert_eq!(Shown { outcome: Outcome::Discarded, ..shown }.glass_us(), None);
-        assert_eq!(Shown { outcome: Outcome::Presented { to_glass_ns: None, flags: 0 }, ..shown }.glass_us(), None);
+        assert_eq!(
+            Shown {
+                outcome: Outcome::Discarded,
+                ..shown
+            }
+            .glass_us(),
+            None
+        );
+        assert_eq!(
+            Shown {
+                outcome: Outcome::Presented {
+                    to_glass_ns: None,
+                    flags: 0
+                },
+                ..shown
+            }
+            .glass_us(),
+            None
+        );
     }
 
     /// The binding against a real compositor: SDL's Wayland window, its software renderer's
@@ -1147,7 +1473,8 @@ mod tests {
             assert!(!window.is_null(), "{}", crate::sdl::error());
             let renderer = SDL_CreateRenderer(window, c"software".as_ptr());
             assert!(!renderer.is_null(), "{}", crate::sdl::error());
-            let mut feedback = Feedback::open(window).expect("the compositor offers wp_presentation");
+            let mut feedback =
+                Feedback::open(window).expect("the compositor offers wp_presentation");
             let mut answers = Vec::new();
             for frame in 0..90u32 {
                 SDL_PumpEvents();
@@ -1166,9 +1493,21 @@ mod tests {
             let mut stats = Stats::default();
             answers.iter().for_each(|answer| stats.add(answer.outcome));
             eprintln!("{} (clock monotonic: {})", stats.line(), feedback.timed());
-            let presented: Vec<&Shown> = answers.iter().filter(|answer| matches!(answer.outcome, Outcome::Presented { .. })).collect();
-            assert!(presented.len() >= 30, "{} of 90 presents answered as shown", presented.len());
-            assert!(presented.windows(2).all(|pair| pair[0].frame < pair[1].frame), "answers come back in present order");
+            let presented: Vec<&Shown> = answers
+                .iter()
+                .filter(|answer| matches!(answer.outcome, Outcome::Presented { .. }))
+                .collect();
+            assert!(
+                presented.len() >= 30,
+                "{} of 90 presents answered as shown",
+                presented.len()
+            );
+            assert!(
+                presented
+                    .windows(2)
+                    .all(|pair| pair[0].frame < pair[1].frame),
+                "answers come back in present order"
+            );
             if feedback.timed() {
                 assert!(presented.iter().all(|answer| answer.glass_us().is_some()));
             }
@@ -1207,7 +1546,11 @@ mod tests {
         assert_eq!(shown[0].glass_us(), Some(7_500));
         assert!(glass.timing(10_000));
         assert_eq!(glass.last_refresh_ns, Some(16_666_667));
-        assert!(glass.stats.line().contains("over 1 presents"), "{}", glass.stats.line());
+        assert!(
+            glass.stats.line().contains("over 1 presents"),
+            "{}",
+            glass.stats.line()
+        );
         assert!(glass.poll(10_100).is_empty());
     }
 
@@ -1216,7 +1559,13 @@ mod tests {
     fn a_display_move_discards_previous_wayland_timing_and_in_flight_answers() {
         let mut glass = Glass {
             feedback: Some(Ok(Feedback::test_ready_with_presented(
-                7, 900, 1_000, 2_000_000, Some(8_500_000), 16_666_667, VSYNC,
+                7,
+                900,
+                1_000,
+                2_000_000,
+                Some(8_500_000),
+                16_666_667,
+                VSYNC,
             ))),
             last_glass_us: Some(950),
             last_timed_us: Some(970),
@@ -1326,14 +1675,15 @@ mod tests {
         }
 
         static WORLD: Mutex<Option<StubWorld>> = Mutex::new(None);
-        static REGISTRY_IF: wayland::Shared<wayland::Interface> = wayland::Shared(wayland::Interface {
-            name: c"wl_registry".as_ptr(),
-            version: 1,
-            method_count: 0,
-            methods: std::ptr::null(),
-            event_count: 0,
-            events: std::ptr::null(),
-        });
+        static REGISTRY_IF: wayland::Shared<wayland::Interface> =
+            wayland::Shared(wayland::Interface {
+                name: c"wl_registry".as_ptr(),
+                version: 1,
+                method_count: 0,
+                methods: std::ptr::null(),
+                event_count: 0,
+                events: std::ptr::null(),
+            });
         static DUMMY_DISPLAY: AtomicUsize = AtomicUsize::new(0xD150);
         static DUMMY_SURFACE: AtomicUsize = AtomicUsize::new(0x50F0);
         static WRAPPER_ALIVE: AtomicBool = AtomicBool::new(false);
@@ -1387,7 +1737,9 @@ mod tests {
             let iface = if interface.is_null() {
                 ""
             } else {
-                unsafe { CStr::from_ptr((*interface).name) }.to_str().unwrap_or("")
+                unsafe { CStr::from_ptr((*interface).name) }
+                    .to_str()
+                    .unwrap_or("")
             };
             with_world(|w| {
                 if (iface == "wl_registry" && w.fail_at == Some("registry"))
@@ -1405,7 +1757,8 @@ mod tests {
             data: *mut c_void,
         ) -> c_int {
             with_world(|w| {
-                w.listeners.insert(proxy as usize, ListenerPtrs(listener, data));
+                w.listeners
+                    .insert(proxy as usize, ListenerPtrs(listener, data));
             });
             0
         }
@@ -1450,7 +1803,11 @@ mod tests {
                 ..Default::default()
             });
             assert!(wayland::Feedback::begin_with_api(make_api(), display, surface).is_err());
-            assert_eq!(with_world(|w| w.queue_destroys), expect_queue_destroy, "stage {stage}");
+            assert_eq!(
+                with_world(|w| w.queue_destroys),
+                expect_queue_destroy,
+                "stage {stage}"
+            );
         }
 
         // 2. Async setup + moves + concurrent active slots + teardown order.
@@ -1502,19 +1859,21 @@ mod tests {
 
         // Fire `wl_callback.done` for sync fence (#2) and `wp_presentation.clock_id` (#3).
         let sync_ptrs = with_world(|w| w.listeners[&2]);
-        let sync_fn =
-            unsafe { *sync_ptrs.0.cast::<unsafe extern "C" fn(*mut c_void, *mut wayland::Proxy, u32)>() };
+        let sync_fn = unsafe {
+            *sync_ptrs
+                .0
+                .cast::<unsafe extern "C" fn(*mut c_void, *mut wayland::Proxy, u32)>()
+        };
         unsafe {
-            sync_fn(
-                sync_ptrs.1,
-                std::ptr::without_provenance_mut(2),
-                1,
-            );
+            sync_fn(sync_ptrs.1, std::ptr::without_provenance_mut(2), 1);
         }
 
         let pres_ptrs = with_world(|w| w.listeners[&3]);
-        let clock_fn =
-            unsafe { *pres_ptrs.0.cast::<unsafe extern "C" fn(*mut c_void, *mut wayland::Proxy, u32)>() };
+        let clock_fn = unsafe {
+            *pres_ptrs
+                .0
+                .cast::<unsafe extern "C" fn(*mut c_void, *mut wayland::Proxy, u32)>()
+        };
         unsafe {
             clock_fn(
                 pres_ptrs.1,
@@ -1530,7 +1889,9 @@ mod tests {
         // Request two frames concurrently (`slot A` and `slot B`), then move `Feedback` again.
         moved.request(10, 900, 1_000);
         moved.request(11, 1_900, 2_000);
-        let mut moved = Vec::from([moved]).pop().expect("moved with in-flight slots");
+        let mut moved = Vec::from([moved])
+            .pop()
+            .expect("moved with in-flight slots");
 
         // Dispatch `presented` on slot A (#4) and `discarded` on slot B (#5) AFTER both were registered.
         let fb_a_ptrs = with_world(|w| w.listeners[&4]);
@@ -1552,16 +1913,15 @@ mod tests {
         let fb_b_ptrs = with_world(|w| w.listeners[&5]);
         let discarded_fn = unsafe { (*fb_b_ptrs.0.cast::<FbFns>()).discarded };
         unsafe {
-            discarded_fn(
-                fb_b_ptrs.1,
-                std::ptr::without_provenance_mut(5),
-            );
+            discarded_fn(fb_b_ptrs.1, std::ptr::without_provenance_mut(5));
         }
 
         let shown = moved.poll(3_000);
         assert_eq!(shown.len(), 2);
         assert_eq!(shown[0].frame, 10);
-        assert!(matches!(shown[0].outcome, Outcome::Presented { flags, .. } if flags == (VSYNC | ZERO_COPY)));
+        assert!(
+            matches!(shown[0].outcome, Outcome::Presented { flags, .. } if flags == (VSYNC | ZERO_COPY))
+        );
         assert_eq!(shown[1].frame, 11);
         assert_eq!(shown[1].outcome, Outcome::Discarded);
 
@@ -1574,7 +1934,10 @@ mod tests {
             assert_eq!(w.destroyed_before_queue, w.destroyed_proxies.len());
             // #2 (sync), #4 (slot A), #5 (slot B), #6 (pending slot C), #3 (presentation), #1 (registry)
             for id in [1usize, 2, 3, 4, 5, 6] {
-                assert!(w.destroyed_proxies.contains(&id), "proxy {id} was not destroyed");
+                assert!(
+                    w.destroyed_proxies.contains(&id),
+                    "proxy {id} was not destroyed"
+                );
             }
         });
     }

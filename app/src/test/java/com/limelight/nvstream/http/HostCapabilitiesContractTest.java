@@ -90,7 +90,6 @@ public class HostCapabilitiesContractTest {
             case IMAGE_CLIPBOARD: return "image_clipboard";
             case SHARED_FOLDERS: return "shared_folders";
             case COOP: return "coop";
-            case NEURAL_FRAME_GENERATION: return "neural_frame_generation";
             case MIC_ONLY: return "mic_only";
             case CONTINUE_HERE: return "continue_here";
             case PC_RESTART: return "pc_restart";
@@ -118,6 +117,10 @@ public class HostCapabilitiesContractTest {
             case WORKSTATION_CONTROL: return "workstation_control";
             case PAIRING_GUIDE: return "pairing_guide";
             case WIFI_KEEP_AWAKE: return "wifi_keep_awake";
+            case PRIVACY_CURTAIN: return "privacy_curtain";
+            case MONITOR_SWITCH: return "monitor_switch";
+            case DVR_DOWNLOAD: return "dvr_download";
+            case WORKSTATION_AGENT: return "workstation_agent";
             default: return null;
         }
     }

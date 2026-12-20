@@ -48,6 +48,9 @@ pub(crate) struct Sc26Controller {
     pub(super) prev_local_axes: [i16; 4],
     pub(super) prev_local_pad_pos: [Option<(f32, f32)>; 2],
     pub(super) prev_local_pad_clicks: u32,
+    /// Locally initiated trackpad click bits latched when leaving local menu mode for live
+    /// gameplay; masked out of forwarded gameplay reports until physically released (`nightjar#418`).
+    pub(super) suppressed_pad_clicks: u32,
     pub(crate) chord: Sc26ChordState,
 }
 
@@ -78,17 +81,21 @@ pub enum Sc26QueuedEvent {
     },
 }
 
-/// Local menu pointer delta or trackpad click emitted by physical SC26 trackpads outside
-/// live stream input (`send_live == false`).
+/// Local menu pointer delta, trackpad click, or forced cancel emitted by physical SC26 trackpads
+/// outside live stream input (`send_live == false`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Sc26PointerEvent {
     /// Relative normalized trackpad movement (`+dx` right, `+dy` down, each in `[-1.0, 1.0]`).
     Move { dx: f32, dy: f32 },
     /// Trackpad click (`primary == true` for right pad / left click; `false` for left pad / right click).
     Button { primary: bool, down: bool },
+    /// Cancels any held local trackpad button (controller removed, unlinked, or paused for USB
+    /// arbitration) without synthesizing an on-button click (`nightjar#418`).
+    Cancel,
 }
 
-/// Window-space mouse action produced by [`Sc26MenuCursor`] for Nightjar's launcher menus.
+/// Window-space mouse action produced by [`Sc26MenuCursor`] for Nightjar's launcher and overlay
+/// menus.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Sc26MenuMouseAction {
     Motion {
@@ -103,6 +110,9 @@ pub enum Sc26MenuMouseAction {
         primary: bool,
         down: bool,
     },
+    /// Cancels any held menu pointer buttons without synthesizing an on-button click
+    /// (`nightjar#418`).
+    Cancel,
 }
 
 /// Translates relative [`Sc26PointerEvent`] deltas and pad clicks into clamped window-space cursor
@@ -151,6 +161,9 @@ impl Sc26MenuCursor {
         window_size: (f32, f32),
         seed_mouse: Option<(f32, f32)>,
     ) -> Option<Sc26MenuMouseAction> {
+        if event == Sc26PointerEvent::Cancel {
+            return Some(Sc26MenuMouseAction::Cancel);
+        }
         let (w, h) = window_size;
         if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
             return None;
@@ -204,6 +217,7 @@ impl Sc26MenuCursor {
                     down,
                 })
             }
+            Sc26PointerEvent::Cancel => Some(Sc26MenuMouseAction::Cancel),
         }
     }
 }
@@ -341,7 +355,27 @@ impl Sc26Controller {
         }
     }
 
+    /// Clears local trackpad tracking on controller disconnect, wireless unlink, or removal,
+    /// emitting [`Sc26PointerEvent::Cancel`] if a pad click was held so overlays never synthesize
+    /// an accidental button activation (`nightjar#418`).
     pub(super) fn release_local_pointer(&mut self, local_pointer: &mut Vec<Sc26PointerEvent>) {
+        self.prev_local_pad_pos = [None; 2];
+        self.suppressed_pad_clicks = 0;
+        if self.prev_local_pad_clicks != 0 {
+            self.prev_local_pad_clicks = 0;
+            if local_pointer.last() != Some(&Sc26PointerEvent::Cancel) {
+                local_pointer.push(Sc26PointerEvent::Cancel);
+            }
+        }
+    }
+
+    /// Leaves local menu pointer mode for live gameplay: latches any still-held locally initiated
+    /// trackpad click bits into `suppressed_pad_clicks` so they never leak into forwarded gameplay
+    /// reports until physically released, and clears local trackpad tracking (`nightjar#418`).
+    pub(super) fn suspend_local_pointer_for_live(
+        &mut self,
+        local_pointer: &mut Vec<Sc26PointerEvent>,
+    ) {
         self.prev_local_pad_pos = [None; 2];
         if self.prev_local_pad_clicks == 0 {
             return;
@@ -349,6 +383,8 @@ impl Sc26Controller {
         const LOCAL_PAD_CLICKS: [(u32, bool); 2] =
             [(RIGHT_PAD_CLICK_FLAG, true), (LEFT_PAD_CLICK_FLAG, false)];
         let held = self.prev_local_pad_clicks;
+        self.suppressed_pad_clicks |= held & (RIGHT_PAD_CLICK_FLAG | LEFT_PAD_CLICK_FLAG);
+        self.last_input.buttons &= !self.suppressed_pad_clicks;
         self.prev_local_pad_clicks = 0;
         for (flag, primary) in LOCAL_PAD_CLICKS {
             if held & flag != 0 {
@@ -373,7 +409,6 @@ impl Sc26Controller {
         }
         let has_local_id = usize::from(self.index) < MAX_PADS;
         let which = sc26_joystick_id(self.index);
-        self.last_input = decoded;
         let sdl_buttons = moonlight_buttons_to_sdl_mask(decoded.buttons);
         let changed = sdl_buttons ^ self.prev_local_buttons;
         if changed != 0 {
@@ -411,7 +446,9 @@ impl Sc26Controller {
                 self.prev_local_axes[idx] = axes[idx];
             }
         }
+        const PAD_CLICK_MASK: u32 = RIGHT_PAD_CLICK_FLAG | LEFT_PAD_CLICK_FLAG;
         if emit_local_pointer && has_local_id {
+            self.suppressed_pad_clicks &= decoded.buttons & PAD_CLICK_MASK;
             for (pad_idx, pad) in [decoded.left_pad, decoded.right_pad]
                 .into_iter()
                 .enumerate()
@@ -442,7 +479,7 @@ impl Sc26Controller {
             }
             const LOCAL_PAD_CLICKS: [(u32, bool); 2] =
                 [(RIGHT_PAD_CLICK_FLAG, true), (LEFT_PAD_CLICK_FLAG, false)];
-            let pad_clicks = decoded.buttons & (RIGHT_PAD_CLICK_FLAG | LEFT_PAD_CLICK_FLAG);
+            let pad_clicks = (decoded.buttons & PAD_CLICK_MASK) & !self.suppressed_pad_clicks;
             let click_changed = pad_clicks ^ self.prev_local_pad_clicks;
             if click_changed != 0 {
                 for (flag, primary) in LOCAL_PAD_CLICKS {
@@ -456,16 +493,22 @@ impl Sc26Controller {
                 self.prev_local_pad_clicks = pad_clicks;
             }
         } else {
-            self.release_local_pointer(&mut drained.local_pointer);
+            self.suspend_local_pointer_for_live(&mut drained.local_pointer);
+            self.suppressed_pad_clicks &= decoded.buttons & PAD_CLICK_MASK;
         }
+        let mut live_decoded = decoded;
+        live_decoded.buttons &= !self.suppressed_pad_clicks;
+        self.last_input = live_decoded;
         if !self.refused && self.announced {
-            let touches = self.trackpads.update(decoded.left_pad, decoded.right_pad);
+            let touches = self
+                .trackpads
+                .update(live_decoded.left_pad, live_decoded.right_pad);
             let send_accel = motion && motion_due(&mut self.last_accel_at, self.accel_rate_hz, now);
             let send_gyro = motion && motion_due(&mut self.last_gyro_at, self.gyro_rate_hz, now);
             drained.events.push(Sc26QueuedEvent::Input {
                 index: self.index,
                 slot: self.sent_as,
-                decoded,
+                decoded: live_decoded,
                 touches,
                 send_accel,
                 send_gyro,

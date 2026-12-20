@@ -9,9 +9,9 @@
 //! DistributedNotificationCenter observers whose callbacks land on
 //! the main queue, so delivery needs the main run loop to pump — device-verify that.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(target_os = "linux")]
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 static LOCKED: AtomicBool = AtomicBool::new(false);
 
@@ -25,7 +25,11 @@ fn set_locked(locked: bool) {
     if LOCKED.swap(locked, Ordering::AcqRel) != locked {
         eprintln!(
             "nightjar: session {}",
-            if locked { "locked: microphone and playback mute until unlock" } else { "unlocked" }
+            if locked {
+                "locked: microphone and playback mute until unlock"
+            } else {
+                "unlocked"
+            }
         );
     }
 }
@@ -56,7 +60,10 @@ struct DbusCallGuard<'a>(&'a LockSync);
 impl<'a> DbusCallGuard<'a> {
     fn enter(sync: &'a LockSync) -> Self {
         {
-            sync.0.lock().unwrap_or_else(PoisonError::into_inner).in_dbus_call = true;
+            sync.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .in_dbus_call = true;
         }
         sync.1.notify_all();
         Self(sync)
@@ -66,7 +73,11 @@ impl<'a> DbusCallGuard<'a> {
 #[cfg(target_os = "linux")]
 impl Drop for DbusCallGuard<'_> {
     fn drop(&mut self) {
-        self.0.0.lock().unwrap_or_else(PoisonError::into_inner).in_dbus_call = false;
+        self.0
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .in_dbus_call = false;
     }
 }
 
@@ -178,7 +189,9 @@ fn sleep_unless_stopped(sync: &LockSync, duration: std::time::Duration) -> bool 
         if remaining.is_zero() {
             return false;
         }
-        let (next, _) = wake.wait_timeout(guard, remaining).unwrap_or_else(PoisonError::into_inner);
+        let (next, _) = wake
+            .wait_timeout(guard, remaining)
+            .unwrap_or_else(PoisonError::into_inner);
         guard = next;
     }
 }
@@ -219,7 +232,9 @@ fn join_with_timeout(
         if remaining.is_zero() {
             return false;
         }
-        let (next, _) = wake.wait_timeout(guard, remaining).unwrap_or_else(PoisonError::into_inner);
+        let (next, _) = wake
+            .wait_timeout(guard, remaining)
+            .unwrap_or_else(PoisonError::into_inner);
         guard = next;
     }
 }
@@ -251,7 +266,12 @@ fn current_uid() -> Option<u32> {
 #[cfg(any(target_os = "linux", test))]
 fn valid_xdg_session_id(raw: Option<&str>) -> Option<&str> {
     let id = raw?.trim();
-    if id.is_empty() || id.len() > 128 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) {
+    if id.is_empty()
+        || id.len() > 128
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
         return None;
     }
     Some(id)
@@ -262,7 +282,10 @@ fn valid_xdg_session_id(raw: Option<&str>) -> Option<&str> {
 /// 2. Validated `XDG_SESSION_ID` -> `Manager.GetSession(id)` (verified to belong to `current_uid()`)
 /// 3. `Manager.GetUser(uid)` -> `User.Display` graphical session object path
 #[cfg(target_os = "linux")]
-fn resolve_logind_session(connection: &zbus::blocking::Connection, pid: u32) -> zbus::Result<String> {
+fn resolve_logind_session(
+    connection: &zbus::blocking::Connection,
+    pid: u32,
+) -> zbus::Result<String> {
     use zbus::blocking::Proxy;
     let manager = Proxy::new(
         connection,
@@ -281,12 +304,20 @@ fn resolve_logind_session(connection: &zbus::blocking::Connection, pid: u32) -> 
     let uid = current_uid();
     let xdg_id = std::env::var("XDG_SESSION_ID").ok();
     if let Some(session_id) = valid_xdg_session_id(xdg_id.as_deref())
-        && let Ok(path) = manager.call::<_, _, zbus::zvariant::OwnedObjectPath>("GetSession", &(session_id,))
+        && let Ok(path) =
+            manager.call::<_, _, zbus::zvariant::OwnedObjectPath>("GetSession", &(session_id,))
     {
         let owned_by_user = uid.is_none_or(|expected| {
-            Proxy::new(connection, "org.freedesktop.login1", path.as_str(), "org.freedesktop.login1.Session")
-                .and_then(|session| session.get_property::<(u32, zbus::zvariant::OwnedObjectPath)>("User"))
-                .is_ok_and(|(session_uid, _)| session_uid == expected)
+            Proxy::new(
+                connection,
+                "org.freedesktop.login1",
+                path.as_str(),
+                "org.freedesktop.login1.Session",
+            )
+            .and_then(|session| {
+                session.get_property::<(u32, zbus::zvariant::OwnedObjectPath)>("User")
+            })
+            .is_ok_and(|(session_uid, _)| session_uid == expected)
         });
         if owned_by_user {
             return Ok(path.as_str().to_owned());
@@ -294,9 +325,16 @@ fn resolve_logind_session(connection: &zbus::blocking::Connection, pid: u32) -> 
     }
 
     if let Some(uid) = uid
-        && let Ok(user_path) = manager.call::<_, _, zbus::zvariant::OwnedObjectPath>("GetUser", &(uid,))
-        && let Ok(user) = Proxy::new(connection, "org.freedesktop.login1", user_path.as_str(), "org.freedesktop.login1.User")
-        && let Ok((display_id, display_path)) = user.get_property::<(String, zbus::zvariant::OwnedObjectPath)>("Display")
+        && let Ok(user_path) =
+            manager.call::<_, _, zbus::zvariant::OwnedObjectPath>("GetUser", &(uid,))
+        && let Ok(user) = Proxy::new(
+            connection,
+            "org.freedesktop.login1",
+            user_path.as_str(),
+            "org.freedesktop.login1.User",
+        )
+        && let Ok((display_id, display_path)) =
+            user.get_property::<(String, zbus::zvariant::OwnedObjectPath)>("Display")
         && !display_id.is_empty()
         && display_path.as_str() != "/"
     {
@@ -332,9 +370,7 @@ fn poll_logind_locked(sync: &LockSync) {
         let connection = match connection {
             Ok(connection) => connection,
             Err(error) => {
-                if session_path.is_none()
-                    && first_generation_failed(&mut first_gen_failures)
-                {
+                if session_path.is_none() && first_generation_failed(&mut first_gen_failures) {
                     eprintln!(
                         "nightjar: session lock: building the system-bus connection keeps failing ({error}); lock muting unavailable until it succeeds (still retrying)"
                     );
@@ -441,7 +477,10 @@ mod tests {
     #[test]
     fn valid_xdg_session_id_accepts_clean_ids_and_rejects_empty_or_malformed() {
         assert_eq!(valid_xdg_session_id(Some("2")), Some("2"));
-        assert_eq!(valid_xdg_session_id(Some(" c12-graphical_1 ")), Some("c12-graphical_1"));
+        assert_eq!(
+            valid_xdg_session_id(Some(" c12-graphical_1 ")),
+            Some("c12-graphical_1")
+        );
         assert_eq!(valid_xdg_session_id(None), None);
         assert_eq!(valid_xdg_session_id(Some("")), None);
         assert_eq!(valid_xdg_session_id(Some("   ")), None);

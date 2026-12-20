@@ -146,6 +146,9 @@ final class PreferenceReader {
         if (PreferenceMigrations.migrateAutoReconnectDefault(prefs)) {
             com.limelight.LimeLog.info("Stream recovery switched to its new default: on");
         }
+        if (PreferenceMigrations.migrateDisableWarningsDefault(prefs)) {
+            com.limelight.LimeLog.info("Hide connection warnings switched to its new default: on");
+        }
         FoldedChoice.migrate(prefs);
         PreferenceConfiguration config = new PreferenceConfiguration();
 

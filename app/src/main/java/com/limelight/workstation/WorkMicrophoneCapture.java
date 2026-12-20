@@ -38,7 +38,13 @@ public final class WorkMicrophoneCapture {
 
         int read(@NonNull short[] buffer, int offset, int length);
 
+        /** Unblocks any active {@link #read} on the worker thread without releasing native memory. */
         void stop();
+
+        /** Releases the underlying audio capture handle strictly after the worker exits {@link #read}. */
+        default void release() {
+            stop();
+        }
     }
 
     @Nullable private final Context context;
@@ -46,7 +52,9 @@ public final class WorkMicrophoneCapture {
     private final Listener listener;
     private final boolean permissionOverride;
     private final AtomicLong captureGeneration = new AtomicLong(0L);
+    private final Object workerExitLock = new Object();
     @Nullable private Thread thread;
+    @Nullable private Thread activeWorker;
     private volatile boolean active;
 
     /** Uses the platform {@link AudioRecord} when {@code context} is available. */
@@ -87,6 +95,35 @@ public final class WorkMicrophoneCapture {
         return captureGeneration.get();
     }
 
+    private boolean awaitPreviousWorkerExit() {
+        Thread previous;
+        synchronized (workerExitLock) {
+            previous = activeWorker;
+        }
+        if (previous == null || previous == Thread.currentThread()) return true;
+        long deadline = System.nanoTime() + 1_000_000_000L;
+        while (true) {
+            synchronized (workerExitLock) {
+                if (activeWorker == null && !previous.isAlive()) {
+                    return true;
+                }
+            }
+            long remainingMs = (deadline - System.nanoTime()) / 1_000_000L;
+            if (remainingMs <= 0L) {
+                return false;
+            }
+            try {
+                previous.join(Math.min(remainingMs, 100L));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+            if (previous.isAlive()) {
+                previous.interrupt();
+            }
+        }
+    }
+
     /** Starts forwarding blocks if capture can be opened; returns false when refused. */
     public synchronized boolean start() {
         if (active) return true;
@@ -94,6 +131,7 @@ public final class WorkMicrophoneCapture {
         if (capture == null) return false;
         if (context != null && !hasPermission(context)) return false;
         if (context == null && !permissionOverride) return false;
+        if (!awaitPreviousWorkerExit()) return false;
         final long myGen = captureGeneration.incrementAndGet();
         if (!capture.start()) {
             captureGeneration.incrementAndGet();
@@ -127,23 +165,50 @@ public final class WorkMicrophoneCapture {
             } finally {
                 Arrays.fill(block, (short) 0);
                 Arrays.fill(copy, (short) 0);
-                // On unexpected read failure, reset active and release AudioRecord cleanly.
                 if (captureGeneration.compareAndSet(myGen, myGen + 1)) {
                     active = false;
-                    try {
-                        capture.stop();
-                    } catch (RuntimeException ignored) {
+                }
+                // Release native AudioRecord strictly on the capture worker after read() has returned.
+                try {
+                    capture.release();
+                } catch (RuntimeException ignored) {
+                }
+                synchronized (workerExitLock) {
+                    if (activeWorker == Thread.currentThread()) {
+                        activeWorker = null;
                     }
+                    workerExitLock.notifyAll();
                 }
             }
         }, "nightjar-work-microphone");
         worker.setDaemon(true);
+        synchronized (workerExitLock) {
+            activeWorker = worker;
+        }
         thread = worker;
-        worker.start();
+        try {
+            worker.start();
+        } catch (RuntimeException | Error failedStart) {
+            active = false;
+            synchronized (workerExitLock) {
+                if (activeWorker == worker) activeWorker = null;
+                workerExitLock.notifyAll();
+            }
+            thread = null;
+            captureGeneration.incrementAndGet();
+            try {
+                capture.release();
+            } catch (RuntimeException ignored) {
+            }
+            return false;
+        }
         return true;
     }
 
-    /** Stops capture by invalidating generation first, then releasing AudioRecord immediately. */
+    /**
+     * Stops capture by invalidating generation first, then calling {@link Source#stop()} to
+     * unblock {@link Source#read} without releasing native memory until the worker exits.
+     */
     public synchronized void stop() {
         // Invalidate capture generation BEFORE stopping AudioRecord to prevent any synchronous
         // listener re-entry or stale post-stop PCM forwarding.
@@ -157,14 +222,25 @@ public final class WorkMicrophoneCapture {
             }
         }
         Thread worker = thread;
-        thread = null;
         if (worker != null && worker != Thread.currentThread()) {
             try {
                 worker.join(250);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             }
-            if (worker.isAlive()) worker.interrupt();
+            if (worker.isAlive()) {
+                worker.interrupt();
+                try {
+                    worker.join(250);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            if (!worker.isAlive()) {
+                thread = null;
+            }
+        } else {
+            thread = null;
         }
     }
 
@@ -200,6 +276,7 @@ public final class WorkMicrophoneCapture {
     @SuppressLint("MissingPermission")
     static final class AndroidSource implements Source {
         private final RecordFactory factory;
+        private final Object handleLock = new Object();
         @Nullable private RecordHandle record;
 
         AndroidSource() {
@@ -232,34 +309,36 @@ public final class WorkMicrophoneCapture {
 
         @Override
         public boolean start() {
-            stop();
+            release();
             RecordHandle next = null;
             try {
                 next = factory.create();
                 if (next == null) return false;
                 if (next.getState() != AudioRecord.STATE_INITIALIZED) {
-                    releaseQuietly(next);
+                    stopAndReleaseQuietly(next);
                     next = null;
                     return false;
                 }
                 next.startRecording();
                 if (next.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
-                    releaseQuietly(next);
+                    stopAndReleaseQuietly(next);
                     next = null;
                     return false;
                 }
-                record = next;
+                synchronized (handleLock) {
+                    record = next;
+                }
                 next = null;
                 return true;
             } catch (SecurityException | IllegalArgumentException | IllegalStateException
                      | UnsupportedOperationException unavailable) {
-                releaseQuietly(next);
-                stop();
+                stopAndReleaseQuietly(next);
+                release();
                 return false;
             }
         }
 
-        private static void releaseQuietly(@Nullable RecordHandle handle) {
+        private static void stopQuietly(@Nullable RecordHandle handle) {
             if (handle == null) return;
             try {
                 if (handle.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
@@ -267,6 +346,11 @@ public final class WorkMicrophoneCapture {
                 }
             } catch (RuntimeException ignored) {
             }
+        }
+
+        private static void stopAndReleaseQuietly(@Nullable RecordHandle handle) {
+            if (handle == null) return;
+            stopQuietly(handle);
             try {
                 handle.release();
             } catch (RuntimeException ignored) {
@@ -275,7 +359,10 @@ public final class WorkMicrophoneCapture {
 
         @Override
         public int read(@NonNull short[] buffer, int offset, int length) {
-            RecordHandle current = record;
+            RecordHandle current;
+            synchronized (handleLock) {
+                current = record;
+            }
             if (current == null) return -1;
             try {
                 return current.read(buffer, offset, length);
@@ -286,9 +373,23 @@ public final class WorkMicrophoneCapture {
 
         @Override
         public void stop() {
-            RecordHandle current = record;
-            record = null;
-            releaseQuietly(current);
+            RecordHandle current;
+            synchronized (handleLock) {
+                current = record;
+            }
+            // Only stop recording on the caller thread to unblock read(); release() runs
+            // strictly in the capture worker's finally block once read() has returned.
+            stopQuietly(current);
+        }
+
+        @Override
+        public void release() {
+            RecordHandle current;
+            synchronized (handleLock) {
+                current = record;
+                record = null;
+            }
+            stopAndReleaseQuietly(current);
         }
     }
 }

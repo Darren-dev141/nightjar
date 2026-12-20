@@ -148,6 +148,14 @@ mod os {
         unsafe { libc::geteuid() }
     }
 
+    /// Maximum Unix socket path length in bytes kept safely below macOS's
+    /// 104-byte `sockaddr_un.sun_path` (`SUN_LEN`) limit.
+    #[cfg(any(
+        not(any(target_os = "linux", target_os = "ios", target_os = "tvos")),
+        test
+    ))]
+    const MAX_UNIX_SOCKET_PATH_BYTES: usize = 100;
+
     /// Per-user socket path inside a private `0700` directory under `base`.
     #[cfg(any(
         not(any(target_os = "linux", target_os = "ios", target_os = "tvos")),
@@ -156,6 +164,32 @@ mod os {
     pub(super) fn private_socket_path(base: &Path, uid: u32) -> PathBuf {
         base.join(format!("nightjar-link-{uid}"))
             .join("nightjar-link")
+    }
+
+    /// Short per-user socket path under `/tmp` used when the preferred path
+    /// would exceed macOS's `SUN_LEN` budget; its parent directory still goes
+    /// through `0700` + UID ownership checks.
+    #[cfg(any(
+        not(any(target_os = "linux", target_os = "ios", target_os = "tvos")),
+        test
+    ))]
+    pub(super) fn short_private_socket_path(uid: u32) -> PathBuf {
+        Path::new("/tmp").join(format!("nj-lc-{uid}")).join("s")
+    }
+
+    /// Preferred per-user socket path under `base`, falling back to
+    /// `/tmp/nj-lc-<uid>/s` whenever the preferred path exceeds `SUN_LEN`.
+    #[cfg(any(
+        not(any(target_os = "linux", target_os = "ios", target_os = "tvos")),
+        test
+    ))]
+    pub(super) fn bounded_private_socket_path(base: &Path, uid: u32) -> PathBuf {
+        let preferred = private_socket_path(base, uid);
+        if preferred.as_os_str().len() <= MAX_UNIX_SOCKET_PATH_BYTES {
+            preferred
+        } else {
+            short_private_socket_path(uid)
+        }
     }
 
     fn require_private_parent() -> bool {
@@ -207,7 +241,10 @@ mod os {
 
     #[cfg(target_os = "macos")]
     pub fn address() -> Option<PathBuf> {
-        Some(private_socket_path(&std::env::temp_dir(), current_euid()))
+        Some(bounded_private_socket_path(
+            &std::env::temp_dir(),
+            current_euid(),
+        ))
     }
 
     #[cfg(any(target_os = "ios", target_os = "tvos"))]
@@ -234,7 +271,12 @@ mod os {
             std::env::var_os("XDG_RUNTIME_DIR"),
             std::env::var_os("FLATPAK_ID"),
         )
-        .or_else(|| Some(private_socket_path(&std::env::temp_dir(), current_euid())))
+        .or_else(|| {
+            Some(bounded_private_socket_path(
+                &std::env::temp_dir(),
+                current_euid(),
+            ))
+        })
     }
 
     /// The user at the other end, as the kernel knows it.
@@ -352,15 +394,30 @@ mod os {
     mod tests {
         use super::*;
 
-        fn temp_base(tag: &str) -> PathBuf {
-            let base = std::env::temp_dir().join(format!(
-                "nightjar-link-os-test-{}-{}-{tag}",
-                current_euid(),
-                std::process::id()
-            ));
+        fn temp_base() -> PathBuf {
+            static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            // Keep Unix socket test paths well below macOS's 104-byte SUN_LEN limit
+            // even when $TMPDIR is a long /var/folders/... path.
+            let base = Path::new("/tmp").join(format!("nj-lc-o-{}-{n}", std::process::id()));
             let _ = std::fs::remove_dir_all(&base);
             std::fs::create_dir_all(&base).unwrap();
             base
+        }
+
+        #[test]
+        fn bounded_private_socket_path_falls_back_under_sun_len_when_base_is_long() {
+            let short_base = Path::new("/tmp/nj");
+            assert_eq!(
+                bounded_private_socket_path(short_base, 501),
+                Path::new("/tmp/nj/nightjar-link-501/nightjar-link")
+            );
+            let long_base = PathBuf::from(format!("/var/folders/xx/{}/T", "a".repeat(64)));
+            let preferred = private_socket_path(&long_base, 501);
+            assert!(preferred.as_os_str().len() > MAX_UNIX_SOCKET_PATH_BYTES);
+            let bounded = bounded_private_socket_path(&long_base, 501);
+            assert_eq!(bounded, Path::new("/tmp/nj-lc-501/s"));
+            assert!(bounded.as_os_str().len() <= MAX_UNIX_SOCKET_PATH_BYTES);
         }
 
         #[test]
@@ -375,7 +432,7 @@ mod os {
 
         #[test]
         fn private_socket_dir_is_0700_socket_is_0600_and_unlinked_on_drop() {
-            let base = temp_base("private-mode");
+            let base = temp_base();
             let uid = current_euid();
             let path = private_socket_path(&base, uid);
             let dir = path.parent().unwrap();
@@ -409,7 +466,7 @@ mod os {
 
         #[test]
         fn private_socket_dir_rejects_broad_permissions_and_symlinks() {
-            let base = temp_base("reject-dir");
+            let base = temp_base();
             let uid = current_euid();
             let path = private_socket_path(&base, uid);
             let dir = path.parent().unwrap();
@@ -431,7 +488,7 @@ mod os {
 
         #[test]
         fn drop_does_not_unlink_a_replaced_socket() {
-            let base = temp_base("replace-guard");
+            let base = temp_base();
             let path = private_socket_path(&base, current_euid());
             let first = bind_at(&path, true).unwrap();
             std::fs::remove_file(&path).unwrap();
@@ -1059,15 +1116,19 @@ mod tests {
 
     // Linux and macOS (unix): temporary Unix domain socket path for link-channel tests.
     #[cfg(unix)]
-    fn test_address(tag: &str) -> std::path::PathBuf {
-        let base = std::env::temp_dir().join(format!(
-            "nightjar-link-test-{}-{}-{tag}",
-            os::current_euid(),
-            std::process::id()
-        ));
+    fn test_address(_tag: &str) -> std::path::PathBuf {
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        // Keep Unix socket test paths well below macOS's 104-byte SUN_LEN limit
+        // even when $TMPDIR is a long /var/folders/... path.
+        let base = std::path::Path::new("/tmp").join(format!("nj-lc-t-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
         let path = os::private_socket_path(&base, os::current_euid());
+        assert!(
+            path.as_os_str().len() < 80,
+            "socket path too long: {path:?}"
+        );
         os::ensure_private_dir(path.parent().unwrap(), os::current_euid()).unwrap();
         path
     }

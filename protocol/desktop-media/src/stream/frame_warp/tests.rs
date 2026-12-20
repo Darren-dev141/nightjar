@@ -922,6 +922,85 @@ fn an_idle_locked_stream_wakes_only_for_input_a_held_stick_or_a_drawn_shift() {
 }
 
 #[test]
+fn sub_step_non_identity_redraws_identity_once_when_inactive_and_stationary_disarms_until_input() {
+    let warp = FrameWarp::new(Some(0), MASK_EDGE);
+    let model = Model {
+        mouse_gain: [-0.1, 0.0],
+        ..locked_mouse()
+    };
+    warp.on_model(model);
+    warp.note_mouse(1, 0);
+    warp.on_tags(&Tags {
+        model_generation: 1,
+        tags: vec![Tag {
+            frame: 5,
+            mouse_x: 0,
+            mouse_y: 0,
+            ..Tag::default()
+        }],
+    });
+
+    let mut presenter = Presenter::new(warp.clone());
+    presenter.model(&model);
+    presenter.picture(5, 1_000);
+    let start = Instant::now();
+    // Advance past fade-in so frame 5 draws a sub-step 0.1 px non-identity shift.
+    presenter.draw_at(start);
+    let settled = start + std::time::Duration::from_secs(1);
+    let drawn = presenter.draw_at(settled);
+    assert!(
+        (drawn.shift[0] + 0.0001).abs() < 1e-6,
+        "expected -0.1 px shift on 1000 px width: {drawn:?}"
+    );
+    presenter.presented(1_000);
+    assert_eq!(presenter.repeat.last_pixels(), [-0.1, 0.0]);
+
+    // While stationary at -0.1 px, one repeat check observes no change and disarms repeat wakes.
+    assert!(!presenter.repeat_at(11_000, settled, TIMING, 100_000));
+    assert_eq!(
+        presenter.repeat_due_us(10_000),
+        None,
+        "stationary non-zero shift must disarm repeat wakes until state or input changes"
+    );
+
+    // Unlock the model and let fade-out reach inactive: must permit ONE final identity redraw
+    // clearing the held 0.1 px displacement even though 0.1 < REPEAT_STEP (0.25).
+    warp.on_model(Model::default());
+    presenter.model(&Model::default());
+    let faded_out = settled + std::time::Duration::from_secs(2);
+    assert!(
+        presenter.repeat_due_us(10_000).is_some(),
+        "unlock must re-arm repeat wake to fade out"
+    );
+    assert!(
+        presenter.repeat_at(21_000, faded_out, TIMING, 100_000),
+        "returning from 0.1 px to inactive identity must trigger one final redraw"
+    );
+    let identity = presenter.draw_at(faded_out);
+    assert_eq!(
+        identity.shift,
+        [0.0, 0.0],
+        "final redraw clears 0.1 px shift"
+    );
+    presenter.presented(21_500);
+    assert_eq!(
+        presenter.repeat_due_us(10_000),
+        None,
+        "after identity redraw, repeat wakes stay disarmed until new input arrives"
+    );
+
+    // Re-locking and sending new input immediately re-arms via input_seq check.
+    warp.on_model(model);
+    presenter.model(&model);
+    assert_eq!(presenter.repeat_due_us(10_000), None);
+    warp.note_mouse(5, 0);
+    assert!(
+        presenter.repeat_due_us(10_000).is_some(),
+        "new input must re-arm repeat wakes via input_seq"
+    );
+}
+
+#[test]
 fn the_model_logs_lock_and_unlock_once_each() {
     let mut presenter = Presenter::new(FrameWarp::new(Some(0), MASK_EDGE));
     assert_eq!(
@@ -1114,4 +1193,27 @@ fn presenter_applies_consistent_scanout_lead_across_draw_repeat_and_raced_slices
             "repeat must not jump backwards relative to draw: {repeated:?} vs {drawn:?}"
         );
     }
+}
+
+#[test]
+fn repeat_tracks_homography_cross_terms_and_clears_stale_deferral_on_fresh_present() {
+    let mut repeat = Repeat::default();
+    repeat.presented_with_cross(0, [0.0, 0.0], [0.0, 0.0]);
+    // Pure cross-term change (>= REPEAT_CROSS) triggers a repeat even with zero centre shift.
+    assert!(!repeat.decide_with_cross(10_000, [0.0, 0.0], [5e-5, 0.0], TIMING));
+    assert!(repeat.decide_with_cross(20_000, [0.0, 0.0], [1e-4, 0.0], TIMING));
+
+    // A late-picture guard deferred checks to 25_001; a fresh present at 12_000 must clear that
+    // stale deferral so the new picture is eligible at 12_000 + refresh (22_000), not 25_001.
+    let vsync_next = Timing {
+        refresh_us: 10_000,
+        vsync: true,
+        next_picture_us: Some(20_000),
+    };
+    repeat.presented(1_000, [0.0, 0.0]);
+    assert!(!repeat.decide(11_000, [5.0, 0.0], vsync_next));
+    assert_eq!(repeat.due_us(10_000), Some(25_001));
+    repeat.presented(12_000, [0.0, 0.0]);
+    assert_eq!(repeat.due_us(10_000), Some(22_000));
+    assert!(repeat.decide(22_000, [5.0, 0.0], TIMING));
 }

@@ -125,7 +125,7 @@ impl UsbReason {
 }
 
 /// One USB forwarding message.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum UsbMessage {
     /// Client to host: attach this device.
     AttachRequest {
@@ -154,6 +154,49 @@ pub enum UsbMessage {
         state: UsbState,
         reason: UsbReason,
     },
+}
+
+impl core::fmt::Debug for UsbMessage {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::AttachRequest {
+                request_id,
+                vid,
+                pid,
+                class,
+                speed,
+                busid,
+                name,
+            } => f
+                .debug_struct("AttachRequest")
+                .field("request_id", request_id)
+                .field("vid", vid)
+                .field("pid", pid)
+                .field("class", class)
+                .field("speed", speed)
+                .field("busid", busid)
+                .field("name", name)
+                .finish(),
+            Self::TunnelReady { request_id, .. } => f
+                .debug_struct("TunnelReady")
+                .field("request_id", request_id)
+                .finish_non_exhaustive(),
+            Self::Detach { request_id } => f
+                .debug_struct("Detach")
+                .field("request_id", request_id)
+                .finish(),
+            Self::Status {
+                request_id,
+                state,
+                reason,
+            } => f
+                .debug_struct("Status")
+                .field("request_id", request_id)
+                .field("state", state)
+                .field("reason", reason)
+                .finish(),
+        }
+    }
 }
 
 impl UsbMessage {
@@ -403,5 +446,16 @@ mod tests {
         wire[8] = 0;
         wire[9] = 8;
         assert_eq!(UsbMessage::decode(&wire), None, "unknown reason");
+
+        let ready = UsbMessage::TunnelReady {
+            request_id: 42,
+            token: [0xAB; TOKEN_BYTES],
+        };
+        let debug = alloc::format!("{ready:?}");
+        assert!(debug.contains("42"), "{debug}");
+        assert!(
+            !debug.contains("171"),
+            "token bytes must be redacted: {debug}"
+        );
     }
 }

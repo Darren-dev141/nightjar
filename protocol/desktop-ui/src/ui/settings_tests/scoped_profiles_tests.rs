@@ -139,9 +139,18 @@ fn controller_can_reset_the_value_it_just_selected_in_each_scope() {
         }
         f.settle();
         pad_press(&mut f, Key::ArrowDown);
-        assert!(focus_shows(&f, "120 fps"), "{scope}: focused {:?}, rows {:?}",
-            f.ctx.memory(|m| m.focused()).and_then(|id| f.ctx.read_response(id)).map(|r| r.rect),
-            f.placed.iter().filter(|(t, ..)| t.contains("Native") || t.contains("Keep") || t.contains("fps")).collect::<Vec<_>>());
+        assert!(
+            focus_shows(&f, "120 fps"),
+            "{scope}: focused {:?}, rows {:?}",
+            f.ctx
+                .memory(|m| m.focused())
+                .and_then(|id| f.ctx.read_response(id))
+                .map(|r| r.rect),
+            f.placed
+                .iter()
+                .filter(|(t, ..)| t.contains("Native") || t.contains("Keep") || t.contains("fps"))
+                .collect::<Vec<_>>()
+        );
         for key in [Key::Enter, Key::ArrowDown, Key::ArrowDown, Key::Enter] {
             pad_press(&mut f, key);
         }
@@ -158,7 +167,10 @@ fn controller_can_reset_the_value_it_just_selected_in_each_scope() {
                 rect.top() >= chrome::page_top(&f.ctx) - 0.5 && rect.bottom() <= f.size.y + 0.5,
                 "{scope} {label} at {rect:?}"
             );
-            assert!(focus_shows(f, label), "{scope} expected {label} at {rect:?}");
+            assert!(
+                focus_shows(f, label),
+                "{scope} expected {label} at {rect:?}"
+            );
         };
         assert!(shows(&f, scope));
         assert_visible(&f, "60 fps");

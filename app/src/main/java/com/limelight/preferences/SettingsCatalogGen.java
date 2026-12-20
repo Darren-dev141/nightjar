@@ -195,7 +195,7 @@ public class SettingsCatalogGen {
     static final String DEFAULT_RESOLUTION = "1280x720";
     static final String DEFAULT_FPS = "60";
     static final boolean DEFAULT_STRETCH = false;
-    static final boolean DEFAULT_DISABLE_TOASTS = false;
+    static final boolean DEFAULT_DISABLE_TOASTS = true;
     static final boolean DEFAULT_HOST_AUDIO = false;
     static final boolean DEFAULT_ENABLE_MIC = false;
     static final int DEFAULT_DEADZONE = 7;
@@ -257,6 +257,7 @@ public class SettingsCatalogGen {
     public static final String RES_NATIVE = "Native";
     static final String PC_PROFILES_OVERRIDES_PREF_STRING = "pc_profiles_overrides";
     static final String AUTO_RECONNECT_DEFAULT_ON_PREF_STRING = "auto_reconnect_default_on";
+    static final String DISABLE_WARNINGS_DEFAULT_ON_PREF_STRING = "disable_warnings_default_on";
     static final String OVERLAY_MODE_PREF_STRING = "performance_overlay_mode";
     static final String OVERLAY_POSITION_PREF_STRING = "performance_overlay_position";
     static final String OVERLAY_OPACITY_PREF_STRING = "performance_overlay_opacity";

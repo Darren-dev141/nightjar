@@ -11,21 +11,24 @@
 //! tells devices apart on the network: by address.
 
 use crate::{
+    Millis,
     node::{self, Node},
     peers,
     punch::{self, Puncher},
     record::{PathKeys, Ports, Role},
     stream::{Event, Reliable, StreamId},
-    wire::{self, Kind, Opener, Sealer, CHANNELS},
-    Millis,
+    wire::{self, CHANNELS, Kind, Opener, Sealer},
 };
 use std::{
     collections::HashMap,
     io::{self, Read, Write},
-    net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket},
+    net::{
+        IpAddr, Ipv4Addr, Shutdown, SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket,
+    },
     sync::{
+        Arc, Condvar, Mutex, RwLock,
         atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering},
-        mpsc, Arc, Condvar, Mutex, RwLock,
+        mpsc,
     },
     thread,
     time::Duration,
@@ -216,9 +219,8 @@ impl AtomicAddr {
                 *v6 = None;
             }
             Some(SocketAddr::V4(v4)) => {
-                let bits = Self::V4_FLAG
-                    | (u64::from(v4.port()) << 32)
-                    | u64::from(u32::from(*v4.ip()));
+                let bits =
+                    Self::V4_FLAG | (u64::from(v4.port()) << 32) | u64::from(u32::from(*v4.ip()));
                 self.packed.store(bits, Ordering::Release);
                 self.family.store(4, Ordering::Release);
             }
@@ -329,26 +331,30 @@ impl Tunnel {
                         None => None,
                     }
                 }
-                Bridge::Host { source, device, .. } => {
-                    let socket = node::bind_media_udp(SocketAddr::new(*source, 0))?;
-                    // Registered before the first datagram reaches the host's media ports.
-                    let mark = peers::register(socket.local_addr()?, device);
-                    Some(Arc::new(MediaEnd {
-                        socket,
-                        client: AtomicAddr::new(),
-                        _mark: Some(mark),
-                    }))
-                }
+                Bridge::Host {
+                    source,
+                    ports,
+                    device,
+                    ..
+                } => match media_port(ports, channel).filter(|port| *port != 0) {
+                    Some(_) => {
+                        let socket = node::bind_media_udp(SocketAddr::new(*source, 0))?;
+                        // Registered before the first datagram reaches the host's media ports.
+                        let mark = peers::register(socket.local_addr()?, device);
+                        Some(Arc::new(MediaEnd {
+                            socket,
+                            client: AtomicAddr::new(),
+                            _mark: Some(mark),
+                        }))
+                    }
+                    None => None,
+                },
             });
         }
         for end in media_ends.iter().flatten() {
             end.socket.set_nonblocking(true)?;
         }
-        let media = media_ends
-            .iter()
-            .cloned()
-            .map(RwLock::new)
-            .collect();
+        let media = media_ends.iter().cloned().map(RwLock::new).collect();
         let shared = Arc::new(Shared {
             role,
             bridge: bridge.clone(),
@@ -696,8 +702,9 @@ impl Tunnel {
             return None;
         }
         let mut sent = false;
+        let mut segment = Vec::new();
         let mut sealed = Vec::new();
-        while let Some(segment) = inner.reliable.poll_transmit(now) {
+        while inner.reliable.poll_transmit_into(now, &mut segment) {
             self.shared
                 .sealer
                 .seal_into(Kind::Stream, 0, &segment, &mut sealed);
@@ -717,6 +724,10 @@ impl Tunnel {
     /// Hands the reliable layer's events to the connections.
     fn dispatch(&self) {
         loop {
+            if self.shared.inner.lock().unwrap().reliable.is_dead() {
+                self.close("the other side stopped answering");
+                return;
+            }
             if self.shared.queued.load(Ordering::Acquire) >= MAX_RECEIVE_QUEUE {
                 break;
             }
@@ -780,7 +791,7 @@ impl Tunnel {
             self.shared.inner.lock().unwrap().reliable.reset(stream);
             return;
         };
-        let Some(port) = tcp_port(ports, target) else {
+        let Some(port) = tcp_port(ports, target).filter(|port| *port != 0) else {
             self.shared.inner.lock().unwrap().reliable.reset(stream);
             return;
         };

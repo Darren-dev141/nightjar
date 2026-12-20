@@ -39,15 +39,17 @@ mod vaapi_direct;
 mod vk_direct;
 
 pub(super) use audio::AudioDecoder;
+#[cfg(windows)]
+pub(super) use audio::effective_stream_gain;
 pub use audio::{
     Audio, audio_renderer, passthrough_codecs, playback_device_names, resolve_playback_device,
 };
 pub use audio_list::{GuardedList, Lockable};
 pub use ffmpeg::MAC_CPU_INSTEAD;
 pub(super) use ffmpeg::{backends_after, map_to_vulkan};
+pub use shared::{Counters, DecodeWindow, Decoded, Events, GpuDevice, Notice, Shared};
 #[cfg(all(target_os = "linux", test))]
 pub(super) use vk_direct::shared_device as vk_shared_device;
-pub use shared::{Counters, DecodeWindow, Decoded, Events, GpuDevice, Notice, Shared};
 
 use super::pyrowave::Failure;
 use crate::media::{self, Hardware};
@@ -95,7 +97,10 @@ pub(super) fn native_env_override(value: Option<&OsStr>) -> Option<bool> {
 /// thereafter: the pure core of the environment override's caching, testable with a counting
 /// source. Only the environment part is cached; the setting resolves per stream.
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
-fn native_env_cached(cell: &OnceLock<Option<bool>>, read: impl FnOnce() -> Option<bool>) -> Option<bool> {
+fn native_env_cached(
+    cell: &OnceLock<Option<bool>>,
+    read: impl FnOnce() -> Option<bool>,
+) -> Option<bool> {
     *cell.get_or_init(read)
 }
 
@@ -1295,7 +1300,12 @@ impl Decoder {
                 self.vk_refused,
                 vk_direct::presenter_wired() && vk_gpu_present,
             );
-            if native_on && !self.v4l2_refused && !vk_next && setup.chroma_packing == 0 && !chroma444 {
+            if native_on
+                && !self.v4l2_refused
+                && !vk_next
+                && setup.chroma_packing == 0
+                && !chroma444
+            {
                 if native_codec == NativeCodec::Av1 {
                     eprintln!(
                         "nightjar: native V4L2 decoder requested but AV1 is not supported by it (H.264/HEVC only); falling back to FFmpeg"
@@ -1386,11 +1396,7 @@ impl Decoder {
                 self.installed_us = session::now_us();
                 return Ok(());
             }
-            if native_on
-                && supported
-                && !chroma444
-                && setup.chroma_packing == 0
-                && !self.vk_refused
+            if native_on && supported && !chroma444 && setup.chroma_packing == 0 && !self.vk_refused
             {
                 if vk_direct::presenter_wired() {
                     eprintln!(
@@ -1814,9 +1820,15 @@ mod cleanup_tests {
     fn native_decoders_require_opt_in_and_the_builder_sets_them() {
         let shared = Shared::new(Arc::new(|| {}), 8);
         let decoder = Decoder::new(shared.clone(), Hardware::None);
-        assert!(!decoder.native_decoders, "native decoders require explicit opt-in");
+        assert!(
+            !decoder.native_decoders,
+            "native decoders require explicit opt-in"
+        );
         let decoder = Decoder::new(shared, Hardware::None).with_native_decoders(true);
-        assert!(decoder.native_decoders, "the builder stores the setting for the rungs' resolver");
+        assert!(
+            decoder.native_decoders,
+            "the builder stores the setting for the rungs' resolver"
+        );
     }
 
     #[test]
@@ -2110,7 +2122,9 @@ mod rung_frame_failed_tests {
         decoder.setup(&setup).unwrap();
         decoder.decoder = None;
         decoder.vaapi_direct = Some(vaapi_direct::VaapiDirect::new(setup, shared.clone()));
-        shared.present_refused.store(decoder.installed_us.max(1), Ordering::Relaxed);
+        shared
+            .present_refused
+            .store(decoder.installed_us.max(1), Ordering::Relaxed);
 
         assert_eq!(decoder.submit(&Frame::default()), DecodeStatus::NeedIdr);
         assert!(decoder.vaapi_direct.is_none() && decoder.vaapi_refused);

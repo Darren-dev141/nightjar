@@ -447,4 +447,232 @@ public class WorkInputRouterTest {
         assertEquals(WorkInputRouter.PEN_FLAG_IN_RANGE | WorkInputRouter.PEN_FLAG_INVERTED,
                 bridge.lastPenFlags);
     }
+
+    @Test
+    public void explicitHidMappingsCoverNumpadLocksIso102ndAndKeepVolumeBackMediaLocal() {
+        assertEquals(0x46, WorkInputRouter.hidUsageFor(KeyEvent.KEYCODE_SYSRQ));
+        assertEquals(0x47, WorkInputRouter.hidUsageFor(KeyEvent.KEYCODE_SCROLL_LOCK));
+        assertEquals(0x48, WorkInputRouter.hidUsageFor(KeyEvent.KEYCODE_BREAK));
+        assertEquals(0x53, WorkInputRouter.hidUsageFor(KeyEvent.KEYCODE_NUM_LOCK));
+        assertEquals(0x54, WorkInputRouter.hidUsageFor(KeyEvent.KEYCODE_NUMPAD_DIVIDE));
+        assertEquals(0x55, WorkInputRouter.hidUsageFor(KeyEvent.KEYCODE_NUMPAD_MULTIPLY));
+        assertEquals(0x56, WorkInputRouter.hidUsageFor(KeyEvent.KEYCODE_NUMPAD_SUBTRACT));
+        assertEquals(0x57, WorkInputRouter.hidUsageFor(KeyEvent.KEYCODE_NUMPAD_ADD));
+        assertEquals(0x58, WorkInputRouter.hidUsageFor(KeyEvent.KEYCODE_NUMPAD_ENTER));
+        assertEquals(0x59, WorkInputRouter.hidUsageFor(KeyEvent.KEYCODE_NUMPAD_1));
+        assertEquals(0x61, WorkInputRouter.hidUsageFor(KeyEvent.KEYCODE_NUMPAD_9));
+        assertEquals(0x62, WorkInputRouter.hidUsageFor(KeyEvent.KEYCODE_NUMPAD_0));
+        assertEquals(0x63, WorkInputRouter.hidUsageFor(KeyEvent.KEYCODE_NUMPAD_DOT));
+        assertEquals(0x65, WorkInputRouter.hidUsageFor(KeyEvent.KEYCODE_MENU));
+        assertEquals(0x67, WorkInputRouter.hidUsageFor(KeyEvent.KEYCODE_NUMPAD_EQUALS));
+        assertEquals(0x85, WorkInputRouter.hidUsageFor(KeyEvent.KEYCODE_NUMPAD_COMMA));
+
+        // Explicit ISO KEY_102ND evdev scan code 86 maps to USB HID 0x64.
+        KeyEvent iso102 = new KeyEvent(100, 200, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_UNKNOWN, 0, 0, 0, 86);
+        assertEquals((0x07 << 16) | 0x64, WorkInputRouter.hidCodeFor(iso102));
+
+        // Volume, Back, and Media keys with Linux evdev scan codes must stay local (hidCode == 0).
+        WorkInputRouter router = new WorkInputRouter(bridge, null);
+        KeyEvent volUp = new KeyEvent(100, 200, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_VOLUME_UP, 0, 0, 0, 115);
+        KeyEvent back = new KeyEvent(100, 200, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_BACK, 0, 0, 0, 158);
+        KeyEvent media = new KeyEvent(100, 200, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 0, 0, 0, 164);
+        assertEquals(0, WorkInputRouter.hidCodeFor(volUp));
+        assertEquals(0, WorkInputRouter.hidCodeFor(back));
+        assertEquals(0, WorkInputRouter.hidCodeFor(media));
+        assertFalse(router.handleKeyEvent(volUp, true));
+        assertFalse(router.handleKeyEvent(back, true));
+        assertFalse(router.handleKeyEvent(media, true));
+        assertTrue("Volume/Back/Media keys must never be sent remotely", bridge.keys.isEmpty());
+    }
+
+    @Test
+    public void shortcutModesRouteSmartLocalAndRemoteChordsCleanly() {
+        WorkInputRouter router = new WorkInputRouter(bridge, null);
+        assertEquals(WorkInputRouter.ShortcutMode.SMART, router.shortcutMode());
+
+        // Smart: bare Meta tap stays local (nothing sent).
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_META_LEFT, 0), true));
+        assertTrue(bridge.keys.isEmpty());
+        assertFalse(router.handleKeyEvent(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_META_LEFT, 0), true));
+        assertTrue(bridge.keys.isEmpty());
+
+        // Smart: Meta+E flushes Meta down ahead of E down, and releases both cleanly.
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_META_LEFT, 0), true));
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_E, KeyEvent.META_META_ON), true));
+        assertEquals(2, bridge.keys.size());
+        assertEquals(KeyEvent.KEYCODE_META_LEFT, bridge.keys.get(0)[1]);
+        assertEquals(KeyEvent.KEYCODE_E, bridge.keys.get(1)[1]);
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_E, KeyEvent.META_META_ON), true));
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_META_LEFT, 0), true));
+        assertEquals(4, bridge.keys.size());
+        assertEquals(0, router.heldKeyCount());
+
+        // Smart: Meta+Tab discards buffered Meta and stays local.
+        bridge.keys.clear();
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_META_LEFT, 0), true));
+        assertFalse(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB, KeyEvent.META_META_ON), true));
+        assertTrue(bridge.keys.isEmpty());
+
+        // Local: Meta+E and Alt+Tab stay local; held Alt releases on Alt+Tab intercept.
+        router.setShortcutMode("local");
+        assertEquals(WorkInputRouter.ShortcutMode.LOCAL, router.shortcutMode());
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ALT_LEFT, 0), true));
+        assertEquals(1, bridge.keys.size());
+        assertFalse(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB, KeyEvent.META_ALT_ON), true));
+        assertEquals("Held Alt must be released on local Alt+Tab intercept",
+                WorkSessionBridge.INPUT_UP, bridge.keys.get(bridge.keys.size() - 1)[0]);
+        assertEquals(0, router.heldKeyCount());
+        assertFalse(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_E, KeyEvent.META_META_ON), true));
+
+        // Remote: Alt+Tab forwards remotely while Ctrl+Alt+Shift+R still releases locally.
+        bridge.keys.clear();
+        router.setShortcutMode("remote");
+        assertEquals(WorkInputRouter.ShortcutMode.REMOTE, router.shortcutMode());
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB, KeyEvent.META_ALT_ON), true));
+        assertEquals(1, bridge.keys.size());
+    }
+
+    @Test
+    public void releaseChordUnlatchesRWhenModifiersLiftFirstAndOnTakeInput() {
+        WorkInputRouter router = new WorkInputRouter(bridge, null);
+        int chordMeta = KeyEvent.META_CTRL_ON | KeyEvent.META_ALT_ON | KeyEvent.META_SHIFT_ON;
+
+        // Press Ctrl+Alt+Shift+R, then release modifiers BEFORE releasing R.
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_R, chordMeta), true));
+        assertTrue(router.isInputReleased());
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_R, 0), true));
+        router.takeInput();
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_R, 0), true));
+        assertEquals("R must not stay permanently swallowed after release chord", 1, bridge.keys.size());
+        assertEquals(KeyEvent.KEYCODE_R, bridge.keys.get(0)[1]);
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_R, 0), true));
+
+        // Even if R ACTION_UP never arrived before takeInput(), takeInput() clears the latch.
+        bridge.keys.clear();
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_R, chordMeta), true));
+        router.takeInput();
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_R, 0), true));
+        assertEquals("takeInput() must reset releaseChordLatched", 1, bridge.keys.size());
+        assertEquals(KeyEvent.KEYCODE_R, bridge.keys.get(0)[1]);
+    }
+
+    @Test
+    public void smartMetaTracksPhysicalHoldAcrossLocalOsChordAndClearsOnReleaseOrFocusLoss() {
+        WorkInputRouter router = new WorkInputRouter(bridge, null);
+        assertEquals(WorkInputRouter.ShortcutMode.SMART, router.shortcutMode());
+
+        // Hold Win -> local Win+Tab -> keep holding Win -> press E -> must send Win+E cleanly!
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_META_LEFT, 0), true));
+        assertFalse(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB, KeyEvent.META_META_ON), true));
+        assertFalse(router.handleKeyEvent(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_TAB, KeyEvent.META_META_ON), true));
+        assertTrue("Local Win+Tab sends nothing remotely", bridge.keys.isEmpty());
+
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_E, KeyEvent.META_META_ON), true));
+        assertEquals("Win+E after Win+Tab submits Meta down then E down", 2, bridge.keys.size());
+        assertEquals(KeyEvent.KEYCODE_META_LEFT, bridge.keys.get(0)[1]);
+        assertEquals(WorkSessionBridge.INPUT_DOWN, bridge.keys.get(0)[0]);
+        assertEquals(KeyEvent.KEYCODE_E, bridge.keys.get(1)[1]);
+        assertEquals(WorkSessionBridge.INPUT_DOWN, bridge.keys.get(1)[0]);
+
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_E, KeyEvent.META_META_ON), true));
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_META_LEFT, 0), true));
+        assertEquals(4, bridge.keys.size());
+        assertEquals(KeyEvent.KEYCODE_META_LEFT, bridge.keys.get(3)[1]);
+        assertEquals(WorkSessionBridge.INPUT_UP, bridge.keys.get(3)[0]);
+        assertEquals(0, router.heldKeyCount());
+
+        // Releasing Win clears physical tracking so a later E is plain E (not Win+E).
+        bridge.keys.clear();
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_E, 0), true));
+        assertEquals(1, bridge.keys.size());
+        assertEquals(KeyEvent.KEYCODE_E, bridge.keys.get(0)[1]);
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_E, 0), true));
+
+        // Focus loss while holding Win clears physical tracking too.
+        bridge.keys.clear();
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_META_LEFT, 0), true));
+        router.onFocusLost();
+        router.takeInput();
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_E, 0), true));
+        assertEquals("Focus loss must clear physical Meta state", 1, bridge.keys.size());
+        assertEquals(KeyEvent.KEYCODE_E, bridge.keys.get(0)[1]);
+    }
+
+    @Test
+    public void pointerAndTouchReleaseInLetterboxBarEmitsTerminalEventAtLastValidPoint() {
+        WorkInputRouter router = new WorkInputRouter(bridge, null);
+        router.setSurface(9, 200, 200);
+        router.setLetterbox(1000, 500, 500, 500); // content x=[250, 750), y=[0, 500)
+
+        // Mouse down inside content, then release in left pillarbox bar -> emits terminal UP at last valid point.
+        MotionEvent mouseDown = event(MotionEvent.ACTION_DOWN, MotionEvent.TOOL_TYPE_MOUSE,
+                InputDevice.SOURCE_MOUSE, 500f, 250f, 1f, 0f, 0f, MotionEvent.BUTTON_PRIMARY);
+        assertTrue(router.handlePointerMotion(mouseDown));
+        mouseDown.recycle();
+        assertEquals(1, bridge.pointers.size());
+
+        MotionEvent mouseUpInBar = event(MotionEvent.ACTION_BUTTON_RELEASE, MotionEvent.TOOL_TYPE_MOUSE,
+                InputDevice.SOURCE_MOUSE, 10f, 250f, 0f, 0f, 0f, 0);
+        assertTrue(router.handlePointerMotion(mouseUpInBar));
+        mouseUpInBar.recycle();
+        assertEquals(2, bridge.pointers.size());
+        assertEquals(WorkSessionBridge.INPUT_BUTTON_RELEASE, (int) bridge.pointers.get(1)[0]);
+        assertEquals(100f, bridge.pointers.get(1)[2], 0.01f);
+        assertEquals(100f, bridge.pointers.get(1)[3], 0.01f);
+
+        // Finger touch down inside content, then lift in right pillarbox bar -> emits terminal UP at last valid point.
+        bridge.pointers.clear();
+        MotionEvent touchDown = event(MotionEvent.ACTION_DOWN, MotionEvent.TOOL_TYPE_FINGER,
+                InputDevice.SOURCE_TOUCHSCREEN, 625f, 125f, 1f, 0f, 0f, 0);
+        assertTrue(router.handleTouch(touchDown));
+        touchDown.recycle();
+        assertEquals(1, bridge.pointers.size());
+
+        MotionEvent touchUpInBar = event(MotionEvent.ACTION_UP, MotionEvent.TOOL_TYPE_FINGER,
+                InputDevice.SOURCE_TOUCHSCREEN, 990f, 125f, 0f, 0f, 0f, 0);
+        assertTrue(router.handleTouch(touchUpInBar));
+        touchUpInBar.recycle();
+        assertEquals(2, bridge.pointers.size());
+        assertEquals(WorkSessionBridge.INPUT_UP, (int) bridge.pointers.get(1)[0]);
+        assertEquals(150f, bridge.pointers.get(1)[2], 0.01f);
+        assertEquals(50f, bridge.pointers.get(1)[3], 0.01f);
+
+        // Touch down inside content followed by ACTION_CANCEL outside -> emits INPUT_CANCEL at last valid point.
+        bridge.pointers.clear();
+        MotionEvent touchDown2 = event(MotionEvent.ACTION_DOWN, MotionEvent.TOOL_TYPE_FINGER,
+                InputDevice.SOURCE_TOUCHSCREEN, 500f, 250f, 1f, 0f, 0f, 0);
+        assertTrue(router.handleTouch(touchDown2));
+        touchDown2.recycle();
+        MotionEvent touchCancel = event(MotionEvent.ACTION_CANCEL, MotionEvent.TOOL_TYPE_FINGER,
+                InputDevice.SOURCE_TOUCHSCREEN, 5f, 5f, 0f, 0f, 0f, 0);
+        assertTrue(router.handleTouch(touchCancel));
+        touchCancel.recycle();
+        assertEquals(2, bridge.pointers.size());
+        assertEquals(WorkSessionBridge.INPUT_CANCEL, (int) bridge.pointers.get(1)[0]);
+        assertEquals(100f, bridge.pointers.get(1)[2], 0.01f);
+        assertEquals(100f, bridge.pointers.get(1)[3], 0.01f);
+    }
+
+    @Test
+    public void releasingOneSideOfDualModifierKeepsModifierBitUntilBothLift() {
+        WorkInputRouter router = new WorkInputRouter(bridge, null);
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, 0), true));
+        assertTrue((router.modifiers() & KeyEvent.META_SHIFT_ON) != 0);
+
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_RIGHT, 0), true));
+        assertTrue((router.modifiers() & KeyEvent.META_SHIFT_ON) != 0);
+
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0), true));
+        assertTrue("SHIFT_RIGHT is still held so META_SHIFT_ON must remain set",
+                (router.modifiers() & KeyEvent.META_SHIFT_ON) != 0);
+        assertEquals(1, router.heldKeyCount());
+
+        assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_RIGHT, 0), true));
+        assertEquals(0, router.modifiers() & KeyEvent.META_SHIFT_ON);
+        assertEquals(0, router.heldKeyCount());
+    }
 }

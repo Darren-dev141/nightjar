@@ -510,7 +510,9 @@ impl NativeLibrary {
         let mut last_played = BTreeMap::new();
         let mut playtime_minutes = BTreeMap::new();
         let mut collections = BTreeMap::new();
-        let games = value.get_mut("games").and_then(serde_json::Value::as_array_mut);
+        let games = value
+            .get_mut("games")
+            .and_then(serde_json::Value::as_array_mut);
         let mut extra = Vec::with_capacity(games.as_ref().map_or(0, |games| games.len()));
         for game in games.into_iter().flatten() {
             let (game_extra, lp, pt, cols) =
@@ -630,7 +632,8 @@ mod tests {
                 {"install_id": "legacy", "app_id": 3, "title": "Legacy",
                  "artwork": {"version": "v", "hero": "/base"}}
             ]
-        })).unwrap();
+        }))
+        .unwrap();
         lib.last_played.insert("id".into(), 5);
         lib.playtime_minutes.clear();
         lib.collections.clear();
@@ -639,12 +642,15 @@ mod tests {
         lib.extra[0].launchable = Some(false);
         lib.extra.truncate(2);
         let written = serde_json::to_value(&lib).unwrap();
-        assert_eq!(written["games"][0], serde_json::json!({
-            "install_id": "id", "app_id": 1, "title": "Game", "game_id": null,
-            "added": true, "store": null, "installed": null, "running": false,
-            "launchable": false, "last_played": 5, "playtime_minutes": 60,
-            "artwork": {"version": "v", "cover": "/cover", "hero": "/new", "logo": "/logo"}
-        }));
+        assert_eq!(
+            written["games"][0],
+            serde_json::json!({
+                "install_id": "id", "app_id": 1, "title": "Game", "game_id": null,
+                "added": true, "store": null, "installed": null, "running": false,
+                "launchable": false, "last_played": 5, "playtime_minutes": 60,
+                "artwork": {"version": "v", "cover": "/cover", "hero": "/new", "logo": "/logo"}
+            })
+        );
         let unadded = &written["games"][1];
         assert_eq!(unadded.get("install_id"), Some(&serde_json::Value::Null));
         assert!(unadded.get("launchable").is_none());

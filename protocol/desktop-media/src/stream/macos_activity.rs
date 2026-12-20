@@ -196,7 +196,11 @@ mod tests {
         use InputMonitoringAccess::{Denied, Granted, Unknown};
         assert_eq!(InputMonitoringAccess::from_raw(0), Granted);
         assert_eq!(InputMonitoringAccess::from_raw(1), Denied);
-        assert_eq!(InputMonitoringAccess::from_raw(2), Unknown, "Unknown is not Denied: not asked yet");
+        assert_eq!(
+            InputMonitoringAccess::from_raw(2),
+            Unknown,
+            "Unknown is not Denied: not asked yet"
+        );
         use MicrophoneAccess::{Authorized, Denied as MicDenied, NotDetermined, Restricted};
         assert_eq!(MicrophoneAccess::from_raw(0), NotDetermined);
         assert_eq!(MicrophoneAccess::from_raw(1), Restricted);

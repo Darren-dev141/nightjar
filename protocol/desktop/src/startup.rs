@@ -9,7 +9,9 @@ mod steam_overlay;
 /// Now on the session clock (`nightjar_core::session::now_us`), in nanoseconds, the clock
 /// `stream::phase::timing` reports vblanks on.
 pub(crate) fn session_now_ns() -> i64 {
-    i64::try_from(nightjar_core::session::now_us()).unwrap_or(i64::MAX / 1000).saturating_mul(1000)
+    i64::try_from(nightjar_core::session::now_us())
+        .unwrap_or(i64::MAX / 1000)
+        .saturating_mul(1000)
 }
 
 pub(crate) fn display_of(window: *mut SDL_Window) -> Display {
@@ -35,9 +37,16 @@ pub(crate) fn display_of_with_info(
                 SDL_GetWindowSize(window, &mut w, &mut h);
                 SDL_GetWindowPixelDensity(window)
             };
-            let scale = if density > 0.0 { density } else { info.scale.max(1.0) };
+            let scale = if density > 0.0 {
+                density
+            } else {
+                info.scale.max(1.0)
+            };
             let (width, height) = if w > 0 && h > 0 {
-                ((w as f32 * scale).round() as u32, (h as f32 * scale).round() as u32)
+                (
+                    (w as f32 * scale).round() as u32,
+                    (h as f32 * scale).round() as u32,
+                )
             } else {
                 (info.native_width.max(1), info.native_height.max(1))
             };
@@ -64,7 +73,10 @@ pub(crate) fn display_of_with_info(
             return display_from_mode(None, None);
         }
         let m = &*mode;
-        let display = display_from_mode(Some((m.w, m.h, m.pixel_density, m.refresh_rate)), panel_pixels(id));
+        let display = display_from_mode(
+            Some((m.w, m.h, m.pixel_density, m.refresh_rate)),
+            panel_pixels(id),
+        );
         stream_types::below_notch(display, space_notch_rows(window, id, display.height))
     }
 }
@@ -84,7 +96,11 @@ const DUO_INNER: (u32, u32) = (2670, 1878);
 /// `display`.
 pub(crate) fn duo_inner(display: Display) -> Display {
     if ios_bridge::known_foldable() {
-        Display { width: DUO_INNER.0, height: DUO_INNER.1, ..display }
+        Display {
+            width: DUO_INNER.0,
+            height: DUO_INNER.1,
+            ..display
+        }
     } else {
         display
     }
@@ -123,17 +139,25 @@ pub(crate) const HEADROOM_ONLY: i32 = 0x4844;
 pub(crate) fn follow_headroom(window: *mut SDL_Window) {
     thread_local!(static LOOKED: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) });
     if !ios_bridge::known_foldable()
-        || LOOKED.get().is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(100))
+        || LOOKED
+            .get()
+            .is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(100))
     {
         return;
     }
     LOOKED.set(Some(std::time::Instant::now()));
-    let Some(info) = ios_bridge::display_info(ios_bridge::uikit_window(window)) else { return };
+    let Some(info) = ios_bridge::display_info(ios_bridge::uikit_window(window)) else {
+        return;
+    };
     // SAFETY: live SDL window on the main thread; the event is plain data.
     unsafe {
         let props = SDL_GetWindowProperties(window);
         let drawn = SDL_GetFloatProperty(props, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 1.0);
-        let Some(headroom) = nightjar_policy::panel_follow::headroom_to_draw(drawn, info.edr_current) else { return };
+        let Some(headroom) =
+            nightjar_policy::panel_follow::headroom_to_draw(drawn, info.edr_current)
+        else {
+            return;
+        };
         SDL_SetFloatProperty(props, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, headroom);
         SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, true);
         // SDL's renderer reads the property again on this event.
@@ -147,13 +171,20 @@ pub(crate) fn follow_headroom(window: *mut SDL_Window) {
         thread_local!(static LOGGED: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) });
         if !(0.75..1.33).contains(&(headroom / LOGGED.get())) {
             LOGGED.set(headroom);
-            eprintln!("nightjar: HDR headroom {headroom:.2} of {:.2} (drawn for {drawn:.2} before)", info.edr_potential);
+            eprintln!(
+                "nightjar: HDR headroom {headroom:.2} of {:.2} (drawn for {drawn:.2} before)",
+                info.edr_potential
+            );
         }
     }
 }
 
 /// Captures live safe-area insets, soft keyboard height, and phone/tablet form factor for egui.
-pub(crate) fn mobile_context(window: *mut SDL_Window, zoom: f32, rail_right: bool) -> ui::safe_area::MobileContext {
+pub(crate) fn mobile_context(
+    window: *mut SDL_Window,
+    zoom: f32,
+    rail_right: bool,
+) -> ui::safe_area::MobileContext {
     let mobile = mobile_context_with_info(window, zoom, None);
     if mobile.duo.is_none() {
         return mobile;
@@ -217,8 +248,9 @@ pub(crate) fn mobile_context_with_info(
 fn duo_layout(window: *mut SDL_Window, zoom: f32) -> Option<ui::safe_area::Duo> {
     let ui_window = ios_bridge::uikit_window(window);
     ios_bridge::is_foldable(ui_window).then(|| ui::safe_area::Duo {
-        fold: ios_bridge::fold_division(ui_window)
-            .map(|f| egui::Rect::from_min_size(egui::pos2(f.x, f.y) / zoom, egui::vec2(f.w, f.h) / zoom)),
+        fold: ios_bridge::fold_division(ui_window).map(|f| {
+            egui::Rect::from_min_size(egui::pos2(f.x, f.y) / zoom, egui::vec2(f.w, f.h) / zoom)
+        }),
         // Both are the launcher's: the rail's side is set with its room (`with_rail_room`).
         rail_right: false,
         finger: false,
@@ -243,13 +275,22 @@ pub(crate) fn space_notch_rows(window: *mut SDL_Window, id: SDL_DisplayID, heigh
     {
         return rows;
     }
-    let mut bounds = SDL_Rect { x: 0, y: 0, w: 0, h: 0 };
+    let mut bounds = SDL_Rect {
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+    };
     // SAFETY: a display query with a valid out-pointer; SDL's live window, on the main thread.
     let top = unsafe {
         if !SDL_GetDisplayBounds(id, &mut bounds) {
             return 0;
         }
-        mac_display::notch_points(SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, std::ptr::null_mut()))
+        mac_display::notch_points(SDL_GetPointerProperty(
+            SDL_GetWindowProperties(window),
+            SDL_PROP_WINDOW_COCOA_WINDOW_POINTER,
+            std::ptr::null_mut(),
+        ))
     };
     // Not kept without a screen to read: the next call asks again.
     let Some(top) = top else { return 0 };
@@ -278,13 +319,21 @@ pub(crate) fn panel_pixels(id: SDL_DisplayID) -> Option<(u32, u32)> {
     {
         return pixels;
     }
-    let mut bounds = SDL_Rect { x: 0, y: 0, w: 0, h: 0 };
+    let mut bounds = SDL_Rect {
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+    };
     // SAFETY: a display query with a valid out-pointer.
     if !unsafe { SDL_GetDisplayBounds(id, &mut bounds) } {
         // Not kept: the next call asks again.
         return None;
     }
-    let (x, y) = (f64::from(bounds.x) + f64::from(bounds.w) / 2.0, f64::from(bounds.y) + f64::from(bounds.h) / 2.0);
+    let (x, y) = (
+        f64::from(bounds.x) + f64::from(bounds.w) / 2.0,
+        f64::from(bounds.y) + f64::from(bounds.h) / 2.0,
+    );
     let pixels = mac_display::native_pixels(&mac_display::modes_at(x, y));
     *panel = Some((id, pixels));
     pixels
@@ -303,28 +352,48 @@ pub(crate) fn screen_of(window: *mut SDL_Window) -> Option<config::DisplayMatche
     // SAFETY: a live window; the name is owned by SDL and copied before the next SDL call.
     let name = unsafe {
         let name = SDL_GetDisplayName(SDL_GetDisplayForWindow(window));
-        if name.is_null() { return None; }
-        std::ffi::CStr::from_ptr(name).to_string_lossy().into_owned()
+        if name.is_null() {
+            return None;
+        }
+        std::ffi::CStr::from_ptr(name)
+            .to_string_lossy()
+            .into_owned()
     };
     config::DisplayMatcher::new(&name, &name)
 }
 
 /// Whether the window now stands on another display, or its display on another mode.
 pub(crate) fn another_display(kind: SDL_EventType) -> bool {
-    matches!(kind, SDL_EVENT_WINDOW_DISPLAY_CHANGED | SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED)
+    matches!(
+        kind,
+        SDL_EVENT_WINDOW_DISPLAY_CHANGED | SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED
+    )
 }
 
 /// The display from SDL's current mode (width, height, pixel density, refresh rate), if it gave
 /// one, with the panel's own size (`panel_pixels`) in place of the mode's where it is known.
 /// Without a mode or a refresh rate, pacing assumes 1920x1080 at 60 Hz, but the rate is not
 /// marked reported, so the overlay does not judge frames against a guess.
-pub(crate) fn display_from_mode(mode: Option<(i32, i32, f32, f32)>, panel: Option<(u32, u32)>) -> Display {
+pub(crate) fn display_from_mode(
+    mode: Option<(i32, i32, f32, f32)>,
+    panel: Option<(u32, u32)>,
+) -> Display {
     let Some((w, h, pixel_density, refresh_rate)) = mode else {
-        return Display { width: 1920, height: 1080, refresh_hz: 60.0, refresh_reported: false };
+        return Display {
+            width: 1920,
+            height: 1080,
+            refresh_hz: 60.0,
+            refresh_reported: false,
+        };
     };
     let (width, height) = panel.unwrap_or_else(|| mode_pixels(w, h, pixel_density));
     let reported = refresh_rate.is_finite() && refresh_rate > 0.0;
-    Display { width, height, refresh_hz: if reported { refresh_rate } else { 60.0 }, refresh_reported: reported }
+    Display {
+        width,
+        height,
+        refresh_hz: if reported { refresh_rate } else { 60.0 },
+        refresh_reported: reported,
+    }
 }
 
 /// A display mode's size in pixels. SDL 3 gives a mode's size in its own units and
@@ -334,7 +403,11 @@ pub(crate) fn display_from_mode(mode: Option<(i32, i32, f32, f32)>, panel: Optio
 /// scaled mode (`panel_pixels`). The display's scaling (`SDL_GetDisplayContentScale`) is not part
 /// of it.
 pub(crate) fn mode_pixels(w: i32, h: i32, pixel_density: f32) -> (u32, u32) {
-    let density = if pixel_density > 0.0 { pixel_density } else { 1.0 };
+    let density = if pixel_density > 0.0 {
+        pixel_density
+    } else {
+        1.0
+    };
     let pixels = |points: i32| (points.max(0) as f32 * density).round() as u32;
     (pixels(w), pixels(h))
 }
@@ -346,12 +419,19 @@ pub(crate) fn mode_pixels(w: i32, h: i32, pixel_density: f32) -> (u32, u32) {
 /// panel at 60 Hz). Without VRR the stream's rate, so each frame gets whole refreshes.
 pub(crate) fn fullscreen_refresh_hz(vrr: bool, modes: &[f32], stream_fps: i32) -> f32 {
     let top = modes.iter().copied().fold(0.0, f32::max);
-    if vrr && top > 0.0 { top } else { stream_fps as f32 }
+    if vrr && top > 0.0 {
+        top
+    } else {
+        stream_fps as f32
+    }
 }
 
 /// The refresh rates of a display's fullscreen modes, empty when SDL has none.
 pub(crate) fn mode_refresh_rates(id: SDL_DisplayID) -> Vec<f32> {
-    fullscreen_modes(id).iter().map(|mode| mode.refresh_hz).collect()
+    fullscreen_modes(id)
+        .iter()
+        .map(|mode| mode.refresh_hz)
+        .collect()
 }
 
 /// A display's fullscreen modes in SDL's order, empty when SDL has none.
@@ -365,7 +445,12 @@ pub(crate) fn fullscreen_modes(id: SDL_DisplayID) -> Vec<ui::FullscreenMode> {
         }
         let list = (0..count.max(0) as usize)
             .filter_map(|i| {
-                (*modes.add(i)).as_ref().map(|mode| ui::FullscreenMode { w: mode.w, h: mode.h, refresh_hz: mode.refresh_rate, bytes_per_pixel: SDL_BYTESPERPIXEL(mode.format) })
+                (*modes.add(i)).as_ref().map(|mode| ui::FullscreenMode {
+                    w: mode.w,
+                    h: mode.h,
+                    refresh_hz: mode.refresh_rate,
+                    bytes_per_pixel: SDL_BYTESPERPIXEL(mode.format),
+                })
             })
             .collect();
         SDL_free(modes.cast());
@@ -378,10 +463,14 @@ pub(crate) fn log_display(window: *mut SDL_Window, display: Display) {
     // SAFETY: a live window; the mode pointer is owned by SDL.
     let (mode, scale, id) = unsafe {
         let id = SDL_GetDisplayForWindow(window);
-        let mode = SDL_GetCurrentDisplayMode(id).as_ref().map(|m| (m.w, m.h, m.pixel_density));
+        let mode = SDL_GetCurrentDisplayMode(id)
+            .as_ref()
+            .map(|m| (m.w, m.h, m.pixel_density));
         (mode, SDL_GetDisplayContentScale(id), id)
     };
-    let mode = mode.map_or("no mode".to_owned(), |(w, h, d)| format!("mode {w}x{h} at density {d}"));
+    let mode = mode.map_or("no mode".to_owned(), |(w, h, d)| {
+        format!("mode {w}x{h} at density {d}")
+    });
     // Where a Mac's size came from: its native mode, or SDL's mode when none is listed.
     let panel = match (cfg!(target_os = "macos"), panel_pixels(id)) {
         (false, _) => String::new(),
@@ -406,11 +495,19 @@ pub(crate) static LAUNCH: std::sync::OnceLock<std::time::Instant> = std::sync::O
 /// resized, exposed or restored, or the renderer lost what it held.
 pub(crate) fn window_needs_a_frame(kind: SDL_EventType) -> bool {
     (SDL_EVENT_WINDOW_FIRST.0..=SDL_EVENT_WINDOW_LAST.0).contains(&kind.0)
-        || matches!(kind, SDL_EVENT_RENDER_TARGETS_RESET | SDL_EVENT_RENDER_DEVICE_RESET | SDL_EVENT_RENDER_DEVICE_LOST)
+        || matches!(
+            kind,
+            SDL_EVENT_RENDER_TARGETS_RESET
+                | SDL_EVENT_RENDER_DEVICE_RESET
+                | SDL_EVENT_RENDER_DEVICE_LOST
+        )
 }
 
 /// The launch line, once: the launcher's first frame is on the screen.
-pub(crate) fn first_frame_line(already: &std::sync::atomic::AtomicBool, since: Option<std::time::Duration>) -> Option<String> {
+pub(crate) fn first_frame_line(
+    already: &std::sync::atomic::AtomicBool,
+    since: Option<std::time::Duration>,
+) -> Option<String> {
     let since = since?;
     (!already.swap(true, std::sync::atomic::Ordering::Relaxed))
         .then(|| format!("nightjar: launch to first frame {} ms", since.as_millis()))
@@ -419,7 +516,14 @@ pub(crate) fn first_frame_line(already: &std::sync::atomic::AtomicBool, since: O
 pub(crate) fn message_box(flags: SDL_MessageBoxFlags, text: &str) {
     let text = std::ffi::CString::new(text).unwrap_or_default();
     // SAFETY: NUL-terminated strings; a null parent window is allowed.
-    unsafe { SDL_ShowSimpleMessageBox(flags, c"Nightjar".as_ptr(), text.as_ptr(), std::ptr::null_mut()) };
+    unsafe {
+        SDL_ShowSimpleMessageBox(
+            flags,
+            c"Nightjar".as_ptr(),
+            text.as_ptr(),
+            std::ptr::null_mut(),
+        )
+    };
 }
 
 /// A Wayland window learns its HDR state after it is mapped: the log says when, launcher or stream.
@@ -428,8 +532,14 @@ pub(crate) fn log_window_hdr(event: &SDL_Event) {
     // SAFETY: union members read by event type.
     unsafe {
         if SDL_EventType(event.r#type) == SDL_EVENT_WINDOW_HDR_STATE_CHANGED
-            && LAST.swap(event.window.data1, std::sync::atomic::Ordering::Relaxed) != event.window.data1 {
-            eprintln!("nightjar: the compositor reports window HDR {} ({})", if event.window.data1 != 0 { "on" } else { "off" }, sdl::window_hdr_levels(event.window.windowID));
+            && LAST.swap(event.window.data1, std::sync::atomic::Ordering::Relaxed)
+                != event.window.data1
+        {
+            eprintln!(
+                "nightjar: the compositor reports window HDR {} ({})",
+                if event.window.data1 != 0 { "on" } else { "off" },
+                sdl::window_hdr_levels(event.window.windowID)
+            );
         }
     }
 }
@@ -448,10 +558,23 @@ pub(crate) fn defer_fullscreen_until_shown(is_macos: bool, start_fullscreen: boo
 
 /// The launcher window's flags passed to `SDL_CreateWindow` (handheld.rs), omitting
 /// `SDL_WINDOW_FULLSCREEN` when fullscreen entry is deferred until after `SDL_ShowWindow`.
-pub(crate) fn create_window_flags(start: handheld::StartWindow, defer_fullscreen: bool) -> SDL_WindowFlags {
-    SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN
-        | if start.fullscreen && !defer_fullscreen { SDL_WINDOW_FULLSCREEN } else { SDL_WindowFlags(0) }
-        | if start.borderless { SDL_WINDOW_BORDERLESS } else { SDL_WindowFlags(0) }
+pub(crate) fn create_window_flags(
+    start: handheld::StartWindow,
+    defer_fullscreen: bool,
+) -> SDL_WindowFlags {
+    SDL_WINDOW_RESIZABLE
+        | SDL_WINDOW_HIGH_PIXEL_DENSITY
+        | SDL_WINDOW_HIDDEN
+        | if start.fullscreen && !defer_fullscreen {
+            SDL_WINDOW_FULLSCREEN
+        } else {
+            SDL_WindowFlags(0)
+        }
+        | if start.borderless {
+            SDL_WINDOW_BORDERLESS
+        } else {
+            SDL_WindowFlags(0)
+        }
 }
 
 /// Shows the newly created launcher window, then enters desktop fullscreen when fullscreen was
@@ -482,7 +605,9 @@ pub(crate) fn should_log_pyrowave_probe_error(
     ten_bit: bool,
     reason: &str,
 ) -> bool {
-    let unchanged = last.as_ref().is_some_and(|(prev_bit, prev_reason)| *prev_bit == ten_bit && prev_reason == reason);
+    let unchanged = last
+        .as_ref()
+        .is_some_and(|(prev_bit, prev_reason)| *prev_bit == ten_bit && prev_reason == reason);
     if unchanged {
         return false;
     }
@@ -508,12 +633,24 @@ pub(crate) fn local_day(secs: u64) -> i64 {
         use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
         use windows::Win32::Storage::FileSystem::FileTimeToLocalFileTime;
         use windows::Win32::System::Time::FileTimeToSystemTime;
-        let ticks = secs.saturating_mul(10_000_000).saturating_add(116_444_736_000_000_000);
-        let ft = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+        let ticks = secs
+            .saturating_mul(10_000_000)
+            .saturating_add(116_444_736_000_000_000);
+        let ft = FILETIME {
+            dwLowDateTime: ticks as u32,
+            dwHighDateTime: (ticks >> 32) as u32,
+        };
         let (mut local_ft, mut st) = (FILETIME::default(), SYSTEMTIME::default());
         // SAFETY: valid pointers to local structs filled by Win32 time conversion.
-        if unsafe { FileTimeToLocalFileTime(&ft, &mut local_ft).is_ok() && FileTimeToSystemTime(&local_ft, &mut st).is_ok() } {
-            return platform_hooks::days_from_civil(i64::from(st.wYear), u32::from(st.wMonth), u32::from(st.wDay));
+        if unsafe {
+            FileTimeToLocalFileTime(&ft, &mut local_ft).is_ok()
+                && FileTimeToSystemTime(&local_ft, &mut st).is_ok()
+        } {
+            return platform_hooks::days_from_civil(
+                i64::from(st.wYear),
+                u32::from(st.wMonth),
+                u32::from(st.wDay),
+            );
         }
     }
     // Unix (Linux and macOS): convert UTC seconds to local calendar day via `localtime_r`.
@@ -624,7 +761,10 @@ pub(crate) fn register_hooks() {
         reduces_motion: font_loader::os_reduces_motion,
         conn_test_start: conn_test::start,
         pin_store: Some(pin_clock::open_store),
-        font_loader: Some((font_loader::system_fonts, font_loader::is_usable_outline_face)),
+        font_loader: Some((
+            font_loader::system_fonts,
+            font_loader::is_usable_outline_face,
+        )),
     });
 }
 
@@ -664,13 +804,18 @@ pub(crate) fn prepare_process_env() -> Vec<String> {
         // SAFETY: called in `main` before `logpipe::start` or any other thread spawns.
         unsafe {
             match decode_saved_flatpak_preload_bytes(saved.as_bytes()) {
-                Some(Some(prev)) => std::env::set_var("LD_PRELOAD", std::ffi::OsStr::from_bytes(prev)),
+                Some(Some(prev)) => {
+                    std::env::set_var("LD_PRELOAD", std::ffi::OsStr::from_bytes(prev))
+                }
                 Some(None) => std::env::remove_var("LD_PRELOAD"),
                 None => {}
             }
             std::env::remove_var("NIGHTJAR_FLATPAK_SAVED_PRELOAD");
         }
-        notes.push("nightjar: flatpak: restored LD_PRELOAD after host Gamescope WSI C++ preload".to_owned());
+        notes.push(
+            "nightjar: flatpak: restored LD_PRELOAD after host Gamescope WSI C++ preload"
+                .to_owned(),
+        );
     }
     // Before Vulkan loads: gamescope's layer without its socket would block the swapchain.
     if handheld::gamescope() {
@@ -715,16 +860,25 @@ pub(crate) fn amd_decode_note(
         Some((amd, radv)) => format!(
             "nightjar: AMD low-latency decode asked for: AMD_DEBUG={amd} RADV_PERFTEST={radv} (Mesa drivers with lowlatencydec use it)"
         ),
-        None => "nightjar: AMD low-latency decode not asked for (NIGHTJAR_AMD_LOW_LATENCY_DECODE=0)".to_owned(),
+        None => {
+            "nightjar: AMD low-latency decode not asked for (NIGHTJAR_AMD_LOW_LATENCY_DECODE=0)"
+                .to_owned()
+        }
     }
 }
 
 /// The `.app` bundle holding `exe` when `exe` sits at `<Name>.app/Contents/MacOS/<bin>`.
 #[cfg(any(target_os = "macos", test))]
 pub(crate) fn app_bundle_for(exe: &std::path::Path) -> Option<std::path::PathBuf> {
-    let macos = exe.parent().filter(|p| p.file_name() == Some(std::ffi::OsStr::new("MacOS")))?;
-    let contents = macos.parent().filter(|p| p.file_name() == Some(std::ffi::OsStr::new("Contents")))?;
-    let bundle = contents.parent().filter(|p| p.extension() == Some(std::ffi::OsStr::new("app")))?;
+    let macos = exe
+        .parent()
+        .filter(|p| p.file_name() == Some(std::ffi::OsStr::new("MacOS")))?;
+    let contents = macos
+        .parent()
+        .filter(|p| p.file_name() == Some(std::ffi::OsStr::new("Contents")))?;
+    let bundle = contents
+        .parent()
+        .filter(|p| p.extension() == Some(std::ffi::OsStr::new("app")))?;
     Some(bundle.to_path_buf())
 }
 
@@ -809,11 +963,21 @@ pub(crate) fn init_sdl() -> Result<(), String> {
     // Straight to the display (KMS) or through the desktop, decided before SDL picks its video driver.
     #[cfg(target_os = "linux")]
     {
-        let setting = Store::open().map(|store| store.read_only().settings().display_output).unwrap_or_default();
+        let setting = Store::open()
+            .map(|store| store.read_only().settings().display_output)
+            .unwrap_or_default();
         let session = kms::Session::read(|name| std::env::var_os(name), kms::socket_connectable);
         let driver = std::env::var("SDL_VIDEO_DRIVER").ok();
         let decision = kms::decide(kms::flag(), setting, session, driver.as_deref());
-        eprintln!("nightjar: kms: {} ({})", if decision.backend == kms::Backend::Kms { "drawing straight to the display" } else { "drawing through the desktop" }, decision.why);
+        eprintln!(
+            "nightjar: kms: {} ({})",
+            if decision.backend == kms::Backend::Kms {
+                "drawing straight to the display"
+            } else {
+                "drawing through the desktop"
+            },
+            decision.why
+        );
         if let Some(drivers) = decision.driver_hint {
             let drivers = std::ffi::CString::new(drivers).expect("driver names have no NUL");
             sdl::set_hint(SDL_HINT_VIDEO_DRIVER, &drivers);
@@ -822,10 +986,17 @@ pub(crate) fn init_sdl() -> Result<(), String> {
     }
     #[cfg(not(target_os = "linux"))]
     if let Some(flag) = kms::flag() {
-        eprintln!("nightjar: kms: {} is ignored: only Linux draws straight to the display", if flag { kms::KMS_ARG } else { kms::NO_KMS_ARG });
+        eprintln!(
+            "nightjar: kms: {} is ignored: only Linux draws straight to the display",
+            if flag { kms::KMS_ARG } else { kms::NO_KMS_ARG }
+        );
     }
     // The second screen's stream takes no controllers: they stay with the first.
-    let gamepads = if second_screen::this_process() { SDL_InitFlags::default() } else { SDL_INIT_GAMEPAD };
+    let gamepads = if second_screen::this_process() {
+        SDL_InitFlags::default()
+    } else {
+        SDL_INIT_GAMEPAD
+    };
     let subsystems = SDL_INIT_VIDEO | gamepads | SDL_INIT_EVENTS;
     // On macOS and iOS the first stream opens Core Audio / AVAudioSession lazily.
     // Enumerating a cold audio driver on startup can block launch before the first frame draws.
@@ -836,7 +1007,8 @@ pub(crate) fn init_sdl() -> Result<(), String> {
     // setting to or from Own Space applies when Nightjar restarts (Settings offers Restart now).
     #[cfg(target_os = "macos")]
     let own_space = !second_screen::this_process()
-        && Store::open().is_ok_and(|store| store.read_only().settings().window_mode == WindowMode::Space);
+        && Store::open()
+            .is_ok_and(|store| store.read_only().settings().window_mode == WindowMode::Space);
     #[cfg(not(target_os = "macos"))]
     let own_space = false;
     sdl::fullscreen_spaces(own_space);
@@ -846,10 +1018,16 @@ pub(crate) fn init_sdl() -> Result<(), String> {
             #[cfg(target_os = "linux")]
             {
                 if kms::active() {
-                    let index = std::env::var("SDL_KMSDRM_DEVICE_INDEX").ok().and_then(|i| i.trim().parse().ok());
-                    return Err(kms::start_failure(&sdl::error(), kms::drm::connected_displays(index)));
+                    let index = std::env::var("SDL_KMSDRM_DEVICE_INDEX")
+                        .ok()
+                        .and_then(|i| i.trim().parse().ok());
+                    return Err(kms::start_failure(
+                        &sdl::error(),
+                        kms::drm::connected_displays(index),
+                    ));
                 }
-                let session = kms::Session::read(|name| std::env::var_os(name), kms::socket_connectable);
+                let session =
+                    kms::Session::read(|name| std::env::var_os(name), kms::socket_connectable);
                 if !session.any() {
                     return Err(format!(
                         "{} Nightjar also needs its desktop runtime libraries, which SDL loads at run time (see LINUX-RUNTIME.txt in the package): libwayland-client, libwayland-cursor, libxkbcommon and libdecor for the window, libpulse or libpipewire for audio, and libudev.",
@@ -874,15 +1052,31 @@ pub(crate) fn choose_renderer_gpu(
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos", windows))]
     let gpu = false; // Start the launcher in SDR (8-bit BGRA on Windows, Metal SDR on Apple); streams switch as needed.
     #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos", windows)))]
-    let gpu = settings.needs_gpu() || hosts.iter()
-        .any(|host| host.settings.as_ref().is_some_and(config::Overrides::needs_gpu) || host.app_settings.values().any(config::Overrides::needs_gpu))
-        || profiles.entries.iter().any(|profile| profile.settings.needs_gpu());
+    let gpu = settings.needs_gpu()
+        || hosts.iter().any(|host| {
+            host.settings
+                .as_ref()
+                .is_some_and(config::Overrides::needs_gpu)
+                || host.app_settings.values().any(config::Overrides::needs_gpu)
+        })
+        || profiles
+            .entries
+            .iter()
+            .any(|profile| profile.settings.needs_gpu());
     #[cfg(target_os = "linux")]
     let vulkan_choice = vulkan_video::Choice::from_environment();
     #[cfg(target_os = "linux")]
-    let vulkan_video = vulkan_video_possible(any_hardware_decoding(settings, hosts.iter()
-        .flat_map(|host| host.settings.iter().chain(host.app_settings.values()))
-        .chain(profiles.entries.iter().map(|profile| &profile.settings))), vulkan_choice, vaapi_map_switched_on());
+    let vulkan_video = vulkan_video_possible(
+        any_hardware_decoding(
+            settings,
+            hosts
+                .iter()
+                .flat_map(|host| host.settings.iter().chain(host.app_settings.values()))
+                .chain(profiles.entries.iter().map(|profile| &profile.settings)),
+        ),
+        vulkan_choice,
+        vaapi_map_switched_on(),
+    );
     // The Renderer setting decides, and at Auto what needs the GPU renderer (or capability-gated
     // Vulkan Video on Linux desktop compositors, excluding direct KMS video planes).
     #[cfg(target_os = "linux")]
@@ -893,7 +1087,10 @@ pub(crate) fn choose_renderer_gpu(
     );
     // Straight to the display, OpenGL keeps DRM master where the video planes can share it.
     #[cfg(target_os = "linux")]
-    let gpu = match kms::active().then(|| kms::renderer_for(settings.renderer, true)).flatten() {
+    let gpu = match kms::active()
+        .then(|| kms::renderer_for(settings.renderer, true))
+        .flatten()
+    {
         Some(gpu) => gpu,
         None => gpu,
     };
@@ -919,18 +1116,27 @@ pub(crate) fn open_window_and_renderer(
         app::effective_launcher_window_mode(settings.window_mode, settings.windowed_launcher)
     };
     let start = handheld::start_window(launcher_mode, handheld::fills_screen());
-    let defer_fullscreen = defer_fullscreen_until_shown(cfg!(target_os = "macos"), start.fullscreen);
+    let defer_fullscreen =
+        defer_fullscreen_until_shown(cfg!(target_os = "macos"), start.fullscreen);
     if handheld::gamescope() {
-        eprintln!("nightjar: gamescope: starting fullscreen without a border; Start+Back opens the stream menu");
+        eprintln!(
+            "nightjar: gamescope: starting fullscreen without a border; Start+Back opens the stream menu"
+        );
     }
     // SAFETY: display queries on the main thread after SDL_Init; the mode is SDL's and read at once.
     let (screen, os_scale) = unsafe {
         let mode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
-        ((!mode.is_null()).then(|| ((*mode).w, (*mode).h)), SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay()))
+        (
+            (!mode.is_null()).then(|| ((*mode).w, (*mode).h)),
+            SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay()),
+        )
     };
     // Auto only enlarges unscaled screens, where SDL's window size is in pixels and points alike.
     let zoom = match settings.ui_zoom {
-        0 => nightjar_desktop_ui::ui::viewport_scale::auto_percent(screen.map(|(_, h)| h as f32), os_scale),
+        0 => nightjar_desktop_ui::ui::viewport_scale::auto_percent(
+            screen.map(|(_, h)| h as f32),
+            os_scale,
+        ),
         _ => 100,
     };
     let (width, height) = handheld::start_size(kms::active(), screen, zoom);
@@ -941,12 +1147,7 @@ pub(crate) fn open_window_and_renderer(
         } else {
             create_window_flags(start, defer_fullscreen)
         };
-        let window = SDL_CreateWindow(
-            c"Nightjar".as_ptr(),
-            width,
-            height,
-            flags,
-        );
+        let window = SDL_CreateWindow(c"Nightjar".as_ptr(), width, height, flags);
         if window.is_null() {
             return Err(format!("No window: {}", sdl::error()));
         }
@@ -954,14 +1155,18 @@ pub(crate) fn open_window_and_renderer(
             window_place::set_minimum_size(window);
             if let Some(point) = second_screen::point() {
                 if !window_place::move_to_display_at(window, point) {
-                    return Err(format!("No monitor at {},{} for the second screen: {}", point.0, point.1, sdl::error()));
+                    return Err(format!(
+                        "No monitor at {},{} for the second screen: {}",
+                        point.0,
+                        point.1,
+                        sdl::error()
+                    ));
                 }
             } else if start.restore_place {
                 window_place::apply(window, store.window_placement().as_ref());
             }
         }
-        let renderer =
-            sdl::create_renderer_with(window, gpu, vulkan_video);
+        let renderer = sdl::create_renderer_with(window, gpu, vulkan_video);
         if renderer.is_null() {
             return Err(format!("No renderer: {}", sdl::error()));
         }
@@ -976,7 +1181,13 @@ pub(crate) fn open_window_and_renderer(
     sdl::exclude_from_capture_if_asked(window);
     // Before the window shows, so its first frame already has the dark bar; again when the palette changes.
     blend_title_bar(window, *theme::NIGHT, *theme::ON_SURFACE);
-    Ok(OpenedWindow { window, renderer, wake_event, launcher_mode, defer_fullscreen })
+    Ok(OpenedWindow {
+        window,
+        renderer,
+        wake_event,
+        launcher_mode,
+        defer_fullscreen,
+    })
 }
 
 /// Announces direct touch screens to egui before the window shows so finger-drag scrolling works.
@@ -988,14 +1199,18 @@ pub(crate) fn prime_gui_touch(gui: &mut Gui) {
         let mut count = 0;
         let ids = SDL_GetTouchDevices(&mut count);
         let screen = !ids.is_null()
-            && (0..count.max(0)).any(|i| SDL_GetTouchDeviceType(*ids.add(i as usize)).0 == SDL_TOUCH_DEVICE_DIRECT.0);
+            && (0..count.max(0)).any(|i| {
+                SDL_GetTouchDeviceType(*ids.add(i as usize)).0 == SDL_TOUCH_DEVICE_DIRECT.0
+            });
         if !ids.is_null() {
             SDL_free(ids.cast());
         }
         // SDL on Windows lists a touch screen only after its first WM_TOUCH; Windows knows sooner.
         #[cfg(windows)]
         let screen = screen
-            || windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_MAXIMUMTOUCHES) > 0;
+            || windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(
+                windows::Win32::UI::WindowsAndMessaging::SM_MAXIMUMTOUCHES,
+            ) > 0;
         gui.prime_touch(screen);
     }
 }
@@ -1041,8 +1256,10 @@ pub(crate) fn configure_display_tearing(
     }
     #[cfg(windows)]
     {
-        launcher.tearing_supported =
-            media::swapchain_allows_tearing(sdl::renderer_pointer(renderer, SDL_PROP_RENDERER_D3D11_SWAPCHAIN_POINTER));
+        launcher.tearing_supported = media::swapchain_allows_tearing(sdl::renderer_pointer(
+            renderer,
+            SDL_PROP_RENDERER_D3D11_SWAPCHAIN_POINTER,
+        ));
     }
     #[cfg(target_os = "linux")]
     {
@@ -1052,13 +1269,24 @@ pub(crate) fn configure_display_tearing(
     {
         // SAFETY: SDL's live window, on the main thread.
         let timing = unsafe {
-            mac_display::of_window(SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, std::ptr::null_mut()))
+            mac_display::of_window(SDL_GetPointerProperty(
+                SDL_GetWindowProperties(window),
+                SDL_PROP_WINDOW_COCOA_WINDOW_POINTER,
+                std::ptr::null_mut(),
+            ))
         };
         let variable = timing.is_some_and(|timing| timing.variable_refresh());
         match timing {
             Some(timing) => {
                 let (slowest, fastest) = timing.range_hz();
-                eprintln!("nightjar: the display refreshes at {slowest:.0} to {fastest:.0} Hz{}", if variable { ", a variable refresh rate" } else { "" });
+                eprintln!(
+                    "nightjar: the display refreshes at {slowest:.0} to {fastest:.0} Hz{}",
+                    if variable {
+                        ", a variable refresh rate"
+                    } else {
+                        ""
+                    }
+                );
             }
             None => eprintln!("nightjar: the display reports no refresh range"),
         }
@@ -1066,7 +1294,9 @@ pub(crate) fn configure_display_tearing(
         // it on for a display with a refresh range, where a stream then presents synchronised at
         // the PC's frame times (`stream::present::sync_interval`).
         launcher.tearing_supported = variable && stream::env_flag("NIGHTJAR_MAC_VRR") == Some(true);
-        if launcher.tearing_supported { eprintln!("nightjar: Real VRR on this display (NIGHTJAR_MAC_VRR)"); }
+        if launcher.tearing_supported {
+            eprintln!("nightjar: Real VRR on this display (NIGHTJAR_MAC_VRR)");
+        }
     }
     launcher.gpu_device = renderer_gpu_device(renderer).map(|d| d.0 as usize);
     // Off Windows the swapchain's present mode decides tearing, logged when a stream starts.
@@ -1076,35 +1306,121 @@ pub(crate) fn configure_display_tearing(
         display.width,
         display.height,
         display.refresh_hz,
-        if cfg!(windows) { format!(", tearing {}", launcher.tearing_supported) } else { String::new() }
+        if cfg!(windows) {
+            format!(", tearing {}", launcher.tearing_supported)
+        } else {
+            String::new()
+        }
     );
     #[cfg(windows)]
-    if let Some(gpu) = gpu_adapters::renderer_gpu(sdl::renderer_pointer(renderer, SDL_PROP_RENDERER_D3D11_DEVICE_POINTER)) {
+    if let Some(gpu) = gpu_adapters::renderer_gpu(sdl::renderer_pointer(
+        renderer,
+        SDL_PROP_RENDERER_D3D11_DEVICE_POINTER,
+    )) {
         eprintln!("nightjar: the renderer draws and D3D11VA decodes on {gpu}");
     }
 }
 
-/// Local wall-clock time as `HH:MM` for the compact performance overlay.
-pub(crate) fn local_clock_hh_mm() -> String {
+fn format_hh_mm_bytes(hour: u32, minute: u32) -> Option<[u8; 5]> {
+    if hour > 23 || minute > 59 {
+        return None;
+    }
+    Some([
+        b'0' + (hour / 10) as u8,
+        b'0' + (hour % 10) as u8,
+        b':',
+        b'0' + (minute / 10) as u8,
+        b'0' + (minute % 10) as u8,
+    ])
+}
+
+fn sample_local_clock_hh_mm() -> Option<[u8; 5]> {
     #[cfg(windows)]
     {
+        // SAFETY: `GetLocalTime` writes the local wall-clock time by value.
         let st = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-        format!("{:02}:{:02}", st.wHour, st.wMinute)
+        format_hh_mm_bytes(u32::from(st.wHour), u32::from(st.wMinute))
     }
     // POSIX `localtime_r` resolves the device's local timezone on Unix desktop targets.
     #[cfg(unix)]
     {
+        // SAFETY: `time` with null pointer and `localtime_r` with valid stack locals are thread-safe.
         let now = unsafe { libc::time(std::ptr::null_mut()) };
         let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
         if !unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
-            format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+            let hour = u32::try_from(tm.tm_hour).ok()?;
+            let minute = u32::try_from(tm.tm_min).ok()?;
+            format_hh_mm_bytes(hour, minute)
         } else {
-            String::new()
+            None
         }
     }
     // Other non-Windows, non-Unix targets omit the local clock field.
     #[cfg(not(any(windows, unix)))]
     {
-        String::new()
+        None
+    }
+}
+
+/// Cached local wall-clock time `(minute_epoch, [u8; 5])` as ASCII `HH:MM`,
+/// refreshed at most once per second and re-querying OS local time only when
+/// the Unix minute changes (zero heap allocations, no per-frame TZ lock).
+pub(crate) fn local_clock_hh_mm() -> Option<(u64, [u8; 5])> {
+    use std::cell::Cell;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    #[derive(Clone, Copy)]
+    struct CachedClock {
+        checked_at: Instant,
+        minute_epoch: u64,
+        hh_mm: Option<[u8; 5]>,
+    }
+
+    thread_local! {
+        static CACHE: Cell<Option<CachedClock>> = const { Cell::new(None) };
+    }
+
+    let now = Instant::now();
+    CACHE.with(|cell| {
+        if let Some(entry) = cell.get()
+            && now.duration_since(entry.checked_at) < Duration::from_secs(1)
+        {
+            return entry.hh_mm.map(|bytes| (entry.minute_epoch, bytes));
+        }
+        let minute_epoch = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() / 60);
+        let hh_mm = match cell.get() {
+            Some(entry) if entry.minute_epoch == minute_epoch && entry.hh_mm.is_some() => {
+                entry.hh_mm
+            }
+            _ => sample_local_clock_hh_mm(),
+        };
+        cell.set(Some(CachedClock {
+            checked_at: now,
+            minute_epoch,
+            hh_mm,
+        }));
+        hh_mm.map(|bytes| (minute_epoch, bytes))
+    })
+}
+
+#[cfg(test)]
+mod local_clock_tests {
+    use super::{format_hh_mm_bytes, local_clock_hh_mm};
+
+    #[test]
+    fn format_and_cache_local_clock_hh_mm() {
+        assert_eq!(format_hh_mm_bytes(0, 5), Some(*b"00:05"));
+        assert_eq!(format_hh_mm_bytes(23, 59), Some(*b"23:59"));
+        assert_eq!(format_hh_mm_bytes(24, 0), None);
+        assert_eq!(format_hh_mm_bytes(12, 60), None);
+
+        let first = local_clock_hh_mm().expect("local clock on desktop");
+        let second = local_clock_hh_mm().expect("cached local clock");
+        assert_eq!(first, second);
+        assert_eq!(first.1[2], b':');
+        assert!(first.1[0].is_ascii_digit() && first.1[1].is_ascii_digit());
+        assert!(first.1[3].is_ascii_digit() && first.1[4].is_ascii_digit());
     }
 }

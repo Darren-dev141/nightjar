@@ -258,11 +258,15 @@ public final class ActionSheet extends BottomSheetDialog {
         // A panel over a page samples nothing live: its surface stays the near-opaque one, over the page's dim.
         if (panel && anchor == null && blur == null && !isShowing() && owner != null) {
             int radius = GlassSpec.menuWindowBlurPx(getContext());
-            blur = MenuBlurWindow.openIfAllowed(owner, radius, on -> menuGlass.setOverBlur(on));
+            blur = MenuBlurWindow.openIfAllowed(owner, radius, on -> {
+                if (menuGlass != null) menuGlass.setOverBlur(on);
+                if (!on) closeBlur();
+            });
             menuGlass.setOverBlur(blur != null);
             if (blur != null) {
                 body.removeOnLayoutChangeListener(blurLayoutListener);
                 body.addOnLayoutChangeListener(blurLayoutListener);
+                attachBlurPreDraw();
             }
         }
         try {
@@ -744,13 +748,38 @@ public final class ActionSheet extends BottomSheetDialog {
         this.onClosed = onClosed;
     }
 
+    private boolean trackingBlurPreDraw;
+    private final android.view.ViewTreeObserver.OnPreDrawListener blurPreDrawListener = () -> {
+        placeBlur();
+        return true;
+    };
+
+    private void attachBlurPreDraw() {
+        if (trackingBlurPreDraw) return;
+        android.view.ViewTreeObserver vto = body.getViewTreeObserver();
+        if (vto.isAlive()) {
+            vto.addOnPreDrawListener(blurPreDrawListener);
+            trackingBlurPreDraw = true;
+        }
+    }
+
+    private void detachBlurPreDraw() {
+        if (!trackingBlurPreDraw) return;
+        trackingBlurPreDraw = false;
+        android.view.ViewTreeObserver vto = body.getViewTreeObserver();
+        if (vto.isAlive()) vto.removeOnPreDrawListener(blurPreDrawListener);
+    }
+
     /** Removes the blur under the panel, if this sheet opened one, and returns the glass to its opaque surface. */
     private void closeBlur() {
+        body.removeOnLayoutChangeListener(blurLayoutListener);
+        detachBlurPreDraw();
         if (blur == null) return;
+        // Opaque surface first, then remove blur window: never flash transparent glass over a sharp stream (#61).
+        if (menuGlass != null) menuGlass.setOverBlur(false);
         MenuBlurWindow open = blur;
         blur = null;
         open.close();
-        if (menuGlass != null) menuGlass.setOverBlur(false);
     }
 
     @Override

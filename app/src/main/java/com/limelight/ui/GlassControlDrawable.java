@@ -77,20 +77,22 @@ final class GlassControlDrawable extends Drawable {
                 kind == Kind.GROUP ? R.dimen.nj_radius_group : R.dimen.nj_radius_control));
         android.content.res.Resources res = context.getResources();
         this.highContrast = AppTheme.isHighContrast(context);
+        boolean day = !highContrast && GlassPanelDrawable.isDay(context);
+        boolean oled = !day && !highContrast && !StreamGlass.overStream(context) && AppTheme.isOledBlack(context);
         // Over a stream the app's overlays are not applied: high contrast's glass colours come from its overlay here.
         Context glass = StreamGlass.themed(context);
         ringWidth = res.getDimension(highContrast ? R.dimen.nj_hc_focus_ring_width : R.dimen.dialog_button_ring);
         gapWidth = res.getDimension(R.dimen.dialog_button_gap) - ringWidth / 2f;
-        // A row can stand on a day sheet, where a white lift would not show.
-        lift = kind == Kind.ROW ? MaterialColors.getColor(context, androidx.appcompat.R.attr.colorControlHighlight, 0)
+        // On a day sheet (or row), a white lift would disappear on light surfaces; use colorControlHighlight instead.
+        lift = (kind == Kind.ROW || day) ? MaterialColors.getColor(context, androidx.appcompat.R.attr.colorControlHighlight, 0)
                 : ResourcesCompat.getColor(res, R.color.nj_focus_fill_lift, null);
         int controlRim = MaterialColors.getColor(glass, R.attr.glassControlRim, 0);
         switch (kind) {
             case DANGER:
                 fillColor = highContrast ? ResourcesCompat.getColor(res, R.color.nj_color_danger_fill, null)
-                        : ResourcesCompat.getColor(res, R.color.nj_color_danger_soft_fill, null);
+                        : ResourcesCompat.getColor(res, day ? R.color.nj_day_color_danger_soft_fill : R.color.nj_color_danger_soft_fill, null);
                 int dangerRim = highContrast ? controlRim
-                        : ResourcesCompat.getColor(res, R.color.nj_color_danger_border, null);
+                        : ResourcesCompat.getColor(res, day ? R.color.nj_day_color_danger_border : R.color.nj_color_danger_border, null);
                 rimTop = dangerRim;
                 break;
             case ROW:
@@ -99,17 +101,21 @@ final class GlassControlDrawable extends Drawable {
                 break;
             case GROUP:
                 fillColor = highContrast ? MaterialColors.getColor(glass, R.attr.glassControlFill, 0)
-                        : ResourcesCompat.getColor(res, R.color.nj_tint_group_fill, null);
-                rimTop = highContrast ? controlRim : ResourcesCompat.getColor(res, R.color.nj_tint_group_rim_top, null);
+                        : ResourcesCompat.getColor(res, day ? R.color.nj_day_tint_group_fill
+                                : (oled ? R.color.nj_oled_tint_group_fill : R.color.nj_tint_group_fill), null);
+                rimTop = highContrast ? controlRim : ResourcesCompat.getColor(res,
+                        day ? R.color.nj_day_tint_group_rim_top : R.color.nj_tint_group_rim_top, null);
                 break;
             case KEY:
                 fillColor = highContrast ? MaterialColors.getColor(glass, R.attr.glassControlFill, 0)
                         : ResourcesCompat.getColor(res, R.color.nj_color_surface_high, null);
-                rimTop = highContrast ? controlRim : ResourcesCompat.getColor(res, R.color.nj_tint_control_rim_top, null);
+                rimTop = highContrast ? controlRim : ResourcesCompat.getColor(res,
+                        day ? R.color.nj_day_tint_control_rim_top : R.color.nj_tint_control_rim_top, null);
                 break;
             default:
                 fillColor = MaterialColors.getColor(glass, R.attr.glassControlFill, 0);
-                rimTop = highContrast ? controlRim : ResourcesCompat.getColor(res, R.color.nj_tint_control_rim_top, null);
+                rimTop = highContrast ? controlRim : ResourcesCompat.getColor(res,
+                        day ? R.color.nj_day_tint_control_rim_top : R.color.nj_tint_control_rim_top, null);
                 break;
         }
         int selected = MaterialColors.getColor(glass, R.attr.glassSelectedFill, 0);

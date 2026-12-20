@@ -325,9 +325,8 @@ impl HostService {
         }
         let peer = Peer::of(state);
         drop(devices);
-        // A punch may be starting this very path: one start per device session, so no two
-        // tunnels ever seal under the same keys.
-        let claim = (peer.tag, record.session);
+        // A punch may be starting a path for this device: one concurrent start per device tag.
+        let claim = peer.tag;
         if !self.shared.starting.lock().unwrap().insert(claim) {
             return;
         }

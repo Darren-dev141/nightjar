@@ -239,8 +239,14 @@ fn run(
     let keepalive_every = Duration::from_secs(10);
     #[cfg(test)]
     let keepalive_every = Duration::from_millis(120);
+    let send_close = |puncher: &Puncher| {
+        if let punch::State::Connected(relay) = puncher.state() {
+            node.send(relay, &sealer.seal(Kind::Close, 0, &[]));
+        }
+    };
     loop {
         if cancel.load(Ordering::Acquire) {
+            send_close(&puncher);
             return Err(Failure::Cancelled);
         }
         let now = node.now();
@@ -265,6 +271,7 @@ fn run(
                     };
                     progress(Progress::Status(status));
                     if status.status.is_final() {
+                        send_close(&puncher);
                         return Ok(status);
                     }
                     sent_burst.get_or_insert((status, Instant::now()));
@@ -277,6 +284,7 @@ fn run(
             match (&sent_burst, last_send) {
                 (Some((status, at)), _) => {
                     if at.elapsed() >= FINAL_WAIT {
+                        send_close(&puncher);
                         return Ok(*status);
                     }
                     if last_keepalive.is_none_or(|last| last.elapsed() >= keepalive_every) {
@@ -285,6 +293,7 @@ fn run(
                     }
                 }
                 (None, Some(at)) if sends >= SENDS && at.elapsed() >= ANSWER_WAIT => {
+                    send_close(&puncher);
                     return Err(Failure::RelayUnreachable);
                 }
                 (None, at) if sends < SENDS && at.is_none_or(|at| at.elapsed() >= RESEND_EVERY) => {

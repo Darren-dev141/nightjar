@@ -139,7 +139,16 @@ impl App {
             return;
         }
         self.mcp_settings_sig = sig;
-        let mut cfg = s.mcp_guard_config();
+        self.apply_mcp_bridge_config();
+    }
+
+    /// Explicitly retries starting the local MCP IPC bridge (triggered by the Settings Setup Card Retry button).
+    pub(crate) fn retry_mcp_bridge(&mut self) {
+        self.apply_mcp_bridge_config();
+    }
+
+    fn apply_mcp_bridge_config(&mut self) {
+        let mut cfg = self.launcher.settings.mcp_guard_config();
         if self.mcp_bridge_cli.allow_control {
             cfg.enabled = true;
         }
@@ -152,15 +161,29 @@ impl App {
                 streaming.raise_all_keys();
                 streaming.needs_redraw = true;
             }
-        } else if cfg.enabled || self.mcp_bridge_cli.enabled {
-            match mcp_bridge::McpBridge::start_with_config(
+            self.launcher.mcp_bridge_status = ui::McpBridgeStatus::Ready;
+        } else if cfg.enabled
+            || self.mcp_bridge_cli.enabled
+            || self.mcp_bridge_cli.allow_control
+            || self.mcp_bridge_cli.allow_dev
+        {
+            match mcp_bridge::McpBridge::start_with_options(
                 cfg,
+                self.mcp_bridge_cli.allow_dev,
                 self.mcp_bridge_cli.socket.as_deref(),
                 self.waker.clone(),
             ) {
-                Ok(bridge) => self.mcp_bridge = Some(bridge),
-                Err(e) => eprintln!("nightjar: MCP bridge failed to start: {e}"),
+                Ok(bridge) => {
+                    self.mcp_bridge = Some(bridge);
+                    self.launcher.mcp_bridge_status = ui::McpBridgeStatus::Ready;
+                }
+                Err(e) => {
+                    eprintln!("nightjar: MCP bridge failed to start: {e}");
+                    self.launcher.mcp_bridge_status = ui::McpBridgeStatus::Failed(e);
+                }
             }
+        } else {
+            self.launcher.mcp_bridge_status = ui::McpBridgeStatus::Stopped;
         }
     }
 
@@ -215,6 +238,7 @@ impl App {
 
     /// Hides the window cleanly into the system tray without ending Nightjar.
     pub(crate) fn hide_to_tray(&mut self) {
+        self.pads.stop_rumble();
         self.save_edits();
         // SAFETY: live main-thread SDL_Window.
         unsafe { SDL_HideWindow(self.window) };
@@ -234,8 +258,10 @@ impl App {
     }
 
     pub(crate) fn shutdown(&mut self) {
-        // Remove the tray icon and release the UI feedback audio stream immediately before
-        // shutdown/SDL_Quit so no orphan icon or dangling SDL audio stream stays behind.
+        // Remove the tray icon, stop any active controller test rumble, and release the UI
+        // feedback audio stream immediately before shutdown/SDL_Quit so no orphan icon, stuck
+        // rumble motor, or dangling SDL audio stream stays behind.
+        self.pads.stop_rumble();
         self.work.shutdown();
         self.tray.destroy();
         self.ui_feedback.suspend_for_stream();

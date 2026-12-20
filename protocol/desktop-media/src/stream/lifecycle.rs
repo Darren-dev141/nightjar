@@ -388,6 +388,7 @@ impl Streaming {
             flip_guard: present::FlipGuard::default(),
             overlay_visible: settings.overlay,
             virtual_keyboard_visible: false,
+            radial_wheel_visible: false,
             agent_banner_visible: false,
             agent_approval_holds_cursor: false,
             agent_banner_pointer_active: false,

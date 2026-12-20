@@ -48,4 +48,6 @@
     <string name="stick_calibration_reset_done">Калибровка стиков сброшена</string>
     <string name="stick_calibration_left_stick">Левый стик</string>
     <string name="stick_calibration_right_stick">Правый стик</string>
+    <string name="radial_wheel_screenshot">Снимок</string>
+    <string name="radial_wheel_unavailable">Недоступно</string>
 </resources>

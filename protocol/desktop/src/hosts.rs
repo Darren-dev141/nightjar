@@ -72,6 +72,9 @@ pub use nightjar_desktop_ui::hosts_model::{
 /// A request a PC's own worker runs; what it returns is queued for the UI thread.
 type PcJob = Box<dyn FnOnce() -> Option<Event> + Send>;
 
+/// One serialized outbound `POST /api/native/v1/workstation/agent` mutation job.
+type WorkstationAgentJob = Box<dyn FnOnce() + Send>;
+
 #[cfg(test)]
 pub(crate) type AwayWakeRunner = Arc<
     dyn Fn(
@@ -156,6 +159,10 @@ pub struct Hosts {
     /// Each PC's workers, one per [`Lane`]: a thread that lives as long as the PC is listed runs
     /// its lane's requests in turn, instead of a new thread for each. Dropping the sender ends it.
     pc_workers: HashMap<(u64, Lane), Sender<PcJob>>,
+    /// Dedicated serialized FIFO dispatcher for outbound `POST /api/native/v1/workstation/agent`
+    /// mutations so rapid control actions (e.g. Reset/Approve followed by panic TakeOver) cannot
+    /// race or reorder across parallel TLS threads and never block behind slow library lanes.
+    workstation_agent_action_tx: Mutex<Option<Sender<WorkstationAgentJob>>>,
     /// Artwork and facts from SteamGridDB and IGDB with the player's keys; None in tests and the
     /// demo, which stay offline.
     game_info: Option<crate::game_info::Shared>,
@@ -339,6 +346,7 @@ impl Hosts {
             mdns_probe_spawned_gen: None,
             discovering: false,
             pc_workers: HashMap::new(),
+            workstation_agent_action_tx: Mutex::new(None),
             game_info: None,
             facts: Arc::new(HashMap::new()),
             facts_asked: Arc::new(std::collections::HashSet::new()),

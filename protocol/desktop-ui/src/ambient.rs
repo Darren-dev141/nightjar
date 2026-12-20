@@ -534,11 +534,7 @@ pub fn bake_tile_day(top: Color32, bottom: Color32) -> ColorImage {
     bake_tile_with(top, bottom, grade_day)
 }
 
-fn bake_tile_with(
-    top: Color32,
-    bottom: Color32,
-    grade_fn: fn([f32; 3]) -> [f32; 3],
-) -> ColorImage {
+fn bake_tile_with(top: Color32, bottom: Color32, grade_fn: fn([f32; 3]) -> [f32; 3]) -> ColorImage {
     let [w, h] = SIZE;
     let channel = |c: Color32| [c.r(), c.g(), c.b()].map(|v| f32::from(v) / 255.0);
     let (top, bottom) = (channel(top), channel(bottom));

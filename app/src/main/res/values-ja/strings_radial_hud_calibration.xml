@@ -48,4 +48,6 @@
     <string name="stick_calibration_reset_done">スティック校正をリセットしました</string>
     <string name="stick_calibration_left_stick">左スティック</string>
     <string name="stick_calibration_right_stick">右スティック</string>
+    <string name="radial_wheel_screenshot">スクリーン\nショット</string>
+    <string name="radial_wheel_unavailable">利用不可</string>
 </resources>

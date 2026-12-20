@@ -215,6 +215,7 @@ public class ControllerTestActivity extends NightjarActivity implements UsbDrive
         resumed = false;
         tuning.cancel();
         setTesting(false);
+        studio.stopRumble();
         handler.removeCallbacks(leave);
         outputs.pause();
         super.onPause();
@@ -275,6 +276,7 @@ public class ControllerTestActivity extends NightjarActivity implements UsbDrive
         usbController = null;
         activeUsbControllerId = Integer.MIN_VALUE;
         device = dev;
+        studio.setRumbleDevice(dev);
         for (InputDevice.MotionRange range : dev.getMotionRanges()) {
             if ((range.getSource() & InputDevice.SOURCE_CLASS_JOYSTICK) != 0) {
                 axes.add(range.getAxis());

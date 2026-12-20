@@ -137,6 +137,7 @@ final class ActionSheetRows {
             LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(disc, disc);
             closeParams.gravity = Gravity.TOP;
             header.addView(panelClose, closeParams);
+            TouchTargets.apply(header, back, panelClose);
         }
         return new HeaderViews(header, heading, subtitle, back, cover, panelClose);
     }
@@ -216,8 +217,11 @@ final class ActionSheetRows {
                                           boolean destructive, String hotkey, int spacing, boolean capsShown, boolean television) {
         android.content.res.Resources res = context.getResources();
         TileGrid.Tile button = new TileGrid.Tile(context, androidx.appcompat.R.attr.borderlessButtonStyle);
+        boolean highContrast = AppTheme.isHighContrast(context);
+        boolean day = !highContrast && GlassPanelDrawable.isDay(context);
         int ink = destructive ? androidx.core.content.ContextCompat.getColor(context,
-                AppTheme.isHighContrast(context) ? R.color.nj_color_on_danger_fill : R.color.nj_color_danger_text)
+                highContrast ? R.color.nj_color_on_danger_fill
+                        : (day ? R.color.nj_day_color_danger_text : R.color.nj_color_danger_text))
                 : MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0);
         button.setText(label);
         button.setAllCaps(false);
@@ -303,26 +307,34 @@ final class ActionSheetRows {
             name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f);
         }
         name.setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0));
+        name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         TextView shown = new TextView(context);
         shown.setText(value);
         shown.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.stream_menu_row_value));
         shown.setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0));
         shown.setGravity(Gravity.END);
-        line.addView(name, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        line.addView(shown, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        shown.setSingleLine(true);
+        // Label flexes and wraps up to 2 lines so the live numeric value never crushes under German or 2.0x text.
+        line.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout.LayoutParams shownParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        shownParams.setMarginStart(spacing);
+        line.addView(shown, shownParams);
         row.addView(line);
         int thumb = Math.round(res.getDisplayMetrics().density * 10);
+        boolean day = !AppTheme.isHighContrast(context) && GlassPanelDrawable.isDay(context);
         slider.setThumbRadius(thumb);
         slider.setHaloRadius(0);
         slider.setTrackStopIndicatorSize(0);
         slider.setThumbTrackGapSize(0);
         slider.setTrackHeight(Math.round(res.getDisplayMetrics().density * 6));
         slider.setThumbTintList(android.content.res.ColorStateList.valueOf(
-                androidx.core.content.ContextCompat.getColor(context, R.color.nj_color_label)));
+                androidx.core.content.ContextCompat.getColor(context, day ? R.color.nj_day_color_label : R.color.nj_color_label)));
         slider.setThumbElevation(0);
         slider.setTrackActiveTintList(android.content.res.ColorStateList.valueOf(MaterialColors.getColor(context, androidx.appcompat.R.attr.colorPrimary, 0)));
         slider.setTrackInactiveTintList(android.content.res.ColorStateList.valueOf(
-                androidx.core.content.ContextCompat.getColor(context, R.color.nj_tint_track_fill)));
+                androidx.core.content.ContextCompat.getColor(context, day ? R.color.nj_day_tint_track_fill : R.color.nj_tint_track_fill)));
         slider.setHaloTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT));
         slider.setContentDescription(label);
         // The track starts under the name: the slider keeps a margin for its thumb that the row need not pay twice.

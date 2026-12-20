@@ -290,6 +290,9 @@ pub fn pack_iso_reply(
 }
 
 extern "system" fn on_iso_complete(transfer: *mut rusb::ffi::libusb_transfer) {
+    if transfer.is_null() {
+        return;
+    }
     // SAFETY: `user_data` points to the stack-pinned `AtomicI32` inside `libusb_iso_transfer`,
     // which waits until this flag becomes non-zero before freeing `transfer` or returning.
     unsafe {

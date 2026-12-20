@@ -274,6 +274,16 @@ impl Bridge {
         }
     }
 
+    /// Runs `f` on this thread's JNIEnv without pushing/popping a local reference frame.
+    /// Callers MUST only invoke primitive-argument / primitive-return callbacks that allocate
+    /// zero local JNI references on the hot path.
+    pub fn with_attached<R: Default>(&self, f: impl FnOnce(&mut JNIEnv) -> R) -> R {
+        let Some(mut env) = self.env() else {
+            return R::default();
+        };
+        f(&mut env)
+    }
+
     /// Runs `f` in a local reference frame on this thread's JNIEnv, so long-lived session
     /// threads do not accumulate local references.
     pub fn with_env<R: Default>(&self, f: impl FnOnce(&mut JNIEnv) -> jni::errors::Result<R>) -> R {
@@ -330,7 +340,11 @@ pub(crate) fn byte_array_vec(env: &JNIEnv, array: &JByteArray) -> Option<Vec<u8>
 
 pub(crate) fn read_ints(env: &JNIEnv, array: &JIntArray, dst: &mut [i32]) -> bool {
     array_len(env, array).is_some_and(|len| len >= dst.len())
-        && clear_err(env, env.get_int_array_region(array, 0, dst)).is_some()
+        && read_ints_unchecked(env, array, dst)
+}
+
+pub(crate) fn read_ints_unchecked(env: &JNIEnv, array: &JIntArray, dst: &mut [i32]) -> bool {
+    clear_err(env, env.get_int_array_region(array, 0, dst)).is_some()
 }
 
 pub(crate) fn read_longs(env: &JNIEnv, array: &JLongArray, dst: &mut [i64]) -> bool {
@@ -345,7 +359,17 @@ pub(crate) fn read_floats(env: &JNIEnv, array: &JFloatArray, dst: &mut [f32]) ->
 
 pub(crate) fn read_shorts(env: &JNIEnv, array: &JShortArray, dst: &mut [i16]) -> bool {
     array_len(env, array).is_some_and(|len| len >= dst.len())
-        && clear_err(env, env.get_short_array_region(array, 0, dst)).is_some()
+        && read_shorts_unchecked(env, array, dst)
+}
+
+pub(crate) fn read_shorts_unchecked(env: &JNIEnv, array: &JShortArray, dst: &mut [i16]) -> bool {
+    clear_err(env, env.get_short_array_region(array, 0, dst)).is_some()
+}
+
+pub(crate) fn read_bytes_unchecked(env: &JNIEnv, array: &JByteArray, dst: &mut [u8]) -> bool {
+    // SAFETY: `dst` is valid for `dst.len()` writable bytes and `i8` has identical layout to `u8`.
+    let signed = unsafe { std::slice::from_raw_parts_mut(dst.as_mut_ptr().cast(), dst.len()) };
+    clear_err(env, env.get_byte_array_region(array, 0, signed)).is_some()
 }
 
 pub(crate) fn read_booleans(env: &JNIEnv, array: &JBooleanArray, dst: &mut [u8]) -> bool {
@@ -355,12 +379,20 @@ pub(crate) fn read_booleans(env: &JNIEnv, array: &JBooleanArray, dst: &mut [u8])
 
 pub(crate) fn write_ints(env: &JNIEnv, out: &JIntArray, values: &[i32]) -> bool {
     array_len(env, out).is_some_and(|len| len >= values.len())
-        && clear_err(env, env.set_int_array_region(out, 0, values)).is_some()
+        && write_ints_unchecked(env, out, values)
+}
+
+pub(crate) fn write_ints_unchecked(env: &JNIEnv, out: &JIntArray, values: &[i32]) -> bool {
+    clear_err(env, env.set_int_array_region(out, 0, values)).is_some()
 }
 
 pub(crate) fn write_longs(env: &JNIEnv, out: &JLongArray, values: &[i64]) -> bool {
     array_len(env, out).is_some_and(|len| len >= values.len())
-        && clear_err(env, env.set_long_array_region(out, 0, values)).is_some()
+        && write_longs_unchecked(env, out, values)
+}
+
+pub(crate) fn write_longs_unchecked(env: &JNIEnv, out: &JLongArray, values: &[i64]) -> bool {
+    clear_err(env, env.set_long_array_region(out, 0, values)).is_some()
 }
 
 pub(crate) fn write_floats(env: &JNIEnv, out: &JFloatArray, values: &[f32]) -> bool {
@@ -370,12 +402,20 @@ pub(crate) fn write_floats(env: &JNIEnv, out: &JFloatArray, values: &[f32]) -> b
 
 pub(crate) fn write_shorts(env: &JNIEnv, out: &JShortArray, values: &[i16]) -> bool {
     array_len(env, out).is_some_and(|len| len >= values.len())
-        && clear_err(env, env.set_short_array_region(out, 0, values)).is_some()
+        && write_shorts_unchecked(env, out, values)
+}
+
+pub(crate) fn write_shorts_unchecked(env: &JNIEnv, out: &JShortArray, values: &[i16]) -> bool {
+    clear_err(env, env.set_short_array_region(out, 0, values)).is_some()
 }
 
 pub(crate) fn write_bytes(env: &JNIEnv, out: &JByteArray, values: &[u8]) -> bool {
     array_len(env, out).is_some_and(|len| len >= values.len())
-        && clear_err(env, env.set_byte_array_region(out, 0, jbytes(values))).is_some()
+        && write_bytes_unchecked(env, out, values)
+}
+
+pub(crate) fn write_bytes_unchecked(env: &JNIEnv, out: &JByteArray, values: &[u8]) -> bool {
+    clear_err(env, env.set_byte_array_region(out, 0, jbytes(values))).is_some()
 }
 
 pub(crate) fn new_int_array(env: &JNIEnv, values: &[i32]) -> jintArray {

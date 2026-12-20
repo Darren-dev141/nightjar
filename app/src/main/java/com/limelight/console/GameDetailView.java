@@ -89,8 +89,9 @@ final class GameDetailView {
         if (back != null) {
             if (back instanceof GlassButton) {
                 backButton = (GlassButton) back;
-                boolean padActive = com.limelight.ui.InputSource.last() == com.limelight.ui.InputSource.PAD
-                        || com.limelight.ui.StreamMenuHint.hasGamepad();
+                com.limelight.ui.InputSource last = com.limelight.ui.InputSource.last();
+                boolean padActive = last != null ? last == com.limelight.ui.InputSource.PAD
+                        : com.limelight.ui.StreamMenuHint.hasGamepad();
                 updateBackBadge(padActive, 0);
             }
             back.setOnClickListener(v -> {

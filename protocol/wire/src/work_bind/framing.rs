@@ -24,6 +24,11 @@ const RWFT_RECORD_MIN: usize = RWFT_HEADER + TAG + RWFT_DATA_HEADER;
 const RWFT_RECORD_MAX: usize = RWFT_HEADER + RWFT_DATA_HEADER + files::MAX_CHUNK + TAG;
 const RWCB_HEADER: usize = 44;
 const RWCB_RECORD_MIN: usize = RWCB_HEADER + TAG + 1;
+// Initial allocation ceiling before payload bytes arrive, and max zero-fill
+// window per poll step so a huge advertised RWCB length cannot force a
+// multi-megabyte allocation or zero-fill ahead of received data.
+const READ_STEP: usize = 32 * 1024;
+const MAX_ZERO_STEP: usize = 64 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Peer {
@@ -46,6 +51,7 @@ pub(super) struct Decoder {
     header: [u8; RWCB_HEADER],
     header_filled: usize,
     record: Vec<u8>,
+    record_filled: usize,
 }
 
 impl Default for Decoder {
@@ -56,6 +62,7 @@ impl Default for Decoder {
             header: [0; RWCB_HEADER],
             header_filled: 0,
             record: Vec::new(),
+            record_filled: 0,
         }
     }
 }
@@ -272,17 +279,24 @@ fn validate_record(bytes: &[u8], sender: Peer, generation: u64) -> Result<(), Fr
     Ok(())
 }
 
+pub(super) fn frame_length(
+    sender: Peer,
+    generation: u64,
+    bytes: &[u8],
+) -> Result<[u8; 4], FrameError> {
+    validate_record(bytes, sender, generation)?;
+    let length = u32::try_from(bytes.len()).map_err(|_| FrameError::Invalid)?;
+    Ok(length.to_le_bytes())
+}
+
 pub(super) fn write(
     writer: &mut impl std::io::Write,
     sender: Peer,
     generation: u64,
     bytes: &[u8],
 ) -> Result<(), FrameError> {
-    validate_record(bytes, sender, generation)?;
-    let length = u32::try_from(bytes.len()).map_err(|_| FrameError::Invalid)?;
-    writer
-        .write_all(&length.to_le_bytes())
-        .map_err(|_| FrameError::Io)?;
+    let length = frame_length(sender, generation, bytes)?;
+    writer.write_all(&length).map_err(|_| FrameError::Io)?;
     writer.write_all(bytes).map_err(|_| FrameError::Io)?;
     Ok(())
 }
@@ -313,7 +327,7 @@ impl Decoder {
         if !(PREFIX..=clipboard::MAX_RECORD_BYTES).contains(&length) {
             return Err(FrameError::Invalid);
         }
-        if self.record.is_empty() {
+        if self.record_filled == 0 {
             if !fill(reader, &mut self.header[..PREFIX], &mut self.header_filled)? {
                 return Ok(None);
             }
@@ -345,20 +359,42 @@ impl Decoder {
                     return Err(FrameError::Invalid);
                 }
             }
+            let initial = length.min(READ_STEP);
             self.record
-                .try_reserve_exact(length)
+                .try_reserve_exact(initial)
                 .map_err(|_| FrameError::Invalid)?;
             self.record.extend_from_slice(&self.header[..header_len]);
+            self.record.resize(initial, 0);
+            self.record_filled = header_len;
         }
-        // Only initialize bytes actually received. A large advertised image
-        // must not force a full zero-fill on a time-sensitive poll.
-        let mut chunk = [0; 8192];
-        while self.record.len() < length {
-            let take = (length - self.record.len()).min(chunk.len());
-            let Some(n) = read_some(reader, &mut chunk[..take])? else {
+        // Read directly into `self.record` without a per-poll stack buffer or
+        // double-copy. Grow capacity geometrically (at most 2x received bytes,
+        // capped at `length`) and initialize at most `MAX_ZERO_STEP` bytes
+        // ahead so a large advertised RWCB length cannot OOM or stall a poll.
+        while self.record_filled < length {
+            if self.record_filled == self.record.len() {
+                let next_len = self
+                    .record
+                    .len()
+                    .saturating_add(self.record.len().clamp(READ_STEP, MAX_ZERO_STEP))
+                    .min(length);
+                if next_len > self.record.capacity() {
+                    let target_cap = self
+                        .record
+                        .capacity()
+                        .saturating_mul(2)
+                        .max(next_len)
+                        .min(length);
+                    self.record
+                        .try_reserve_exact(target_cap - self.record.len())
+                        .map_err(|_| FrameError::Invalid)?;
+                }
+                self.record.resize(next_len, 0);
+            }
+            let Some(n) = read_some(reader, &mut self.record[self.record_filled..])? else {
                 return Ok(None);
             };
-            self.record.extend_from_slice(&chunk[..n]);
+            self.record_filled += n;
         }
         if self.record.starts_with(b"RWCF") {
             clipboard_parts::validate(&self.record, sender, generation)
@@ -1201,5 +1237,80 @@ mod tests {
         assert_invalid_record(&rep, Peer::Nightjar, GENERATION);
         assert_invalid_record(&resized(&req, REQUEST_LEN - 1), Peer::Nightjar, GENERATION);
         assert_invalid_record(&resized(&rep, RESPONSE_LEN + 1), Peer::Host, GENERATION);
+    }
+
+    #[test]
+    fn decoder_bounds_allocation_for_huge_advertised_rwcb_and_grows_across_large_reads() {
+        // 1. Advertising MAX_RECORD_BYTES with no payload bytes yet must not
+        // reserve or zero-fill multi-megabytes up front.
+        let max_len = clipboard::MAX_RECORD_BYTES;
+        let max_body = max_len - RWCB_HEADER - TAG;
+        let mut header_only = (max_len as u32).to_le_bytes().to_vec();
+        header_only.extend_from_slice(b"RWCB\x01\x01\x00\x00");
+        header_only.extend_from_slice(&GENERATION.to_le_bytes());
+        header_only.extend_from_slice(&[0x11; 16]);
+        header_only.extend_from_slice(&1u64.to_le_bytes());
+        header_only.extend_from_slice(&(max_body as u32).to_le_bytes());
+
+        struct HeaderThenBlock {
+            bytes: Vec<u8>,
+            pos: usize,
+        }
+        impl Read for HeaderThenBlock {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                if self.pos >= self.bytes.len() {
+                    return Err(io::ErrorKind::WouldBlock.into());
+                }
+                let n = buf.len().min(self.bytes.len() - self.pos);
+                buf[..n].copy_from_slice(&self.bytes[self.pos..self.pos + n]);
+                self.pos += n;
+                Ok(n)
+            }
+        }
+
+        let mut reader = HeaderThenBlock {
+            bytes: header_only,
+            pos: 0,
+        };
+        let mut decoder = Decoder::default();
+        assert_eq!(decoder.poll(&mut reader, Peer::Host, GENERATION), Ok(None));
+        assert!(decoder.record.capacity() <= READ_STEP);
+        assert!(decoder.record.len() <= READ_STEP);
+        assert_eq!(decoder.record_filled, RWCB_HEADER);
+        // Subsequent polls while stalled neither grow nor reallocate.
+        let ptr_before = decoder.record.as_ptr();
+        assert_eq!(decoder.poll(&mut reader, Peer::Host, GENERATION), Ok(None));
+        assert_eq!(decoder.record.as_ptr(), ptr_before);
+        assert!(decoder.record.capacity() <= READ_STEP);
+
+        // 2. Streaming a multi-step RWCB (> MAX_ZERO_STEP) across WouldBlock
+        // boundaries grows cleanly, preserves every byte, and resets for the next frame.
+        let body_len = MAX_ZERO_STEP * 3 + 1234;
+        let mut large = rwcb(Peer::Host, GENERATION, body_len);
+        for (i, byte) in large[RWCB_HEADER..RWCB_HEADER + body_len]
+            .iter_mut()
+            .enumerate()
+        {
+            *byte = (i.wrapping_mul(31) ^ 0x5a) as u8;
+        }
+        let follow = rwip(GENERATION);
+        let mut combined = wire(&large);
+        combined.extend_from_slice(&wire(&follow));
+
+        let mut trickle = Trickle {
+            bytes: &combined,
+            position: 0,
+            step: 4093,
+            block: true,
+        };
+        let mut decoder = Decoder::default();
+        let (decoded_large, pending) =
+            poll_to_end(&mut decoder, &mut trickle, Peer::Host, GENERATION);
+        assert!(pending > 0);
+        assert_eq!(decoded_large, large);
+        let (decoded_follow, _) =
+            poll_to_end(&mut decoder, &mut trickle, Peer::Nightjar, GENERATION);
+        assert_eq!(decoded_follow, follow);
+        assert_eq!(trickle.position, combined.len());
     }
 }

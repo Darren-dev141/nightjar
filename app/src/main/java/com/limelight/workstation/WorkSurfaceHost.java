@@ -3,6 +3,8 @@ package com.limelight.workstation;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Rect;
+import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -34,6 +36,7 @@ public final class WorkSurfaceHost extends FrameLayout {
     private final View blankCover;
     @Nullable private WorkInputRouter inputRouter;
     @Nullable private Listener listener;
+    @Nullable private Runnable userInteractionListener;
     @Nullable private Surface currentSurface;
     private boolean surfaceAvailable;
     private long surfaceId;
@@ -46,6 +49,7 @@ public final class WorkSurfaceHost extends FrameLayout {
         super(context);
         setClipChildren(true);
         setClipToPadding(true);
+        setBackgroundColor(Color.BLACK);
         setFocusable(true);
         setFocusableInTouchMode(true);
         setSaveEnabled(false);
@@ -55,7 +59,7 @@ public final class WorkSurfaceHost extends FrameLayout {
         surfaceView.setFocusable(false);
         surfaceView.setSaveEnabled(false);
         addView(surfaceView, new LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
         surfaceView.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override
             public void surfaceCreated(@NonNull SurfaceHolder holder) {
@@ -113,6 +117,11 @@ public final class WorkSurfaceHost extends FrameLayout {
         applyRouterViewport();
     }
 
+    /** Registers a callback invoked on explicit user tap or focus gain on this surface. */
+    public void setUserInteractionListener(@Nullable Runnable listener) {
+        this.userInteractionListener = listener;
+    }
+
     /** Selects the Work surface id and client dimensions mapped by the input router. */
     public void setSurfaceTarget(long surfaceId, int width, int height) {
         setSurfaceTarget(surfaceId, 0L, width, height);
@@ -160,37 +169,65 @@ public final class WorkSurfaceHost extends FrameLayout {
         updateLetterbox();
     }
 
+    private void applySurfaceLayout(int width, int height) {
+        LayoutParams existing = surfaceView.getLayoutParams() instanceof LayoutParams
+                ? (LayoutParams) surfaceView.getLayoutParams() : null;
+        if (existing != null && existing.width == width && existing.height == height
+                && existing.gravity == Gravity.CENTER) {
+            return;
+        }
+        surfaceView.setLayoutParams(new LayoutParams(width, height, Gravity.CENTER));
+    }
+
     private void updateLetterbox() {
         WorkInputRouter router = inputRouter;
-        if (router == null) return;
         int viewWidth = getWidth();
         int viewHeight = getHeight();
         if (viewWidth <= 0 || viewHeight <= 0) return;
         if (surfaceWidth <= 0 || surfaceHeight <= 0) {
-            router.setContentRect(new android.graphics.Rect(0, 0, viewWidth, viewHeight));
+            applySurfaceLayout(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
+            if (router != null) {
+                router.setContentRect(new Rect(0, 0, viewWidth, viewHeight));
+            }
             return;
         }
         float scale = Math.min((float) viewWidth / surfaceWidth,
                 (float) viewHeight / surfaceHeight);
         int contentWidth = Math.max(1, Math.round(surfaceWidth * scale));
         int contentHeight = Math.max(1, Math.round(surfaceHeight * scale));
-        router.setLetterbox(viewWidth, viewHeight, contentWidth, contentHeight);
+        applySurfaceLayout(contentWidth, contentHeight);
+        if (router != null) {
+            router.setLetterbox(viewWidth, viewHeight, contentWidth, contentHeight);
+        }
     }
 
     private void applyRouterViewport() {
         WorkInputRouter router = inputRouter;
-        if (router == null) return;
-        router.setSurface(surfaceId, surfaceIncarnation, surfaceWidth, surfaceHeight);
+        if (router != null) {
+            router.setSurface(surfaceId, surfaceIncarnation, surfaceWidth, surfaceHeight);
+        }
         updateLetterbox();
     }
 
     @Override
+    protected void onFocusChanged(boolean gainFocus, int direction,
+                                  @Nullable Rect previouslyFocusedRect) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+        if (gainFocus && userInteractionListener != null) {
+            userInteractionListener.run();
+        }
+    }
+
+    @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event != null && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            requestFocus();
+            if (userInteractionListener != null) {
+                userInteractionListener.run();
+            }
+        }
         WorkInputRouter router = inputRouter;
         if (router == null || event == null) return super.dispatchTouchEvent(event);
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            requestFocus();
-        }
         int toolType = actionToolType(event);
         boolean handled;
         if (toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER) {

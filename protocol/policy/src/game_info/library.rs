@@ -23,7 +23,12 @@ pub enum Length {
 }
 
 impl Length {
-    pub const ALL: [Length; 4] = [Length::Short, Length::Medium, Length::Long, Length::VeryLong];
+    pub const ALL: [Length; 4] = [
+        Length::Short,
+        Length::Medium,
+        Length::Long,
+        Length::VeryLong,
+    ];
 
     /// The bucket of a time to beat in seconds.
     pub fn of_seconds(seconds: u64) -> Length {
@@ -37,7 +42,11 @@ impl Length {
 
     /// The bucket of a game, None when IGDB has no time for it.
     pub fn of(facts: &Facts) -> Option<Length> {
-        facts.normally.or(facts.hastily).or(facts.completely).map(Length::of_seconds)
+        facts
+            .normally
+            .or(facts.hastily)
+            .or(facts.completely)
+            .map(Length::of_seconds)
     }
 
     /// The stable name both apps store and send: `short`, `medium`, `long`, `very_long`.
@@ -64,7 +73,11 @@ pub fn hours(seconds: Option<u64>) -> Option<String> {
         return Some("0.5".into());
     }
     if halves < 20 {
-        return Some(if halves.is_multiple_of(2) { format!("{}", halves / 2) } else { format!("{}.5", halves / 2) });
+        return Some(if halves.is_multiple_of(2) {
+            format!("{}", halves / 2)
+        } else {
+            format!("{}.5", halves / 2)
+        });
     }
     Some(format!("{}", (seconds + HOUR / 2) / HOUR))
 }
@@ -84,8 +97,15 @@ pub fn genres(games: &[Option<&Facts>]) -> Vec<Choice<String>> {
     let mut counts = BTreeMap::new();
     for (index, facts) in games.iter().flatten().enumerate() {
         for genre in &facts.genres {
-            let (choice, last) = counts.entry(genre.to_lowercase())
-                .or_insert_with(|| (Choice { value: genre.clone(), count: 0 }, None));
+            let (choice, last) = counts.entry(genre.to_lowercase()).or_insert_with(|| {
+                (
+                    Choice {
+                        value: genre.clone(),
+                        count: 0,
+                    },
+                    None,
+                )
+            });
             if *last != Some(index) {
                 choice.count += 1;
                 *last = Some(index);
@@ -102,8 +122,15 @@ pub fn lengths(games: &[Option<&Facts>]) -> Vec<Choice<Length>> {
     Length::ALL
         .into_iter()
         .filter_map(|length| {
-            let count = games.iter().flatten().filter(|f| Length::of(f) == Some(length)).count();
-            (count > 0).then_some(Choice { value: length, count })
+            let count = games
+                .iter()
+                .flatten()
+                .filter(|f| Length::of(f) == Some(length))
+                .count();
+            (count > 0).then_some(Choice {
+                value: length,
+                count,
+            })
         })
         .collect()
 }
@@ -115,7 +142,12 @@ pub fn shows(facts: Option<&Facts>, genre: Option<&str>, length: Option<Length>)
         return true;
     }
     let Some(facts) = facts else { return false };
-    let genre_ok = genre.is_none_or(|g| facts.genres.iter().any(|have| have.to_lowercase() == g.to_lowercase()));
+    let genre_ok = genre.is_none_or(|g| {
+        facts
+            .genres
+            .iter()
+            .any(|have| have.to_lowercase() == g.to_lowercase())
+    });
     let length_ok = length.is_none_or(|l| Length::of(facts) == Some(l));
     genre_ok && length_ok
 }

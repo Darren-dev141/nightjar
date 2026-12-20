@@ -54,6 +54,9 @@ pub const fn sc26_joystick_id(index: u8) -> SDL_JoystickID {
 
 /// Converts Moonlight button flags into SDL `1 << SDL_GamepadButton` bitmask (`0..BUTTON_MAP.len()`).
 pub(crate) fn moonlight_buttons_to_sdl_mask(buttons: u32) -> u32 {
+    if buttons == 0 {
+        return 0;
+    }
     let mut sdl = 0u32;
     for (idx, &flag) in BUTTON_MAP.iter().enumerate() {
         if buttons & flag != 0 {
@@ -92,7 +95,11 @@ pub(super) fn synth_button_event(which: SDL_JoystickID, button: u8, down: bool) 
     ev
 }
 
-pub(super) fn synth_axis_event(which: SDL_JoystickID, axis: SDL_GamepadAxis, value: i16) -> SDL_Event {
+pub(super) fn synth_axis_event(
+    which: SDL_JoystickID,
+    axis: SDL_GamepadAxis,
+    value: i16,
+) -> SDL_Event {
     let mut ev: SDL_Event = unsafe { std::mem::zeroed() };
     ev.gaxis = SDL_GamepadAxisEvent {
         r#type: SDL_EVENT_GAMEPAD_AXIS_MOTION,

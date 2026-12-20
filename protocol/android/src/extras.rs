@@ -128,15 +128,26 @@ pub fn hdr_metadata_bytes(m: &HdrMetadata) -> [u8; 26] {
 /// The 0x5541 message for a decoded shape, as the Java side parses it
 /// (docs/protocol/cursor-shape.md).
 pub fn cursor_shape_message(shape: &CursorShape) -> Vec<u8> {
-    let header = |version: u8, kind: u8, id: u32| {
-        let mut out = vec![version, kind, 0, 0];
-        out.extend_from_slice(&id.to_le_bytes());
-        out
+    let write_header = |out: &mut Vec<u8>, version: u8, kind: u8, id: u32| {
+        let id = id.to_le_bytes();
+        out.extend_from_slice(&[version, kind, 0, 0, id[0], id[1], id[2], id[3]]);
     };
     match shape {
-        CursorShape::Hide => header(1, 0, 0),
-        CursorShape::Default => header(1, 1, 0),
-        CursorShape::Show { id } => header(1, 2, *id),
+        CursorShape::Hide => {
+            let mut out = Vec::with_capacity(8);
+            write_header(&mut out, 1, 0, 0);
+            out
+        }
+        CursorShape::Default => {
+            let mut out = Vec::with_capacity(8);
+            write_header(&mut out, 1, 1, 0);
+            out
+        }
+        CursorShape::Show { id } => {
+            let mut out = Vec::with_capacity(8);
+            write_header(&mut out, 1, 2, *id);
+            out
+        }
         CursorShape::Image {
             id,
             width,
@@ -149,7 +160,9 @@ pub fn cursor_shape_message(shape: &CursorShape) -> Vec<u8> {
             rgba,
         } => {
             let original = *original_width != 0 || *original_height != 0;
-            let mut out = header(if original { 2 } else { 1 }, 3, *id);
+            let header_len = if original { 24 } else { 20 };
+            let mut out = Vec::with_capacity(header_len + rgba.len());
+            write_header(&mut out, if original { 2 } else { 1 }, 3, *id);
             for word in [*width, *height, *hotspot_x, *hotspot_y] {
                 out.extend_from_slice(&word.to_le_bytes());
             }
@@ -212,6 +225,28 @@ pub fn controller_audio_message(kind: i32, payload: &[u8]) -> Option<ClientMessa
     }
     let message = match kind {
         0x5534 => ClientMessage::ControllerMicrophone(payload.to_vec()),
+        0x5535 => {
+            if payload.len() != 8 || payload[..2] != [1, 1] || payload[5..] != [0, 0, 0] {
+                return None;
+            }
+            ClientMessage::ControllerAudioStatus {
+                controller: u16::from_le_bytes([payload[2], payload[3]]),
+                flags: payload[4],
+            }
+        }
+        _ => return None,
+    };
+    message.is_valid().then_some(message)
+}
+
+/// Owned variant of [`controller_audio_message`] that moves `payload` directly into
+/// `ClientMessage::ControllerMicrophone` without cloning the 200 Hz microphone buffer.
+pub fn controller_audio_message_owned(kind: i32, payload: Vec<u8>) -> Option<ClientMessage> {
+    if !(8..=nightjar_core::control::haptics::MAX_PAYLOAD).contains(&payload.len()) {
+        return None;
+    }
+    let message = match kind {
+        0x5534 => ClientMessage::ControllerMicrophone(payload),
         0x5535 => {
             if payload.len() != 8 || payload[..2] != [1, 1] || payload[5..] != [0, 0, 0] {
                 return None;

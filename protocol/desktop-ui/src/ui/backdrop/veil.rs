@@ -126,7 +126,12 @@ impl Ambient {
         let behind = self.fade.layers(ctx);
         let mut out = Vec::new();
         if behind.base.is_none() && behind.top.is_none() {
-            out.push(grid(TextureId::default(), None, 1.0, shade::COLOR_CANVAS.get()));
+            out.push(grid(
+                TextureId::default(),
+                None,
+                1.0,
+                shade::COLOR_CANVAS.get(),
+            ));
         }
         for layer in [behind.base, behind.top].into_iter().flatten() {
             out.push(grid(

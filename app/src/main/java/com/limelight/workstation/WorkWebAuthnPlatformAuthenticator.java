@@ -1,7 +1,9 @@
 /** Android platform FIDO2 / CredentialManager adapter for Workstation WebAuthn CTAP2 bytes. */
 package com.limelight.workstation;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
@@ -29,9 +31,7 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -67,11 +67,26 @@ final class WorkWebAuthnPlatformAuthenticator {
     private WorkWebAuthnPlatformAuthenticator() {
     }
 
+    @Nullable
+    private static Activity unwrapLiveActivity(@Nullable Context context) {
+        Context current = context;
+        while (current instanceof ContextWrapper) {
+            if (current instanceof Activity) {
+                Activity activity = (Activity) current;
+                if (activity.isFinishing() || activity.isDestroyed()) return null;
+                return activity;
+            }
+            current = ((ContextWrapper) current).getBaseContext();
+        }
+        return null;
+    }
+
     static void perform(@Nullable Context context,
                         @NonNull WorkWebAuthnBridge.Request request,
                         @NonNull WorkWebAuthnBridge.Authenticator.Callback callback) {
-        if (context == null) {
-            callback.onError("platform WebAuthn unavailable");
+        Activity activity = unwrapLiveActivity(context);
+        if (activity == null) {
+            callback.onError("platform WebAuthn requires an active Activity");
             return;
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -92,39 +107,54 @@ final class WorkWebAuthnPlatformAuthenticator {
         String rpId;
         try {
             Map<Object, Object> params = Cbor.decodeMap(commandAndCbor, 1);
-            rpId = resolveRpId(params, request.rpId());
+            rpId = resolveRpId(command, params);
+            if (rpId == null || rpId.isEmpty() || !rpId.equals(request.rpId())) {
+                callback.onError("CTAP2 rpId mismatch");
+                return;
+            }
             requestJson = buildWebAuthnRequestJson(command, params, rpId, request.timeoutMs());
         } catch (RuntimeException | JSONException invalid) {
             callback.onError("unsupported CTAP2 request");
             return;
         }
         try {
-            Api34.perform(context, requestJson, rpId, command, callback);
+            Api34.perform(activity, requestJson, rpId, command, callback);
         } catch (RuntimeException | LinkageError unavailable) {
             callback.onError(unavailable.getClass().getSimpleName());
         }
     }
 
     static void cancel() {
+        CancellationSignal signal;
         synchronized (LOCK) {
             activeId++;
-            CancellationSignal signal = activeSignal;
+            signal = activeSignal;
             activeSignal = null;
-            if (signal != null) {
-                try {
-                    signal.cancel();
-                } catch (RuntimeException ignored) {
-                }
+        }
+        if (signal != null) {
+            try {
+                signal.cancel();
+            } catch (RuntimeException ignored) {
             }
         }
     }
 
     private static long beginOperation(CancellationSignal signal) {
+        CancellationSignal previous;
+        long id;
         synchronized (LOCK) {
+            previous = activeSignal;
             activeId++;
             activeSignal = signal;
-            return activeId;
+            id = activeId;
         }
+        if (previous != null) {
+            try {
+                previous.cancel();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        return id;
     }
 
     private static boolean finishOperation(long id) {
@@ -245,32 +275,97 @@ final class WorkWebAuthnPlatformAuthenticator {
     // CTAP2 CBOR <-> WebAuthn JSON adapter
     // ------------------------------------------------------------------
 
+    /**
+     * Extracts the CBOR-embedded Relying Party ID from a sanitized CTAP2 payload
+     * ({@code 0x01 MakeCredential} reads key {@code 2["id"]}; {@code 0x02 GetAssertion} reads
+     * key {@code 1}). Returns {@code null} on malformed CBOR, unknown commands, or missing/empty
+     * RP IDs.
+     */
+    @Nullable
+    static String extractCborRpId(@Nullable byte[] commandAndCbor) {
+        if (commandAndCbor == null || commandAndCbor.length < 2) return null;
+        int command = commandAndCbor[0] & 0xFF;
+        if (command != CTAP2_MAKE_CREDENTIAL && command != CTAP2_GET_ASSERTION) return null;
+        try {
+            Map<Object, Object> params = Cbor.decodeMap(commandAndCbor, 1);
+            return resolveRpId(command, params);
+        } catch (RuntimeException invalid) {
+            return null;
+        }
+    }
+
+    @Nullable
     @SuppressWarnings("unchecked")
-    private static String resolveRpId(Map<Object, Object> params, String fallbackRpId)
-            throws JSONException {
-        Object rp = mapGet(params, 2);
-        if (rp instanceof Map) {
-            Object id = mapGet((Map<Object, Object>) rp, "id");
-            if (id instanceof String && !((String) id).isEmpty()) return (String) id;
+    static String resolveRpId(int command, @NonNull Map<Object, Object> params) {
+        if (command == CTAP2_GET_ASSERTION) {
+            Object rpId = mapGet(params, 1);
+            if (rpId instanceof String && !((String) rpId).isEmpty()) return (String) rpId;
+            return null;
         }
-        Object text = mapGet(params, "rpId");
-        if (text instanceof String && !((String) text).isEmpty()) return (String) text;
-        if (mapGet(params, "rp") instanceof Map) {
-            Object id = mapGet((Map<Object, Object>) mapGet(params, "rp"), "id");
-            if (id instanceof String && !((String) id).isEmpty()) return (String) id;
+        if (command == CTAP2_MAKE_CREDENTIAL) {
+            Object rp = mapGet(params, 2);
+            if (rp instanceof Map) {
+                Object id = mapGet((Map<Object, Object>) rp, "id");
+                if (id instanceof String && !((String) id).isEmpty()) return (String) id;
+            }
+            return null;
         }
-        return fallbackRpId;
+        return null;
+    }
+
+    @Nullable
+    @SuppressWarnings("unchecked")
+    static byte[] extractClientDataJson(int command, @NonNull Map<Object, Object> params) {
+        int extKey = command == CTAP2_GET_ASSERTION ? 4 : 6;
+        Object ext = mapGet(params, extKey);
+        if (ext instanceof Map) {
+            byte[] fromExt = asNonEmptyBytes(mapGet((Map<Object, Object>) ext, "clientDataJson"));
+            if (fromExt != null) return fromExt;
+            fromExt = asNonEmptyBytes(mapGet((Map<Object, Object>) ext, "clientDataJSON"));
+            if (fromExt != null) return fromExt;
+        }
+        byte[] direct = asNonEmptyBytes(mapGet(params, "clientDataJson"));
+        if (direct != null) return direct;
+        return asNonEmptyBytes(mapGet(params, "clientDataJSON"));
+    }
+
+    @Nullable
+    private static byte[] asNonEmptyBytes(@Nullable Object value) {
+        if (value instanceof byte[]) {
+            byte[] bytes = (byte[]) value;
+            return bytes.length > 0 ? bytes : null;
+        }
+        if (value instanceof String) {
+            String text = (String) value;
+            if (text.isEmpty()) return null;
+            return text.getBytes(StandardCharsets.UTF_8);
+        }
+        return null;
     }
 
     @SuppressWarnings("unchecked")
-    private static String buildWebAuthnRequestJson(int command, Map<Object, Object> params,
-                                                   String rpId, int timeoutMs) throws JSONException {
+    static String buildWebAuthnRequestJson(int command, Map<Object, Object> params,
+                                           String rpId, int timeoutMs) throws JSONException {
+        if (rpId == null || rpId.isEmpty()) {
+            throw new JSONException("missing rpId");
+        }
+        // Fail closed when raw clientDataJSON is unavailable: Android CredentialManager hashes its
+        // own clientDataJSON containing "challenge", so passing a pre-hashed 32-byte clientDataHash
+        // would double-hash it and always fail verification against the host browser.
+        byte[] rawClientDataJson = extractClientDataJson(command, params);
+        if (rawClientDataJson == null || rawClientDataJson.length == 0) {
+            throw new JSONException("raw clientDataJSON unavailable for CredentialManager");
+        }
+        JSONObject clientData = new JSONObject(new String(rawClientDataJson, StandardCharsets.UTF_8));
+        String challenge = clientData.optString("challenge", "");
+        if (challenge.isEmpty()) {
+            throw new JSONException("clientDataJSON missing challenge");
+        }
+
         JSONObject json = new JSONObject();
         if (command == CTAP2_GET_ASSERTION) {
-            byte[] clientDataHash = firstBytes(mapGet(params, 2), mapGet(params, 1));
-            byte[] hash = clientDataHash != null ? clientDataHash : new byte[0];
             json.put("rpId", rpId);
-            json.put("challenge", base64Url(hash));
+            json.put("challenge", challenge);
             json.put("timeout", Math.max(1, Math.min(timeoutMs, WorkWebAuthnBridge.MAX_TIMEOUT_MS)));
             json.put("userVerification", "preferred");
             Object allowList = mapGet(params, 3);
@@ -289,9 +384,10 @@ final class WorkWebAuthnPlatformAuthenticator {
             }
             return json.toString();
         }
+        if (command != CTAP2_MAKE_CREDENTIAL) {
+            throw new JSONException("unsupported CTAP2 command");
+        }
         // makeCredential (0x01)
-        byte[] clientDataHash = firstBytes(mapGet(params, 1), mapGet(params, "clientDataHash"));
-        if (clientDataHash == null) clientDataHash = new byte[0];
         Object rpRaw = mapGet(params, 2);
         String rpName = rpId;
         if (rpRaw instanceof Map) {
@@ -338,7 +434,7 @@ final class WorkWebAuthnPlatformAuthenticator {
             es256.put("alg", -7);
             algorithms.put(es256);
         }
-        json.put("challenge", base64Url(clientDataHash));
+        json.put("challenge", challenge);
         json.put("rp", rp);
         json.put("user", user);
         json.put("pubKeyCredParams", algorithms);
@@ -347,14 +443,7 @@ final class WorkWebAuthnPlatformAuthenticator {
         return json.toString();
     }
 
-    @Nullable
-    private static byte[] firstBytes(@Nullable Object first, @Nullable Object second) {
-        if (first instanceof byte[]) return (byte[]) first;
-        if (second instanceof byte[]) return (byte[]) second;
-        return null;
-    }
-
-    private static byte[] buildCtap2Response(int command, String responseJson)
+    static byte[] buildCtap2Response(int command, String responseJson)
             throws JSONException {
         JSONObject response = new JSONObject(responseJson);
         JSONObject inner = response.optJSONObject("response");
@@ -366,22 +455,17 @@ final class WorkWebAuthnPlatformAuthenticator {
             byte[] credentialId = decodeBase64Url(rawId);
             if (credentialId.length == 0) throw new JSONException("missing credential id");
             byte[] authData = decodeBase64Url(inner.optString("authenticatorData", ""));
-            byte[] clientDataJson = decodeBase64Url(inner.optString("clientDataJSON", ""));
             byte[] signature = decodeBase64Url(inner.optString("signature", ""));
             if (authData.length == 0 || signature.length == 0) {
                 throw new JSONException("missing assertion fields");
             }
-            byte[] clientDataHash = sha256(clientDataJson);
-            byte[] fullAuthData = new byte[authData.length + clientDataHash.length];
-            System.arraycopy(authData, 0, fullAuthData, 0, authData.length);
-            System.arraycopy(clientDataHash, 0, fullAuthData, authData.length, clientDataHash.length);
 
             Map<Object, Object> credential = new LinkedHashMap<>();
             credential.put("id", credentialId);
             credential.put("type", "public-key");
             Map<Object, Object> map = new LinkedHashMap<>();
             map.put(1, credential);
-            map.put(2, fullAuthData);
+            map.put(2, authData);
             map.put(3, signature);
             String userHandle = inner.optString("userHandle", "");
             if (!userHandle.isEmpty()) {
@@ -426,14 +510,6 @@ final class WorkWebAuthnPlatformAuthenticator {
 
     private static String base64Url(@NonNull byte[] bytes) {
         return Base64.encodeToString(bytes, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
-    }
-
-    private static byte[] sha256(@NonNull byte[] data) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(data);
-        } catch (java.security.NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException("SHA-256 unavailable");
-        }
     }
 
     @Nullable
@@ -547,7 +623,35 @@ final class WorkWebAuthnPlatformAuthenticator {
                 if (position >= data.length) throw new IllegalArgumentException("truncated CBOR");
                 int initial = data[position++] & 0xFF;
                 int major = initial >>> 5;
-                long value = readLength(initial & 0x1F);
+                int additional = initial & 0x1F;
+                if (major == 7) {
+                    if (additional == 20) return Boolean.FALSE;
+                    if (additional == 21) return Boolean.TRUE;
+                    if (additional == 22 || additional == 23) return null;
+                    if (additional == 24) {
+                        require(1);
+                        position += 1;
+                        return null;
+                    }
+                    if (additional == 25) {
+                        require(2);
+                        position += 2;
+                        return null;
+                    }
+                    if (additional == 26) {
+                        require(4);
+                        position += 4;
+                        return null;
+                    }
+                    if (additional == 27) {
+                        require(8);
+                        position += 8;
+                        return null;
+                    }
+                    if (additional < 20) return null;
+                    throw new IllegalArgumentException("unsupported CBOR simple/float value");
+                }
+                long value = readLength(additional);
                 switch (major) {
                     case 0: return value;
                     case 1: return -1 - value;
@@ -582,27 +686,6 @@ final class WorkWebAuthnPlatformAuthenticator {
                     }
                     case 6:
                         return read(depth + 1);
-                    case 7: {
-                        if (value == 20) return Boolean.FALSE;
-                        if (value == 21) return Boolean.TRUE;
-                        if (value == 22 || value == 23) return null;
-                        if (value == 25) {
-                            if (position + 2 > data.length) throw new IllegalArgumentException("truncated CBOR");
-                            position += 2;
-                            return null;
-                        }
-                        if (value == 26) {
-                            if (position + 4 > data.length) throw new IllegalArgumentException("truncated CBOR");
-                            position += 4;
-                            return null;
-                        }
-                        if (value == 27) {
-                            if (position + 8 > data.length) throw new IllegalArgumentException("truncated CBOR");
-                            position += 8;
-                            return null;
-                        }
-                        return null;
-                    }
                     default:
                         throw new IllegalArgumentException("invalid CBOR major type");
                 }

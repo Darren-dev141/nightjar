@@ -48,4 +48,6 @@
     <string name="stick_calibration_reset_done">Đã đặt lại hiệu chuẩn cần</string>
     <string name="stick_calibration_left_stick">Cần trái</string>
     <string name="stick_calibration_right_stick">Cần phải</string>
+    <string name="radial_wheel_screenshot">Chụp\nmàn hình</string>
+    <string name="radial_wheel_unavailable">Không khả dụng</string>
 </resources>

@@ -5,7 +5,12 @@ use chacha20poly1305::{ChaCha20Poly1305, KeyInit, aead::AeadInPlace};
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+
+const _: fn() = || {
+    fn assert_zeroize_on_drop<T: ZeroizeOnDrop>() {}
+    assert_zeroize_on_drop::<ChaCha20Poly1305>();
+};
 
 const MAGIC: &[u8; 4] = b"RWAU";
 const VERSION: u8 = 1;
@@ -254,24 +259,33 @@ impl Channel {
             return Err(Error::Denied);
         }
         let seq = self.sent.checked_add(1).ok_or(Error::Stale)?;
-        let mut header = [0; HEADER];
-        header[..4].copy_from_slice(MAGIC);
-        header[4..8].copy_from_slice(&[VERSION, self.direction as u8, 0, 0]);
-        header[8..16].copy_from_slice(&self.generation.to_le_bytes());
-        header[16..32].copy_from_slice(&self.id);
-        header[32..40].copy_from_slice(&seq.to_le_bytes());
-        let mut data = Zeroizing::new(Vec::with_capacity(block.samples().len() * 2));
-        for sample in block.samples() {
-            data.extend_from_slice(&sample.to_le_bytes());
+        let samples = block.samples();
+        let payload_len = samples.len() * 2;
+        let mut record = Vec::with_capacity(HEADER + payload_len + TAG);
+        record.extend_from_slice(MAGIC);
+        record.extend_from_slice(&[VERSION, self.direction as u8, 0, 0]);
+        record.extend_from_slice(&self.generation.to_le_bytes());
+        record.extend_from_slice(&self.id);
+        record.extend_from_slice(&seq.to_le_bytes());
+        record.resize(HEADER + payload_len, 0);
+        for (&sample, dst) in samples
+            .iter()
+            .zip(record[HEADER..].as_chunks_mut::<2>().0.iter_mut())
+        {
+            *dst = sample.to_le_bytes();
         }
+        let (header, body) = record.split_at_mut(HEADER);
         let nonce = nonce(seq);
-        let tag = self
+        let tag = match self
             .cipher
-            .encrypt_in_place_detached((&nonce).into(), &header, &mut data[..])
-            .map_err(|_| Error::Invalid)?;
-        let mut record = Vec::with_capacity(HEADER + data.len() + TAG);
-        record.extend_from_slice(&header);
-        record.extend_from_slice(&data[..]);
+            .encrypt_in_place_detached((&nonce).into(), header, body)
+        {
+            Ok(tag) => tag,
+            Err(_) => {
+                body.zeroize();
+                return Err(Error::Invalid);
+            }
+        };
         record.extend_from_slice(&tag);
         self.sent = seq;
         Ok(record)
@@ -283,7 +297,8 @@ impl Channel {
         if !self.can_open() {
             return Err(Error::Denied);
         }
-        let expected = HEADER + self.direction.samples() * 2 + TAG;
+        let payload_len = self.direction.samples() * 2;
+        let expected = HEADER + payload_len + TAG;
         if record.len() != expected {
             return Err(Error::Invalid);
         }
@@ -299,13 +314,15 @@ impl Channel {
         if seq <= self.received {
             return Err(Error::Stale);
         }
-        let (body, tag) = payload.split_at(payload.len() - TAG);
-        let mut bytes = Zeroizing::new(body.to_vec());
+        let (body, tag) = payload.split_at(payload_len);
+        let mut bytes = Zeroizing::new([0u8; MAX_SAMPLES * 2]);
+        let plain = &mut bytes[..payload_len];
+        plain.copy_from_slice(body);
         let nonce = nonce(seq);
         self.cipher
-            .decrypt_in_place_detached((&nonce).into(), header, &mut bytes[..], tag.into())
+            .decrypt_in_place_detached((&nonce).into(), header, plain, tag.into())
             .map_err(|_| Error::Invalid)?;
-        let block = Block::from_le(self.direction, &bytes).ok_or(Error::Invalid)?;
+        let block = Block::from_le(self.direction, plain).ok_or(Error::Invalid)?;
         self.received = seq;
         Ok(block)
     }

@@ -195,8 +195,9 @@ impl<'a> App<'a> {
                         }
                     } else {
                         let (w, h) = self.window;
+                        let (cx, cy, cw, ch) = clamp_abs_mouse(x, y, w, h);
                         self.with_input(|q| {
-                            let _ = q.send_mouse_position(x as i16, y as i16, w as i16, h as i16);
+                            let _ = q.send_mouse_position(cx, cy, cw, ch);
                         });
                     }
                 } else {
@@ -218,9 +219,10 @@ impl<'a> App<'a> {
                             self.held_mouse_buttons.remove(&button);
                         }
                         let send_abs = self.stream_mouse_mode == MouseMode::Absolute;
+                        let (cx, cy, cw, ch) = clamp_abs_mouse(x, y, w, h);
                         self.with_input(|q| {
                             if send_abs {
-                                let _ = q.send_mouse_position(x as i16, y as i16, w as i16, h as i16);
+                                let _ = q.send_mouse_position(cx, cy, cw, ch);
                             }
                             let _ = q.send_mouse_button(button, down);
                         });
@@ -648,6 +650,17 @@ impl StreamInputMode {
             capture_meta: capture_system_keys,
         }
     }
+}
+
+/// Clamps absolute mouse coordinates and reference window dimensions into `i16` range
+/// so huge coordinates never wrap negative.
+pub(super) fn clamp_abs_mouse(x: i32, y: i32, w: i32, h: i32) -> (i16, i16, i16, i16) {
+    (
+        x.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
+        y.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
+        w.clamp(1, i32::from(i16::MAX)) as i16,
+        h.clamp(1, i32::from(i16::MAX)) as i16,
+    )
 }
 
 /// Applies an `SDL_TEXTINPUT` payload into `input`, replacing the pending `KEYDOWN` fallback slot

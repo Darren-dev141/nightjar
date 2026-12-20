@@ -658,7 +658,10 @@ fn balanced_paces_newest_frame_to_stream_cadence_on_faster_displays() {
         Pacer::new(PacingMode::Vsync, 6_944).with_frame_pacing(FramePacing::Latency, 60);
     balanced.accept(decoded(10_000));
     latency.accept(decoded(10_000));
-    assert_eq!(balanced.take_due(10_000).0.unwrap().decoded.ready_us, 10_000);
+    assert_eq!(
+        balanced.take_due(10_000).0.unwrap().decoded.ready_us,
+        10_000
+    );
     assert_eq!(latency.take_due(10_000).0.unwrap().decoded.ready_us, 10_000);
 
     // An early frame arriving 5 ms later is shown at once by Latency, held by Balanced.
@@ -750,7 +753,8 @@ fn set_min_interval_us_propagates_to_present_clock() {
 
 #[test]
 fn kms_late_commit_absorbs_single_jitter_crossing_and_drains_sustained_queue() {
-    let mut pacer = Pacer::new(PacingMode::Vsync, 16_667).with_frame_pacing(FramePacing::Latency, 60);
+    let mut pacer =
+        Pacer::new(PacingMode::Vsync, 16_667).with_frame_pacing(FramePacing::Latency, 60);
 
     // A single transient 2-deep arrival at commit_at shows both frames in turn (0 drops).
     pacer.accept(decoded(100_000));

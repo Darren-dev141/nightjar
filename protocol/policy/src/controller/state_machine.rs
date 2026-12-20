@@ -20,8 +20,7 @@ pub const MINIMUM_BUTTON_DOWN_TIME_MS: i64 = 25;
 pub const MOUSE_EMULATION_REPORT_PERIOD_MS: i32 = 10;
 
 /// Ratio from the 50 ms base tick to [`MOUSE_EMULATION_REPORT_PERIOD_MS`] so travel speed stays constant.
-pub const MOUSE_EMULATION_TIME_COMPENSATION: f32 =
-    MOUSE_EMULATION_REPORT_PERIOD_MS as f32 / 50.0;
+pub const MOUSE_EMULATION_TIME_COMPENSATION: f32 = MOUSE_EMULATION_REPORT_PERIOD_MS as f32 / 50.0;
 
 /// Minimum controller mouse sensitivity percentage.
 pub const MIN_MOUSE_SENSITIVITY_PERCENT: i32 = 25;
@@ -523,7 +522,11 @@ fn stick_scroll(x: i16, y: i16) -> (bool, f32, f32) {
         return (false, 0.0, 0.0);
     }
     let comp = f64::from(MOUSE_EMULATION_TIME_COMPENSATION);
-    (true, (f64::from(vy) * comp) as f32, (f64::from(vx) * comp) as f32)
+    (
+        true,
+        (f64::from(vy) * comp) as f32,
+        (f64::from(vx) * comp) as f32,
+    )
 }
 
 /// Computes mouse move and high-res scroll deltas for both sticks on one 10 ms tick.

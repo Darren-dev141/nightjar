@@ -716,7 +716,6 @@ impl Hosts {
         let poll = move || {
             let internet_enabled = !lan_only && internet_enabled_for(&record);
             let mut failure = PollFailure::default();
-            let mut tried = Vec::new();
             let addresses = if lan_only {
                 lan_check_addresses(&record, &announced)
             } else {
@@ -727,21 +726,29 @@ impl Hosts {
                 }
                 addresses
             };
-            for address in addresses {
-                let result = client_for(&identity, &record, &address).and_then(|c| {
-                    c.server_info_checked(likely_online)
-                        .map_err(|e| poll_error(&e))
-                });
-                match result {
-                    Ok((info, _))
-                        if (lan_only || announced.contains(&address))
-                            && !record.unique_id.is_empty()
-                            && info.unique_id != record.unique_id =>
-                    {
-                        failure.failed(ANOTHER_PC_ANSWERS.into());
-                        tried.push(address);
+            let probe_identity = Arc::clone(&identity);
+            let probe_record = record.clone();
+            let probe_announced = announced.clone();
+            let tried =
+                match poll_addresses_staggered(addresses, POLL_STAGGER_DELAY, move |address| {
+                    let result =
+                        client_for(&probe_identity, &probe_record, address).and_then(|c| {
+                            c.server_info_checked(likely_online)
+                                .map_err(|e| poll_error(&e))
+                        });
+                    match result {
+                        Ok((info, _))
+                            if (lan_only || probe_announced.iter().any(|a| a == address))
+                                && !probe_record.unique_id.is_empty()
+                                && info.unique_id != probe_record.unique_id =>
+                        {
+                            Err(ANOTHER_PC_ANSWERS.into())
+                        }
+                        Ok(ok) => Ok(ok),
+                        Err(e) => Err(e),
                     }
-                    Ok((info, path)) => {
+                }) {
+                    Ok((address, (info, path))) => {
                         return Some(Event::Info {
                             id,
                             seq,
@@ -750,12 +757,13 @@ impl Hosts {
                             result: Ok(Box::new(info)),
                         });
                     }
-                    Err(e) => {
-                        tried.push(address);
-                        failure.failed(e);
+                    Err((failed_addresses, errors)) => {
+                        for error in errors {
+                            failure.failed(error);
+                        }
+                        failed_addresses
                     }
-                }
-            }
+                };
             if lan_only {
                 return Some(Event::LanMiss { id, seq });
             }
@@ -991,6 +999,104 @@ pub(super) fn should_launch_unicast_probe(
     (spawned_gen != Some(generation)).then_some(generation)
 }
 
+/// How long address 0 gets a head start before racing remaining addresses in parallel
+/// (matching `session/net.rs`'s 250 ms Happy-Eyeballs preference window).
+const POLL_STAGGER_DELAY: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Races `addresses` with a Happy-Eyeballs stagger: address 0 runs first and gets up to `stagger`
+/// to answer before the remaining addresses race in parallel. Single-address polls run inline
+/// without spawning a thread. Returns the first `Ok((address, value))`, or `(tried, errors)` in
+/// original address order when every address fails.
+fn poll_addresses_staggered<T, F>(
+    addresses: Vec<String>,
+    stagger: std::time::Duration,
+    probe: F,
+) -> Result<(String, T), (Vec<String>, Vec<String>)>
+where
+    T: Send + 'static,
+    F: Fn(&str) -> Result<T, String> + Send + Sync + 'static,
+{
+    if addresses.is_empty() {
+        return Err((Vec::new(), Vec::new()));
+    }
+    if addresses.len() == 1 {
+        let address = addresses.into_iter().next().unwrap();
+        return match probe(&address) {
+            Ok(value) => Ok((address, value)),
+            Err(error) => Err((vec![address], vec![error])),
+        };
+    }
+    let probe = Arc::new(probe);
+    let total = addresses.len();
+    let mut errors: Vec<Option<String>> = vec![None; total];
+    let (tx, rx) = channel::<(usize, String, Result<T, String>)>();
+    let mut in_flight = 0usize;
+
+    let spawn_probe =
+        |index: usize, address: String, in_flight: &mut usize, errors: &mut [Option<String>]| {
+            let tx = tx.clone();
+            let probe = Arc::clone(&probe);
+            if std::thread::Builder::new()
+                .name("poll-addr".into())
+                .spawn(move || {
+                    let result = probe(&address);
+                    let _ = tx.send((index, address, result));
+                })
+                .is_ok()
+            {
+                *in_flight += 1;
+            } else {
+                errors[index] = Some("could not start poll worker".into());
+            }
+        };
+
+    let mut iter = addresses.iter().cloned().enumerate();
+    if let Some((index, first)) = iter.next() {
+        spawn_probe(index, first, &mut in_flight, &mut errors);
+    }
+
+    // Give address 0 up to `stagger` to answer before racing the remaining addresses.
+    if in_flight > 0 {
+        match rx.recv_timeout(stagger) {
+            Ok((_index, address, Ok(value))) => return Ok((address, value)),
+            Ok((index, _address, Err(error))) => {
+                in_flight -= 1;
+                errors[index] = Some(error);
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                in_flight = 0;
+            }
+        }
+    }
+
+    for (index, address) in iter {
+        spawn_probe(index, address, &mut in_flight, &mut errors);
+    }
+    drop(tx);
+
+    while in_flight > 0 {
+        match rx.recv() {
+            Ok((_index, address, Ok(value))) => return Ok((address, value)),
+            Ok((index, _address, Err(error))) => {
+                in_flight -= 1;
+                errors[index] = Some(error);
+            }
+            Err(_) => break,
+        }
+    }
+
+    let mut tried = Vec::with_capacity(total);
+    let mut ordered_errors = Vec::with_capacity(total);
+    for (address, error) in addresses.into_iter().zip(errors) {
+        if let Some(error) = error {
+            tried.push(address);
+            ordered_errors.push(error);
+        }
+    }
+    Err((tried, ordered_errors))
+}
+
 /// One probe batch: the first address (in batch order) whose serverinfo
 /// answers, with the name it gave. A bare TCP answer is not enough: only a
 /// `/serverinfo` success becomes a candidate, exactly like a poll.
@@ -999,27 +1105,64 @@ fn probe_batch(
     identity: &Arc<nightjar_core::http::ClientIdentity>,
     batch: &[Ipv4Addr],
 ) -> Option<(Ipv4Addr, String)> {
-    probe_batch_with(batch, |ip| probe_one(identity, ip))
+    probe_batch_cancellable(batch, |ip, cancel| probe_one(identity, ip, cancel))
 }
 
 /// Runs `probe` across every address in `batch` on scoped worker threads and joins all workers
 /// before returning the first success in batch order (no detached worker threads on early match).
-#[cfg(not(any(target_os = "ios", target_os = "tvos")))]
+#[cfg(all(test, not(any(target_os = "ios", target_os = "tvos"))))]
 pub(super) fn probe_batch_with<F>(batch: &[Ipv4Addr], probe: F) -> Option<(Ipv4Addr, String)>
 where
     F: Fn(Ipv4Addr) -> Option<String> + Sync,
 {
+    probe_batch_scoped(batch, false, |ip, _cancel| probe(ip))
+}
+
+/// Runs `probe` across `batch` on scoped worker threads with a shared `AtomicBool` early-cancel
+/// signal set once any worker finds a host, skipping unstarted workers and letting in-flight
+/// probes stop before issuing HTTP requests while still joining every spawned worker cleanly.
+#[cfg(not(any(target_os = "ios", target_os = "tvos")))]
+pub(super) fn probe_batch_cancellable<F>(batch: &[Ipv4Addr], probe: F) -> Option<(Ipv4Addr, String)>
+where
+    F: Fn(Ipv4Addr, &std::sync::atomic::AtomicBool) -> Option<String> + Sync,
+{
+    probe_batch_scoped(batch, true, probe)
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "tvos")))]
+fn probe_batch_scoped<F>(
+    batch: &[Ipv4Addr],
+    skip_on_cancel: bool,
+    probe: F,
+) -> Option<(Ipv4Addr, String)>
+where
+    F: Fn(Ipv4Addr, &std::sync::atomic::AtomicBool) -> Option<String> + Sync,
+{
+    let cancel = std::sync::atomic::AtomicBool::new(false);
     std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(batch.len());
         for &ip in batch {
+            if skip_on_cancel && cancel.load(std::sync::atomic::Ordering::Acquire) {
+                break;
+            }
             let probe = &probe;
+            let cancel = &cancel;
             let spawned = std::thread::Builder::new()
                 .name("mdns-probe-ip".into())
-                .spawn_scoped(scope, move || probe(ip));
-            handles.push(spawned.ok());
+                .spawn_scoped(scope, move || {
+                    if skip_on_cancel && cancel.load(std::sync::atomic::Ordering::Acquire) {
+                        return None;
+                    }
+                    let found = probe(ip, cancel);
+                    if found.is_some() {
+                        cancel.store(true, std::sync::atomic::Ordering::Release);
+                    }
+                    found
+                });
+            handles.push((ip, spawned.ok()));
         }
         let mut first = None;
-        for (handle, &ip) in handles.into_iter().zip(batch.iter()) {
+        for (ip, handle) in handles {
             if let Some(Ok(Some(name))) = handle.map(std::thread::ScopedJoinHandle::join)
                 && first.is_none()
             {
@@ -1031,9 +1174,19 @@ where
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
-fn probe_one(identity: &Arc<nightjar_core::http::ClientIdentity>, ip: Ipv4Addr) -> Option<String> {
+fn probe_one(
+    identity: &Arc<nightjar_core::http::ClientIdentity>,
+    ip: Ipv4Addr,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Option<String> {
+    if cancel.load(std::sync::atomic::Ordering::Acquire) {
+        return None;
+    }
     let address = (ip, 47989).into();
     std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_millis(350)).ok()?;
+    if cancel.load(std::sync::atomic::Ordering::Acquire) {
+        return None;
+    }
     let record = HostRecord {
         address: ip.to_string(),
         ..Default::default()
@@ -1047,4 +1200,142 @@ fn probe_one(identity: &Arc<nightjar_core::http::ClientIdentity>, ip: Ipv4Addr) 
     } else {
         info.hostname
     })
+}
+
+#[cfg(test)]
+mod poll_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    #[test]
+    fn poll_addresses_staggered_prefers_fast_first_address_without_probing_fallbacks() {
+        let called = Arc::new(AtomicUsize::new(0));
+        let c = Arc::clone(&called);
+        let res = poll_addresses_staggered(
+            vec!["192.0.2.1".into(), "192.0.2.2".into(), "192.0.2.3".into()],
+            Duration::from_millis(250),
+            move |addr| {
+                c.fetch_add(1, Ordering::SeqCst);
+                if addr == "192.0.2.1" {
+                    Ok(addr.to_owned())
+                } else {
+                    Err("should not be probed".into())
+                }
+            },
+        );
+        assert_eq!(res, Ok(("192.0.2.1".into(), "192.0.2.1".into())));
+        assert_eq!(called.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn poll_addresses_staggered_races_fallbacks_after_stagger_when_first_hangs() {
+        let start = Instant::now();
+        let res = poll_addresses_staggered(
+            vec!["192.0.2.1".into(), "192.0.2.2".into(), "192.0.2.3".into()],
+            Duration::from_millis(40),
+            move |addr| match addr {
+                "192.0.2.1" => {
+                    std::thread::sleep(Duration::from_secs(2));
+                    Err("timed out".into())
+                }
+                "192.0.2.2" => Ok("fallback-ok"),
+                _ => {
+                    std::thread::sleep(Duration::from_secs(2));
+                    Err("timed out".into())
+                }
+            },
+        );
+        let elapsed = start.elapsed();
+        assert_eq!(res, Ok(("192.0.2.2".into(), "fallback-ok")));
+        assert!(
+            elapsed < Duration::from_millis(500),
+            "fallback should win right after stagger instead of waiting for hung addr 0 ({elapsed:?})"
+        );
+    }
+
+    #[test]
+    fn poll_addresses_staggered_launches_fallbacks_immediately_on_fast_first_failure() {
+        let start = Instant::now();
+        let res = poll_addresses_staggered(
+            vec!["192.0.2.1".into(), "192.0.2.2".into()],
+            Duration::from_secs(2),
+            move |addr| match addr {
+                "192.0.2.1" => Err("connection refused".into()),
+                "192.0.2.2" => Ok("fast-fallback"),
+                _ => unreachable!(),
+            },
+        );
+        let elapsed = start.elapsed();
+        assert_eq!(res, Ok(("192.0.2.2".into(), "fast-fallback")));
+        assert!(
+            elapsed < Duration::from_millis(500),
+            "fast failure on addr 0 must not wait out stagger ({elapsed:?})"
+        );
+    }
+
+    #[test]
+    fn poll_addresses_staggered_preserves_address_order_when_all_fail() {
+        let res: Result<(String, ()), _> = poll_addresses_staggered(
+            vec!["192.0.2.1".into(), "192.0.2.2".into(), "192.0.2.3".into()],
+            Duration::from_millis(10),
+            move |addr| {
+                if addr == "192.0.2.2" {
+                    std::thread::sleep(Duration::from_millis(30));
+                }
+                Err(format!("err:{addr}"))
+            },
+        );
+        assert_eq!(
+            res,
+            Err((
+                vec!["192.0.2.1".into(), "192.0.2.2".into(), "192.0.2.3".into()],
+                vec![
+                    "err:192.0.2.1".into(),
+                    "err:192.0.2.2".into(),
+                    "err:192.0.2.3".into(),
+                ]
+            ))
+        );
+    }
+
+    #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
+    #[test]
+    fn probe_batch_cancellable_signals_early_cancel_to_siblings() {
+        let batch = [
+            Ipv4Addr::new(192, 0, 2, 10),
+            Ipv4Addr::new(192, 0, 2, 11),
+            Ipv4Addr::new(192, 0, 2, 12),
+            Ipv4Addr::new(192, 0, 2, 13),
+        ];
+        let saw_cancel = AtomicUsize::new(0);
+        let started = AtomicUsize::new(0);
+        let start = Instant::now();
+        let found = probe_batch_cancellable(&batch, |ip, cancel| {
+            started.fetch_add(1, Ordering::SeqCst);
+            if ip == Ipv4Addr::new(192, 0, 2, 10) {
+                return Some("MatchedHost".into());
+            }
+            for _ in 0..100 {
+                if cancel.load(Ordering::Acquire) {
+                    saw_cancel.fetch_add(1, Ordering::SeqCst);
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            None
+        });
+        let elapsed = start.elapsed();
+        assert_eq!(
+            found,
+            Some((Ipv4Addr::new(192, 0, 2, 10), "MatchedHost".into()))
+        );
+        assert!(
+            elapsed < Duration::from_millis(250),
+            "siblings must abort promptly on cancel instead of waiting full timeout ({elapsed:?})"
+        );
+        // Every non-matching IP was either skipped before start or aborted upon seeing `cancel`.
+        let non_matching_started = started.load(Ordering::SeqCst).saturating_sub(1);
+        assert_eq!(saw_cancel.load(Ordering::SeqCst), non_matching_started);
+    }
 }

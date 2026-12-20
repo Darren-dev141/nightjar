@@ -574,7 +574,10 @@ fn uncredited_drop_mid_freeze_resets_marks_and_local_sei_without_delaying_backst
     assert_eq!(g.arms(), 1);
     assert!(!g.on_local_recovery(local(false, true)));
     assert_eq!(g.on_decoded(POINT, false, T + 120), GateVerdict::Hold);
-    assert!(g.is_holding(), "must require a full fresh wave after the new drop");
+    assert!(
+        g.is_holding(),
+        "must require a full fresh wave after the new drop"
+    );
     assert_eq!(g.on_decoded(POINT, false, T + 140), GateVerdict::Present);
 }
 

@@ -6,6 +6,7 @@ use nightjar_core::http::native_api::audio::{Audio, AudioWrite};
 use nightjar_core::http::native_api::capabilities::Capabilities;
 use nightjar_core::http::native_api::error::{ApiError, ErrorBody, ErrorCode};
 use nightjar_core::http::native_api::library::Library;
+use nightjar_core::http::native_api::monitor_switch::StreamDisplaysResponse;
 use nightjar_core::http::native_api::party_audio::PartyAudioState;
 use nightjar_core::http::native_api::privacy_curtain::PrivacyCurtainStatus;
 use nightjar_core::http::native_api::radeon::{Radeon, SettingsWrite};
@@ -24,7 +25,7 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex, OnceLock};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../native-api/tests/fixtures");
-const NAMES: [&str; 38] = [
+const NAMES: [&str; 39] = [
     "capabilities",
     "library",
     "session",
@@ -41,7 +42,6 @@ const NAMES: [&str; 38] = [
     "files",
     "folder_entries",
     "folders",
-    "neural",
     "pairing_requests",
     "power",
     "update",
@@ -54,6 +54,8 @@ const NAMES: [&str; 38] = [
     "hub_snapshot",
     "party_audio",
     "privacy_curtain",
+    "monitor_switch",
+    "workstation_agent",
     "workstation_apps",
     "workstation_browser",
     "workstation_displays",
@@ -126,10 +128,12 @@ fn the_hosts_fixtures_parse_and_write_back() {
     let _: AudioWrite = round_trip("audio_write");
     let _: PartyAudioState = round_trip("party_audio");
     let _: PrivacyCurtainStatus = round_trip("privacy_curtain");
+    let _: StreamDisplaysResponse = round_trip("monitor_switch");
+    let _: nightjar_core::http::native_api::workstation_agent::WorkstationAgentStatus =
+        round_trip("workstation_agent");
     let _: nightjar_core::http::native_api::workstation_workspaces::Response =
         round_trip("workstation_workspaces");
-    let _: nightjar_core::http::native_api::workstation::Status =
-        round_trip("workstation_status");
+    let _: nightjar_core::http::native_api::workstation::Status = round_trip("workstation_status");
     let _: nightjar_core::http::native_api::workstation::SessionReply =
         round_trip("workstation_session_ticket");
     let _: nightjar_core::http::native_api::workstation::SessionReply =
@@ -139,8 +143,7 @@ fn the_hosts_fixtures_parse_and_write_back() {
     let _: nightjar_core::http::native_api::workstation::Displays =
         round_trip("workstation_displays");
     let _: nightjar_core::http::native_api::workstation::Apps = round_trip("workstation_apps");
-    let _: nightjar_core::http::native_api::workstation::Manage =
-        round_trip("workstation_manage");
+    let _: nightjar_core::http::native_api::workstation::Manage = round_trip("workstation_manage");
     let _: nightjar_core::http::native_api::workstation::Browser =
         round_trip("workstation_browser");
 }
@@ -799,5 +802,7 @@ fn another_host_certificate_is_refused_for_every_native_call() {
 // Stream DVR's calls.
 #[path = "native_api/dvr.rs"]
 mod dvr;
+#[path = "native_api/session_controls.rs"]
+mod session_controls;
 #[path = "native_api/workstation_workspaces.rs"]
 mod workstation_workspaces;

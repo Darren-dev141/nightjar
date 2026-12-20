@@ -359,8 +359,6 @@ impl Gamepads {
         let guide_hold = self.guide_hold;
         let quit = quit_mask(self.quit_combo);
         let menu_combo = super::menu_combo_mask(self.menu_combo, self.quit_combo);
-        // The chosen menu combo, Start+Back by default, is the only menu chord.
-        let menu = menu_combo;
         let now = std::time::Instant::now();
         let mut action = None;
 
@@ -385,95 +383,117 @@ impl Gamepads {
 
             let mut tapped_bit = 0u32;
             let mut neutralize = false;
-            // Process non-Back buttons before Back so simultaneous HID presses (e.g. Start+Back+LB+RB
-            // arriving in one 1 ms report while back_opens_menu is enabled) complete the quit/menu chord.
-            let back_idx = SDL_GAMEPAD_BUTTON_BACK.0 as usize;
-            let bit_order = (0..BUTTON_MAP.len())
-                .filter(|&b| b != back_idx)
-                .chain(std::iter::once(back_idx));
-            for bit in bit_order {
-                let flag = 1u32 << bit;
-                if changed & flag == 0 {
-                    continue;
-                }
-                let down = (sdl_buttons & flag) != 0;
-                let is_guide = bit as i32 == SDL_GAMEPAD_BUTTON_GUIDE.0
-                    || (back_as_guide && bit as i32 == SDL_GAMEPAD_BUTTON_BACK.0);
-                if guide_hold.is_some() && is_guide {
-                    match (down, c.chord.guide) {
-                        (true, held) => {
-                            if matches!(held, Guide::Tapped(_)) {
-                                c.chord.raw_buttons &= !c.chord.guide_bit;
-                            }
-                            if c.chord.raw_buttons != 0 {
-                                c.chord.guide = Guide::Passed;
-                            } else {
-                                c.chord.guide = Guide::Held(now);
+            if changed != 0 {
+                let back_idx = SDL_GAMEPAD_BUTTON_BACK.0 as usize;
+                let released = changed & !sdl_buttons;
+                let pressed = changed & sdl_buttons;
+
+                // Apply button releases before presses so simultaneous release+press transitions
+                // in one HID report (e.g. LB+RB+Back -> LB+RB+Start) never transiently combine
+                // released and newly pressed buttons into a phantom quit/menu chord.
+                for bit in 0..BUTTON_MAP.len() {
+                    let flag = 1u32 << bit;
+                    if released & flag == 0 {
+                        continue;
+                    }
+                    let is_guide = bit as i32 == SDL_GAMEPAD_BUTTON_GUIDE.0
+                        || (back_as_guide && bit as i32 == SDL_GAMEPAD_BUTTON_BACK.0);
+                    if guide_hold.is_some() && is_guide {
+                        match c.chord.guide {
+                            Guide::Held(_) => {
+                                c.chord.raw_buttons |= flag;
                                 c.chord.guide_bit = flag;
+                                c.chord.guide = Guide::Tapped(now);
+                                tapped_bit |= flag;
                                 continue;
                             }
-                        }
-                        (false, Guide::Held(_)) => {
-                            c.chord.raw_buttons |= flag;
-                            c.chord.guide_bit = flag;
-                            c.chord.guide = Guide::Tapped(now);
-                            tapped_bit |= flag;
-                            continue;
-                        }
-                        (false, Guide::Opened | Guide::Tapped(_)) => {
-                            if c.chord.guide == Guide::Opened {
-                                c.chord.guide = Guide::Up;
+                            Guide::Opened | Guide::Tapped(_) => {
+                                if c.chord.guide == Guide::Opened {
+                                    c.chord.guide = Guide::Up;
+                                }
+                                continue;
                             }
-                            continue;
+                            Guide::Up | Guide::Passed => c.chord.guide = Guide::Up,
                         }
-                        (false, Guide::Up | Guide::Passed) => c.chord.guide = Guide::Up,
                     }
-                } else if down && matches!(c.chord.guide, Guide::Held(_)) {
-                    c.chord.raw_buttons |= c.chord.guide_bit;
-                    c.chord.guide = Guide::Passed;
-                }
 
-                if back_opens_menu && bit as i32 == SDL_GAMEPAD_BUTTON_BACK.0 {
-                    if !down {
+                    if back_opens_menu && bit as i32 == SDL_GAMEPAD_BUTTON_BACK.0 {
                         if std::mem::take(&mut c.chord.back_waiting) {
                             action = Some(Action::Menu);
                         }
                         continue;
                     }
-                    let held = c.chord.raw_buttons | flag;
-                    if held != quit && held != menu && held != menu_combo {
-                        c.chord.back_waiting = c.chord.raw_buttons != 0
-                            && ((held & !quit) == 0 || super::waits_for(held, menu_combo));
-                        if !c.chord.back_waiting {
-                            action = Some(Action::Menu);
-                        }
-                        continue;
-                    }
-                    c.chord.back_waiting = true;
-                } else if down {
-                    c.chord.raw_buttons |= flag;
-                } else {
                     c.chord.raw_buttons &= !flag;
                 }
 
-                let held = c.chord.raw_buttons
-                    | if c.chord.back_waiting {
-                        1u32 << SDL_GAMEPAD_BUTTON_BACK.0
+                // Process non-Back presses before Back so simultaneous HID presses (e.g.
+                // Start+Back+LB+RB arriving in one 1 ms report while back_opens_menu is enabled)
+                // see the full non-Back held state before evaluating Back.
+                let press_order = (0..BUTTON_MAP.len())
+                    .filter(|&b| b != back_idx)
+                    .chain(std::iter::once(back_idx));
+                for bit in press_order {
+                    let flag = 1u32 << bit;
+                    if pressed & flag == 0 {
+                        continue;
+                    }
+                    let is_guide = bit as i32 == SDL_GAMEPAD_BUTTON_GUIDE.0
+                        || (back_as_guide && bit as i32 == SDL_GAMEPAD_BUTTON_BACK.0);
+                    if guide_hold.is_some() && is_guide {
+                        if matches!(c.chord.guide, Guide::Tapped(_)) {
+                            c.chord.raw_buttons &= !c.chord.guide_bit;
+                        }
+                        if c.chord.raw_buttons != 0 {
+                            c.chord.guide = Guide::Passed;
+                        } else {
+                            c.chord.guide = Guide::Held(now);
+                            c.chord.guide_bit = flag;
+                            continue;
+                        }
+                    } else if matches!(c.chord.guide, Guide::Held(_)) {
+                        c.chord.raw_buttons |= c.chord.guide_bit;
+                        c.chord.guide = Guide::Passed;
+                    }
+
+                    if back_opens_menu && bit as i32 == SDL_GAMEPAD_BUTTON_BACK.0 {
+                        let physical_raw = c.chord.raw_buttons & sdl_buttons;
+                        let held = physical_raw | flag;
+                        if held != quit && (menu_combo == 0 || held != menu_combo) {
+                            c.chord.back_waiting = physical_raw != 0
+                                && ((held & !quit) == 0 || super::waits_for(held, menu_combo));
+                            if !c.chord.back_waiting {
+                                action = Some(Action::Menu);
+                            }
+                            continue;
+                        }
+                        c.chord.back_waiting = true;
                     } else {
-                        0
-                    };
-                if down && (held == quit || held == menu || (menu_combo != 0 && held == menu_combo))
-                {
-                    action = Some(if held == quit {
-                        Action::Quit
-                    } else {
-                        Action::Menu
-                    });
-                    c.chord.raw_buttons = 0;
-                    c.chord.back_waiting = false;
-                    c.chord.guide = Guide::Up;
-                    neutralize = true;
-                    break;
+                        c.chord.raw_buttons |= flag;
+                    }
+                }
+
+                // Evaluate completed chords once against the physically held buttons of this
+                // report (intersecting with `sdl_buttons` so synthetic `Guide::Tapped` bits from
+                // a just-released Guide/Back-as-Guide button never complete a Quit/Menu chord).
+                if pressed != 0 {
+                    let held = (c.chord.raw_buttons
+                        | if c.chord.back_waiting {
+                            1u32 << SDL_GAMEPAD_BUTTON_BACK.0
+                        } else {
+                            0
+                        })
+                        & sdl_buttons;
+                    if held != 0 && (held == quit || (menu_combo != 0 && held == menu_combo)) {
+                        action = Some(if held == quit {
+                            Action::Quit
+                        } else {
+                            Action::Menu
+                        });
+                        c.chord.raw_buttons = 0;
+                        c.chord.back_waiting = false;
+                        c.chord.guide = Guide::Up;
+                        neutralize = true;
+                    }
                 }
             }
 
@@ -600,6 +620,52 @@ impl Gamepads {
                 SDL_RumbleGamepadTriggers(pad.handle, 0, 0, 0);
             }
         }
+    }
+
+    /// Short, bounded hardware rumble pulse duration for Controller Studio's Rumble Test button.
+    pub const STUDIO_RUMBLE_TEST_MS: u32 = 220;
+
+    /// Returns a snapshot map of `pad.key -> rumble_supported` for connected controllers so
+    /// Controller Studio can label unsupported controllers while still playing the visual wave.
+    pub fn rumble_support_map(&self) -> std::collections::BTreeMap<String, bool> {
+        let mut map = std::collections::BTreeMap::new();
+        for pad in &self.pads {
+            map.insert(pad.key.clone(), pad.rumble_supported());
+        }
+        for entry in self.sc26.pad_entries() {
+            map.entry(entry.key).or_insert(false);
+        }
+        map
+    }
+
+    /// Sends a short, bounded hardware rumble pulse (`STUDIO_RUMBLE_TEST_MS`) to the selected
+    /// connected controller (strictly matching `pad_key` when `Some`, or the first connected pad
+    /// when `None`), shaped by `feel`. Returns `true` when SDL accepted the rumble command,
+    /// `false` when no matching controller exists or the controller does not support rumble.
+    pub fn test_rumble_pad(
+        &mut self,
+        pad_key: Option<&str>,
+        feel: nightjar_policy::rumble::RumbleFeel,
+    ) -> bool {
+        use nightjar_policy::rumble::shape;
+        let pad = match pad_key {
+            Some(key) => self.pads.iter_mut().find(|p| p.key == key),
+            None => self.pads.first_mut(),
+        };
+        let Some(pad) = pad else {
+            return false;
+        };
+        if !pad.rumble_supported() {
+            return false;
+        }
+        let low = shape(0x7000, feel);
+        let high = shape(0xB000, feel);
+        // SAFETY: `pad.handle` is an open gamepad on the UI thread; pulse is strictly bounded.
+        let ok = unsafe { SDL_RumbleGamepad(pad.handle, low, high, Self::STUDIO_RUMBLE_TEST_MS) };
+        if !ok {
+            pad.rumble_failed = true;
+        }
+        ok
     }
 
     pub fn set_led(&self, index: u16, r: u8, g: u8, b: u8) {
@@ -1482,5 +1548,307 @@ mod tests {
             SDL_DetachVirtualJoystick(id);
             SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
         }
+    }
+
+    #[test]
+    fn test_rumble_pad_strictly_matches_key_and_latches_rumble_failed() {
+        let _lock = crate::sdl::TEST_LOCK.lock().unwrap();
+        // SAFETY: single-threaded SDL gamepad subsystem init/teardown under TEST_LOCK.
+        unsafe {
+            assert!(SDL_InitSubSystem(SDL_INIT_GAMEPAD));
+            let mut desc: SDL_VirtualJoystickDesc = std::mem::zeroed();
+            desc.version = std::mem::size_of::<SDL_VirtualJoystickDesc>() as u32;
+            desc.r#type = SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16;
+            desc.naxes = SDL_GAMEPAD_AXIS_COUNT.0 as u16;
+            desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT.0 as u16;
+            desc.button_mask = (1u32 << SDL_GAMEPAD_BUTTON_COUNT.0) - 1;
+            desc.axis_mask = (1u32 << SDL_GAMEPAD_AXIS_COUNT.0) - 1;
+            desc.name = c"Nightjar rumble test pad".as_ptr();
+            let id = SDL_AttachVirtualJoystick(&desc);
+            assert_ne!(id.0, 0);
+            let mut pads = Gamepads::default();
+            pads.configure(&Settings::default());
+            pads.added(id).unwrap();
+            assert_eq!(pads.pads.len(), 1);
+            let real_key = pads.pads[0].key.clone();
+
+            // Requesting rumble for an unknown / disconnected / SC26 key must NOT fall back to
+            // rumbling the first connected SDL pad.
+            assert!(!pads.test_rumble_pad(
+                Some("disconnected-or-sc26-key"),
+                nightjar_policy::rumble::RumbleFeel::Standard
+            ));
+
+            // Latching `rumble_failed` persists across `rumble_support_map()` rebuilds.
+            pads.pads[0].rumble_failed = true;
+            assert!(!pads.pads[0].rumble_supported());
+            assert_eq!(pads.rumble_support_map().get(&real_key), Some(&false));
+
+            pads.close_all();
+            SDL_DetachVirtualJoystick(id);
+            SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+        }
+    }
+
+    #[test]
+    fn sc26_simultaneous_back_release_and_start_press_does_not_trigger_quit() {
+        use super::Action;
+        use crate::steam_controller_2026::{HidBackend, HidDevice, HidDeviceInfo, Sc26Manager};
+        use nightjar_core::control::HostCapabilities;
+        use nightjar_core::input::InputQueue;
+        use nightjar_policy::sc26_hid::{INPUT_REPORT_ID, INPUT_REPORT_SIZE, sc26_btn};
+        use std::collections::VecDeque;
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Default)]
+        struct St {
+            reports: VecDeque<Vec<u8>>,
+        }
+        struct Dev(Arc<Mutex<St>>);
+        impl HidDevice for Dev {
+            fn read_timeout(&mut self, buf: &mut [u8], _timeout_ms: i32) -> Result<usize, String> {
+                let Some(pkt) = self.0.lock().unwrap().reports.pop_front() else {
+                    return Ok(0);
+                };
+                let n = pkt.len().min(buf.len());
+                buf[..n].copy_from_slice(&pkt[..n]);
+                Ok(n)
+            }
+            fn write_output(&mut self, report: &[u8]) -> Result<usize, String> {
+                Ok(report.len())
+            }
+            fn send_feature_report(&mut self, report: &[u8]) -> Result<usize, String> {
+                Ok(report.len())
+            }
+            fn get_feature_report(&mut self, _buf: &mut [u8]) -> Result<usize, String> {
+                Ok(0)
+            }
+        }
+        struct Backend(Arc<Mutex<St>>);
+        impl HidBackend for Backend {
+            fn enumerate_sc26(&self) -> Vec<HidDeviceInfo> {
+                vec![HidDeviceInfo {
+                    path: "sc26-chord-0".into(),
+                    vid: 0x28DE,
+                    pid: 0x1302,
+                    usage_page: 0xFF00,
+                    interface_number: 2,
+                    busid: None,
+                }]
+            }
+            fn open(&self, _path: &str) -> Result<Box<dyn HidDevice>, String> {
+                Ok(Box::new(Dev(Arc::clone(&self.0))))
+            }
+        }
+        let make_report = |seq: u8, buttons: u32| {
+            let mut pkt = vec![0u8; INPUT_REPORT_SIZE];
+            pkt[0] = INPUT_REPORT_ID;
+            pkt[1] = seq;
+            pkt[2..6].copy_from_slice(&buttons.to_le_bytes());
+            pkt
+        };
+
+        // SC26 HID buttons: MENU = Back, VIEW = Start, L = LB, R = RB.
+        let lb_rb_back = sc26_btn::L | sc26_btn::R | sc26_btn::MENU;
+        let lb_rb_start = sc26_btn::L | sc26_btn::R | sc26_btn::VIEW;
+        let start_back_rb = sc26_btn::VIEW | sc26_btn::MENU | sc26_btn::R;
+        let start_back_lb = sc26_btn::VIEW | sc26_btn::MENU | sc26_btn::L;
+        let all_four = sc26_btn::L | sc26_btn::R | sc26_btn::MENU | sc26_btn::VIEW;
+
+        for back_opens_menu in [false, true] {
+            let st = Arc::new(Mutex::new(St::default()));
+            let mut pads = Gamepads {
+                sc26: Sc26Manager::with_backend(Arc::new(Backend(Arc::clone(&st)))),
+                ..Default::default()
+            };
+            pads.configure(&Settings {
+                controllers: true,
+                back_opens_menu,
+                gamepad_quit_combo: crate::config::GamepadQuitCombo::StartSelectLbRb,
+                ..Settings::default()
+            });
+            let mut queue = InputQueue::new(&HostCapabilities {
+                app_version: [7, 1, 431, -1],
+                feature_flags: 0x03,
+                ..Default::default()
+            });
+            pads.prepare_sc26_announce();
+            pads.announce_all(&mut queue);
+
+            // 1. Hold LB + RB + Back.
+            st.lock()
+                .unwrap()
+                .reports
+                .push_back(make_report(1, lb_rb_back));
+            assert_eq!(pads.poll_sc26(Some(&mut queue), true), None);
+
+            // 2. Simultaneously release Back and press Start in one HID report (LB + RB + Start):
+            // must NEVER trigger Quit because all 4 buttons were never held together.
+            st.lock()
+                .unwrap()
+                .reports
+                .push_back(make_report(2, lb_rb_start));
+            let swap_action = pads.poll_sc26(Some(&mut queue), true);
+            assert_ne!(
+                swap_action,
+                Some(Action::Quit),
+                "LB+RB+Back -> LB+RB+Start in one report must not trigger Quit (back_opens_menu={back_opens_menu})"
+            );
+            if back_opens_menu {
+                assert_eq!(swap_action, Some(Action::Menu));
+            } else {
+                assert_eq!(swap_action, None);
+            }
+
+            // 3. Same release+press swap on non-Back buttons (Start+Back+RB -> Start+Back+LB)
+            // must also never transiently match LB+RB+Back+Start.
+            st.lock().unwrap().reports.push_back(make_report(3, 0));
+            let _ = pads.poll_sc26(Some(&mut queue), true);
+            st.lock()
+                .unwrap()
+                .reports
+                .push_back(make_report(4, start_back_rb));
+            assert_eq!(pads.poll_sc26(Some(&mut queue), true), None);
+            st.lock()
+                .unwrap()
+                .reports
+                .push_back(make_report(5, start_back_lb));
+            assert_eq!(
+                pads.poll_sc26(Some(&mut queue), true),
+                None,
+                "Start+Back+RB -> Start+Back+LB must not trigger Quit"
+            );
+
+            // 4. Genuinely holding all four buttons (LB+RB+Back+Start) still triggers Quit,
+            // both incrementally and when pressed simultaneously in one report.
+            st.lock().unwrap().reports.push_back(make_report(6, 0));
+            let _ = pads.poll_sc26(Some(&mut queue), true);
+            st.lock()
+                .unwrap()
+                .reports
+                .push_back(make_report(7, lb_rb_back));
+            assert_eq!(pads.poll_sc26(Some(&mut queue), true), None);
+            st.lock()
+                .unwrap()
+                .reports
+                .push_back(make_report(8, all_four));
+            assert_eq!(
+                pads.poll_sc26(Some(&mut queue), true),
+                Some(Action::Quit),
+                "genuine LB+RB+Back+Start hold must trigger Quit (back_opens_menu={back_opens_menu})"
+            );
+
+            st.lock().unwrap().reports.push_back(make_report(9, 0));
+            let _ = pads.poll_sc26(Some(&mut queue), true);
+            st.lock()
+                .unwrap()
+                .reports
+                .push_back(make_report(10, all_four));
+            assert_eq!(
+                pads.poll_sc26(Some(&mut queue), true),
+                Some(Action::Quit),
+                "simultaneous LB+RB+Back+Start press must trigger Quit (back_opens_menu={back_opens_menu})"
+            );
+        }
+
+        // 5. With back_as_guide=true, back_opens_menu=false, and Guide hold enabled:
+        // releasing Back produces a synthetic Guide::Tapped bit for tap delivery, which must
+        // NOT complete a phantom Quit (Back -> LB+RB+Start) or Menu (Back -> Start) chord,
+        // while preserving synthetic Guide tap delivery and genuine four-button Quit.
+        let st = Arc::new(Mutex::new(St::default()));
+        let mut pads = Gamepads {
+            sc26: Sc26Manager::with_backend(Arc::new(Backend(Arc::clone(&st)))),
+            ..Default::default()
+        };
+        pads.configure(&Settings {
+            controllers: true,
+            back_opens_menu: false,
+            back_as_guide: true,
+            guide_hold_ms: 500,
+            gamepad_quit_combo: crate::config::GamepadQuitCombo::StartSelectLbRb,
+            gamepad_menu_combo: crate::config::GamepadMenuCombo::StartSelect,
+            ..Settings::default()
+        });
+        let mut queue = InputQueue::new(&HostCapabilities {
+            app_version: [7, 1, 431, -1],
+            feature_flags: 0x03,
+            ..Default::default()
+        });
+        pads.prepare_sc26_announce();
+        pads.announce_all(&mut queue);
+
+        let drain_special_tap = |queue: &mut InputQueue| -> bool {
+            let mut out = Vec::new();
+            queue.poll(std::time::Instant::now(), false, &mut out);
+            out.into_iter().any(|p| {
+                let d = p.data;
+                d.len() >= 18
+                    && u32::from_le_bytes([d[4], d[5], d[6], d[7]])
+                        == nightjar_core::input::packets::magic::MULTI_CONTROLLER
+                    && (u16::from_le_bytes([d[16], d[17]]) & (super::button::SPECIAL as u16)) != 0
+            })
+        };
+
+        // 5a) Press Back alone, then release Back + press LB+RB+Start in the same HID report.
+        st.lock()
+            .unwrap()
+            .reports
+            .push_back(make_report(11, sc26_btn::MENU));
+        assert_eq!(pads.poll_sc26(Some(&mut queue), true), None);
+        let _ = drain_special_tap(&mut queue);
+        st.lock()
+            .unwrap()
+            .reports
+            .push_back(make_report(12, lb_rb_start));
+        assert_eq!(
+            pads.poll_sc26(Some(&mut queue), true),
+            None,
+            "synthetic Back-as-Guide tap must not complete Quit with LB+RB+Start"
+        );
+        assert!(
+            drain_special_tap(&mut queue),
+            "synthetic Guide tap must still be delivered when Back releases alongside LB+RB+Start"
+        );
+
+        // 5b) Press Back alone, then release Back + press Start in the same HID report.
+        st.lock().unwrap().reports.push_back(make_report(13, 0));
+        let _ = pads.poll_sc26(Some(&mut queue), true);
+        st.lock()
+            .unwrap()
+            .reports
+            .push_back(make_report(14, sc26_btn::MENU));
+        assert_eq!(pads.poll_sc26(Some(&mut queue), true), None);
+        let _ = drain_special_tap(&mut queue);
+        st.lock()
+            .unwrap()
+            .reports
+            .push_back(make_report(15, sc26_btn::VIEW));
+        assert_eq!(
+            pads.poll_sc26(Some(&mut queue), true),
+            None,
+            "synthetic Back-as-Guide tap must not complete Start+Back Menu chord"
+        );
+        assert!(
+            drain_special_tap(&mut queue),
+            "synthetic Guide tap must still be delivered when Back releases alongside Start"
+        );
+
+        // 5c) Genuine four-button Quit (Back held -> LB+RB+Back+Start) still triggers Quit.
+        st.lock().unwrap().reports.push_back(make_report(16, 0));
+        let _ = pads.poll_sc26(Some(&mut queue), true);
+        st.lock()
+            .unwrap()
+            .reports
+            .push_back(make_report(17, sc26_btn::MENU));
+        assert_eq!(pads.poll_sc26(Some(&mut queue), true), None);
+        st.lock()
+            .unwrap()
+            .reports
+            .push_back(make_report(18, all_four));
+        assert_eq!(
+            pads.poll_sc26(Some(&mut queue), true),
+            Some(Action::Quit),
+            "genuine LB+RB+Back+Start hold with back_as_guide=true must still trigger Quit"
+        );
     }
 }

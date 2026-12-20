@@ -47,4 +47,7 @@
     <string name="ws_toolbar_agent_actions">操作履歴</string>
     <string name="ws_toolbar_agent_actions_desc">最近の AI エージェント操作を表示または非表示にします</string>
     <string name="ws_toolbar_agent_feed_empty">最近の操作はありません</string>
+    <string name="ws_toolbar_agent_pause">一時停止</string>
+    <string name="ws_toolbar_agent_awaiting_approval">AIエージェントが操作を要求中</string>
+    <string name="ws_toolbar_agent_killed">AIエージェント停止 — 緊急停止が有効</string>
 </resources>

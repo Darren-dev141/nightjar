@@ -1686,7 +1686,7 @@ value = false
 name = "DEFAULT_DISABLE_TOASTS"
 vis = "package"
 type = "boolean"
-value = false
+value = true
 
 [[android_const]]
 name = "DEFAULT_HOST_AUDIO"
@@ -2053,6 +2053,12 @@ name = "AUTO_RECONNECT_DEFAULT_ON_PREF_STRING"
 vis = "package"
 type = "String"
 value = "auto_reconnect_default_on"
+
+[[android_const]]
+name = "DISABLE_WARNINGS_DEFAULT_ON_PREF_STRING"
+vis = "package"
+type = "String"
+value = "disable_warnings_default_on"
 
 [[android_const]]
 name = "OVERLAY_MODE_PREF_STRING"
@@ -2732,6 +2738,7 @@ tier = "more"
 kind = "bool"
 xml_default = "false"
 scope = "global"
+desktop_key = "gamepad_radial_wheel"
 advice = "Hold Start for about 0.4 s during a stream to open an 8-sector quick wheel for Control Center, mouse mode, keyboard, HUD cycle, Windows shortcuts, mic/clip, and cancelable disconnect. Short-tapping Start still passes to the game, and leaving this off adds zero Start delay."
 
 [[android_setting]]
@@ -3730,10 +3737,10 @@ key = "checkbox_disable_warnings"
 category = "category_streaming_connection"
 tier = "more"
 kind = "bool"
-xml_default = "false"
+xml_default = "true"
 scope = "global"
 desktop_key = "hide_connection_warnings"
-advice = "Enable to hide stream connection warnings once your connection is tuned."
+advice = "On by default. Hides automatic in-stream and post-stream warnings, hints, and stutter popups (manual Stream Doctor in the Control Center stays available). Turn off to restore automatic stream warnings and hints."
 
 [[android_setting]]
 key = "checkbox_dual_screen"
@@ -4135,7 +4142,7 @@ advice = "Open to create, rename, duplicate or delete named profiles (sets of st
 [[desktop_setting]]
 key = "settings_version"
 rust_type = "u32"
-default_expr = "2"
+default_expr = "3"
 scope = "migration"
 override_allowed = false
 
@@ -4583,6 +4590,14 @@ override_allowed = true
 android_key = "checkbox_mouse_emulation"
 
 [[desktop_setting]]
+key = "gamepad_radial_wheel"
+rust_type = "bool"
+default_expr = "false"
+scope = "layer"
+override_allowed = true
+android_key = "gamepad_radial_wheel"
+
+[[desktop_setting]]
 key = "analog_scrolling"
 rust_type = "AnalogScrolling"
 default_expr = "AnalogScrolling::Right"
@@ -4774,7 +4789,7 @@ android_key = "list_network_grace"
 [[desktop_setting]]
 key = "hide_connection_warnings"
 rust_type = "bool"
-default_expr = "false"
+default_expr = "true"
 scope = "layer"
 override_allowed = true
 android_key = "checkbox_disable_warnings"

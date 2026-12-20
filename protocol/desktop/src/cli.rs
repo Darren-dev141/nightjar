@@ -53,6 +53,7 @@ stream options, as moonlight-qt's: --resolution <W>x<H>, --720, --1080, --1440, 
   --disable-ui-gamepad: disable controller navigation of launcher menus while keeping full in-stream controller input
   --enable-mcp-bridge: listen on a private localhost MCP IPC socket/pipe (disabled by default)
   --mcp-allow-control: allow agent control leases via the MCP bridge (still requires approval by default)
+  --mcp-allow-dev: enable the MCP developer diagnostics profile (dev_* ops; disabled by default)
   --mcp-socket <path>: override the MCP IPC socket/pipe path
   --kms, --no-kms: on Linux, draw straight to the display (DRM/KMS) or through the desktop, whatever Display output says
 wake-relay: wake the paired PCs that offer Away wake relay for their devices that are away, until stopped (Ctrl-C); --name names
@@ -404,11 +405,13 @@ pub fn split_disable_ui_gamepad(args: Vec<OsString>) -> (Vec<OsString>, bool) {
 pub struct McpBridgeCli {
     pub enabled: bool,
     pub allow_control: bool,
+    pub allow_dev: bool,
     pub socket: Option<std::path::PathBuf>,
 }
 
-/// Strips `--enable-mcp-bridge`, `--mcp-allow-control`, and `--mcp-socket <path>`
-/// (or `--mcp-socket=<path>`) from the command line (when not a standalone pairing link).
+/// Strips `--enable-mcp-bridge`, `--mcp-allow-control`, `--mcp-allow-dev`, and
+/// `--mcp-socket <path>` (or `--mcp-socket=<path>`) from the command line (when not a
+/// standalone pairing link).
 pub fn split_mcp_bridge(args: Vec<OsString>) -> Result<(Vec<OsString>, McpBridgeCli), String> {
     if args.first().is_some_and(|a| is_link(&a.to_string_lossy())) {
         return Ok((args, McpBridgeCli::default()));
@@ -421,6 +424,8 @@ pub fn split_mcp_bridge(args: Vec<OsString>) -> Result<(Vec<OsString>, McpBridge
             cfg.enabled = true;
         } else if arg == "--mcp-allow-control" {
             cfg.allow_control = true;
+        } else if arg == "--mcp-allow-dev" {
+            cfg.allow_dev = true;
         } else if arg == "--mcp-socket" {
             let val = iter
                 .next()

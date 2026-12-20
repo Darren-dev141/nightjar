@@ -91,7 +91,12 @@ impl LibraryFilter {
             Self::Installed => entry.added() && entry.installed(),
             Self::NotInstalled => entry.added() && !entry.installed(),
             Self::Store(s) => entry.added() && entry.store().is_some_and(|st| st == s),
-            Self::Collection(c) => entry.added() && entry.collection_names().any(|name| same_collection(name, c)),
+            Self::Collection(c) => {
+                entry.added()
+                    && entry
+                        .collection_names()
+                        .any(|name| same_collection(name, c))
+            }
             Self::NoCollection => entry.added() && entry.collection_names().next().is_none(),
             Self::Games => entry.added() && entry.store().is_some(),
             Self::Other => entry.added() && entry.store().is_none(),
@@ -235,7 +240,10 @@ impl<'a> FilterCounts<'a> {
             counts.added += 1;
             counts.installed += usize::from(entry.installed());
             if let Some(id) = entry.store() {
-                let (_, count) = counts.stores.entry(id).or_insert_with(|| (entry.store_name(), 0));
+                let (_, count) = counts
+                    .stores
+                    .entry(id)
+                    .or_insert_with(|| (entry.store_name(), 0));
                 *count += 1;
             } else {
                 counts.no_store += 1;
@@ -244,7 +252,10 @@ impl<'a> FilterCounts<'a> {
             counts.no_collection += usize::from(names.peek().is_none());
             for name in names {
                 // Copies on several PCs can name the same collection. Count the title once.
-                let (_, count, last) = counts.collections.entry(collection_key(name)).or_insert((name, 0, None));
+                let (_, count, last) = counts
+                    .collections
+                    .entry(collection_key(name))
+                    .or_insert((name, 0, None));
                 if *last != Some(index) {
                     *count += 1;
                     *last = Some(index);
@@ -272,7 +283,10 @@ pub fn recount_filters<'a>(
             LibraryFilter::Games => counts.added - counts.no_store,
             LibraryFilter::Other => counts.no_store,
             LibraryFilter::Store(id) => counts.stores.get(id.as_str()).map_or(0, |v| v.1),
-            LibraryFilter::Collection(name) => counts.collections.get(&collection_key(name)).map_or(0, |v| v.1),
+            LibraryFilter::Collection(name) => counts
+                .collections
+                .get(&collection_key(name))
+                .map_or(0, |v| v.1),
             LibraryFilter::NoCollection => counts.no_collection,
             LibraryFilter::Hidden => hidden_count,
         };
@@ -285,22 +299,40 @@ pub fn library_filters(entries: &[Entry]) -> Vec<FilterChip> {
     let mut chips = Vec::new();
     let mut push = |filter, store_name, count| {
         if count > 0 {
-            chips.push(FilterChip { filter, store_name, count });
+            chips.push(FilterChip {
+                filter,
+                store_name,
+                count,
+            });
         }
     };
     push(LibraryFilter::All, None, counts.added);
     if counts.installed < counts.added {
         push(LibraryFilter::Installed, None, counts.installed);
-        push(LibraryFilter::NotInstalled, None, counts.added - counts.installed);
+        push(
+            LibraryFilter::NotInstalled,
+            None,
+            counts.added - counts.installed,
+        );
     }
     if counts.stores.len() > 1 || (!counts.stores.is_empty() && counts.no_store > 0) {
         if counts.stores.len() > 1 {
             push(LibraryFilter::Games, None, counts.added - counts.no_store);
         }
-        let mut stores: Vec<_> = counts.stores.into_iter()
-            .map(|(id, (name, count))| (id, name.map_or_else(|| store_name(id, ""), str::to_owned), count))
+        let mut stores: Vec<_> = counts
+            .stores
+            .into_iter()
+            .map(|(id, (name, count))| {
+                (
+                    id,
+                    name.map_or_else(|| store_name(id, ""), str::to_owned),
+                    count,
+                )
+            })
             .collect();
-        stores.sort_by_cached_key(|(_, name, count)| (std::cmp::Reverse(*count), name.to_lowercase()));
+        stores.sort_by_cached_key(|(_, name, count)| {
+            (std::cmp::Reverse(*count), name.to_lowercase())
+        });
         for (id, name, count) in stores {
             push(LibraryFilter::Store(id.to_owned()), Some(name), count);
         }
@@ -308,7 +340,11 @@ pub fn library_filters(entries: &[Entry]) -> Vec<FilterChip> {
     }
     if !counts.collections.is_empty() {
         for (name, count, _) in counts.collections.into_values() {
-            push(LibraryFilter::Collection(name.to_owned()), Some(name.to_owned()), count);
+            push(
+                LibraryFilter::Collection(name.to_owned()),
+                Some(name.to_owned()),
+                count,
+            );
         }
         push(LibraryFilter::NoCollection, None, counts.no_collection);
     }
@@ -318,7 +354,9 @@ pub fn library_filters(entries: &[Entry]) -> Vec<FilterChip> {
 
 /// Which `HomeGroup` options make sense for `entries`.
 pub fn offered_groups(entries: &[Entry]) -> Vec<HomeGroup> {
-    let has_collections = entries.iter().any(|e| e.collection_names().next().is_some());
+    let has_collections = entries
+        .iter()
+        .any(|e| e.collection_names().next().is_some());
     let installed_count = entries.iter().filter(|e| e.installed()).count();
     let has_both_install = installed_count > 0 && installed_count < entries.len();
     let mut out = vec![HomeGroup::Store, HomeGroup::Type];
@@ -386,7 +424,9 @@ fn sort_value(entry: &Entry, sort: HomeSort, played: Played<'_>) -> Option<u64> 
 
 pub fn sort_entries(entries: &mut [&Entry], sort: Sort, played: Played<'_>) {
     library_order::sort_items(
-        entries, sort.by.key(), sort.order.direction(),
+        entries,
+        sort.by.key(),
+        sort.order.direction(),
         |entry| entry.title.to_lowercase(),
         |entry| sort_value(entry, sort.by, played),
     );
@@ -402,12 +442,16 @@ pub fn filtered_indices<'a>(
     matching_title: impl Fn(usize) -> Option<&'a str>,
 ) -> Vec<usize> {
     let sort = effective_sort_for_filter(filter, sort, None);
-    let mut matched: Vec<_> = pool.iter().enumerate()
+    let mut matched: Vec<_> = pool
+        .iter()
+        .enumerate()
         .filter(|(_, entry)| filter.matches(entry))
         .filter_map(|(i, _)| Some((i, matching_title(i)?)))
         .collect();
     library_order::sort_items(
-        &mut matched, sort.by.key(), sort.order.direction(),
+        &mut matched,
+        sort.by.key(),
+        sort.order.direction(),
         |(_, title)| title,
         |(i, _)| sort_value(&pool[i], sort.by, played),
     );
@@ -525,7 +569,9 @@ pub fn home_rows<'a>(
                     none.push(entry);
                 }
                 for name in names {
-                    let (_, list, last) = cols.entry(collection_key(name)).or_insert_with(|| (name, Vec::new(), None));
+                    let (_, list, last) = cols
+                        .entry(collection_key(name))
+                        .or_insert_with(|| (name, Vec::new(), None));
                     if *last != Some(index) {
                         list.push(entry);
                         *last = Some(index);
@@ -536,7 +582,9 @@ pub fn home_rows<'a>(
                 .into_values()
                 .map(|(name, list, _)| HomeRow {
                     filter: LibraryFilter::Collection(name.to_owned()),
-                    kind: RowKind::Collection { name: name.to_owned() },
+                    kind: RowKind::Collection {
+                        name: name.to_owned(),
+                    },
                     games: sort_vec(list),
                 })
                 .collect();
@@ -555,7 +603,9 @@ pub fn home_rows<'a>(
             for entry in entries {
                 if let Some(id) = entry.store() {
                     let (_, list) = stores.entry(id).or_insert_with(|| {
-                        let name = entry.store_name().map_or_else(|| store_name(id, ""), str::to_owned);
+                        let name = entry
+                            .store_name()
+                            .map_or_else(|| store_name(id, ""), str::to_owned);
                         (name, Vec::new())
                     });
                     list.push(entry);
@@ -567,7 +617,10 @@ pub fn home_rows<'a>(
                 .into_iter()
                 .map(|(id, (name, list))| HomeRow {
                     filter: LibraryFilter::Store(id.to_owned()),
-                    kind: RowKind::Store { id: id.to_owned(), name },
+                    kind: RowKind::Store {
+                        id: id.to_owned(),
+                        name,
+                    },
                     games: sort_vec(list),
                 })
                 .collect();
@@ -647,7 +700,10 @@ impl LibraryMemo {
         if let Some((prev_sig, prev_hidden, prev_merged)) = self.cached.borrow().as_ref()
             && prev_hidden == hidden
             && prev_sig.len() == sources.len()
-            && prev_sig.iter().zip(sources).all(|(sig, source)| sig.matches(source))
+            && prev_sig
+                .iter()
+                .zip(sources)
+                .all(|(sig, source)| sig.matches(source))
         {
             return prev_merged.clone();
         }
@@ -759,7 +815,9 @@ pub fn project_home(
                 .copies
                 .iter()
                 .any(|c| c.host_name.to_lowercase().contains(&words))
-            || entry.collection_names().any(|c| c.to_lowercase().contains(&words))
+            || entry
+                .collection_names()
+                .any(|c| c.to_lowercase().contains(&words))
     };
 
     let pool = if active_filter == LibraryFilter::Hidden {

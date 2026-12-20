@@ -96,7 +96,9 @@ pub fn call(request: Option<&str>) -> String {
         Some("store_set_slot") => {
             let mut store = match parse_store_strict(&req) {
                 Ok(s) => s,
-                Err(msg) => return json!({"error": "store_unreadable", "message": msg}).to_string(),
+                Err(msg) => {
+                    return json!({"error": "store_unreadable", "message": msg}).to_string();
+                }
             };
             let display_id = req["display_id"].as_str().unwrap_or_default();
             let display_name = req["display_name"].as_str().unwrap_or_default();
@@ -127,7 +129,9 @@ pub fn call(request: Option<&str>) -> String {
         Some("store_set_enabled") => {
             let mut store = match parse_store_strict(&req) {
                 Ok(s) => s,
-                Err(msg) => return json!({"error": "store_unreadable", "message": msg}).to_string(),
+                Err(msg) => {
+                    return json!({"error": "store_unreadable", "message": msg}).to_string();
+                }
             };
             let display_id = req["display_id"].as_str().unwrap_or_default();
             let Some(kind) = req["kind"].as_str().and_then(LutKind::parse) else {
@@ -146,7 +150,9 @@ pub fn call(request: Option<&str>) -> String {
         Some("store_remove_slot") => {
             let mut store = match parse_store_strict(&req) {
                 Ok(s) => s,
-                Err(msg) => return json!({"error": "store_unreadable", "message": msg}).to_string(),
+                Err(msg) => {
+                    return json!({"error": "store_unreadable", "message": msg}).to_string();
+                }
             };
             let display_id = req["display_id"].as_str().unwrap_or_default();
             let Some(kind) = req["kind"].as_str().and_then(LutKind::parse) else {
@@ -166,7 +172,9 @@ pub fn call(request: Option<&str>) -> String {
         Some("store_referenced_ids") => {
             let store = match parse_store_strict(&req) {
                 Ok(s) => s,
-                Err(msg) => return json!({"error": "store_unreadable", "message": msg}).to_string(),
+                Err(msg) => {
+                    return json!({"error": "store_unreadable", "message": msg}).to_string();
+                }
             };
             json!({"ok": store.referenced_file_ids()}).to_string()
         }

@@ -835,7 +835,9 @@ public class WorkViewsTest {
                             "\"capabilities\":{\"security_key\":true},\"telemetry\":{")));
             final byte[] ceremony = new byte[16];
             java.util.Arrays.fill(ceremony, (byte) 0x5c);
-            final byte[] cbor = new byte[]{0x02, (byte) 0xa1, 0x01, 0x02};
+            final byte[] cbor = new byte[]{
+                    0x02, (byte) 0xa1, 0x01, 0x6a, 'g', 'i', 't', 'h', 'u', 'b', '.', 'c', 'o', 'm'
+            };
             final byte[] response = new byte[]{0x00, (byte) 0xa1, 0x02, 0x03};
             final java.util.ArrayDeque<WorkSessionBridge.WebAuthnMessage> queue =
                     new java.util.ArrayDeque<>();

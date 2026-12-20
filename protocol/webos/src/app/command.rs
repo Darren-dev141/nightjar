@@ -1,7 +1,6 @@
 //! Launcher UI command dispatch, host power/pairing requests, per-host/per-app record
 //! persistence, and stream launch orchestration.
 
-use std::sync::Arc;
 use std::time::Instant;
 
 use nightjar_core::session::Interrupt;
@@ -114,12 +113,25 @@ impl<'a> App<'a> {
             }
             Command::CancelPair => {}
             Command::SleepOffer { host, ask } => self.power(host, ask, None, None),
-            Command::Sleep { host, ask, token, at } => {
+            Command::Sleep {
+                host,
+                ask,
+                token,
+                at,
+            } => {
                 let at = self.handed_at(ask, at);
                 self.power(host, ask, None, Some((token, at)));
             }
-            Command::PcPowerOffer { host, ask, action } => self.power(host, ask, Some(action), None),
-            Command::PcPower { host, ask, action, token, at } => {
+            Command::PcPowerOffer { host, ask, action } => {
+                self.power(host, ask, Some(action), None)
+            }
+            Command::PcPower {
+                host,
+                ask,
+                action,
+                token,
+                at,
+            } => {
                 let at = self.handed_at(ask, at);
                 self.power(host, ask, Some(action), Some((token, at)));
             }
@@ -136,10 +148,19 @@ impl<'a> App<'a> {
                     });
                 }
             }
-            Command::ApprovePairing { host, request, name, pin } => {
+            Command::ApprovePairing {
+                host,
+                request,
+                name,
+                pin,
+            } => {
                 self.answer_pairing(host, request, name, Some(pin));
             }
-            Command::DenyPairing { host, request, name } => {
+            Command::DenyPairing {
+                host,
+                request,
+                name,
+            } => {
                 self.answer_pairing(host, request, name, None);
             }
             Command::Unpair(host) => {
@@ -175,8 +196,9 @@ impl<'a> App<'a> {
                 }
                 if let Some(uuid) = self.uuid_of(host) {
                     self.hosts.wake(&uuid);
-                    self.launcher
-                        .toast("Wake-on-LAN sent. The PC can take a minute to come online.".to_owned());
+                    self.launcher.toast(
+                        "Wake-on-LAN sent. The PC can take a minute to come online.".to_owned(),
+                    );
                 }
             }
             Command::CancelWake => {}
@@ -224,16 +246,21 @@ impl<'a> App<'a> {
             }
             Command::EditController { key, name } => {
                 self.command(Command::SaveControllerMapping);
-                self.launcher.controller_mapping = self.pads.mappings.get(&key).cloned().unwrap_or_default();
+                self.launcher.controller_mapping =
+                    self.pads.mappings.get(&key).cloned().unwrap_or_default();
                 self.launcher.controller_mapping.name = name;
                 self.launcher.controller_key = key;
             }
             Command::SaveControllerMapping => {
                 if !self.launcher.controller_key.is_empty() {
                     let mut mappings = self.pads.mappings.clone();
-                    mappings.insert(self.launcher.controller_key.clone(), self.launcher.controller_mapping.clone());
+                    mappings.insert(
+                        self.launcher.controller_key.clone(),
+                        self.launcher.controller_mapping.clone(),
+                    );
                     if let Err(e) = self.store.save_controller_mappings(&mappings) {
-                        self.launcher.message("Could not save controller mapping", e.to_string());
+                        self.launcher
+                            .message("Could not save controller mapping", e.to_string());
                     }
                     self.pads.set_mappings(mappings);
                     self.pads_view = self.pads.view();
@@ -262,7 +289,8 @@ impl<'a> App<'a> {
                     let name = profile.name.clone();
                     let overrides = profile.settings.clone();
                     self.launcher.inherited_settings = self.launcher.settings.clone();
-                    self.launcher.edit_settings = overrides.apply(&self.launcher.inherited_settings);
+                    self.launcher.edit_settings =
+                        overrides.apply(&self.launcher.inherited_settings);
                     self.launcher.edit_overrides = overrides;
                     self.launcher.inherited_from = Vec::new();
                     self.launcher.edit_name = format!("{name} settings");
@@ -272,7 +300,13 @@ impl<'a> App<'a> {
             Command::SaveProfile(id) => {
                 // The page's changes go into the profile before it is written.
                 let overrides = self.launcher.edit_overrides.clone();
-                if let Some(profile) = self.launcher.profiles.entries.iter_mut().find(|p| p.id == id) {
+                if let Some(profile) = self
+                    .launcher
+                    .profiles
+                    .entries
+                    .iter_mut()
+                    .find(|p| p.id == id)
+                {
                     profile.settings = overrides;
                 }
                 self.command(Command::SaveProfiles);
@@ -280,7 +314,8 @@ impl<'a> App<'a> {
             Command::SaveProfiles => {
                 if let Err(e) = self.store.save_profiles(&self.launcher.profiles) {
                     logf!("saving profiles failed: {e}");
-                    self.launcher.message("Could not save profiles", e.to_string());
+                    self.launcher
+                        .message("Could not save profiles", e.to_string());
                 }
             }
             Command::ToggleFavourite(entry) => {
@@ -290,8 +325,11 @@ impl<'a> App<'a> {
                 }
             }
             Command::SetHidden { games, hidden } => {
-                if nightjar_policy::console::set_hidden(&mut self.launcher.hidden_games, games, hidden)
-                    && let Err(e) = self.store.save_hidden_games(&self.launcher.hidden_games)
+                if nightjar_policy::console::set_hidden(
+                    &mut self.launcher.hidden_games,
+                    games,
+                    hidden,
+                ) && let Err(e) = self.store.save_hidden_games(&self.launcher.hidden_games)
                 {
                     logf!("saving hidden games failed: {e}");
                 }
@@ -315,15 +353,6 @@ impl<'a> App<'a> {
             | Command::PinPassed
             | Command::PinCancelled => {}
             Command::OpenWebUi(url) => self.launcher.message("Open on another device", url),
-            Command::Neural { host, game, app } => {
-                // The game page's frame generation row: its panel reads the PC from its own
-                // worker and wakes the loop when an answer lands.
-                let client = self.uuid_of(host).ok_or_else(|| "This PC is no longer known.".to_owned()).and_then(|uuid| self.hosts.client(&uuid));
-                match client {
-                    Ok(client) => self.launcher.neural.open(host, game, app, Arc::new(crate::hosts::NeuralClient(client)), Arc::new(crate::sdl::wake)),
-                    Err(error) => self.launcher.neural.fail(host, game, error),
-                }
-            }
             _ => self.unavailable(),
         }
     }
@@ -336,7 +365,11 @@ impl<'a> App<'a> {
     }
 
     /// The token time an offer kept, or the interface's monotonic copy of it.
-    fn handed_at(&mut self, ask: u64, at: nightjar_desktop_ui::hosts_model::Handed) -> nightjar_core::hosts::power::Handed {
+    fn handed_at(
+        &mut self,
+        ask: u64,
+        at: nightjar_desktop_ui::hosts_model::Handed,
+    ) -> nightjar_core::hosts::power::Handed {
         self.handed
             .remove(&ask)
             .unwrap_or_else(|| nightjar_core::hosts::power::Handed::from_instant(at.0))
@@ -380,7 +413,16 @@ impl<'a> App<'a> {
                 }
                 .map_err(|e| e.to_string())
             });
-            send_event(&tx, Event::PairingAnswer { uuid, request, name, denied, result });
+            send_event(
+                &tx,
+                Event::PairingAnswer {
+                    uuid,
+                    request,
+                    name,
+                    denied,
+                    result,
+                },
+            );
         });
     }
 
@@ -396,12 +438,22 @@ impl<'a> App<'a> {
                 }
             }
             Command::SaveAppSettings(host) => {
-                if let (Some(h), Some(app)) = (self.model.get_mut(host), self.launcher.editing_app.as_ref()) {
-                    h.record
-                        .save_app_settings(&app.uuid, app.id, self.launcher.edit_overrides.clone());
+                if let (Some(h), Some(app)) =
+                    (self.model.get_mut(host), self.launcher.editing_app.as_ref())
+                {
+                    h.record.save_app_settings(
+                        &app.uuid,
+                        app.id,
+                        self.launcher.edit_overrides.clone(),
+                    );
                 }
             }
-            Command::SetQuitOnLeave { host, uuid, id, enabled } => {
+            Command::SetQuitOnLeave {
+                host,
+                uuid,
+                id,
+                enabled,
+            } => {
                 if let Some(h) = self.model.get_mut(host) {
                     h.record.set_quit_on_leave(&uuid, id, enabled);
                 }
@@ -440,8 +492,10 @@ impl<'a> App<'a> {
             _ => None,
         };
         let Some(app) = app else {
-            self.launcher
-                .message("Can’t start", "The game is not in the PC’s list. Load the games again.");
+            self.launcher.message(
+                "Can’t start",
+                "The game is not in the PC’s list. Load the games again.",
+            );
             return;
         };
         let Some(address) = self.hosts.address(&uuid) else {
@@ -452,7 +506,8 @@ impl<'a> App<'a> {
         if let Some(overrides) = h.record.app_settings(&app.uuid, app.id) {
             settings = overrides.apply(&settings);
         }
-        let options = StreamOptions::from_settings(&settings, self.launcher.display, self.multichannel);
+        let options =
+            StreamOptions::from_settings(&settings, self.launcher.display, self.multichannel);
         // Chosen on another device: the TV has no PyroWave decoder, and says so (below).
         let pyrowave = settings.codec.is_pyrowave();
         let (width, height, fps) = (options.width, options.height, options.fps);
@@ -500,24 +555,38 @@ impl<'a> App<'a> {
             gamepad_mask: self.pads.launch_mask(),
             intent,
         };
-        stream::start(self.hosts.client(&uuid), request, self.tx.clone(), interrupt);
+        stream::start(
+            self.hosts.client(&uuid),
+            request,
+            self.tx.clone(),
+            interrupt,
+        );
         // One toast shows at a time, so what the start has to say goes in one.
         let mut notices = Vec::new();
-        if self.legacy_panel_limits && (settings.width == 0 || settings.height == 0 || settings.fps == 0) {
+        if self.legacy_panel_limits
+            && (settings.width == 0 || settings.height == 0 || settings.fps == 0)
+        {
+            logf!("panel: older webOS TV caps Native at 1080p and Automatic at 60 fps");
             notices.push("On older webOS TVs, Native uses up to 1080p and Automatic up to 60 fps. Choose a resolution or frame rate in Settings to change it.");
         }
         if pyrowave {
             logf!("codec: PyroWave needs a GPU decoder this TV lacks; this stream uses Automatic");
             notices.push("PyroWave isn’t available on a TV: this stream uses Automatic.");
         }
-        // Above 4K60 the TV's decoder may fall behind: said at every start, as Settings says it.
+        // Above 4K60 the TV's decoder may fall behind: logged at every start, toasted only when
+        // stream warnings are opted in.
         if nightjar_desktop_ui::ui::tv_stream::stream_may_fall_behind(width, height, fps) {
             logf!("stream {width}x{height}@{fps} is above 4K60: the decoder may fall behind");
             notices.push(nightjar_desktop_ui::ui::tv_stream::fall_behind_warning());
         }
-        if !notices.is_empty() {
-            self.toast(notices.join(" "));
+        if let Some(text) = pre_stream_warning_toast(settings.hide_connection_warnings, &notices) {
+            self.toast(text);
         }
         self.dirty = true;
     }
+}
+
+/// Joins pre-stream warning notices into a toast only when warnings are explicitly enabled.
+pub(super) fn pre_stream_warning_toast(hide_warnings: bool, notices: &[&str]) -> Option<String> {
+    (!hide_warnings && !notices.is_empty()).then(|| notices.join(" "))
 }

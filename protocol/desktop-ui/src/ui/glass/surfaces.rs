@@ -47,7 +47,11 @@ pub(super) fn bake_soft(size: Vec2, r: f32, blur: f32, hollow: bool) -> egui::Co
                 .sum::<f32>()
                 / total;
             // A hollow shadow, as CSS's box-shadow: nothing under the shape itself.
-            let a = if hollow { a * (1.0 - alpha[y * w + x]) } else { a };
+            let a = if hollow {
+                a * (1.0 - alpha[y * w + x])
+            } else {
+                a
+            };
             let v = (a * 255.0).round() as u8;
             image.pixels[y * w + x] = Color32::from_rgba_premultiplied(v, v, v, v);
         }
@@ -123,7 +127,8 @@ pub fn forget_soft(ctx: &Context) {
 
 /// Every texture a blurred shape was drawn with so far.
 pub fn soft_textures(ctx: &Context) -> SoftTextures {
-    ctx.data(|d| d.get_temp(soft_textures_id())).unwrap_or_default()
+    ctx.data(|d| d.get_temp(soft_textures_id()))
+        .unwrap_or_default()
 }
 
 fn soft_shape(
@@ -152,7 +157,12 @@ fn soft_shape(
         baked.y as i32,
         hollow,
     ));
-    let latest_id = Id::unique(("nightjar-soft-latest", r.round() as i32, blur.round() as i32, hollow));
+    let latest_id = Id::unique((
+        "nightjar-soft-latest",
+        r.round() as i32,
+        blur.round() as i32,
+        hollow,
+    ));
     let exact = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id));
     let (texture, baked) = match exact {
         Some(texture) => (texture, baked),
@@ -178,13 +188,18 @@ fn soft_shape(
                         d.insert_temp(latest_id, (handle.clone(), baked));
                         let soft = d.get_temp_mut_or_default::<SoftTextures>(soft_textures_id());
                         Arc::make_mut(soft).insert(handle.id());
-                        let mut order = d.get_temp::<SoftBakeOrder>(soft_bake_order_id()).unwrap_or_default();
+                        let mut order = d
+                            .get_temp::<SoftBakeOrder>(soft_bake_order_id())
+                            .unwrap_or_default();
                         order.0.push_back((id, handle.id()));
                         while order.0.len() > SOFT_BAKES_KEPT {
                             if let Some((evict_id, evict_tex)) = order.0.pop_front() {
                                 d.remove::<egui::TextureHandle>(evict_id);
                                 if !order.0.iter().any(|(_, tex)| *tex == evict_tex) {
-                                    let soft = d.get_temp_mut_or_default::<SoftTextures>(soft_textures_id());
+                                    let soft =
+                                        d.get_temp_mut_or_default::<SoftTextures>(
+                                            soft_textures_id(),
+                                        );
                                     Arc::make_mut(soft).remove(&evict_tex);
                                 }
                             }
@@ -298,19 +313,67 @@ pub fn with_halo_reach<R>(ctx: &Context, reach: f32, add: impl FnOnce() -> R) ->
     inner
 }
 
+/// Crisp vertical specular rim for non-HC opaque surfaces: luminous 1 px top catchlight in
+/// Night/OLED, clean mineral hairline in Day. Strictly zero blur and inside `rect`.
+fn surface_rim(
+    out: &mut Vec<Shape>,
+    ctx: &Context,
+    rect: Rect,
+    r: f32,
+    high: bool,
+    hc_width: f32,
+    crisp_control: bool,
+) {
+    if high {
+        rim(out, ctx, rect, r, hc_width, &|_| {
+            *crate::theme::OUTLINE_VARIANT
+        });
+        return;
+    }
+    if look() == Look::Day {
+        let edge = if crisp_control {
+            Color32::from_rgb(0xCA, 0xD0, 0xDC)
+        } else {
+            ob::DAY_TINT_RIM
+        };
+        rim(out, ctx, rect, r, 1.0, &|_| edge);
+        return;
+    }
+    let body = *crate::theme::OUTLINE_VARIANT;
+    let top = if crisp_control {
+        Color32::from_rgb(0x4E, 0x58, 0x72)
+    } else {
+        Color32::from_rgb(0x44, 0x4D, 0x66)
+    };
+    let grad = gradient(rect, 180.0, &[(0.0, top), (0.32, body), (1.0, body)]);
+    rim(out, ctx, rect, r, 1.0, &grad);
+}
+
 /// All desktop surfaces are opaque. No backdrop read, glow or shadow on any renderer.
 pub fn surface(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, material: Material) {
-    let fill = match material {
-        Material::Chrome | Material::Chip => *crate::theme::SURFACE_HIGH,
-        Material::Panel | Material::Menu => *crate::theme::SURFACE,
+    let day = look() == Look::Day;
+    let fill = if day {
+        ob::DAY_SURFACE_LOWEST
+    } else {
+        match material {
+            Material::Chrome | Material::Chip => *crate::theme::SURFACE_HIGH,
+            Material::Panel | Material::Menu => *crate::theme::SURFACE,
+        }
     };
     let r = r.min(match material {
         Material::Chrome | Material::Chip => t::RADIUS_CONTROL,
         Material::Panel | Material::Menu => t::RADIUS_PANEL,
     });
     let high = high_contrast();
-    solid(out, ctx, rect, r, if high { ob::GLASS_SOLID_FILL } else { fill });
-    rim(out, ctx, rect, r, if high { 2.0 } else { 1.0 }, &|_| *crate::theme::OUTLINE_VARIANT);
+    solid(
+        out,
+        ctx,
+        rect,
+        r,
+        if high { ob::GLASS_SOLID_FILL } else { fill },
+    );
+    let is_control = matches!(material, Material::Chrome | Material::Chip);
+    surface_rim(out, ctx, rect, r, high, 2.0, is_control);
 }
 
 pub use surface as without_backdrop;
@@ -356,10 +419,20 @@ pub fn tinted(ctx: &Context) -> Vec<Rect> {
 /// Cards and settings groups share a neutral fill and one subdued divider.
 pub fn group(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, fill: Color32) {
     note_tint(ctx, rect);
-    let base = if fill.a() == 255 { fill } else { *crate::theme::SURFACE };
+    let high = high_contrast();
+    let base = if !high
+        && look() == Look::Day
+        && (fill.a() < 255 || fill == ob::DAY_SURFACE || fill == ob::DAY_SURFACE_LOW)
+    {
+        ob::DAY_SURFACE_LOWEST
+    } else if fill.a() == 255 {
+        fill
+    } else {
+        *crate::theme::SURFACE
+    };
     let r = r.min(t::RADIUS_GROUP);
     solid(out, ctx, rect, r, base);
-    rim(out, ctx, rect, r, if high_contrast() { 1.5 } else { 1.0 }, &|_| *crate::theme::OUTLINE_VARIANT);
+    surface_rim(out, ctx, rect, r, high, 1.5, false);
 }
 
 pub fn control(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32) {
@@ -375,6 +448,23 @@ pub fn play(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32) {
     solid(out, ctx, rect, r, *crate::theme::MOON);
     if high_contrast() {
         rim(out, ctx, rect, r, 1.5, &|_| ob::HC_RIM);
+    } else {
+        let bottom = if look() == Look::Day {
+            ob::DAY_PLAY_RIM_BOTTOM
+        } else {
+            ob::NIGHT_PLAY_RIM_BOTTOM
+        };
+        let bevel = gradient(
+            rect,
+            180.0,
+            &[
+                (0.0, ob::PLAY_RIM_TOP),
+                (0.32, Color32::TRANSPARENT),
+                (0.75, Color32::TRANSPARENT),
+                (1.0, bottom),
+            ],
+        );
+        rim(out, ctx, rect, r, 1.0, &bevel);
     }
 }
 
@@ -382,6 +472,22 @@ pub fn play(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32) {
 pub fn cover_finish(out: &mut Vec<Shape>, ctx: &Context, rect: Rect, r: f32, hover_boost: f32) {
     if high_contrast() {
         rim(out, ctx, rect, r, 1.5, &|_| ob::HC_RIM);
+        return;
+    }
+    if look() == Look::Day {
+        // Keep bright/white covers grounded cleanly on the pale Alabaster Mineral canvas.
+        let top_a = (44.0 * hover_boost).min(110.0).round() as u8;
+        let bot_a = (68.0 * hover_boost).min(150.0).round() as u8;
+        let day_edge = |a: u8| {
+            let pm = |c: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
+            Color32::from_rgba_premultiplied(pm(0x11), pm(0x13), pm(0x18), a)
+        };
+        let color = gradient(
+            rect,
+            180.0,
+            &[(0.0, day_edge(top_a)), (1.0, day_edge(bot_a))],
+        );
+        rim(out, ctx, rect, r, 1.0, &color);
         return;
     }
     // Every channel, as the colour is premultiplied: restrained hairline lip only.
@@ -432,7 +538,11 @@ pub fn feel(ctx: &Context, response: &egui::Response, focus_scale: f32, hover_sc
         1.0
     };
     let scale = spring::glide(ctx, response.id.with("feel"), target);
-    let lift = spring::glide(ctx, response.id.with("lift"), if pressed { 2.0 } else { f32::from(hovered) });
+    let lift = spring::glide(
+        ctx,
+        response.id.with("lift"),
+        if pressed { 2.0 } else { f32::from(hovered) },
+    );
     Feel {
         lift,
         hovered,
@@ -458,7 +568,10 @@ fn mix_deferred_sig(sig: u64, clip: Rect, shapes: &[Shape]) -> u64 {
     if let Some(first) = shapes.first() {
         let r = match first {
             Shape::Rect(r) => r.rect,
-            Shape::Mesh(m) => m.vertices.first().map_or(Rect::NOTHING, |v| Rect::from_min_max(v.pos, v.pos)),
+            Shape::Mesh(m) => m
+                .vertices
+                .first()
+                .map_or(Rect::NOTHING, |v| Rect::from_min_max(v.pos, v.pos)),
             other => other.visual_bounding_rect(),
         };
         for v in [r.min.x, r.min.y, r.max.x, r.max.y] {
@@ -485,7 +598,9 @@ pub fn defer(ui: &Ui, shapes: Vec<Shape>) {
 /// [`defer`] for what has the focus: its halo may reach past the scroll area, whose edge would cut it
 /// straight. A focused thing has been scrolled into view, so nothing else shows over its neighbours.
 pub fn defer_focused(ui: &Ui, shapes: Vec<Shape>) {
-    let clip = ui.clip_rect().expand(t::FOCUS_HALO_BLUR + t::FOCUS_GAP + t::FOCUS_RING_WIDTH);
+    let clip = ui
+        .clip_rect()
+        .expand(t::FOCUS_HALO_BLUR + t::FOCUS_GAP + t::FOCUS_RING_WIDTH);
     push_deferred(ui, clip, shapes);
 }
 

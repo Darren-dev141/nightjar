@@ -137,8 +137,11 @@ mod imp {
         }
 
         pub fn send(&mut self, data: &[u8], pts: i64) -> i32 {
+            let Ok(length) = i32::try_from(data.len()) else {
+                return -1;
+            };
             // SAFETY: the decoder is open; data is valid for its length.
-            unsafe { ffi::nj_decoder_send(self.0, data.as_ptr(), data.len() as i32, pts) }
+            unsafe { ffi::nj_decoder_send(self.0, data.as_ptr(), length, pts) }
         }
 
         pub fn receive(&mut self) -> Received {
@@ -192,10 +195,14 @@ mod imp {
         }
 
         pub fn format_name(&self) -> String {
-            // SAFETY: the shim returns a static string.
-            unsafe { CStr::from_ptr(ffi::nj_frame_format_name(self.0)) }
-                .to_string_lossy()
-                .into_owned()
+            // SAFETY: the shim returns a static string or null.
+            unsafe {
+                let ptr = ffi::nj_frame_format_name(self.0);
+                if ptr.is_null() {
+                    return "unknown".into();
+                }
+                CStr::from_ptr(ptr).to_string_lossy().into_owned()
+            }
         }
 
         pub fn luma(&self, x: i32, y: i32) -> u32 {
@@ -219,7 +226,10 @@ mod imp {
         }
     }
 
-    pub struct OpusDecoder(*mut c_void);
+    pub struct OpusDecoder {
+        raw: *mut c_void,
+        channels: usize,
+    }
 
     // SAFETY: the underlying libopus decoder is accessed from one thread at a time.
     unsafe impl Send for OpusDecoder {}
@@ -231,6 +241,12 @@ mod imp {
             coupled: i32,
             mapping: &[u8; 12],
         ) -> Result<Self, i32> {
+            let Ok(channel_count) = usize::try_from(channels) else {
+                return Err(-1);
+            };
+            if channel_count == 0 || channel_count > mapping.len() {
+                return Err(-1);
+            }
             let mut error = 0;
             // SAFETY: mapping holds at least `channels` (at most 12) entries.
             let decoder = unsafe {
@@ -244,21 +260,45 @@ mod imp {
                 )
             };
             if decoder.is_null() || error != 0 {
+                if !decoder.is_null() {
+                    // SAFETY: `decoder` was allocated by `opus_multistream_decoder_create`.
+                    unsafe { ffi::opus_multistream_decoder_destroy(decoder) };
+                }
                 return Err(if error != 0 { error } else { -1 });
             }
-            Ok(Self(decoder))
+            Ok(Self {
+                raw: decoder,
+                channels: channel_count,
+            })
         }
 
         /// Decodes a packet, or conceals a lost one with `None`; returns samples per channel
         /// or a negative error.
         pub fn decode(&mut self, packet: Option<&[u8]>, pcm: &mut [f32], frame_size: i32) -> i32 {
-            let (data, length) = packet.map_or((std::ptr::null(), 0), |p| (p.as_ptr(), p.len()));
-            // SAFETY: pcm holds frame_size samples for every channel (checked by the caller).
+            let Ok(samples) = usize::try_from(frame_size) else {
+                return -1;
+            };
+            let Some(needed) = samples.checked_mul(self.channels) else {
+                return -1;
+            };
+            if pcm.len() < needed {
+                return -1;
+            }
+            let (data, length) = match packet {
+                Some(p) => {
+                    let Ok(len) = i32::try_from(p.len()) else {
+                        return -1;
+                    };
+                    (p.as_ptr(), len)
+                }
+                None => (std::ptr::null(), 0),
+            };
+            // SAFETY: `pcm` holds at least `frame_size * self.channels` samples.
             unsafe {
                 ffi::opus_multistream_decode_float(
-                    self.0,
+                    self.raw,
                     data,
-                    length as i32,
+                    length,
                     pcm.as_mut_ptr(),
                     frame_size,
                     0,
@@ -269,8 +309,8 @@ mod imp {
 
     impl Drop for OpusDecoder {
         fn drop(&mut self) {
-            // SAFETY: `self.0` was created by `opus_multistream_decoder_create` and is freed once.
-            unsafe { ffi::opus_multistream_decoder_destroy(self.0) }
+            // SAFETY: `self.raw` was created by `opus_multistream_decoder_create` and is freed once.
+            unsafe { ffi::opus_multistream_decoder_destroy(self.raw) }
         }
     }
 }

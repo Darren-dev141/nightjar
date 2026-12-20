@@ -129,11 +129,29 @@ impl Launcher {
             Rect::from_min_size(rect.min, Vec2::splat(width))
         } else {
             let h = HEIGHT - INSET * 2.0;
-            Rect::from_min_size(rect.min + vec2(0.0, INSET), Vec2::splat(h))
+            Rect::from_min_size(rect.min + vec2(INSET, INSET), Vec2::splat(h))
         };
         if ui.is_rect_visible(rect.expand(8.0)) {
             let painter = ui.painter_at(rect.expand(8.0));
-            if card.hovered() {
+            if !small {
+                let mut bg = Vec::new();
+                glass::group(
+                    &mut bg,
+                    ui.ctx(),
+                    rect,
+                    f32::from(radius::PANEL),
+                    rows_fill(),
+                );
+                lift_shapes(
+                    &mut bg,
+                    ui.ctx(),
+                    rect,
+                    f32::from(radius::PANEL),
+                    card.hovered(),
+                    card.is_pointer_button_down_on(),
+                );
+                painter.extend(bg);
+            } else if card.hovered() {
                 painter.rect_filled(body.expand(3.0), radius::PANEL, *SURFACE);
             }
             if matches!(art, None | Some(Art::Missing)) {
@@ -177,6 +195,7 @@ impl Launcher {
                     uv,
                     Color32::WHITE,
                 );
+                glass::cover_finish(&mut shapes, ui.ctx(), image, t::RADIUS_COVER, 1.0);
                 painter.extend(shapes);
             } else {
                 paint_cover(

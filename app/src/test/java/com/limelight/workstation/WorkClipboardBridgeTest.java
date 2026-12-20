@@ -378,10 +378,9 @@ public class WorkClipboardBridgeTest {
         assertEquals(writes, clipboard.writeCalls);
         assertEquals(imageWrites, clipboard.imageWriteCalls);
 
-        // Newer revisions reach echo suppression markers instead of overwriting the local copy.
-        assertFalse("Earlier sent text echo stays suppressed", bridge.applyRemote(6, "sent earlier"));
-        assertFalse("Earlier remote image echo stays suppressed",
-                bridge.applyRemoteImage(7, 1, 1, new byte[]{5, 6, 7, 8}));
+        // Newer revisions matching the active synchronized selection stay echo-suppressed.
+        assertFalse("Active remote image echo stays suppressed across fence",
+                bridge.applyRemoteImage(6, 1, 1, new byte[]{5, 6, 7, 8}));
         assertEquals("invite-token", clipboard.text);
         assertEquals(writes, clipboard.writeCalls);
         assertEquals(imageWrites, clipboard.imageWriteCalls);
@@ -389,7 +388,11 @@ public class WorkClipboardBridgeTest {
         // Newer legitimate remote text and images still apply after the fence.
         assertTrue(bridge.applyRemote(8, "newer remote"));
         assertEquals("newer remote", clipboard.text);
-        assertTrue(bridge.applyRemoteImage(9, 1, 1, new byte[]{9, 8, 7, 6}));
+        // Active text echo also stays suppressed across a subsequent local fence.
+        bridge.noteLocalClipboardChange(9);
+        assertFalse("Active text echo stays suppressed across fence",
+                bridge.applyRemote(10, "newer remote"));
+        assertTrue(bridge.applyRemoteImage(11, 1, 1, new byte[]{9, 8, 7, 6}));
         assertEquals(1, clipboard.image.width);
         assertEquals(1, clipboard.image.height);
 
@@ -400,6 +403,31 @@ public class WorkClipboardBridgeTest {
         clipboard.image = null;
         assertTrue(bridge.applyRemote(1, "fresh session"));
         assertEquals("fresh session", clipboard.text);
+    }
+
+    @Test
+    public void copyingABAThenBackIsNeverSuppressedAcrossDirectionsOrFormats() {
+        FakeClipboard clipboard = new FakeClipboard();
+        List<String> localSends = new ArrayList<>();
+        WorkClipboardBridge bridge = new WorkClipboardBridge(clipboard, localSends::add);
+        bridge.updateGrants(true, true);
+
+        // Host sends "A", device copies "B", device copies "A" again -> MUST forward "A"!
+        assertTrue(bridge.applyRemote(1, "A"));
+        clipboard.changeLocal("B");
+        clipboard.changeLocal("A");
+        assertEquals(java.util.Arrays.asList("B", "A"), localSends);
+
+        // Device sent "A", host sends "B", host sends "A" again -> MUST write "A" locally!
+        assertTrue(bridge.applyRemote(2, "B"));
+        assertEquals("B", clipboard.text);
+        assertTrue(bridge.applyRemote(3, "A"));
+        assertEquals("A", clipboard.text);
+
+        // Cross-format A(text) -> B(image) -> A(text) is also never suppressed!
+        assertTrue(bridge.applyRemoteImage(4, 1, 1, new byte[]{1, 2, 3, 4}));
+        assertTrue(bridge.applyRemote(5, "A"));
+        assertEquals("A", clipboard.text);
     }
 
 }

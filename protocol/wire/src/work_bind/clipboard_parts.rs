@@ -137,15 +137,33 @@ impl Incoming {
         if offset != item.record.len() {
             return Err(Error::Invalid);
         }
+        let chunk = &bytes[HEADER..];
         if offset == 0 {
+            let initial = total.min(PAYLOAD.saturating_mul(2)).max(chunk.len());
             item.record
-                .try_reserve_exact(total)
+                .try_reserve_exact(initial)
                 .map_err(|_| Error::Unavailable)?;
             item.total = total;
         } else if item.total != total || item.record[IDENTITY] != bytes[IDENTITY] {
             return Err(Error::Invalid);
         }
-        item.record.extend_from_slice(&bytes[HEADER..]);
+        let needed = item
+            .record
+            .len()
+            .checked_add(chunk.len())
+            .ok_or(Error::Invalid)?;
+        if needed > item.record.capacity() {
+            let target = item
+                .record
+                .capacity()
+                .saturating_mul(2)
+                .max(needed)
+                .min(total);
+            item.record
+                .try_reserve_exact(target - item.record.len())
+                .map_err(|_| Error::Unavailable)?;
+        }
+        item.record.extend_from_slice(chunk);
         if item.record.len() == total {
             return Ok(Some(item.record));
         }
@@ -625,5 +643,36 @@ mod tests {
             Ok(Some(next))
         );
         assert!(!incoming.pending());
+    }
+
+    #[test]
+    fn first_fragment_of_max_record_does_not_preallocate_entire_32_mib() {
+        let mut incoming = Incoming::default();
+        // Build a valid fragment 0 claiming MAX_RECORD_BYTES (~32 MiB) total.
+        let mut frag0 = Vec::with_capacity(HEADER + PAYLOAD);
+        frag0.extend_from_slice(MAGIC);
+        frag0.extend_from_slice(&[VERSION, direction(Peer::Host), 0, 0]);
+        frag0.extend_from_slice(&GENERATION.to_le_bytes());
+        frag0.extend_from_slice(&STREAM);
+        frag0.extend_from_slice(&1u64.to_le_bytes());
+        frag0.extend_from_slice(&(MAX_RECORD_BYTES as u32).to_le_bytes());
+        frag0.extend_from_slice(&0u32.to_le_bytes());
+        // Embedded RWCB header at start of payload.
+        let body_len = (MAX_RECORD_BYTES - RWCB_HEADER - TAG) as u32;
+        frag0.extend_from_slice(RECORD_MAGIC);
+        frag0.extend_from_slice(&[VERSION, direction(Peer::Host), 0, 0]);
+        frag0.extend_from_slice(&GENERATION.to_le_bytes());
+        frag0.extend_from_slice(&STREAM);
+        frag0.extend_from_slice(&1u64.to_le_bytes());
+        frag0.extend_from_slice(&body_len.to_le_bytes());
+        frag0.resize(HEADER + PAYLOAD, 0x55);
+
+        assert_eq!(incoming.push(&frag0, Peer::Host, GENERATION), Ok(None));
+        assert!(incoming.pending());
+        assert!(
+            incoming.record.capacity() <= PAYLOAD * 4,
+            "fragment 0 preallocated too much: {} bytes",
+            incoming.record.capacity()
+        );
     }
 }

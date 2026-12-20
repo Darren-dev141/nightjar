@@ -22,12 +22,19 @@ pub struct TurnLock {
 
 impl TurnLock {
     /// A fixed orientation was requested at launch. Never replace it with a bidirectional lock.
-    pub fn for_stream(&mut self, orientation: StreamOrientation, half_open: bool, now: Instant) -> Option<bool> {
+    pub fn for_stream(
+        &mut self,
+        orientation: StreamOrientation,
+        half_open: bool,
+        now: Instant,
+    ) -> Option<bool> {
         match orientation {
             StreamOrientation::Auto => self.step(half_open, now),
             StreamOrientation::LandscapeFlip => self.step(false, now),
-            StreamOrientation::Landscape | StreamOrientation::ReverseLandscape
-            | StreamOrientation::Portrait | StreamOrientation::Rotate => None,
+            StreamOrientation::Landscape
+            | StreamOrientation::ReverseLandscape
+            | StreamOrientation::Portrait
+            | StreamOrientation::Rotate => None,
         }
     }
 
@@ -39,7 +46,9 @@ impl TurnLock {
         } else {
             self.half_open_since = None;
         }
-        let stands = self.half_open_since.is_some_and(|since| now.duration_since(since) >= STANDING);
+        let stands = self
+            .half_open_since
+            .is_some_and(|since| now.duration_since(since) >= STANDING);
         let free = half_open && (stands || self.free.is_none_or(|free| free));
         (self.free.replace(free) != Some(free)).then_some(free)
     }
@@ -64,7 +73,10 @@ mod tests {
             assert_eq!(lock.for_stream(mode, true, now), None);
         }
         assert_eq!(TurnLock::default().for_stream(Auto, true, now), Some(true));
-        assert_eq!(TurnLock::default().for_stream(LandscapeFlip, true, now), Some(false));
+        assert_eq!(
+            TurnLock::default().for_stream(LandscapeFlip, true, now),
+            Some(false)
+        );
     }
 
     #[test]
@@ -75,7 +87,11 @@ mod tests {
         assert_eq!(lock.step(true, at(100)), None);
         assert_eq!(lock.step(true, at(900)), None);
         assert_eq!(lock.step(false, at(950)), None);
-        assert_eq!(lock.step(true, at(1000)), None, "opened again: the wait starts over");
+        assert_eq!(
+            lock.step(true, at(1000)),
+            None,
+            "opened again: the wait starts over"
+        );
         assert_eq!(lock.step(true, at(1900)), None);
     }
 

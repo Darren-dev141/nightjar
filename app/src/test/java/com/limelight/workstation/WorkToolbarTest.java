@@ -223,4 +223,30 @@ public class WorkToolbarTest {
             assertEquals(View.GONE, toolbar.agentFeedContainer().getVisibility());
         }
     }
+
+    @Test
+    public void accentInkMeetsWcagContrastAndAgentFeedToggleTracksSelectedState() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            int surface = WorkStyle.surface(activity);
+            int accentInk = WorkStyle.accentInk(activity);
+            double contrast = androidx.core.graphics.ColorUtils.calculateContrast(
+                    accentInk | 0xFF000000, surface | 0xFF000000);
+            assertTrue("WorkToolbar accentInk contrast must be >= 4.5:1 (was " + contrast + ")",
+                    contrast >= 4.5);
+
+            WorkHostState state = newState();
+            state.setAgentHud(new WorkHostState.AgentHudInfo(
+                    true, false, "Ctrl+Alt+Pause", sampleActions(2)));
+            WorkToolbar toolbar = new WorkToolbar(activity, state, new WorkToolbar.Callbacks() {
+                @Override public void onToggleWindowSwitcher() {}
+                @Override public void onAgentTakeOver() {}
+            });
+            assertFalse(toolbar.agentFeedToggleButton().isSelected());
+            toolbar.agentFeedToggleButton().performClick();
+            assertTrue("agentFeedToggleButton reflects expanded selected state",
+                    toolbar.agentFeedToggleButton().isSelected());
+        }
+    }
 }

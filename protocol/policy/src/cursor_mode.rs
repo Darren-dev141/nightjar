@@ -136,7 +136,11 @@ impl Policy {
         if self.reports.len() == RECENT_REPORTS {
             self.reports.pop_front();
         }
-        self.reports.push_back(Move { at_ms: now_ms, x, y });
+        self.reports.push_back(Move {
+            at_ms: now_ms,
+            x,
+            y,
+        });
     }
 
     /// Local mouse motion. True when [`Self::update`] must run before the motion is sent: the
@@ -211,7 +215,11 @@ impl Policy {
             // Leaving fallback (the first host state, availability returning) there is no
             // absolute input in progress to keep, so take the host's state as it is.
             Mode::Fallback => {
-                self.mode = if relative { Mode::Relative } else { Mode::Absolute };
+                self.mode = if relative {
+                    Mode::Relative
+                } else {
+                    Mode::Absolute
+                };
             }
             Mode::Absolute if relative && self.moved => self.mode = Mode::Relative,
             Mode::Relative if !relative && !self.buttons_held => self.mode = Mode::Absolute,
@@ -231,18 +239,16 @@ impl Policy {
         let Some((width, height)) = self.clip else {
             return false;
         };
-        let limit = |extent: i64| {
-            TIGHT_CLIP_MIN_PIXELS.max((extent as f64 * TIGHT_CLIP_FRACTION) as i64)
-        };
+        let limit =
+            |extent: i64| TIGHT_CLIP_MIN_PIXELS.max((extent as f64 * TIGHT_CLIP_FRACTION) as i64);
         width < limit(self.picture.0) && height < limit(self.picture.1)
     }
 
     /// Whether at least [`RECENTRE_REPORTS`] recent reports land on one spot, and when that
     /// stops being true without new reports.
     fn recentring(&self, now_ms: u64) -> Option<u64> {
-        let tolerance = RECENTRE_TOLERANCE_MIN_PIXELS.max(
-            (self.picture.0.max(self.picture.1) as f64 * RECENTRE_TOLERANCE_FRACTION) as i64,
-        );
+        let tolerance = RECENTRE_TOLERANCE_MIN_PIXELS
+            .max((self.picture.0.max(self.picture.1) as f64 * RECENTRE_TOLERANCE_FRACTION) as i64);
         let recent = |r: &&Move| now_ms.saturating_sub(r.at_ms) <= RECENTRE_WINDOW_MS;
         let mut expiry: Option<u64> = None;
         let mut ages = [0u64; RECENT_REPORTS];
@@ -693,7 +699,8 @@ impl AutomaticMouse {
                         to_pixels(bottom, self.picture.1) - to_pixels(top, self.picture.1) + 1,
                     )
                 });
-                self.policy.set_host_state(true, state.visible, clip, picture);
+                self.policy
+                    .set_host_state(true, state.visible, clip, picture);
             }
             None => self.policy.set_host_state(false, false, None, picture),
         }

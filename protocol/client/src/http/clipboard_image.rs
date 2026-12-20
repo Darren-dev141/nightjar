@@ -360,6 +360,20 @@ impl HostClient {
             if resp.body.is_empty() || resp.body.len() > expected_chunk {
                 return Err(Error::Malformed("unexpected range chunk length".into()).into());
             }
+            if resp.status == 206 {
+                let header = resp
+                    .header("Content-Range")
+                    .ok_or_else(|| Error::Malformed("missing Content-Range on 206 chunk".into()))?;
+                if !validate_content_range(header, offset, resp.body.len() as u64, expected_size) {
+                    return Err(
+                        Error::Malformed("mismatched Content-Range on 206 chunk".into()).into(),
+                    );
+                }
+            } else if resp.body.len() as u64 != expected_size {
+                return Err(
+                    Error::Malformed("truncated 200 body for clipboard file".into()).into(),
+                );
+            }
             sink.write_all(&resp.body).map_err(Error::Io)?;
             offset += resp.body.len() as u64;
         }
@@ -624,8 +638,33 @@ impl HostClient {
     }
 }
 
+fn validate_content_range(header: &str, start: u64, len: u64, expected_size: u64) -> bool {
+    if len == 0 {
+        return false;
+    }
+    let Some(spec) = header.trim().strip_prefix("bytes ") else {
+        return false;
+    };
+    let Some((range_part, total_part)) = spec.split_once('/') else {
+        return false;
+    };
+    let Some((s_str, e_str)) = range_part.split_once('-') else {
+        return false;
+    };
+    let (Ok(s), Ok(e)) = (s_str.parse::<u64>(), e_str.parse::<u64>()) else {
+        return false;
+    };
+    let Some(expected_end) = start.checked_add(len - 1) else {
+        return false;
+    };
+    if s != start || e != expected_end {
+        return false;
+    }
+    total_part == "*" || total_part.parse::<u64>().ok() == Some(expected_size)
+}
+
 #[cfg(test)]
-mod tests {
+mod content_range_tests {
     use super::*;
 
     /// A PNG's signature and IHDR chunk; the rest isn't read here.
@@ -646,6 +685,17 @@ mod tests {
             headers: Vec::new(),
             body,
         }
+    }
+
+    #[test]
+    fn content_range_validation_rejects_mismatched_and_overflowing_headers() {
+        assert!(validate_content_range("bytes 0-3/8", 0, 4, 8));
+        assert!(validate_content_range("bytes 4-7/*", 4, 4, 8));
+        assert!(!validate_content_range("bytes 0-3/8", 4, 4, 8));
+        assert!(!validate_content_range("bytes 4-6/8", 4, 4, 8));
+        assert!(!validate_content_range("bytes 4-7/9", 4, 4, 8));
+        assert!(!validate_content_range("items 0-3/8", 0, 4, 8));
+        assert!(!validate_content_range("bytes 0-3/8", u64::MAX, 4, 8));
     }
 
     #[test]

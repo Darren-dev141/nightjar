@@ -17,7 +17,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV6, ToSocketAddrs, UdpSocket},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         mpsc,
     },
     thread,
@@ -234,6 +234,9 @@ struct Shared {
     /// Counts [`Node::set_handler`] calls, so the receive thread takes `state`'s lock for the
     /// handler only when it changed.
     handler_version: AtomicU64,
+    /// Number of in-flight DHT queries in `state.dht`; when zero, unsolicited `b'd'` datagrams
+    /// are dropped on the receive thread without locking or bencode parsing.
+    dht_pending: AtomicUsize,
     /// The bootstrap names' addresses and when they were resolved ([`Node::seeds`]).
     resolved: Mutex<Option<(Millis, Vec<SocketAddr>)>>,
     /// Outgoing datagrams dropped because the nonblocking send hit a full queue.
@@ -251,7 +254,7 @@ type DhtAnswer = (Tid, SocketAddr, Message);
 #[derive(Default)]
 struct State {
     stun: HashMap<[u8; 12], mpsc::Sender<([u8; 12], SocketAddr)>>,
-    dht: HashMap<Tid, mpsc::Sender<DhtAnswer>>,
+    dht: HashMap<(Tid, SocketAddr), mpsc::Sender<DhtAnswer>>,
     next_tid: u16,
     known: Vec<SocketAddr>,
     handler: Option<Arc<Handler>>,
@@ -294,8 +297,12 @@ impl Node {
             stop: AtomicBool::new(false),
             id: crate::crypto::random(),
             bootstrap,
-            state: Mutex::new(State::default()),
+            state: Mutex::new(State {
+                next_tid: u16::from_be_bytes(crate::crypto::random()),
+                ..State::default()
+            }),
             handler_version: AtomicU64::new(0),
+            dht_pending: AtomicUsize::new(0),
             resolved: Mutex::new(None),
             congestion_drops: AtomicU64::new(0),
             #[cfg(test)]
@@ -368,6 +375,11 @@ impl Node {
     pub fn set_handler(&self, handler: Handler) {
         let old = {
             let mut state = self.shared.state.lock().unwrap();
+            // Check stop under `state` so a concurrent `Node::stop()` (which sets `stop = true`
+            // before taking `state` in `clear_handler`) cannot leave a leaked handler `Arc` cycle.
+            if self.shared.stop.load(Ordering::Acquire) {
+                return;
+            }
             let old = state.handler.replace(Arc::new(handler));
             self.shared.handler_version.fetch_add(1, Ordering::Release);
             old
@@ -605,11 +617,11 @@ impl Node {
         let first = {
             let mut state = self.shared.state.lock().unwrap();
             let first = state.next_tid;
-            state.next_tid = state.next_tid.wrapping_add(1024);
+            state.next_tid = state.next_tid.wrapping_add(dht::MAX_LOOKUP_QUERIES as u16);
             first
         };
         let mut lookup = Lookup::new(target, &self.seeds(), first);
-        let mut registered: Vec<Tid> = Vec::new();
+        let mut registered: Vec<(Tid, SocketAddr)> = Vec::new();
         let start = self.now();
         let mut cancelled = false;
         loop {
@@ -621,10 +633,14 @@ impl Node {
             let queries = lookup.poll(now);
             if !queries.is_empty() {
                 let mut state = self.shared.state.lock().unwrap();
-                for (_, tid) in &queries {
-                    state.dht.insert(*tid, sender.clone());
-                    registered.push(*tid);
+                for (to, tid) in &queries {
+                    let key = (*tid, unmap_ipv4(*to));
+                    state.dht.insert(key, sender.clone());
+                    registered.push(key);
                 }
+                self.shared
+                    .dht_pending
+                    .store(state.dht.len(), Ordering::Release);
             }
             for (to, tid) in queries {
                 self.send(to, &make(tid));
@@ -637,21 +653,34 @@ impl Node {
                 break;
             }
             match answers.recv_timeout(Duration::from_millis(100)) {
-                Ok((tid, from, Message::Reply { reply, .. })) => {
-                    if lookup.on_reply(&tid, from, &reply) {
-                        on_reply(&reply);
-                    }
+                Ok((tid, from, Message::Reply { reply, .. }))
+                    if lookup.on_reply(&tid, from, &reply) =>
+                {
+                    let mut state = self.shared.state.lock().unwrap();
+                    state.dht.remove(&(tid, from));
+                    self.shared
+                        .dht_pending
+                        .store(state.dht.len(), Ordering::Release);
+                    drop(state);
+                    on_reply(&reply);
                 }
-                Ok((tid, from, Message::Error { .. })) => {
-                    lookup.on_error(&tid, from);
+                Ok((tid, from, Message::Error { .. })) if lookup.on_error(&tid, from) => {
+                    let mut state = self.shared.state.lock().unwrap();
+                    state.dht.remove(&(tid, from));
+                    self.shared
+                        .dht_pending
+                        .store(state.dht.len(), Ordering::Release);
                 }
                 _ => {}
             }
         }
         let mut state = self.shared.state.lock().unwrap();
-        for tid in registered {
-            state.dht.remove(&tid);
+        for key in registered {
+            state.dht.remove(&key);
         }
+        self.shared
+            .dht_pending
+            .store(state.dht.len(), Ordering::Release);
         let responsive = lookup.responsive();
         for &address in &responsive {
             if !state.known.contains(&address) {
@@ -778,18 +807,29 @@ impl Node {
         let (sender, answers) = mpsc::channel::<DhtAnswer>();
         let mut expected: std::collections::HashMap<Tid, SocketAddr> =
             std::collections::HashMap::new();
-        let mut registered = Vec::new();
+        let mut registered: Vec<(Tid, SocketAddr)> = Vec::new();
         {
             let mut state = self.shared.state.lock().unwrap();
             for (address, _) in &writable {
-                let tid = state.next_tid.to_be_bytes();
+                let peer = unmap_ipv4(*address);
+                let mut tid = state.next_tid.to_be_bytes();
                 state.next_tid = state.next_tid.wrapping_add(1);
-                state.dht.insert(tid, sender.clone());
-                expected.insert(tid, *address);
-                registered.push(tid);
+                for _ in 0..64 {
+                    if !state.dht.contains_key(&(tid, peer)) {
+                        break;
+                    }
+                    tid = state.next_tid.to_be_bytes();
+                    state.next_tid = state.next_tid.wrapping_add(1);
+                }
+                state.dht.insert((tid, peer), sender.clone());
+                expected.insert(tid, peer);
+                registered.push((tid, peer));
             }
+            self.shared
+                .dht_pending
+                .store(state.dht.len(), Ordering::Release);
         }
-        for ((address, token), tid) in writable.iter().zip(&registered) {
+        for ((address, token), (tid, _)) in writable.iter().zip(&registered) {
             self.send(*address, &dht::put(*tid, &self.shared.id, token, item));
         }
         let deadline = Instant::now() + Duration::from_millis(PUT_WAIT);
@@ -798,6 +838,11 @@ impl Node {
             match answers.recv_timeout(Duration::from_millis(100)) {
                 Ok((tid, from, Message::Reply { .. })) if expected.get(&tid) == Some(&from) => {
                     expected.remove(&tid);
+                    let mut state = self.shared.state.lock().unwrap();
+                    state.dht.remove(&(tid, from));
+                    self.shared
+                        .dht_pending
+                        .store(state.dht.len(), Ordering::Release);
                     confirmed += 1;
                 }
                 Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -805,9 +850,12 @@ impl Node {
             }
         }
         let mut state = self.shared.state.lock().unwrap();
-        for tid in registered {
-            state.dht.remove(&tid);
+        for key in registered {
+            state.dht.remove(&key);
         }
+        self.shared
+            .dht_pending
+            .store(state.dht.len(), Ordering::Release);
         confirmed
     }
 }
@@ -1052,6 +1100,9 @@ fn receive(shared: Arc<Shared>) {
                     let _ = sender.send((transaction, address));
                 }
             } else if dht::is_krpc(datagram) {
+                if shared.dht_pending.load(Ordering::Acquire) == 0 {
+                    continue;
+                }
                 let message = match dht::parse(datagram) {
                     Some(message @ (Message::Reply { .. } | Message::Error { .. })) => message,
                     _ => continue,
@@ -1063,7 +1114,7 @@ fn receive(shared: Arc<Shared>) {
                 let Ok(tid) = <Tid>::try_from(tid.as_slice()) else {
                     continue;
                 };
-                let sender = shared.state.lock().unwrap().dht.get(&tid).cloned();
+                let sender = shared.state.lock().unwrap().dht.get(&(tid, from)).cloned();
                 if let Some(sender) = sender {
                     let _ = sender.send((tid, from, message));
                 }
@@ -2267,5 +2318,81 @@ mod tests {
             assert_eq!(dual.resolve("[::ffff:203.0.113.5]:40000"), vec![expected]);
             dual.stop();
         }
+    }
+
+    #[test]
+    fn set_handler_after_stop_does_not_leak_node() {
+        let node = Node::bind("127.0.0.1:0".parse().unwrap(), Vec::new()).unwrap();
+        let probe = node.alive_probe();
+        node.stop();
+        let cycle_clone = node.clone();
+        node.set_handler(Box::new(move |_, _| {
+            let _ = &cycle_clone;
+        }));
+        drop(node);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while probe.is_alive() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            !probe.is_alive(),
+            "set_handler after stop() leaked a handler Arc cycle"
+        );
+    }
+
+    #[test]
+    fn unsolicited_dht_packets_skip_parse_and_dht_map_keys_by_tid_and_peer() {
+        let node = Node::bind("127.0.0.1:0".parse().unwrap(), Vec::new()).unwrap();
+        let target = node.local_addr().unwrap();
+        assert_eq!(node.shared.dht_pending.load(Ordering::Acquire), 0);
+
+        // Send an unsolicited KRPC datagram while no DHT queries are pending; verify the node
+        // stays healthy and immediately delivers a subsequent wire datagram.
+        let (wire_tx, wire_rx) = mpsc::channel();
+        node.set_handler(Box::new(move |_, from| {
+            let _ = wire_tx.send(from);
+        }));
+        let peer_a = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let peer_b = UdpSocket::bind("127.0.0.1:0").unwrap();
+        peer_a
+            .send_to(b"d1:t2:aa1:y1:r1:rd2:id20:01234567890123456789ee", target)
+            .unwrap();
+        peer_a.send_to(&wire_datagram(11), target).unwrap();
+        assert_eq!(
+            wire_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            peer_a.local_addr().unwrap()
+        );
+        assert_eq!(node.shared.dht_pending.load(Ordering::Acquire), 0);
+
+        // Two distinct peers sharing the same 2-byte TID dispatch independently when pending.
+        let (tx_a, rx_a) = mpsc::channel();
+        let (tx_b, rx_b) = mpsc::channel();
+        let addr_a = peer_a.local_addr().unwrap();
+        let addr_b = peer_b.local_addr().unwrap();
+        let tid = *b"zz";
+        {
+            let mut state = node.shared.state.lock().unwrap();
+            state.dht.insert((tid, addr_a), tx_a);
+            state.dht.insert((tid, addr_b), tx_b);
+            node.shared
+                .dht_pending
+                .store(state.dht.len(), Ordering::Release);
+        }
+        let reply = crate::bencode::Value::dict([
+            ("t", crate::bencode::Value::bytes(tid)),
+            ("y", crate::bencode::Value::bytes(*b"r")),
+            (
+                "r",
+                crate::bencode::Value::dict([("id", crate::bencode::Value::bytes([1u8; 20]))]),
+            ),
+        ])
+        .encode();
+        peer_a.send_to(&reply, target).unwrap();
+        peer_b.send_to(&reply, target).unwrap();
+        let (_, from_a, _) = rx_a.recv_timeout(Duration::from_secs(2)).unwrap();
+        let (_, from_b, _) = rx_b.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(from_a, addr_a);
+        assert_eq!(from_b, addr_b);
+        node.stop();
     }
 }

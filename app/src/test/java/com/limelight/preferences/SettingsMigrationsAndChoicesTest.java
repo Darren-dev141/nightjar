@@ -525,4 +525,30 @@ public class SettingsMigrationsAndChoicesTest {
         assertFalse(prefs().contains(SettingsCatalogGen.LEGACY_DISABLE_FRAME_DROP_PREF_STRING));
         assertEquals(PreferenceConfiguration.FRAME_PACING_BALANCED, config.framePacing);
     }
+
+    @Test
+    public void disableWarningsDefaultsOnAndUpgradingUsersMigrateOnce() {
+        Application app = RuntimeEnvironment.getApplication();
+        // New installs default to hiding unsolicited stream warnings/hints.
+        assertTrue(new PreferenceConfiguration().disableWarnings);
+        assertTrue(PreferenceConfiguration.readPreferences(app).disableWarnings);
+
+        // Fresh install applying XML defaults also starts with checkbox_disable_warnings = true.
+        prefs().edit().clear().commit();
+        android.preference.PreferenceManager.setDefaultValues(app, R.xml.preferences, true);
+        assertTrue(prefs().getBoolean("checkbox_disable_warnings", false));
+        assertTrue(PreferenceConfiguration.readPreferences(app).disableWarnings);
+
+        // Upgrading user who stored false from an older version is flipped to true once.
+        prefs().edit().clear().putBoolean("checkbox_disable_warnings", false).commit();
+        assertTrue(PreferenceConfiguration.readPreferences(app).disableWarnings);
+        assertTrue(prefs().getBoolean("checkbox_disable_warnings", false));
+
+        // Explicitly opting back into warnings after upgrade is preserved across future reads.
+        prefs().edit().putBoolean("checkbox_disable_warnings", false).commit();
+        assertFalse(PreferenceConfiguration.readPreferences(app).disableWarnings);
+        assertFalse(PreferenceConfiguration.readPreferences(app).disableWarnings);
+        assertFalse(PreferenceConfiguration.migrateDisableWarningsDefault(prefs()));
+        assertFalse(prefs().getBoolean("checkbox_disable_warnings", true));
+    }
 }

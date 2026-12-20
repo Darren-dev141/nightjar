@@ -736,6 +736,7 @@
     <string name="title_vulkan_front_buffer">Vulkan フロントバッファ</string>
     <string name="summary_vulkan_front_buffer">「最小遅延」では、PyroWave または「Vulkanで描画」で表示中の画像に直接描画します。画面のちらつきやずれが生じる場合や、フレーム生成用のオーバーレイを使う場合はオフにしてください。</string>
     <string name="vulkan_front_buffer_unavailable">このストリームではフロントバッファを利用できないため、通常の Vulkan 表示を使います。</string>
+    <string name="vulkan_front_buffer_compression_unconfirmed">GPU ドライバーがフレームバッファ圧縮を有効のままにしました。ティアリング境界に乱れが出る場合は Vulkan フロントバッファをオフにしてください。</string>
     <string name="title_phase_lock">ディスプレイ位相ロック</string>
     <string name="summary_phase_lock">対応PCにディスプレイのリフレッシュタイミングを通知し、走査直前にフレームを届けることで追加遅延なく遅延とカクつきを抑えます。ディスプレイのタイミングが不安定な場合以外はオンのままにしてください。</string>
     <string name="title_wifi_keepawake">Wi-Fiをスリープさせない</string>
@@ -1096,4 +1097,7 @@
     <string name="ws_err_upload_publication_failed">ホストでこのファイルを保存できませんでした。保存先を確認して、もう一度送信してください。</string>
     <string name="ws_state_expanded">展開中</string>
     <string name="ws_state_collapsed">折りたたみ中</string>
+    <string name="controller_studio_rumble_test">振動をテスト</string>
+    <string name="controller_studio_rumble_visual_only">振動をテスト（視覚のみ）</string>
+    <string name="controller_studio_rumble_unsupported_a11y">振動をテスト。接続中のコントローラーは振動に非対応のため、視覚プレビューのみ再生します。</string>
 </resources>

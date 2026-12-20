@@ -865,6 +865,10 @@ fn clamp_u16(value: u32) -> u16 {
     u16::try_from(value).unwrap_or(u16::MAX)
 }
 
+fn clamp_u8_u32(value: u32) -> u8 {
+    u8::try_from(value).unwrap_or(u8::MAX)
+}
+
 fn clamp_u8_i32(value: i32) -> u8 {
     u8::try_from(value).unwrap_or(if value < 0 { 0 } else { u8::MAX })
 }
@@ -957,7 +961,14 @@ fn delta_poc_minus1s(deltas: &[i32], positive: bool) -> Result<Vec<u16>> {
     let mut out = Vec::with_capacity(deltas.len());
     let mut prev = 0i32;
     for &delta in deltas {
-        let step = if positive { delta - prev } else { prev - delta };
+        let step = if positive {
+            delta.checked_sub(prev)
+        } else {
+            prev.checked_sub(delta)
+        };
+        let Some(step) = step else {
+            return bad("HEVC short-term RPS deltas overflow i32");
+        };
         if step < 1 || step > i32::from(u16::MAX) + 1 {
             return bad("HEVC short-term RPS deltas are not strictly monotonic (cannot encode)");
         }
@@ -1214,13 +1225,11 @@ fn to_std_vui(vui: &HevcVuiParams) -> StdVideoH265SequenceParameterSetVui {
         sar_width: clamp_u16(vui.sar_width),
         sar_height: clamp_u16(vui.sar_height),
         video_format: vui.video_format,
-        colour_primaries: clamp_u8_i32(vui.colour_primaries as i32),
-        transfer_characteristics: clamp_u8_i32(vui.transfer_characteristics as i32),
-        matrix_coeffs: clamp_u8_i32(vui.matrix_coeffs as i32),
-        chroma_sample_loc_type_top_field: clamp_u8_i32(vui.chroma_sample_loc_type_top_field as i32),
-        chroma_sample_loc_type_bottom_field: clamp_u8_i32(
-            vui.chroma_sample_loc_type_bottom_field as i32,
-        ),
+        colour_primaries: clamp_u8_u32(vui.colour_primaries),
+        transfer_characteristics: clamp_u8_u32(vui.transfer_characteristics),
+        matrix_coeffs: clamp_u8_u32(vui.matrix_coeffs),
+        chroma_sample_loc_type_top_field: clamp_u8_u32(vui.chroma_sample_loc_type_top_field),
+        chroma_sample_loc_type_bottom_field: clamp_u8_u32(vui.chroma_sample_loc_type_bottom_field),
         reserved1: 0,
         reserved2: 0,
         def_disp_win_left_offset: clamp_u16(vui.def_disp_win_left_offset),
@@ -1232,10 +1241,10 @@ fn to_std_vui(vui: &HevcVuiParams) -> StdVideoH265SequenceParameterSetVui {
         vui_num_ticks_poc_diff_one_minus1: vui.num_ticks_poc_diff_one_minus1,
         min_spatial_segmentation_idc: clamp_u16(vui.min_spatial_segmentation_idc),
         reserved3: 0,
-        max_bytes_per_pic_denom: clamp_u8_i32(vui.max_bytes_per_pic_denom as i32),
-        max_bits_per_min_cu_denom: clamp_u8_i32(vui.max_bits_per_min_cu_denom as i32),
-        log2_max_mv_length_horizontal: clamp_u8_i32(vui.log2_max_mv_length_horizontal as i32),
-        log2_max_mv_length_vertical: clamp_u8_i32(vui.log2_max_mv_length_vertical as i32),
+        max_bytes_per_pic_denom: clamp_u8_u32(vui.max_bytes_per_pic_denom),
+        max_bits_per_min_cu_denom: clamp_u8_u32(vui.max_bits_per_min_cu_denom),
+        log2_max_mv_length_horizontal: clamp_u8_u32(vui.log2_max_mv_length_horizontal),
+        log2_max_mv_length_vertical: clamp_u8_u32(vui.log2_max_mv_length_vertical),
         pHrdParameters: ptr::null(),
     }
 }
@@ -1622,21 +1631,21 @@ impl OwnedStdHevcParams {
                 pps_tc_offset_div2: params.tc_offset_div2,
                 log2_parallel_merge_level_minus2: params.log2_parallel_merge_level_minus2,
                 log2_max_transform_skip_block_size_minus2: pps_range.as_ref().map_or(0, |ext| {
-                    clamp_u8_i32(ext.log2_max_transform_skip_block_size_minus2 as i32)
+                    clamp_u8_u32(ext.log2_max_transform_skip_block_size_minus2)
                 }),
-                diff_cu_chroma_qp_offset_depth: pps_range.as_ref().map_or(0, |ext| {
-                    clamp_u8_i32(ext.diff_cu_chroma_qp_offset_depth as i32)
-                }),
-                chroma_qp_offset_list_len_minus1: pps_range.as_ref().map_or(0, |ext| {
-                    clamp_u8_i32(ext.chroma_qp_offset_list_len_minus1 as i32)
-                }),
+                diff_cu_chroma_qp_offset_depth: pps_range
+                    .as_ref()
+                    .map_or(0, |ext| clamp_u8_u32(ext.diff_cu_chroma_qp_offset_depth)),
+                chroma_qp_offset_list_len_minus1: pps_range
+                    .as_ref()
+                    .map_or(0, |ext| clamp_u8_u32(ext.chroma_qp_offset_list_len_minus1)),
                 cb_qp_offset_list: cb_offsets,
                 cr_qp_offset_list: cr_offsets,
                 log2_sao_offset_scale_luma: pps_range
-                    .map_or(0, |ext| clamp_u8_i32(ext.log2_sao_offset_scale_luma as i32)),
-                log2_sao_offset_scale_chroma: pps_range.as_ref().map_or(0, |ext| {
-                    clamp_u8_i32(ext.log2_sao_offset_scale_chroma as i32)
-                }),
+                    .map_or(0, |ext| clamp_u8_u32(ext.log2_sao_offset_scale_luma)),
+                log2_sao_offset_scale_chroma: pps_range
+                    .as_ref()
+                    .map_or(0, |ext| clamp_u8_u32(ext.log2_sao_offset_scale_chroma)),
                 pps_act_y_qp_offset_plus5: pps_scc
                     .as_ref()
                     .map_or(0, |ext| ext.act_y_qp_offset_plus5),

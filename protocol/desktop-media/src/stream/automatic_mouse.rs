@@ -141,7 +141,8 @@ impl Streaming {
             auto.policy.set_picture(map.picture);
         }
         let tolerance = echo_tolerance(map.picture, map.stream_pixels_per_unit());
-        let follow_tolerance = nightjar_policy::cursor_mode::controller_follow_tolerance(map.picture);
+        let follow_tolerance =
+            nightjar_policy::cursor_mode::controller_follow_tolerance(map.picture);
         let controller_mouse = self.controller_mouse_active;
         let mut follow = None;
         let mut redraw = false;
@@ -359,14 +360,15 @@ impl Streaming {
         {
             // SAFETY: a live window.
             let renderer = unsafe { SDL_GetRenderer(window) };
-            (!renderer.is_null()).then(|| {
-                self.pointer_map(window, renderer).effective_confinement(
-                    active_absolute,
-                    auto_clip,
-                    self.settings.pointer_region_lock,
-                )
-            })
-            .flatten()
+            (!renderer.is_null())
+                .then(|| {
+                    self.pointer_map(window, renderer).effective_confinement(
+                        active_absolute,
+                        auto_clip,
+                        self.settings.pointer_region_lock,
+                    )
+                })
+                .flatten()
         } else {
             None
         };

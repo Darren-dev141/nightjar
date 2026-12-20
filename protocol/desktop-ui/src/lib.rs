@@ -22,7 +22,6 @@ pub mod live_glass;
 pub mod menu_style;
 pub mod nav_repeat;
 pub mod network_test;
-pub mod neural_page;
 pub mod pin_ui;
 pub mod platform_hooks;
 pub mod radeon;

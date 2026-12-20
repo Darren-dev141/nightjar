@@ -70,15 +70,22 @@ pub fn pane_beside_fold(window: (f32, f32), safe: Insets, fold: Rect) -> Insets 
 /// phone stands half open with the picture above. `None` when the fold does not lie across it.
 pub fn pane_below_fold(window: (f32, f32), safe: Insets, fold: Rect) -> Option<Insets> {
     let top = fold.y + fold.h;
-    (fold.w > fold.h && fold.h >= 0.0 && fold.y > safe.top && top < window.1 - safe.bottom
-        && fold.x < window.0 - safe.right && fold.x + fold.w > safe.left)
+    (fold.w > fold.h
+        && fold.h >= 0.0
+        && fold.y > safe.top
+        && top < window.1 - safe.bottom
+        && fold.x < window.0 - safe.right
+        && fold.x + fold.w > safe.left)
         .then_some(Insets { top, ..safe })
 }
 
 /// The insets of the pane above a fold that lies across the window, the picture's while
 /// [`pane_below_fold`] is the controls': whichever of the two is larger, they never share one.
 pub fn pane_above_fold(window: (f32, f32), safe: Insets, fold: Rect) -> Option<Insets> {
-    pane_below_fold(window, safe, fold).map(|_| Insets { bottom: window.1 - fold.y, ..safe })
+    pane_below_fold(window, safe, fold).map(|_| Insets {
+        bottom: window.1 - fold.y,
+        ..safe
+    })
 }
 
 /// Where a picture of `picture` size goes above a fold that lies across the window (iPhone Duo half
@@ -86,8 +93,16 @@ pub fn pane_above_fold(window: (f32, f32), safe: Insets, fold: Rect) -> Option<I
 /// fold, `fold_bottom`. The fold's own strip takes the few rows by which a picture a little taller
 /// than the pane would otherwise leave bars beside it; a picture that fits the pane is centred in
 /// it. `None` when there is no such pane. All in one unit, pixels or points.
-pub fn picture_above_fold(picture: (f32, f32), window: (f32, f32), pane: Insets, fold_bottom: f32) -> Option<Rect> {
-    let (w, h) = (window.0 - pane.left - pane.right, window.1 - pane.top - pane.bottom);
+pub fn picture_above_fold(
+    picture: (f32, f32),
+    window: (f32, f32),
+    pane: Insets,
+    fold_bottom: f32,
+) -> Option<Rect> {
+    let (w, h) = (
+        window.0 - pane.left - pane.right,
+        window.1 - pane.top - pane.bottom,
+    );
     let room = fold_bottom - pane.top;
     if !(picture.0 > 0.0 && picture.1 > 0.0 && w > 0.0 && h > 0.0 && room >= h) {
         return None;
@@ -112,7 +127,8 @@ fn edges((width, height): (u32, u32)) -> (u32, u32) {
 /// and noise none. iOS reports 1 while a screen shows no HDR, which says nothing about a picture
 /// about to be shown, so that keeps the last one.
 pub fn headroom_to_draw(drawn: f32, current: f32) -> Option<f32> {
-    (current.is_finite() && current > 1.0 && (current / drawn.max(1.0) - 1.0).abs() > 0.03).then_some(current)
+    (current.is_finite() && current > 1.0 && (current / drawn.max(1.0) - 1.0).abs() > 0.03)
+        .then_some(current)
 }
 
 #[cfg(test)]
@@ -125,11 +141,31 @@ mod tests {
 
     #[test]
     fn the_controls_take_the_pane_below_a_fold_across_the_window() {
-        let safe = Insets { bottom: 34.0, ..Insets::default() };
-        let across = Rect { x: 0.0, y: 455.5, w: 669.0, h: 40.0 };
-        assert_eq!(pane_below_fold((669.0, 951.0), safe, across), Some(Insets { top: 495.5, ..safe }));
-        let upright = Rect { x: 455.5, y: 0.0, w: 40.0, h: 669.0 };
-        assert_eq!(pane_below_fold((951.0, 669.0), safe, upright), None, "a landscape stream keeps the screen");
+        let safe = Insets {
+            bottom: 34.0,
+            ..Insets::default()
+        };
+        let across = Rect {
+            x: 0.0,
+            y: 455.5,
+            w: 669.0,
+            h: 40.0,
+        };
+        assert_eq!(
+            pane_below_fold((669.0, 951.0), safe, across),
+            Some(Insets { top: 495.5, ..safe })
+        );
+        let upright = Rect {
+            x: 455.5,
+            y: 0.0,
+            w: 40.0,
+            h: 669.0,
+        };
+        assert_eq!(
+            pane_below_fold((951.0, 669.0), safe, upright),
+            None,
+            "a landscape stream keeps the screen"
+        );
         let outside = Rect { x: 700.0, ..across };
         assert_eq!(pane_below_fold((669.0, 951.0), safe, outside), None);
         assert_eq!(pane_above_fold((669.0, 951.0), safe, outside), None);
@@ -138,15 +174,40 @@ mod tests {
     #[test]
     fn the_picture_stays_above_the_fold_also_where_the_side_below_is_larger() {
         let window = (669.0, 951.0);
-        let across = Rect { x: 0.0, y: 455.5, w: 669.0, h: 40.0 };
+        let across = Rect {
+            x: 0.0,
+            y: 455.5,
+            w: 669.0,
+            h: 40.0,
+        };
         // A camera or status bar at the top leaves less room there than below.
-        let safe = Insets { top: 62.0, bottom: 34.0, ..Insets::default() };
-        assert_eq!(pane_beside_fold(window, safe, across).top, 495.5, "the larger side is below");
+        let safe = Insets {
+            top: 62.0,
+            bottom: 34.0,
+            ..Insets::default()
+        };
+        assert_eq!(
+            pane_beside_fold(window, safe, across).top,
+            495.5,
+            "the larger side is below"
+        );
         let above = pane_above_fold(window, safe, across).unwrap();
         let below = pane_below_fold(window, safe, across).unwrap();
-        assert_eq!(above, Insets { top: 62.0, bottom: 495.5, ..Insets::default() });
+        assert_eq!(
+            above,
+            Insets {
+                top: 62.0,
+                bottom: 495.5,
+                ..Insets::default()
+            }
+        );
         assert!(window.1 - above.bottom <= below.top);
-        let upright = Rect { x: 455.5, y: 0.0, w: 40.0, h: 669.0 };
+        let upright = Rect {
+            x: 455.5,
+            y: 0.0,
+            w: 40.0,
+            h: 669.0,
+        };
         assert_eq!(pane_above_fold((951.0, 669.0), safe, upright), None);
     }
 
@@ -154,7 +215,10 @@ mod tests {
     fn opening_and_closing_the_phone_is_a_new_panel() {
         assert!(is_new_panel(OUTER, INNER, false));
         assert!(is_new_panel(INNER, OUTER, false));
-        assert!(is_new_panel((2034, 1398), INNER, false), "closed in landscape, opened in portrait");
+        assert!(
+            is_new_panel((2034, 1398), INNER, false),
+            "closed in landscape, opened in portrait"
+        );
     }
 
     #[test]
@@ -167,28 +231,84 @@ mod tests {
 
     #[test]
     fn a_fold_across_the_middle_keeps_the_larger_side() {
-        let safe = Insets { top: 20.0, ..Insets::default() };
+        let safe = Insets {
+            top: 20.0,
+            ..Insets::default()
+        };
         // A fold across a portrait window, a little below the middle: the top side is larger.
-        let fold = Rect { x: 0.0, y: 480.0, w: 669.0, h: 12.0 };
-        assert_eq!(pane_beside_fold(WINDOW, safe, fold), Insets { top: 20.0, bottom: 951.0 - 480.0, ..Insets::default() });
+        let fold = Rect {
+            x: 0.0,
+            y: 480.0,
+            w: 669.0,
+            h: 12.0,
+        };
+        assert_eq!(
+            pane_beside_fold(WINDOW, safe, fold),
+            Insets {
+                top: 20.0,
+                bottom: 951.0 - 480.0,
+                ..Insets::default()
+            }
+        );
         // Above the middle: the bottom side.
-        let fold = Rect { x: 0.0, y: 400.0, w: 669.0, h: 12.0 };
-        assert_eq!(pane_beside_fold(WINDOW, safe, fold), Insets { top: 412.0, ..Insets::default() });
+        let fold = Rect {
+            x: 0.0,
+            y: 400.0,
+            w: 669.0,
+            h: 12.0,
+        };
+        assert_eq!(
+            pane_beside_fold(WINDOW, safe, fold),
+            Insets {
+                top: 412.0,
+                ..Insets::default()
+            }
+        );
     }
 
     #[test]
     fn a_fold_down_the_middle_keeps_the_larger_side_and_the_leading_one_on_a_tie() {
         let window = (951.0, 669.0);
-        let fold = Rect { x: 475.5, y: 0.0, w: 0.0, h: 669.0 };
-        assert_eq!(pane_beside_fold(window, Insets::default(), fold), Insets { right: 475.5, ..Insets::default() });
-        let fold = Rect { x: 400.0, y: 0.0, w: 10.0, h: 669.0 };
-        assert_eq!(pane_beside_fold(window, Insets::default(), fold), Insets { left: 410.0, ..Insets::default() });
+        let fold = Rect {
+            x: 475.5,
+            y: 0.0,
+            w: 0.0,
+            h: 669.0,
+        };
+        assert_eq!(
+            pane_beside_fold(window, Insets::default(), fold),
+            Insets {
+                right: 475.5,
+                ..Insets::default()
+            }
+        );
+        let fold = Rect {
+            x: 400.0,
+            y: 0.0,
+            w: 10.0,
+            h: 669.0,
+        };
+        assert_eq!(
+            pane_beside_fold(window, Insets::default(), fold),
+            Insets {
+                left: 410.0,
+                ..Insets::default()
+            }
+        );
     }
 
     #[test]
     fn a_fold_outside_the_safe_area_changes_nothing() {
-        let safe = Insets { left: 50.0, ..Insets::default() };
-        let fold = Rect { x: 10.0, y: 0.0, w: 10.0, h: 669.0 };
+        let safe = Insets {
+            left: 50.0,
+            ..Insets::default()
+        };
+        let fold = Rect {
+            x: 10.0,
+            y: 0.0,
+            w: 10.0,
+            h: 669.0,
+        };
         assert_eq!(pane_beside_fold((951.0, 669.0), safe, fold), safe);
     }
 
@@ -203,7 +323,10 @@ mod tests {
     #[test]
     fn a_landscape_picture_fills_the_pane_above_the_fold_uncropped() {
         let window = (2007.0, 2853.0);
-        let pane = Insets { bottom: 2853.0 - 1367.0, ..Default::default() };
+        let pane = Insets {
+            bottom: 2853.0 - 1367.0,
+            ..Default::default()
+        };
         let place = |picture| picture_above_fold(picture, window, pane, 1487.0).unwrap();
         // Started on the open screen, on the outer one, and above the fold: edge to edge.
         for picture in [(2854.0, 2008.0), (2034.0, 1398.0), (2008.0, 1368.0)] {
@@ -213,15 +336,29 @@ mod tests {
         }
         // 16:9 takes the full width, centred in the pane.
         let wide = place((1920.0, 1080.0));
-        assert_eq!((wide.x, wide.y, wide.w, wide.h), (0.0, 119.0, 2007.0, 1129.0));
+        assert_eq!(
+            (wide.x, wide.y, wide.w, wide.h),
+            (0.0, 119.0, 2007.0, 1129.0)
+        );
         // No pane above the fold.
-        assert_eq!(picture_above_fold((1920.0, 1080.0), window, pane, 900.0), None);
+        assert_eq!(
+            picture_above_fold((1920.0, 1080.0), window, pane, 900.0),
+            None
+        );
     }
 
     #[test]
     fn the_renderer_draws_for_the_headroom_the_screen_has_now() {
-        assert_eq!(headroom_to_draw(1.2, 7.84), Some(7.84), "the value from the app's start is too small");
-        assert_eq!(headroom_to_draw(7.84, 2.0), Some(2.0), "a brighter screen leaves less room");
+        assert_eq!(
+            headroom_to_draw(1.2, 7.84),
+            Some(7.84),
+            "the value from the app's start is too small"
+        );
+        assert_eq!(
+            headroom_to_draw(7.84, 2.0),
+            Some(2.0),
+            "a brighter screen leaves less room"
+        );
         assert_eq!(headroom_to_draw(7.84, 8.0), None, "noise");
         assert_eq!(headroom_to_draw(4.0, 1.0), None, "no HDR on the screen yet");
         assert_eq!(headroom_to_draw(4.0, f32::NAN), None);

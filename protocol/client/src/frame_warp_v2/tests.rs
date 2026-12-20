@@ -764,3 +764,90 @@ fn find_handles_full_window_reach_boundaries_and_u32_wraparound() {
     };
     assert_eq!(v2.find(&far_future), None);
 }
+
+#[test]
+fn dropped_meta_advances_gyro_held_time_and_stale_meta_does_not_spike() {
+    let mut v2 = V2::new(request(true));
+    turning(&mut v2, 90.0, 1_000 * MS);
+    let gain = [800.0, 400.0];
+    // Meta for frame 10 reflects gyro packet 200 (at 796 ms) held 4 ms -> reflection at 800 ms.
+    let m10 = FrameWarpV2Meta {
+        flags: meta_flags::GYRO_LOCKED,
+        frame: 10,
+        gyro_seq: 200,
+        gyro_held_us: 4_000,
+        gyro_gain: gain,
+        ..meta(10, 1.0)
+    };
+    v2.on_meta(m10, 1_000 * MS);
+    // Frame 12's meta was dropped (2 frames ahead at 60 fps = 33.334 ms): reflection advances
+    // from 800 ms to ~833.334 ms, leaving ~166.666 ms of turn instead of 200 ms.
+    let extrapolated = v2.gyro_shift_fading(12, 1_000 * MS, 16_667, false);
+    let expected = gain[0] * 90.0 * RADIANS_PER_DEGREE * (1.0 - 0.833_334);
+    assert!(
+        (extrapolated[0] - expected).abs() < expected * 0.02,
+        "dropped meta must advance gyro_held_us: {extrapolated:?} vs {expected}"
+    );
+    // Frame 30 is way past MAX_META_AGE (4): stale meta 10 must NOT produce a 400 ms gyro slam.
+    assert_eq!(
+        v2.gyro_shift_fading(30, 1_000 * MS, 16_667, false),
+        [0.0; 2]
+    );
+}
+
+#[test]
+fn late_meta_does_not_clobber_active_slot_and_confidence_updates_while_learning() {
+    let mut p = Predictor::new(None);
+    p.set_request(request(false));
+    // While unlocked (learning), host sends 0% confidence metas (e.g. pause menu / cursor).
+    for i in 1..=20u32 {
+        p.on_meta(meta(i, 0.0), u64::from(i) * 16 * MS);
+    }
+    assert!(
+        p.status(320 * MS).v2.confidence < 0.05,
+        "confidence envelope must track host metas while learning: {:?}",
+        p.status(320 * MS).v2
+    );
+    // Model locks while still gated: first warp frame must NOT flash 100% confidence!
+    p.on_model(mouse_model());
+    p.note_mouse(100, 0, 320 * MS);
+    p.on_tags(
+        &Tags {
+            model_generation: 1,
+            tags: vec![Tag {
+                frame: 20,
+                mouse_x: 0,
+                ..Tag::default()
+            }],
+        },
+        320 * MS,
+    );
+    p.warp(20, 320 * MS);
+    let first = p.warp(20, 500 * MS);
+    assert!(
+        first.pixels[0].abs() < 1.0,
+        "locking while gated must not flash full warp: {first:?}"
+    );
+
+    // Late UDP meta from 64 frames earlier (same ring slot) must not clobber current meta.
+    let mut v2 = V2::new(request(false));
+    v2.on_meta(
+        FrameWarpV2Meta {
+            frame: 100,
+            edge_fade_strength: 120,
+            hud_guard: 5,
+            ..meta(100, 1.0)
+        },
+        100 * MS,
+    );
+    v2.on_meta(
+        FrameWarpV2Meta {
+            frame: 36,
+            edge_fade_strength: 10,
+            hud_guard: 1,
+            ..meta(36, 0.0)
+        },
+        101 * MS,
+    );
+    assert_eq!(v2.row(100)[1], 5.0);
+}

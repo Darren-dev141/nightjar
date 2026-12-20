@@ -856,6 +856,17 @@ impl Inner {
         } else {
             spec.buffer.as_mut_ptr()
         };
+        // SAFETY: `raw` has at least `count` iso descriptors; fill them before moving `spec.asked`
+        // into `ActivePayload` to avoid cloning the descriptor vector on every iso URB.
+        unsafe {
+            let descs = (*raw).iso_packet_desc.as_mut_ptr();
+            for (i, packet) in spec.asked.iter().enumerate() {
+                let desc = descs.add(i);
+                (*desc).length = packet.length;
+                (*desc).actual_length = 0;
+                (*desc).status = 0;
+            }
+        }
         let active = Arc::new(ActiveTransfer {
             raw,
             iso_cap: cap_packets,
@@ -873,7 +884,7 @@ impl Inner {
                 kind: ActivePayloadKind::Iso {
                     direction: spec.direction,
                     max_total: spec.max_total,
-                    asked: spec.asked.clone(),
+                    asked: spec.asked,
                 },
             })),
         });
@@ -893,13 +904,6 @@ impl Inner {
             (*raw).num_iso_packets = count as c_int;
             (*raw).callback = on_transfer_complete;
             (*raw).user_data = user_data;
-            let descs = (*raw).iso_packet_desc.as_mut_ptr();
-            for (i, packet) in spec.asked.iter().enumerate() {
-                let desc = descs.add(i);
-                (*desc).length = packet.length;
-                (*desc).actual_length = 0;
-                (*desc).status = 0;
-            }
         }
         Ok(active)
     }
@@ -1033,6 +1037,10 @@ impl Inner {
             };
             let is_iso = job.is_iso;
             let seqnum = job.seqnum;
+            if sched.in_flight_map.contains_key(&seqnum) {
+                immediate_failures.push((job.done, wire::EINVAL));
+                continue;
+            }
             match self.prepare_pending(job) {
                 Ok(active) => {
                     let lane = sched.lanes.entry(lane_key).or_default();
@@ -1554,7 +1562,10 @@ fn run_ctrl_loop(inner: Arc<Inner>) {
                 Ok(active) => {
                     let registered = {
                         let mut sched = inner.sched();
-                        if sched.closed || inner.ensure_event_thread(&mut sched).is_err() {
+                        if sched.closed
+                            || sched.in_flight_map.contains_key(&seqnum)
+                            || inner.ensure_event_thread(&mut sched).is_err()
+                        {
                             false
                         } else {
                             sched.in_flight += 1;
@@ -1618,6 +1629,16 @@ impl Drop for Libusb {
     }
 }
 
+fn validate_submit_bounds(transfer: &Transfer) -> Result<(), i32> {
+    if transfer.length > wire::MAX_TRANSFER {
+        return Err(wire::EINVAL);
+    }
+    if !transfer.is_control() && transfer.endpoint > 0x0f {
+        return Err(wire::EINVAL);
+    }
+    Ok(())
+}
+
 impl UsbDevice for Libusb {
     fn describe(&self) -> wire::Device {
         wire::Device {
@@ -1634,11 +1655,20 @@ impl UsbDevice for Libusb {
         if self.inner.closed.load(Ordering::Acquire) {
             return done.complete(Reply::failed(wire::ESHUTDOWN));
         }
+        if let Err(status) = validate_submit_bounds(&transfer) {
+            return done.complete(Reply::failed(status));
+        }
         if transfer.is_control() {
             let mut sched = self.inner.sched();
             if sched.closed {
                 drop(sched);
                 return done.complete(Reply::failed(wire::ESHUTDOWN));
+            }
+            if sched.in_flight_map.contains_key(&transfer.seqnum)
+                || sched.ctrl_active == Some(transfer.seqnum)
+            {
+                drop(sched);
+                return done.complete(Reply::failed(wire::EINVAL));
             }
             if self.inner.ensure_ctrl_thread(&mut sched).is_err() {
                 drop(sched);
@@ -1706,6 +1736,10 @@ impl UsbDevice for Libusb {
             if sched.closed {
                 drop(sched);
                 return pending.done.complete(Reply::failed(wire::ESHUTDOWN));
+            }
+            if sched.in_flight_map.contains_key(&pending.seqnum) {
+                drop(sched);
+                return pending.done.complete(Reply::failed(wire::EINVAL));
             }
             if self.inner.ensure_event_thread(&mut sched).is_err() {
                 drop(sched);
@@ -2091,5 +2125,33 @@ mod unit_tests {
         // Second call (e.g. Drop after close()) must be a no-op.
         close_state(&log, &mut state, "1-2");
         assert_eq!(*log.0.borrow(), [0, 1, 2]);
+    }
+
+    #[test]
+    fn validate_submit_bounds_rejects_oversized_length_and_direction_bit_endpoint() {
+        let mut transfer = Transfer {
+            seqnum: 1,
+            endpoint: 1,
+            direction: Direction::In,
+            flags: 0,
+            length: wire::MAX_TRANSFER,
+            start_frame: 0,
+            interval: 0,
+            setup: [0; 8],
+            data: Vec::new(),
+            iso: Vec::new(),
+        };
+        assert_eq!(validate_submit_bounds(&transfer), Ok(()));
+
+        transfer.length = wire::MAX_TRANSFER + 1;
+        assert_eq!(validate_submit_bounds(&transfer), Err(wire::EINVAL));
+
+        transfer.length = 64;
+        transfer.endpoint = 0x81;
+        assert_eq!(validate_submit_bounds(&transfer), Err(wire::EINVAL));
+
+        // Control endpoint 0 is valid at wire max length.
+        transfer.endpoint = 0;
+        assert_eq!(validate_submit_bounds(&transfer), Ok(()));
     }
 }

@@ -1,12 +1,12 @@
 //! File transfer local download safety (`download_into`) and `HostClient::download_to_path`.
 //! Pure queue/state logic lives in `nightjar_policy::http::transfers`.
 
-pub use nightjar_policy::http::transfers::{
-    partial_path, upload_name, Direction, Problem, Start, State, Transfer, Transfers,
-    MAX_NAME_UNITS, MAX_RUNNING_DOWNLOADS, MAX_RUNNING_UPLOADS,
-};
-use super::files::{FileError, TransferCancel};
 use super::HostClient;
+use super::files::{FileError, TransferCancel};
+pub use nightjar_policy::http::transfers::{
+    Direction, MAX_NAME_UNITS, MAX_RUNNING_DOWNLOADS, MAX_RUNNING_UPLOADS, Problem, Start, State,
+    Transfer, Transfers, partial_path, upload_name,
+};
 use std::io::Write;
 use std::path::Path;
 
@@ -19,25 +19,44 @@ static LIVE_PARTS: std::sync::LazyLock<
 /// How long a part file may sit before it is an orphan of a stopped download.
 const STALE_PART_AGE: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 
+fn part_key(part: &Path) -> std::path::PathBuf {
+    match (part.parent(), part.file_name()) {
+        (Some(parent), Some(name)) => {
+            let base = if parent.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                parent
+            };
+            std::fs::canonicalize(base)
+                .unwrap_or_else(|_| base.to_path_buf())
+                .join(name)
+        }
+        _ => std::fs::canonicalize(part).unwrap_or_else(|_| part.to_path_buf()),
+    }
+}
+
 fn part_is_live(part: &Path) -> bool {
+    let key = part_key(part);
     LIVE_PARTS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .contains(part)
+        .contains(&key)
 }
 
 fn register_part(part: &Path) {
+    let key = part_key(part);
     LIVE_PARTS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(part.to_path_buf());
+        .insert(key);
 }
 
 fn unregister_part(part: &Path) {
+    let key = part_key(part);
     LIVE_PARTS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .remove(part);
+        .remove(&key);
 }
 
 /// Whether a part file last modified at `modified` is stale at `now`.
@@ -56,7 +75,10 @@ fn numbered_part_path(dest: &Path, n: u32) -> std::path::PathBuf {
 }
 
 fn create_part_file(part: &Path) -> std::io::Result<std::fs::File> {
-    std::fs::OpenOptions::new().write(true).create_new(true).open(part)
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(part)
 }
 
 /// Opens the part file for `dest`, not owned by a running download: the plain
@@ -73,13 +95,20 @@ fn open_part_file(dest: &Path) -> std::io::Result<(std::fs::File, std::path::Pat
         Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e),
         Err(_) => {}
     }
-    let stale = std::fs::metadata(&part).and_then(|meta| meta.modified()).is_ok_and(|modified| {
-        part_is_stale(Some(modified), std::time::SystemTime::now())
-    });
+    let stale = std::fs::metadata(&part)
+        .and_then(|meta| meta.modified())
+        .is_ok_and(|modified| part_is_stale(Some(modified), std::time::SystemTime::now()));
     if !part_is_live(&part) && stale && std::fs::remove_file(&part).is_ok() {
-        let file = create_part_file(&part)?;
-        register_part(&part);
-        return Ok((file, part));
+        match create_part_file(&part) {
+            Ok(file) => {
+                register_part(&part);
+                return Ok((file, part));
+            }
+            // Another thread raced to recreate `.part` right after removal; fall through to
+            // numbered `.1.part..=.99.part` candidates instead of failing the download.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
     }
     for n in 1..=99u32 {
         let candidate = numbered_part_path(dest, n);

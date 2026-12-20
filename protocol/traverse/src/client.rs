@@ -2,19 +2,20 @@
 //! host's ports on a loopback address once the path is through.
 
 use crate::{
+    Millis,
     crypto::Key,
-    node::{any_dual_stack, unix_now, Node, LOOKUP_DEADLINE, STUN_WAIT},
+    node::{LOOKUP_DEADLINE, Node, STUN_WAIT, any_dual_stack, unix_now},
     punch,
     record::{self, Keys, Nat, Ports, Record, Role},
     stun,
     tunnel::{self, Bridge, State, Tunnel},
-    Millis,
 };
 use std::{
     net::{IpAddr, SocketAddr},
     sync::{
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc, Mutex,
+        mpsc,
     },
     thread,
     time::{Duration, Instant},
@@ -30,7 +31,7 @@ pub struct HostInfo {
     pub ports: Ports,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ClientConfig {
     /// The host's unique id: names the loopback address the tunnel binds.
     pub host_id: String,
@@ -38,6 +39,17 @@ pub struct ClientConfig {
     pub known: Option<HostInfo>,
     pub stun_servers: Vec<String>,
     pub bootstrap: Vec<String>,
+}
+
+impl std::fmt::Debug for ClientConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClientConfig")
+            .field("host_id", &self.host_id)
+            .field("known", &self.known)
+            .field("stun_servers", &self.stun_servers)
+            .field("bootstrap", &self.bootstrap)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,11 +76,7 @@ const COLD_START_RETRY_DELAY: Millis = 3_000;
 const COLD_START_RETRY_WAIT: Millis = 10_000;
 
 const fn max(a: Millis, b: Millis) -> Millis {
-    if a > b {
-        a
-    } else {
-        b
-    }
+    if a > b { a } else { b }
 }
 
 /// The longest [`ClientTunnel`] takes to connect or fail: STUN beside the PC's record in two
@@ -230,9 +238,7 @@ impl ClientTunnel {
             && let Some(tunnel) = self.shared.tunnel.lock().unwrap().as_ref()
             && let State::Closed(reason) = tunnel.state()
         {
-            return Status::Failed(format!(
-                "the connection over the internet ended: {reason}"
-            ));
+            return Status::Failed(format!("the connection over the internet ended: {reason}"));
         }
         status
     }

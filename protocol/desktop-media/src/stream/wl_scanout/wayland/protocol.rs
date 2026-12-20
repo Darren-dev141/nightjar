@@ -1,29 +1,50 @@
 //! Raw Wayland color-management-v1 and linux-dmabuf-v1 wire descriptors, listeners, and connection wrapper.
 
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
 
 use sdl3_sys::everything::*;
 
-use crate::stream::wl_presentation::wayland::{
-    Api, Interface, Message, Proxy, Queue, Shared, SyncFence, DISPLAY_GET_REGISTRY,
-    MARSHAL_FLAG_DESTROY, REGISTRY_BIND,
-};
 use super::super::cm::{PRIMARIES_BT2020, TF_ST2084_PQ};
 use super::super::{ColorSupport, DescriptionInfo, DmabufLog, PqParams};
+use crate::stream::wl_presentation::wayland::{
+    Api, DISPLAY_GET_REGISTRY, Interface, MARSHAL_FLAG_DESTROY, Message, Proxy, Queue,
+    REGISTRY_BIND, Shared, SyncFence,
+};
 
-const fn message(name: &'static CStr, signature: &'static CStr, types: *const *const Interface) -> Message {
-    Message { name: name.as_ptr(), signature: signature.as_ptr(), types }
+const fn message(
+    name: &'static CStr,
+    signature: &'static CStr,
+    types: *const *const Interface,
+) -> Message {
+    Message {
+        name: name.as_ptr(),
+        signature: signature.as_ptr(),
+        types,
+    }
 }
 
-const fn interface(name: &'static CStr, version: c_int, methods: &'static [Message], events: &'static [Message]) -> Interface {
+const fn interface(
+    name: &'static CStr,
+    version: c_int,
+    methods: &'static [Message],
+    events: &'static [Message],
+) -> Interface {
     Interface {
         name: name.as_ptr(),
         version,
         method_count: methods.len() as c_int,
-        methods: if methods.is_empty() { null() } else { methods.as_ptr() },
+        methods: if methods.is_empty() {
+            null()
+        } else {
+            methods.as_ptr()
+        },
         event_count: events.len() as c_int,
-        events: if events.is_empty() { null() } else { events.as_ptr() },
+        events: if events.is_empty() {
+            null()
+        } else {
+            events.as_ptr()
+        },
     }
 }
 
@@ -40,7 +61,11 @@ static CM_REQUESTS: Shared<[Message; 7]> = Shared([
     message(c"get_surface", c"no", CM_SURFACE_TYPES.0.as_ptr()),
     message(c"get_surface_feedback", c"no", CM_FEEDBACK_TYPES.0.as_ptr()),
     message(c"create_icc_creator", c"n", NULLS.0.as_ptr()),
-    message(c"create_parametric_creator", c"n", CM_PARAMS_TYPES.0.as_ptr()),
+    message(
+        c"create_parametric_creator",
+        c"n",
+        CM_PARAMS_TYPES.0.as_ptr(),
+    ),
     message(c"create_windows_scrgb", c"n", NULLS.0.as_ptr()),
 ]);
 static CM_EVENTS: Shared<[Message; 5]> = Shared([
@@ -50,7 +75,12 @@ static CM_EVENTS: Shared<[Message; 5]> = Shared([
     message(c"supported_primaries_named", c"u", NULLS.0.as_ptr()),
     message(c"done", c"", NULLS.0.as_ptr()),
 ]);
-pub(super) static CM_IF: Shared<Interface> = Shared(interface(c"wp_color_manager_v1", 1, &CM_REQUESTS.0, &CM_EVENTS.0));
+pub(super) static CM_IF: Shared<Interface> = Shared(interface(
+    c"wp_color_manager_v1",
+    1,
+    &CM_REQUESTS.0,
+    &CM_EVENTS.0,
+));
 pub(super) const CM_DESTROY: u32 = 0;
 pub(super) const CM_GET_SURFACE: u32 = 2;
 const CM_GET_SURFACE_FEEDBACK: u32 = 3;
@@ -61,7 +91,12 @@ static CM_SURFACE_REQUESTS: Shared<[Message; 3]> = Shared([
     message(c"set_image_description", c"ou", NULLS.0.as_ptr()),
     message(c"unset_image_description", c"", NULLS.0.as_ptr()),
 ]);
-pub(super) static CM_SURFACE_IF: Shared<Interface> = Shared(interface(c"wp_color_management_surface_v1", 1, &CM_SURFACE_REQUESTS.0, &[]));
+pub(super) static CM_SURFACE_IF: Shared<Interface> = Shared(interface(
+    c"wp_color_management_surface_v1",
+    1,
+    &CM_SURFACE_REQUESTS.0,
+    &[],
+));
 pub(super) const SURFACE_DESTROY: u32 = 0;
 pub(super) const SURFACE_SET_IMAGE_DESCRIPTION: u32 = 1;
 
@@ -71,15 +106,32 @@ static CM_FEEDBACK_REQUESTS: Shared<[Message; 3]> = Shared([
     message(c"get_preferred", c"n", IMAGE_TYPES.0.as_ptr()),
     message(c"get_preferred_parametric", c"n", IMAGE_TYPES.0.as_ptr()),
 ]);
-static CM_FEEDBACK_EVENTS: Shared<[Message; 1]> = Shared([message(c"preferred_changed", c"u", NULLS.0.as_ptr())]);
-static CM_FEEDBACK_IF: Shared<Interface> = Shared(interface(c"wp_color_management_surface_feedback_v1", 1, &CM_FEEDBACK_REQUESTS.0, &CM_FEEDBACK_EVENTS.0));
+static CM_FEEDBACK_EVENTS: Shared<[Message; 1]> =
+    Shared([message(c"preferred_changed", c"u", NULLS.0.as_ptr())]);
+static CM_FEEDBACK_IF: Shared<Interface> = Shared(interface(
+    c"wp_color_management_surface_feedback_v1",
+    1,
+    &CM_FEEDBACK_REQUESTS.0,
+    &CM_FEEDBACK_EVENTS.0,
+));
 pub(super) const FEEDBACK_DESTROY: u32 = 0;
 pub(super) const FEEDBACK_GET_PREFERRED: u32 = 1;
 
 static INFO_TYPES: Shared<[*const Interface; 1]> = Shared([&INFO_IF.0]);
-static IMAGE_REQUESTS: Shared<[Message; 2]> = Shared([message(c"destroy", c"", NULLS.0.as_ptr()), message(c"get_information", c"n", INFO_TYPES.0.as_ptr())]);
-static IMAGE_EVENTS: Shared<[Message; 2]> = Shared([message(c"failed", c"us", NULLS.0.as_ptr()), message(c"ready", c"u", NULLS.0.as_ptr())]);
-pub(super) static IMAGE_IF: Shared<Interface> = Shared(interface(c"wp_image_description_v1", 1, &IMAGE_REQUESTS.0, &IMAGE_EVENTS.0));
+static IMAGE_REQUESTS: Shared<[Message; 2]> = Shared([
+    message(c"destroy", c"", NULLS.0.as_ptr()),
+    message(c"get_information", c"n", INFO_TYPES.0.as_ptr()),
+]);
+static IMAGE_EVENTS: Shared<[Message; 2]> = Shared([
+    message(c"failed", c"us", NULLS.0.as_ptr()),
+    message(c"ready", c"u", NULLS.0.as_ptr()),
+]);
+pub(super) static IMAGE_IF: Shared<Interface> = Shared(interface(
+    c"wp_image_description_v1",
+    1,
+    &IMAGE_REQUESTS.0,
+    &IMAGE_EVENTS.0,
+));
 pub(super) const IMAGE_DESTROY: u32 = 0;
 pub(super) const IMAGE_GET_INFORMATION: u32 = 1;
 
@@ -96,7 +148,12 @@ static INFO_EVENTS: Shared<[Message; 11]> = Shared([
     message(c"target_max_cll", c"u", NULLS.0.as_ptr()),
     message(c"target_max_fall", c"u", NULLS.0.as_ptr()),
 ]);
-pub(super) static INFO_IF: Shared<Interface> = Shared(interface(c"wp_image_description_info_v1", 1, &[], &INFO_EVENTS.0));
+pub(super) static INFO_IF: Shared<Interface> = Shared(interface(
+    c"wp_image_description_info_v1",
+    1,
+    &[],
+    &INFO_EVENTS.0,
+));
 
 static PARAMS_REQUESTS: Shared<[Message; 10]> = Shared([
     message(c"create", c"n", IMAGE_TYPES.0.as_ptr()),
@@ -105,31 +162,58 @@ static PARAMS_REQUESTS: Shared<[Message; 10]> = Shared([
     message(c"set_primaries_named", c"u", NULLS.0.as_ptr()),
     message(c"set_primaries", c"iiiiiiii", NULLS.0.as_ptr()),
     message(c"set_luminances", c"uuu", NULLS.0.as_ptr()),
-    message(c"set_mastering_display_primaries", c"iiiiiiii", NULLS.0.as_ptr()),
+    message(
+        c"set_mastering_display_primaries",
+        c"iiiiiiii",
+        NULLS.0.as_ptr(),
+    ),
     message(c"set_mastering_luminance", c"uu", NULLS.0.as_ptr()),
     message(c"set_max_cll", c"u", NULLS.0.as_ptr()),
     message(c"set_max_fall", c"u", NULLS.0.as_ptr()),
 ]);
-static PARAMS_IF: Shared<Interface> = Shared(interface(c"wp_image_description_creator_params_v1", 1, &PARAMS_REQUESTS.0, &[]));
+static PARAMS_IF: Shared<Interface> = Shared(interface(
+    c"wp_image_description_creator_params_v1",
+    1,
+    &PARAMS_REQUESTS.0,
+    &[],
+));
 const PARAMS_CREATE: u32 = 0;
 const PARAMS_SET_TF_NAMED: u32 = 1;
 const PARAMS_SET_PRIMARIES_NAMED: u32 = 3;
 const PARAMS_SET_LUMINANCES: u32 = 5;
 const PARAMS_SET_MAX_CLL: u32 = 8;
 
-static DMABUF_FEEDBACK_TYPES: Shared<[*const Interface; 2]> = Shared([&DMABUF_FEEDBACK_IF.0, null()]);
+static DMABUF_FEEDBACK_TYPES: Shared<[*const Interface; 2]> =
+    Shared([&DMABUF_FEEDBACK_IF.0, null()]);
 static DMABUF_REQUESTS: Shared<[Message; 4]> = Shared([
     message(c"destroy", c"", NULLS.0.as_ptr()),
     message(c"create_params", c"n", NULLS.0.as_ptr()),
-    message(c"get_default_feedback", c"4n", DMABUF_FEEDBACK_TYPES.0.as_ptr()),
-    message(c"get_surface_feedback", c"4no", DMABUF_FEEDBACK_TYPES.0.as_ptr()),
+    message(
+        c"get_default_feedback",
+        c"4n",
+        DMABUF_FEEDBACK_TYPES.0.as_ptr(),
+    ),
+    message(
+        c"get_surface_feedback",
+        c"4no",
+        DMABUF_FEEDBACK_TYPES.0.as_ptr(),
+    ),
 ]);
-static DMABUF_EVENTS: Shared<[Message; 2]> = Shared([message(c"format", c"u", NULLS.0.as_ptr()), message(c"modifier", c"3uuu", NULLS.0.as_ptr())]);
-pub(super) static DMABUF_IF: Shared<Interface> = Shared(interface(c"zwp_linux_dmabuf_v1", 4, &DMABUF_REQUESTS.0, &DMABUF_EVENTS.0));
+static DMABUF_EVENTS: Shared<[Message; 2]> = Shared([
+    message(c"format", c"u", NULLS.0.as_ptr()),
+    message(c"modifier", c"3uuu", NULLS.0.as_ptr()),
+]);
+pub(super) static DMABUF_IF: Shared<Interface> = Shared(interface(
+    c"zwp_linux_dmabuf_v1",
+    4,
+    &DMABUF_REQUESTS.0,
+    &DMABUF_EVENTS.0,
+));
 pub(super) const DMABUF_DESTROY: u32 = 0;
 pub(super) const DMABUF_GET_SURFACE_FEEDBACK: u32 = 3;
 
-static DMABUF_FEEDBACK_REQUESTS: Shared<[Message; 1]> = Shared([message(c"destroy", c"", NULLS.0.as_ptr())]);
+static DMABUF_FEEDBACK_REQUESTS: Shared<[Message; 1]> =
+    Shared([message(c"destroy", c"", NULLS.0.as_ptr())]);
 static DMABUF_FEEDBACK_EVENTS: Shared<[Message; 7]> = Shared([
     message(c"done", c"", NULLS.0.as_ptr()),
     message(c"format_table", c"hu", NULLS.0.as_ptr()),
@@ -139,7 +223,12 @@ static DMABUF_FEEDBACK_EVENTS: Shared<[Message; 7]> = Shared([
     message(c"tranche_formats", c"a", NULLS.0.as_ptr()),
     message(c"tranche_flags", c"u", NULLS.0.as_ptr()),
 ]);
-pub(super) static DMABUF_FEEDBACK_IF: Shared<Interface> = Shared(interface(c"zwp_linux_dmabuf_feedback_v1", 4, &DMABUF_FEEDBACK_REQUESTS.0, &DMABUF_FEEDBACK_EVENTS.0));
+pub(super) static DMABUF_FEEDBACK_IF: Shared<Interface> = Shared(interface(
+    c"zwp_linux_dmabuf_feedback_v1",
+    4,
+    &DMABUF_FEEDBACK_REQUESTS.0,
+    &DMABUF_FEEDBACK_EVENTS.0,
+));
 pub(super) const DMABUF_FEEDBACK_DESTROY: u32 = 0;
 const TRANCHE_SCANOUT: u32 = 1;
 
@@ -248,26 +337,47 @@ pub(super) struct DmabufData {
 // which stays allocated until after its proxy is destroyed; libwayland calls them from the
 // dispatch of our private queue, on the thread dispatching it, never at the same time as
 // anything else touching the allocation.
-unsafe extern "C" fn registry_global(data: Data, _: *mut Proxy, name: u32, interface: *const c_char, version: u32) {
+unsafe extern "C" fn registry_global(
+    data: Data,
+    _: *mut Proxy,
+    name: u32,
+    interface: *const c_char,
+    version: u32,
+) {
     // SAFETY: `interface` is a NUL-terminated string from libwayland.
-    let interface = unsafe { CStr::from_ptr(interface) }.to_string_lossy().into_owned();
+    let interface = unsafe { CStr::from_ptr(interface) }
+        .to_string_lossy()
+        .into_owned();
     // SAFETY: `data` points to `Conn::registry_data`, mutated sequentially on our private queue.
-    unsafe { (*data.cast::<RegistryData>()).globals.push((name, interface, version)) };
+    unsafe {
+        (*data.cast::<RegistryData>())
+            .globals
+            .push((name, interface, version))
+    };
 }
 unsafe extern "C" fn ignore_u(_: Data, _: *mut Proxy, _: u32) {}
 unsafe extern "C" fn ignore_uuu(_: Data, _: *mut Proxy, _: u32, _: u32, _: u32) {}
 unsafe extern "C" fn ignore_array(_: Data, _: *mut Proxy, _: *mut WlArray) {}
 unsafe extern "C" fn cm_intent(data: Data, _: *mut Proxy, value: u32) {
-    ColorSupport::add(unsafe { &mut (*data.cast::<CmData>()).support.intents }, value);
+    ColorSupport::add(
+        unsafe { &mut (*data.cast::<CmData>()).support.intents },
+        value,
+    );
 }
 unsafe extern "C" fn cm_feature(data: Data, _: *mut Proxy, value: u32) {
-    ColorSupport::add(unsafe { &mut (*data.cast::<CmData>()).support.features }, value);
+    ColorSupport::add(
+        unsafe { &mut (*data.cast::<CmData>()).support.features },
+        value,
+    );
 }
 unsafe extern "C" fn cm_tf(data: Data, _: *mut Proxy, value: u32) {
     ColorSupport::add(unsafe { &mut (*data.cast::<CmData>()).support.tfs }, value);
 }
 unsafe extern "C" fn cm_primaries(data: Data, _: *mut Proxy, value: u32) {
-    ColorSupport::add(unsafe { &mut (*data.cast::<CmData>()).support.primaries }, value);
+    ColorSupport::add(
+        unsafe { &mut (*data.cast::<CmData>()).support.primaries },
+        value,
+    );
 }
 unsafe extern "C" fn cm_done(data: Data, _: *mut Proxy) {
     unsafe { (*data.cast::<CmData>()).done = true };
@@ -276,8 +386,18 @@ unsafe extern "C" fn preferred_changed(data: Data, _: *mut Proxy, _identity: u32
     unsafe { (*data.cast::<ChangedData>()).changed = true };
 }
 unsafe extern "C" fn image_failed(data: Data, _: *mut Proxy, cause: u32, message: *const c_char) {
-    let message = if message.is_null() { String::new() } else { unsafe { CStr::from_ptr(message) }.to_string_lossy().into_owned() };
-    unsafe { (*data.cast::<ImageData>()).state = Some(Err(format!("the compositor refused the description (cause {cause}: {message})"))) };
+    let message = if message.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(message) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    unsafe {
+        (*data.cast::<ImageData>()).state = Some(Err(format!(
+            "the compositor refused the description (cause {cause}: {message})"
+        )))
+    };
 }
 unsafe extern "C" fn image_ready(data: Data, _: *mut Proxy, _identity: u32) {
     unsafe { (*data.cast::<ImageData>()).state = Some(Ok(())) };
@@ -295,7 +415,18 @@ unsafe extern "C" fn info_icc(data: Data, _: *mut Proxy, fd: i32, _size: u32) {
     unsafe { libc::close(fd) };
 }
 #[allow(clippy::too_many_arguments)]
-unsafe extern "C" fn info_primaries(data: Data, _: *mut Proxy, rx: i32, ry: i32, gx: i32, gy: i32, bx: i32, by: i32, wx: i32, wy: i32) {
+unsafe extern "C" fn info_primaries(
+    data: Data,
+    _: *mut Proxy,
+    rx: i32,
+    ry: i32,
+    gx: i32,
+    gy: i32,
+    bx: i32,
+    by: i32,
+    wx: i32,
+    wy: i32,
+) {
     info(data).info.primaries = Some([rx, ry, gx, gy, bx, by, wx, wy]);
 }
 unsafe extern "C" fn info_primaries_named(data: Data, _: *mut Proxy, value: u32) {
@@ -307,11 +438,29 @@ unsafe extern "C" fn info_tf_power(data: Data, _: *mut Proxy, value: u32) {
 unsafe extern "C" fn info_tf_named(data: Data, _: *mut Proxy, value: u32) {
     info(data).info.tf_named = Some(value);
 }
-unsafe extern "C" fn info_luminances(data: Data, _: *mut Proxy, min: u32, max: u32, reference: u32) {
+unsafe extern "C" fn info_luminances(
+    data: Data,
+    _: *mut Proxy,
+    min: u32,
+    max: u32,
+    reference: u32,
+) {
     info(data).info.luminances = Some((min, max, reference));
 }
 #[allow(clippy::too_many_arguments)]
-unsafe extern "C" fn info_target_primaries(_: Data, _: *mut Proxy, _: i32, _: i32, _: i32, _: i32, _: i32, _: i32, _: i32, _: i32) {}
+unsafe extern "C" fn info_target_primaries(
+    _: Data,
+    _: *mut Proxy,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+) {
+}
 unsafe extern "C" fn info_target_luminance(data: Data, _: *mut Proxy, min: u32, max: u32) {
     info(data).info.target_luminance = Some((min, max));
 }
@@ -343,7 +492,12 @@ unsafe extern "C" fn feedback_format_table(data: Data, _: *mut Proxy, fd: i32, s
                     .as_chunks::<16>()
                     .0
                     .iter()
-                    .map(|entry| (u32::from_ne_bytes(entry[..4].try_into().unwrap()), u64::from_ne_bytes(entry[8..].try_into().unwrap())))
+                    .map(|entry| {
+                        (
+                            u32::from_ne_bytes(entry[..4].try_into().unwrap()),
+                            u64::from_ne_bytes(entry[8..].try_into().unwrap()),
+                        )
+                    })
                     .collect();
                 libc::munmap(map, size);
             }
@@ -354,15 +508,24 @@ unsafe extern "C" fn feedback_format_table(data: Data, _: *mut Proxy, fd: i32, s
 }
 unsafe extern "C" fn feedback_tranche_done(data: Data, _: *mut Proxy) {
     let data = dmabuf(data);
-    let formats = data.indices.drain(..).filter_map(|index| data.table.get(usize::from(index)).copied()).collect();
-    data.tranches.push((data.flags & TRANCHE_SCANOUT != 0, formats));
+    let formats = data
+        .indices
+        .drain(..)
+        .filter_map(|index| data.table.get(usize::from(index)).copied())
+        .collect();
+    data.tranches
+        .push((data.flags & TRANCHE_SCANOUT != 0, formats));
     data.flags = 0;
 }
 unsafe extern "C" fn feedback_tranche_formats(data: Data, _: *mut Proxy, array: *mut WlArray) {
     // SAFETY: libwayland's array of u16 indices, valid during the call.
     let indices = unsafe {
         let array = &*array;
-        if array.data.is_null() { &[][..] } else { std::slice::from_raw_parts(array.data.cast::<u16>(), array.size / 2) }
+        if array.data.is_null() {
+            &[][..]
+        } else {
+            std::slice::from_raw_parts(array.data.cast::<u16>(), array.size / 2)
+        }
     };
     dmabuf(data).indices.extend_from_slice(indices);
 }
@@ -370,10 +533,24 @@ unsafe extern "C" fn feedback_tranche_flags(data: Data, _: *mut Proxy, flags: u3
     dmabuf(data).flags = flags;
 }
 
-static REGISTRY_LISTENER: RegistryListener = RegistryListener { global: registry_global, global_remove: ignore_u };
-pub(super) static CM_LISTENER: CmListener = CmListener { intent: cm_intent, feature: cm_feature, tf: cm_tf, primaries: cm_primaries, done: cm_done };
-static CHANGED_LISTENER: ChangedListener = ChangedListener { changed: preferred_changed };
-pub(super) static IMAGE_LISTENER: ImageListener = ImageListener { failed: image_failed, ready: image_ready };
+static REGISTRY_LISTENER: RegistryListener = RegistryListener {
+    global: registry_global,
+    global_remove: ignore_u,
+};
+pub(super) static CM_LISTENER: CmListener = CmListener {
+    intent: cm_intent,
+    feature: cm_feature,
+    tf: cm_tf,
+    primaries: cm_primaries,
+    done: cm_done,
+};
+static CHANGED_LISTENER: ChangedListener = ChangedListener {
+    changed: preferred_changed,
+};
+pub(super) static IMAGE_LISTENER: ImageListener = ImageListener {
+    failed: image_failed,
+    ready: image_ready,
+};
 pub(super) static INFO_LISTENER: InfoListener = InfoListener {
     done: info_done,
     icc_file: info_icc,
@@ -387,7 +564,10 @@ pub(super) static INFO_LISTENER: InfoListener = InfoListener {
     target_max_cll: info_target_max_cll,
     target_max_fall: ignore_u,
 };
-pub(super) static DMABUF_LISTENER: DmabufListener = DmabufListener { format: ignore_u, modifier: ignore_uuu };
+pub(super) static DMABUF_LISTENER: DmabufListener = DmabufListener {
+    format: ignore_u,
+    modifier: ignore_uuu,
+};
 pub(super) static DMABUF_FEEDBACK_LISTENER: DmabufFeedbackListener = DmabufFeedbackListener {
     done: feedback_done,
     format_table: feedback_format_table,
@@ -428,7 +608,11 @@ impl Conn {
         Self::begin_with_api(Api::load()?, display, surface)
     }
 
-    pub(super) fn begin_with_api(api: Api, display: *mut c_void, surface: *mut Proxy) -> Result<Self, String> {
+    pub(super) fn begin_with_api(
+        api: Api,
+        display: *mut c_void,
+        surface: *mut Proxy,
+    ) -> Result<Self, String> {
         let api = Box::new(api);
         // SAFETY: live display; every object made here belongs to the private queue, and any
         // early return after constructing `Conn` tears down via `Conn::drop`.
@@ -437,7 +621,9 @@ impl Conn {
             if queue.is_null() {
                 return Err("no Wayland event queue".into());
             }
-            let registry_data = Box::into_raw(Box::new(RegistryData { globals: Vec::new() }));
+            let registry_data = Box::into_raw(Box::new(RegistryData {
+                globals: Vec::new(),
+            }));
             let mut conn = Conn {
                 api,
                 display,
@@ -453,7 +639,14 @@ impl Conn {
             }
             (conn.api.set_queue)(wrapper, queue);
             let version = (conn.api.get_version)(wrapper);
-            conn.registry = (conn.api.marshal_flags)(wrapper, DISPLAY_GET_REGISTRY, conn.api.registry_interface, version, 0, null_mut::<c_void>());
+            conn.registry = (conn.api.marshal_flags)(
+                wrapper,
+                DISPLAY_GET_REGISTRY,
+                conn.api.registry_interface,
+                version,
+                0,
+                null_mut::<c_void>(),
+            );
             (conn.api.wrapper_destroy)(wrapper);
             if conn.registry.is_null() {
                 return Err("no Wayland registry".into());
@@ -502,19 +695,40 @@ impl Conn {
     ///
     /// # Safety
     /// `self.registry` must be live and `interface` a valid Wayland interface descriptor.
-    pub(super) unsafe fn bind(&self, interface: &'static Interface, max_version: u32) -> Option<*mut Proxy> {
+    pub(super) unsafe fn bind(
+        &self,
+        interface: &'static Interface,
+        max_version: u32,
+    ) -> Option<*mut Proxy> {
         // SAFETY: a static NUL-terminated name.
         let wanted = unsafe { CStr::from_ptr(interface.name) }.to_str().ok()?;
         let &(name, _, version) = self.globals().iter().find(|(_, have, _)| have == wanted)?;
         let version = version.min(max_version);
         // SAFETY: our live registry; wl_registry.bind's "usun".
-        let bound = unsafe { (self.api.marshal_flags)(self.registry, REGISTRY_BIND, interface, version, 0, name, interface.name, version, null_mut::<c_void>()) };
+        let bound = unsafe {
+            (self.api.marshal_flags)(
+                self.registry,
+                REGISTRY_BIND,
+                interface,
+                version,
+                0,
+                name,
+                interface.name,
+                version,
+                null_mut::<c_void>(),
+            )
+        };
         (!bound.is_null()).then_some(bound)
     }
 
     /// # Safety
     /// `proxy` must be live and `listener`/`data` valid for its interface and lifetime.
-    pub(super) unsafe fn listen<L>(&self, proxy: *mut Proxy, listener: &'static L, data: *mut c_void) {
+    pub(super) unsafe fn listen<L>(
+        &self,
+        proxy: *mut Proxy,
+        listener: &'static L,
+        data: *mut c_void,
+    ) {
         // SAFETY: a live proxy of ours and the listener table of its interface.
         unsafe { (self.api.add_listener)(proxy, (listener as *const L).cast(), data) };
     }
@@ -535,7 +749,11 @@ impl Conn {
         unsafe {
             if (self.api.prepare_read_queue)(self.display, self.queue) == 0 {
                 (self.api.flush)(self.display);
-                let mut fd = libc::pollfd { fd: (self.api.get_fd)(self.display), events: libc::POLLIN, revents: 0 };
+                let mut fd = libc::pollfd {
+                    fd: (self.api.get_fd)(self.display),
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
                 if libc::poll(&mut fd, 1, 0) > 0 && fd.revents & libc::POLLIN != 0 {
                     (self.api.read_events)(self.display);
                 } else {
@@ -555,7 +773,15 @@ impl Conn {
     pub(super) fn destroy(&self, proxy: *mut Proxy, opcode: u32) {
         if !proxy.is_null() {
             // SAFETY: a live proxy of ours, destroyed once.
-            unsafe { (self.api.marshal_flags)(proxy, opcode, null(), (self.api.get_version)(proxy), MARSHAL_FLAG_DESTROY) };
+            unsafe {
+                (self.api.marshal_flags)(
+                    proxy,
+                    opcode,
+                    null(),
+                    (self.api.get_version)(proxy),
+                    MARSHAL_FLAG_DESTROY,
+                )
+            };
         }
     }
 }
@@ -588,7 +814,11 @@ impl<T: Default> Object<T> {
     /// # Safety
     /// `proxy` must be null or live on `conn` and match `listener`'s interface; the owner must
     /// destroy `proxy` before dropping `Object`.
-    pub(super) unsafe fn new<L>(conn: &Conn, proxy: *mut Proxy, listener: &'static L) -> Option<Self> {
+    pub(super) unsafe fn new<L>(
+        conn: &Conn,
+        proxy: *mut Proxy,
+        listener: &'static L,
+    ) -> Option<Self> {
         if proxy.is_null() {
             return None;
         }
@@ -616,8 +846,10 @@ impl<T> Drop for Object<T> {
 /// # Safety
 /// `conn` must hold a live Wayland display and registry.
 pub(super) unsafe fn manager(conn: &Conn) -> Result<Object<CmData>, String> {
-    let proxy = unsafe { conn.bind(&CM_IF.0, 1) }.ok_or("the compositor offers no wp_color_manager_v1")?;
-    let manager = unsafe { Object::<CmData>::new(conn, proxy, &CM_LISTENER) }.ok_or("wp_color_manager_v1 could not be bound")?;
+    let proxy =
+        unsafe { conn.bind(&CM_IF.0, 1) }.ok_or("the compositor offers no wp_color_manager_v1")?;
+    let manager = unsafe { Object::<CmData>::new(conn, proxy, &CM_LISTENER) }
+        .ok_or("wp_color_manager_v1 could not be bound")?;
     let data = manager.data();
     // SAFETY: `data` stays heap-pinned until `manager` drops after proxy destruction, read between dispatches.
     if !conn.roundtrip() || !unsafe { (*data).done } {
@@ -629,32 +861,94 @@ pub(super) unsafe fn manager(conn: &Conn) -> Result<Object<CmData>, String> {
 
 /// # Safety
 /// `conn` and `manager` must be live Wayland objects on the same queue.
-pub(super) unsafe fn color_feedback(conn: &Conn, manager: &Object<CmData>) -> Result<Object<ChangedData>, String> {
+pub(super) unsafe fn color_feedback(
+    conn: &Conn,
+    manager: &Object<CmData>,
+) -> Result<Object<ChangedData>, String> {
     // SAFETY: a live manager; get_surface_feedback's "no" with SDL's surface.
-    let proxy = unsafe { (conn.api.marshal_flags)(manager.proxy, CM_GET_SURFACE_FEEDBACK, &CM_FEEDBACK_IF.0, conn.version(manager.proxy), 0, null_mut::<c_void>(), conn.surface) };
-    unsafe { Object::new(conn, proxy, &CHANGED_LISTENER) }.ok_or_else(|| "no colour surface feedback".into())
+    let proxy = unsafe {
+        (conn.api.marshal_flags)(
+            manager.proxy,
+            CM_GET_SURFACE_FEEDBACK,
+            &CM_FEEDBACK_IF.0,
+            conn.version(manager.proxy),
+            0,
+            null_mut::<c_void>(),
+            conn.surface,
+        )
+    };
+    unsafe { Object::new(conn, proxy, &CHANGED_LISTENER) }
+        .ok_or_else(|| "no colour surface feedback".into())
 }
 
 /// Asks for a PQ BT.2020 description with `params`' luminances; its ready or failed comes later.
 ///
 /// # Safety
 /// `conn` and `manager` must be live, with features checked by `hdr_label`.
-pub(super) unsafe fn create_pq(conn: &Conn, manager: &Object<CmData>, params: PqParams) -> Result<Object<ImageData>, String> {
+pub(super) unsafe fn create_pq(
+    conn: &Conn,
+    manager: &Object<CmData>,
+    params: PqParams,
+) -> Result<Object<ImageData>, String> {
     let version = conn.version(manager.proxy);
     // SAFETY: a live manager whose features `hdr_label` checked; each request's signature.
     unsafe {
-        let creator = (conn.api.marshal_flags)(manager.proxy, CM_CREATE_PARAMETRIC_CREATOR, &PARAMS_IF.0, version, 0, null_mut::<c_void>());
+        let creator = (conn.api.marshal_flags)(
+            manager.proxy,
+            CM_CREATE_PARAMETRIC_CREATOR,
+            &PARAMS_IF.0,
+            version,
+            0,
+            null_mut::<c_void>(),
+        );
         if creator.is_null() {
             return Err("no parametric creator".into());
         }
-        (conn.api.marshal_flags)(creator, PARAMS_SET_TF_NAMED, null(), version, 0, TF_ST2084_PQ);
-        (conn.api.marshal_flags)(creator, PARAMS_SET_PRIMARIES_NAMED, null(), version, 0, PRIMARIES_BT2020);
-        (conn.api.marshal_flags)(creator, PARAMS_SET_LUMINANCES, null(), version, 0, params.min_lum, params.max_lum, params.reference);
+        (conn.api.marshal_flags)(
+            creator,
+            PARAMS_SET_TF_NAMED,
+            null(),
+            version,
+            0,
+            TF_ST2084_PQ,
+        );
+        (conn.api.marshal_flags)(
+            creator,
+            PARAMS_SET_PRIMARIES_NAMED,
+            null(),
+            version,
+            0,
+            PRIMARIES_BT2020,
+        );
+        (conn.api.marshal_flags)(
+            creator,
+            PARAMS_SET_LUMINANCES,
+            null(),
+            version,
+            0,
+            params.min_lum,
+            params.max_lum,
+            params.reference,
+        );
         if params.max_cll > 0 {
-            (conn.api.marshal_flags)(creator, PARAMS_SET_MAX_CLL, null(), version, 0, params.max_cll);
+            (conn.api.marshal_flags)(
+                creator,
+                PARAMS_SET_MAX_CLL,
+                null(),
+                version,
+                0,
+                params.max_cll,
+            );
         }
         // create is the creator's destructor.
-        let proxy = (conn.api.marshal_flags)(creator, PARAMS_CREATE, &IMAGE_IF.0, version, MARSHAL_FLAG_DESTROY, null_mut::<c_void>());
+        let proxy = (conn.api.marshal_flags)(
+            creator,
+            PARAMS_CREATE,
+            &IMAGE_IF.0,
+            version,
+            MARSHAL_FLAG_DESTROY,
+            null_mut::<c_void>(),
+        );
         Object::new(conn, proxy, &IMAGE_LISTENER).ok_or_else(|| "no image description".into())
     }
 }
@@ -735,7 +1029,9 @@ mod tests {
             let iface = if interface.is_null() {
                 ""
             } else {
-                unsafe { CStr::from_ptr((*interface).name) }.to_str().unwrap_or("")
+                unsafe { CStr::from_ptr((*interface).name) }
+                    .to_str()
+                    .unwrap_or("")
             };
             with_world(|w| {
                 if (iface == "wl_registry" && w.fail_at == Some("registry"))
@@ -753,7 +1049,8 @@ mod tests {
             data: *mut c_void,
         ) -> c_int {
             with_world(|w| {
-                w.listeners.insert(proxy as usize, ListenerPtrs(listener, data));
+                w.listeners
+                    .insert(proxy as usize, ListenerPtrs(listener, data));
             });
             0
         }
@@ -791,12 +1088,17 @@ mod tests {
                 ..Default::default()
             });
             assert!(Conn::begin_with_api(make_api(), display, surface).is_err());
-            assert_eq!(with_world(|w| w.queue_destroys), expect_queue_destroy, "stage {stage}");
+            assert_eq!(
+                with_world(|w| w.queue_destroys),
+                expect_queue_destroy,
+                "stage {stage}"
+            );
         }
 
         // 2. Move `Conn` & `Object<T>` by value before and between dispatches.
         *WORLD.lock().unwrap_or_else(|e| e.into_inner()) = Some(StubWorld::default());
-        let conn = Conn::begin_with_api(make_api(), display, surface).expect("Conn::begin_with_api");
+        let conn =
+            Conn::begin_with_api(make_api(), display, surface).expect("Conn::begin_with_api");
         let conn = Vec::from([conn]).pop().expect("moved Conn");
 
         // `registry` is proxy #1, `sync` is proxy #2.
@@ -841,17 +1143,14 @@ mod tests {
         assert!(unsafe { (*cm.data()).done });
 
         let dmabuf_proxy: *mut Proxy = std::ptr::without_provenance_mut(4);
-        let dmabuf = unsafe { Object::<DmabufData>::new(&conn, dmabuf_proxy, &DMABUF_FEEDBACK_LISTENER) }
-            .expect("dmabuf obj");
+        let dmabuf =
+            unsafe { Object::<DmabufData>::new(&conn, dmabuf_proxy, &DMABUF_FEEDBACK_LISTENER) }
+                .expect("dmabuf obj");
         let dmabuf = Vec::from([dmabuf]).pop().expect("moved Object<DmabufData>");
         let dmabuf_ptrs = with_world(|w| w.listeners[&(dmabuf.proxy as usize)]);
         let dmabuf_table = unsafe { &*dmabuf_ptrs.0.cast::<DmabufFeedbackListener>() };
         unsafe {
-            (dmabuf_table.tranche_flags)(
-                dmabuf_ptrs.1,
-                dmabuf.proxy,
-                TRANCHE_SCANOUT,
-            );
+            (dmabuf_table.tranche_flags)(dmabuf_ptrs.1, dmabuf.proxy, TRANCHE_SCANOUT);
             (dmabuf_table.done)(dmabuf_ptrs.1, dmabuf.proxy);
         }
 
@@ -866,7 +1165,9 @@ mod tests {
         }
 
         // Null proxy produces `None` without leaking.
-        assert!(unsafe { Object::<ChangedData>::new(&conn, null_mut(), &CHANGED_LISTENER) }.is_none());
+        assert!(
+            unsafe { Object::<ChangedData>::new(&conn, null_mut(), &CHANGED_LISTENER) }.is_none()
+        );
 
         // Destroy proxies before dropping `Object`s and `Conn`.
         conn.destroy(cm.proxy, CM_DESTROY);
@@ -880,7 +1181,10 @@ mod tests {
             assert_eq!(w.queue_destroys, 1);
             assert_eq!(w.destroyed_before_queue, w.destroyed_proxies.len());
             for id in [1usize, 2, 3, 4] {
-                assert!(w.destroyed_proxies.contains(&id), "proxy {id} was not destroyed");
+                assert!(
+                    w.destroyed_proxies.contains(&id),
+                    "proxy {id} was not destroyed"
+                );
             }
         });
     }

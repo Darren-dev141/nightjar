@@ -311,7 +311,11 @@ fn present(rig: &Rig, texture: &mut VideoTexture, decoded: &Decoded) -> Vec<f32>
             SDL_PROP_TEXTURE_CREATE_COLORSPACE_NUMBER,
             SDL_COLORSPACE_SRGB_LINEAR.0 as i64,
         );
-        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER, i64::from(width));
+        SDL_SetNumberProperty(
+            props,
+            SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER,
+            i64::from(width),
+        );
         SDL_SetNumberProperty(
             props,
             SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER,
@@ -421,7 +425,9 @@ fn picture(rig: &Rig, case: &Case, hardware: Hardware, look: Look) -> Result<Vec
             (true, true) => AV_PIX_FMT_P410LE,
         };
         // SAFETY: The live Vulkan frame.
-        let format = unsafe { crate::vulkan_video::sw_format(frame.raw_ptr().expect("test frame has AVFrame")) };
+        let format = unsafe {
+            crate::vulkan_video::sw_format(frame.raw_ptr().expect("test frame has AVFrame"))
+        };
         assert_eq!(
             format, expected,
             "{}: the frames context is not in the two-plane format the device was checked for",
@@ -474,10 +480,25 @@ fn the_vulkan_picture_matches_the_software_picture_on_the_fixtures() {
                 );
             }
             let (max, rms, mean) = compare(&software, &vulkan, look.hdr);
-            println!("{} {}: max {max:.5} ({:.2} codes), rms {rms:.6}, mean {mean:+.2e} (encoded RGB, Vulkan against software)", case.name, look.name, max * 255.0);
+            println!(
+                "{} {}: max {max:.5} ({:.2} codes), rms {rms:.6}, mean {mean:+.2e} (encoded RGB, Vulkan against software)",
+                case.name,
+                look.name,
+                max * 255.0
+            );
             let (limit, rms_limit) = bounds(case.ten);
-            assert!(max < limit && rms < rms_limit, "{} {}: the Vulkan picture differs from the software picture: max {max} (limit {limit}), rms {rms} (limit {rms_limit})", case.name, look.name);
-            assert!(mean.abs() < MEAN_LIMIT, "{} {}: the Vulkan picture is {mean:+.2e} off the software picture on average (limit {MEAN_LIMIT:.2e})", case.name, look.name);
+            assert!(
+                max < limit && rms < rms_limit,
+                "{} {}: the Vulkan picture differs from the software picture: max {max} (limit {limit}), rms {rms} (limit {rms_limit})",
+                case.name,
+                look.name
+            );
+            assert!(
+                mean.abs() < MEAN_LIMIT,
+                "{} {}: the Vulkan picture is {mean:+.2e} off the software picture on average (limit {MEAN_LIMIT:.2e})",
+                case.name,
+                look.name
+            );
             ran.push(format!("{} {}", case.name, look.name));
             previous = Some(software);
         }
@@ -493,13 +514,29 @@ fn the_vulkan_picture_matches_the_software_picture_on_the_fixtures() {
 /// The packed 8-bit HEVC fixture (128x128, 128x64 shown) decoded by VAAPI, mapped into the
 /// renderer's Vulkan device when `map`, else in memory; the decoder lives as long as the picture.
 fn packed_picture(rig: &Rig, map: bool) -> Result<(VideoDecoder, media::Frame), String> {
-    let vaapi_node = if map { media::vaapi_node(Hardware::Auto(rig.device(), None)) } else { media::VaapiNode::Default };
-    let pictures = Pictures { ten_bit: false, chroma444: false, packed: true, waiting: 0, vaapi_node, width: 128, height: 128, probe_only: false };
+    let vaapi_node = if map {
+        media::vaapi_node(Hardware::Auto(rig.device(), None))
+    } else {
+        media::VaapiNode::Default
+    };
+    let pictures = Pictures {
+        ten_bit: false,
+        chroma444: false,
+        packed: true,
+        waiting: 0,
+        vaapi_node,
+        width: 128,
+        height: 128,
+        probe_only: false,
+    };
     let mut decoder = VideoDecoder::open_for(Codec::Hevc, pictures, Hardware::Vaapi, 1, true)?;
     if map && !decoder.map_to_vulkan(rig.device()) {
         return Err("VAAPI pictures are not mapped into Vulkan on this device".into());
     }
-    let status = decoder.send(include_bytes!("../../../../app/src/main/assets/packed444/hevc-8.bin"), 0);
+    let status = decoder.send(
+        include_bytes!("../../../../app/src/main/assets/packed444/hevc-8.bin"),
+        0,
+    );
     if status < 0 {
         return Err(format!("the decoder rejected the fixture ({status})"));
     }
@@ -511,7 +548,13 @@ fn packed_picture(rig: &Rig, map: bool) -> Result<(VideoDecoder, media::Frame), 
 
 fn packed_decoded(frame: media::Frame) -> Decoded {
     let mut decoded = decoded(frame, &cases()[0]);
-    decoded.setup = VideoSetup { format: VIDEO_FORMAT_H265, chroma_packing: 2, logical_width: 128, logical_height: 64, ..decoded.setup };
+    decoded.setup = VideoSetup {
+        format: VIDEO_FORMAT_H265,
+        chroma_packing: 2,
+        logical_width: 128,
+        logical_height: 64,
+        ..decoded.setup
+    };
     decoded
 }
 
@@ -524,9 +567,17 @@ fn packed_pictures_are_rebuilt_from_their_vulkan_planes() {
     let _lock = gpu_lock();
     let rig = Rig::new();
     // The probe's VAAPI pictures are mapped, so its pixel check is the planes path's.
-    let (_decoder, mapped) = packed_picture(&rig, true).unwrap_or_else(|e| panic!("mapped VAAPI: {e}"));
-    assert_eq!(mapped.info().kind, media::FRAME_VULKAN, "a mapped packed picture is a Vulkan image");
-    for hardware in [Hardware::Auto(rig.device(), None), Hardware::Vulkan(rig.device())] {
+    let (_decoder, mapped) =
+        packed_picture(&rig, true).unwrap_or_else(|e| panic!("mapped VAAPI: {e}"));
+    assert_eq!(
+        mapped.info().kind,
+        media::FRAME_VULKAN,
+        "a mapped packed picture is a Vulkan image"
+    );
+    for hardware in [
+        Hardware::Auto(rig.device(), None),
+        Hardware::Vulkan(rig.device()),
+    ] {
         let modes = crate::stream::packed444::probe(rig.renderer, hardware);
         println!("{hardware:?}: {modes:?}");
         let modes = match modes {
@@ -537,19 +588,29 @@ fn packed_pictures_are_rebuilt_from_their_vulkan_planes() {
             }
             Err(error) => panic!("{hardware:?}: {error}"),
         };
-        assert!(modes & 0b11 == 0b11, "{hardware:?}: HEVC 8- and 10-bit must rebuild ({modes:#06b})");
+        assert!(
+            modes & 0b11 == 0b11,
+            "{hardware:?}: HEVC 8- and 10-bit must rebuild ({modes:#06b})"
+        );
     }
     let mut planes = VideoTexture::default();
     let from_planes = present(&rig, &mut planes, &packed_decoded(mapped));
-    assert!(planes.packed_from_planes(), "the presenter rebuilt the mapped picture from its planes");
-    let (_memory_decoder, memory) = packed_picture(&rig, false).unwrap_or_else(|e| panic!("VAAPI in memory: {e}"));
+    assert!(
+        planes.packed_from_planes(),
+        "the presenter rebuilt the mapped picture from its planes"
+    );
+    let (_memory_decoder, memory) =
+        packed_picture(&rig, false).unwrap_or_else(|e| panic!("VAAPI in memory: {e}"));
     assert_ne!(memory.info().kind, media::FRAME_VULKAN);
     let mut copied = VideoTexture::default();
     let from_memory = present(&rig, &mut copied, &packed_decoded(memory));
     assert!(!copied.packed_from_planes());
     let (max, rms, _) = compare(&from_memory, &from_planes, false);
     println!("packed planes against memory: max {max:.5}, rms {rms:.6}");
-    assert!(max < 1.0 / 255.0, "the planes picture differs from the memory one: max {max}, rms {rms}");
+    assert!(
+        max < 1.0 / 255.0,
+        "the planes picture differs from the memory one: max {max}, rms {rms}"
+    );
 }
 
 /// More pictures than the planes' copy slots, from one decoder into one texture as in a stream:
@@ -607,9 +668,22 @@ fn a_sequence_of_vulkan_pictures_reuses_the_copy_slots_and_stays_the_software_pi
 /// A VAAPI decoder of `case` whose pictures are mapped into the renderer's Vulkan device
 /// (`vulkan_video::VaapiMap`), and its first picture, tagged with `look`.
 #[cfg(target_os = "linux")]
-fn mapped_vaapi(rig: &Rig, case: &Case, look: Look) -> Result<(VideoDecoder, media::Frame), String> {
+fn mapped_vaapi(
+    rig: &Rig,
+    case: &Case,
+    look: Look,
+) -> Result<(VideoDecoder, media::Frame), String> {
     let vaapi_node = media::vaapi_node(Hardware::Auto(rig.device(), None));
-    let pictures = Pictures { ten_bit: case.ten, chroma444: false, packed: false, waiting: 0, vaapi_node, width: case.size.max(0) as u32, height: case.size.max(0) as u32, probe_only: false };
+    let pictures = Pictures {
+        ten_bit: case.ten,
+        chroma444: false,
+        packed: false,
+        waiting: 0,
+        vaapi_node,
+        width: case.size.max(0) as u32,
+        height: case.size.max(0) as u32,
+        probe_only: false,
+    };
     let mut decoder = VideoDecoder::open_for(case.codec, pictures, Hardware::Vaapi, 1, true)?;
     if !decoder.map_to_vulkan(rig.device()) {
         return Err("VAAPI pictures are not mapped into Vulkan on this device".into());
@@ -630,8 +704,15 @@ fn mapped_vaapi(rig: &Rig, case: &Case, look: Look) -> Result<(VideoDecoder, med
 #[cfg(target_os = "linux")]
 fn software_surface_rows(frame: &media::Frame, chroma: bool) -> Vec<Vec<u8>> {
     let info = frame.info();
-    assert!(matches!(info.kind, media::FRAME_YUV420P | media::FRAME_YUV420P10));
-    let sample_bytes = if info.kind == media::FRAME_YUV420P10 { 2 } else { 1 };
+    assert!(matches!(
+        info.kind,
+        media::FRAME_YUV420P | media::FRAME_YUV420P10
+    ));
+    let sample_bytes = if info.kind == media::FRAME_YUV420P10 {
+        2
+    } else {
+        1
+    };
     let (width, height) = (info.width as usize, info.height as usize);
     let (width, height, planes) = if chroma {
         (width.div_ceil(2), height.div_ceil(2), &[1, 2][..])
@@ -645,9 +726,8 @@ fn software_surface_rows(frame: &media::Frame, chroma: bool) -> Vec<Vec<u8>> {
         assert!(pitch >= row_bytes && !info.data[plane].is_null());
         for (y, row) in rows.iter_mut().enumerate() {
             // SAFETY: The live planar frame owns this row, including its validated active width.
-            let source = unsafe {
-                std::slice::from_raw_parts(info.data[plane].add(y * pitch), row_bytes)
-            };
+            let source =
+                unsafe { std::slice::from_raw_parts(info.data[plane].add(y * pitch), row_bytes) };
             for x in 0..width {
                 let out = x * planes.len() + channel;
                 if sample_bytes == 1 {
@@ -676,7 +756,11 @@ fn software_surface_rows(frame: &media::Frame, chroma: bool) -> Vec<Vec<u8>> {
 #[cfg(target_os = "linux")]
 fn diagnostic_mapped_plane0(rig: &Rig, frame: &media::Frame, case: &Case, look: Look) {
     fn hex(bytes: &[u8]) -> String {
-        bytes.iter().take(128).map(|byte| format!("{byte:02x}")).collect()
+        bytes
+            .iter()
+            .take(128)
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
     }
     fn row_hash(row: &[u8]) -> u64 {
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
@@ -687,12 +771,18 @@ fn diagnostic_mapped_plane0(rig: &Rig, frame: &media::Frame, case: &Case, look: 
         hash
     }
     let Some(raw) = frame.raw_ptr() else {
-        println!("{}: diagnostic: the mapped picture has no AVFrame", case.name);
+        println!(
+            "{}: diagnostic: the mapped picture has no AVFrame",
+            case.name
+        );
         return;
     };
     // SAFETY: `raw` is the mapped test's live Vulkan picture, owned by `frame`.
     let Some(import) = (unsafe { crate::vulkan_video::import_of(raw) }) else {
-        println!("{}: diagnostic: the mapped picture is not one of the kept VAAPI imports", case.name);
+        println!(
+            "{}: diagnostic: the mapped picture is not one of the kept VAAPI imports",
+            case.name
+        );
         return;
     };
     {
@@ -710,25 +800,37 @@ fn diagnostic_mapped_plane0(rig: &Rig, frame: &media::Frame, case: &Case, look: 
     let gpu: *mut SDL_GPUDevice = rig.device().cast();
     // The barrier-free straight copy first (see the doc): no diagnostic barrier has touched
     // the fresh import yet.
-    let straight = match unsafe { crate::vulkan_video::diagnostic_plane0_straight(&import, gpu, case.ten, 0) } {
-        Ok(bytes) => Some(bytes),
-        Err(error) => {
-            println!("{}: diagnostic: straight plane 0 cannot be copied to host memory: {error}", case.name);
-            None
-        }
-    };
+    let straight =
+        match unsafe { crate::vulkan_video::diagnostic_plane0_straight(&import, gpu, case.ten, 0) }
+        {
+            Ok(bytes) => Some(bytes),
+            Err(error) => {
+                println!(
+                    "{}: diagnostic: straight plane 0 cannot be copied to host memory: {error}",
+                    case.name
+                );
+                None
+            }
+        };
     // SAFETY: `gpu` is the rig's live renderer device; nothing else uses the picture here.
-    let mapped = match unsafe { crate::vulkan_video::diagnostic_plane0(&import, gpu, case.ten, 0) } {
+    let mapped = match unsafe { crate::vulkan_video::diagnostic_plane0(&import, gpu, case.ten, 0) }
+    {
         Ok(bytes) => bytes,
         Err(error) => {
-            println!("{}: diagnostic: plane 0 cannot be copied to host memory: {error}", case.name);
+            println!(
+                "{}: diagnostic: plane 0 cannot be copied to host memory: {error}",
+                case.name
+            );
             return;
         }
     };
     let (_decoder, software) = match decode(case, Hardware::None, look) {
         Ok(decoded) => decoded,
         Err(error) => {
-            println!("{}: diagnostic: the software picture cannot be decoded: {error}", case.name);
+            println!(
+                "{}: diagnostic: the software picture cannot be decoded: {error}",
+                case.name
+            );
             return;
         }
     };
@@ -750,19 +852,37 @@ fn diagnostic_mapped_plane0(rig: &Rig, frame: &media::Frame, case: &Case, look: 
         "{}: diagnostic: imported plane 0 rows matching software plane 0: {matches}/{height} (first mismatch row {first_mismatch:?})",
         case.name
     );
-    let software_flat: Vec<u8> = software_rows.iter().flat_map(|row| row.iter().copied()).collect();
-    let straight_matches = straight.as_ref().filter(|bytes| bytes.len() >= row_bytes * height).map(|bytes| {
-        (0..height).filter(|&y| &bytes[y * row_bytes..(y + 1) * row_bytes] == software_rows[y].as_slice()).count()
-    });
+    let software_flat: Vec<u8> = software_rows
+        .iter()
+        .flat_map(|row| row.iter().copied())
+        .collect();
+    let straight_matches = straight
+        .as_ref()
+        .filter(|bytes| bytes.len() >= row_bytes * height)
+        .map(|bytes| {
+            (0..height)
+                .filter(|&y| {
+                    &bytes[y * row_bytes..(y + 1) * row_bytes] == software_rows[y].as_slice()
+                })
+                .count()
+        });
     println!(
         "{}: diagnostic: plane 0 whole-plane hash acquired {:#018x} software {:#018x} straight {:?} rows matching software {:?}/{height} nonzero acquired={} straight={:?}",
         case.name,
         row_hash(&mapped[..row_bytes * height]),
         row_hash(&software_flat),
-        straight.as_ref().map(|bytes| row_hash(&bytes[..row_bytes * height])),
+        straight
+            .as_ref()
+            .map(|bytes| row_hash(&bytes[..row_bytes * height])),
         straight_matches,
-        mapped[..row_bytes * height].iter().filter(|&&byte| byte != 0).count(),
-        straight.as_ref().map(|bytes| bytes[..row_bytes * height].iter().filter(|&&byte| byte != 0).count()),
+        mapped[..row_bytes * height]
+            .iter()
+            .filter(|&&byte| byte != 0)
+            .count(),
+        straight.as_ref().map(|bytes| bytes[..row_bytes * height]
+            .iter()
+            .filter(|&&byte| byte != 0)
+            .count()),
     );
     if height > 0 {
         let mapped_row = &mapped[..row_bytes];
@@ -772,8 +892,16 @@ fn diagnostic_mapped_plane0(rig: &Rig, frame: &media::Frame, case: &Case, look: 
             row_hash(mapped_row),
             row_hash(&software_rows[0])
         );
-        println!("{}: diagnostic: plane 0 row 0 first 128 bytes: {}", case.name, hex(mapped_row));
-        println!("{}: diagnostic: software row 0 first 128 bytes: {}", case.name, hex(&software_rows[0]));
+        println!(
+            "{}: diagnostic: plane 0 row 0 first 128 bytes: {}",
+            case.name,
+            hex(mapped_row)
+        );
+        println!(
+            "{}: diagnostic: software row 0 first 128 bytes: {}",
+            case.name,
+            hex(&software_rows[0])
+        );
     }
     if let Some(y) = first_mismatch {
         let mapped_row = &mapped[y * row_bytes..(y + 1) * row_bytes];
@@ -783,8 +911,16 @@ fn diagnostic_mapped_plane0(rig: &Rig, frame: &media::Frame, case: &Case, look: 
             row_hash(mapped_row),
             row_hash(&software_rows[y])
         );
-        println!("{}: diagnostic: plane 0 row {y} first 128 bytes: {}", case.name, hex(mapped_row));
-        println!("{}: diagnostic: software row {y} first 128 bytes: {}", case.name, hex(&software_rows[y]));
+        println!(
+            "{}: diagnostic: plane 0 row {y} first 128 bytes: {}",
+            case.name,
+            hex(mapped_row)
+        );
+        println!(
+            "{}: diagnostic: software row {y} first 128 bytes: {}",
+            case.name,
+            hex(&software_rows[y])
+        );
     }
 }
 
@@ -806,9 +942,18 @@ struct StrideScores {
     deinterleaved: usize,
 }
 
-fn score_plane_strides(imported: &[u8], software: &[u8], row_bytes: usize, height: usize) -> StrideScores {
+fn score_plane_strides(
+    imported: &[u8],
+    software: &[u8],
+    row_bytes: usize,
+    height: usize,
+) -> StrideScores {
     let total = software.len();
-    let exact = imported.iter().zip(software).filter(|(a, b)| a == b).count();
+    let exact = imported
+        .iter()
+        .zip(software)
+        .filter(|(a, b)| a == b)
+        .count();
     let (mut even, mut low, mut high) = (0usize, 0usize, 0usize);
     for i in 0..(imported.len() / 2).min(total) {
         let word = u16::from_le_bytes([imported[2 * i], imported[2 * i + 1]]);
@@ -829,7 +974,14 @@ fn score_plane_strides(imported: &[u8], software: &[u8], row_bytes: usize, heigh
             }
         }
     }
-    StrideScores { exact, even, low, high, byte_swapped, deinterleaved }
+    StrideScores {
+        exact,
+        even,
+        low,
+        high,
+        byte_swapped,
+        deinterleaved,
+    }
 }
 
 /// Diagnostic only (prints, no assert): the mapped picture's colour meta against the software
@@ -849,7 +1001,11 @@ fn score_plane_strides(imported: &[u8], software: &[u8], row_bytes: usize, heigh
 #[cfg(target_os = "linux")]
 fn diagnostic_mapped_plane1_meta(rig: &Rig, frame: &media::Frame, case: &Case, look: Look) {
     fn hex(bytes: &[u8]) -> String {
-        bytes.iter().take(128).map(|byte| format!("{byte:02x}")).collect()
+        bytes
+            .iter()
+            .take(128)
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
     }
     fn row_hash(row: &[u8]) -> u64 {
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
@@ -873,7 +1029,10 @@ fn diagnostic_mapped_plane1_meta(rig: &Rig, frame: &media::Frame, case: &Case, l
         }
     }
     let Some(raw) = frame.raw_ptr() else {
-        println!("nightjar-diag2: {}: meta/plane 1 diagnostic: the mapped picture has no AVFrame", case.name);
+        println!(
+            "nightjar-diag2: {}: meta/plane 1 diagnostic: the mapped picture has no AVFrame",
+            case.name
+        );
         return;
     };
     let (primaries, trc, matrix, range, chroma_location) = meta(raw);
@@ -889,12 +1048,18 @@ fn diagnostic_mapped_plane1_meta(rig: &Rig, frame: &media::Frame, case: &Case, l
     let (_decoder, software) = match decode(case, Hardware::None, look) {
         Ok(decoded) => decoded,
         Err(error) => {
-            println!("nightjar-diag2: {}: meta/plane 1 diagnostic: the software picture cannot be decoded: {error}", case.name);
+            println!(
+                "nightjar-diag2: {}: meta/plane 1 diagnostic: the software picture cannot be decoded: {error}",
+                case.name
+            );
             return;
         }
     };
     let Some(raw_software) = software.raw_ptr() else {
-        println!("nightjar-diag2: {}: meta/plane 1 diagnostic: the software picture has no AVFrame", case.name);
+        println!(
+            "nightjar-diag2: {}: meta/plane 1 diagnostic: the software picture has no AVFrame",
+            case.name
+        );
         return;
     };
     let (primaries, trc, matrix, range, chroma_location) = meta(raw_software);
@@ -905,15 +1070,22 @@ fn diagnostic_mapped_plane1_meta(rig: &Rig, frame: &media::Frame, case: &Case, l
     );
     // SAFETY: `raw` is the mapped test's live Vulkan picture, owned by `frame`.
     let Some(import) = (unsafe { crate::vulkan_video::import_of(raw) }) else {
-        println!("nightjar-diag2: {}: meta/plane 1 diagnostic: the mapped picture is not one of the kept VAAPI imports", case.name);
+        println!(
+            "nightjar-diag2: {}: meta/plane 1 diagnostic: the mapped picture is not one of the kept VAAPI imports",
+            case.name
+        );
         return;
     };
     let gpu: *mut SDL_GPUDevice = rig.device().cast();
     // SAFETY: `gpu` is the rig's live renderer device; nothing else uses the picture here.
-    let mapped = match unsafe { crate::vulkan_video::diagnostic_plane0(&import, gpu, case.ten, 1) } {
+    let mapped = match unsafe { crate::vulkan_video::diagnostic_plane0(&import, gpu, case.ten, 1) }
+    {
         Ok(bytes) => bytes,
         Err(error) => {
-            println!("nightjar-diag2: {}: meta/plane 1 diagnostic: plane 1 cannot be copied to host memory: {error}", case.name);
+            println!(
+                "nightjar-diag2: {}: meta/plane 1 diagnostic: plane 1 cannot be copied to host memory: {error}",
+                case.name
+            );
             return;
         }
     };
@@ -944,10 +1116,21 @@ fn diagnostic_mapped_plane1_meta(rig: &Rig, frame: &media::Frame, case: &Case, l
             row_hash(mapped_row),
             row_hash(&software_rows[0])
         );
-        println!("nightjar-diag2: {}: plane 1 row 0 first 128 bytes: {}", case.name, hex(mapped_row));
-        println!("nightjar-diag2: {}: software plane 1 row 0 first 128 bytes: {}", case.name, hex(&software_rows[0]));
+        println!(
+            "nightjar-diag2: {}: plane 1 row 0 first 128 bytes: {}",
+            case.name,
+            hex(mapped_row)
+        );
+        println!(
+            "nightjar-diag2: {}: software plane 1 row 0 first 128 bytes: {}",
+            case.name,
+            hex(&software_rows[0])
+        );
     }
-    let software_flat: Vec<u8> = software_rows.iter().flat_map(|row| row.iter().copied()).collect();
+    let software_flat: Vec<u8> = software_rows
+        .iter()
+        .flat_map(|row| row.iter().copied())
+        .collect();
     let scores = score_plane_strides(&mapped, &software_flat, row_bytes, height);
     println!(
         "nightjar-diag2: {}: plane 1 stride hypotheses against software plane 1 ({} bytes): exact={} even_stride2={} u16_low={} u16_high={} byte_swapped={} row_stride{}_deinterleave={}",
@@ -980,7 +1163,11 @@ fn diagnostic_mapped_plane1_meta(rig: &Rig, frame: &media::Frame, case: &Case, l
             let complement_odd = (0..(raw_tight.len() / 2).min(software_flat.len()))
                 .filter(|&i| raw_tight[2 * i + 1] == !software_flat[i])
                 .count();
-            let raw_vs_anv = raw_tight.iter().zip(mapped.iter()).filter(|(a, b)| a == b).count();
+            let raw_vs_anv = raw_tight
+                .iter()
+                .zip(mapped.iter())
+                .filter(|(a, b)| a == b)
+                .count();
             println!(
                 "nightjar-diag2: {}: raw plane 1 (descriptor pitch, tight, {} bytes): first 128 bytes: {}",
                 case.name,
@@ -1002,7 +1189,10 @@ fn diagnostic_mapped_plane1_meta(rig: &Rig, frame: &media::Frame, case: &Case, l
                 scores.exact,
             );
         }
-        Err(error) => println!("nightjar-diag2: {}: raw plane 1 cannot be read: {error}", case.name),
+        Err(error) => println!(
+            "nightjar-diag2: {}: raw plane 1 cannot be read: {error}",
+            case.name
+        ),
     }
     // mmap ground truth: the object mapped directly, independent of pread (which
     // fails ESPIPE on DMA-BUF fds) and of ANV's copy-out. Correct mmap bytes with a
@@ -1011,7 +1201,11 @@ fn diagnostic_mapped_plane1_meta(rig: &Rig, frame: &media::Frame, case: &Case, l
     match import.diagnostic_mmap_plane(1, row_bytes, height) {
         Ok(mmap_tight) => {
             let mmap_scores = score_plane_strides(&mmap_tight, &software_flat, row_bytes, height);
-            let mmap_vs_anv = mmap_tight.iter().zip(mapped.iter()).filter(|(a, b)| a == b).count();
+            let mmap_vs_anv = mmap_tight
+                .iter()
+                .zip(mapped.iter())
+                .filter(|(a, b)| a == b)
+                .count();
             println!(
                 "nightjar-diag2: {}: mmap plane 1 ({} bytes): hash {:#018x} nonzero={} first 128 bytes: {}",
                 case.name,
@@ -1034,7 +1228,10 @@ fn diagnostic_mapped_plane1_meta(rig: &Rig, frame: &media::Frame, case: &Case, l
                 scores.exact,
             );
         }
-        Err(error) => println!("nightjar-diag2: {}: mmap plane 1 cannot be read: {error}", case.name),
+        Err(error) => println!(
+            "nightjar-diag2: {}: mmap plane 1 cannot be read: {error}",
+            case.name
+        ),
     }
     // Whole-object scan: where in the exported object does the software plane 1 row 0
     // (its first 64 bytes) sit tight, if anywhere (`diagnostic_mmap_object` covers the
@@ -1047,16 +1244,30 @@ fn diagnostic_mapped_plane1_meta(rig: &Rig, frame: &media::Frame, case: &Case, l
     let object = match import.diagnostic_mmap_object() {
         Ok(object) => Some(object),
         Err(error) => {
-            println!("nightjar-diag2: {}: mmap whole object cannot be read: {error}", case.name);
+            println!(
+                "nightjar-diag2: {}: mmap whole object cannot be read: {error}",
+                case.name
+            );
             None
         }
     };
     if let (Some(object), Some(row0)) = (&object, software_rows.first()) {
         let needle = &row0[..row0.len().min(64)];
         let found = crate::vulkan_video::diagnostic_find_subsequence(object, needle);
-        let (descriptor_offset, descriptor_pitch) = import.layouts().get(1).copied().unwrap_or((0, 0));
-        let at_descriptor = crate::vulkan_video::diagnostic_tight_at(object, descriptor_offset, descriptor_pitch, row_bytes, height);
-        let exact_at_descriptor = at_descriptor.iter().zip(software_flat.iter()).filter(|(a, b)| a == b).count();
+        let (descriptor_offset, descriptor_pitch) =
+            import.layouts().get(1).copied().unwrap_or((0, 0));
+        let at_descriptor = crate::vulkan_video::diagnostic_tight_at(
+            object,
+            descriptor_offset,
+            descriptor_pitch,
+            row_bytes,
+            height,
+        );
+        let exact_at_descriptor = at_descriptor
+            .iter()
+            .zip(software_flat.iter())
+            .filter(|(a, b)| a == b)
+            .count();
         println!(
             "nightjar-diag2: {}: mmap object scan plane 1: {} bytes, software row 0 first 64 bytes found at {found:?} (descriptor offset {descriptor_offset} pitch {descriptor_pitch}: tight-at-descriptor exact {exact_at_descriptor}/{})",
             case.name,
@@ -1064,8 +1275,18 @@ fn diagnostic_mapped_plane1_meta(rig: &Rig, frame: &media::Frame, case: &Case, l
             software_flat.len()
         );
         if let Some(offset) = found {
-            let at_found = crate::vulkan_video::diagnostic_tight_at(object, offset as u64, descriptor_pitch, row_bytes, height);
-            let exact_at_found = at_found.iter().zip(software_flat.iter()).filter(|(a, b)| a == b).count();
+            let at_found = crate::vulkan_video::diagnostic_tight_at(
+                object,
+                offset as u64,
+                descriptor_pitch,
+                row_bytes,
+                height,
+            );
+            let exact_at_found = at_found
+                .iter()
+                .zip(software_flat.iter())
+                .filter(|(a, b)| a == b)
+                .count();
             println!(
                 "nightjar-diag2: {}: mmap object scan plane 1: tight-at-found-offset {offset} exact {exact_at_found}/{} (found offset == descriptor offset: the tight row is where the descriptor puts it, and the garble is in the copy-out/draw, not the placement)",
                 case.name,
@@ -1079,9 +1300,14 @@ fn diagnostic_mapped_plane1_meta(rig: &Rig, frame: &media::Frame, case: &Case, l
                 "nightjar-diag2: {}: raw plane 1 contiguous first {} bytes at offset {plane1_offset}: {}",
                 case.name,
                 span.len(),
-                span.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+                span.iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>()
             ),
-            Err(error) => println!("nightjar-diag2: {}: raw plane 1 contiguous read failed: {error}", case.name),
+            Err(error) => println!(
+                "nightjar-diag2: {}: raw plane 1 contiguous read failed: {error}",
+                case.name
+            ),
         }
     }
     // Plane 0 control, read the same raw way: bit-perfect here with a garbled raw
@@ -1090,16 +1316,25 @@ fn diagnostic_mapped_plane1_meta(rig: &Rig, frame: &media::Frame, case: &Case, l
     let height0 = case.size as usize;
     {
         let software0_rows = software_surface_rows(&software, false);
-        let software0_flat: Vec<u8> = software0_rows.iter().flat_map(|row| row.iter().copied()).collect();
+        let software0_flat: Vec<u8> = software0_rows
+            .iter()
+            .flat_map(|row| row.iter().copied())
+            .collect();
         match import.diagnostic_tight_plane(0, row0_bytes, height0) {
             Ok(raw0) => println!(
                 "nightjar-diag2: {}: raw plane 0 against software plane 0: exact={}/{} first 128 bytes: {}",
                 case.name,
-                raw0.iter().zip(software0_flat.iter()).filter(|(a, b)| a == b).count(),
+                raw0.iter()
+                    .zip(software0_flat.iter())
+                    .filter(|(a, b)| a == b)
+                    .count(),
                 software0_flat.len(),
                 hex(&raw0)
             ),
-            Err(error) => println!("nightjar-diag2: {}: raw plane 0 cannot be read: {error}", case.name),
+            Err(error) => println!(
+                "nightjar-diag2: {}: raw plane 0 cannot be read: {error}",
+                case.name
+            ),
         }
         // mmap control, same read as plane 1 above: bit-perfect here with a garbled
         // mmap plane 1 isolates the chroma plane's memory from the read path itself.
@@ -1107,13 +1342,20 @@ fn diagnostic_mapped_plane1_meta(rig: &Rig, frame: &media::Frame, case: &Case, l
             Ok(mmap0) => println!(
                 "nightjar-diag2: {}: mmap plane 0 against software plane 0: exact={}/{} hash {:#018x} nonzero={} first 128 bytes: {}",
                 case.name,
-                mmap0.iter().zip(software0_flat.iter()).filter(|(a, b)| a == b).count(),
+                mmap0
+                    .iter()
+                    .zip(software0_flat.iter())
+                    .filter(|(a, b)| a == b)
+                    .count(),
                 software0_flat.len(),
                 row_hash(&mmap0),
                 mmap0.iter().filter(|&&byte| byte != 0).count(),
                 hex(&mmap0)
             ),
-            Err(error) => println!("nightjar-diag2: {}: mmap plane 0 cannot be read: {error}", case.name),
+            Err(error) => println!(
+                "nightjar-diag2: {}: mmap plane 0 cannot be read: {error}",
+                case.name
+            ),
         }
         // Plane 0 control for the whole-object scan above, in the same object: software
         // plane 0 row 0's first 64 bytes searched whole. Found tight at the descriptor
@@ -1123,9 +1365,20 @@ fn diagnostic_mapped_plane1_meta(rig: &Rig, frame: &media::Frame, case: &Case, l
         if let (Some(object), Some(row0)) = (&object, software0_rows.first()) {
             let needle = &row0[..row0.len().min(64)];
             let found = crate::vulkan_video::diagnostic_find_subsequence(object, needle);
-            let (descriptor_offset, descriptor_pitch) = import.layouts().first().copied().unwrap_or((0, 0));
-            let at_descriptor = crate::vulkan_video::diagnostic_tight_at(object, descriptor_offset, descriptor_pitch, row0_bytes, height0);
-            let exact_at_descriptor = at_descriptor.iter().zip(software0_flat.iter()).filter(|(a, b)| a == b).count();
+            let (descriptor_offset, descriptor_pitch) =
+                import.layouts().first().copied().unwrap_or((0, 0));
+            let at_descriptor = crate::vulkan_video::diagnostic_tight_at(
+                object,
+                descriptor_offset,
+                descriptor_pitch,
+                row0_bytes,
+                height0,
+            );
+            let exact_at_descriptor = at_descriptor
+                .iter()
+                .zip(software0_flat.iter())
+                .filter(|(a, b)| a == b)
+                .count();
             println!(
                 "nightjar-diag2: {}: mmap object scan plane 0 control: {} bytes, software row 0 first 64 bytes found at {found:?} (descriptor offset {descriptor_offset} pitch {descriptor_pitch}: tight-at-descriptor exact {exact_at_descriptor}/{})",
                 case.name,
@@ -1133,8 +1386,18 @@ fn diagnostic_mapped_plane1_meta(rig: &Rig, frame: &media::Frame, case: &Case, l
                 software0_flat.len()
             );
             if let Some(offset) = found {
-                let at_found = crate::vulkan_video::diagnostic_tight_at(object, offset as u64, descriptor_pitch, row0_bytes, height0);
-                let exact_at_found = at_found.iter().zip(software0_flat.iter()).filter(|(a, b)| a == b).count();
+                let at_found = crate::vulkan_video::diagnostic_tight_at(
+                    object,
+                    offset as u64,
+                    descriptor_pitch,
+                    row0_bytes,
+                    height0,
+                );
+                let exact_at_found = at_found
+                    .iter()
+                    .zip(software0_flat.iter())
+                    .filter(|(a, b)| a == b)
+                    .count();
                 println!(
                     "nightjar-diag2: {}: mmap object scan plane 0 control: tight-at-found-offset {offset} exact {exact_at_found}/{}",
                     case.name,
@@ -1154,7 +1417,11 @@ fn diagnostic_mapped_plane1_meta(rig: &Rig, frame: &media::Frame, case: &Case, l
 #[cfg(target_os = "linux")]
 fn diagnostic_presenter_output(software: &[f32], mapped: &[f32], case: &Case) {
     fn hex(bytes: &[u8]) -> String {
-        bytes.iter().take(128).map(|byte| format!("{byte:02x}")).collect()
+        bytes
+            .iter()
+            .take(128)
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
     }
     fn mean_rgb(pixels: &[f32]) -> f64 {
         let (mut sum, mut count) = (0.0f64, 0usize);
@@ -1202,7 +1469,9 @@ fn diagnostic_presenter_output(software: &[f32], mapped: &[f32], case: &Case) {
     let mut first_mismatch: Option<usize> = None;
     for y in 0..height {
         let start = y * row_floats;
-        if encode_row(&mapped[start..start + row_floats]) == encode_row(&software[start..start + row_floats]) {
+        if encode_row(&mapped[start..start + row_floats])
+            == encode_row(&software[start..start + row_floats])
+        {
             matches += 1;
         } else if first_mismatch.is_none() {
             first_mismatch = Some(y);
@@ -1212,8 +1481,16 @@ fn diagnostic_presenter_output(software: &[f32], mapped: &[f32], case: &Case) {
         "nightjar-diag2: {}: presenter encoded rows matching software rows: {matches}/{height} (first mismatch row {first_mismatch:?})",
         case.name
     );
-    println!("nightjar-diag2: {}: presenter mapped row 0 encoded first 128 bytes: {}", case.name, hex(&encode_row(&mapped[..row_floats])));
-    println!("nightjar-diag2: {}: presenter software row 0 encoded first 128 bytes: {}", case.name, hex(&encode_row(&software[..row_floats])));
+    println!(
+        "nightjar-diag2: {}: presenter mapped row 0 encoded first 128 bytes: {}",
+        case.name,
+        hex(&encode_row(&mapped[..row_floats]))
+    );
+    println!(
+        "nightjar-diag2: {}: presenter software row 0 encoded first 128 bytes: {}",
+        case.name,
+        hex(&encode_row(&software[..row_floats]))
+    );
 }
 
 /// Diagnostic only (prints, no assert): hash-copies the SOURCE plane 0 the presenter is
@@ -1226,7 +1503,11 @@ fn diagnostic_presenter_output(software: &[f32], mapped: &[f32], case: &Case) {
 /// or the copy/sample read itself, a black bound-source hash convicts the state the
 /// presenter inherits, not its draw.
 #[cfg(target_os = "linux")]
-fn diagnostic_bound_source_before_draw(rig: &Rig, frame: &media::Frame, case: &Case) -> Option<(usize, u64, usize)> {
+fn diagnostic_bound_source_before_draw(
+    rig: &Rig,
+    frame: &media::Frame,
+    case: &Case,
+) -> Option<(usize, u64, usize)> {
     fn row_hash(row: &[u8]) -> u64 {
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
         for &byte in row {
@@ -1243,7 +1524,10 @@ fn diagnostic_bound_source_before_draw(rig: &Rig, frame: &media::Frame, case: &C
     let bytes = match unsafe { crate::vulkan_video::diagnostic_plane0(&import, gpu, case.ten, 0) } {
         Ok(bytes) => bytes,
         Err(error) => {
-            println!("nightjar-diag2: {}: presenter trace: bound source plane 0 cannot be copied before the draw: {error}", case.name);
+            println!(
+                "nightjar-diag2: {}: presenter trace: bound source plane 0 cannot be copied before the draw: {error}",
+                case.name
+            );
             return None;
         }
     };
@@ -1273,24 +1557,39 @@ fn diagnostic_bound_source_before_draw(rig: &Rig, frame: &media::Frame, case: &C
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "needs a VAAPI GPU that is the renderer's Vulkan device, and SDL's offscreen driver"]
-fn a_sequence_of_mapped_vaapi_pictures_reuses_each_surfaces_import_and_stays_the_software_picture() {
+fn a_sequence_of_mapped_vaapi_pictures_reuses_each_surfaces_import_and_stays_the_software_picture()
+{
     const PICTURES: usize = 64;
-    assert!(crate::dmabuf::caching(), "{}=0 switches the per-surface imports off", crate::dmabuf::CACHE_ENVIRONMENT);
+    assert!(
+        crate::dmabuf::caching(),
+        "{}=0 switches the per-surface imports off",
+        crate::dmabuf::CACHE_ENVIRONMENT
+    );
     let _lock = gpu_lock();
     let rig = Rig::new();
     let mut left: Option<Vec<f32>> = None;
-    for (case, centred) in cases()[..2].iter().flat_map(|case| [(case, false), (case, true)]) {
-        let look = Look { centred, ..looks(case.ten)[0] };
+    for (case, centred) in cases()[..2]
+        .iter()
+        .flat_map(|case| [(case, false), (case, true)])
+    {
+        let look = Look {
+            centred,
+            ..looks(case.ten)[0]
+        };
         let software =
             picture(&rig, case, Hardware::None, look).unwrap_or_else(|e| panic!("software: {e}"));
         if centred {
             let previous = left.take().unwrap();
             let (change, _, _) = compare(&previous, &software, false);
-            assert!(change > 4.0 / 255.0, "{}: siting did not change the reference", case.name);
+            assert!(
+                change > 4.0 / 255.0,
+                "{}: siting did not change the reference",
+                case.name
+            );
         }
         let (mapped_before, cached_before) = crate::vulkan_video::mapped_pictures();
-        let (mut decoder, first) =
-            mapped_vaapi(&rig, case, look).unwrap_or_else(|e| panic!("{}: mapped VAAPI: {e}", case.name));
+        let (mut decoder, first) = mapped_vaapi(&rig, case, look)
+            .unwrap_or_else(|e| panic!("{}: mapped VAAPI: {e}", case.name));
         let mut texture = VideoTexture::default();
         texture.set_hdr_mode(look.hdr, None);
         let mut frame = Some(first);
@@ -1341,14 +1640,13 @@ fn a_sequence_of_mapped_vaapi_pictures_reuses_each_surfaces_import_and_stays_the
                         "nightjar-diag2: {}: presenter trace table: bound_source_image={image:#x} bound_plane0_hash={hash:#018x} bound_nonzero={nonzero} (presenter output: see presenter diagnostic above; bound images/regions: presenter copy/acquire/wrap lines during the draw)",
                         case.name
                     ),
-                    None => println!("nightjar-diag2: {}: presenter trace table: no bound source hash (see above)", case.name),
+                    None => println!(
+                        "nightjar-diag2: {}: presenter trace table: no bound source hash (see above)",
+                        case.name
+                    ),
                 }
             }
-            let (max, rms, mean) = compare(
-                &software,
-                &presented,
-                false,
-            );
+            let (max, rms, mean) = compare(&software, &presented, false);
             let (limit, rms_limit) = bounds(case.ten);
             assert!(
                 max < limit && rms < rms_limit && mean.abs() < MEAN_LIMIT,
@@ -1356,15 +1654,27 @@ fn a_sequence_of_mapped_vaapi_pictures_reuses_each_surfaces_import_and_stays_the
                 case.name
             );
         }
-        assert!(decoder.vulkan_mapped(), "{}: the decoder stopped mapping its pictures", case.name);
+        assert!(
+            decoder.vulkan_mapped(),
+            "{}: the decoder stopped mapping its pictures",
+            case.name
+        );
         let (mapped_after, cached_after) = crate::vulkan_video::mapped_pictures();
         let (mapped, cached) = (mapped_after - mapped_before, cached_after - cached_before);
         println!(
             "{} (centred={centred}): {PICTURES} mapped pictures match the software picture, {cached} of {mapped} from the per-surface cache",
             case.name
         );
-        assert_eq!(mapped, PICTURES as u64, "{}: every picture was mapped", case.name);
-        assert!(cached < mapped, "{}: the first picture of a surface is imported", case.name);
+        assert_eq!(
+            mapped, PICTURES as u64,
+            "{}: every picture was mapped",
+            case.name
+        );
+        assert!(
+            cached < mapped,
+            "{}: the first picture of a surface is imported",
+            case.name
+        );
         assert!(
             cached * 2 > mapped,
             "{}: only {cached} of {mapped} pictures came from the per-surface cache (a fallback to FFmpeg's mapping is in the log)",
@@ -1458,7 +1768,10 @@ fn decoding_while_the_presenter_waits_for_the_device_keeps_every_queue_under_sdl
         }
         (decoded_count, shown, waits)
     });
-    println!("{}: {decoded_count} pictures decoded, {shown} shown by rebuilt presenters, {waits} device waits meanwhile", case.name);
+    println!(
+        "{}: {decoded_count} pictures decoded, {shown} shown by rebuilt presenters, {waits} device waits meanwhile",
+        case.name
+    );
     assert_eq!(
         decoded_count, PICTURES as usize,
         "the decoding thread stopped early"
@@ -1470,19 +1783,42 @@ fn decoding_while_the_presenter_waits_for_the_device_keeps_every_queue_under_sdl
 /// and no other reading of the same bytes comes close; an exact copy scores exact everywhere.
 #[test]
 fn plane_stride_scorer_reads_the_even_position_pattern() {
-    let software: Vec<u8> = (0..8192).map(|i| 17u8.wrapping_add((i as u8).wrapping_mul(7))).collect();
+    let software: Vec<u8> = (0..8192)
+        .map(|i| 17u8.wrapping_add((i as u8).wrapping_mul(7)))
+        .collect();
     let mut imported = vec![0u8; 8192];
     for i in 0..4096 {
         imported[2 * i] = software[i];
         imported[2 * i + 1] = !software[i];
     }
     let scores = score_plane_strides(&imported, &software, 128, 64);
-    assert_eq!(scores.even, 4096, "every software sample at an even imported position");
-    assert_eq!(scores.low, 4096, "the even positions are the LE words' low bytes");
+    assert_eq!(
+        scores.even, 4096,
+        "every software sample at an even imported position"
+    );
+    assert_eq!(
+        scores.low, 4096,
+        "the even positions are the LE words' low bytes"
+    );
     assert_eq!(scores.high, 0, "no complement equals its sample");
-    assert!(scores.exact < scores.even, "exact {} against even {}", scores.exact, scores.even);
-    assert!(scores.byte_swapped < scores.even, "byte-swapped {} against even {}", scores.byte_swapped, scores.even);
-    assert!(scores.deinterleaved < scores.even, "deinterleave {} against even {}", scores.deinterleaved, scores.even);
+    assert!(
+        scores.exact < scores.even,
+        "exact {} against even {}",
+        scores.exact,
+        scores.even
+    );
+    assert!(
+        scores.byte_swapped < scores.even,
+        "byte-swapped {} against even {}",
+        scores.byte_swapped,
+        scores.even
+    );
+    assert!(
+        scores.deinterleaved < scores.even,
+        "deinterleave {} against even {}",
+        scores.deinterleaved,
+        scores.even
+    );
     let exact = score_plane_strides(&software, &software, 128, 64);
     assert_eq!(exact.exact, 8192, "an exact copy matches everywhere");
 }
@@ -1495,9 +1831,9 @@ fn plane_stride_scorer_reads_the_even_position_pattern() {
 #[ignore = "needs a Vulkan GPU with HEVC decode and SDL's offscreen driver"]
 fn sampled_only_native_vulkan_fallback_recreates_copy_planes_for_ffmpeg() {
     use crate::media::{Picture, VkMeta};
+    use crate::native_decode::Codec as NativeCodec;
     use crate::native_decode::hevc::HevcParser;
     use crate::native_decode::vk_decode_hevc::Session as HevcSession;
-    use crate::native_decode::Codec as NativeCodec;
 
     let _guard = gpu_lock();
     let rig = Rig::new();
@@ -1571,10 +1907,9 @@ fn sampled_only_native_vulkan_fallback_recreates_copy_planes_for_ffmpeg() {
     // 1) Decode and present a native Vulkan HEVC frame through `upload_native_vulkan`
     //    (allocates sampled-only `Planes` without copy-plane images).
     // SAFETY: `rig.device()` is a live SDL GPU device for the duration of this test.
-    let shared = unsafe {
-        crate::stream::pipeline::vk_shared_device(rig.device(), NativeCodec::Hevc)
-    }
-    .expect("shared Vulkan device for native HEVC");
+    let shared =
+        unsafe { crate::stream::pipeline::vk_shared_device(rig.device(), NativeCodec::Hevc) }
+            .expect("shared Vulkan device for native HEVC");
     let mut native_session =
         HevcSession::open_on_device(&parsed.params, 2 << 20, shared).expect("native HEVC session");
     let native_pic = native_session
@@ -1601,6 +1936,7 @@ fn sampled_only_native_vulkan_fallback_recreates_copy_planes_for_ffmpeg() {
                 color_space: look.space,
                 color_range: look.range,
                 color_trc: look.trc,
+                centred_chroma: false,
                 hdr10_plus_peak: None,
                 dolby_vision: None,
                 session_generation,

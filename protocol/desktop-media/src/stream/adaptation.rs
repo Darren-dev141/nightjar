@@ -700,20 +700,15 @@ impl Streaming {
         if let Some(hint) = &packed {
             eprintln!("nightjar: {hint}");
         }
-        // "Hide connection warnings" leaves the connection out, the receive buffer's and Wi-Fi
-        // streaming mode's notes on lost video with it.
-        let hide_connection = self.settings.hide_connection_warnings;
-        let buffer = if hide_connection {
-            None
-        } else {
-            self.doctor.receive_buffer_hint()
-        };
-        let wlan_hint = if hide_connection {
-            None
-        } else {
-            self.doctor.wlan_streaming_hint()
-        };
-        doctor::summary(&report, hide_connection).map(|summary| {
+        // "Hide connection warnings" (on by default) suppresses automatic post-stream
+        // "Why did my stream stutter?" popups; manual Stream Doctor inside the Control Center
+        // still shows the full report on demand.
+        if self.settings.hide_connection_warnings {
+            return None;
+        }
+        let buffer = self.doctor.receive_buffer_hint();
+        let wlan_hint = self.doctor.wlan_streaming_hint();
+        doctor::summary(&report, false).map(|summary| {
             [packed, buffer, wlan_hint]
                 .into_iter()
                 .flatten()

@@ -70,10 +70,11 @@ impl HiddenTracker {
 /// the same merged title across paired hosts with a known `unique_id`.
 pub fn hide_keys(sources: &[Source<'_>], host: u64, app_id: u32) -> Vec<Favourite> {
     let entries = super::merge::merge_library(sources);
-    let Some(entry) = entries
-        .iter()
-        .find(|e| e.copies.iter().any(|c| c.host == host && c.app_id == app_id))
-    else {
+    let Some(entry) = entries.iter().find(|e| {
+        e.copies
+            .iter()
+            .any(|c| c.host == host && c.app_id == app_id)
+    }) else {
         return sources
             .iter()
             .find(|s| s.id == host)
@@ -101,7 +102,10 @@ pub fn hide_keys(sources: &[Source<'_>], host: u64, app_id: u32) -> Vec<Favourit
             app_id: copy.app_id,
             title: entry.title.clone(),
         };
-        if !out.iter().any(|existing: &Favourite| existing.same_game_or_bare(&fav)) {
+        if !out
+            .iter()
+            .any(|existing: &Favourite| existing.same_game_or_bare(&fav))
+        {
             out.push(fav);
         }
     }
@@ -154,12 +158,7 @@ fn is_ambiguous_install_id(source: &Source<'_>, install_id: &str) -> bool {
 ///
 /// If a host lists the same non-empty `install_id` on multiple entries in its library, that
 /// identifier is ambiguous and must hide neither app.
-pub fn is_hidden(
-    source: &Source<'_>,
-    install_id: &str,
-    app_id: u32,
-    hidden: &[Favourite],
-) -> bool {
+pub fn is_hidden(source: &Source<'_>, install_id: &str, app_id: u32, hidden: &[Favourite]) -> bool {
     if source.unique_id.is_empty() || hidden.is_empty() {
         return false;
     }
@@ -227,7 +226,10 @@ impl<'a> HiddenGames<'a> {
         if source.unique_id.is_empty() {
             return keys;
         }
-        let mut saved = hidden.iter().filter(|h| h.host == source.unique_id).peekable();
+        let mut saved = hidden
+            .iter()
+            .filter(|h| h.host == source.unique_id)
+            .peekable();
         if saved.peek().is_none() {
             return keys;
         }
@@ -237,12 +239,16 @@ impl<'a> HiddenGames<'a> {
                 if game.install_id.is_empty() {
                     continue;
                 }
-                keys.installs.entry(install_key(&game.install_id))
+                keys.installs
+                    .entry(install_key(&game.install_id))
                     .and_modify(|id| {
                         id.repeated = true;
                         id.app = id.app.filter(|&app| app == game.app_id);
                     })
-                    .or_insert(Installation { app: Some(game.app_id), ..Default::default() });
+                    .or_insert(Installation {
+                        app: Some(game.app_id),
+                        ..Default::default()
+                    });
             }
         }
         for item in saved {
@@ -250,7 +256,10 @@ impl<'a> HiddenGames<'a> {
             let classic = if bare {
                 false
             } else {
-                let id = keys.installs.entry(install_key(&item.install_id)).or_default();
+                let id = keys
+                    .installs
+                    .entry(install_key(&item.install_id))
+                    .or_default();
                 id.saved = true;
                 // The saved ID is absent, or it still belongs only to this app.
                 id.app == Some(item.app_id) || (id.app.is_none() && !id.repeated)
@@ -272,9 +281,9 @@ impl<'a> HiddenGames<'a> {
         if install.is_some_and(|id| id.saved && !id.repeated) {
             return true;
         }
-        self.apps.get(&app_id).is_some_and(|app| {
-            app.bare || (app.classic && install.is_none())
-        })
+        self.apps
+            .get(&app_id)
+            .is_some_and(|app| app.bare || (app.classic && install.is_none()))
     }
 }
 
@@ -283,13 +292,18 @@ pub fn is_hidden_entry(hidden: &[Favourite], host_id: &str, install_id: &str, ap
     if host_id.is_empty() {
         return false;
     }
-    hidden.iter().any(|h| h.host == host_id
-        && same_install(&h.install_id, install_id, app_id != 0 && h.app_id == app_id))
+    hidden.iter().any(|h| {
+        h.host == host_id
+            && same_install(&h.install_id, install_id, app_id != 0 && h.app_id == app_id)
+    })
 }
 
 /// Whether `(host, app_id)` in `sources` is NOT hidden.
 pub fn not_hidden(sources: &[Source<'_>], host: u64, app_id: u32, hidden: &[Favourite]) -> bool {
-    sources.iter().find(|s| s.id == host).is_none_or(|s| !app_hidden(s, app_id, hidden))
+    sources
+        .iter()
+        .find(|s| s.id == host)
+        .is_none_or(|s| !app_hidden(s, app_id, hidden))
 }
 
 /// Whether `(host_id, app_id)` in `sources` is NOT hidden.
@@ -299,7 +313,10 @@ pub fn not_hidden_by_id(
     app_id: u32,
     hidden: &[Favourite],
 ) -> bool {
-    sources.iter().find(|s| s.unique_id == host_id).is_none_or(|s| !app_hidden(s, app_id, hidden))
+    sources
+        .iter()
+        .find(|s| s.unique_id == host_id)
+        .is_none_or(|s| !app_hidden(s, app_id, hidden))
 }
 
 fn app_hidden(source: &Source<'_>, app_id: u32, hidden: &[Favourite]) -> bool {
@@ -326,12 +343,18 @@ pub fn split_hidden(
         shown.retain(|entry| !entry.copies.is_empty());
         return (shown, away);
     }
-    let lookups: Vec<_> = sources.iter().map(|s| (s.id, HiddenGames::new(s, hidden))).collect();
+    let lookups: Vec<_> = sources
+        .iter()
+        .map(|s| (s.id, HiddenGames::new(s, hidden)))
+        .collect();
     let is_away = |copy: &super::merge::Copy| {
-        lookups.iter().find(|(host, _)| *host == copy.host).map_or_else(
-            || is_hidden_entry(hidden, &copy.host_uid, &copy.install_id, copy.app_id),
-            |(_, keys)| keys.contains(&copy.install_id, copy.app_id),
-        )
+        lookups
+            .iter()
+            .find(|(host, _)| *host == copy.host)
+            .map_or_else(
+                || is_hidden_entry(hidden, &copy.host_uid, &copy.install_id, copy.app_id),
+                |(_, keys)| keys.contains(&copy.install_id, copy.app_id),
+            )
     };
     // Reuse the merged list and each copy list. Only a title split between
     // visible and hidden PCs needs a second key, title and copy list.
@@ -353,8 +376,16 @@ pub fn split_hidden(
         }
         let mixed = !entry.copies.is_empty();
         away.push(Entry {
-            key: if mixed { entry.key.clone() } else { std::mem::take(&mut entry.key) },
-            title: if mixed { entry.title.clone() } else { std::mem::take(&mut entry.title) },
+            key: if mixed {
+                entry.key.clone()
+            } else {
+                std::mem::take(&mut entry.key)
+            },
+            title: if mixed {
+                entry.title.clone()
+            } else {
+                std::mem::take(&mut entry.title)
+            },
             copies: gone,
         });
         mixed
@@ -401,14 +432,22 @@ pub(super) fn saved_games<'a>(
 ) -> Vec<Option<&'a Game>> {
     // A few direct comparisons cost less than hashing every ID in a large library.
     if items.len() <= 4 {
-        return items.iter().map(|item| {
-            let library = sources.iter()
-                .find(|s| mode.accepts(s) && s.unique_id == item.host)?.library?;
-            library.games.iter().find(|game| {
-                same_install(&item.install_id, &game.install_id,
-                    mode.allow_app(item.app_id) && item.app_id == game.app_id)
+        return items
+            .iter()
+            .map(|item| {
+                let library = sources
+                    .iter()
+                    .find(|s| mode.accepts(s) && s.unique_id == item.host)?
+                    .library?;
+                library.games.iter().find(|game| {
+                    same_install(
+                        &item.install_id,
+                        &game.install_id,
+                        mode.allow_app(item.app_id) && item.app_id == game.app_id,
+                    )
+                })
             })
-        }).collect();
+            .collect();
     }
     let mut found = vec![None; items.len()];
     let mut wanted: HashMap<&str, SavedKeys<'_>> = HashMap::new();
@@ -420,7 +459,10 @@ pub(super) fn saved_games<'a>(
             }
             keys.bare.entry(item.app_id).or_default().push(i);
         } else {
-            keys.installs.entry(install_key(&item.install_id)).or_default().push(i);
+            keys.installs
+                .entry(install_key(&item.install_id))
+                .or_default()
+                .push(i);
             if mode.allow_app(item.app_id) {
                 keys.fallback.entry(item.app_id).or_default().push(i);
             }
@@ -431,8 +473,12 @@ pub(super) fn saved_games<'a>(
     // Only the first source for a host and the first matching game count.
     // In particular a bare app may precede an exact ID match in the library.
     for source in sources.iter().filter(|s| mode.accepts(s)) {
-        let Some(mut keys) = wanted.remove(source.unique_id) else { continue };
-        let Some(library) = source.library else { continue };
+        let Some(mut keys) = wanted.remove(source.unique_id) else {
+            continue;
+        };
+        let Some(library) = source.library else {
+            continue;
+        };
         for game in &library.games {
             if keys.remaining == 0 {
                 break;
@@ -442,7 +488,11 @@ pub(super) fn saved_games<'a>(
             } else {
                 keys.installs.remove(install_key(&game.install_id).as_ref())
             };
-            for i in matching.into_iter().chain(keys.bare.remove(&game.app_id)).flatten() {
+            for i in matching
+                .into_iter()
+                .chain(keys.bare.remove(&game.app_id))
+                .flatten()
+            {
                 if found[i].is_none() {
                     found[i] = Some(game);
                     keys.remaining -= 1;
@@ -454,10 +504,7 @@ pub(super) fn saved_games<'a>(
 }
 
 /// Groups all stored `hidden` items by host, enriching titles & online state from `sources`.
-pub fn build_hidden_listings(
-    hidden: &[Favourite],
-    sources: &[Source<'_>],
-) -> Vec<HiddenListing> {
+pub fn build_hidden_listings(hidden: &[Favourite], sources: &[Source<'_>]) -> Vec<HiddenListing> {
     let mut by_host: BTreeMap<String, Vec<HiddenEntry>> = BTreeMap::new();
     let games = saved_games(hidden, sources, MatchBy::Hidden);
     for (item, game) in hidden.iter().zip(games) {
@@ -479,10 +526,10 @@ pub fn build_hidden_listings(
     let mut out = Vec::with_capacity(by_host.len());
     for (host_id, mut games) in by_host {
         games.sort_by_cached_key(|a| a.title.to_lowercase());
-        let (host_name, online) = sources
-            .iter()
-            .find(|s| s.unique_id == host_id)
-            .map_or_else(|| (host_id.clone(), false), |s| (s.name.to_owned(), s.online));
+        let (host_name, online) = sources.iter().find(|s| s.unique_id == host_id).map_or_else(
+            || (host_id.clone(), false),
+            |s| (s.name.to_owned(), s.online),
+        );
         out.push(HiddenListing {
             host_id,
             host_name,

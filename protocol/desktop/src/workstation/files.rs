@@ -840,8 +840,62 @@ pub(crate) fn publish_verified_download_inner(
     )
 }
 
+pub(crate) fn fallback_downloads_dir() -> PathBuf {
+    // Linux and macOS (unix): scope temp downloads fallback per effective UID.
+    #[cfg(unix)]
+    {
+        // SAFETY: `geteuid` takes no arguments and cannot fail.
+        let uid = unsafe { libc::geteuid() };
+        std::env::temp_dir().join(format!("nightjar-work-downloads-{uid}"))
+    }
+    // Non-Unix targets (Windows): keep the non-UID temp downloads directory name.
+    #[cfg(not(unix))]
+    {
+        std::env::temp_dir().join("nightjar-work-downloads")
+    }
+}
+
+#[cfg(windows)]
+fn is_windows_file_exists_hresult(code: i32) -> bool {
+    use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS};
+    code == ERROR_ALREADY_EXISTS.to_hresult().0 || code == ERROR_FILE_EXISTS.to_hresult().0
+}
+
+// Linux and macOS (unix): unlink temp file relative to the anchored destination directory FD.
+#[cfg(unix)]
+fn remove_temp_in_dest_unix(dest_dir_file: &FsFile, temp_name: &str) {
+    use std::ffi::CString;
+    use std::os::unix::io::AsRawFd;
+    if let Ok(temp_cstr) = CString::new(temp_name.as_bytes()) {
+        // SAFETY: `dest_dir_file` holds an open directory FD and `temp_cstr` is NUL-terminated.
+        unsafe {
+            libc::unlinkat(dest_dir_file.as_raw_fd(), temp_cstr.as_ptr(), 0);
+        }
+    }
+}
+
+fn remove_temp_in_dest(
+    // Linux and macOS (unix): anchored destination directory FD for dirfd-relative unlink.
+    #[cfg(unix)] dest_dir_file: &FsFile,
+    // Linux and macOS (unix): temp basename inside `dest_dir_file`.
+    #[cfg(unix)] temp_name: &str,
+    temp_path: &Path,
+) {
+    // Linux and macOS (unix): remove via `unlinkat` on the held directory FD.
+    #[cfg(unix)]
+    {
+        let _ = temp_path;
+        remove_temp_in_dest_unix(dest_dir_file, temp_name);
+    }
+    // Non-Unix targets (Windows): remove staging temp file by path.
+    #[cfg(not(unix))]
+    {
+        remove_staging_file(temp_path);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn publish_verified_download_with_cancel(
+fn publish_verified_download_with_cancel(
     mut handle: FsFile,
     staging_path: Option<&Path>,
     expected_sha256: [u8; 32],
@@ -858,10 +912,14 @@ pub(crate) fn publish_verified_download_with_cancel(
     }
     let safe_name =
         safe_file_basename(display_name).unwrap_or_else(|| "workstation-download.bin".to_owned());
+    let used_fallback_dir = dest_dir.is_none()
+        && directories::UserDirs::new()
+            .and_then(|u| u.download_dir().map(PathBuf::from))
+            .is_none();
     let target_dir = dest_dir
         .map(PathBuf::from)
         .or_else(|| directories::UserDirs::new().and_then(|u| u.download_dir().map(PathBuf::from)))
-        .unwrap_or_else(|| std::env::temp_dir().join("nightjar-work-downloads"));
+        .unwrap_or_else(fallback_downloads_dir);
     if fs::create_dir_all(&target_dir).is_err() {
         cleanup_verified_staging_handle(Some(handle), staging_path);
         return Err(en("Could not prepare the local downloads directory.").to_owned());
@@ -874,6 +932,21 @@ pub(crate) fn publish_verified_download_with_cancel(
         cleanup_verified_staging_handle(Some(handle), staging_path);
         return Err(en("Local downloads destination is not a regular directory.").to_owned());
     }
+    // Linux and macOS (unix): verify UID ownership on the shared temp fallback downloads dir.
+    #[cfg(unix)]
+    if used_fallback_dir {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: `geteuid` takes no arguments and cannot fail.
+        let uid = unsafe { libc::geteuid() };
+        if dir_meta.uid() != uid {
+            cleanup_verified_staging_handle(Some(handle), staging_path);
+            // Reuse an existing translated message (strings catalog lives outside this pass's scope).
+            return Err(en("Local downloads destination is not a regular directory.").to_owned());
+        }
+    }
+    // Non-Unix targets (Windows): silence unused binding for Unix ownership check flag.
+    #[cfg(not(unix))]
+    let _ = used_fallback_dir;
 
     let handle_meta = match handle.metadata() {
         Ok(m) if m.is_file() && m.len() == expected_size => m,
@@ -1076,7 +1149,13 @@ pub(crate) fn publish_verified_download_with_cancel(
                             && (st.st_ino as u64) == handle_ino;
                         if matches_handle {
                             let _ = handle.set_permissions(fs::Permissions::from_mode(0o644));
-                            let _ = fs::remove_file(sp);
+                            if let Ok(sp_meta) = fs::symlink_metadata(sp)
+                                && !sp_meta.file_type().is_symlink()
+                                && sp_meta.dev() == handle_dev
+                                && sp_meta.ino() == handle_ino
+                            {
+                                let _ = fs::remove_file(sp);
+                            }
                             let _ = dest_dir_file.sync_all();
                             drop(handle);
                             return Ok(target_dir.join(cand_name));
@@ -1179,7 +1258,15 @@ pub(crate) fn publish_verified_download_with_cancel(
     if handle.seek(SeekFrom::Start(0)).is_err() {
         let _ = temp_file.set_len(0);
         drop(temp_file);
-        remove_staging_file(&temp_path);
+        remove_temp_in_dest(
+            // Linux and macOS (unix): unlink relative to the held destination directory FD.
+            #[cfg(unix)]
+            &dest_dir_file,
+            // Linux and macOS (unix): temp basename inside `dest_dir_file`.
+            #[cfg(unix)]
+            &temp_name,
+            &temp_path,
+        );
         cleanup_verified_staging_handle(Some(handle), staging_path);
         return Err(en("Could not rewind verified download handle.").to_owned());
     }
@@ -1226,7 +1313,15 @@ pub(crate) fn publish_verified_download_with_cancel(
     if let Err(err) = copy_res {
         let _ = temp_file.set_len(0);
         drop(temp_file);
-        remove_staging_file(&temp_path);
+        remove_temp_in_dest(
+            // Linux and macOS (unix): unlink relative to the held destination directory FD.
+            #[cfg(unix)]
+            &dest_dir_file,
+            // Linux and macOS (unix): temp basename inside `dest_dir_file`.
+            #[cfg(unix)]
+            &temp_name,
+            &temp_path,
+        );
         cleanup_verified_staging_handle(Some(handle), staging_path);
         return Err(err);
     }
@@ -1243,7 +1338,7 @@ pub(crate) fn publish_verified_download_with_cancel(
         if is_cancelled() {
             let _ = temp_file.set_len(0);
             drop(temp_file);
-            remove_staging_file(&temp_path);
+            remove_temp_in_dest(&dest_dir_file, &temp_name, &temp_path);
             cleanup_verified_staging_handle(Some(handle), staging_path);
             return Err(en("Download publication cancelled.").to_owned());
         }
@@ -1252,7 +1347,7 @@ pub(crate) fn publish_verified_download_with_cancel(
 
         let dest_fd = dest_dir_file.as_raw_fd();
         let Ok(temp_cstr) = CString::new(temp_name.as_bytes()) else {
-            remove_staging_file(&temp_path);
+            remove_temp_in_dest(&dest_dir_file, &temp_name, &temp_path);
             cleanup_verified_staging_handle(Some(handle), staging_path);
             return Err(en("Could not publish verified download to destination.").to_owned());
         };
@@ -1327,9 +1422,17 @@ pub(crate) fn publish_verified_download_with_cancel(
                     MOVE_FILE_FLAGS(0),
                 )
             };
-            if moved.is_ok() {
-                cleanup_verified_staging_handle(Some(handle), staging_path);
-                return Ok(target);
+            match moved {
+                Ok(()) => {
+                    cleanup_verified_staging_handle(Some(handle), staging_path);
+                    return Ok(target);
+                }
+                Err(err) if is_windows_file_exists_hresult(err.code().0) => continue,
+                Err(err) => {
+                    remove_staging_file(&temp_path);
+                    cleanup_verified_staging_handle(Some(handle), staging_path);
+                    return Err(format!("Could not publish verified download: {err}"));
+                }
             }
         }
         remove_staging_file(&temp_path);
@@ -2914,5 +3017,38 @@ mod tests {
             api_403,
             en("This device does not have permission for workstation files.")
         );
+    }
+
+    #[test]
+    fn fallback_downloads_dir_is_uid_scoped_on_unix() {
+        let dir = fallback_downloads_dir();
+        let name = dir.file_name().unwrap().to_string_lossy();
+        // Linux and macOS (unix): assert effective UID suffix on Unix fallback downloads dir.
+        #[cfg(unix)]
+        {
+            // SAFETY: `geteuid` takes no arguments and cannot fail.
+            let uid = unsafe { libc::geteuid() };
+            assert_eq!(name, format!("nightjar-work-downloads-{uid}"));
+        }
+        // Non-Unix targets (Windows): assert plain fallback downloads dir name.
+        #[cfg(not(unix))]
+        assert_eq!(name, "nightjar-work-downloads");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_move_retry_only_matches_file_exists_errors() {
+        use windows::Win32::Foundation::{
+            ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS,
+        };
+        assert!(is_windows_file_exists_hresult(
+            ERROR_ALREADY_EXISTS.to_hresult().0
+        ));
+        assert!(is_windows_file_exists_hresult(
+            ERROR_FILE_EXISTS.to_hresult().0
+        ));
+        assert!(!is_windows_file_exists_hresult(
+            ERROR_ACCESS_DENIED.to_hresult().0
+        ));
     }
 }

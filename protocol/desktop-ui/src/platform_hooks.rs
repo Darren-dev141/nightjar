@@ -98,7 +98,11 @@ const DEFAULT_HOOKS: PlatformHooks = PlatformHooks {
         None
     },
     #[cfg(not(test))]
-    pyrowave_probe: |_, _, _| Some(Err("PyroWave GPU probing is not available on this platform".to_owned())),
+    pyrowave_probe: |_, _, _| {
+        Some(Err(
+            "PyroWave GPU probing is not available on this platform".to_owned(),
+        ))
+    },
     enhance_probe: |_| Some(false),
     metalfx_supported: || false,
     offers_714: || cfg!(windows),

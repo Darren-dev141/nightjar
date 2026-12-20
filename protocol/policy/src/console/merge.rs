@@ -2,9 +2,9 @@
 //! synthesis, and merged `Entry` / `Copy` models.
 
 use super::{ClassicApps, Favourite};
+use crate::http::GameExtra;
 use crate::http::native_api::library::{Artwork, Game, Library, Store};
 use crate::http::native_api::session::{Session, State};
-use crate::http::GameExtra;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -223,14 +223,20 @@ impl Entry {
 
     /// Nonempty names in copy order. A collection on multiple PCs can occur more than once.
     pub fn collection_names(&self) -> impl Iterator<Item = &str> {
-        self.copies.iter().flat_map(|copy| &copy.collections)
-            .map(|name| name.trim()).filter(|name| !name.is_empty())
+        self.copies
+            .iter()
+            .flat_map(|copy| &copy.collections)
+            .map(|name| name.trim())
+            .filter(|name| !name.is_empty())
     }
 
     pub fn collections(&self) -> Vec<String> {
         let mut out = Vec::<String>::new();
         for name in self.collection_names() {
-            if !out.iter().any(|existing| super::filters::same_collection(existing, name)) {
+            if !out
+                .iter()
+                .any(|existing| super::filters::same_collection(existing, name))
+            {
                 out.push(name.to_owned());
             }
         }
@@ -268,14 +274,22 @@ impl Merged {
         let all = merge_library(sources);
         if hidden.is_empty() {
             let all = Arc::new(all);
-            return Self { shown: Arc::clone(&all), all, hidden: Arc::default() };
+            return Self {
+                shown: Arc::clone(&all),
+                all,
+                hidden: Arc::default(),
+            };
         }
         let (shown, away) = super::hidden::split_hidden(all.clone(), sources, hidden);
         Self::from_parts(all, shown, away)
     }
 
     pub fn from_parts(all: Vec<Entry>, shown: Vec<Entry>, hidden: Vec<Entry>) -> Self {
-        Self { all: Arc::new(all), shown: Arc::new(shown), hidden: Arc::new(hidden) }
+        Self {
+            all: Arc::new(all),
+            shown: Arc::new(shown),
+            hidden: Arc::new(hidden),
+        }
     }
 
     pub fn all(&self) -> &[Entry] {
@@ -320,8 +334,12 @@ pub fn merge_library(sources: &[Source<'_>]) -> Vec<Entry> {
 
 /// Merges games across `RichSource`s (preserving `added`, `launchable`, and extended artwork).
 pub fn merge_rich_library(sources: &[RichSource<'_>]) -> Vec<Entry> {
-    let capacity = sources.iter().filter_map(|s| s.source.library)
-        .map(|lib| lib.games.len()).max().unwrap_or(0);
+    let capacity = sources
+        .iter()
+        .filter_map(|s| s.source.library)
+        .map(|lib| lib.games.len())
+        .max()
+        .unwrap_or(0);
     let mut entries: Vec<Entry> = Vec::with_capacity(capacity);
     let mut by_key: HashMap<String, usize> = HashMap::with_capacity(capacity);
 
@@ -383,7 +401,12 @@ pub fn merge_rich_library(sources: &[RichSource<'_>]) -> Vec<Entry> {
                         .then(|| m.get(&game.install_id).copied())
                         .flatten()
                 })
-                .or_else(|| rich.extra.is_some().then_some(game.playtime_minutes).flatten());
+                .or_else(|| {
+                    rich.extra
+                        .is_some()
+                        .then_some(game.playtime_minutes)
+                        .flatten()
+                });
             let collections = if let Some(cols) = source.collections {
                 if game.install_id.is_empty() {
                     Vec::new()
@@ -440,7 +463,11 @@ pub fn merge_rich_library(sources: &[RichSource<'_>]) -> Vec<Entry> {
                 store_id,
                 game_id,
                 has_cover,
-                cover_path: rich.extra.is_some().then(|| game.artwork.cover.clone()).flatten(),
+                cover_path: rich
+                    .extra
+                    .is_some()
+                    .then(|| game.artwork.cover.clone())
+                    .flatten(),
                 cover_version: if rich.extra.is_some() {
                     game.artwork.version.clone()
                 } else {
@@ -455,7 +482,9 @@ pub fn merge_rich_library(sources: &[RichSource<'_>]) -> Vec<Entry> {
             };
 
             match by_key.entry(key) {
-                std::collections::hash_map::Entry::Occupied(slot) => entries[*slot.get()].copies.push(copy),
+                std::collections::hash_map::Entry::Occupied(slot) => {
+                    entries[*slot.get()].copies.push(copy)
+                }
                 std::collections::hash_map::Entry::Vacant(slot) => {
                     entries.push(Entry {
                         key: slot.key().clone(),

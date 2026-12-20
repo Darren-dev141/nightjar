@@ -185,7 +185,21 @@ pub(super) fn cover_dots(
         SCRIM
     };
     // Over the raised cover, which paints after the page.
-    let mut shapes = vec![Shape::circle_filled(rect.center(), 15.0, fill)];
+    let mut shapes = vec![
+        Shape::circle_filled(rect.center(), 15.0, fill),
+        Shape::circle_stroke(
+            rect.center(),
+            14.5,
+            Stroke::new(
+                if high_contrast() { 1.5 } else { 1.0 },
+                if high_contrast() {
+                    crate::theme::obsidian_ruby::HC_RIM
+                } else {
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 72)
+                },
+            ),
+        ),
+    ];
     shapes.extend(icons::shapes(
         Icon::Dots,
         Rect::from_center_size(rect.center(), Vec2::splat(18.0)),
@@ -348,16 +362,23 @@ fn host_quick_action(host: &Host) -> Option<(String, Color32, Color32)> {
     if host.running_app().is_some() {
         return Some((
             format!("{} \u{25b8}", tr("Resume")),
-            crate::theme::obsidian_ruby::RUBY_SOFT,
-            crate::theme::obsidian_ruby::RUBY_TEXT,
+            *MOON_CONTAINER,
+            *ON_MOON_CONTAINER,
         ));
     }
     if host.work_available() {
-        return Some((
-            tr("Work").to_owned(),
-            crate::theme::obsidian_ruby::AGENT_ACTIVE_FILL,
-            crate::theme::obsidian_ruby::AGENT_ACTIVE_INK,
-        ));
+        let (fill, ink) = if look() == Look::Day {
+            (
+                Color32::from_rgb(0xDF, 0xF5, 0xF2),
+                Color32::from_rgb(0x0D, 0x5C, 0x56),
+            )
+        } else {
+            (
+                crate::theme::obsidian_ruby::AGENT_ACTIVE_FILL,
+                crate::theme::obsidian_ruby::AGENT_ACTIVE_INK,
+            )
+        };
+        return Some((tr("Work").to_owned(), fill, ink));
     }
     None
 }
@@ -987,16 +1008,25 @@ fn cover_slot(
             // balances horizontally with the circular store badge at bottom-right.
             let pill_y = shown.bottom() - 8.0 - pill_h;
             let pill = Rect::from_min_size(pos2(shown.left() + 8.0, pill_y), vec2(pill_w, pill_h));
-            glass::solid(
+            let pill_fill = if high_contrast() {
+                Color32::BLACK
+            } else {
+                Color32::from_rgba_premultiplied(12, 14, 20, 224)
+            };
+            let pill_rim = if high_contrast() {
+                crate::theme::obsidian_ruby::HC_RIM
+            } else {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 78)
+            };
+            glass::solid(&mut shapes, &ctx, pill, pill_h / 2.0, pill_fill);
+            glass::rim(
                 &mut shapes,
                 &ctx,
                 pill,
                 pill_h / 2.0,
-                Color32::from_rgba_premultiplied(12, 14, 20, 214),
+                if high_contrast() { 1.5 } else { 1.0 },
+                &|_| pill_rim,
             );
-            glass::rim(&mut shapes, &ctx, pill, pill_h / 2.0, 1.0, &|_| {
-                Color32::from_rgba_unmultiplied(255, 255, 255, 62)
-            });
             shapes.push(Shape::galley(
                 pill.center() - words.size() / 2.0,
                 words,

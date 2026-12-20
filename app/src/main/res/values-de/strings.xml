@@ -736,6 +736,7 @@
     <string name="title_vulkan_front_buffer">Vulkan-Frontbuffer</string>
     <string name="summary_vulkan_front_buffer">Mit „Niedrigste Latenz“ zeichnen PyroWave oder „Über Vulkan rendern“ direkt ins angezeigte Bild. Bei Bildrissen oder einem Overlay zur Frame-Generierung ausschalten.</string>
     <string name="vulkan_front_buffer_unavailable">Frontbuffer für diesen Stream nicht verfügbar. Vulkan verwendet die normale Bildausgabe.</string>
+    <string name="vulkan_front_buffer_compression_unconfirmed">GPU-Treiber hält Framebuffer-Kompression aktiv. Deaktiviere Vulkan-Frontbuffer, falls Bildfehler an der Tearing-Linie auftreten.</string>
     <string name="title_phase_lock">Display-Phasensynchronisation</string>
     <string name="summary_phase_lock">Meldet das Bildwiederholungs-Timing des Displays an einen kompatiblen PC, sodass Bilder kurz vor der Ausgabe eintreffen und Latenz sowie Ruckeln ohne zusätzliche Verzögerung sinken. Eingeschaltet lassen, sofern das Display-Timing stabil ist.</string>
     <string name="title_wifi_keepawake">WLAN wach halten</string>
@@ -1098,4 +1099,7 @@
     <string name="ws_err_upload_publication_failed">Der Host konnte diese Datei nicht speichern. Prüfe das Ziel und sende sie erneut.</string>
     <string name="ws_state_expanded">Ausgeklappt</string>
     <string name="ws_state_collapsed">Eingeklappt</string>
+    <string name="controller_studio_rumble_test">Vibration testen</string>
+    <string name="controller_studio_rumble_visual_only">Vibration testen (nur visuell)</string>
+    <string name="controller_studio_rumble_unsupported_a11y">Vibration testen. Der verbundene Controller unterstützt keine Vibration; nur visuelle Vorschau.</string>
 </resources>

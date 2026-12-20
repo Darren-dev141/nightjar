@@ -317,7 +317,11 @@ impl AutoMouse {
     /// behind it, and behind any click before it, when relative input started.
     pub fn motion_after_click(&mut self, at: u64) -> Option<(f32, f32)> {
         let mut sum = None;
-        while self.after_clicks.front().is_some_and(|&(click, _)| click <= at) {
+        while self
+            .after_clicks
+            .front()
+            .is_some_and(|&(click, _)| click <= at)
+        {
             let (_, (dx, dy)) = self.after_clicks.pop_front().expect("checked above");
             let total = sum.get_or_insert((0.0, 0.0));
             total.0 += dx;

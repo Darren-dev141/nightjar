@@ -301,7 +301,6 @@ fn the_30_extensions_follow_their_serverinfo_bits() {
         Feature::ImageClipboard,
         Feature::SharedFolders,
         Feature::Coop,
-        Feature::NeuralFrameGeneration,
         Feature::MicOnly,
         Feature::ContinueHere,
         Feature::PcRestart,
@@ -342,6 +341,14 @@ fn reading_the_native_capabilities_again_drops_what_the_host_stopped_offering() 
             Availability::Unsupported(None)
         );
     }
+    // Older 7.9.x hosts advertising retired or unknown features are ignored cleanly.
+    let mut legacy_caps: serde_json::Value = serde_json::from_str(fields[2]).unwrap();
+    legacy_caps["features"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::Value::String("neural.frame_generation".into()));
+    let merged = caps.with_native(&serde_json::from_value(legacy_caps).unwrap());
+    assert!(merged.has(Feature::FileUpload) && merged.has(Feature::FileDownload));
 }
 
 #[test]
@@ -352,6 +359,17 @@ fn versioned_json_round_trip_and_validation() {
     let json = caps.to_versioned_json().unwrap();
     let restored = HostCapabilities::from_versioned_json(&json);
     assert_eq!(caps, restored);
+
+    // Cached JSON written by older Nightjar builds may carry retired boolean flags; ignore them cleanly.
+    let mut legacy: serde_json::Value = serde_json::from_str(&json).unwrap();
+    legacy
+        .as_object_mut()
+        .unwrap()
+        .insert("neuralOffered".into(), serde_json::Value::Bool(true));
+    assert_eq!(
+        HostCapabilities::from_versioned_json(&legacy.to_string()),
+        caps
+    );
 
     assert_eq!(HostCapabilities::UNKNOWN.to_versioned_json(), None);
     for damaged in [
@@ -1122,5 +1140,123 @@ fn wifi_keepawake_version_round_trips_and_is_capability_gated() {
     assert_eq!(
         older.availability(Feature::WifiKeepAwake),
         Availability::Unsupported(None)
+    );
+}
+
+#[test]
+fn privacy_curtain_monitor_switch_and_dvr_download_are_capability_gated_with_view_or_launch() {
+    let xml =
+        include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml");
+    let native = |features: &str, view: bool, launch: bool| -> NativeCapabilities {
+        serde_json::from_str(&format!(
+            r#"{{"api_version":1,"host":{{"name":"RL","version":"8.0.0","unique_id":"rl"}},"features":[{features}],"permissions":{{"list":true,"view":{view},"launch":{launch},"host_control":false}}}}"#
+        ))
+        .unwrap()
+    };
+    let host = HostCapabilities::from_server_info_xml(xml).unwrap();
+
+    for (feature, wire_name) in [
+        (Feature::PrivacyCurtain, r#""session.privacy_curtain""#),
+        (Feature::MonitorSwitch, r#""session.monitor_switch""#),
+        (Feature::DvrDownload, r#""stream.dvr.download""#),
+    ] {
+        // Before GET /capabilities answers, native features stay Unknown (never Supported).
+        assert_eq!(
+            host.availability(feature),
+            Availability::Unknown,
+            "{feature:?}"
+        );
+        assert!(!host.has(feature), "{feature:?}");
+
+        // Listed with View or Launch -> Supported and survives versioned JSON cache round-trip.
+        let view_only = host.with_native(&native(wire_name, true, false));
+        assert!(view_only.has(feature), "{feature:?} with view");
+        let launch_only = host.with_native(&native(wire_name, false, true));
+        assert!(launch_only.has(feature), "{feature:?} with launch");
+        let cached = HostCapabilities::from_versioned_json(&view_only.to_versioned_json().unwrap());
+        assert_eq!(cached, view_only, "{feature:?} json round-trip");
+        assert!(cached.has(feature), "{feature:?} restored");
+
+        // Listed without View or Launch -> NEVER.
+        assert_eq!(
+            host.with_native(&native(wire_name, false, false))
+                .availability(feature),
+            Availability::NEVER,
+            "{feature:?} list-only"
+        );
+        // Not listed -> NEVER even with View + Launch.
+        assert_eq!(
+            host.with_native(&native(r#""library""#, true, true))
+                .availability(feature),
+            Availability::NEVER,
+            "{feature:?} omitted"
+        );
+    }
+
+    // Non-native hosts (Sunshine, Apollo, GameStream) never offer these features.
+    for non_native in [
+        "<root status_code=\"200\"><appversion>7.1.431.-1</appversion></root>",
+        "<root status_code=\"200\"><appversion>7.1.431.-1</appversion><Permission>255</Permission><ServerCommand>Sleep</ServerCommand></root>",
+        "<root status_code=\"200\"><appversion>7.1.431.0</appversion><state>MJOLNIR_STATE_SERVER_FREE</state></root>",
+    ] {
+        let other = HostCapabilities::from_server_info_xml(non_native).unwrap();
+        for feature in [
+            Feature::PrivacyCurtain,
+            Feature::MonitorSwitch,
+            Feature::DvrDownload,
+            Feature::WorkstationAgent,
+        ] {
+            assert_eq!(other.availability(feature), Availability::NEVER);
+        }
+    }
+}
+
+#[test]
+fn workstation_agent_is_capability_gated_with_view_launch_or_host_control() {
+    let xml =
+        include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml");
+    let native = |features: &str,
+                  view: bool,
+                  launch: bool,
+                  host_control: bool|
+     -> NativeCapabilities {
+        serde_json::from_str(&format!(
+            r#"{{"api_version":1,"host":{{"name":"RL","version":"8.0.0","unique_id":"rl"}},"features":[{features}],"permissions":{{"list":true,"view":{view},"launch":{launch},"host_control":{host_control}}}}}"#
+        ))
+        .unwrap()
+    };
+    let host = HostCapabilities::from_server_info_xml(xml).unwrap();
+    assert_eq!(
+        host.availability(Feature::WorkstationAgent),
+        Availability::Unknown
+    );
+    assert!(!host.has(Feature::WorkstationAgent));
+
+    for (view, launch, host_control) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let caps = host.with_native(&native(
+            r#""workstation_agent""#,
+            view,
+            launch,
+            host_control,
+        ));
+        assert!(caps.has(Feature::WorkstationAgent));
+        let cached = HostCapabilities::from_versioned_json(&caps.to_versioned_json().unwrap());
+        assert_eq!(cached, caps);
+        assert!(cached.has(Feature::WorkstationAgent));
+    }
+
+    assert_eq!(
+        host.with_native(&native(r#""workstation_agent""#, false, false, false))
+            .availability(Feature::WorkstationAgent),
+        Availability::NEVER
+    );
+    assert_eq!(
+        host.with_native(&native(r#""library""#, true, true, true))
+            .availability(Feature::WorkstationAgent),
+        Availability::NEVER
     );
 }

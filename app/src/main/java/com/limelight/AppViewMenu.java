@@ -45,7 +45,6 @@ final class AppViewMenu {
     private final AppView view;
     private ActionSheet activeSheet;
     private AppView.GameSelection selection;
-    private com.limelight.computers.NeuralSheet neuralSheet;
 
     AppViewMenu(AppView view) {
         this.view = view;
@@ -57,10 +56,6 @@ final class AppViewMenu {
         selection = null;
         view.suspendGridUpdates = false;
         if (sheet != null && sheet.isShowing()) sheet.dismiss();
-        if (neuralSheet != null) {
-            neuralSheet.dismiss();
-            neuralSheet = null;
-        }
     }
 
     boolean invalidateIfChanged(ComputerDetails pc, List<NvApp> apps) {
@@ -121,7 +116,6 @@ final class AppViewMenu {
         }
         if (selectedApp.app.getControl() == NvApp.Control.NONE) {
             addGameSettingsAction(sheet, selectedApp);
-            addNeuralAction(sheet, selectedApp);
         } else if (selectedApp.app.getControl() == NvApp.Control.MONITOR ||
                 (selectedApp.app.getControl() == NvApp.Control.RESUME && selectedApp.app.getRole() == NvApp.Role.REMOTE_MONITOR)) {
             addGameSettingsAction(sheet, selectedApp);
@@ -220,41 +214,6 @@ final class AppViewMenu {
             sheet.setActionText(action, view.getString(R.string.library_quit_on_leave), quitOnLeaveNote(enabled));
             action.announceForAccessibility(quitOnLeaveNote(enabled));
         });
-    }
-
-    /** Opens the game's frame generation on the PC, while the PC offers it to this device. */
-    private void addNeuralAction(ActionSheet sheet, AppView.AppObject app) {
-        String appUuid = app.app.getAppUuid();
-        if (appUuid == null || appUuid.isEmpty() || view.managerBinder == null || !offersNeural()) {
-            return;
-        }
-        sheet.addAction(R.drawable.ic_speed, view.getString(R.string.neural_menu), view.getString(R.string.neural_menu_note))
-                .setOnClickListener(v -> {
-                    sheet.dismiss();
-                    ComputerManagerService.ComputerManagerBinder binder = view.managerBinder;
-                    if (binder == null) {
-                        view.showAppListStatus(R.string.library_offline);
-                        return;
-                    }
-                    if (neuralSheet != null) {
-                        neuralSheet.dismiss();
-                    }
-                    neuralSheet = com.limelight.computers.NeuralSheet.show(view, view.computer, binder.getUniqueId(), appUuid,
-                            app.app.getAppName());
-                });
-    }
-
-    /** The PC lists frame generation in its native capabilities and lets this device view streams. */
-    private boolean offersNeural() {
-        String known = com.limelight.nativeapi.KnownCapabilities.of(view.computer.uuid);
-        if (known == null) return false;
-        try {
-            return view.computer.caps.withNativeCapabilities(known)
-                    .has(HostCapabilities.Feature.NEURAL_FRAME_GENERATION);
-        } catch (org.json.JSONException e) {
-            LimeLog.warning("Unreadable native capabilities of " + view.computer.uuid + ": " + e.getMessage());
-            return false;
-        }
     }
 
     /** Opens this game's own stream values; the note says whether it has any. */

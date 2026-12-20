@@ -4,8 +4,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use nightjar_policy::console as policy;
 use nightjar_policy::http::native_api::library::{Game, Library};
@@ -18,11 +18,11 @@ use crate::hosts_model::{Host, Reach};
 use crate::strings::{tr, trf};
 
 pub use policy::{
-    classic_app, classic_library, effective_sort_for_filter, entry_key_of, fit_row,
-    library_filters, neighbour, offered_groups, offered_sorts, recheck_quit, recheck_running, same_collection,
-    saved_classic_app, shown_group, store_name, stream_summary, Copy, Detail, EndAction, Entry,
-    FilterChip, GameState, LibraryFilter, Playing, Recently, RowKind, Running, Starred,
-    CLASSIC_REVISION,
+    CLASSIC_REVISION, Copy, Detail, EndAction, Entry, FilterChip, GameState, LibraryFilter,
+    Playing, Recently, RowKind, Running, Starred, classic_app, classic_library,
+    effective_sort_for_filter, entry_key_of, fit_row, library_filters, neighbour, offered_groups,
+    offered_sorts, recheck_quit, recheck_running, same_collection, saved_classic_app, shown_group,
+    store_name, stream_summary,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,12 +70,18 @@ impl<'a> Source<'a> {
             library,
             shared_library: library_arc,
             classic,
-            last_played: (!host.native.last_played.is_empty()).then_some(host.native.last_played.as_ref()),
-            shared_last_played: (!host.native.last_played.is_empty()).then_some(&host.native.last_played),
-            shared_playtime_minutes: (!host.native.playtime_minutes.is_empty()).then_some(&host.native.playtime_minutes),
-            shared_collections: (!host.native.collections.is_empty()).then_some(&host.native.collections),
-            playtime_minutes: (!host.native.playtime_minutes.is_empty()).then_some(host.native.playtime_minutes.as_ref()),
-            collections: (!host.native.collections.is_empty()).then_some(host.native.collections.as_ref()),
+            last_played: (!host.native.last_played.is_empty())
+                .then_some(host.native.last_played.as_ref()),
+            shared_last_played: (!host.native.last_played.is_empty())
+                .then_some(&host.native.last_played),
+            shared_playtime_minutes: (!host.native.playtime_minutes.is_empty())
+                .then_some(&host.native.playtime_minutes),
+            shared_collections: (!host.native.collections.is_empty())
+                .then_some(&host.native.collections),
+            playtime_minutes: (!host.native.playtime_minutes.is_empty())
+                .then_some(host.native.playtime_minutes.as_ref()),
+            collections: (!host.native.collections.is_empty())
+                .then_some(host.native.collections.as_ref()),
             session: host.native.session.as_ref(),
             host_control: host
                 .native
@@ -193,7 +199,11 @@ pub fn detail(source: &Source<'_>, app_id: u32, native: bool) -> Detail {
 }
 
 /// [`policy::runs_for_another_device`]: `serverinfo_running` is None before serverinfo was read.
-pub fn runs_for_another_device(source: &Source<'_>, app_id: u32, serverinfo_running: Option<Option<i32>>) -> bool {
+pub fn runs_for_another_device(
+    source: &Source<'_>,
+    app_id: u32,
+    serverinfo_running: Option<Option<i32>>,
+) -> bool {
     policy::runs_for_another_device(&source.as_policy(), app_id, serverinfo_running)
 }
 
@@ -209,7 +219,11 @@ pub fn is_hidden(source: &Source<'_>, install_id: &str, app_id: u32, hidden: &[F
     policy::is_hidden(&source.as_policy(), install_id, app_id, hidden)
 }
 
-pub fn split_hidden(entries: Vec<Entry>, sources: &[Source<'_>], hidden: &[Favourite]) -> (Vec<Entry>, Vec<Entry>) {
+pub fn split_hidden(
+    entries: Vec<Entry>,
+    sources: &[Source<'_>],
+    hidden: &[Favourite],
+) -> (Vec<Entry>, Vec<Entry>) {
     policy::split_hidden(entries, &to_policy(sources), hidden)
 }
 
@@ -346,7 +360,11 @@ struct SourceSig {
     session: Option<nightjar_policy::http::native_api::session::Session>,
 }
 
-fn arc_opt_eq<T: PartialEq>(cached: &Option<Arc<T>>, shared: Option<&Arc<T>>, borrowed: Option<&T>) -> bool {
+fn arc_opt_eq<T: PartialEq>(
+    cached: &Option<Arc<T>>,
+    shared: Option<&Arc<T>>,
+    borrowed: Option<&T>,
+) -> bool {
     match (cached, shared, borrowed) {
         (Some(a), Some(b), _) => Arc::ptr_eq(a, b) || a.as_ref() == b.as_ref(),
         (a, None, b) => a.as_deref() == b,
@@ -364,10 +382,22 @@ impl SourceSig {
             paired: s.paired,
             classic: s.classic,
             host_control: s.host_control,
-            library: s.shared_library.cloned().or_else(|| s.library.cloned().map(Arc::new)),
-            last_played: s.shared_last_played.cloned().or_else(|| s.last_played.cloned().map(Arc::new)),
-            playtime_minutes: s.shared_playtime_minutes.cloned().or_else(|| s.playtime_minutes.cloned().map(Arc::new)),
-            collections: s.shared_collections.cloned().or_else(|| s.collections.cloned().map(Arc::new)),
+            library: s
+                .shared_library
+                .cloned()
+                .or_else(|| s.library.cloned().map(Arc::new)),
+            last_played: s
+                .shared_last_played
+                .cloned()
+                .or_else(|| s.last_played.cloned().map(Arc::new)),
+            playtime_minutes: s
+                .shared_playtime_minutes
+                .cloned()
+                .or_else(|| s.playtime_minutes.cloned().map(Arc::new)),
+            collections: s
+                .shared_collections
+                .cloned()
+                .or_else(|| s.collections.cloned().map(Arc::new)),
             session: s.session.cloned(),
         }
     }
@@ -383,7 +413,11 @@ impl SourceSig {
             && self.session.as_ref() == s.session
             && arc_opt_eq(&self.library, s.shared_library, s.library)
             && arc_opt_eq(&self.last_played, s.shared_last_played, s.last_played)
-            && arc_opt_eq(&self.playtime_minutes, s.shared_playtime_minutes, s.playtime_minutes)
+            && arc_opt_eq(
+                &self.playtime_minutes,
+                s.shared_playtime_minutes,
+                s.playtime_minutes,
+            )
             && arc_opt_eq(&self.collections, s.shared_collections, s.collections)
     }
 }
@@ -399,7 +433,11 @@ impl MemoKey {
     fn matches(&self, sources: &[Source<'_>], hidden: &[Favourite]) -> bool {
         self.hidden == hidden
             && self.sources.len() == sources.len()
-            && self.sources.iter().zip(sources).all(|(sig, s)| sig.matches(s))
+            && self
+                .sources
+                .iter()
+                .zip(sources)
+                .all(|(sig, s)| sig.matches(s))
     }
 }
 
@@ -484,8 +522,13 @@ impl LibraryMemo {
         }
         let playing = continue_playing(sources);
         let recent = recently_shown(sources, recents, &playing, hidden, recent_limit);
-        let starred = policy::projections::favourites_shown(&to_policy(sources), favourites, hidden);
-        let slices = Rc::new(HomeSlices { playing, recent, starred });
+        let starred =
+            policy::projections::favourites_shown(&to_policy(sources), favourites, hidden);
+        let slices = Rc::new(HomeSlices {
+            playing,
+            recent,
+            starred,
+        });
         let key = HomeKey {
             memo: MemoKey::from_sources(sources, hidden),
             recents: recents.to_vec(),
@@ -528,7 +571,8 @@ impl LibraryMemo {
         let any_hidden = if hidden.is_empty() {
             false
         } else if show_hidden_apps {
-            apps.iter().any(|app| keys.contains(&app.uuid, app.id as u32))
+            apps.iter()
+                .any(|app| keys.contains(&app.uuid, app.id as u32))
         } else {
             shown.retain(|&idx| {
                 let app = &apps[idx];
@@ -539,7 +583,8 @@ impl LibraryMemo {
         let indices = if sort == Sort::default() {
             shown
         } else {
-            let refs: Vec<&nightjar_policy::http::App> = shown.iter().map(|&idx| &apps[idx]).collect();
+            let refs: Vec<&nightjar_policy::http::App> =
+                shown.iter().map(|&idx| &apps[idx]).collect();
             pc_order_indices(
                 &refs,
                 source.id,
@@ -550,7 +595,10 @@ impl LibraryMemo {
             .map(|at| shown[at])
             .collect()
         };
-        let slice = Rc::new(PcAppsSlice { indices, any_hidden });
+        let slice = Rc::new(PcAppsSlice {
+            indices,
+            any_hidden,
+        });
         let key = PcAppsKey {
             host_id: source.id,
             unique_id: source.unique_id.to_owned(),
@@ -608,7 +656,10 @@ impl Sort {
 
 /// When and how long one PC says its apps were played, by app id, read from its copies in the
 /// merged library's `entries`.
-fn pc_played<'e>(host: u64, entries: impl IntoIterator<Item = &'e Entry>) -> std::collections::HashMap<u32, (Option<u64>, Option<u64>)> {
+fn pc_played<'e>(
+    host: u64,
+    entries: impl IntoIterator<Item = &'e Entry>,
+) -> std::collections::HashMap<u32, (Option<u64>, Option<u64>)> {
     entries
         .into_iter()
         .flat_map(|entry| entry.copies.iter())
@@ -621,30 +672,57 @@ fn pc_played<'e>(host: u64, entries: impl IntoIterator<Item = &'e Entry>) -> std
 /// (`nightjar_policy::library_order::pc_order`, the rule Android's list uses too): as the PC
 /// arranged them by title A to Z, sorted otherwise. An app none of the PC's copies in `entries`
 /// matches says nothing of when or how long it was played.
-fn pc_order_indices<'a, 'e>(apps: &[&'a nightjar_policy::http::App], host: u64, entries: impl IntoIterator<Item = &'e Entry>, sort: Sort) -> Vec<usize> {
+fn pc_order_indices<'a, 'e>(
+    apps: &[&'a nightjar_policy::http::App],
+    host: u64,
+    entries: impl IntoIterator<Item = &'e Entry>,
+    sort: Sort,
+) -> Vec<usize> {
     let played = pc_played(host, entries);
     let facts: Vec<nightjar_policy::library_order::Facts> = apps
         .iter()
         .map(|app| {
-            let (last_played, playtime_minutes) = played.get(&(app.id as u32)).copied().unwrap_or_default();
-            nightjar_policy::library_order::Facts { title: app.name.clone(), last_played, playtime_minutes, host_order: None }
+            let (last_played, playtime_minutes) =
+                played.get(&(app.id as u32)).copied().unwrap_or_default();
+            nightjar_policy::library_order::Facts {
+                title: app.name.clone(),
+                last_played,
+                playtime_minutes,
+                host_order: None,
+            }
         })
         .collect();
     nightjar_policy::library_order::pc_order(&facts, sort.by.key(), sort.order.direction())
 }
 
-pub fn pc_list<'a, 'e>(apps: Vec<&'a nightjar_policy::http::App>, host: u64, entries: impl IntoIterator<Item = &'e Entry>, sort: Sort) -> Vec<&'a nightjar_policy::http::App> {
+pub fn pc_list<'a, 'e>(
+    apps: Vec<&'a nightjar_policy::http::App>,
+    host: u64,
+    entries: impl IntoIterator<Item = &'e Entry>,
+    sort: Sort,
+) -> Vec<&'a nightjar_policy::http::App> {
     if sort == Sort::default() {
         return apps;
     }
-    pc_order_indices(&apps, host, entries, sort).into_iter().map(|at| apps[at]).collect()
+    pc_order_indices(&apps, host, entries, sort)
+        .into_iter()
+        .map(|at| apps[at])
+        .collect()
 }
 
 /// The sorts a PC's own page offers: Play time only while the PC says how long any of its games
 /// was played, as [`offered_sorts`] does for Home.
-pub fn pc_offered_sorts<'e>(host: u64, entries: impl IntoIterator<Item = &'e Entry>) -> Vec<HomeSort> {
-    let timed = pc_played(host, entries).values().any(|(_, minutes)| minutes.is_some());
-    HomeSort::ALL.into_iter().filter(|sort| *sort != HomeSort::Playtime || timed).collect()
+pub fn pc_offered_sorts<'e>(
+    host: u64,
+    entries: impl IntoIterator<Item = &'e Entry>,
+) -> Vec<HomeSort> {
+    let timed = pc_played(host, entries)
+        .values()
+        .any(|(_, minutes)| minutes.is_some());
+    HomeSort::ALL
+        .into_iter()
+        .filter(|sort| *sort != HomeSort::Playtime || timed)
+        .collect()
 }
 
 #[derive(Clone, Copy, Default)]
@@ -668,8 +746,13 @@ pub(crate) fn filtered_indices<'a>(
 ) -> Vec<usize> {
     let sources = to_policy(played.sources);
     policy::filters::filtered_indices(
-        pool, filter, sort.as_policy(),
-        policy::Played { sources: &sources, recents: played.recents },
+        pool,
+        filter,
+        sort.as_policy(),
+        policy::Played {
+            sources: &sources,
+            recents: played.recents,
+        },
         matching_title,
     )
 }
@@ -751,7 +834,12 @@ pub fn list_line(entry: &Entry, played: Option<u64>, now: u64) -> String {
     list_line_with_day(entry, played, now, crate::platform_hooks::hooks().local_day)
 }
 
-pub(crate) fn list_line_with_day(entry: &Entry, played: Option<u64>, now: u64, local_day: fn(u64) -> i64) -> String {
+pub(crate) fn list_line_with_day(
+    entry: &Entry,
+    played: Option<u64>,
+    now: u64,
+    local_day: fn(u64) -> i64,
+) -> String {
     let when = played.map(|at| {
         if at == 0 {
             tr("Not played yet").to_owned()

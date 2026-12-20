@@ -18,7 +18,8 @@ use nightjar_core::hosts::power::{
 };
 use nightjar_core::http::{
     ClientIdentity, Error, HostClient, HostUpdate, PcPower, PcPowerOffer, PowerError, PowerReply,
-    Refusal, native_api::error::{ApiError, ErrorCode},
+    Refusal,
+    native_api::error::{ApiError, ErrorCode},
 };
 use nightjar_policy::hosts::{
     PC_POWER_REFUSAL_POLL_MS, PC_POWER_REFUSAL_READS, PairFailureKind, TokenStamp,
@@ -341,7 +342,10 @@ fn error_from_json(err: &Value) -> Error {
             error.title = part("title");
             error.next_step = part("next_step");
             error.technical_detail = part("technical_detail");
-            Error::Api { status: http_status, error: Box::new(error) }
+            Error::Api {
+                status: http_status,
+                error: Box::new(error),
+            }
         }
         "cancelled" => Error::Cancelled,
         _ => Error::Malformed(message),
@@ -366,7 +370,10 @@ fn parse_power_reply(v: &Value) -> Result<PowerReply, Error> {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned(),
-        token: v.get("token").and_then(Value::as_str).map(ToOwned::to_owned),
+        token: v
+            .get("token")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned),
         token_lifetime_seconds: v
             .get("token_lifetime_seconds")
             .and_then(Value::as_u64)
@@ -461,7 +468,10 @@ impl UpdateHost for TargetUpdateHost<'_, '_> {
     }
 }
 
-fn sleep_result_json(bridge: &FlowBridge<'_, '_>, res: Result<Option<String>, SleepFailure>) -> Value {
+fn sleep_result_json(
+    bridge: &FlowBridge<'_, '_>,
+    res: Result<Option<String>, SleepFailure>,
+) -> Value {
     match res {
         Ok(Some(token)) => json!({"outcome": "token", "token": token}),
         Ok(None) => json!({"outcome": "accepted"}),
@@ -650,7 +660,13 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHostsJni_hostFlow
             return;
         }
     };
-    let Ok(target) = (!explicit_no_offer).then(|| update_target(&update)).transpose().ok().flatten().ok_or(()) else {
+    let Ok(target) = (!explicit_no_offer)
+        .then(|| update_target(&update))
+        .transpose()
+        .ok()
+        .flatten()
+        .ok_or(())
+    else {
         bridge.emit_step(&json!({"outcome": "nothing_to_install"}));
         return;
     };

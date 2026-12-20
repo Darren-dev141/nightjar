@@ -980,13 +980,12 @@ fn strip_sequence_header_timing(
     } else {
         1
     };
-    let payload = obu
-        .get(payload_offset..)
-        .ok_or_else(|| ParseError::Malformed("AV1 sequence header payload offset out of range".into()))?;
-    let last_nz = payload
-        .iter()
-        .rposition(|&b| b != 0)
-        .ok_or_else(|| ParseError::Malformed("AV1 sequence header missing trailing_one_bit".into()))?;
+    let payload = obu.get(payload_offset..).ok_or_else(|| {
+        ParseError::Malformed("AV1 sequence header payload offset out of range".into())
+    })?;
+    let last_nz = payload.iter().rposition(|&b| b != 0).ok_or_else(|| {
+        ParseError::Malformed("AV1 sequence header missing trailing_one_bit".into())
+    })?;
     let trailing_one_bit = last_nz * 8 + (7 - payload[last_nz].trailing_zeros() as usize);
     if strip_bits.start != 6 || strip_bits.end > trailing_one_bit {
         return Err(ParseError::Malformed(
@@ -1109,8 +1108,10 @@ fn walk_tile_group(data: &[u8], tile_info: &CrosTileInfo) -> Result<TileWalk, Pa
             tile_size |= u64::from(byte) << (8 * i);
         }
         tile_size += 1;
+        let tile_size = usize::try_from(tile_size)
+            .map_err(|_| ParseError::Malformed("AV1 tile size overflows usize".into()))?;
         pos += size_bytes;
-        if tile_size as usize > data.len() - pos {
+        if tile_size > data.len() - pos {
             return Err(ParseError::Malformed(
                 "AV1 tile size overruns its tile group".into(),
             ));
@@ -1120,9 +1121,9 @@ fn walk_tile_group(data: &[u8], tile_info: &CrosTileInfo) -> Result<TileWalk, Pa
             tile_row,
             tile_col,
             offset: pos,
-            size: tile_size as usize,
+            size: tile_size,
         });
-        pos += tile_size as usize;
+        pos += tile_size;
         tile_num += 1;
     }
     Ok(TileWalk {
@@ -2166,7 +2167,10 @@ mod tests {
         let au_case3 = build_au_with_timing(1, 60_000, false, 0, true);
         let mut p3 = Av1Parser::new();
         assert!(
-            matches!(p3.parse_access_unit(&au_case3), Err(ParseError::Malformed(_))),
+            matches!(
+                p3.parse_access_unit(&au_case3),
+                Err(ParseError::Malformed(_))
+            ),
             "decoder_model_info_present_flag must remain rejected"
         );
 
@@ -2184,7 +2188,8 @@ mod tests {
 
         // Case 5: repeating an identical sequence header preserves reference slot hints/IDs.
         let mut p5 = Av1Parser::new();
-        p5.parse_access_unit(&au_case1).expect("initial keyframe parses");
+        p5.parse_access_unit(&au_case1)
+            .expect("initial keyframe parses");
         assert!(p5.slot_order_hints[0].is_some());
         let obus1 = walk_obus(&au_case1).unwrap();
         let seq1 = obus1.iter().find(|o| o.obu_type == 1).unwrap();
@@ -2352,7 +2357,10 @@ mod tests {
             .expect("hidden keyframe parses");
         let bad_show = build_show_existing(2, 0);
         assert!(
-            matches!(p_bad.parse_access_unit(&bad_show), Err(ParseError::Malformed(_))),
+            matches!(
+                p_bad.parse_access_unit(&bad_show),
+                Err(ParseError::Malformed(_))
+            ),
             "wrong display_frame_id=0 must be rejected when slot holds frame_id=7"
         );
 

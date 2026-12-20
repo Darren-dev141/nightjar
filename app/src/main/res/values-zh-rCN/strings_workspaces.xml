@@ -47,4 +47,7 @@
     <string name="ws_toolbar_agent_actions">操作</string>
     <string name="ws_toolbar_agent_actions_desc">显示或隐藏最近的 AI 代理操作</string>
     <string name="ws_toolbar_agent_feed_empty">暂无近期代理操作</string>
+    <string name="ws_toolbar_agent_pause">暂停</string>
+    <string name="ws_toolbar_agent_awaiting_approval">AI 代理正在请求控制权</string>
+    <string name="ws_toolbar_agent_killed">AI 代理已停止 — 紧急停止已启用</string>
 </resources>

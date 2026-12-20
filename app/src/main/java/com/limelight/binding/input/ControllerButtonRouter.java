@@ -183,9 +183,11 @@ final class ControllerButtonRouter {
         int finalKeyCode = keyCode;
         long eventTime = event.getEventTime();
         int scanCode = event.getScanCode();
-        Runnable previous = context.pendingButtonReleases.remove(finalKeyCode);
-        if (previous != null) {
-            handler.mainThreadHandler.removeCallbacks(previous);
+        if (!context.pendingButtonReleases.isEmpty()) {
+            Runnable previous = context.pendingButtonReleases.remove(finalKeyCode);
+            if (previous != null) {
+                handler.mainThreadHandler.removeCallbacks(previous);
+            }
         }
         long remaining = ControllerHandler.tapHoldRemainingMs(event.getDownTime(), eventTime);
         if (remaining > 0 && ControllerHandler.isHandledGamepadKey(finalKeyCode, scanCode, context.hasPaddles)) {
@@ -304,13 +306,17 @@ final class ControllerButtonRouter {
                 if (!repeat) {
                     endStartTap(context);
                 }
-                StartRadialWheelState.StartDownAction action = wheel.onStartDown(context, repeat);
-                if (action == StartRadialWheelState.StartDownAction.HOLD_START) {
-                    context.startHeldDown = new KeyEvent(event);
-                    return true;
-                }
-                if (action == StartRadialWheelState.StartDownAction.SWALLOW) {
-                    return true;
+                boolean otherButtonHeld = !wheel.isOverlayVisible()
+                        && (ControllerHandler.heldButtons(context) & ~ControllerPacket.PLAY_FLAG) != 0;
+                if (!otherButtonHeld) {
+                    StartRadialWheelState.StartDownAction action = wheel.onStartDown(context, repeat);
+                    if (action == StartRadialWheelState.StartDownAction.HOLD_START) {
+                        context.startHeldDown = new KeyEvent(event);
+                        return true;
+                    }
+                    if (action == StartRadialWheelState.StartDownAction.SWALLOW) {
+                        return true;
+                    }
                 }
             }
         } else if (keyCode != KeyEvent.KEYCODE_BUTTON_START && !context.startTapping) {
@@ -339,10 +345,12 @@ final class ControllerButtonRouter {
             sendHeldGuide(context);
         }
 
-        Runnable pendingRelease = context.pendingButtonReleases.remove(keyCode);
-        if (pendingRelease != null) {
-            handler.mainThreadHandler.removeCallbacks(pendingRelease);
-            pendingRelease.run();
+        if (!context.pendingButtonReleases.isEmpty()) {
+            Runnable pendingRelease = context.pendingButtonReleases.remove(keyCode);
+            if (pendingRelease != null) {
+                handler.mainThreadHandler.removeCallbacks(pendingRelease);
+                pendingRelease.run();
+            }
         }
 
         int physicalKey = event.getScanCode() != 0 ? event.getScanCode() : ~event.getKeyCode();
@@ -507,7 +515,7 @@ final class ControllerButtonRouter {
         }
     }
 
-    private void sendHeldStart(ControllerHandler.InputDeviceContext context) {
+    void sendHeldStart(ControllerHandler.InputDeviceContext context) {
         ControllerHandler.RadialWheelHost wheel = handler.radialWheelHost;
         if (wheel == null || !wheel.onChord(context)) return;
         KeyEvent down = context.startHeldDown;

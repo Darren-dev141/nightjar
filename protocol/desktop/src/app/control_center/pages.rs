@@ -32,6 +32,12 @@ pub(super) struct Host<'a> {
     pub(super) pc_keyboard: &'a mut ui::pc_keyboard::PcKeyboardState,
     /// Deferred request to open the system soft keyboard after closing Control Center.
     pub(super) open_soft_keyboard: &'a mut bool,
+    /// Async in-stream Privacy Curtain control (`Feature::PrivacyCurtain`).
+    pub(super) privacy_curtain: &'a mut overlay::PrivacyCurtainControl,
+    /// Async in-stream Monitor Switcher control (`Feature::MonitorSwitch`).
+    pub(super) monitor_switch: &'a mut overlay::MonitorSwitchControl,
+    /// Armed when Screenshot tile is clicked so capture runs on the next clean video frame.
+    pub(super) screenshot_after_menu: &'a mut bool,
     /// The page to show from the next frame on.
     pub(super) next: Option<stream_menu::Page>,
     /// The module to turn to.
@@ -326,6 +332,20 @@ impl Host<'_> {
         if has_cards {
             ui.add_space(cards::GAP);
         }
+        // In-stream Screenshot capture action tile on Quick (alongside Save Clip): closes
+        // Control Center FIRST so the captured frame is pure clean game video.
+        if tab == DrawerTab::Quick
+            && self.s.facts.role != nightjar_core::http::AppRole::InputOnly
+            && !self.s.mic_only()
+            && nightjar_desktop_ui::device::HAS_FILES
+        {
+            if draw_screenshot_tile(ui) {
+                self.s.toggle_menu(self.window, self.pads);
+                *self.screenshot_after_menu = true;
+                return;
+            }
+            ui.add_space(cards::GAP);
+        }
         // Live Bitrate slider directly on Quick for one-step access during gameplay.
         if tab == DrawerTab::Quick && self.bitrate_slider_available() {
             let apply = self.bitrate_card(ui);
@@ -354,6 +374,45 @@ impl Host<'_> {
             ui.add_space(cards::GAP);
         }
         if tab == DrawerTab::Picture {
+            // Live Monitor Switcher (gated strictly on Feature::MonitorSwitch and >= 2 eligible displays;
+            // failed initial reads surface a retryable error state).
+            if self.s.facts.role == nightjar_core::http::AppRole::Stream
+                && self
+                    .s
+                    .plan
+                    .info
+                    .capabilities
+                    .has(nightjar_core::http::Feature::MonitorSwitch)
+            {
+                if self.monitor_switch.can_show()
+                    && let Some(snapshot) = self.monitor_switch.snapshot.clone()
+                {
+                    if let Some((display_name, friendly_label)) = draw_monitor_switcher_card(
+                        ui,
+                        &snapshot,
+                        self.monitor_switch.switching_to.as_deref(),
+                        self.monitor_switch.error.as_deref(),
+                    ) && let Some(client) = self.s.host_client()
+                    {
+                        self.monitor_switch.switch(
+                            display_name,
+                            friendly_label,
+                            client,
+                            self.s.shared.waker(),
+                        );
+                    }
+                    ui.add_space(cards::GAP);
+                } else if self.monitor_switch.snapshot.is_none()
+                    && let Some(err) = self.monitor_switch.error.clone()
+                {
+                    if draw_monitor_switcher_error_card(ui, self.monitor_switch.loading, &err)
+                        && let Some(client) = self.s.host_client()
+                    {
+                        self.monitor_switch.refresh(client, self.s.shared.waker());
+                    }
+                    ui.add_space(cards::GAP);
+                }
+            }
             let has_slider_tile = dock.page(Module::Picture).is_some_and(|p| {
                 p.cards
                     .iter()
@@ -366,6 +425,49 @@ impl Host<'_> {
             if let Some(load) = self.s.encoder_load() {
                 cards::status_row(ui, glyphs::Icon::Pulse, tr("Video encoder"), &load);
             }
+        }
+        if tab == DrawerTab::Audio && self.s.local_audio_available() {
+            let mut volume = self.s.stream_volume();
+            let mut muted = self.s.stream_muted();
+            let (vol_changed, mute_changed) =
+                draw_stream_volume_section(ui, &mut volume, &mut muted);
+            if vol_changed {
+                self.s.set_stream_volume(volume);
+            }
+            if mute_changed {
+                self.s.set_stream_muted(muted);
+            }
+            ui.add_space(cards::GAP);
+        }
+        if tab == DrawerTab::ControlsPc
+            && self.s.facts.role == nightjar_core::http::AppRole::Stream
+            && self
+                .s
+                .plan
+                .info
+                .capabilities
+                .has(nightjar_core::http::Feature::PrivacyCurtain)
+        {
+            match draw_privacy_curtain_card(
+                ui,
+                self.privacy_curtain.status.as_ref(),
+                self.privacy_curtain.loading,
+                self.privacy_curtain.toggling,
+                self.privacy_curtain.error.as_deref(),
+            ) {
+                PrivacyCurtainCardAction::Cycle => {
+                    if let Some(client) = self.s.host_client() {
+                        self.privacy_curtain.cycle(client, self.s.shared.waker());
+                    }
+                }
+                PrivacyCurtainCardAction::Retry => {
+                    if let Some(client) = self.s.host_client() {
+                        self.privacy_curtain.refresh(client, self.s.shared.waker());
+                    }
+                }
+                PrivacyCurtainCardAction::None => {}
+            }
+            ui.add_space(cards::GAP);
         }
         if tab == DrawerTab::Quick
             && dock.page(Module::Clips).is_some()
@@ -387,6 +489,8 @@ impl Host<'_> {
             .iter()
             .filter_map(|m| dock.page(*m))
             .flat_map(|p| p.rows.iter().copied())
+            // Rendered above as sculpted top-level Obsidian Ruby cards rather than quiet group rows.
+            .filter(|id| !matches!(*id, "stream_volume" | "monitor_switch" | "privacy_curtain"))
             .collect();
         if !rows.is_empty() {
             menu_style::group(ui, |ui| {
@@ -1234,5 +1338,498 @@ fn show_usb_section(ui: &mut egui::Ui, panel: &mut usb::Panel) {
             UsbUiAction::GiveBackUsbipd => panel.give_back_usbipd(),
             UsbUiAction::RemoveHelper => panel.remove_helper(),
         }
+    }
+}
+
+/// Sculpted Obsidian Ruby Screenshot action tile on the Quick tab.
+fn draw_screenshot_tile(ui: &mut egui::Ui) -> bool {
+    cards::card(
+        ui,
+        egui::Id::unique("control-center-screenshot"),
+        ui.available_width(),
+        &cards::Card {
+            icon: glyphs::Icon::Image,
+            label: tr(strings::en("Screenshot")),
+            state: None,
+            on: None,
+            cap: None,
+        },
+    )
+    .clicked()
+}
+
+/// Sculpted Obsidian Ruby Stream volume slider + Mute toggle card on the Audio tab
+/// (works on every host, mirroring `bitrate_card`).
+fn draw_stream_volume_section(
+    ui: &mut egui::Ui,
+    volume: &mut f32,
+    muted: &mut bool,
+) -> (bool, bool) {
+    let mut vol_changed = false;
+    let mut mute_changed = false;
+    let mut pct = (*volume * 100.0).round().clamp(0.0, 100.0) as u32;
+    cards::wide(
+        ui,
+        glyphs::Icon::Speaker,
+        tr(strings::en("Stream volume")),
+        (*muted).then(|| tr(strings::en("Muted"))),
+        |ui| {
+            let before = pct;
+            theme::slider(
+                ui,
+                &mut pct,
+                0..=100,
+                5.0,
+                theme::percent,
+                |rail| rail.step_by(5.0),
+                |field| field.suffix("%"),
+            );
+            if pct != before {
+                *volume = pct as f32 / 100.0;
+                vol_changed = true;
+                if *muted && pct > 0 {
+                    *muted = false;
+                    mute_changed = true;
+                }
+            }
+        },
+    );
+    ui.add_space(cards::GAP);
+    if cards::card(
+        ui,
+        egui::Id::unique("control-center-stream-mute"),
+        ui.available_width(),
+        &cards::Card {
+            icon: glyphs::Icon::Speaker,
+            label: tr(strings::en("Mute audio")),
+            state: Some(if *muted {
+                tr(strings::en("Muted"))
+            } else {
+                tr("Off")
+            }),
+            on: Some(*muted),
+            cap: None,
+        },
+    )
+    .clicked()
+    {
+        *muted = !*muted;
+        mute_changed = true;
+    }
+    (vol_changed, mute_changed)
+}
+
+/// Sculpted Obsidian Ruby live Monitor Switcher selector card on the Picture tab.
+/// Caller ensures `Feature::MonitorSwitch` and `snapshot.eligible && snapshot.displays.len() >= 2`.
+fn draw_monitor_switcher_card(
+    ui: &mut egui::Ui,
+    snapshot: &nightjar_core::http::native_api::monitor_switch::StreamDisplaysResponse,
+    switching_to: Option<&str>,
+    error: Option<&str>,
+) -> Option<(String, String)> {
+    let busy = switching_to.is_some();
+    let current_label = snapshot.displays.iter().find(|d| d.current).map(|d| {
+        let name = d.friendly_name.trim();
+        if name.is_empty() {
+            trf("Display {}", &[&d.index.max(1)])
+        } else {
+            name.to_owned()
+        }
+    });
+    let mut picked = None;
+    cards::wide(
+        ui,
+        glyphs::Icon::Screen,
+        tr(strings::en("Active monitor")),
+        current_label.as_deref(),
+        |ui| {
+            ui.add_enabled_ui(!busy, |ui| {
+                let (ink, quiet) = cards::inks();
+                let accent = cards::ruby_ink();
+                let high = theme::high_contrast();
+                for (row_idx, display) in snapshot.displays.iter().enumerate() {
+                    if row_idx > 0 {
+                        ui.add_space(6.0);
+                    }
+                    let label = overlay::format_display_label(display);
+                    let is_switching = switching_to == Some(display.name.as_str());
+                    let width = ui.available_width().max(120.0);
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(width, 44.0), egui::Sense::hover());
+                    let resp = ui.interact(
+                        rect,
+                        egui::Id::unique(("control-center-monitor-pill", &display.name)),
+                        egui::Sense::click(),
+                    );
+                    cards::surface(ui, rect, display.current, &resp);
+
+                    // Index pill badge
+                    let idx_text = display.index.max(1).to_string();
+                    let badge = egui::Rect::from_center_size(
+                        egui::pos2(rect.left() + 24.0, rect.center().y),
+                        egui::vec2(24.0, 22.0),
+                    );
+                    ui.painter().rect_stroke(
+                        badge,
+                        6,
+                        egui::Stroke::new(
+                            if high { 1.5 } else { 1.0 },
+                            if display.current { accent } else { quiet },
+                        ),
+                        egui::StrokeKind::Inside,
+                    );
+                    let idx_g = cards::line(
+                        ui,
+                        &idx_text,
+                        theme::semibold(theme::text::CAPTION),
+                        if display.current { accent } else { quiet },
+                        20.0,
+                    );
+                    ui.painter().galley(
+                        badge.center() - idx_g.size() * 0.5,
+                        idx_g,
+                        if display.current { accent } else { quiet },
+                    );
+
+                    // Right status text ("Active" / "Switching…")
+                    let status_text = if is_switching {
+                        Some(tr(strings::en("Switching…")))
+                    } else if display.current {
+                        Some(tr(strings::en("Active")))
+                    } else {
+                        None
+                    };
+                    let status_g = status_text.map(|text| {
+                        cards::line(
+                            ui,
+                            text,
+                            theme::semibold(theme::text::CAPTION),
+                            accent,
+                            84.0,
+                        )
+                    });
+                    let status_w = status_g.as_ref().map_or(0.0, |g| g.size().x + 10.0);
+
+                    let text_left = badge.right() + 10.0;
+                    let text_w = (rect.right() - 12.0 - status_w - text_left).max(40.0);
+                    let title_g = cards::line(
+                        ui,
+                        &label,
+                        if display.current {
+                            theme::semibold(theme::text::LABEL)
+                        } else {
+                            theme::regular(theme::text::LABEL)
+                        },
+                        ink,
+                        text_w,
+                    );
+                    ui.painter().galley(
+                        egui::pos2(text_left, rect.center().y - title_g.size().y * 0.5),
+                        title_g,
+                        ink,
+                    );
+                    if let Some(g) = status_g {
+                        ui.painter().galley(
+                            egui::pos2(
+                                rect.right() - 12.0 - g.size().x,
+                                rect.center().y - g.size().y * 0.5,
+                            ),
+                            g,
+                            accent,
+                        );
+                    }
+                    let said = label.clone();
+                    let active = display.current;
+                    resp.widget_info(move || {
+                        egui::WidgetInfo::selected(egui::Role::RadioButton, !busy, active, &said)
+                    });
+                    if resp.clicked() && !display.current {
+                        picked = Some((display.name.clone(), label));
+                    }
+                }
+            });
+        },
+    );
+    if let Some(err) = error {
+        menu_style::note(ui, err);
+    }
+    picked
+}
+
+/// Retryable error card shown on the Picture tab when the initial Monitor Switcher display-list
+/// read fails. Returns `true` when the user clicks Retry.
+fn draw_monitor_switcher_error_card(ui: &mut egui::Ui, loading: bool, error: &str) -> bool {
+    let clicked = ui
+        .add_enabled_ui(!loading, |ui| {
+            cards::card(
+                ui,
+                egui::Id::unique("control-center-monitor-switch-retry"),
+                ui.available_width(),
+                &cards::Card {
+                    icon: glyphs::Icon::Screen,
+                    label: tr(strings::en("Active monitor")),
+                    state: Some(if loading {
+                        tr("Checking…")
+                    } else {
+                        tr("Retry")
+                    }),
+                    on: None,
+                    cap: None,
+                },
+            )
+        })
+        .inner
+        .clicked();
+    menu_style::note(ui, error);
+    clicked
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PrivacyCurtainCardAction {
+    None,
+    Cycle,
+    Retry,
+}
+
+/// Sculpted Obsidian Ruby live Privacy Curtain card on Controls & PC (cycles Off / Blank / Poster).
+/// Requires a successful current status read before enabling writes, and offers a retryable error
+/// state when the status read fails. Caller ensures `Feature::PrivacyCurtain`.
+fn draw_privacy_curtain_card(
+    ui: &mut egui::Ui,
+    status: Option<&nightjar_core::http::native_api::privacy_curtain::PrivacyCurtainStatus>,
+    loading: bool,
+    toggling: bool,
+    error: Option<&str>,
+) -> PrivacyCurtainCardAction {
+    use nightjar_core::http::native_api::privacy_curtain::PrivacyCurtainMode;
+    let needs_retry = status.is_none() && error.is_some();
+    let active = status.is_some_and(|st| {
+        st.active
+            || matches!(
+                st.mode,
+                PrivacyCurtainMode::Blank | PrivacyCurtainMode::Poster
+            )
+    });
+    let state_label = if toggling {
+        tr(strings::en("Updating…"))
+    } else if loading && status.is_none() {
+        tr("Checking…")
+    } else if needs_retry {
+        tr("Retry")
+    } else if let Some(st) = status {
+        overlay::privacy_curtain_mode_label(st.mode)
+    } else {
+        tr("Checking…")
+    };
+    let can_interact = if needs_retry {
+        !loading && !toggling
+    } else {
+        !toggling && status.is_some_and(|st| st.can_toggle)
+    };
+    let clicked = ui
+        .add_enabled_ui(can_interact, |ui| {
+            cards::card(
+                ui,
+                egui::Id::unique("control-center-privacy-curtain"),
+                ui.available_width(),
+                &cards::Card {
+                    icon: glyphs::Icon::Screen,
+                    label: tr(strings::en("Privacy curtain")),
+                    state: Some(state_label),
+                    on: status.map(|_| active),
+                    cap: None,
+                },
+            )
+        })
+        .inner
+        .clicked();
+    if status.is_some_and(|st| st.emergency_dismissed) {
+        menu_style::note(ui, tr(strings::en("Dismissed on the PC.")));
+    }
+    if let Some(err) = error {
+        menu_style::note(ui, err);
+    }
+    if clicked {
+        if needs_retry {
+            PrivacyCurtainCardAction::Retry
+        } else {
+            PrivacyCurtainCardAction::Cycle
+        }
+    } else {
+        PrivacyCurtainCardAction::None
+    }
+}
+
+#[cfg(test)]
+mod control_center_80_shots {
+    use super::*;
+    use nightjar_core::http::native_api::monitor_switch::{
+        StreamDisplayInfo, StreamDisplaysResponse,
+    };
+    use nightjar_core::http::native_api::privacy_curtain::{
+        PrivacyCurtainMode, PrivacyCurtainStatus,
+    };
+    use nightjar_policy::control_center::{Gates, Surface};
+    use nightjar_policy::stream_menu::Offer;
+
+    /// Visual review screenshots of Desktop Control Center 8.0 features:
+    /// `NIGHTJAR_SHOTS=/tmp/desktop-features-review cargo test -p nightjar-desktop control_center_80_features_screenshots -- --ignored`.
+    #[test]
+    #[ignore = "writes screenshots to NIGHTJAR_SHOTS"]
+    fn control_center_80_features_screenshots() {
+        let dir =
+            std::path::PathBuf::from(std::env::var("NIGHTJAR_SHOTS").expect("NIGHTJAR_SHOTS"));
+        std::fs::create_dir_all(&dir).expect("create screenshot dir");
+
+        let offers = vec![
+            Offer::action("pc_keyboard"),
+            Offer::switch("controller_mouse", false),
+            Offer::switch("overlay", true),
+            Offer::action("shortcuts"),
+            Offer::action("save_clip"),
+            Offer::switch("record", false),
+            Offer::action("bitrate"),
+            Offer::action("picture"),
+            Offer::action("monitor_switch"),
+            Offer::switch("microphone", true),
+            Offer::action("stream_volume"),
+            Offer::action("native_page"),
+            Offer::action("privacy_curtain"),
+            Offer::action("reconnect"),
+            Offer::action("disconnect"),
+            Offer::action("quit_game"),
+        ];
+        let dock = nightjar_policy::control_center::dock(
+            &offers,
+            Some(2),
+            &Default::default(),
+            &Gates {
+                stream_dvr: true,
+                ..Gates::default()
+            },
+        )
+        .unwrap();
+        let displays = StreamDisplaysResponse {
+            eligible: true,
+            current_display: Some(r"\\.\DISPLAY1".into()),
+            prepared_display: Some(r"\\.\DISPLAY1".into()),
+            displays: vec![
+                StreamDisplayInfo {
+                    index: 1,
+                    name: r"\\.\DISPLAY1".into(),
+                    friendly_name: "LG UltraGear OLED".into(),
+                    width: 2560,
+                    height: 1440,
+                    x: 0,
+                    y: 0,
+                    primary: true,
+                    current: true,
+                },
+                StreamDisplayInfo {
+                    index: 2,
+                    name: r"\\.\DISPLAY2".into(),
+                    friendly_name: "Dell 4K Studio".into(),
+                    width: 3840,
+                    height: 2160,
+                    x: 2560,
+                    y: 0,
+                    primary: false,
+                    current: false,
+                },
+            ],
+        };
+        let curtain = PrivacyCurtainStatus {
+            mode: PrivacyCurtainMode::Blank,
+            active: true,
+            emergency_dismissed: false,
+            can_toggle: true,
+            monitors_covered: 2,
+        };
+        let shortcuts = shortcuts::Shortcuts::default();
+
+        let tabs = [
+            (DrawerTab::Quick, "control-center-quick-screenshot.png"),
+            (DrawerTab::Picture, "control-center-picture-monitors.png"),
+            (DrawerTab::Audio, "control-center-audio-volume.png"),
+            (DrawerTab::ControlsPc, "control-center-controls-privacy.png"),
+        ];
+
+        for (tab, file) in tabs {
+            theme::own_look(theme::Look::Night);
+            let ctx = egui::Context::default();
+            theme::apply(&ctx);
+            theme::set_over_video(&ctx, true);
+            let mut state = center::State::default();
+            state.tab = tab;
+            let frame = center::Frame {
+                title: "Cyber Drift 2099",
+                line: "120 FPS · 4.2 ms · HEVC 10-bit HDR",
+                telemetry_dot: Some([0x22, 0xC5, 0x5E]),
+                surface: Surface::Baked,
+                input: input_source::InputSource::Pad(glyphs::Style::Xbox),
+                sub_page: false,
+            };
+            let mut volume = 0.75_f32;
+            let mut muted = false;
+            let size = egui::vec2(1280.0, 800.0);
+            let mut textures = egui::TexturesDelta::default();
+            let mut shapes = Vec::new();
+            for _ in 0..4 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                };
+                let output = ctx.run_ui(raw, |ui| {
+                    let rect = ui.ctx().content_rect();
+                    ui.painter()
+                        .rect_filled(rect, 0, egui::Color32::from_rgb(0x16, 0x1D, 0x2B));
+                    let _ = center::show(
+                        ui.ctx(),
+                        &mut state,
+                        &dock,
+                        &frame,
+                        |ui, active_tab| {
+                            let _ = stream_menu::tab_cards(
+                                ui, &dock, active_tab, &shortcuts, None, false,
+                            );
+                            ui.add_space(cards::GAP);
+                            match active_tab {
+                                DrawerTab::Quick => {
+                                    let _ = draw_screenshot_tile(ui);
+                                }
+                                DrawerTab::Picture => {
+                                    let _ = draw_monitor_switcher_card(ui, &displays, None, None);
+                                }
+                                DrawerTab::Audio => {
+                                    let _ = draw_stream_volume_section(ui, &mut volume, &mut muted);
+                                }
+                                DrawerTab::ControlsPc => {
+                                    let _ = draw_privacy_curtain_card(
+                                        ui,
+                                        Some(&curtain),
+                                        false,
+                                        false,
+                                        None,
+                                    );
+                                }
+                            }
+                        },
+                        |ui| {
+                            let _ =
+                                stream_menu::dock_footer_with_policy(ui, &dock, Some("B"), false);
+                        },
+                    );
+                });
+                textures.append(output.textures_delta);
+                shapes = output.shapes;
+            }
+            let primitives = ctx.tessellate(shapes, 1.0);
+            let mut canvas = nightjar_desktop_ui::shot::Canvas::new(1280, 800);
+            canvas.update_textures(&textures);
+            textures.clear();
+            canvas.paint(&primitives, 1.0);
+            canvas.save(&dir.join(file));
+        }
+        theme::own_palette();
     }
 }

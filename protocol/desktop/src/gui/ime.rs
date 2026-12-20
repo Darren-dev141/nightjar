@@ -85,7 +85,11 @@ pub(super) fn clear_composition(composing: &mut bool, events: &mut Vec<Event>) {
 /// An egui IME rect and caret offset in SDL window coordinates: egui points times `factor`
 /// (the caller's `zoom * pixels_per_point / density`, as the mouse path's `density /
 /// pixels_per_point` inverted). Pure, so the scaling is tested without a window.
-pub(super) fn text_input_area(rect: egui::Rect, cursor_rect: egui::Rect, factor: f32) -> ([i32; 4], i32) {
+pub(super) fn text_input_area(
+    rect: egui::Rect,
+    cursor_rect: egui::Rect,
+    factor: f32,
+) -> ([i32; 4], i32) {
     let x = (rect.min.x * factor).round() as i32;
     let y = (rect.min.y * factor).round() as i32;
     let w = (rect.width() * factor).round().max(1.0) as i32;
@@ -104,7 +108,12 @@ pub(super) unsafe fn sync_platform_text_input(
 ) {
     let area = ime.map(|ime| {
         let (key, cursor) = text_input_area(ime.rect, ime.cursor_rect, factor);
-        let rect = SDL_Rect { x: key[0], y: key[1], w: key[2], h: key[3] };
+        let rect = SDL_Rect {
+            x: key[0],
+            y: key[1],
+            w: key[2],
+            h: key[3],
+        };
         (rect, cursor, (key, cursor))
     });
     let wants_text = area.is_some();

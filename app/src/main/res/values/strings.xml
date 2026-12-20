@@ -791,6 +791,7 @@
     <string name="title_vulkan_front_buffer">Vulkan front buffer</string>
     <string name="summary_vulkan_front_buffer">In Lowest latency, PyroWave or Render through Vulkan can draw straight into the displayed image. Turn this off if you see tearing or use a frame-generation overlay.</string>
     <string name="vulkan_front_buffer_unavailable">Front buffer unavailable for this stream. Using standard Vulkan presentation.</string>
+    <string name="vulkan_front_buffer_compression_unconfirmed">GPU driver kept framebuffer compression active. Turn off Vulkan front buffer if tear-line artifacts appear.</string>
     <string name="title_phase_lock">Display phase lock</string>
     <string name="summary_phase_lock">Reports display refresh timing to a compatible PC so frames arrive right before scanout, lowering latency and stutter with no extra delay. Leave on unless display refresh timing is unstable.</string>
     <string name="title_wifi_keepawake">Keep Wi-Fi awake</string>
@@ -1153,4 +1154,7 @@
     <string name="ws_err_upload_publication_failed">The host could not save this file. Check the destination and send it again.</string>
     <string name="ws_state_expanded">Expanded</string>
     <string name="ws_state_collapsed">Collapsed</string>
+    <string name="controller_studio_rumble_test">Test rumble</string>
+    <string name="controller_studio_rumble_visual_only">Test rumble (visual only)</string>
+    <string name="controller_studio_rumble_unsupported_a11y">Test rumble. Connected controller does not support rumble; plays visual preview only.</string>
 </resources>

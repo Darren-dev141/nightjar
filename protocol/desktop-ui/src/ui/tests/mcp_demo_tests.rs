@@ -201,8 +201,14 @@ fn mcp_takeover_screenshots() {
                 }
             }
             let handle = tex_handle.as_ref().expect("background texture loaded");
-            let (mut delta, primitives) =
-                render_hud_frame(&ctx, handle, size, &hud, &mut feed_open, clock_ms as f64 / 1000.0);
+            let (mut delta, primitives) = render_hud_frame(
+                &ctx,
+                handle,
+                size,
+                &hud,
+                &mut feed_open,
+                clock_ms as f64 / 1000.0,
+            );
             // Persistent canvas retains the egui font atlas; the opaque full-screen frame image
             // repaints every pixel before stream_hud::agent_banner draws over it.
             canvas.update_textures(&delta);

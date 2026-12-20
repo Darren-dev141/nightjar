@@ -302,7 +302,11 @@ fn http_pc(reply: Option<String>, connections: usize) -> (u16, std::thread::Join
             }
         }
         // A held socket stays silent well past the probe's timeout.
-        std::thread::sleep(Duration::from_millis(if held.is_empty() { 0 } else { 2500 }));
+        std::thread::sleep(Duration::from_millis(if held.is_empty() {
+            0
+        } else {
+            2500
+        }));
     });
     (port, served)
 }
@@ -320,7 +324,9 @@ fn the_delay_probe_times_one_plain_serverinfo() {
     let (port, served) = http_pc(Some(http_reply("200 OK", RUBYLIGHT)), 1);
     let identity = std::sync::Arc::new(crate::http::identity::tests::fixture());
     let client = HostClient::new("127.0.0.1", port, identity).unwrap();
-    let ms = client.probe_server_latency(Duration::from_secs(2)).expect("an answer");
+    let ms = client
+        .probe_server_latency(Duration::from_secs(2))
+        .expect("an answer");
     assert!(ms.is_finite() && (0.0..2000.0).contains(&ms), "{ms}");
     served.join().unwrap();
 }
@@ -337,7 +343,10 @@ fn a_delay_probe_fails_on_a_refusal_a_redirect_or_no_serverinfo() {
     ] {
         let (port, served) = http_pc(Some(reply.clone()), 1);
         let client = HostClient::new("127.0.0.1", port, identity.clone()).unwrap();
-        assert!(client.probe_server_latency(Duration::from_secs(2)).is_err(), "{reply}");
+        assert!(
+            client.probe_server_latency(Duration::from_secs(2)).is_err(),
+            "{reply}"
+        );
         served.join().unwrap();
     }
 }
@@ -348,7 +357,15 @@ fn a_delay_probe_the_pc_never_answers_ends_at_its_timeout() {
     let identity = std::sync::Arc::new(crate::http::identity::tests::fixture());
     let client = HostClient::new("127.0.0.1", port, identity).unwrap();
     let started = Instant::now();
-    assert!(client.probe_server_latency(Duration::from_millis(200)).is_err());
-    assert!(started.elapsed() < Duration::from_millis(1500), "{:?}", started.elapsed());
+    assert!(
+        client
+            .probe_server_latency(Duration::from_millis(200))
+            .is_err()
+    );
+    assert!(
+        started.elapsed() < Duration::from_millis(1500),
+        "{:?}",
+        started.elapsed()
+    );
     served.join().unwrap();
 }

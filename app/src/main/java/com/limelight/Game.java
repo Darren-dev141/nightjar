@@ -365,7 +365,8 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     com.limelight.ui.OverlayPlacement.Corner overlayCorner = com.limelight.ui.OverlayPlacement.Corner.TOP_LEFT;
     TextView streamMenuHint;
     // Every message of the stream goes through here: one at a time, lasting facts once per PC.
-    final com.limelight.ui.StreamMessages messages = new com.limelight.ui.StreamMessages(this);
+    final com.limelight.ui.StreamMessages messages = new com.limelight.ui.StreamMessages(
+            this, () -> prefConfig != null && prefConfig.disableWarnings);
     // From the first time the user opens USB devices until the stream stops.
     com.limelight.binding.usb.UsbForwarding usbForwarding;
     /** Join requests and guests of this device's game, on hosts that offer them. */
@@ -377,6 +378,9 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     final Runnable showStreamMenuHint = overlays::showStreamMenuHint;
 
     MediaCodecDecoderRenderer decoderRenderer;
+    volatile com.limelight.binding.audio.AndroidAudioRenderer audioRenderer;
+    int localStreamVolumePct = 100;
+    boolean localStreamMuted;
     boolean reportedCrash;
     // The PC (or this device) ended the stream. A decoder failure after that is the stream going
     // away, not a decoder crash.

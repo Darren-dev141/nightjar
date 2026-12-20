@@ -1,7 +1,7 @@
 //! Glass through the headless canvas: where it samples, whether the blur is real, and a fixture of
 //! a capsule, a panel and a focus halo over a busy cover shelf. Test only, not in the app.
 
-use egui::{pos2, vec2, Color32, Context, LayerId, Rect, Shape, TextureHandle, TexturesDelta};
+use egui::{Color32, Context, LayerId, Rect, Shape, TextureHandle, TexturesDelta, pos2, vec2};
 
 use super::glass::{self, Material, Tier};
 use crate::live_glass::{self, LIVE_BACKDROP};
@@ -75,7 +75,11 @@ fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
 }
 
 /// The glass's shapes behind `content`, through the boundary as a page would.
-fn with_glass(ctx: &Context, mut content: Vec<Shape>, chrome: &[(Rect, f32, Material)]) -> Vec<Shape> {
+fn with_glass(
+    ctx: &Context,
+    mut content: Vec<Shape>,
+    chrome: &[(Rect, f32, Material)],
+) -> Vec<Shape> {
     if glass::tier(ctx).probed() {
         let screen = ctx.content_rect();
         let regions = chrome.iter().map(|(r, _, _)| *r).collect();
@@ -114,7 +118,10 @@ fn a_panel_is_uniform_over_light_and_dark_content_at_every_scale() {
             let right = canvas.pixel((500.0 * ppp) as usize, y);
             // Barycentric interpolation can differ by one float ULP across triangles.
             for (a, b) in left.into_iter().zip(right) {
-                assert!((a - b).abs() <= f32::EPSILON, "{ppp} {tier:?}: {left:?} vs {right:?}");
+                assert!(
+                    (a - b).abs() <= f32::EPSILON,
+                    "{ppp} {tier:?}: {left:?} vs {right:?}"
+                );
             }
         }
     }
@@ -131,7 +138,13 @@ fn solid_glass_has_no_boundary_and_samples_nothing() {
         let painter = ui.painter();
         glass::boundary(painter, vec![rect(0.0, 0.0, 100.0, 48.0)]);
         let mut shapes = Vec::new();
-        glass::surface(&mut shapes, ui.ctx(), rect(0.0, 0.0, 100.0, 48.0), 24.0, Material::Chrome);
+        glass::surface(
+            &mut shapes,
+            ui.ctx(),
+            rect(0.0, 0.0, 100.0, 48.0),
+            24.0,
+            Material::Chrome,
+        );
         painter.extend(shapes);
     });
     output.textures_delta.clear();
@@ -177,15 +190,24 @@ fn the_ambient_fades_in_asking_for_frames_only_while_it_runs() {
     pass(1.0 + ms * 2.0, None);
     let (done, _) = pass(1.0 + ms * 3.0, None);
     assert_eq!(done.base, None);
-    assert_eq!(done.top.map(|l| (l.texture, l.alpha)), Some((first.id(), 1.0)));
+    assert_eq!(
+        done.top.map(|l| (l.texture, l.alpha)),
+        Some((first.id(), 1.0))
+    );
 
     let (halfway, asks) = pass(10.0, Some((2, &second)));
     assert!(asks, "a running fade asks for its next frame");
     assert_eq!(halfway.base.map(|l| l.texture), Some(first.id()));
-    assert_eq!(halfway.top.map(|l| (l.texture, l.alpha)), Some((second.id(), 0.0)));
+    assert_eq!(
+        halfway.top.map(|l| (l.texture, l.alpha)),
+        Some((second.id(), 0.0))
+    );
     let (halfway, _) = pass(10.0 + ms / 2.0, Some((2, &second)));
     let alpha = halfway.top.expect("the new ambient").alpha;
-    assert!((alpha - 0.5).abs() < 0.01, "{alpha}: the same key does not restart it");
+    assert!(
+        (alpha - 0.5).abs() < 0.01,
+        "{alpha}: the same key does not restart it"
+    );
     pass(10.0 + ms * 2.0, None);
     let (done, asks) = pass(10.0 + ms * 3.0, None);
     assert_eq!(done.base, None, "the old one lets go");
@@ -201,14 +223,22 @@ fn cover(ctx: &Context, n: usize) -> (TextureHandle, egui::ColorImage) {
     let size = [image.width() as usize, image.height() as usize];
     let image = egui::ColorImage::from_rgba_unmultiplied(size, &image);
     (
-        ctx.load_texture(format!("cover-{n}"), image.clone(), egui::TextureOptions::LINEAR),
+        ctx.load_texture(
+            format!("cover-{n}"),
+            image.clone(),
+            egui::TextureOptions::LINEAR,
+        ),
         image,
     )
 }
 
 /// Rows of covers filling the window, so glass over them has something to blur.
 fn shelf(screen: Rect, covers: &[TextureHandle]) -> Vec<Shape> {
-    let mut out = vec![Shape::rect_filled(screen, 0.0, crate::ui::design_tokens::COLOR_CANVAS)];
+    let mut out = vec![Shape::rect_filled(
+        screen,
+        0.0,
+        crate::ui::design_tokens::COLOR_CANVAS,
+    )];
     let (w, h, gap) = (155.0, 232.0, 16.0);
     let mut n = 0;
     let mut y = 8.0;

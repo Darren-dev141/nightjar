@@ -736,6 +736,7 @@
     <string name="title_vulkan_front_buffer">Búfer frontal de Vulkan</string>
     <string name="summary_vulkan_front_buffer">En «Mínima latencia», PyroWave o «Renderizar con Vulkan» dibujan directamente en la imagen visible. Desactívalo si la imagen se corta o usas una superposición de generación de fotogramas.</string>
     <string name="vulkan_front_buffer_unavailable">Búfer frontal no disponible para esta transmisión. Se usará la presentación normal de Vulkan.</string>
+    <string name="vulkan_front_buffer_compression_unconfirmed">El controlador de GPU mantuvo activa la compresión del búfer de imagen. Desactiva Búfer frontal de Vulkan si aparecen artefactos en la línea de corte.</string>
     <string name="title_phase_lock">Bloqueo de fase de pantalla</string>
     <string name="summary_phase_lock">Envía la sincronización de refresco de la pantalla a un PC compatible para que los fotogramas lleguen justo antes del barrido, reduciendo la latencia y los tirones sin retraso adicional. Déjalo activado salvo que el refresco de la pantalla sea inestable.</string>
     <string name="title_wifi_keepawake">Mantener Wi-Fi activo</string>
@@ -1098,4 +1099,7 @@
     <string name="ws_err_upload_publication_failed">El anfitrión no pudo guardar este archivo. Comprueba el destino y vuelve a enviarlo.</string>
     <string name="ws_state_expanded">Expandido</string>
     <string name="ws_state_collapsed">Contraído</string>
+    <string name="controller_studio_rumble_test">Probar vibración</string>
+    <string name="controller_studio_rumble_visual_only">Probar vibración (solo visual)</string>
+    <string name="controller_studio_rumble_unsupported_a11y">Probar vibración. El mando conectado no admite vibración; solo vista previa visual.</string>
 </resources>

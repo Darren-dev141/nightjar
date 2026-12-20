@@ -11,7 +11,10 @@ const WHY: &str = crate::hosts::PAIR_OTP_PIN_WRONG;
 fn pairing(pin: &str) -> Frames {
     let mut f = Frames::new(record("Studio", false, false), Reach::Online);
     let id = f.hosts.list[0].id;
-    f.l.ask(Dialog::Pairing { host: id, pin: pin.into() });
+    f.l.ask(Dialog::Pairing {
+        host: id,
+        pin: pin.into(),
+    });
     for _ in 0..4 {
         f.settle();
     }
@@ -44,7 +47,14 @@ fn devices_requires_this_pcs_explicit_pre_pairing_guide_and_a_displayed_pin() {
         assert_eq!(shows(&f, WHERE), !guided);
         assert!(shows(&f, ENTER_PIN) && shows(&f, "Pair with Studio"));
         let nodes = &f.access.as_ref().unwrap().nodes;
-        assert_eq!(nodes.iter().filter(|(_, node)| node.role() == egui::accesskit::Role::Label && node.value() == Some("4071")).count(), 1);
+        assert_eq!(
+            nodes
+                .iter()
+                .filter(|(_, node)| node.role() == egui::accesskit::Role::Label
+                    && node.value() == Some("4071"))
+                .count(),
+            1
+        );
         assert!(focused(&f).contains(at(&f, "Cancel").center()));
     }
     let id = f.hosts.list[0].id;
@@ -53,7 +63,10 @@ fn devices_requires_this_pcs_explicit_pre_pairing_guide_and_a_displayed_pin() {
     f.settle();
     assert!(shows(&f, WHERE) && !shows(&f, DEVICES));
     f.hosts.list[0].reach = Reach::Online;
-    f.l.ask(Dialog::Pairing { host: id, pin: String::new() });
+    f.l.ask(Dialog::Pairing {
+        host: id,
+        pin: String::new(),
+    });
     f.settle();
     assert!(!shows(&f, DEVICES) && !shows(&f, WHERE) && !shows(&f, ENTER_PIN));
 }
@@ -76,7 +89,10 @@ fn controller_can_read_the_last_help_step_and_reopening_starts_at_the_first() {
     }
     let last = at(&f, tr(PAIRING_STEPS[2].1));
     let done = at(&f, tr("Got it"));
-    assert!(last.top() > title.top() && last.bottom() < done.top(), "{last:?} {done:?}");
+    assert!(
+        last.top() > title.top() && last.bottom() < done.top(),
+        "{last:?} {done:?}"
+    );
     pad_press(&mut f, Key::Escape);
     assert!(f.no_dialog());
     f.l.ask(Dialog::PairingHelp);
@@ -99,12 +115,19 @@ fn narrow_found_card_keeps_the_address_visible_and_attached_to_the_right_pc() {
     let address = f.hosts.list[0].connect_address();
     let addr = at(&f, address);
     let pair = at(&f, tr("Pair"));
-    assert!(name.bottom() <= status.top() && status.bottom() <= addr.top() && addr.bottom() < pair.top());
+    assert!(
+        name.bottom() <= status.top()
+            && status.bottom() <= addr.top()
+            && addr.bottom() < pair.top()
+    );
     assert!(f.access.as_ref().unwrap().nodes.iter().any(|(_, node)| {
-        node.label().is_some_and(|label| label.contains("Studio") && label.contains(address))
+        node.label()
+            .is_some_and(|label| label.contains("Studio") && label.contains(address))
     }));
     let id = f.hosts.list[0].id;
-    assert!(matches!(f.click_at(addr.center(), egui::PointerButton::Primary).as_slice(), [Command::Pair(pc)] if *pc == id));
+    assert!(
+        matches!(f.click_at(addr.center(), egui::PointerButton::Primary).as_slice(), [Command::Pair(pc)] if *pc == id)
+    );
 }
 
 #[test]
@@ -120,10 +143,19 @@ fn narrow_controller_address_entry_keeps_the_focused_key_and_cancel_in_reach() {
     assert!(focused(&f).contains(at(&f, "1").center()));
     for digit in ["2", "3", "4", "5", "6", "7", "8", "9", "0"] {
         pad_press(&mut f, Key::ArrowRight);
-        let dialog = f.ctx.memory(|m| m.area_rect(Id::unique("add-host"))).unwrap();
+        let dialog = f
+            .ctx
+            .memory(|m| m.area_rect(Id::unique("add-host")))
+            .unwrap();
         let key = focused(&f);
-        assert!(key.contains(at(&f, digit).center()) && dialog.contains_rect(key), "{digit} {key:?} {dialog:?}");
-        assert!(Rect::from_min_size(Pos2::ZERO, f.size).contains_rect(dialog), "{dialog:?}");
+        assert!(
+            key.contains(at(&f, digit).center()) && dialog.contains_rect(key),
+            "{digit} {key:?} {dialog:?}"
+        );
+        assert!(
+            Rect::from_min_size(Pos2::ZERO, f.size).contains_rect(dialog),
+            "{dialog:?}"
+        );
         assert!(dialog.contains_rect(at(&f, "Cancel")));
     }
     pad_press(&mut f, Key::Enter);
@@ -137,7 +169,10 @@ fn pairing_retry_rechecks_an_unreachable_pc_and_never_resends_a_pin() {
     for otp in [false, true] {
         let (mut f, id) = failed(otp);
         f.hosts.list[0].reach = Reach::Offline;
-        assert!(f.press(Key::Enter).is_empty(), "ignore activation as the retry target changes");
+        assert!(
+            f.press(Key::Enter).is_empty(),
+            "ignore activation as the retry target changes"
+        );
         let commands = f.press(Key::Enter);
         assert!(matches!(commands.as_slice(), [Command::Refresh(pc)] if *pc == id));
         assert!(f.no_dialog());
@@ -148,7 +183,12 @@ fn pairing_retry_rechecks_an_unreachable_pc_and_never_resends_a_pin() {
 fn one_time_pairing_cannot_send_to_an_offline_or_replaced_pc() {
     let mut f = Frames::new(record("Studio", false, false), Reach::Online);
     let host = f.hosts.list[0].id;
-    f.l.ask(Dialog::Otp { host, pin: "1234".into(), passphrase: "test".into(), error: None });
+    f.l.ask(Dialog::Otp {
+        host,
+        pin: "1234".into(),
+        passphrase: "test".into(),
+        error: None,
+    });
     f.settle();
     f.hosts.list[0].reach = Reach::Offline;
     f.settle();
@@ -169,12 +209,17 @@ fn one_time_pin_retry_starts_at_the_pin_even_after_the_passphrase_had_focus() {
     let (mut f, id) = failed(true);
     f.l.input_source = crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox);
     f.l.screen_keyboard = false;
-    f.ctx.data_mut(|d| d.insert_temp(Id::unique("otp-pad-target"), 1u8));
+    f.ctx
+        .data_mut(|d| d.insert_temp(Id::unique("otp-pad-target"), 1u8));
     pad_press(&mut f, Key::Enter);
-    assert!(matches!(&f.l.dialog, Dialog::Otp { host, pin, passphrase, .. } if *host == id && pin.is_empty() && passphrase.is_empty()));
+    assert!(
+        matches!(&f.l.dialog, Dialog::Otp { host, pin, passphrase, .. } if *host == id && pin.is_empty() && passphrase.is_empty())
+    );
     assert!(shows(&f, "Studio") && shows(&f, "Pair with one-time PIN"));
     pad_press(&mut f, Key::Enter);
-    assert!(matches!(&f.l.dialog, Dialog::Otp { host, pin, passphrase, .. } if *host == id && pin == "1" && passphrase.is_empty()));
+    assert!(
+        matches!(&f.l.dialog, Dialog::Otp { host, pin, passphrase, .. } if *host == id && pin == "1" && passphrase.is_empty())
+    );
     pad_press(&mut f, Key::Escape);
     assert!(f.no_dialog());
 }
@@ -187,7 +232,12 @@ fn controller_can_fill_both_otp_fields_and_go_back_to_correct_the_pin() {
     f.l.settings.reduce_motion = ReduceMotion::Reduce;
     f.l.input_source = crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox);
     f.l.screen_keyboard = false;
-    f.l.ask(Dialog::Otp { host, pin: String::new(), passphrase: String::new(), error: None });
+    f.l.ask(Dialog::Otp {
+        host,
+        pin: String::new(),
+        passphrase: String::new(),
+        error: None,
+    });
     f.settle();
     for _ in 0..4 {
         pad_press(&mut f, Key::Enter);
@@ -196,7 +246,9 @@ fn controller_can_fill_both_otp_fields_and_go_back_to_correct_the_pin() {
     for _ in 0..4 {
         pad_press(&mut f, Key::Enter);
     }
-    assert!(matches!(&f.l.dialog, Dialog::Otp { pin, passphrase, .. } if pin == "1111" && passphrase == "2222"));
+    assert!(
+        matches!(&f.l.dialog, Dialog::Otp { pin, passphrase, .. } if pin == "1111" && passphrase == "2222")
+    );
     assert!(!shows(&f, "2222"), "the passphrase stays hidden");
     // Both text editors are reachable from the pad without trapping the arrows.
     pad_press(&mut f, Key::ArrowUp);
@@ -204,15 +256,24 @@ fn controller_can_fill_both_otp_fields_and_go_back_to_correct_the_pin() {
     assert!(focused(&f).contains(at(&f, "1111").center()));
     pad_press(&mut f, Key::Enter);
     assert!(focused(&f).contains(at(&f, "1").center()));
-    assert_eq!(f.ctx.data(|d| d.get_temp::<u8>(Id::unique("otp-pad-target"))), Some(0));
+    assert_eq!(
+        f.ctx
+            .data(|d| d.get_temp::<u8>(Id::unique("otp-pad-target"))),
+        Some(0)
+    );
     let commands = click_in_dialog(&mut f, "Pair");
-    assert!(matches!(commands.as_slice(), [Command::PairOtp { host: pc, pin, passphrase }] if *pc == host && pin == "1111" && passphrase == "2222"));
+    assert!(
+        matches!(commands.as_slice(), [Command::PairOtp { host: pc, pin, passphrase }] if *pc == host && pin == "1111" && passphrase == "2222")
+    );
     assert!(f.no_dialog());
 }
 
 #[test]
 fn cancelling_returns_to_the_selected_pc_and_ignores_a_late_success() {
-    let mut f = first_run_frames(vec![record("Studio", false, false), record("Office", false, false)]);
+    let mut f = first_run_frames(vec![
+        record("Studio", false, false),
+        record("Office", false, false),
+    ]);
     f.l.go(Screen::Hosts);
     f.ctx.enable_accesskit();
     for pc in &mut f.hosts.list {
@@ -223,15 +284,28 @@ fn cancelling_returns_to_the_selected_pc_and_ignores_a_late_success() {
     let id = f.hosts.list[1].id;
     let second = Id::unique(("found-card", id)).with("pair");
     for label in ["Pair with Studio", "Pair with Office"] {
-        assert!(f.access.as_ref().unwrap().nodes.iter().any(|(_, node)| node.label() == Some(label)));
+        assert!(
+            f.access
+                .as_ref()
+                .unwrap()
+                .nodes
+                .iter()
+                .any(|(_, node)| node.label() == Some(label))
+        );
     }
     f.press(Key::ArrowDown);
     assert_eq!(f.ctx.memory(|m| m.focused()), Some(second));
     assert!(matches!(f.press(Key::Enter).as_slice(), [Command::Pair(pc)] if *pc == id));
-    f.l.ask(Dialog::Pairing { host: id, pin: "1234".into() });
+    f.l.ask(Dialog::Pairing {
+        host: id,
+        pin: "1234".into(),
+    });
     f.settle();
     assert!(shows(&f, "Pair with Office") && shows(&f, WHERE) && !shows(&f, DEVICES));
-    assert!(matches!(f.press(Key::Escape).as_slice(), [Command::CancelPair]));
+    assert!(matches!(
+        f.press(Key::Escape).as_slice(),
+        [Command::CancelPair]
+    ));
     assert_eq!(f.ctx.memory(|m| m.focused()), Some(second));
     assert!(!f.l.pairing_finished(id, Ok(())));
     f.settle();
@@ -240,12 +314,21 @@ fn cancelling_returns_to_the_selected_pc_and_ignores_a_late_success() {
     let id = f.hosts.list[0].id;
     let commands = f.click_at(at(&f, "Studio").center(), egui::PointerButton::Primary);
     assert!(matches!(commands.as_slice(), [Command::Pair(pc)] if *pc == id));
-    f.l.ask(Dialog::Pairing { host: id, pin: "0938".into() });
+    f.l.ask(Dialog::Pairing {
+        host: id,
+        pin: "0938".into(),
+    });
     f.settle();
     assert!(shows(&f, "Pair with Studio") && shows(&f, DEVICES) && !shows(&f, WHERE));
-    assert!(matches!(click_in_dialog(&mut f, "Cancel").as_slice(), [Command::CancelPair]));
+    assert!(matches!(
+        click_in_dialog(&mut f, "Cancel").as_slice(),
+        [Command::CancelPair]
+    ));
     f.settle();
-    assert_eq!(f.ctx.memory(|m| m.focused()), Some(Id::unique(("found-card", id)).with("pair")));
+    assert_eq!(
+        f.ctx.memory(|m| m.focused()),
+        Some(Id::unique(("found-card", id)).with("pair"))
+    );
 }
 
 #[test]
@@ -257,7 +340,10 @@ fn a_wrong_pin_retries_the_same_pc_and_only_its_success_names_the_arrival() {
     assert!(shows(&f, "Pairing with Studio failed") && shows(&f, crate::hosts::PAIR_PIN_WRONG));
     assert!(!shows(&f, ENTER_PIN));
     assert!(matches!(f.press(Key::Enter).as_slice(), [Command::Pair(target)] if *target == id));
-    f.l.ask(Dialog::Pairing { host: id, pin: "2583".into() });
+    f.l.ask(Dialog::Pairing {
+        host: id,
+        pin: "2583".into(),
+    });
     f.settle();
     assert!(!f.l.pairing_finished(id + 1, Ok(())));
     f.settle();
@@ -285,26 +371,73 @@ fn pairing_actions_fit_small_windows_in_every_language() {
     for language in Language::ALL.into_iter().skip(1) {
         f.l.settings.language = language;
         for (area, dialog, button) in [
-            ("pairing", Dialog::Pairing { host, pin: "4071".into() }, "Cancel"),
-            ("pair-error", Dialog::PairError { host, body: WHY.into(), one_time: true }, "Try again"),
+            (
+                "pairing",
+                Dialog::Pairing {
+                    host,
+                    pin: "4071".into(),
+                },
+                "Cancel",
+            ),
+            (
+                "pair-error",
+                Dialog::PairError {
+                    host,
+                    body: WHY.into(),
+                    one_time: true,
+                },
+                "Try again",
+            ),
             ("pairing-help", Dialog::PairingHelp, "Got it"),
-            ("confirm-link", Dialog::ConfirmLink { link: Box::new(opened_link("A very long workstation display name")), shown: None }, "Cancel"),
+            (
+                "confirm-link",
+                Dialog::ConfirmLink {
+                    link: Box::new(opened_link("A very long workstation display name")),
+                    shown: None,
+                },
+                "Cancel",
+            ),
         ] {
             f.l.ask(dialog);
             f.settle();
             let rect = f.ctx.memory(|m| m.area_rect(Id::unique(area))).unwrap();
-            assert!(Rect::from_min_size(Pos2::ZERO, f.size).contains_rect(rect), "{language:?} {area} {rect:?}");
+            assert!(
+                Rect::from_min_size(Pos2::ZERO, f.size).contains_rect(rect),
+                "{language:?} {area} {rect:?}"
+            );
             let focus = focused(&f);
-            assert!(focus.contains(at(&f, tr(button)).center()) && rect.contains_rect(focus) && focus.height() >= 48., "{language:?} {area} {focus:?}");
+            assert!(
+                focus.contains(at(&f, tr(button)).center())
+                    && rect.contains_rect(focus)
+                    && focus.height() >= 48.,
+                "{language:?} {area} {focus:?}"
+            );
         }
         for (area, dialog) in [
-            ("add-host", Dialog::AddHost { text: String::new(), error: None }),
-            ("otp", Dialog::Otp { host, pin: String::new(), passphrase: String::new(), error: None }),
+            (
+                "add-host",
+                Dialog::AddHost {
+                    text: String::new(),
+                    error: None,
+                },
+            ),
+            (
+                "otp",
+                Dialog::Otp {
+                    host,
+                    pin: String::new(),
+                    passphrase: String::new(),
+                    error: None,
+                },
+            ),
         ] {
             f.l.ask(dialog);
             f.settle();
             let rect = f.ctx.memory(|m| m.area_rect(Id::unique(area))).unwrap();
-            assert!(Rect::from_min_size(Pos2::ZERO, f.size).contains_rect(rect), "{language:?} {area} {rect:?}");
+            assert!(
+                Rect::from_min_size(Pos2::ZERO, f.size).contains_rect(rect),
+                "{language:?} {area} {rect:?}"
+            );
             assert!(rect.contains_rect(at(&f, tr("Cancel"))));
         }
     }
@@ -319,13 +452,19 @@ fn retrying_discovery_keeps_found_pcs_and_closing_help_returns_to_the_action() {
     f.settle();
     assert!(shows(&f, "Pair") && shows(&f, "Studio"));
     assert!(!shows(&f, "Searching for PCs…"));
-    let commands = f.click_at(at(&f, "Search again").center(), egui::PointerButton::Primary);
+    let commands = f.click_at(
+        at(&f, "Search again").center(),
+        egui::PointerButton::Primary,
+    );
     assert!(matches!(commands.as_slice(), [Command::SearchAgain]));
     f.hosts.discovering = true;
     f.settle();
     assert!(shows(&f, "Searching for PCs…") && !shows(&f, "Search again"));
     assert!(shows(&f, "Pair") && shows(&f, "Studio"));
-    let commands = f.click_at(at(&f, "How to connect").center(), egui::PointerButton::Primary);
+    let commands = f.click_at(
+        at(&f, "How to connect").center(),
+        egui::PointerButton::Primary,
+    );
     assert!(commands.is_empty() && matches!(f.l.dialog, Dialog::PairingHelp));
     f.press(Key::Enter);
     assert!(f.no_dialog() && focused(&f).contains(at(&f, "How to connect").center()));
@@ -358,8 +497,22 @@ fn pairing_journey_screenshots() {
         ("otp-pad", 360., 520., Theme::Dark, Language::German),
         ("success", 720., 820., Theme::Light, Language::English),
     ] {
-        let empty = matches!(name, "discovery" | "manual" | "help" | "help-small" | "help-end" | "add" | "add-pad" | "confirm-link");
-        let records = if empty { Vec::new() } else { vec![record("Studio PC", false, false)] };
+        let empty = matches!(
+            name,
+            "discovery"
+                | "manual"
+                | "help"
+                | "help-small"
+                | "help-end"
+                | "add"
+                | "add-pad"
+                | "confirm-link"
+        );
+        let records = if empty {
+            Vec::new()
+        } else {
+            vec![record("Studio PC", false, false)]
+        };
         let mut f = first_run_frames(records);
         f.size = vec2(width, height);
         f.l.go(Screen::Hosts);
@@ -370,7 +523,11 @@ fn pairing_journey_screenshots() {
         f.hosts.discovering = !matches!(name, "manual" | "found" | "add");
         if let Some(pc) = f.hosts.list.first_mut() {
             pc.reach = Reach::Online;
-            pc.info = Some(if name == "pin" { answer(false, 0) } else { with_guide("1") });
+            pc.info = Some(if name == "pin" {
+                answer(false, 0)
+            } else {
+                with_guide("1")
+            });
         }
         f.settle();
         match name {
@@ -384,7 +541,8 @@ fn pairing_journey_screenshots() {
             }
             "add" => f.l.add_host_dialog(),
             "add-pad" => {
-                f.l.input_source = crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox);
+                f.l.input_source =
+                    crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox);
                 f.l.screen_keyboard = false;
                 f.l.add_host_dialog();
                 f.settle();
@@ -395,12 +553,16 @@ fn pairing_journey_screenshots() {
             "confirm-link" => {
                 let mut link = opened_link("Studio PC");
                 link.host = "192.0.2.7".to_owned();
-                f.l.ask(Dialog::ConfirmLink { link: Box::new(link), shown: None });
+                f.l.ask(Dialog::ConfirmLink {
+                    link: Box::new(link),
+                    shown: None,
+                });
             }
             "otp-entry" | "otp-pad" => {
                 let pad = name == "otp-pad";
                 if pad {
-                    f.l.input_source = crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox);
+                    f.l.input_source =
+                        crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox);
                     f.l.screen_keyboard = false;
                 }
                 f.l.ask(Dialog::Otp {
@@ -414,7 +576,10 @@ fn pairing_journey_screenshots() {
             _ => {
                 let host = f.hosts.list[0].id;
                 let pin = if name == "otp" { "" } else { "4071" };
-                f.l.ask(Dialog::Pairing { host, pin: pin.into() });
+                f.l.ask(Dialog::Pairing {
+                    host,
+                    pin: pin.into(),
+                });
                 f.settle();
                 if name == "pin-error" {
                     f.l.pairing_finished(host, Err(crate::hosts::PAIR_PIN_WRONG.into()));
@@ -444,11 +609,20 @@ fn failed(one_time: bool) -> (Frames, u64) {
 }
 
 fn at(f: &Frames, text: &str) -> Rect {
-    f.placed.iter().rev().find(|(t, ..)| t == text).map(|p| p.1).unwrap_or_else(|| panic!("{text} in {:?}", f.drawn))
+    f.placed
+        .iter()
+        .rev()
+        .find(|(t, ..)| t == text)
+        .map(|p| p.1)
+        .unwrap_or_else(|| panic!("{text} in {:?}", f.drawn))
 }
 
 fn focused(f: &Frames) -> Rect {
-    f.ctx.memory(|m| m.focused()).and_then(|id| f.ctx.read_response(id)).expect("something has the focus").rect
+    f.ctx
+        .memory(|m| m.focused())
+        .and_then(|id| f.ctx.read_response(id))
+        .expect("something has the focus")
+        .rect
 }
 
 /// The colour each galley of `text` asks for itself.
@@ -456,7 +630,9 @@ fn own_inks(f: &Frames, text: &str) -> Vec<Color32> {
     fn walk(shape: &egui::Shape, text: &str, out: &mut Vec<Color32>) {
         match shape {
             egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, text, out)),
-            egui::Shape::Text(t) if t.galley.text() == text => out.extend(t.galley.job.sections.first().map(|s| s.format.color)),
+            egui::Shape::Text(t) if t.galley.text() == text => {
+                out.extend(t.galley.job.sections.first().map(|s| s.format.color))
+            }
             _ => {}
         }
     }
@@ -473,29 +649,65 @@ fn the_pin_stands_a_cell_a_digit_centred_under_the_pcs_name() {
     let title = at(&f, "Pair with Studio");
     let digits: Vec<Rect> = ["4", "0", "7", "1"].iter().map(|d| at(&f, d)).collect();
     // A cell and its gap from one digit's middle to the next, whatever the digit's own width.
-    assert!(digits.windows(2).all(|w| (w[1].center().x - w[0].center().x - 84.0).abs() < 1.0 && (w[1].center().y - w[0].center().y).abs() < 0.5), "{digits:?}");
+    assert!(
+        digits
+            .windows(2)
+            .all(|w| (w[1].center().x - w[0].center().x - 84.0).abs() < 1.0
+                && (w[1].center().y - w[0].center().y).abs() < 0.5),
+        "{digits:?}"
+    );
     let middle = (digits[0].center().x + digits[3].center().x) / 2.0;
-    let (line, waiting, cancel) = (at(&f, WHERE), at(&f, "Waiting for the PC\u{2026}"), at(&f, "Cancel"));
+    let (line, waiting, cancel) = (
+        at(&f, WHERE),
+        at(&f, "Waiting for the PC\u{2026}"),
+        at(&f, "Cancel"),
+    );
     for (what, rect) in [("the PC's name", title), ("Cancel", cancel)] {
-        assert!((rect.center().x - middle).abs() < 1.5, "{what} is centred on the PIN: {rect:?}, {middle}");
+        assert!(
+            (rect.center().x - middle).abs() < 1.5,
+            "{what} is centred on the PIN: {rect:?}, {middle}"
+        );
     }
-    assert!((middle - f.size.x / 2.0).abs() < 1.5, "the panel in the window's middle: {middle}");
-    assert!(title.bottom() <= digits[0].top() && digits[0].bottom() < line.top(), "{title:?} {digits:?} {line:?}");
+    assert!(
+        (middle - f.size.x / 2.0).abs() < 1.5,
+        "the panel in the window's middle: {middle}"
+    );
+    assert!(
+        title.bottom() <= digits[0].top() && digits[0].bottom() < line.top(),
+        "{title:?} {digits:?} {line:?}"
+    );
     let enter = at(&f, ENTER_PIN);
-    assert!(line.bottom() <= enter.top() && enter.bottom() <= waiting.top() && waiting.bottom() <= cancel.top(), "{line:?} {enter:?} {waiting:?} {cancel:?}");
-    assert!(line.width() <= 440.0 && line.height() > 30.0, "one line of words, wrapped in the panel's column: {line:?}");
+    assert!(
+        line.bottom() <= enter.top()
+            && enter.bottom() <= waiting.top()
+            && waiting.bottom() <= cancel.top(),
+        "{line:?} {enter:?} {waiting:?} {cancel:?}"
+    );
+    assert!(
+        line.width() <= 440.0 && line.height() > 30.0,
+        "one line of words, wrapped in the panel's column: {line:?}"
+    );
 }
 
 #[test]
 fn cancel_has_the_focus_and_stops_the_pairing() {
     let mut f = pairing("4071");
-    assert!(focused(&f).contains(at(&f, "Cancel").center()), "Cancel has the focus");
+    assert!(
+        focused(&f).contains(at(&f, "Cancel").center()),
+        "Cancel has the focus"
+    );
     let commands = f.press(Key::Enter);
-    assert!(commands.iter().any(|c| matches!(c, Command::CancelPair)), "Enter cancels the request");
+    assert!(
+        commands.iter().any(|c| matches!(c, Command::CancelPair)),
+        "Enter cancels the request"
+    );
     assert!(f.no_dialog());
     let mut f = pairing("4071");
     let commands = click_in_dialog(&mut f, "Cancel");
-    assert!(commands.iter().any(|c| matches!(c, Command::CancelPair)), "a click does too");
+    assert!(
+        commands.iter().any(|c| matches!(c, Command::CancelPair)),
+        "a click does too"
+    );
     assert!(f.no_dialog());
 }
 
@@ -506,7 +718,11 @@ fn a_pairing_with_no_pin_to_show_waits_with_the_pcs_name_alone() {
     for words in ["Pair with Studio", "Waiting for the PC\u{2026}", "Cancel"] {
         assert!(shows(&f, words), "{words}: {:?}", f.drawn);
     }
-    assert!(!shows(&f, WHERE) && !shows(&f, ENTER_PIN) && !shows(&f, DEVICES), "{:?}", f.drawn);
+    assert!(
+        !shows(&f, WHERE) && !shows(&f, ENTER_PIN) && !shows(&f, DEVICES),
+        "{:?}",
+        f.drawn
+    );
     assert!(focused(&f).contains(at(&f, "Cancel").center()));
 }
 
@@ -514,20 +730,44 @@ fn a_pairing_with_no_pin_to_show_waits_with_the_pcs_name_alone() {
 fn a_failed_pairing_says_why_whole_in_the_error_colour() {
     let (mut f, id) = failed(false);
     let (title, why) = (at(&f, "Pairing with Studio failed"), at(&f, WHY));
-    assert_eq!(own_inks(&f, WHY), vec![Color32::from(ERROR)], "the app's own message, in the error colour");
-    assert!(why.width() <= 440.0 && title.bottom() <= why.top(), "whole, wrapped under the heading: {title:?} {why:?}");
+    assert_eq!(
+        own_inks(&f, WHY),
+        vec![Color32::from(ERROR)],
+        "the app's own message, in the error colour"
+    );
+    assert!(
+        why.width() <= 440.0 && title.bottom() <= why.top(),
+        "whole, wrapped under the heading: {title:?} {why:?}"
+    );
     let (close, retry) = (at(&f, "Close"), at(&f, "Try again"));
-    assert!(why.bottom() <= retry.top() && (close.center().y - retry.center().y).abs() < 0.5 && close.right() < retry.left(), "{why:?} {close:?} {retry:?}");
+    assert!(
+        why.bottom() <= retry.top()
+            && (close.center().y - retry.center().y).abs() < 0.5
+            && close.right() < retry.left(),
+        "{why:?} {close:?} {retry:?}"
+    );
     // Try again has the focus. Both actions are equally wide.
     let ring = focused(&f);
     assert!(ring.contains(retry.center()), "{ring:?} {retry:?}");
-    assert_eq!(own_inks(&f, "Try again"), vec![glass::on_play()], "the words of a primary button");
+    assert_eq!(
+        own_inks(&f, "Try again"),
+        vec![glass::on_play()],
+        "the words of a primary button"
+    );
     f.press(Key::ArrowLeft);
     let other = focused(&f);
-    assert!(other.contains(close.center()) && (other.width() - ring.width()).abs() < 0.5, "{other:?} {ring:?}");
+    assert!(
+        other.contains(close.center()) && (other.width() - ring.width()).abs() < 0.5,
+        "{other:?} {ring:?}"
+    );
     f.press(Key::ArrowRight);
     let commands = f.press(Key::Enter);
-    assert!(commands.iter().any(|c| matches!(c, Command::Pair(host) if *host == id)), "Try again pairs again");
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::Pair(host) if *host == id)),
+        "Try again pairs again"
+    );
     assert!(f.no_dialog());
 }
 
@@ -538,20 +778,38 @@ fn try_again_keeps_white_words_on_ruby_by_day() {
     let (mut f, _) = failed(false);
     f.l.settings.theme = crate::config::Theme::Light;
     f.settle();
-    assert_eq!(Color32::from(ON_SURFACE), ob::DAY_ON_SURFACE, "the day look is on");
+    assert_eq!(
+        Color32::from(ON_SURFACE),
+        ob::DAY_ON_SURFACE,
+        "the day look is on"
+    );
     assert_eq!(own_inks(&f, "Try again"), vec![ob::RUBY_ON_FILL]);
-    assert_eq!(own_inks(&f, WHY), vec![ob::DAY_ERROR], "and the reason in the day's error colour");
+    assert_eq!(
+        own_inks(&f, WHY),
+        vec![ob::DAY_ERROR],
+        "and the reason in the day's error colour"
+    );
 }
 
 #[test]
 fn close_leaves_a_failed_pairing_and_a_one_time_pin_is_typed_again() {
     let (mut f, _) = failed(false);
     let commands = click_in_dialog(&mut f, "Close");
-    assert!(commands.is_empty() && f.no_dialog(), "Close asks for nothing: {} commands", commands.len());
+    assert!(
+        commands.is_empty() && f.no_dialog(),
+        "Close asks for nothing: {} commands",
+        commands.len()
+    );
     let (mut f, id) = failed(true);
     let commands = click_in_dialog(&mut f, "Try again");
-    assert!(!commands.iter().any(|c| matches!(c, Command::Pair(_))), "a one-time PIN is not sent again");
-    assert!(matches!(&f.l.dialog, Dialog::Otp { host, pin, .. } if *host == id && pin.is_empty()), "back to the PIN form");
+    assert!(
+        !commands.iter().any(|c| matches!(c, Command::Pair(_))),
+        "a one-time PIN is not sent again"
+    );
+    assert!(
+        matches!(&f.l.dialog, Dialog::Otp { host, pin, .. } if *host == id && pin.is_empty()),
+        "back to the PIN form"
+    );
 }
 
 /// A short window has smaller cells. The largest interface size in
@@ -561,17 +819,45 @@ fn the_panels_fit_a_short_window_and_the_largest_interface_size() {
     let mut f = pairing("4071");
     let cell = |f: &Frames| at(f, "0").center().x - at(f, "4").center().x;
     // Both sizes leave the space over the PIN for the PC name.
-    let over_the_name = |f: &Frames| at(f, "Pair with Studio").top() - f.ctx.memory(|m| m.area_rect(Id::unique("pairing"))).expect("the panel").top();
-    assert!((cell(&f) - 84.0).abs() < 1.0 && over_the_name(&f) < 40.0, "{} {}", cell(&f), over_the_name(&f));
+    let over_the_name = |f: &Frames| {
+        at(f, "Pair with Studio").top()
+            - f.ctx
+                .memory(|m| m.area_rect(Id::unique("pairing")))
+                .expect("the panel")
+                .top()
+    };
+    assert!(
+        (cell(&f) - 84.0).abs() < 1.0 && over_the_name(&f) < 40.0,
+        "{} {}",
+        cell(&f),
+        over_the_name(&f)
+    );
     f.size = vec2(720.0, 480.0);
     f.settle();
     assert!((cell(&f) - 66.0).abs() < 1.0, "smaller cells: {}", cell(&f));
-    assert!(over_the_name(&f) < 40.0, "no mark over the name: {}", over_the_name(&f));
+    assert!(
+        over_the_name(&f) < 40.0,
+        "no mark over the name: {}",
+        over_the_name(&f)
+    );
     assert_fits(&f, "pairing in the smallest window", true);
-    let mut f = Frames::new(record("A long name for a gaming PC", false, false), Reach::Online);
+    let mut f = Frames::new(
+        record("A long name for a gaming PC", false, false),
+        Reach::Online,
+    );
     fit_150(&mut f);
     let id = f.hosts.list[0].id;
-    for dialog in [Dialog::Pairing { host: id, pin: "1234".into() }, Dialog::PairError { host: id, body: WHY.into(), one_time: true }] {
+    for dialog in [
+        Dialog::Pairing {
+            host: id,
+            pin: "1234".into(),
+        },
+        Dialog::PairError {
+            host: id,
+            body: WHY.into(),
+            one_time: true,
+        },
+    ] {
         let name = format!("{:?}", std::mem::discriminant(&dialog));
         f.l.dialog = dialog;
         f.settle();
@@ -583,22 +869,40 @@ fn the_panels_fit_a_short_window_and_the_largest_interface_size() {
 /// the PC would keep the request and refuse the next one.
 #[test]
 fn neither_the_rail_nor_a_fold_ends_a_waiting_pairing_on_a_duo() {
-    use super::super::safe_area::{nav_rail_rect, safe_area, set_mobile_context, Duo, MobileContext};
+    use super::super::safe_area::{
+        Duo, MobileContext, nav_rail_rect, safe_area, set_mobile_context,
+    };
     let mut f = pairing("4071");
     let duo = Duo::default();
-    set_mobile_context(&f.ctx, MobileContext { touch_device: true, duo: Some(duo), ..MobileContext::default() });
+    set_mobile_context(
+        &f.ctx,
+        MobileContext {
+            touch_device: true,
+            duo: Some(duo),
+            ..MobileContext::default()
+        },
+    );
     for size in [vec2(951.0, 669.0), vec2(466.0, 678.0), vec2(951.0, 669.0)] {
         f.size = size;
         let mut sent = f.settle();
         sent.extend(f.settle());
         let rail = nav_rail_rect(f.ctx.content_rect(), safe_area(&f.ctx), duo, 4);
         for tab in 0..4 {
-            let at = Pos2::new(rail.center().x, rail.top() + rail.height() * (tab as f32 + 0.5) / 4.0);
+            let at = Pos2::new(
+                rail.center().x,
+                rail.top() + rail.height() * (tab as f32 + 0.5) / 4.0,
+            );
             sent.extend(f.click_at(at, egui::PointerButton::Primary));
             sent.extend(f.settle());
         }
-        assert!(!sent.iter().any(|c| matches!(c, Command::CancelPair)), "{size:?} cancelled the pairing");
-        assert!(matches!(&f.l.dialog, Dialog::Pairing { pin, .. } if pin == "4071"), "{size:?} closed the PIN");
+        assert!(
+            !sent.iter().any(|c| matches!(c, Command::CancelPair)),
+            "{size:?} cancelled the pairing"
+        );
+        assert!(
+            matches!(&f.l.dialog, Dialog::Pairing { pin, .. } if pin == "4071"),
+            "{size:?} closed the PIN"
+        );
         assert!(shows(&f, "Pair with Studio"), "{size:?} hides the PIN");
     }
 }

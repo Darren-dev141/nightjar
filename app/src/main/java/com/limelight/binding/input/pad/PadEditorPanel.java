@@ -28,6 +28,7 @@ import com.google.android.material.chip.Chip;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.slider.Slider;
 import com.limelight.R;
+import com.limelight.ui.Motion;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -54,7 +55,7 @@ final class PadEditorPanel {
     private final float density;
     private final PadStudioInspector inspector;
     private PadCustomInspector customInspector;
-    private final View panel, tray, sizeRow, opacityRow, controlSection, pointerMode, mouseCard, cameraCard, thisGame;
+    private final View panel, modeCapsule, tray, sizeRow, opacityRow, controlSection, pointerMode, mouseCard, cameraCard, thisGame;
     private final MaterialSwitch thisController, autoHideDesktop, dragAimSwitch;
     /** The Touch area row (#172): its slider in percent of the box, and the value at its end. */
     private final View reachRow;
@@ -99,9 +100,15 @@ final class PadEditorPanel {
         this.density = density;
         // Its surface is baked into the layout: an opaque fill and a rim, nothing that blurs or shades the stream.
         panel = LayoutInflater.from(context).inflate(R.layout.pad_editor_panel, editor, false);
-        inspector = new PadStudioInspector(panel, editor, this);
+        modeCapsule = LayoutInflater.from(context).inflate(R.layout.pad_editor_mode_capsule, editor, false);
+        inspector = new PadStudioInspector(panel, modeCapsule, editor, this);
         editor.addView(panel, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        FrameLayout.LayoutParams capsuleParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        capsuleParams.bottomMargin = Math.round(10 * density);
+        editor.addView(modeCapsule, capsuleParams);
         panel.findViewById(R.id.pad_editor_grip).setOnTouchListener((grip, event) -> dragPanel(event));
         // A panel that grows or shrinks (the picked control's rows), or a surface that turns or folds, keeps a
         // placed panel whole on the surface.
@@ -200,7 +207,7 @@ final class PadEditorPanel {
     }
 
     void animateEntrance() {
-        if (!PadEditor.transitions) return;
+        if (!PadEditor.transitions || Motion.reduced(context)) return;
         // The dimmed surface and the panel come in quickly rather than at once.
         surface.setAlpha(0);
         surface.animate().alpha(1).setDuration(PANEL_MS).setInterpolator(EASE).start();
@@ -208,6 +215,8 @@ final class PadEditorPanel {
         panel.setScaleX(.96f);
         panel.setScaleY(.96f);
         panel.animate().alpha(1).scaleX(1).scaleY(1).setDuration(PANEL_MS).setInterpolator(EASE).start();
+        modeCapsule.setAlpha(0);
+        modeCapsule.animate().alpha(1).setDuration(PANEL_MS).setInterpolator(EASE).start();
     }
 
     /**
@@ -218,11 +227,13 @@ final class PadEditorPanel {
         if (back == steppedBack) return;
         steppedBack = back;
         float alpha = back ? STEPPED_BACK : 1;
-        if (!PadEditor.transitions) {
+        if (!PadEditor.transitions || Motion.reduced(context)) {
             panel.setAlpha(alpha);
+            modeCapsule.setAlpha(alpha);
             return;
         }
         panel.animate().alpha(alpha).setDuration(PANEL_MS / 2).setInterpolator(EASE).start();
+        modeCapsule.animate().alpha(alpha).setDuration(PANEL_MS / 2).setInterpolator(EASE).start();
     }
 
     /** The Add tile for {@code control}, or null when the layout shows it; for tests. */
@@ -263,6 +274,14 @@ final class PadEditorPanel {
             });
         } else {
             editor.post(this::showPlacedPanel);
+        }
+        // Keep the bottom mode capsule in the open center bay: flush bottom-center in landscape,
+        // lifted above the lower stick/D-pad row in portrait so it never covers controls.
+        int desiredBottomMargin = h > w ? Math.round(h * 0.21f) : Math.round(10 * density);
+        FrameLayout.LayoutParams capParams = (FrameLayout.LayoutParams) modeCapsule.getLayoutParams();
+        if (capParams != null && capParams.bottomMargin != desiredBottomMargin) {
+            capParams.bottomMargin = desiredBottomMargin;
+            editor.post(() -> modeCapsule.setLayoutParams(capParams));
         }
     }
 
@@ -368,7 +387,7 @@ final class PadEditorPanel {
      * its new place; once played, the panel moves out of the picked control's way.
      */
     void transition() {
-        if (!PadEditor.transitions || !editor.isLaidOut()) return;
+        if (!PadEditor.transitions || !editor.isLaidOut() || Motion.reduced(context)) return;
         TransitionSet set = new TransitionSet().setOrdering(TransitionSet.ORDERING_TOGETHER)
                 .addTransition(new Fade()).addTransition(new ChangeBounds());
         set.setDuration(PANEL_MS);
@@ -401,10 +420,11 @@ final class PadEditorPanel {
         boolean right = control.centerX() < editor.getWidth() / 2f;
         boolean bottom = control.centerY() < editor.getHeight() / 2f;
         boolean rtl = editor.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-        int gravity = side ? Gravity.CENTER_VERTICAL | (right != rtl ? Gravity.END : Gravity.START)
+        int sideVertical = shortSurface ? Gravity.TOP : Gravity.CENTER_VERTICAL;
+        int gravity = side ? sideVertical | (right != rtl ? Gravity.END : Gravity.START)
                 : Gravity.CENTER_HORIZONTAL | (bottom ? Gravity.BOTTOM : Gravity.TOP);
         int margin = Math.max(0, (int) Math.min(16 * density, side ? horizontal : vertical));
-        int x = side ? margin : 0, y = side ? 0 : margin;
+        int x = side ? margin : 0, y = side ? (shortSurface ? Math.round(8 * density) : 0) : margin;
         if (params.gravity == gravity && params.topMargin == y && params.leftMargin == x) return;
         transition();
         params.gravity = gravity;
@@ -447,12 +467,14 @@ final class PadEditorPanel {
         settingReach = false;
         reachText.setText(percent(Math.round(reach.getValue())));
         // The tray shows the picked control, or with none one of the layout's trays: the Add tiles, or every
-        // control's size and opacity with the glyphs and the game. With neither the dock is its bar alone.
-        boolean picked = selected != null || selectedZone != null || selectedButton != null;
-        if (picked) inspector.picked();
+        // control's size and opacity with the glyphs and the game. With neither (or during Live Test Mode)
+        // the dock is its bar alone.
+        boolean testing = editor.isTestMode();
+        boolean picked = !testing && (selected != null || selectedZone != null || selectedButton != null);
+        if (picked || testing) inspector.picked();
         inspector.update(updateAdd());
-        boolean adding = !picked && inspector.tray() == PadStudioInspector.ADD;
-        boolean more = !picked && inspector.tray() == PadStudioInspector.MORE;
+        boolean adding = !testing && !picked && inspector.tray() == PadStudioInspector.ADD;
+        boolean more = !testing && !picked && inspector.tray() == PadStudioInspector.MORE;
         tray.setVisibility(picked || adding || more ? View.VISIBLE : View.GONE);
         sizeRow.setVisibility(picked || more ? View.VISIBLE : View.GONE);
         opacityRow.setVisibility(selected != null || more ? View.VISIBLE : View.GONE);

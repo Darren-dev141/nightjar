@@ -255,12 +255,26 @@ impl VideoTexture {
             None,
             std::ptr::null_mut(),
         ) {
-            return self.ensure(renderer, SDL_PIXELFORMAT_NV12, width, height, space, white_level);
+            return self.ensure(
+                renderer,
+                SDL_PIXELFORMAT_NV12,
+                width,
+                height,
+                space,
+                white_level,
+            );
         }
         // The hint is read when SDL makes the texture: only textures for imports get it.
         let hint = c"SDL_RENDER_OPENGL_NV12_RG_SHADER";
         crate::sdl::set_hint(hint.as_ptr(), c"1");
-        let made = self.ensure(renderer, SDL_PIXELFORMAT_NV12, width, height, space, white_level);
+        let made = self.ensure(
+            renderer,
+            SDL_PIXELFORMAT_NV12,
+            width,
+            height,
+            space,
+            white_level,
+        );
         // SAFETY: a hint name.
         unsafe { SDL_ResetHint(hint.as_ptr()) };
         made
@@ -791,6 +805,7 @@ impl VideoTexture {
                         shared_queue,
                         ptr,
                         &parameters,
+                        super::super::macos_vt::vt444_is_bt2020(meta.color_space),
                     )
                 };
                 let Some(converted) = converted else {
@@ -971,7 +986,11 @@ impl VideoTexture {
             Ok(()) => {
                 self.planes_drawn(texture, parameters);
                 self.held = None;
-                self.held_vt = Some((buffer, meta));
+                // `draw_frame` already copied the CVPixelBuffer planes synchronously into the
+                // GPU transfer buffer; do not retain `held_vt` or `can_reuse` tears down and
+                // recreates the RGBA64F texture and `PlanesPass` on every single frame.
+                let _ = (buffer, meta);
+                self.held_vt = None;
                 true
             }
             Err(error) => {
@@ -1057,6 +1076,7 @@ impl VideoTexture {
         self.hdr_frame = hdr && !route.is_hlg();
         self.hlg_frame = route.is_hlg() && hdr;
         self.dolby_vision_frame = meta.dolby_vision.is_some();
+        self.centred_chroma = meta.centred_chroma;
         // An HLG picture needs no HDR output (`planar_target`'s rule): on an
         // SDR output it is drawn for HLG's reference display below.
         if hdr && !route.is_hlg() && !crate::sdl::hdr_available(renderer) {
@@ -1107,6 +1127,7 @@ impl VideoTexture {
             meta.ten_bit,
             chroma444,
             hlg_display.is_some(),
+            meta.centred_chroma,
         );
         let parameters = match hlg_display {
             Some(display) => [
@@ -1922,19 +1943,17 @@ impl VideoTexture {
             #[cfg(windows)]
             let cached_packed_dv = pending_dovi
                 .filter(|(ptr, pts, _)| {
-                    *pts == info.pts
-                        && source.frame().raw_ptr().is_some_and(|p| p as usize == *ptr)
+                    *pts == info.pts && source.frame().raw_ptr().is_some_and(|p| p as usize == *ptr)
                 })
                 .map(|(_, _, dovi)| dovi.is_some());
             #[cfg(not(windows))]
             let cached_packed_dv = pending_has_dovi
                 .filter(|(ptr, pts, _)| {
-                    *pts == info.pts
-                        && source.frame().raw_ptr().is_some_and(|p| p as usize == *ptr)
+                    *pts == info.pts && source.frame().raw_ptr().is_some_and(|p| p as usize == *ptr)
                 })
                 .map(|(_, _, has)| has);
-            self.dolby_vision_frame =
-                hdr && cached_packed_dv.unwrap_or_else(|| Self::frame_has_dolby_vision(source.frame()));
+            self.dolby_vision_frame = hdr
+                && cached_packed_dv.unwrap_or_else(|| Self::frame_has_dolby_vision(source.frame()));
             #[cfg(windows)]
             if self.direct_packed
                 && (!hdr
@@ -2029,15 +2048,13 @@ impl VideoTexture {
             #[cfg(windows)]
             let cached_dv = pending_dovi
                 .filter(|(ptr, pts, _)| {
-                    *pts == info.pts
-                        && source.frame().raw_ptr().is_some_and(|p| p as usize == *ptr)
+                    *pts == info.pts && source.frame().raw_ptr().is_some_and(|p| p as usize == *ptr)
                 })
                 .map(|(_, _, dovi)| dovi.is_some());
             #[cfg(not(windows))]
             let cached_dv = pending_has_dovi
                 .filter(|(ptr, pts, _)| {
-                    *pts == info.pts
-                        && source.frame().raw_ptr().is_some_and(|p| p as usize == *ptr)
+                    *pts == info.pts && source.frame().raw_ptr().is_some_and(|p| p as usize == *ptr)
                 })
                 .map(|(_, _, has)| has);
             self.dolby_vision_frame =
@@ -2083,8 +2100,7 @@ impl VideoTexture {
                     self.hdr10_plus = frame.hdr10_plus_peak();
                     let dovi = pending_dovi
                         .filter(|(ptr, pts, _)| {
-                            *pts == info.pts
-                                && frame.raw_ptr().is_some_and(|p| p as usize == *ptr)
+                            *pts == info.pts && frame.raw_ptr().is_some_and(|p| p as usize == *ptr)
                         })
                         .map_or_else(|| frame.dolby_vision(), |(_, _, cached)| cached);
                     self.dolby_vision_frame = dovi.is_some();
@@ -2331,13 +2347,7 @@ impl VideoTexture {
         space: SDL_Colorspace,
         white_level: f32,
     ) -> Result<(), String> {
-        let made = self.ensure_imported_nv12(
-            renderer,
-            info.width,
-            info.height,
-            space,
-            white_level,
-        );
+        let made = self.ensure_imported_nv12(renderer, info.width, info.height, space, white_level);
         if !made {
             return Err(self
                 .failure
@@ -2859,6 +2869,7 @@ pub(crate) fn vk_linux_flags(
     ten_bit: bool,
     chroma444: bool,
     hlg: bool,
+    centred_chroma: bool,
 ) -> u32 {
     u32::from(full_range)
         | (u32::from(hdr) << 1)
@@ -2867,6 +2878,7 @@ pub(crate) fn vk_linux_flags(
         | (u32::from(chroma444) << 5)
         | (u32::from(hlg) << 7)
         | 256
+        | (u32::from(centred_chroma) << 14)
 }
 
 #[cfg(all(test, windows))]
@@ -3022,17 +3034,28 @@ mod vk_linux_tests {
 
     #[test]
     fn vk_linux_flags_sets_bit_5_when_chroma444() {
-        let base = vk_linux_flags(false, false, 1, false, false, false);
+        let base = vk_linux_flags(false, false, 1, false, false, false, false);
         assert_eq!(base & (1 << 5), 0);
+        assert_eq!(base & (1 << 14), 0, "left-sited chroma leaves bit 14 clear");
         assert_eq!(base & 256, 256);
 
-        let f444 = vk_linux_flags(true, true, 2, true, true, true);
+        let f444 = vk_linux_flags(true, true, 2, true, true, true, true);
         assert_ne!(f444 & (1 << 5), 0, "chroma444 sets bit 5");
         assert_ne!(f444 & (1 << 4), 0, "ten_bit sets bit 4");
         assert_ne!(f444 & (1 << 7), 0, "hlg sets bit 7");
+        assert_ne!(f444 & (1 << 14), 0, "centred_chroma sets bit 14");
         assert_ne!(f444 & 1, 0, "full_range sets bit 0");
         assert_ne!(f444 & 2, 0, "hdr sets bit 1");
         assert_eq!((f444 >> 2) & 0b11, 2, "matrix occupies bits 2..3");
         assert_eq!(f444 & 256, 256, "vulkan normalize bit stays set");
+    }
+
+    #[test]
+    fn vk_linux_flags_sets_bit_14_only_for_centred_chroma() {
+        let left = vk_linux_flags(false, false, 1, false, false, false, false);
+        let centred = vk_linux_flags(false, false, 1, false, false, false, true);
+        assert_eq!(centred ^ left, 1 << 14);
+        assert_eq!(left & (1 << 14), 0);
+        assert_eq!(centred & (1 << 14), 1 << 14);
     }
 }

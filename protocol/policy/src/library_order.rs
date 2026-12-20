@@ -46,12 +46,18 @@ pub struct Facts {
 /// counts as never played, so it sits with them; equal games go by title, A to Z, then by place.
 pub fn order(games: &[Facts], key: SortKey, direction: Direction) -> Vec<usize> {
     let mut places: Vec<_> = (0..games.len()).collect();
-    sort_items(&mut places, key, direction, |i| games[i].title.to_lowercase(), |i| match key {
-        SortKey::LastPlayed => games[i].last_played,
-        SortKey::Playtime => games[i].playtime_minutes,
-        SortKey::HostOrder => games[i].host_order,
-        SortKey::Title => None,
-    });
+    sort_items(
+        &mut places,
+        key,
+        direction,
+        |i| games[i].title.to_lowercase(),
+        |i| match key {
+            SortKey::LastPlayed => games[i].last_played,
+            SortKey::Playtime => games[i].playtime_minutes,
+            SortKey::HostOrder => games[i].host_order,
+            SortKey::Title => None,
+        },
+    );
     places
 }
 
@@ -64,13 +70,21 @@ pub(crate) fn sort_items<T: Copy, K: Ord>(
     title: impl Fn(T) -> K,
     metric: impl Fn(T) -> Option<u64>,
 ) {
-    let missing = if key == SortKey::HostOrder { u64::MAX } else { 0 };
+    let missing = if key == SortKey::HostOrder {
+        u64::MAX
+    } else {
+        0
+    };
     let value = |item| metric(item).unwrap_or(missing);
     match (key, direction) {
         (SortKey::Title, Direction::Ascending) => items.sort_by_cached_key(|&item| title(item)),
-        (SortKey::Title, Direction::Descending) => items.sort_by_cached_key(|&item| Reverse(title(item))),
+        (SortKey::Title, Direction::Descending) => {
+            items.sort_by_cached_key(|&item| Reverse(title(item)))
+        }
         (_, Direction::Ascending) => items.sort_by_cached_key(|&item| (value(item), title(item))),
-        (_, Direction::Descending) => items.sort_by_cached_key(|&item| (Reverse(value(item)), title(item))),
+        (_, Direction::Descending) => {
+            items.sort_by_cached_key(|&item| (Reverse(value(item)), title(item)))
+        }
     }
 }
 
@@ -80,7 +94,11 @@ pub(crate) fn sort_items<T: Copy, K: Ord>(
 /// does. Play time chosen while this PC says none for any app goes by title, as Home does while no
 /// PC sends any.
 pub fn pc_order(apps: &[Facts], key: SortKey, direction: Direction) -> Vec<usize> {
-    let key = if key == SortKey::Playtime && apps.iter().all(|app| app.playtime_minutes.is_none()) { SortKey::Title } else { key };
+    let key = if key == SortKey::Playtime && apps.iter().all(|app| app.playtime_minutes.is_none()) {
+        SortKey::Title
+    } else {
+        key
+    };
     if key == SortKey::HostOrder {
         if apps.iter().any(|app| app.host_order.is_some()) {
             return order(apps, key, direction);
@@ -99,7 +117,7 @@ pub fn pc_order(apps: &[Facts], key: SortKey, direction: Direction) -> Vec<usize
 /// The one JSON call Android's app reaches this through.
 pub mod json {
     use super::*;
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
 
     /// Which list is ordered: the library of every PC, or one PC's own list ([`pc_order`]).
     #[derive(Clone, Copy, Default, Deserialize)]
@@ -174,20 +192,38 @@ mod tests {
 
     #[test]
     fn title_ignores_capitals_both_ways() {
-        assert_eq!(order(&games(), SortKey::Title, Direction::Ascending), [4, 2, 1, 3, 0]);
-        assert_eq!(order(&games(), SortKey::Title, Direction::Descending), [0, 3, 1, 2, 4]);
+        assert_eq!(
+            order(&games(), SortKey::Title, Direction::Ascending),
+            [4, 2, 1, 3, 0]
+        );
+        assert_eq!(
+            order(&games(), SortKey::Title, Direction::Descending),
+            [0, 3, 1, 2, 4]
+        );
     }
 
     #[test]
     fn last_played_puts_never_and_unknown_together_and_ties_go_by_title() {
-        assert_eq!(order(&games(), SortKey::LastPlayed, Direction::Descending), [2, 4, 0, 1, 3]);
-        assert_eq!(order(&games(), SortKey::LastPlayed, Direction::Ascending), [1, 3, 4, 0, 2]);
+        assert_eq!(
+            order(&games(), SortKey::LastPlayed, Direction::Descending),
+            [2, 4, 0, 1, 3]
+        );
+        assert_eq!(
+            order(&games(), SortKey::LastPlayed, Direction::Ascending),
+            [1, 3, 4, 0, 2]
+        );
     }
 
     #[test]
     fn playtime_sorts_like_last_played() {
-        assert_eq!(order(&games(), SortKey::Playtime, Direction::Descending), [2, 4, 0, 1, 3]);
-        assert_eq!(order(&games(), SortKey::Playtime, Direction::Ascending), [1, 3, 4, 0, 2]);
+        assert_eq!(
+            order(&games(), SortKey::Playtime, Direction::Descending),
+            [2, 4, 0, 1, 3]
+        );
+        assert_eq!(
+            order(&games(), SortKey::Playtime, Direction::Ascending),
+            [1, 3, 4, 0, 2]
+        );
     }
 
     #[test]
@@ -199,24 +235,50 @@ mod tests {
 
     #[test]
     fn a_pcs_list_keeps_its_order_until_a_sort_is_chosen() {
-        assert_eq!(pc_order(&games(), SortKey::Title, Direction::Ascending), [0, 1, 2, 3, 4], "as the PC arranged it");
-        assert_eq!(pc_order(&games(), SortKey::Title, Direction::Descending), [0, 3, 1, 2, 4]);
-        assert_eq!(pc_order(&games(), SortKey::LastPlayed, Direction::Descending), [2, 4, 0, 1, 3]);
-        assert_eq!(pc_order(&games(), SortKey::Playtime, Direction::Descending), [2, 4, 0, 1, 3]);
+        assert_eq!(
+            pc_order(&games(), SortKey::Title, Direction::Ascending),
+            [0, 1, 2, 3, 4],
+            "as the PC arranged it"
+        );
+        assert_eq!(
+            pc_order(&games(), SortKey::Title, Direction::Descending),
+            [0, 3, 1, 2, 4]
+        );
+        assert_eq!(
+            pc_order(&games(), SortKey::LastPlayed, Direction::Descending),
+            [2, 4, 0, 1, 3]
+        );
+        assert_eq!(
+            pc_order(&games(), SortKey::Playtime, Direction::Descending),
+            [2, 4, 0, 1, 3]
+        );
     }
 
     #[test]
     fn a_pcs_list_without_play_times_goes_by_title_under_play_time() {
         let untimed = [game("b", Some(5), None), game("A", Some(9), None)];
-        assert_eq!(pc_order(&untimed, SortKey::Playtime, Direction::Ascending), [0, 1], "title, A to Z: the PC's order");
-        assert_eq!(pc_order(&untimed, SortKey::Playtime, Direction::Descending), [0, 1], "title, Z to A");
-        assert_eq!(pc_order(&untimed, SortKey::LastPlayed, Direction::Descending), [1, 0]);
+        assert_eq!(
+            pc_order(&untimed, SortKey::Playtime, Direction::Ascending),
+            [0, 1],
+            "title, A to Z: the PC's order"
+        );
+        assert_eq!(
+            pc_order(&untimed, SortKey::Playtime, Direction::Descending),
+            [0, 1],
+            "title, Z to A"
+        );
+        assert_eq!(
+            pc_order(&untimed, SortKey::LastPlayed, Direction::Descending),
+            [1, 0]
+        );
     }
 
     #[test]
     fn the_json_call_orders_a_pcs_list_when_asked() {
-        let kept: serde_json::Value =
-            serde_json::from_str(&json::call(r#"{"list":"pc","games":[{"title":"b"},{"title":"A"}]}"#)).unwrap();
+        let kept: serde_json::Value = serde_json::from_str(&json::call(
+            r#"{"list":"pc","games":[{"title":"b"},{"title":"A"}]}"#,
+        ))
+        .unwrap();
         assert_eq!(kept, serde_json::json!({"ok":{"order":[0,1]}}));
         let sorted: serde_json::Value = serde_json::from_str(&json::call(
             r#"{"list":"pc","key":"last_played","direction":"descending","games":[{"title":"b"},{"title":"A","last_played":4}]}"#,
@@ -233,9 +295,15 @@ mod tests {
         .unwrap();
         assert_eq!(answer, serde_json::json!({"ok":{"order":[0,1]}}));
         let defaults: serde_json::Value =
-            serde_json::from_str(&json::call(r#"{"games":[{"title":"b"},{"title":"A"}]}"#)).unwrap();
-        assert_eq!(defaults, serde_json::json!({"ok":{"order":[1,0]}}), "title, ascending");
-        let refused: serde_json::Value = serde_json::from_str(&json::call(r#"{"key":"size","games":[]}"#)).unwrap();
+            serde_json::from_str(&json::call(r#"{"games":[{"title":"b"},{"title":"A"}]}"#))
+                .unwrap();
+        assert_eq!(
+            defaults,
+            serde_json::json!({"ok":{"order":[1,0]}}),
+            "title, ascending"
+        );
+        let refused: serde_json::Value =
+            serde_json::from_str(&json::call(r#"{"key":"size","games":[]}"#)).unwrap();
         assert_eq!(refused["error"], "invalid");
     }
 
@@ -248,13 +316,25 @@ mod tests {
             ranked("Unknown", None),
             ranked("Gamma", Some(1)),
         ];
-        assert_eq!(order(&items, SortKey::HostOrder, Direction::Ascending), [2, 1, 4, 0, 3]);
-        assert_eq!(order(&items, SortKey::HostOrder, Direction::Descending), [3, 0, 4, 2, 1]);
+        assert_eq!(
+            order(&items, SortKey::HostOrder, Direction::Ascending),
+            [2, 1, 4, 0, 3]
+        );
+        assert_eq!(
+            order(&items, SortKey::HostOrder, Direction::Descending),
+            [3, 0, 4, 2, 1]
+        );
     }
 
     #[test]
     fn a_pcs_list_respects_host_order_both_ways() {
-        assert_eq!(pc_order(&games(), SortKey::HostOrder, Direction::Ascending), [0, 1, 2, 3, 4]);
-        assert_eq!(pc_order(&games(), SortKey::HostOrder, Direction::Descending), [4, 3, 2, 1, 0]);
+        assert_eq!(
+            pc_order(&games(), SortKey::HostOrder, Direction::Ascending),
+            [0, 1, 2, 3, 4]
+        );
+        assert_eq!(
+            pc_order(&games(), SortKey::HostOrder, Direction::Descending),
+            [4, 3, 2, 1, 0]
+        );
     }
 }

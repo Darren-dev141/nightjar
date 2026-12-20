@@ -43,6 +43,9 @@ use nightjar_desktop_media::workstation::input::{
     sdl_mouse_button_to_work, sdl_pen_window_id,
 };
 use nightjar_desktop_media::workstation::video::WorkVideoSink;
+use nightjar_desktop_ui::ui::work::toolbar::{
+    WorkAgentAction, WorkAgentActionTarget, WorkAgentHud, WorkAgentOrigin,
+};
 use nightjar_desktop_ui::ui::work::{
     AppLaunchState, HostWorkIntent, PeripheralClass, PresentationMode, WebAuthnBannerAction,
     WorkAttachmentTag, WorkFileOffer, WorkFileOfferState, WorkIntent, WorkRole, WorkSessionPhase,
@@ -55,7 +58,7 @@ use nightjar_policy::workstation::{
 };
 use sdl3_sys::everything::*;
 
-use crate::hosts::{Hosts, WorkstationEvent, device_name};
+use crate::hosts::{Hosts, WorkstationAgentReply, WorkstationEvent, device_name};
 use crate::ui::Launcher;
 
 use self::dispatch::{
@@ -84,6 +87,97 @@ const MAX_CHANNEL_POLLS_PER_TICK: usize = 256;
 
 /// Soft wall-clock budget for draining TLS records per tick before yielding to UI.
 const MAX_CHANNEL_POLL_BUDGET: Duration = Duration::from_millis(2);
+
+/// Polling interval for `GET /api/native/v1/workstation/agent` while a remote AI agent is
+/// actively running, awaiting approval, paused, or killed.
+const REMOTE_AGENT_ACTIVE_POLL_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Polling interval for `GET /api/native/v1/workstation/agent` while idle or unavailable.
+const REMOTE_AGENT_IDLE_POLL_INTERVAL: Duration = Duration::from_secs(2);
+
+/// How long transient non-error remote agent feedback stays visible on the Work toolbar.
+const REMOTE_AGENT_FEEDBACK_TTL: Duration = Duration::from_secs(4);
+
+/// How long non-interactive error feedback stays visible on the Work toolbar before expiring so
+/// a failed remote agent action never leaves a permanent undismissible pill across the session.
+const REMOTE_AGENT_ERROR_FEEDBACK_TTL: Duration = Duration::from_secs(8);
+
+fn agent_state_priority(state: nightjar_core::http::native_api::mcp_ipc::AgentState) -> u8 {
+    use nightjar_core::http::native_api::mcp_ipc::AgentState;
+    match state {
+        AgentState::Killed => 5,
+        AgentState::AwaitingApproval => 4,
+        AgentState::Active => 3,
+        AgentState::HumanPaused => 2,
+        AgentState::Idle => 1,
+        AgentState::Disabled => 0,
+    }
+}
+
+/// Combines Nightjar Desktop's local MCP bridge HUD snapshot and the remote host's
+/// `/api/native/v1/workstation/agent` HUD snapshot, always surfacing the higher-urgency
+/// supervision state (`Killed > AwaitingApproval > Active > HumanPaused > Idle > Disabled`)
+/// tagged with its authoritative [`WorkAgentOrigin`].
+pub(crate) fn merge_agent_hud(
+    local: Option<&nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
+    remote: Option<&nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
+) -> Option<WorkAgentHud> {
+    match (local, remote) {
+        (None, None) => None,
+        (Some(l), None) => Some(WorkAgentHud {
+            origin: WorkAgentOrigin::Local,
+            snapshot: l.clone(),
+        }),
+        (None, Some(r)) => Some(WorkAgentHud {
+            origin: WorkAgentOrigin::Remote,
+            snapshot: r.clone(),
+        }),
+        (Some(l), Some(r)) => {
+            let lp = agent_state_priority(l.state);
+            let rp = agent_state_priority(r.state);
+            if rp > lp {
+                Some(WorkAgentHud {
+                    origin: WorkAgentOrigin::Remote,
+                    snapshot: r.clone(),
+                })
+            } else if lp > rp {
+                Some(WorkAgentHud {
+                    origin: WorkAgentOrigin::Local,
+                    snapshot: l.clone(),
+                })
+            } else {
+                let l_ts = l.recent_actions.last().map_or(0, |a| a.timestamp_ms);
+                let r_ts = r.recent_actions.last().map_or(0, |a| a.timestamp_ms);
+                if r_ts >= l_ts {
+                    Some(WorkAgentHud {
+                        origin: WorkAgentOrigin::Remote,
+                        snapshot: r.clone(),
+                    })
+                } else {
+                    Some(WorkAgentHud {
+                        origin: WorkAgentOrigin::Local,
+                        snapshot: l.clone(),
+                    })
+                }
+            }
+        }
+    }
+}
+
+fn banner_action_to_remote(
+    action: nightjar_desktop_ui::ui::stream_hud::AgentBannerAction,
+) -> Option<nightjar_core::http::native_api::workstation_agent::WorkstationAgentAction> {
+    use nightjar_core::http::native_api::workstation_agent::WorkstationAgentAction;
+    use nightjar_desktop_ui::ui::stream_hud::AgentBannerAction;
+    match action {
+        AgentBannerAction::Approve => Some(WorkstationAgentAction::Approve),
+        AgentBannerAction::Deny => Some(WorkstationAgentAction::Deny),
+        AgentBannerAction::PauseAgent => Some(WorkstationAgentAction::Pause),
+        AgentBannerAction::TakeOver => Some(WorkstationAgentAction::Takeover),
+        AgentBannerAction::Reset => Some(WorkstationAgentAction::Reset),
+        AgentBannerAction::ToggleFeed => None,
+    }
+}
 
 /// Result of one non-blocking media runtime poll step.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -422,14 +516,27 @@ pub struct WorkCoordinator {
     toolbar_hovered: bool,
     toolbar_state: WorkToolbarState,
     /// Latest local Nightjar Desktop MCP bridge HUD snapshot projected into `WorkToolbarState`
-    /// while a Work session is active (remote host-side MCP agent supervision remains on the
-    /// host web console `/api/workstations` because `/api/native/v1/workstation/*` exposes no
-    /// remote host-agent endpoints in 8.0).
+    /// while a Work session is active.
     local_agent_hud: Option<nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
+    /// Latest authoritative host `/api/native/v1/workstation/agent` status & projected HUD for
+    /// the active Work host.
+    remote_agent_status: Option<(
+        u64,
+        nightjar_core::http::native_api::workstation_agent::WorkstationAgentStatus,
+    )>,
+    remote_agent_hud: Option<nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
+    remote_agent_feedback: Option<(String, bool, Instant)>,
+    remote_agent_tx: std::sync::mpsc::Sender<WorkstationAgentReply>,
+    remote_agent_rx: std::sync::mpsc::Receiver<WorkstationAgentReply>,
+    remote_agent_seq: u64,
+    remote_agent_min_seq: u64,
+    remote_agent_poll_seq: Option<u64>,
+    remote_agent_action_seq: Option<u64>,
+    remote_agent_last_poll: Option<Instant>,
     /// Pending MCP agent banner action triggered directly by a Work keyboard shortcut (such as
-    /// the local panic kill-switch `Ctrl+Alt+Esc` / configured `takeover_hotkey`) so the app loop
-    /// can execute it on `McpBridge` immediately without waiting for a toolbar click.
-    pending_agent_action: Option<nightjar_desktop_ui::ui::stream_hud::AgentBannerAction>,
+    /// the panic kill-switch `Ctrl+Alt+Esc` / configured `takeover_hotkey`) so the app loop
+    /// can execute it on both the local `McpBridge` and remote host immediately.
+    pending_agent_action: Option<WorkAgentAction>,
     /// Deferred modifier key-downs that are a prefix of the active MCP panic shortcut while the
     /// local MCP bridge is enabled. Discarded when the panic chord completes (emitting zero
     /// remote packets), or flushed in order ahead of any other key, click, or wheel event so
@@ -447,6 +554,8 @@ pub struct WorkCoordinator {
     audio_sink: Box<dyn WorkAudioSink>,
     mic_source: Box<dyn WorkMicSource>,
     clipboard_backend: Box<dyn WorkClipboardBackend>,
+    /// Latest synced desktop `work_shortcut_mode` applied to `runtime.media_input_mut()`.
+    shortcut_mode: nightjar_desktop_media::workstation::input::WorkShortcutMode,
     local_clipboard_dirty: bool,
     clipboard_upload_route_held: bool,
     #[cfg(test)]
@@ -511,6 +620,7 @@ impl WorkCoordinator {
         mic_source: Box<dyn WorkMicSource>,
         clipboard_backend: Box<dyn WorkClipboardBackend>,
     ) -> Self {
+        let (remote_agent_tx, remote_agent_rx) = std::sync::mpsc::channel();
         Self {
             hosts: BTreeMap::new(),
             detached_sessions: BTreeMap::new(),
@@ -539,6 +649,16 @@ impl WorkCoordinator {
             toolbar_hovered: false,
             toolbar_state: WorkToolbarState::default(),
             local_agent_hud: None,
+            remote_agent_status: None,
+            remote_agent_hud: None,
+            remote_agent_feedback: None,
+            remote_agent_tx,
+            remote_agent_rx,
+            remote_agent_seq: 0,
+            remote_agent_min_seq: 0,
+            remote_agent_poll_seq: None,
+            remote_agent_action_seq: None,
+            remote_agent_last_poll: None,
             pending_agent_action: None,
             pending_panic_modifiers: Vec::new(),
             surface_render_at: None,
@@ -552,11 +672,48 @@ impl WorkCoordinator {
             audio_sink,
             mic_source,
             clipboard_backend,
+            shortcut_mode: nightjar_desktop_media::workstation::input::WorkShortcutMode::Smart,
             local_clipboard_dirty: false,
             clipboard_upload_route_held: false,
             #[cfg(test)]
             drop_trace: None,
         }
+    }
+
+    /// Returns the merged AI agent HUD combining local Desktop MCP bridge state and the active
+    /// host's `/api/native/v1/workstation/agent` status, tagged with its authoritative origin.
+    pub fn effective_agent_hud(&self) -> Option<WorkAgentHud> {
+        merge_agent_hud(
+            self.local_agent_hud.as_ref(),
+            self.remote_agent_hud.as_ref(),
+        )
+    }
+
+    /// Latest remote host `/api/native/v1/workstation/agent` HUD projection, if available.
+    pub fn remote_agent_hud(
+        &self,
+    ) -> Option<&nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot> {
+        self.remote_agent_hud.as_ref()
+    }
+
+    /// Returns the host ID of the currently attached Work session, if any.
+    pub fn active_host_id(&self) -> Option<u64> {
+        self.active_identity
+            .as_ref()
+            .map(|id| id.host_id)
+            .or_else(|| {
+                self.runtime
+                    .as_ref()
+                    .filter(|rt| rt.is_active())
+                    .map(WorkSessionRuntime::host_id)
+            })
+    }
+
+    /// True when the active Work host currently reports an available remote MCP agent bridge.
+    pub fn has_active_remote_agent(&self) -> bool {
+        self.remote_agent_hud.as_ref().is_some_and(|hud| {
+            hud.enabled || hud.state == nightjar_core::http::native_api::mcp_ipc::AgentState::Killed
+        })
     }
 
     /// Synchronizes Nightjar Desktop's local MCP bridge HUD snapshot into the Work toolbar state
@@ -566,20 +723,219 @@ impl WorkCoordinator {
         hud: Option<nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
     ) {
         if self.local_agent_hud != hud {
-            self.local_agent_hud = hud.clone();
+            self.local_agent_hud = hud;
             self.overlay_dirty = true;
         }
-        if self.toolbar_state.agent_hud != hud {
-            self.toolbar_state.agent_hud = hud;
+        let merged = self.effective_agent_hud();
+        if self.toolbar_state.agent_hud != merged {
+            self.toolbar_state.agent_hud = merged;
             self.overlay_dirty = true;
         }
     }
 
+    /// Drains background `/api/native/v1/workstation/agent` replies and polls the active Work
+    /// host periodically when it advertises `Feature::WorkstationAgent`.
+    pub fn poll_remote_agent(&mut self, launcher: &mut Launcher, hosts: &Hosts) -> bool {
+        let mut changed = false;
+        if let Some((_, is_error, at)) = self.remote_agent_feedback.as_ref() {
+            let ttl = if *is_error {
+                REMOTE_AGENT_ERROR_FEEDBACK_TTL
+            } else {
+                REMOTE_AGENT_FEEDBACK_TTL
+            };
+            if at.elapsed() >= ttl {
+                self.remote_agent_feedback = None;
+                if self.toolbar_state.agent_feedback.take().is_some() {
+                    self.overlay_dirty = true;
+                    changed = true;
+                }
+            }
+        }
+        while let Ok(reply) = self.remote_agent_rx.try_recv() {
+            if self.apply_remote_agent_reply(reply, launcher) {
+                changed = true;
+            }
+        }
+        let Some(host_id) = self.active_host_id() else {
+            return changed;
+        };
+        if !hosts.offers_workstation_agent(host_id) {
+            let had_status = self.remote_agent_status.take().is_some();
+            let had_hud = self.remote_agent_hud.take().is_some();
+            let had_feedback = self.remote_agent_feedback.take().is_some();
+            if had_status || had_hud || had_feedback {
+                self.refresh_toolbar_agent_projection();
+                changed = true;
+            }
+            return changed;
+        }
+        if self.remote_agent_poll_seq.is_some() || self.remote_agent_action_seq.is_some() {
+            return changed;
+        }
+        let interval = if self.remote_agent_hud.as_ref().is_some_and(|h| {
+            h.active
+                || h.paused
+                || matches!(
+                    h.state,
+                    nightjar_core::http::native_api::mcp_ipc::AgentState::AwaitingApproval
+                        | nightjar_core::http::native_api::mcp_ipc::AgentState::Killed
+                )
+        }) {
+            REMOTE_AGENT_ACTIVE_POLL_INTERVAL
+        } else {
+            REMOTE_AGENT_IDLE_POLL_INTERVAL
+        };
+        if self
+            .remote_agent_last_poll
+            .is_some_and(|last| last.elapsed() < interval)
+        {
+            return changed;
+        }
+        let seq = self.remote_agent_seq.saturating_add(1);
+        if hosts.fetch_workstation_agent_status(host_id, seq, self.remote_agent_tx.clone()) {
+            self.remote_agent_seq = seq;
+            self.remote_agent_poll_seq = Some(seq);
+            self.remote_agent_last_poll = Some(Instant::now());
+        }
+        changed
+    }
+
+    fn remote_pending_request_id(&self, host_id: u64) -> Option<String> {
+        self.remote_agent_status
+            .as_ref()
+            .filter(|(id, status)| *id == host_id && status.awaiting_approval)
+            .and_then(|(_, status)| status.pending_request_id.as_deref())
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+    }
+
+    /// Dispatches a toolbar or panic-shortcut agent action to the active Work host over
+    /// `POST /api/native/v1/workstation/agent` when the host advertises `Feature::WorkstationAgent`.
+    pub fn dispatch_remote_agent_action(
+        &mut self,
+        action: nightjar_desktop_ui::ui::stream_hud::AgentBannerAction,
+        hosts: &Hosts,
+    ) -> bool {
+        use nightjar_core::http::native_api::workstation_agent::WorkstationAgentAction;
+        let Some(wire_action) = banner_action_to_remote(action) else {
+            return false;
+        };
+        let Some(host_id) = self.active_host_id() else {
+            return false;
+        };
+        if !hosts.offers_workstation_agent(host_id) {
+            return false;
+        }
+        let request_id = if wire_action == WorkstationAgentAction::Approve {
+            let Some(req_id) = self.remote_pending_request_id(host_id) else {
+                self.remote_agent_feedback = Some((
+                    "Approval request is no longer pending. Wait for status to refresh.".to_owned(),
+                    true,
+                    Instant::now(),
+                ));
+                self.refresh_toolbar_agent_projection();
+                return false;
+            };
+            Some(req_id)
+        } else {
+            None
+        };
+        let seq = self.remote_agent_seq.saturating_add(1);
+        if hosts.dispatch_workstation_agent_action(
+            host_id,
+            seq,
+            wire_action,
+            request_id,
+            self.remote_agent_tx.clone(),
+        ) {
+            self.remote_agent_seq = seq;
+            // Drop any older in-flight GET poll or earlier action replies so they cannot
+            // overwrite this action's authoritative host status or prematurely clear `in_flight`.
+            self.remote_agent_min_seq = seq;
+            self.remote_agent_action_seq = Some(seq);
+            self.remote_agent_poll_seq = None;
+            self.remote_agent_last_poll = Some(Instant::now());
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Applies one completed background `/api/native/v1/workstation/agent` reply.
+    pub fn apply_remote_agent_reply(
+        &mut self,
+        reply: WorkstationAgentReply,
+        launcher: &mut Launcher,
+    ) -> bool {
+        if reply.action.is_some() {
+            if self.remote_agent_action_seq == Some(reply.seq) {
+                self.remote_agent_action_seq = None;
+            }
+        } else if self.remote_agent_poll_seq == Some(reply.seq) {
+            self.remote_agent_poll_seq = None;
+        }
+        if self.active_host_id() != Some(reply.host_id) || reply.seq < self.remote_agent_min_seq {
+            return false;
+        }
+        match reply.result {
+            Ok(status) => {
+                let next_hud = status.available.then(|| status.to_hud_snapshot());
+                let changed = self
+                    .remote_agent_status
+                    .as_ref()
+                    .is_none_or(|(id, prev)| *id != reply.host_id || prev != &status)
+                    || self.remote_agent_hud != next_hud
+                    || (reply.action.is_some() && self.remote_agent_feedback.is_some());
+                self.remote_agent_status = Some((reply.host_id, status));
+                self.remote_agent_hud = next_hud;
+                if reply.action.is_some() {
+                    self.remote_agent_feedback = None;
+                }
+                self.refresh_toolbar_agent_projection();
+                changed
+            }
+            Err(err) => {
+                if reply.action.is_some() {
+                    self.remote_agent_feedback = Some((err.clone(), true, Instant::now()));
+                    self.refresh_toolbar_agent_projection();
+                    launcher.toast(&err);
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+    }
+
+    fn refresh_toolbar_agent_projection(&mut self) {
+        let merged = self.effective_agent_hud();
+        let feedback = self
+            .remote_agent_feedback
+            .as_ref()
+            .map(|(msg, is_error, _)| (msg.clone(), *is_error));
+        if self.toolbar_state.agent_hud != merged || self.toolbar_state.agent_feedback != feedback {
+            self.toolbar_state.agent_hud = merged;
+            self.toolbar_state.agent_feedback = feedback;
+            self.overlay_dirty = true;
+        }
+    }
+
+    fn clear_remote_agent_state(&mut self) {
+        self.remote_agent_seq = self.remote_agent_seq.saturating_add(1);
+        self.remote_agent_min_seq = self.remote_agent_seq;
+        self.remote_agent_status = None;
+        self.remote_agent_hud = None;
+        self.remote_agent_feedback = None;
+        self.remote_agent_poll_seq = None;
+        self.remote_agent_action_seq = None;
+        self.remote_agent_last_poll = None;
+        self.refresh_toolbar_agent_projection();
+    }
+
     /// Consumes the latest action triggered on the non-auto-hiding AI agent banner inside
     /// `WorkToolbar` or by the Work MCP panic kill-switch hotkey (`Ctrl+Alt+Esc`).
-    pub fn take_agent_action(
-        &mut self,
-    ) -> Option<nightjar_desktop_ui::ui::stream_hud::AgentBannerAction> {
+    pub fn take_agent_action(&mut self) -> Option<WorkAgentAction> {
         let action = self
             .pending_agent_action
             .take()
@@ -588,6 +944,92 @@ impl WorkCoordinator {
             self.overlay_dirty = true;
         }
         action
+    }
+
+    /// Executes one [`WorkAgentAction`] returned by [`Self::take_agent_action`]:
+    /// - `Approve`, `Deny`, `Reset`, and `ToggleFeed` route EXCLUSIVELY to the displayed agent's
+    ///   [`WorkAgentOrigin`] (never silently authorizing, resetting, or mutating an unseen second
+    ///   agent, and rejecting [`WorkAgentActionTarget::All`] before any side effects).
+    /// - Emergency `TakeOver` and `PauseAgent` remain GLOBAL (`WorkAgentActionTarget::All`),
+    ///   stopping/pausing both local and remote agents simultaneously.
+    ///
+    /// Returns `(applied_local, dispatched_remote)`.
+    pub(crate) fn apply_agent_action(
+        &mut self,
+        agent_action: WorkAgentAction,
+        mcp_bridge: Option<&crate::mcp_bridge::McpBridge>,
+        hosts: &Hosts,
+    ) -> (bool, bool) {
+        use nightjar_desktop_ui::ui::stream_hud::AgentBannerAction;
+
+        // Enforce origin scoping defensively BEFORE applying any side effects: only emergency
+        // stop/pause (`TakeOver`, `PauseAgent`) may broadcast globally (`All`). Every
+        // non-emergency action (`Approve`, `Deny`, `Reset`, `ToggleFeed`) fails closed if `All`.
+        let effective_target = match agent_action.action {
+            AgentBannerAction::TakeOver | AgentBannerAction::PauseAgent => {
+                WorkAgentActionTarget::All
+            }
+            AgentBannerAction::Approve
+            | AgentBannerAction::Deny
+            | AgentBannerAction::Reset
+            | AgentBannerAction::ToggleFeed => {
+                if agent_action.target == WorkAgentActionTarget::All {
+                    return (false, false);
+                }
+                agent_action.target
+            }
+        };
+
+        // 1. Immediately release local Work input on pause/takeover/deny without waiting for network.
+        if matches!(
+            agent_action.action,
+            AgentBannerAction::PauseAgent | AgentBannerAction::TakeOver | AgentBannerAction::Deny
+        ) {
+            self.release_local_input_for_agent_takeover();
+        }
+
+        // 2. Trigger local Desktop MCP bridge action ONLY when targeted.
+        let mut applied_local = false;
+        if effective_target.includes_local()
+            && let Some(bridge) = mcp_bridge
+        {
+            match agent_action.action {
+                AgentBannerAction::PauseAgent => {
+                    let _ = bridge.pause_for_human();
+                    applied_local = true;
+                }
+                AgentBannerAction::TakeOver => {
+                    let _ = bridge.trigger_panic_kill_switch();
+                    applied_local = true;
+                }
+                AgentBannerAction::ToggleFeed => {}
+                AgentBannerAction::Approve => {
+                    if let Err(e) = bridge.approve_session() {
+                        eprintln!("nightjar: MCP approve_session failed: {e}");
+                    }
+                    applied_local = true;
+                }
+                AgentBannerAction::Deny => {
+                    let _ = bridge.deny_session();
+                    applied_local = true;
+                }
+                AgentBannerAction::Reset => {
+                    bridge.reset_killed();
+                    applied_local = true;
+                }
+            }
+            self.sync_local_agent_hud(Some(bridge.hud_snapshot()));
+        }
+
+        // 3. Dispatch authenticated remote POST /api/native/v1/workstation/agent ONLY when targeted
+        //    and the active Work host advertises Feature::WorkstationAgent.
+        let dispatched_remote = if effective_target.includes_remote() {
+            self.dispatch_remote_agent_action(agent_action.action, hosts)
+        } else {
+            false
+        };
+
+        (applied_local, dispatched_remote)
     }
 
     /// Releases local Work held input immediately when the operator pauses, takes over, or denies
@@ -729,10 +1171,24 @@ impl WorkCoordinator {
         })
     }
 
+    /// Propagates the user's configured `work_shortcut_mode` (`Smart` / `Local` / `Remote`)
+    /// into the active [`WorkSessionRuntime`]'s [`WorkInputTranslator`] shortcut policy.
+    pub fn sync_work_shortcut_mode(
+        &mut self,
+        mode: nightjar_desktop_config::config::WorkShortcutMode,
+    ) {
+        let mapped = map_work_shortcut_mode(mode);
+        self.shortcut_mode = mapped;
+        if let Some(rt) = self.runtime.as_mut() {
+            rt.media_input_mut().shortcut_policy_mut().set_mode(mapped);
+        }
+    }
+
     /// B2: Synchronizes `launcher.work_ui` with the coordinator's live attachment identity
     /// and immediately closes any open launcher confirmation modal & drops stale queued
     /// confirmation intents whenever an attachment invalidation (e.g. transport loss) occurred.
     pub fn sync_launcher_attachment(&mut self, launcher: &mut Launcher) {
+        self.sync_work_shortcut_mode(launcher.settings.work_shortcut_mode);
         let tag = self.current_attachment_tag();
         if std::mem::take(&mut self.pending_close_launcher_dialog) {
             launcher.work_ui.close_dialog();
@@ -777,6 +1233,7 @@ impl WorkCoordinator {
         self.in_flight_file_prep_op = None;
         self.clipboard_upload_route_held = false;
         self.pending_presentation_switch = None;
+        self.clear_remote_agent_state();
         self.attachment_epoch = self.attachment_epoch.saturating_add(1);
     }
 
@@ -1084,7 +1541,11 @@ impl WorkCoordinator {
                 changed = true;
             }
             let mut next_toolbar_state = WorkToolbarState::from(&*work);
-            next_toolbar_state.agent_hud = self.local_agent_hud.clone();
+            next_toolbar_state.agent_hud = self.effective_agent_hud();
+            next_toolbar_state.agent_feedback = self
+                .remote_agent_feedback
+                .as_ref()
+                .map(|(msg, is_error, _)| (msg.clone(), *is_error));
             if next_toolbar_state != self.toolbar_state {
                 self.toolbar_state = next_toolbar_state;
                 self.overlay_dirty = true;
@@ -4428,6 +4889,12 @@ impl WorkCoordinator {
                 self.active_cancel = Arc::new(AtomicBool::new(false));
                 let new_identity = AttachmentIdentity::from_ticket(host_id, epoch, &ticket);
                 self.active_identity = Some(new_identity.clone());
+                let mapped_shortcut_mode =
+                    map_work_shortcut_mode(launcher.settings.work_shortcut_mode);
+                self.shortcut_mode = mapped_shortcut_mode;
+                rt.media_input_mut()
+                    .shortcut_policy_mut()
+                    .set_mode(mapped_shortcut_mode);
                 self.runtime = Some(rt);
                 self.sync_runtime_capabilities_and_peripherals(host_id, hosts);
                 self.sync_clipboard_access(host_id, hosts);
@@ -5153,13 +5620,22 @@ impl WorkCoordinator {
                     .handle_for_sdl_window_id(sdl_id)
                     .is_some()
             {
-                if is_work_agent_panic_chord(scancode, mods, self.local_agent_hud.as_ref()) {
+                if is_work_agent_panic_chord_any(
+                    scancode,
+                    mods,
+                    &[
+                        self.local_agent_hud.as_ref(),
+                        self.remote_agent_hud.as_ref(),
+                    ],
+                ) {
                     self.toolbar.close_dialog();
                     self.toolbar_dialog_identity = None;
                     self.pen_contact = None;
                     self.pending_panic_modifiers.clear();
-                    self.pending_agent_action =
-                        Some(nightjar_desktop_ui::ui::stream_hud::AgentBannerAction::TakeOver);
+                    self.pending_agent_action = Some(WorkAgentAction {
+                        action: nightjar_desktop_ui::ui::stream_hud::AgentBannerAction::TakeOver,
+                        target: WorkAgentActionTarget::All,
+                    });
                     self.overlay_dirty = true;
                     let _ = rt.handle_release_input(&mut self.video_sink);
                     let _ = self.video_sink.flush_to_windows(rt.windows_mut());
@@ -5446,9 +5922,12 @@ impl WorkCoordinator {
                     if rt.media_input().is_released_locally() {
                         self.pending_panic_modifiers.clear();
                     } else if is_down
-                        && is_work_agent_panic_modifier(
+                        && is_work_agent_panic_modifier_any(
                             event.key.scancode,
-                            self.local_agent_hud.as_ref(),
+                            &[
+                                self.local_agent_hud.as_ref(),
+                                self.remote_agent_hud.as_ref(),
+                            ],
                         )
                     {
                         if !event.key.repeat
@@ -5964,18 +6443,60 @@ fn is_work_agent_panic_modifier(
     }
 }
 
+/// Returns `true` when `scancode` is one of the modifier keys that forms a prefix of the
+/// active MCP panic chord (`Ctrl+Alt+Esc` or any configured `takeover_hotkey`) across any
+/// enabled local or remote agent HUD snapshot.
+fn is_work_agent_panic_modifier_any(
+    scancode: SDL_Scancode,
+    huds: &[Option<&nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>],
+) -> bool {
+    huds.iter()
+        .flatten()
+        .any(|hud| is_work_agent_panic_modifier(scancode, Some(hud)))
+}
+
+/// Returns `true` when `scancode` + `mods` triggers Desktop's local or remote MCP panic kill
+/// switch in Work mode: always matches the hardwired `Ctrl+Alt+Esc` panic chord and also
+/// matches any custom `takeover_hotkey` advertised by any synced local or remote snapshot.
+pub(crate) fn is_work_agent_panic_chord_any(
+    scancode: SDL_Scancode,
+    mods: SDL_Keymod,
+    huds: &[Option<&nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>],
+) -> bool {
+    if crate::stream::direct_motion::is_panic_kill_chord(scancode, mods, true) {
+        return true;
+    }
+    huds.iter()
+        .flatten()
+        .any(|h| matches_takeover_hotkey(&h.takeover_hotkey, scancode, mods))
+}
+
 /// Returns `true` when `scancode` + `mods` triggers Desktop's local MCP panic kill switch in
 /// Work mode: always matches the hardwired `Ctrl+Alt+Esc` panic chord and also matches any
 /// custom `takeover_hotkey` advertised by the synced local `AgentHudSnapshot`.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn is_work_agent_panic_chord(
     scancode: SDL_Scancode,
     mods: SDL_Keymod,
     hud: Option<&nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
 ) -> bool {
-    if crate::stream::direct_motion::is_panic_kill_chord(scancode, mods, true) {
-        return true;
+    is_work_agent_panic_chord_any(scancode, mods, &[hud])
+}
+
+fn map_work_shortcut_mode(
+    mode: nightjar_desktop_config::config::WorkShortcutMode,
+) -> nightjar_desktop_media::workstation::input::WorkShortcutMode {
+    match mode {
+        nightjar_desktop_config::config::WorkShortcutMode::Local => {
+            nightjar_desktop_media::workstation::input::WorkShortcutMode::Local
+        }
+        nightjar_desktop_config::config::WorkShortcutMode::Remote => {
+            nightjar_desktop_media::workstation::input::WorkShortcutMode::Remote
+        }
+        nightjar_desktop_config::config::WorkShortcutMode::Smart => {
+            nightjar_desktop_media::workstation::input::WorkShortcutMode::Smart
+        }
     }
-    hud.is_some_and(|h| matches_takeover_hotkey(&h.takeover_hotkey, scancode, mods))
 }
 
 /// Returns `true` only when keyboard focus did not transfer to another managed Work window.
@@ -6006,5 +6527,31 @@ mod focus_loss_guard_tests {
             focus_loss_leaves_work(win_a, Some(win_a)),
             "focus loss where OS still reports the losing window must still trigger FocusLoss teardown"
         );
+    }
+
+    #[test]
+    fn work_shortcut_mode_maps_all_variants_and_propagates_to_coordinator() {
+        use nightjar_desktop_config::config::WorkShortcutMode as ConfigMode;
+        use nightjar_desktop_media::workstation::input::WorkShortcutMode as MediaMode;
+
+        assert_eq!(
+            super::map_work_shortcut_mode(ConfigMode::Local),
+            MediaMode::Local
+        );
+        assert_eq!(
+            super::map_work_shortcut_mode(ConfigMode::Remote),
+            MediaMode::Remote
+        );
+        assert_eq!(
+            super::map_work_shortcut_mode(ConfigMode::Smart),
+            MediaMode::Smart
+        );
+
+        let mut coord = super::WorkCoordinator::new();
+        assert_eq!(coord.shortcut_mode, MediaMode::Smart);
+        coord.sync_work_shortcut_mode(ConfigMode::Local);
+        assert_eq!(coord.shortcut_mode, MediaMode::Local);
+        coord.sync_work_shortcut_mode(ConfigMode::Remote);
+        assert_eq!(coord.shortcut_mode, MediaMode::Remote);
     }
 }

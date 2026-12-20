@@ -254,8 +254,8 @@ mod lifecycle;
 mod state;
 mod types;
 
-use state::*;
 pub use state::OverlayCaptureState;
+use state::*;
 use types::*;
 pub use types::{
     Display, Exit, Facts, HostDiagnostics, LATENCY_CSV, LaunchPlan, Overlay, OverlayChange, Sheet,
@@ -301,6 +301,8 @@ const MSG_HOST_IMAGE_READ_FAILED: &str = en("Could not read the PC’s image: {}
 const MSG_HOST_CLIPBOARD_NO_IMAGE: &str = en("The PC’s clipboard holds no image.");
 const MSG_STREAM_MENU: &str = en("Control Center");
 const MSG_SHORTCUT_NOT_SENT: &str = en("Shortcut was not sent: {}");
+const MSG_STREAM_AUDIO_MUTED: &str = en("Stream audio muted");
+const MSG_STREAM_AUDIO_UNMUTED: &str = en("Stream audio unmuted");
 
 /// Where automatic bitrate starts after a reconnect and at first claim, shared with Android via
 /// `nightjar-policy`.
@@ -446,6 +448,8 @@ pub struct Streaming {
     pub overlay_visible: bool,
     /// Whether the built-in PC virtual keyboard overlay is currently visible.
     virtual_keyboard_visible: bool,
+    /// Whether the Hold-Start radial quick wheel or disconnect countdown overlay is currently visible.
+    radial_wheel_visible: bool,
     /// Whether the MCP AI agent safety/approval/killed banner is currently visible.
     agent_banner_visible: bool,
     /// True while an MCP agent approval banner (`AwaitingApproval`) mandates local cursor release
@@ -1037,13 +1041,33 @@ impl Streaming {
     /// capture state.
     pub fn set_virtual_keyboard_open(&mut self, window: *mut SDL_Window, visible: bool) {
         self.virtual_keyboard_visible = visible;
-        if let Some(target) = self.overlay_capture.set_virtual_keyboard(
-            visible,
-            self.captured,
-            self.curtain_down(),
-        ) {
+        if let Some(target) =
+            self.overlay_capture
+                .set_virtual_keyboard(visible, self.captured, self.curtain_down())
+        {
             self.set_capture(window, target);
         }
+    }
+
+    /// Updates Hold-Start radial quick wheel / disconnect countdown visibility and applies unified
+    /// nested-overlay capture release/restoration, suspending `DirectMotion` while visible.
+    pub fn set_radial_wheel_open(&mut self, window: *mut SDL_Window, visible: bool) {
+        let changed = self.radial_wheel_visible != visible;
+        self.radial_wheel_visible = visible;
+        if let Some(target) =
+            self.overlay_capture
+                .set_radial_wheel(visible, self.captured, self.curtain_down())
+        {
+            self.set_capture(window, target);
+        } else if changed && visible {
+            self.direct_motion
+                .set_active(false, self.settings.mouse_speed);
+        }
+    }
+
+    /// Whether the Hold-Start radial quick wheel or disconnect countdown overlay is open.
+    pub fn is_radial_wheel_open(&self) -> bool {
+        self.radial_wheel_visible
     }
 
     /// Synchronizes MCP agent banner cursor release (`AwaitingApproval` or relative-mouse
@@ -1085,6 +1109,7 @@ impl Streaming {
             self.captured
                 && !self.absolute
                 && self.focused
+                && !self.radial_wheel_visible
                 && !self.agent_banner_pointer_active
                 && !self.agent_approval_holds_cursor,
             self.settings.mouse_speed,
@@ -1111,6 +1136,56 @@ impl Streaming {
     /// Whether the stream window currently holds input focus.
     pub fn is_focused(&self) -> bool {
         self.focused
+    }
+
+    /// Whether local in-stream playback volume / mute controls apply to this stream (works on
+    /// every host whenever local audio playback is active).
+    pub fn local_audio_available(&self) -> bool {
+        !self.plan.mic_only
+            && !self.settings.mute_audio
+            && self.facts.role != AppRole::InputOnly
+            && self.facts.role != AppRole::RemoteMonitor
+    }
+
+    /// Current local stream playback volume gain in `0.0..=1.0`.
+    pub fn stream_volume(&self) -> f32 {
+        let g = f32::from_bits(self.shared.stream_gain.load(Ordering::Relaxed));
+        if g.is_finite() {
+            g.clamp(0.0, 1.0)
+        } else {
+            1.0
+        }
+    }
+
+    /// Sets local stream playback volume gain (`0.0..=1.0`, zero overhead at unity `1.0`).
+    pub fn set_stream_volume(&mut self, gain: f32) {
+        let clamped = if gain.is_finite() {
+            gain.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        self.shared
+            .stream_gain
+            .store(clamped.to_bits(), Ordering::Relaxed);
+        self.needs_redraw = true;
+    }
+
+    /// Whether local stream playback is currently quick-muted.
+    pub fn stream_muted(&self) -> bool {
+        self.shared.stream_muted.load(Ordering::Relaxed)
+    }
+
+    /// Toggles local stream playback quick-mute and shows a subtle confirmation toast on change.
+    pub fn set_stream_muted(&mut self, muted: bool) {
+        let prev = self.shared.stream_muted.swap(muted, Ordering::Relaxed);
+        if prev != muted {
+            self.show_toast(tr(if muted {
+                MSG_STREAM_AUDIO_MUTED
+            } else {
+                MSG_STREAM_AUDIO_UNMUTED
+            }));
+        }
+        self.needs_redraw = true;
     }
 
     pub fn show_toast(&mut self, text: impl Into<String>) {

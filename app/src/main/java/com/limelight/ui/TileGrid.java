@@ -278,7 +278,22 @@ public final class TileGrid extends ViewGroup {
 
         /** Whether the cap is drawn; its button works either way. */
         void setCapShown(boolean shown) {
+            if (capShown == shown) return;
             capShown = shown;
+            if (horizontalPill) {
+                applyPillPadding(sidePadPx, topStartPad);
+                requestLayout();
+            } else if (topStartIcon != null) {
+                inCorner = hotkey != null && capShown;
+                int textTop = Math.max(topStartPad + topStartSize + iconGapPx, inCorner ? capFoot() + Math.round(2 * dp) : 0);
+                setPaddingRelative(sidePadPx, textTop, sidePadPx, getPaddingBottom());
+                requestLayout();
+            } else if (hotkeyAtEnd && hotkey != null) {
+                int spacing = Math.round(8 * dp);
+                setPaddingRelative(getPaddingStart(), getPaddingTop(),
+                        capShown ? spacing * 5 : spacing * 3 / 2, getPaddingBottom());
+                requestLayout();
+            }
             invalidate();
         }
 

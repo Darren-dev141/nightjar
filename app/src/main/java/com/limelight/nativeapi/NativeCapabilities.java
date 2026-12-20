@@ -43,6 +43,8 @@ public final class NativeCapabilities {
     public static final String WORKSTATION_WORKSPACES = "workstation.workspaces.v1";
     /** GET /workstation/status and the /workstation/* POST routes answer for this device while this exact current listing is present. */
     public static final String WORKSTATION_CONTROL = "workstation.control.v1";
+    /** GET and POST /workstation/agent surface host AI agent HUD status and remote human-supervision controls. */
+    public static final String WORKSTATION_AGENT = "workstation_agent";
 
     public final int apiVersion;
     public final String hostName;
@@ -135,6 +137,11 @@ public final class NativeCapabilities {
      */
     public boolean offersWorkstationControl() {
         return apiVersion == 1 && view && has(WORKSTATION_CONTROL);
+    }
+
+    /** Whether host AI agent HUD status and supervision controls are offered for this device. */
+    public boolean offersWorkstationAgent() {
+        return apiVersion == 1 && has(WORKSTATION_AGENT) && (view || launch || hostControl);
     }
 
     /** Whether {@code knownJson} ({@link KnownCapabilities#of}) offers moving the game's stream to this device, which takes View and Launch. */

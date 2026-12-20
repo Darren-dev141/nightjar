@@ -7,7 +7,7 @@ use crate::menu_style;
 use crate::session_page::HostExit;
 use crate::shortcuts::Shortcuts;
 use crate::stream_menu::{self, Available, Chosen, Leave};
-use crate::theme::{self, obsidian_ruby as ob, Look};
+use crate::theme::{self, Look, obsidian_ruby as ob};
 use crate::ui::control_center_cards as cards;
 use nightjar_policy::control_center::Gates;
 
@@ -79,8 +79,18 @@ impl Drop for Demo {
 impl Demo {
     fn new() -> Self {
         let mut saved = Shortcuts::default();
-        for (name, keys) in [("Task view", &["WIN", "TAB"][..]), ("Snip", &["WIN", "SHIFT", "S"][..])] {
-            saved.save(None, name, &keys.iter().map(|k| k.to_string()).collect::<Vec<_>>(), "desktop").unwrap();
+        for (name, keys) in [
+            ("Task view", &["WIN", "TAB"][..]),
+            ("Snip", &["WIN", "SHIFT", "S"][..]),
+        ] {
+            saved
+                .save(
+                    None,
+                    name,
+                    &keys.iter().map(|k| k.to_string()).collect::<Vec<_>>(),
+                    "desktop",
+                )
+                .unwrap();
         }
         Self {
             state: State::default(),
@@ -119,12 +129,22 @@ impl Demo {
             ..Gates::default()
         };
         let mut buttons = nightjar_policy::stream_menu::Buttons::default();
-        buttons.insert(nightjar_policy::stream_menu::Hotkey::Lb, nightjar_policy::stream_menu::NO_TILE.into());
-        buttons.insert(nightjar_policy::stream_menu::Hotkey::Rb, nightjar_policy::stream_menu::NO_TILE.into());
+        buttons.insert(
+            nightjar_policy::stream_menu::Hotkey::Lb,
+            nightjar_policy::stream_menu::NO_TILE.into(),
+        );
+        buttons.insert(
+            nightjar_policy::stream_menu::Hotkey::Rb,
+            nightjar_policy::stream_menu::NO_TILE.into(),
+        );
         stream_menu::dock(&self.available, self.saved.data.len(), &buttons, &gates)
     }
 
-    fn frame(&mut self, ctx: &Context, events: Vec<egui::Event>) -> Vec<egui::epaint::ClippedShape> {
+    fn frame(
+        &mut self,
+        ctx: &Context,
+        events: Vec<egui::Event>,
+    ) -> Vec<egui::epaint::ClippedShape> {
         if let Some(lang) = self.lang {
             theme::fonts_for(ctx, lang);
             return crate::strings::with_lang(lang, || self.frame_inner(ctx, events));
@@ -132,13 +152,21 @@ impl Demo {
         self.frame_inner(ctx, events)
     }
 
-    fn frame_inner(&mut self, ctx: &Context, events: Vec<egui::Event>) -> Vec<egui::epaint::ClippedShape> {
+    fn frame_inner(
+        &mut self,
+        ctx: &Context,
+        events: Vec<egui::Event>,
+    ) -> Vec<egui::epaint::ClippedShape> {
         let mut input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, self.size)),
             events,
             ..Default::default()
         };
-        input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(self.ppp);
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(self.ppp);
         let dock = self.dock();
         let mut output = ctx.run_ui(input, |ui| {
             let ctx = ui.ctx().clone();
@@ -339,7 +367,8 @@ impl Demo {
             self.chosen = chosen;
             self.leave = leave;
         });
-        self.textures.append(std::mem::take(&mut output.textures_delta));
+        self.textures
+            .append(std::mem::take(&mut output.textures_delta));
         output.shapes
     }
 
@@ -361,12 +390,27 @@ fn context() -> Context {
 }
 
 fn key(key: Key, modifiers: Modifiers) -> Vec<egui::Event> {
-    vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }]
+    vec![egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }]
 }
 
 fn click(at: egui::Pos2) -> [Vec<egui::Event>; 3] {
-    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
-    [vec![egui::Event::PointerMoved(at)], vec![button(true)], vec![button(false)]]
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    [
+        vec![egui::Event::PointerMoved(at)],
+        vec![button(true)],
+        vec![button(false)],
+    ]
 }
 
 fn focused(ctx: &Context) -> Option<Id> {
@@ -381,7 +425,13 @@ fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, Color32)> {
             egui::Shape::Text(text) => {
                 let ink = text
                     .override_text_color
-                    .or_else(|| text.galley.job.sections.first().map(|section| section.format.color))
+                    .or_else(|| {
+                        text.galley
+                            .job
+                            .sections
+                            .first()
+                            .map(|section| section.format.color)
+                    })
                     .unwrap_or(text.fallback_color);
                 out.push((text.galley.text().to_owned(), ink));
             }
@@ -389,7 +439,9 @@ fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, Color32)> {
         }
     }
     let mut out = Vec::new();
-    shapes.iter().for_each(|clipped| walk(&clipped.shape, &mut out));
+    shapes
+        .iter()
+        .for_each(|clipped| walk(&clipped.shape, &mut out));
     out
 }
 
@@ -401,7 +453,10 @@ fn paint(ctx: &Context, demo: &mut Demo) -> crate::shot::Canvas {
         shapes = demo.frame(ctx, Vec::new());
     }
     let primitives = ctx.tessellate(shapes, demo.ppp);
-    let mut canvas = crate::shot::Canvas::new((demo.size.x * demo.ppp) as usize, (demo.size.y * demo.ppp) as usize);
+    let mut canvas = crate::shot::Canvas::new(
+        (demo.size.x * demo.ppp) as usize,
+        (demo.size.y * demo.ppp) as usize,
+    );
     canvas.update_textures(&demo.textures);
     canvas.paint(&primitives, demo.ppp);
     canvas
@@ -412,10 +467,20 @@ fn the_dock_sits_at_the_right_edge_and_uses_full_width_without_a_vertical_rail()
     let window = |w: f32, h: f32| geometry(Rect::from_min_size(egui::Pos2::ZERO, vec2(w, h)));
     let wide = window(1280.0, 800.0);
     assert_eq!(wide.placement, Placement::Dock);
-    assert_eq!((wide.panel.width(), wide.panel.right(), wide.panel.height()), (tokens::SIZE_CONTROL_CENTER_WIDTH, 1280.0, 800.0));
-    assert_eq!(wide.content.width(), tokens::SIZE_CONTROL_CENTER_WIDTH - 2.0 * MARGIN, "full drawer width goes to the 4-tab content");
+    assert_eq!(
+        (wide.panel.width(), wide.panel.right(), wide.panel.height()),
+        (tokens::SIZE_CONTROL_CENTER_WIDTH, 1280.0, 800.0)
+    );
+    assert_eq!(
+        wide.content.width(),
+        tokens::SIZE_CONTROL_CENTER_WIDTH - 2.0 * MARGIN,
+        "full drawer width goes to the 4-tab content"
+    );
     let small = window(720.0, 480.0);
-    assert_eq!((small.placement, small.panel.width()), (Placement::Dock, tokens::SIZE_CONTROL_CENTER_WIDTH_COMPACT));
+    assert_eq!(
+        (small.placement, small.panel.width()),
+        (Placement::Dock, tokens::SIZE_CONTROL_CENTER_WIDTH_COMPACT)
+    );
     let tall = window(480.0, 900.0);
     assert_eq!(tall.placement, Placement::Sheet);
     assert_eq!((tall.panel.width(), tall.panel.bottom()), (480.0, 900.0));
@@ -433,17 +498,33 @@ fn the_four_pill_top_tab_bar_groups_available_modules_cleanly() {
         .into_iter()
         .filter(|tab| ctx.read_response(tab_id(*tab)).is_some())
         .collect();
-    assert_eq!(shown, [DrawerTab::Quick, DrawerTab::Picture, DrawerTab::Audio, DrawerTab::ControlsPc]);
+    assert_eq!(
+        shown,
+        [
+            DrawerTab::Quick,
+            DrawerTab::Picture,
+            DrawerTab::Audio,
+            DrawerTab::ControlsPc
+        ]
+    );
 
     // A plain stream without audio switches omits the Audio tab cleanly.
     let (ctx, mut plain) = (context(), Demo::new());
-    plain.available = Available { overlay: true, quality: true, controller_settings: true, ..Default::default() };
+    plain.available = Available {
+        overlay: true,
+        quality: true,
+        controller_settings: true,
+        ..Default::default()
+    };
     plain.settle(&ctx);
     let shown: Vec<DrawerTab> = DrawerTab::ALL
         .into_iter()
         .filter(|tab| ctx.read_response(tab_id(*tab)).is_some())
         .collect();
-    assert_eq!(shown, [DrawerTab::Quick, DrawerTab::Picture, DrawerTab::ControlsPc]);
+    assert_eq!(
+        shown,
+        [DrawerTab::Quick, DrawerTab::Picture, DrawerTab::ControlsPc]
+    );
 }
 
 #[test]
@@ -453,11 +534,17 @@ fn party_mix_card_reaches_audio_tab_only_behind_its_gate() {
     assert_eq!(demo.dock().tab_of("party_mix"), None, "off by default");
 
     demo.available.party_audio = true;
-    assert_eq!(demo.dock().tab_of("party_mix"), Some(nightjar_policy::control_center::DrawerTab::Audio));
+    assert_eq!(
+        demo.dock().tab_of("party_mix"),
+        Some(nightjar_policy::control_center::DrawerTab::Audio)
+    );
     demo.state.select_tab(&ctx, DrawerTab::Audio);
     let shapes = demo.settle(&ctx);
     let all = texts(&shapes);
-    assert!(all.iter().any(|(text, _)| text == "Party audio"), "Audio tab draws Party audio card: {all:?}");
+    assert!(
+        all.iter().any(|(text, _)| text == "Party audio"),
+        "Audio tab draws Party audio card: {all:?}"
+    );
 }
 
 #[test]
@@ -465,15 +552,26 @@ fn opening_puts_the_focus_on_the_first_card_and_up_reaches_the_top_tab_bar() {
     let ctx = context();
     let mut demo = Demo::new();
     demo.settle(&ctx);
-    assert_eq!(focused(&ctx), Some(stream_menu::card_id("controller_mouse")), "A right after opening never leaves the stream");
+    assert_eq!(
+        focused(&ctx),
+        Some(stream_menu::card_id("controller_mouse")),
+        "A right after opening never leaves the stream"
+    );
     demo.frame(&ctx, key(Key::ArrowUp, Modifiers::NONE));
     demo.settle(&ctx);
-    assert_eq!(focused(&ctx), Some(tab_id(DrawerTab::Quick)), "Up from top row lands on the active tab");
+    assert_eq!(
+        focused(&ctx),
+        Some(tab_id(DrawerTab::Quick)),
+        "Up from top row lands on the active tab"
+    );
     assert_eq!(demo.state.tab, DrawerTab::Quick);
     // Moving right along the 4-pill top tab bar turns to Picture immediately.
     demo.frame(&ctx, key(Key::ArrowRight, Modifiers::NONE));
     demo.settle(&ctx);
-    assert_eq!((focused(&ctx), demo.state.tab), (Some(tab_id(DrawerTab::Picture)), DrawerTab::Picture));
+    assert_eq!(
+        (focused(&ctx), demo.state.tab),
+        (Some(tab_id(DrawerTab::Picture)), DrawerTab::Picture)
+    );
     // Moving down enters the Picture page while keeping Picture selected.
     demo.frame(&ctx, key(Key::ArrowDown, Modifiers::NONE));
     demo.settle(&ctx);
@@ -490,11 +588,17 @@ fn ctrl_tab_and_bumpers_or_triggers_step_through_the_four_tabs_and_stop_at_ends(
     demo.frame(&ctx, key(Key::Tab, Modifiers::CTRL));
     demo.settle(&ctx);
     assert_eq!(demo.state.tab, DrawerTab::Picture);
-    assert!(focused(&ctx).is_some(), "the focus is not lost with the page");
+    assert!(
+        focused(&ctx).is_some(),
+        "the focus is not lost with the page"
+    );
     demo.frame(&ctx, key(Key::Tab, Modifiers::CTRL | Modifiers::SHIFT));
     demo.settle(&ctx);
     assert_eq!(demo.state.tab, DrawerTab::Quick);
-    assert_eq!(focused(&ctx), Some(stream_menu::card_id("controller_mouse")));
+    assert_eq!(
+        focused(&ctx),
+        Some(stream_menu::card_id("controller_mouse"))
+    );
     // Bumpers/triggers ask through the state; before Quick there is nothing.
     demo.state.request_step(false);
     demo.settle(&ctx);
@@ -503,7 +607,11 @@ fn ctrl_tab_and_bumpers_or_triggers_step_through_the_four_tabs_and_stop_at_ends(
         demo.state.request_step(true);
         demo.frame(&ctx, Vec::new());
     }
-    assert_eq!(demo.state.tab, DrawerTab::ControlsPc, "Controls & PC is where stepping stops");
+    assert_eq!(
+        demo.state.tab,
+        DrawerTab::ControlsPc,
+        "Controls & PC is where stepping stops"
+    );
     // A sub-page holds the active tab while bumpers/triggers rest.
     demo.sub_page = Some("Shortcuts");
     demo.state.request_step(false);
@@ -517,9 +625,19 @@ fn quick_tab_surfaces_live_bitrate_slider_and_telemetry_header() {
     let mut demo = Demo::new();
     let shapes = demo.settle(&ctx);
     let all = texts(&shapes);
-    assert!(all.iter().any(|(text, _)| text == "120 FPS · 4 ms · 1440p HEVC HDR"), "live telemetry header shown: {all:?}");
-    assert!(all.iter().any(|(text, _)| text == "Bitrate"), "live Bitrate slider card sits directly on Quick");
-    assert!(all.iter().any(|(text, _)| text == "40 Mbps"), "live bitrate readout shown on Quick: {all:?}");
+    assert!(
+        all.iter()
+            .any(|(text, _)| text == "120 FPS · 4 ms · 1440p HEVC HDR"),
+        "live telemetry header shown: {all:?}"
+    );
+    assert!(
+        all.iter().any(|(text, _)| text == "Bitrate"),
+        "live Bitrate slider card sits directly on Quick"
+    );
+    assert!(
+        all.iter().any(|(text, _)| text == "40 Mbps"),
+        "live bitrate readout shown on Quick: {all:?}"
+    );
 }
 
 #[test]
@@ -532,7 +650,9 @@ fn the_focus_returns_to_where_it_was_when_it_opens_again() {
     demo.state.closed();
     ctx.memory_mut(|m| m.surrender_focus(stream_menu::card_id("overlay")));
     for _ in 0..2 {
-        ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
+        ctx.run_ui(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
     }
     assert_eq!(focused(&ctx), None);
     demo.settle(&ctx);
@@ -552,7 +672,11 @@ fn a_way_out_that_had_the_focus_does_not_get_it_back_when_it_opens_again() {
     let ctx = context();
     let mut demo = Demo::new();
     demo.settle(&ctx);
-    let bottom = |ctx: &Context| focused(ctx).and_then(|id| ctx.read_response(id)).map_or(0.0, |r| r.rect.top());
+    let bottom = |ctx: &Context| {
+        focused(ctx)
+            .and_then(|id| ctx.read_response(id))
+            .map_or(0.0, |r| r.rect.top())
+    };
     for _ in 0..40 {
         if bottom(&ctx) > 800.0 - 140.0 {
             break;
@@ -562,10 +686,16 @@ fn a_way_out_that_had_the_focus_does_not_get_it_back_when_it_opens_again() {
     assert!(bottom(&ctx) > 800.0 - 140.0, "the focus reached the footer");
     demo.state.closed();
     for _ in 0..2 {
-        ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
+        ctx.run_ui(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
     }
     demo.settle(&ctx);
-    assert_eq!(focused(&ctx), Some(stream_menu::card_id("controller_mouse")), "A right after opening never leaves the stream");
+    assert_eq!(
+        focused(&ctx),
+        Some(stream_menu::card_id("controller_mouse")),
+        "A right after opening never leaves the stream"
+    );
 }
 
 #[test]
@@ -596,9 +726,17 @@ fn the_footer_stays_under_every_tab_with_one_outlined_soft_danger_control() {
         demo.state.select_tab(&ctx, tab);
         let texts = texts(&demo.settle(&ctx));
         for label in ["Return to stream", "Disconnect", "Quit game"] {
-            assert_eq!(texts.iter().filter(|(text, _)| text == label).count(), 1, "{label} on {tab:?}");
+            assert_eq!(
+                texts.iter().filter(|(text, _)| text == label).count(),
+                1,
+                "{label} on {tab:?}"
+            );
         }
-        let red = texts.iter().filter(|(_, ink)| *ink == *theme::ERROR).map(|(text, _)| text.as_str()).collect::<Vec<_>>();
+        let red = texts
+            .iter()
+            .filter(|(_, ink)| *ink == *theme::ERROR)
+            .map(|(text, _)| text.as_str())
+            .collect::<Vec<_>>();
         assert_eq!(red, ["Quit game"], "the one red control on {tab:?}");
     }
     demo.settle(&ctx);
@@ -619,24 +757,47 @@ fn the_control_center_is_night_in_every_theme_and_black_in_high_contrast() {
         (inks, paint(&ctx, &mut demo))
     };
     let (night, night_canvas) = frame_in(Look::Night);
-    assert!(night.iter().any(|(text, ink)| text == "Open World" && *ink == ob::DRAWER_LABEL));
+    assert!(
+        night
+            .iter()
+            .any(|(text, ink)| text == "Open World" && *ink == ob::DRAWER_LABEL)
+    );
     let g = geometry(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 800.0)));
-    let spots = [g.content.center(), g.content.left_top() + vec2(40.0, 140.0), pos2(200.0, 400.0)];
+    let spots = [
+        g.content.center(),
+        g.content.left_top() + vec2(40.0, 140.0),
+        pos2(200.0, 400.0),
+    ];
     for look in [Look::Day, Look::Oled] {
         let (inks, canvas) = frame_in(look);
         assert_eq!(inks, night, "{look:?}: every label keeps its night ink");
         for spot in spots {
-            let (a, b) = (canvas.pixel(spot.x as usize, spot.y as usize), night_canvas.pixel(spot.x as usize, spot.y as usize));
-            assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.004), "{look:?} at {spot:?}: {a:?} is not night's {b:?}");
+            let (a, b) = (
+                canvas.pixel(spot.x as usize, spot.y as usize),
+                night_canvas.pixel(spot.x as usize, spot.y as usize),
+            );
+            assert!(
+                a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.004),
+                "{look:?} at {spot:?}: {a:?} is not night's {b:?}"
+            );
         }
     }
     let (high, canvas) = frame_in(Look::HighContrast);
-    assert!(high.iter().any(|(text, ink)| text == "Open World" && *ink == Color32::WHITE));
+    assert!(
+        high.iter()
+            .any(|(text, ink)| text == "Open World" && *ink == Color32::WHITE)
+    );
     let empty = g.content.center_bottom() - vec2(0.0, 160.0);
     let black = canvas.pixel(empty.x as usize, empty.y as usize);
-    assert!(black[..3].iter().all(|c| *c < 0.004), "high contrast is solid black: {black:?}");
+    assert!(
+        black[..3].iter().all(|c| *c < 0.004),
+        "high contrast is solid black: {black:?}"
+    );
     let rim = canvas.pixel(g.panel.left() as usize, 400);
-    assert!(rim[..3].iter().all(|c| *c > 0.5), "with a bright rim: {rim:?}");
+    assert!(
+        rim[..3].iter().all(|c| *c > 0.5),
+        "with a bright rim: {rim:?}"
+    );
     theme::own_palette();
 }
 
@@ -648,7 +809,11 @@ fn high_contrast_hides_the_video_under_the_dock() {
     theme::apply(&ctx);
     theme::set_over_video(&ctx, true);
     crate::live_glass::set_tier(&ctx, crate::live_glass::Tier::Live);
-    let white = ctx.load_texture("white", egui::ColorImage::filled([4, 4], Color32::WHITE), egui::TextureOptions::LINEAR);
+    let white = ctx.load_texture(
+        "white",
+        egui::ColorImage::filled([4, 4], Color32::WHITE),
+        egui::TextureOptions::LINEAR,
+    );
     let mut demo = Demo::new();
     demo.video = Some((white.id(), Color32::WHITE));
     demo.state.tab = DrawerTab::Audio;
@@ -658,7 +823,10 @@ fn high_contrast_hides_the_video_under_the_dock() {
         let canvas = paint(&ctx, &mut demo);
         let spot = g.content.center_bottom() - vec2(0.0, 160.0);
         let seen = canvas.pixel(spot.x as usize, spot.y as usize);
-        assert!(seen[..3].iter().all(|c| *c < 0.004), "{surface:?} at {spot:?}: {seen:?}");
+        assert!(
+            seen[..3].iter().all(|c| *c < 0.004),
+            "{surface:?} at {spot:?}: {seen:?}"
+        );
     }
     theme::own_palette();
 }
@@ -671,7 +839,12 @@ fn control_center_never_requests_stream_time_blur() {
     let mut demo = Demo::new();
     demo.surface = Surface::Blurred;
     let shapes = demo.settle(&ctx);
-    assert!(shapes.iter().all(|s| !matches!(s.shape, egui::Shape::Callback(_))), "no blur boundary callback");
+    assert!(
+        shapes
+            .iter()
+            .all(|s| !matches!(s.shape, egui::Shape::Callback(_))),
+        "no blur boundary callback"
+    );
     assert!(
         shapes.iter().all(|s| !matches!(&s.shape, egui::Shape::Mesh(m) if m.texture_id == crate::live_glass::LIVE_BACKDROP)),
         "never samples LIVE_BACKDROP"
@@ -683,24 +856,50 @@ fn control_center_never_requests_stream_time_blur() {
 fn the_labels_keep_their_contrast_over_a_white_frame() {
     let ctx = context();
     crate::live_glass::set_tier(&ctx, crate::live_glass::Tier::Live);
-    let white = ctx.load_texture("white", egui::ColorImage::filled([4, 4], Color32::WHITE), egui::TextureOptions::LINEAR);
+    let white = ctx.load_texture(
+        "white",
+        egui::ColorImage::filled([4, 4], Color32::WHITE),
+        egui::TextureOptions::LINEAR,
+    );
     let mut demo = Demo::new();
     demo.video = Some((white.id(), Color32::WHITE));
     let g = geometry(Rect::from_min_size(egui::Pos2::ZERO, demo.size));
     let spots = [
-        (DrawerTab::Audio, g.content.center_bottom() - vec2(0.0, 160.0)),
+        (
+            DrawerTab::Audio,
+            g.content.center_bottom() - vec2(0.0, 160.0),
+        ),
         (DrawerTab::Quick, g.content.left_top() + vec2(100.0, 115.0)),
     ];
-    let linear = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
-    let luminance = |rgb: [f32; 3]| 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2]);
-    let ink = |c: Color32| luminance([f32::from(c.r()) / 255.0, f32::from(c.g()) / 255.0, f32::from(c.b()) / 255.0]);
+    let linear = |c: f32| {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let luminance =
+        |rgb: [f32; 3]| 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2]);
+    let ink = |c: Color32| {
+        luminance([
+            f32::from(c.r()) / 255.0,
+            f32::from(c.g()) / 255.0,
+            f32::from(c.b()) / 255.0,
+        ])
+    };
     for (tab, spot) in spots {
         demo.state.tab = tab;
         let seen = paint(&ctx, &mut demo).pixel(spot.x as usize, spot.y as usize);
         let under = luminance([seen[0], seen[1], seen[2]]);
-        for (name, label) in [("label", ob::DRAWER_LABEL), ("secondary label", ob::DRAWER_LABEL_SECONDARY)] {
+        for (name, label) in [
+            ("label", ob::DRAWER_LABEL),
+            ("secondary label", ob::DRAWER_LABEL_SECONDARY),
+        ] {
             let ratio = (ink(label) + 0.05) / (under + 0.05);
-            assert!(ratio >= 4.5, "the {name} at {tab:?}: {ratio:.2}:1 over {seen:?}");
+            assert!(
+                ratio >= 4.5,
+                "the {name} at {tab:?}: {ratio:.2}:1 over {seen:?}"
+            );
         }
     }
 }
@@ -719,10 +918,19 @@ fn tab_widths_never_starve_the_final_tab_when_labels_exceed_available_width() {
         let got = tab_widths(measured, avail);
         assert_eq!(got.len(), measured.len());
         let sum: f32 = got.iter().sum();
-        assert!((sum - avail).abs() < 0.05, "sum {sum} != {avail} for {got:?}");
+        assert!(
+            (sum - avail).abs() < 0.05,
+            "sum {sum} != {avail} for {got:?}"
+        );
         let floor = (avail / measured.len() as f32).min(36.0);
-        assert!(got.iter().all(|&w| w >= floor - 0.01), "pill below floor {floor}: {got:?}");
-        assert!(got[3] >= got[0], "longest final tab kept proportional share: {got:?}");
+        assert!(
+            got.iter().all(|&w| w >= floor - 0.01),
+            "pill below floor {floor}: {got:?}"
+        );
+        assert!(
+            got[3] >= got[0],
+            "longest final tab kept proportional share: {got:?}"
+        );
     }
 }
 
@@ -791,8 +999,15 @@ fn spanish_german_and_japanese_control_center_tabs_and_rows_stay_inside_panel() 
                 let mut prev_right = g.content.left();
                 for pill_tab in DrawerTab::ALL {
                     let pill = ctx.read_response(tab_id(pill_tab)).expect("tab pill").rect;
-                    assert!(pill.left() >= prev_right - 0.5, "{lang:?} {size:?}: tab {pill_tab:?} overlaps previous: {pill:?}");
-                    assert!(pill.right() <= g.content.right() + 0.5, "{lang:?} {size:?}: tab {pill_tab:?} overflows bar: {pill:?} in {:?}", g.content);
+                    assert!(
+                        pill.left() >= prev_right - 0.5,
+                        "{lang:?} {size:?}: tab {pill_tab:?} overlaps previous: {pill:?}"
+                    );
+                    assert!(
+                        pill.right() <= g.content.right() + 0.5,
+                        "{lang:?} {size:?}: tab {pill_tab:?} overflows bar: {pill:?} in {:?}",
+                        g.content
+                    );
                     prev_right = pill.right();
                 }
 
@@ -800,16 +1015,22 @@ fn spanish_german_and_japanese_control_center_tabs_and_rows_stay_inside_panel() 
                 fn walk_texts(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
                     match shape {
                         egui::Shape::Vec(list) => list.iter().for_each(|s| walk_texts(s, out)),
-                        egui::Shape::Text(t) => out.push((t.galley.text().to_owned(), t.visual_bounding_rect())),
+                        egui::Shape::Text(t) => {
+                            out.push((t.galley.text().to_owned(), t.visual_bounding_rect()))
+                        }
                         _ => {}
                     }
                 }
                 let mut drawn = Vec::new();
                 shapes.iter().for_each(|c| walk_texts(&c.shape, &mut drawn));
-                assert!(!drawn.is_empty(), "{lang:?} {size:?} {tab:?}: expected text shapes");
+                assert!(
+                    !drawn.is_empty(),
+                    "{lang:?} {size:?} {tab:?}: expected text shapes"
+                );
                 for (text, bounds) in &drawn {
                     assert!(
-                        bounds.left() >= g.panel.left() - 1.0 && bounds.right() <= g.panel.right() + 1.0,
+                        bounds.left() >= g.panel.left() - 1.0
+                            && bounds.right() <= g.panel.right() + 1.0,
                         "{lang:?} {size:?} {tab:?}: text {text:?} overflowed panel {:?}: {bounds:?}",
                         g.panel
                     );
@@ -819,17 +1040,36 @@ fn spanish_german_and_japanese_control_center_tabs_and_rows_stay_inside_panel() 
     }
 }
 
-fn shoot(dir: &std::path::Path, name: &str, size: (f32, f32, f32), look: Look, bright: bool, set: impl FnOnce(&mut Demo)) {
+fn shoot(
+    dir: &std::path::Path,
+    name: &str,
+    size: (f32, f32, f32),
+    look: Look,
+    bright: bool,
+    set: impl FnOnce(&mut Demo),
+) {
     theme::own_look(look);
     let ctx = Context::default();
     theme::apply(&ctx);
     theme::set_over_video(&ctx, true);
     crate::live_glass::set_tier(&ctx, crate::live_glass::Tier::Live);
-    let art = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src/debug/assets/demo/art/3.jpg");
-    let art = image::load_from_memory(&std::fs::read(art).expect("the demo cover")).expect("a JPEG").to_rgba8();
-    let mut pixels = egui::ColorImage::from_rgba_unmultiplied([art.width() as usize, art.height() as usize], &art);
+    let art = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../app/src/debug/assets/demo/art/3.jpg");
+    let art = image::load_from_memory(&std::fs::read(art).expect("the demo cover"))
+        .expect("a JPEG")
+        .to_rgba8();
+    let mut pixels = egui::ColorImage::from_rgba_unmultiplied(
+        [art.width() as usize, art.height() as usize],
+        &art,
+    );
     for pixel in &mut pixels.pixels {
-        let lift = |c: u8| if bright { 150 + (u16::from(c) * 105 / 255) as u8 } else { (u16::from(c) * 70 / 255) as u8 };
+        let lift = |c: u8| {
+            if bright {
+                150 + (u16::from(c) * 105 / 255) as u8
+            } else {
+                (u16::from(c) * 70 / 255) as u8
+            }
+        };
         *pixel = Color32::from_rgb(lift(pixel.r()), lift(pixel.g()), lift(pixel.b()));
     }
     let video = ctx.load_texture("video", pixels, egui::TextureOptions::LINEAR);
@@ -847,20 +1087,31 @@ fn shoot(dir: &std::path::Path, name: &str, size: (f32, f32, f32), look: Look, b
 #[test]
 #[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
 fn control_center_screenshots() {
-    let Some(dir) = std::env::var_os("NIGHTJAR_SHOTS").map(std::path::PathBuf::from) else { return };
+    let Some(dir) = std::env::var_os("NIGHTJAR_SHOTS").map(std::path::PathBuf::from) else {
+        return;
+    };
     std::fs::create_dir_all(&dir).expect("the folder for the screenshots");
     let only = std::env::var("NIGHTJAR_SHOTS_ONLY").ok();
-    let wanted = |name: &str| only.as_ref().is_none_or(|only| name.contains(only.as_str()));
+    let wanted = |name: &str| {
+        only.as_ref()
+            .is_none_or(|only| name.contains(only.as_str()))
+    };
     let deck = (1280.0, 800.0, 1.0);
     for tab in DrawerTab::ALL {
         for bright in [true, false] {
-            let name = format!("cc-{}-{}", tab.key(), if bright { "bright" } else { "dark" });
+            let name = format!(
+                "cc-{}-{}",
+                tab.key(),
+                if bright { "bright" } else { "dark" }
+            );
             if wanted(&name) {
                 shoot(&dir, &name, deck, Look::Night, bright, |demo| {
                     demo.state.tab = tab;
                     demo.available.mouse = Some(true);
                     demo.available.dvr = Some(true);
-                    demo.notice = Some("The game started at 1920×1080: the PC could not switch its display to 2560×1440.");
+                    demo.notice = Some(
+                        "The game started at 1920×1080: the PC could not switch its display to 2560×1440.",
+                    );
                     demo.input = InputSource::Pad(glyphs::Style::Xbox);
                 });
             }
@@ -883,34 +1134,77 @@ fn control_center_screenshots() {
         }
     }
     if wanted("cc-sub-page") {
-        shoot(&dir, "cc-sub-page", deck, Look::Night, true, |demo| demo.sub_page = Some("Shortcuts"));
+        shoot(&dir, "cc-sub-page", deck, Look::Night, true, |demo| {
+            demo.sub_page = Some("Shortcuts")
+        });
     }
     if wanted("cc-quick-host-update") {
-        shoot(&dir, "cc-quick-host-update", deck, Look::Night, false, |demo| {
-            demo.available.mouse = Some(true);
-            demo.host_update = Some("7.0.1");
-            demo.input = InputSource::Pad(glyphs::Style::Xbox);
-        });
+        shoot(
+            &dir,
+            "cc-quick-host-update",
+            deck,
+            Look::Night,
+            false,
+            |demo| {
+                demo.available.mouse = Some(true);
+                demo.host_update = Some("7.0.1");
+                demo.input = InputSource::Pad(glyphs::Style::Xbox);
+            },
+        );
     }
     if wanted("cc-quick-host-update-de") {
-        shoot(&dir, "cc-quick-host-update-de", deck, Look::Night, false, |demo| {
-            demo.lang = Some(crate::strings::Lang::De);
-            demo.available.mouse = Some(true);
-            demo.host_update = Some("7.0.1");
-            demo.input = InputSource::Keyboard;
-        });
+        shoot(
+            &dir,
+            "cc-quick-host-update-de",
+            deck,
+            Look::Night,
+            false,
+            |demo| {
+                demo.lang = Some(crate::strings::Lang::De);
+                demo.available.mouse = Some(true);
+                demo.host_update = Some("7.0.1");
+                demo.input = InputSource::Keyboard;
+            },
+        );
     }
     if wanted("cc-confirm-host-update") {
-        shoot(&dir, "cc-confirm-host-update", deck, Look::Night, false, |demo| {
-            demo.sub_page = Some("Update host");
-            demo.confirm_host_update = Some("7.0.1");
-        });
+        shoot(
+            &dir,
+            "cc-confirm-host-update",
+            deck,
+            Look::Night,
+            false,
+            |demo| {
+                demo.sub_page = Some("Update host");
+                demo.confirm_host_update = Some("7.0.1");
+            },
+        );
     }
     let i18n_cases = [
-        ("cc-es-controls-usb", deck, crate::strings::Lang::Es, DrawerTab::ControlsPc),
-        ("cc-es-audio", deck, crate::strings::Lang::Es, DrawerTab::Audio),
-        ("cc-es-picture", deck, crate::strings::Lang::Es, DrawerTab::Picture),
-        ("cc-de-compact-picture", (720.0, 480.0, 1.0), crate::strings::Lang::De, DrawerTab::Picture),
+        (
+            "cc-es-controls-usb",
+            deck,
+            crate::strings::Lang::Es,
+            DrawerTab::ControlsPc,
+        ),
+        (
+            "cc-es-audio",
+            deck,
+            crate::strings::Lang::Es,
+            DrawerTab::Audio,
+        ),
+        (
+            "cc-es-picture",
+            deck,
+            crate::strings::Lang::Es,
+            DrawerTab::Picture,
+        ),
+        (
+            "cc-de-compact-picture",
+            (720.0, 480.0, 1.0),
+            crate::strings::Lang::De,
+            DrawerTab::Picture,
+        ),
     ];
     for (name, size, lang, tab) in i18n_cases {
         if wanted(name) {
@@ -939,9 +1233,14 @@ fn right_arrow_from_first_quick_card_reaches_second_card_not_tab_bar() {
     demo.size = vec2(960.0, 540.0);
     demo.settle(&ctx);
 
-    let first_id = ctx.memory(|m| m.focused()).expect("first Quick card focused");
+    let first_id = ctx
+        .memory(|m| m.focused())
+        .expect("first Quick card focused");
     let first_rect = ctx.read_response(first_id).expect("first card rect").rect;
-    assert!(!demo.state.on_tabs, "initial focus starts in Quick page cards, not tabs");
+    assert!(
+        !demo.state.on_tabs,
+        "initial focus starts in Quick page cards, not tabs"
+    );
 
     let right = egui::Event::Key {
         key: Key::ArrowRight,
@@ -953,11 +1252,17 @@ fn right_arrow_from_first_quick_card_reaches_second_card_not_tab_bar() {
     let _ = demo.frame(&ctx, vec![right]);
     let _ = demo.frame(&ctx, Vec::new());
 
-    let second_id = ctx.memory(|m| m.focused()).expect("second Quick card focused");
+    let second_id = ctx
+        .memory(|m| m.focused())
+        .expect("second Quick card focused");
     let second_rect = ctx.read_response(second_id).expect("second card rect").rect;
     assert_ne!(second_id, first_id, "Right moved focus off the first card");
     assert!(!demo.state.on_tabs, "Right must not jump onto the tab bar");
-    assert_eq!(demo.state.tab, DrawerTab::Quick, "Right must stay on the Quick tab");
+    assert_eq!(
+        demo.state.tab,
+        DrawerTab::Quick,
+        "Right must stay on the Quick tab"
+    );
     assert!(
         second_rect.left() > first_rect.right() - 1.0
             && (second_rect.center().y - first_rect.center().y).abs() < 4.0,
@@ -982,7 +1287,13 @@ fn all_control_center_tabs_render_localized_rows_with_no_raw_keys() {
             demo.controller_settings_note = true;
             let shapes = demo.settle(&ctx);
             let drawn: Vec<String> = texts(&shapes).into_iter().map(|(t, _)| t).collect();
-            for raw in ["picture", "export_statistics", "controller_audio", "Video encoder load", "Guests"] {
+            for raw in [
+                "picture",
+                "export_statistics",
+                "controller_audio",
+                "Video encoder load",
+                "Guests",
+            ] {
                 assert!(
                     !drawn.iter().any(|t| t == raw),
                     "{lang:?} {tab:?}: found raw/untranslated label {raw:?} in {drawn:?}"
@@ -1007,7 +1318,9 @@ fn overflowing_control_center_page_emits_scroll_fade_and_clears_footer() {
         demo.state.tab = tab;
         demo.available.mouse = Some(true);
         demo.available.dvr = Some(true);
-        demo.notice = Some("The game started at 1920×1080: the PC could not switch its display to 2560×1440.");
+        demo.notice = Some(
+            "The game started at 1920×1080: the PC could not switch its display to 2560×1440.",
+        );
         let shapes = demo.settle(&ctx);
 
         let g = geometry(Rect::from_min_size(egui::Pos2::ZERO, size));
@@ -1021,8 +1334,10 @@ fn overflowing_control_center_page_emits_scroll_fade_and_clears_footer() {
                 egui::Shape::Vec(list) => list.iter().for_each(|s| walk_fades(s, out)),
                 egui::Shape::Mesh(mesh) => {
                     let colors: Vec<Color32> = mesh.vertices.iter().map(|v| v.color).collect();
-                    if mesh.vertices.len() == 4 && colors.contains(&Color32::TRANSPARENT)
-                        && (colors.contains(&ob::DRAWER_PANEL_FILL) || colors.contains(&ob::GLASS_SOLID_FILL))
+                    if mesh.vertices.len() == 4
+                        && colors.contains(&Color32::TRANSPARENT)
+                        && (colors.contains(&ob::DRAWER_PANEL_FILL)
+                            || colors.contains(&ob::GLASS_SOLID_FILL))
                     {
                         out.push(Rect::from_points(
                             &mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>(),
@@ -1034,7 +1349,11 @@ fn overflowing_control_center_page_emits_scroll_fade_and_clears_footer() {
         }
         let mut fades = Vec::new();
         shapes.iter().for_each(|c| walk_fades(&c.shape, &mut fades));
-        assert_eq!(!fades.is_empty(), overflows, "{size:?} {tab:?}: only overflowing pages need a fade");
+        assert_eq!(
+            !fades.is_empty(),
+            overflows,
+            "{size:?} {tab:?}: only overflowing pages need a fade"
+        );
         for fade in &fades {
             assert!(
                 fade.bottom() <= footer_top - 16.0 + 0.5,
@@ -1048,16 +1367,41 @@ fn overflowing_control_center_page_emits_scroll_fade_and_clears_footer() {
 #[test]
 fn on_a_half_open_duo_the_control_center_keeps_to_one_side_of_the_fold() {
     use crate::ui::safe_area::{Duo, SafeAreaInsets};
-    let safe = SafeAreaInsets { bottom: 34.0, ..SafeAreaInsets::ZERO };
+    let safe = SafeAreaInsets {
+        bottom: 34.0,
+        ..SafeAreaInsets::ZERO
+    };
     let standing = Rect::from_min_size(pos2(0.0, 0.0), vec2(669.0, 951.0));
     let across = Rect::from_min_size(pos2(0.0, 455.5), vec2(669.0, 40.0));
-    let g = duo_geometry(standing, safe, Duo { fold: Some(across), ..Duo::default() }).expect("half open");
-    assert_eq!((g.placement, g.panel.top()), (Placement::Sheet, across.bottom()));
+    let g = duo_geometry(
+        standing,
+        safe,
+        Duo {
+            fold: Some(across),
+            ..Duo::default()
+        },
+    )
+    .expect("half open");
+    assert_eq!(
+        (g.placement, g.panel.top()),
+        (Placement::Sheet, across.bottom())
+    );
     assert!(g.panel.contains_rect(g.content) && g.content.bottom() <= 951.0 - 34.0);
     let sideways = Rect::from_min_size(pos2(0.0, 0.0), vec2(951.0, 669.0));
     let upright = Rect::from_min_size(pos2(455.5, 0.0), vec2(40.0, 669.0));
-    let g = duo_geometry(sideways, safe, Duo { fold: Some(upright), ..Duo::default() }).expect("half open");
-    assert_eq!((g.placement, g.panel.left()), (Placement::Dock, upright.right()));
+    let g = duo_geometry(
+        sideways,
+        safe,
+        Duo {
+            fold: Some(upright),
+            ..Duo::default()
+        },
+    )
+    .expect("half open");
+    assert_eq!(
+        (g.placement, g.panel.left()),
+        (Placement::Dock, upright.right())
+    );
     assert!(duo_geometry(sideways, safe, Duo::default()).is_none());
 }
 

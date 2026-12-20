@@ -314,7 +314,12 @@ pub enum FramePacing {
 }
 
 impl FramePacing {
-    pub const ALL: [Self; 4] = [Self::Latency, Self::Balanced, Self::CapFps, Self::Smoothness];
+    pub const ALL: [Self; 4] = [
+        Self::Latency,
+        Self::Balanced,
+        Self::CapFps,
+        Self::Smoothness,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -516,7 +521,12 @@ pub enum OverlayCorner {
 }
 
 impl OverlayCorner {
-    pub const ALL: [Self; 4] = [Self::TopLeft, Self::TopRight, Self::BottomLeft, Self::BottomRight];
+    pub const ALL: [Self; 4] = [
+        Self::TopLeft,
+        Self::TopRight,
+        Self::BottomLeft,
+        Self::BottomRight,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -741,7 +751,8 @@ pub enum ErrorCorrection {
 
 impl ErrorCorrection {
     /// The fixed shares the settings offer; a hand-edited file may hold any 0-255.
-    pub const PERCENTAGES: [u8; 4] = nightjar_policy::settings_catalog_gen::ERROR_CORRECTION_PERCENTAGES;
+    pub const PERCENTAGES: [u8; 4] =
+        nightjar_policy::settings_catalog_gen::ERROR_CORRECTION_PERCENTAGES;
 }
 
 impl From<ErrorCorrection> for rubylight_protocol::fec_report::FecChoice {
@@ -784,10 +795,17 @@ mod mouse_mode_tests {
     /// so it does not cost the setting.
     #[test]
     fn mouse_modes_keep_their_names_and_a_newer_value_reads_as_automatic() {
-        for (mode, name) in [(MouseMode::Capture, "\"Capture\""), (MouseMode::Absolute, "\"Absolute\""), (MouseMode::Automatic, "\"Automatic\"")] {
+        for (mode, name) in [
+            (MouseMode::Capture, "\"Capture\""),
+            (MouseMode::Absolute, "\"Absolute\""),
+            (MouseMode::Automatic, "\"Automatic\""),
+        ] {
             assert_eq!(serde_json::to_string(&mode).unwrap(), name);
             assert_eq!(serde_json::from_str::<MouseMode>(name).unwrap(), mode);
         }
-        assert_eq!(serde_json::from_str::<MouseMode>("\"Touchpad\"").unwrap(), MouseMode::Automatic);
+        assert_eq!(
+            serde_json::from_str::<MouseMode>("\"Touchpad\"").unwrap(),
+            MouseMode::Automatic
+        );
     }
 }

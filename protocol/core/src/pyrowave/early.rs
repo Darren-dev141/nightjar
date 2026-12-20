@@ -10,7 +10,7 @@
 
 use alloc::vec::Vec;
 
-use super::{le32, Records, HEADER_BIT};
+use super::{HEADER_BIT, Records, le32};
 
 /// What [`EarlyPush::finish`] did with a frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

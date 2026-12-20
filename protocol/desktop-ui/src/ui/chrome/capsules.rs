@@ -1,7 +1,7 @@
 //! Top-bar search and PC capsules, hero action buttons, info chips, and controller button hints.
 
-use super::*;
 use super::super::spring;
+use super::*;
 
 fn search_shortcut_label(source: crate::input_source::InputSource) -> &'static str {
     // No key to name with no keyboard in hand (an Apple TV's remote).
@@ -19,13 +19,7 @@ fn search_shortcut_label(source: crate::input_source::InputSource) -> &'static s
 }
 
 impl Launcher {
-    pub(super) fn search_capsule(
-        &mut self,
-        ui: &mut Ui,
-        rect: Rect,
-        folded: bool,
-        sense: Sense,
-    ) {
+    pub(super) fn search_capsule(&mut self, ui: &mut Ui, rect: Rect, folded: bool, sense: Sense) {
         const ICON: f32 = 19.0;
         let ctx = ui.ctx().clone();
         let r = t::RADIUS_CONTROL;
@@ -35,7 +29,11 @@ impl Launcher {
             extend(ui, out);
         }
         let response = ui.interact(rect, Id::unique("top-search-button"), sense);
-        let response = if folded { response.on_hover_text(tr("Search")) } else { response };
+        let response = if folded {
+            response.on_hover_text(tr("Search"))
+        } else {
+            response
+        };
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Search")));
         self.focus_chrome(&response, "top-search");
         let feel = glass::feel(&ctx, &response, 1.0, 1.0);
@@ -90,7 +88,7 @@ impl Launcher {
     pub(super) fn power_capsule(&mut self, ui: &mut Ui, rect: Rect, sense: Sense) {
         const ICON: f32 = 19.0;
         let ctx = ui.ctx().clone();
-        let r = BAR_H / 2.0;
+        let r = t::RADIUS_CONTROL;
         let mut out = Vec::new();
         glass::surface(&mut out, &ctx, rect, r, glass::Material::Chrome);
         extend(ui, out);
@@ -130,7 +128,11 @@ impl Launcher {
             _ => None,
         };
         page.and_then(|id| view.hosts.get(id))
-            .or_else(|| self.hero.as_ref().and_then(|hero| view.hosts.get(hero.host)))
+            .or_else(|| {
+                self.hero
+                    .as_ref()
+                    .and_then(|hero| view.hosts.get(hero.host))
+            })
             .or_else(|| {
                 view.hosts
                     .list
@@ -192,9 +194,10 @@ impl Launcher {
             return;
         };
         let ctx = ui.ctx().clone();
-        let r = rect.height() / 2.0;
-        ui.painter().rect_filled(rect, r, *SURFACE_HIGH);
-        ui.painter().rect_stroke(rect, r, Stroke::new(if high_contrast() { 2.0 } else { 1.0 }, *OUTLINE_VARIANT), egui::StrokeKind::Inside);
+        let r = t::RADIUS_CONTROL;
+        let mut bg = Vec::new();
+        glass::surface(&mut bg, &ctx, rect, r, glass::Material::Chrome);
+        extend(ui, bg);
         let response = ui.interact(rect, Id::unique("top-pc"), sense);
         let feel = glass::feel(&ctx, &response, 1.0, 1.0);
         hover_lift(ui, rect, r, feel);
@@ -206,29 +209,36 @@ impl Launcher {
                 format!("{}, {status}", host.display_name()),
             )
         });
-        let dot = pos2(rect.left() + if rect.width() < 96.0 { 14.0 } else { 20.5 }, rect.center().y);
+        let dot = pos2(
+            rect.left() + if rect.width() < 96.0 { 14.0 } else { 20.5 },
+            rect.center().y,
+        );
         let mut out = Vec::new();
         pc_dot(&mut out, &ctx, dot, host);
         extend(ui, out);
         let compact = rect.width() < 96.0;
         if !compact {
-        let mut job = egui::text::LayoutJob::simple_singleline(
-            host.display_name().to_owned(),
-            semibold(TAB_FONT),
-            *ON_SURFACE,
-        );
-        job.wrap = egui::text::TextWrapping::truncate_at_width((rect.width() - 74.0).min(PC_NAME_MAX));
-        let name = ui.painter().layout_job(job);
-        ui.painter().galley(
-            pos2(dot.x + 4.5 + 9.0, rect.center().y - name.size().y / 2.0),
-            name,
-            *ON_SURFACE,
-        );
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                host.display_name().to_owned(),
+                semibold(TAB_FONT),
+                *ON_SURFACE,
+            );
+            job.wrap =
+                egui::text::TextWrapping::truncate_at_width((rect.width() - 74.0).min(PC_NAME_MAX));
+            let name = ui.painter().layout_job(job);
+            ui.painter().galley(
+                pos2(dot.x + 4.5 + 9.0, rect.center().y - name.size().y / 2.0),
+                name,
+                *ON_SURFACE,
+            );
         } else {
             response.clone().on_hover_text(host.display_name());
         }
         let chevron = Rect::from_min_size(
-            pos2(rect.right() - if compact { 20.0 } else { 31.0 }, rect.center().y - 8.5),
+            pos2(
+                rect.right() - if compact { 20.0 } else { 31.0 },
+                rect.center().y - 8.5,
+            ),
             Vec2::splat(17.0),
         );
         icons::paint(ui.painter(), Icon::Down, chevron, *ON_SURFACE);
@@ -379,13 +389,13 @@ pub(in crate::ui) fn control_capsule(
     let galley = ui.painter().layout_job(job);
     let content_w = 19.0 + 8.0 + galley.size().x;
     let start_x = shown.center().x - content_w / 2.0;
-    let glyph = Rect::from_min_size(
-        pos2(start_x, shown.center().y - 9.5),
-        Vec2::splat(19.0),
-    );
+    let glyph = Rect::from_min_size(pos2(start_x, shown.center().y - 9.5), Vec2::splat(19.0));
     icons::paint(ui.painter(), icon, glyph, ink);
     ui.painter().galley(
-        pos2(glyph.right() + 8.0, shown.center().y - galley.size().y / 2.0),
+        pos2(
+            glyph.right() + 8.0,
+            shown.center().y - galley.size().y / 2.0,
+        ),
         galley,
         ink,
     );
@@ -439,13 +449,13 @@ pub(in crate::ui) fn danger_capsule(
     let galley = ui.painter().layout_job(job);
     let content_w = 19.0 + 8.0 + galley.size().x;
     let start_x = shown.center().x - content_w / 2.0;
-    let glyph = Rect::from_min_size(
-        pos2(start_x, shown.center().y - 9.5),
-        Vec2::splat(19.0),
-    );
+    let glyph = Rect::from_min_size(pos2(start_x, shown.center().y - 9.5), Vec2::splat(19.0));
     icons::paint(ui.painter(), icon, glyph, ink);
     ui.painter().galley(
-        pos2(glyph.right() + 8.0, shown.center().y - galley.size().y / 2.0),
+        pos2(
+            glyph.right() + 8.0,
+            shown.center().y - galley.size().y / 2.0,
+        ),
         galley,
         ink,
     );
@@ -601,10 +611,10 @@ impl Launcher {
             let place = ui.painter().add(egui::Shape::Noop);
             let shown = Frame::new()
                 .inner_margin(Margin {
-                    left: 6,
-                    right: 16,
-                    top: 5,
-                    bottom: 5,
+                    left: 10,
+                    right: 14,
+                    top: 6,
+                    bottom: 6,
                 })
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -657,7 +667,8 @@ mod tests {
         assert_eq!(page_margin(640.0), 24.0);
         assert_eq!(page_margin(3840.0), (3840.0 - CONTENT_MAX) / 2.0);
         assert_eq!(
-            search_shortcut_label(crate::input_source::InputSource::None), ""
+            search_shortcut_label(crate::input_source::InputSource::None),
+            ""
         );
         assert_eq!(
             search_shortcut_label(crate::input_source::InputSource::Keyboard),

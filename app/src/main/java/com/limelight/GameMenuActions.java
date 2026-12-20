@@ -152,6 +152,74 @@ final class GameMenuActions {
         hostActions.toggleMicrophoneMute();
     }
 
+    /** Applies client-side local stream volume (0..100%) on the active Android audio renderer. */
+    void setLocalStreamVolume(int pct) {
+        int clamped = Math.max(0, Math.min(100, pct));
+        game.localStreamVolumePct = clamped;
+        if (clamped > 0 && game.localStreamMuted) {
+            game.localStreamMuted = false;
+        }
+        com.limelight.binding.audio.AndroidAudioRenderer audio = game.audioRenderer;
+        if (audio != null) {
+            audio.setLocalVolume(clamped / 100f);
+            audio.setLocalMuted(game.localStreamMuted);
+        }
+    }
+
+    /** Toggles client-side local stream mute without touching host-side volume. */
+    void toggleLocalStreamMute() {
+        game.localStreamMuted = !game.localStreamMuted;
+        com.limelight.binding.audio.AndroidAudioRenderer audio = game.audioRenderer;
+        if (audio != null) {
+            audio.setLocalMuted(game.localStreamMuted);
+        }
+    }
+
+    /** Captures the pure video surface into Pictures/Nightjar (Control Center is closed before capture). */
+    void captureStreamScreenshot() {
+        if (!game.foreground || !game.connected || game.isFinishing() || game.isDestroyed()) {
+            return;
+        }
+        if (!StreamScreenshot.isSupported()) {
+            game.messages.alert(R.string.stream_screenshot_failed, Toast.LENGTH_SHORT);
+            return;
+        }
+        com.limelight.ui.StreamView renderView = game.renderView != null ? game.renderView : game.streamView;
+        int viewW = renderView != null ? renderView.getWidth() : 0;
+        int viewH = renderView != null ? renderView.getHeight() : 0;
+        int[] size = StreamScreenshot.targetSize(game.streamWidth, game.streamHeight, viewW, viewH);
+        if (size == null) {
+            game.messages.alert(R.string.stream_screenshot_failed, Toast.LENGTH_SHORT);
+            return;
+        }
+        android.view.Surface surface = game.videoSurface;
+        if ((surface == null || !surface.isValid()) && renderView != null && renderView.getSurfaceView() != null) {
+            surface = renderView.getSurfaceView().getHolder().getSurface();
+        }
+        android.view.TextureView textureView = renderView != null ? renderView.getTextureView() : null;
+        String appLabel = game.appName != null ? game.appName : (game.app != null ? game.app.getAppName() : null);
+        int generation = game.foregroundGeneration;
+        StreamScreenshot.capture(game, surface, textureView, size[0], size[1], appLabel,
+                new StreamScreenshot.Callback() {
+                    @Override public void onSaved(String filename) {
+                        if (game.isFinishing() || game.isDestroyed()) return;
+                        if (game.foreground && generation == game.foregroundGeneration) {
+                            game.messages.alert(R.string.stream_screenshot_saved, Toast.LENGTH_SHORT);
+                        } else {
+                            Toast.makeText(game.getApplicationContext(),
+                                    R.string.stream_screenshot_saved, Toast.LENGTH_SHORT).show();
+                        }
+                    }
+
+                    @Override public void onFailed(String reason) {
+                        if (game.isFinishing() || game.isDestroyed()) return;
+                        if (game.foreground && generation == game.foregroundGeneration) {
+                            game.messages.alert(R.string.stream_screenshot_failed, Toast.LENGTH_SHORT);
+                        }
+                    }
+                });
+    }
+
     /** The controller quit combo: leaves the stream like the menu's Disconnect. */
     void leaveStreamFromController() {
         if (!game.foreground || game.isFinishing()) {
@@ -188,6 +256,8 @@ final class GameMenuActions {
         game.overlays.dismissStreamMenuHint(true);
         // The audio switches show the host's state as it is now, so they appear once it answers.
         hostActions.resetHostAudio();
+        hostActions.resetPrivacyCurtain();
+        hostActions.resetSessionDisplays();
         hostActions.quickSuspend.forget();
         streamMenuSheet = new com.limelight.ui.StreamMenu(game, this::streamMenuOptions, this::onStreamMenuItem,
                 hostActions.nativeMenuController(), menuShortcuts, menuSession);
@@ -196,6 +266,8 @@ final class GameMenuActions {
         showStreamDialog(streamMenuSheet.sheet());
         if (byController) streamMenuSheet.sheet().focusFirstActionFromController();
         hostActions.refreshHostAudio();
+        hostActions.refreshPrivacyCurtain();
+        hostActions.refreshSessionDisplays();
         hostActions.quickSuspend.refresh();
     }
 
@@ -332,6 +404,22 @@ final class GameMenuActions {
         options.encoderLoad = game.overlays.encoderLoad();
         options.dvr = game.streamDvr;
         options.hostUpdateVersion = com.limelight.computers.HostMenu.streamUpdateOffer(game.conn.getHostDetails());
+        options.privacyCurtainOffered = hostActions.offersPrivacyCurtain();
+        options.privacyCurtainStatus = hostActions.privacyCurtainStatus();
+        options.privacyCurtainUnread = hostActions.privacyCurtainUnread();
+        options.privacyCurtainBusy = hostActions.privacyCurtainBusy();
+        boolean mediaStream = game.app.getRole() != com.limelight.nvstream.http.NvApp.Role.INPUT_ONLY;
+        if (mediaStream && game.audioRenderer != null) {
+            options.streamVolumePct = game.localStreamVolumePct;
+            options.streamAudioMuted = game.localStreamMuted;
+            options.streamVolumeSupported = game.audioRenderer.supportsLocalGain();
+            options.streamVolumeChange = this::setLocalStreamVolume;
+            options.streamMuteAvailable = true;
+        }
+        if (hostActions.offersMonitorSwitch()) {
+            options.monitorDisplays = hostActions.sessionDisplays();
+        }
+        options.screenshotAvailable = mediaStream && StreamScreenshot.isSupported();
         // Open feature-gated Control Center cards strictly from HostCapabilities.
         java.util.Set<String> gates = new java.util.HashSet<>();
         if (options.dvr != null) gates.add("stream_dvr");
@@ -358,6 +446,8 @@ final class GameMenuActions {
             case MICROPHONE: hostActions.toggleMicrophoneMute(); return;
             case NIGHT_MODE: hostActions.toggleHostAudio(com.limelight.nativeapi.NativeCapabilities.NIGHT_MODE); return;
             case HEADPHONE_SURROUND: hostActions.toggleHostAudio(com.limelight.nativeapi.NativeCapabilities.HEADPHONE_SURROUND); return;
+            case PRIVACY_CURTAIN: hostActions.cyclePrivacyCurtain(); return;
+            case STREAM_MUTE: toggleLocalStreamMute(); return;
             default: break;
         }
         Runnable action = null;
@@ -409,6 +499,8 @@ final class GameMenuActions {
             case HOST_STATUS: action = hostActions::refreshHostStatus; break;
             case HOST_MENU: action = hostActions::openHostMenu; break;
             case UPDATE_HOST: action = this::confirmUpdateHost; break;
+            case SWITCH_DISPLAY: action = hostActions::showSwitchDisplayPicker; break;
+            case SCREENSHOT: action = this::captureStreamScreenshot; break;
             case SUSPEND_GAME:
             case RESUME_GAME: action = () -> hostActions.quickSuspend.choose(item); break;
             case SAVE_CLIP:

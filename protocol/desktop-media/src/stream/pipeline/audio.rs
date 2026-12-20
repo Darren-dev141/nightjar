@@ -11,9 +11,139 @@ use crate::media;
 use nightjar_core::session::{self, AudioRenderer, AudioSetup};
 use sdl3_sys::everything::*;
 
+/// Computes the effective linear playback gain in `0.0..=1.0` from atomic `f32` bits and mute flag.
+/// Non-finite values fall back to unity (`1.0`).
+pub(crate) fn effective_stream_gain(gain_bits: u32, muted: bool) -> f32 {
+    if muted {
+        return 0.0;
+    }
+    let gain = f32::from_bits(gain_bits);
+    if gain.is_finite() {
+        gain.clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
+}
+
+/// Copies and scales `src` by `gain` into `dst` (reusing `dst`'s pre-reserved capacity).
+fn scale_pcm_into(src: &[f32], gain: f32, dst: &mut Vec<f32>) {
+    dst.clear();
+    dst.reserve(src.len());
+    if gain <= 0.0 {
+        dst.resize(src.len(), 0.0);
+    } else if (gain - 1.0).abs() <= f32::EPSILON {
+        dst.extend_from_slice(src);
+    } else {
+        dst.extend(src.iter().map(|&s| s * gain));
+    }
+}
+
+/// Downmixes interleaved float PCM frames into mono `i16` samples for DualSense Audio-to-Haptics,
+/// respecting local stream gain/mute so muting stream audio silences Audio-to-Haptics (`0` frames).
+fn downmix_haptics_mono(
+    active: &[f32],
+    channels: usize,
+    local_gain: f32,
+    out: &mut [i16],
+) -> usize {
+    if local_gain <= 0.0 || channels == 0 || out.is_empty() {
+        return 0;
+    }
+    let frames = active.len() / channels;
+    let max_frames = out.len().min(frames);
+    let dst = &mut out[..max_frames];
+    #[inline(always)]
+    fn quantize(mix: f32, gain: f32) -> i16 {
+        let s = mix * gain;
+        let clamped = if s >= -1.0 {
+            if s <= 1.0 { s } else { 1.0 }
+        } else if s < -1.0 {
+            -1.0
+        } else {
+            0.0
+        };
+        // SAFETY: `clamped` is finite and in `-1.0..=1.0`, so `clamped * 32767.0` fits in `i32`/`i16`.
+        (unsafe { (clamped * 32767.0).to_int_unchecked::<i32>() }) as i16
+    }
+    match channels {
+        1 => {
+            for (slot, &s) in dst.iter_mut().zip(active) {
+                *slot = quantize(s, local_gain);
+            }
+        }
+        2 => {
+            for (slot, &[l, r]) in dst.iter_mut().zip(active.as_chunks::<2>().0) {
+                *slot = quantize((l + r) * 0.5, local_gain);
+            }
+        }
+        3 => {
+            for (slot, &[c0, c1, c2]) in dst.iter_mut().zip(active.as_chunks::<3>().0) {
+                *slot = quantize((c0 + c1 + c2) / 3.0, local_gain);
+            }
+        }
+        4 => {
+            for (slot, &[c0, c1, c2, c3]) in dst.iter_mut().zip(active.as_chunks::<4>().0) {
+                *slot = quantize((c0 + c1 + c2 + c3) * 0.25, local_gain);
+            }
+        }
+        6 => {
+            for (slot, &f) in dst.iter_mut().zip(active.as_chunks::<6>().0) {
+                *slot = quantize((f[0] + f[1]) * 0.5 + f[2] / 3.0 + f[3] * 1.5, local_gain);
+            }
+        }
+        8 => {
+            for (slot, &f) in dst.iter_mut().zip(active.as_chunks::<8>().0) {
+                *slot = quantize((f[0] + f[1]) * 0.5 + f[2] / 3.0 + f[3] * 1.5, local_gain);
+            }
+        }
+        _ => {
+            for (slot, frame) in dst.iter_mut().zip(active.chunks_exact(channels)) {
+                // Standard Moonlight surround order (5.1/7.1/7.1.4): FL(0), FR(1), C(2), LFE(3)...
+                *slot = quantize(
+                    (frame[0] + frame[1]) * 0.5 + frame[2] / 3.0 + frame[3] * 1.5,
+                    local_gain,
+                );
+            }
+        }
+    }
+    max_frames
+}
+
+/// Minimum reusable PCM scratch capacity (samples) reserved outside locks for non-unity
+/// 48 kHz controller headphone scaling (60 ms max Opus/PCM frame * channel count).
+const HEADPHONE_SCRATCH_MIN_FRAMES: usize = 2880;
+
 /// Windows 7.1.4 WASAPI exclusive/shared mixer runs at 48 kHz.
 #[cfg(any(windows, test))]
 const WASAPI_RATE: u32 = 48_000;
+
+/// DualSense USB headphone audio opens at a fixed 48 kHz; bypass Hi-Res PCM rates to the main
+/// sink so audio never plays pitch-shifted or overflows the controller queue (matching Android).
+const CONTROLLER_HEADPHONE_RATE: u32 = 48_000;
+
+fn supports_controller_headphones(sample_rate: u32) -> bool {
+    sample_rate == CONTROLLER_HEADPHONE_RATE
+}
+
+/// Applies the `false -> true` / `true -> false` external-routing transitions for one packet so
+/// `sink.clear()` runs only on entry and `playout.stop()` runs only on exit, preserving Opus PLC
+/// fade state across consecutive lost packets while routed.
+fn apply_external_route_transition(
+    playout: &mut Playout,
+    was_routed: bool,
+    routed: bool,
+    mut clear_sink: impl FnMut(),
+) {
+    if routed {
+        if !was_routed {
+            playout.set_external_routed(true);
+            clear_sink();
+        }
+    } else if was_routed {
+        playout.set_external_routed(false);
+        playout.stop();
+    }
+}
 
 /// What decodes each packet into interleaved `f32` frames at the sink sample rate.
 pub(in crate::stream) enum AudioDecoder {
@@ -80,18 +210,17 @@ impl AudioDecoder {
                 };
                 let frame_bytes = ch * 3;
                 let frames = (bytes.len() / frame_bytes).min(max_frames);
-                for (i, chunk) in bytes[..frames * frame_bytes]
-                    .as_chunks::<3>()
-                    .0
-                    .iter()
-                    .enumerate()
+                const INV_S24: f32 = 1.0 / 8_388_608.0;
+                for (dst, &chunk) in pcm
+                    .iter_mut()
+                    .zip(bytes[..frames * frame_bytes].as_chunks::<3>().0)
                 {
                     let raw = (i32::from(chunk[0])
                         | (i32::from(chunk[1]) << 8)
                         | (i32::from(chunk[2]) << 16))
                         << 8
                         >> 8;
-                    pcm[i] = (raw as f32) / 8_388_608.0;
+                    *dst = (raw as f32) * INV_S24;
                 }
                 frames as i32
             }
@@ -397,6 +526,18 @@ pub struct Audio {
     /// Scratch list of upgraded controller headphone sinks, reused across `play` calls so we
     /// snapshot `shared.controller_audio` before taking the `sink` or `playout` locks.
     controller_sinks: Vec<Arc<Mutex<crate::controller_audio::Playback>>>,
+    /// Reusable PCM buffer for controller-headphone capture/gain scaling, pre-reserved outside
+    /// both SDL output and playout locks to avoid per-packet allocations under real-time locks.
+    headphone_pcm_scratch: Vec<f32>,
+    /// Reusable packed stereo `s16le` downmix buffer fed to controller headphone sinks outside
+    /// both SDL output and playout locks.
+    headphone_s16le_scratch: Vec<u8>,
+    /// Reusable mono `i16` scratch buffer for Audio-to-Haptics (lazily sized outside locks only
+    /// when Audio-to-Haptics is enabled, avoiding a 3840-byte stack zero-init per 5 ms packet).
+    haptics_mono_scratch: Vec<i16>,
+    /// Last effective linear gain (`f32::to_bits()`) applied to `self.stream` via
+    /// `SDL_SetAudioStreamGain`, avoiding any FFI call when unmuted at unity (`1.0`).
+    last_sdl_gain_bits: u32,
 }
 
 // SAFETY: SDL audio streams are thread-safe; the pointers are used by the audio thread and
@@ -421,7 +562,33 @@ impl Audio {
             callback: std::ptr::null(),
             no_output_noted: false,
             controller_sinks: Vec::new(),
+            headphone_pcm_scratch: Vec::new(),
+            headphone_s16le_scratch: Vec::new(),
+            haptics_mono_scratch: Vec::new(),
+            last_sdl_gain_bits: 1.0_f32.to_bits(),
         }
+    }
+
+    /// Reads the current effective local playback gain from `shared.stream_gain` / `stream_muted`.
+    fn current_local_gain(&self) -> f32 {
+        effective_stream_gain(
+            self.shared.stream_gain.load(Ordering::Relaxed),
+            self.shared.stream_muted.load(Ordering::Relaxed),
+        )
+    }
+
+    /// Applies local playback gain to the active SDL audio stream when it differs from the last
+    /// applied value. Must be called without holding `StreamLock`. Zero overhead when unchanged at `1.0`.
+    fn sync_sdl_gain(&mut self) -> f32 {
+        let gain = self.current_local_gain();
+        let bits = gain.to_bits();
+        if !self.stream.is_null() && bits != self.last_sdl_gain_bits {
+            // SAFETY: `self.stream` is live on this audio thread and unlocked here.
+            if unsafe { SDL_SetAudioStreamGain(self.stream, gain) } {
+                self.last_sdl_gain_bits = bits;
+            }
+        }
+        gain
     }
 
     /// A failed output open: logged as before, and said once per stream as a toast (the
@@ -491,6 +658,8 @@ impl Audio {
             }
             SDL_ResumeAudioStreamDevice(self.stream);
         }
+        self.last_sdl_gain_bits = 1.0_f32.to_bits();
+        self.sync_sdl_gain();
         self.shared
             .counters
             .audio_channels
@@ -601,7 +770,12 @@ impl Audio {
                     playout_frame_samples,
                     period,
                 )));
-                lock(&output.queue).playout = Some(playout.clone());
+                {
+                    let mut q = lock(&output.queue);
+                    q.playout = Some(playout.clone());
+                    q.stream_gain = self.shared.stream_gain.clone();
+                    q.stream_muted = self.shared.stream_muted.clone();
+                }
                 eprintln!(
                     "nightjar: audio: 7.1.4 through WASAPI ({} Hz -> {} Hz), {} frames a period",
                     self.sample_rate, WASAPI_RATE, period
@@ -641,7 +815,7 @@ impl Audio {
             .max(48_000)
     }
 
-    fn play_locked(&self, packet: Option<&[u8]>, playout: &Arc<Mutex<Playout>>) {
+    fn play_locked(&mut self, packet: Option<&[u8]>, playout: &Arc<Mutex<Playout>>) {
         enum LogNote {
             Burst {
                 queued_ms: f64,
@@ -653,8 +827,39 @@ impl Audio {
                 queued_ms: f64,
             },
         }
+        // Apply local stream gain / quick-mute outside `StreamLock` (zero overhead at unity 1.0).
+        let local_gain = self.sync_sdl_gain();
+        // Query controller-headphone routing and pre-reserve reusable scratch buffers OUTSIDE both
+        // SDL output and playout locks so `controller_sinks` mutexes are never nested inside
+        // `StreamLock` or `Playout`.
+        let rate_hint = self.sink_sample_rate().max(1);
+        let can_route_external =
+            supports_controller_headphones(rate_hint) && !self.controller_sinks.is_empty();
+        let any_controller_routed =
+            can_route_external && self.controller_sinks.iter().any(|h| lock(h).is_routed());
+        if any_controller_routed {
+            let min_samples = HEADPHONE_SCRATCH_MIN_FRAMES * self.channels.max(2);
+            if self.headphone_pcm_scratch.capacity() < min_samples {
+                let extra = min_samples - self.headphone_pcm_scratch.len();
+                self.headphone_pcm_scratch.reserve(extra);
+            }
+            let min_bytes = HEADPHONE_SCRATCH_MIN_FRAMES * 4;
+            if self.headphone_s16le_scratch.capacity() < min_bytes {
+                let extra = min_bytes - self.headphone_s16le_scratch.len();
+                self.headphone_s16le_scratch.reserve(extra);
+            }
+        }
+        let mut headphone_scratch = std::mem::take(&mut self.headphone_pcm_scratch);
+        headphone_scratch.clear();
+        let mut headphone_s16le_scratch = std::mem::take(&mut self.headphone_s16le_scratch);
+        let mut headphone_channels = 0usize;
         let mut log_note: Option<LogNote> = None;
-        let mut haptics_mono = [0i16; 1920];
+        let audio_haptics_enabled =
+            self.shared.audio_haptics_enabled.load(Ordering::Relaxed) && local_gain > 0.0;
+        if audio_haptics_enabled && self.haptics_mono_scratch.len() < 1920 {
+            self.haptics_mono_scratch.resize(1920, 0);
+        }
+        let mut haptics_mono = std::mem::take(&mut self.haptics_mono_scratch);
         let mut haptics_frames = 0usize;
         {
             // The output's lock first, as SDL takes it before calling `conceal`.
@@ -663,10 +868,17 @@ impl Audio {
             playout.set_muted(self.shared.background_muted.load(Ordering::Relaxed));
             let channels = playout.channels();
             let bytes_per_sample = 4 * channels as i32;
+            let rate = self.sink_sample_rate().max(1);
+            let can_route_external =
+                supports_controller_headphones(rate) && !self.controller_sinks.is_empty();
+            if !can_route_external && playout.is_external_routed() {
+                playout.set_external_routed(false);
+                playout.stop();
+            }
+            let was_routed = playout.is_external_routed();
             let queued = sink.queued();
             let fed = playout.packet(packet, (queued / bytes_per_sample) as usize);
             let counters = &self.shared.counters;
-            let rate = self.sink_sample_rate().max(1);
             let bytes_per_us = f64::from(rate) * f64::from(bytes_per_sample) / 1_000_000.0;
             counters
                 .audio_queued_us
@@ -706,41 +918,37 @@ impl Audio {
             };
             if let Some(lead) = lead {
                 let pcm = playout.pcm();
-                if self.shared.audio_haptics_enabled.load(Ordering::Relaxed) && channels > 0 {
+                if audio_haptics_enabled && channels > 0 {
                     let active = &pcm[lead * channels..];
-                    let frames = active.len() / channels;
-                    let max_frames = haptics_mono.len().min(frames);
-                    for (dst, frame) in haptics_mono[..max_frames]
-                        .iter_mut()
-                        .zip(active.chunks_exact(channels))
-                    {
-                        let sample = match channels {
-                            1 => frame[0],
-                            2 => (frame[0] + frame[1]) * 0.5,
-                            3 => (frame[0] + frame[1] + frame[2]) / 3.0,
-                            4 => (frame[0] + frame[1] + frame[2] + frame[3]) * 0.25,
-                            _ => {
-                                // Standard Moonlight surround order (5.1/7.1/7.1.4): FL(0), FR(1), C(2), LFE(3)...
-                                (frame[0] + frame[1]) * 0.5 + frame[2] / 3.0 + frame[3] * 1.5
-                            }
-                        };
-                        *dst = (sample.clamp(-1.0, 1.0) * 32767.0) as i16;
-                    }
-                    haptics_frames = max_frames;
+                    haptics_frames =
+                        downmix_haptics_mono(active, channels, local_gain, &mut haptics_mono);
                 }
-                let mut routed = false;
-                for headphones in &self.controller_sinks {
-                    routed |= lock(headphones).headphones(&pcm[lead * channels..], channels);
-                }
+                let routed = can_route_external && any_controller_routed && channels > 0;
                 if routed {
-                    playout.stop();
-                    sink.clear();
+                    let active = &pcm[lead * channels..];
+                    scale_pcm_into(active, local_gain, &mut headphone_scratch);
+                    headphone_channels = channels;
                     counters.audio_queued_us.store(0, Ordering::Relaxed);
                 } else if !sink.is_none() {
                     sink.put(pcm);
                 }
+                apply_external_route_transition(&mut playout, was_routed, routed, || sink.clear());
             }
         }
+        // Downmix once and feed controller headphone sinks outside both SDL output and playout
+        // locks (zero lock nesting, zero steady-state allocations).
+        if headphone_channels > 0 && !headphone_scratch.is_empty() {
+            crate::controller_audio::downmix_stereo_s16le(
+                &headphone_scratch,
+                headphone_channels,
+                &mut headphone_s16le_scratch,
+            );
+            for headphones in &self.controller_sinks {
+                lock(headphones).headphones_s16le(&headphone_s16le_scratch);
+            }
+        }
+        self.headphone_pcm_scratch = headphone_scratch;
+        self.headphone_s16le_scratch = headphone_s16le_scratch;
         // Perform non-blocking ring push and stderr logging outside SDL's audio stream and
         // playout locks so real-time audio callbacks never stall behind I/O.
         if haptics_frames > 0 {
@@ -751,6 +959,7 @@ impl Audio {
                 sample_rate,
             );
         }
+        self.haptics_mono_scratch = haptics_mono;
         match log_note {
             Some(LogNote::Burst {
                 queued_ms,
@@ -1009,6 +1218,8 @@ impl AudioRenderer for Audio {
             }
             SDL_ResumeAudioStreamDevice(self.stream);
         }
+        self.last_sdl_gain_bits = 1.0_f32.to_bits();
+        self.sync_sdl_gain();
         self.shared
             .counters
             .audio_channels
@@ -1030,7 +1241,9 @@ impl AudioRenderer for Audio {
         // Snapshot controller sinks before acquiring `sink`/`playout` locks so we never hold
         // audio playout/stream locks across `shared.controller_audio`.
         self.controller_sinks.clear();
-        if self.shared.controller_audio.has_any() {
+        if supports_controller_headphones(self.sink_sample_rate())
+            && self.shared.controller_audio.has_any()
+        {
             let guard = lock(&self.shared.controller_audio);
             self.controller_sinks
                 .extend(guard.iter().filter_map(std::sync::Weak::upgrade));
@@ -1269,6 +1482,124 @@ mod drop_tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn controller_headphones_guard_only_routes_48khz_streams() {
+        assert!(supports_controller_headphones(48_000));
+        for rate in [44_100, 88_200, 96_000, 176_400, 192_000] {
+            assert!(
+                !supports_controller_headphones(rate),
+                "{rate} Hz Hi-Res PCM must bypass 48 kHz DualSense USB headphones"
+            );
+        }
+    }
+
+    #[test]
+    fn external_route_transitions_clear_once_on_entry_and_stop_only_on_exit() {
+        let mut playout = Playout::new(AudioDecoder::Pcm { channels: 2 }, 5, 480);
+        let pkt: Vec<u8> = (0..480).flat_map(|_| 8192i16.to_le_bytes()).collect();
+        assert!(matches!(
+            playout.packet(Some(&pkt), 0),
+            Fed::Play { lead: 480, .. }
+        ));
+
+        // false -> true: clears main sink once, marks playout externally routed without stopping.
+        let mut clears = 0usize;
+        apply_external_route_transition(&mut playout, false, true, || clears += 1);
+        assert_eq!(clears, 1);
+        assert!(playout.is_external_routed());
+
+        // true -> true across steady packets and lost packets: never clears main sink again.
+        for _ in 0..5 {
+            assert_eq!(
+                playout.packet(None, 0),
+                Fed::Play {
+                    lead: 0,
+                    underrun: false,
+                }
+            );
+            apply_external_route_transition(&mut playout, true, true, || clears += 1);
+        }
+        assert_eq!(
+            clears, 1,
+            "steady external routing must not clear sink per packet"
+        );
+        assert!(playout.is_external_routed());
+        assert!(playout.starve(480).is_empty());
+
+        // true -> false: stops playout once so main sink restarts with fresh silence lead.
+        apply_external_route_transition(&mut playout, true, false, || clears += 1);
+        assert_eq!(clears, 1);
+        assert!(!playout.is_external_routed());
+        assert_eq!(
+            playout.packet(Some(&pkt), 0),
+            Fed::Play {
+                lead: 480,
+                underrun: false,
+            }
+        );
+    }
+
+    #[test]
+    fn effective_stream_gain_clamps_mutes_and_handles_non_finite() {
+        assert_eq!(effective_stream_gain(1.0_f32.to_bits(), false), 1.0);
+        assert_eq!(effective_stream_gain(0.5_f32.to_bits(), false), 0.5);
+        assert_eq!(effective_stream_gain(0.0_f32.to_bits(), false), 0.0);
+        assert_eq!(effective_stream_gain(2.5_f32.to_bits(), false), 1.0);
+        assert_eq!(effective_stream_gain((-0.4_f32).to_bits(), false), 0.0);
+        assert_eq!(effective_stream_gain(f32::NAN.to_bits(), false), 1.0);
+        assert_eq!(effective_stream_gain(f32::INFINITY.to_bits(), false), 1.0);
+        // Mute overrides any stored gain cleanly.
+        assert_eq!(effective_stream_gain(1.0_f32.to_bits(), true), 0.0);
+        assert_eq!(effective_stream_gain(0.75_f32.to_bits(), true), 0.0);
+
+        let mut dst = Vec::new();
+        scale_pcm_into(&[0.5, -0.5, 1.0], 0.5, &mut dst);
+        assert_eq!(dst, [0.25, -0.25, 0.5]);
+        scale_pcm_into(&[0.5, -0.5, 1.0], 0.0, &mut dst);
+        assert_eq!(dst, [0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn audio_haptics_downmix_silences_when_muted_and_scales_with_local_gain() {
+        let pcm = [0.8f32, 0.4, -0.6, -0.2];
+        let mut out = [999i16; 4];
+
+        // Muted (local_gain <= 0.0) writes 0 frames so audio_haptics_ring is skipped.
+        assert_eq!(downmix_haptics_mono(&pcm, 2, 0.0, &mut out), 0);
+        assert_eq!(downmix_haptics_mono(&pcm, 2, -0.5, &mut out), 0);
+
+        // Unity gain writes full stereo downmix: (0.8+0.4)/2 = 0.6, (-0.6-0.2)/2 = -0.4.
+        let n_unity = downmix_haptics_mono(&pcm, 2, 1.0, &mut out);
+        assert_eq!(n_unity, 2);
+        assert!((i32::from(out[0]) - (0.6 * 32767.0) as i32).abs() <= 1);
+        assert!((i32::from(out[1]) - (-0.4 * 32767.0) as i32).abs() <= 1);
+
+        // Half gain scales haptics amplitude cleanly by 0.5.
+        let n_half = downmix_haptics_mono(&pcm, 2, 0.5, &mut out);
+        assert_eq!(n_half, 2);
+        assert!((i32::from(out[0]) - (0.3 * 32767.0) as i32).abs() <= 1);
+        assert!((i32::from(out[1]) - (-0.2 * 32767.0) as i32).abs() <= 1);
+    }
+
+    #[test]
+    fn headphone_pcm_scratch_reuses_reserved_allocation_across_packets() {
+        let mut scratch = Vec::with_capacity(HEADPHONE_SCRATCH_MIN_FRAMES * 2);
+        let initial_ptr = scratch.as_ptr();
+        let initial_cap = scratch.capacity();
+
+        let packet = vec![0.5f32; 480];
+        for gain in [0.5f32, 0.25, 0.0, 0.8] {
+            scale_pcm_into(&packet, gain, &mut scratch);
+            assert_eq!(scratch.len(), packet.len());
+            assert_eq!(
+                scratch.as_ptr(),
+                initial_ptr,
+                "reusable headphone scratch must not reallocate under audio/playout locks"
+            );
+            assert_eq!(scratch.capacity(), initial_cap);
         }
     }
 }

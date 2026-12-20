@@ -156,8 +156,8 @@ pub fn rescale_stick_deadzone(
 /// out-of-range axes instead of wrapping modulo 65536.
 pub fn scale_stick(x: f32, y: f32) -> (i16, i16) {
     let clamp_axis = |v: f32| {
-        ((v.clamp(-1.0, 1.0) * STICK_SCALE) as i32)
-            .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16
+        ((v.clamp(-1.0, 1.0) * STICK_SCALE) as i32).clamp(i32::from(i16::MIN), i32::from(i16::MAX))
+            as i16
     };
     (clamp_axis(x), clamp_axis(-y))
 }

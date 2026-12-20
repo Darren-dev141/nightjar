@@ -37,6 +37,10 @@ final class ControllerStudioInput {
     private String key;
     final ControllerAxisMap.Report output = new ControllerAxisMap.Report();
     float stickTravel;
+    /** Raw pre-deadzone stick coordinates (`-1..1`, Y positive down matching Android/touch) and triggers (`0..1`). */
+    float rawLx, rawLy, rawRx, rawRy, rawLt, rawRt;
+    /** Which stick (`0` = left, `1` = right) currently drives {@link #stickTravel}. */
+    int activeStick;
 
     ControllerStudioInput(Context context) {
         this.context = context;
@@ -47,6 +51,9 @@ final class ControllerStudioInput {
         hasAxes = false;
         usb = hat = 0;
         x = y = rx = ry = lt = rt = 0;
+        rawLx = rawLy = rawRx = rawRy = rawLt = rawRt = 0;
+        stickTravel = 0;
+        activeStick = 0;
     }
 
     void reload(String deviceKey) {
@@ -103,6 +110,10 @@ final class ControllerStudioInput {
 
     void removed(int id) {
         if (selected(id)) reload(null);
+    }
+
+    InputDevice activeDevice() {
+        return activeDevice;
     }
 
     boolean key(KeyEvent event) {
@@ -162,6 +173,15 @@ final class ControllerStudioInput {
 
     /** Test touch input is transient. A finger never changes or releases a hardware key. */
     void update(int inner, int outer, int triggerZone, boolean swap, int touched, float tx, float ty) {
+        update(inner, outer, triggerZone, swap, touched, tx, ty, -1f);
+    }
+
+    /**
+     * Updates the live studio output from hardware, USB, diagram touch, or direct response-curve
+     * scrubbing ({@code curveScrub >= 0} drives a transient horizontal left-stick preview).
+     */
+    void update(int inner, int outer, int triggerZone, boolean swap, int touched, float tx, float ty,
+                float curveScrub) {
         // Touching a stick models its travel. L3/R3 come only from an actual click report.
         boolean stick = touched == KeyEvent.KEYCODE_BUTTON_THUMBL || touched == KeyEvent.KEYCODE_BUTTON_THUMBR;
         int touchButtons = stick ? 0 : ControllerTestModel.buttonFlag(touched);
@@ -177,6 +197,7 @@ final class ControllerStudioInput {
         float rightX = hasAxes ? calibration.normalizeRightX(rx) : 0;
         float rightY = hasAxes ? calibration.normalizeRightY(ry) : 0;
         if (touched == KeyEvent.KEYCODE_BUTTON_THUMBL) { lx = tx; ly = ty; }
+        else if (curveScrub >= 0f) { lx = Math.min(1f, curveScrub); ly = 0f; }
         if (touched == KeyEvent.KEYCODE_BUTTON_THUMBR) { rightX = tx; rightY = ty; }
         float left = touched == KeyEvent.KEYCODE_BUTTON_L2 ? tx : lt;
         float right = touched == KeyEvent.KEYCODE_BUTTON_R2 ? tx : rt;
@@ -185,7 +206,14 @@ final class ControllerStudioInput {
         if (layout.rightTrigger < 0 && touched != KeyEvent.KEYCODE_BUTTON_R2 &&
                 (flags & ControllerTestModel.RT_FLAG) != 0) right = 1;
         flags &= ~(ControllerTestModel.LT_FLAG | ControllerTestModel.RT_FLAG);
+        rawLx = lx;
+        rawLy = ly;
+        rawRx = rightX;
+        rawRy = rightY;
+        rawLt = Math.max(0f, Math.min(1f, left));
+        rawRt = Math.max(0f, Math.min(1f, right));
         float lm = (float) Math.hypot(lx, ly), rm = (float) Math.hypot(rightX, rightY);
+        activeStick = rm > lm ? 1 : 0;
         stickTravel = Math.min(1f, Math.max(lm, rm));
         if (stickTravel == 0 && left == 0 && right == 0) {
             axes.apply(flags, (byte) 0, (byte) 0, (short) 0, (short) 0, (short) 0, (short) 0, output);

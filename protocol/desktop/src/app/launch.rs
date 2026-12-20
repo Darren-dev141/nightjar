@@ -111,7 +111,10 @@ impl App {
     ) -> (bool, bool) {
         let base = !small && !mic_only && settings.vrr && fullscreen_like;
         let recovery_override = cfg!(target_os = "linux") && settings.steamos_dock_vrr_recovery;
-        (base && (tearing_supported || recovery_override), base && tearing_supported)
+        (
+            base && (tearing_supported || recovery_override),
+            base && tearing_supported,
+        )
     }
 
     /// Synchronizes the cached SteamOS Performance Overlay VRR warning with `vrr_for_launch`:
@@ -137,11 +140,8 @@ impl App {
     /// Recomputes a `LaunchPlan`'s effective VRR flag and pacing mode against `tearing_supported`
     /// without allowing opt-in dock-recovery flags to override an explicit negative probe.
     pub(crate) fn apply_plan_vrr_pacing(plan: &mut LaunchPlan, tearing_supported: bool) {
-        let (pacing, vrr) = stream::present::pacing_for(
-            &plan.settings,
-            tearing_supported,
-            plan.packed_modes != 0,
-        );
+        let (pacing, vrr) =
+            stream::present::pacing_for(&plan.settings, tearing_supported, plan.packed_modes != 0);
         plan.pacing = pacing;
         plan.vrr = vrr;
     }
@@ -159,10 +159,8 @@ impl App {
         let fullscreen_like = plan.settings.window_mode != config::WindowMode::Windowed
             || handheld::gamescope()
             || kms::active();
-        let vrr_for_launch = plan.vrr
-            && !plan.small_stream_input_only
-            && !plan.mic_only
-            && fullscreen_like;
+        let vrr_for_launch =
+            plan.vrr && !plan.small_stream_input_only && !plan.mic_only && fullscreen_like;
         if Self::sync_vrr_overlay_note(
             &mut self.steamos_vrr_overlay_note,
             vrr_for_launch,
@@ -343,7 +341,10 @@ impl App {
             return;
         }
         if from == LaunchFrom::Retry
-            && self.hosts.get(host_id).is_some_and(|host| retry_needs_apps(host, app_id, resume, kind))
+            && self
+                .hosts
+                .get(host_id)
+                .is_some_and(|host| retry_needs_apps(host, app_id, resume, kind))
         {
             self.hosts.load_apps(host_id);
         }
@@ -384,7 +385,10 @@ impl App {
             if let Some(cli) = self.cli.as_ref().filter(|cli| cli.host == host_id) {
                 cli.launch.options.apply(&mut settings);
             }
-            Some(stream::stream_mode(&settings, stream_display_of(self.window)))
+            Some(stream::stream_mode(
+                &settings,
+                stream_display_of(self.window),
+            ))
         });
         let view = ConnectingView {
             app: name

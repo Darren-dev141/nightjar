@@ -186,7 +186,13 @@ pub struct CompletedDecode {
 }
 
 impl CompletedDecode {
-    fn status(job_id: u64, surface: SurfaceKey, frame_number: u32, is_idr: bool, kind: DecodeOutcomeKind) -> Self {
+    fn status(
+        job_id: u64,
+        surface: SurfaceKey,
+        frame_number: u32,
+        is_idr: bool,
+        kind: DecodeOutcomeKind,
+    ) -> Self {
         Self {
             job_id,
             surface,
@@ -289,11 +295,7 @@ impl WorkDecodeWorker {
         is_idr: bool,
         bitstream: &[u8],
     ) -> bool {
-        let mut state = self
-            .shared
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.shutdown {
             return false;
         }
@@ -351,11 +353,7 @@ impl WorkDecodeWorker {
     }
 
     fn clear_surface(&self, surface: SurfaceKey) {
-        let mut state = self
-            .shared
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         let next = state
             .surface_epochs
             .get(&surface)
@@ -378,11 +376,7 @@ impl WorkDecodeWorker {
     }
 
     fn clear_all(&self) {
-        let mut state = self
-            .shared
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         state.global_epoch = state.global_epoch.wrapping_add(1);
         state.surface_epochs.clear();
         state.clear_all_decoders = true;
@@ -401,11 +395,7 @@ impl WorkDecodeWorker {
     }
 
     fn return_spare_frame(&self, surface: SurfaceKey, mut frame: DecodedWorkFrame) {
-        let mut state = self
-            .shared
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.shutdown {
             frame.wipe();
             return;
@@ -419,11 +409,7 @@ impl WorkDecodeWorker {
 impl Drop for WorkDecodeWorker {
     fn drop(&mut self) {
         {
-            let mut state = self
-                .shared
-                .state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
             state.shutdown = true;
             state.global_epoch = state.global_epoch.wrapping_add(1);
             state.surface_epochs.clear();
@@ -558,9 +544,7 @@ fn run_decode_worker(shared: Arc<DecodeWorkerShared>) {
                     frame.wipe();
                 }
                 drop_stale_decoder = true;
-            } else if ok
-                && let Some(frame) = reuse_frame.take()
-            {
+            } else if ok && let Some(frame) = reuse_frame.take() {
                 let entry = MailboxEntry {
                     job_id: job.job_id,
                     global_epoch: job.global_epoch,
@@ -576,10 +560,8 @@ fn run_decode_worker(shared: Arc<DecodeWorkerShared>) {
                         DecodeOutcomeKind::Superseded,
                     ));
                     // Recycle the replaced frame's buffers instead of reallocating next frame.
-                    let recycled = std::mem::replace(
-                        &mut prev.frame,
-                        empty_work_frame(job.surface),
-                    );
+                    let recycled =
+                        std::mem::replace(&mut prev.frame, empty_work_frame(job.surface));
                     if let Some(mut old_spare) = state.spare_frames.insert(job.surface, recycled) {
                         old_spare.wipe();
                     }
@@ -624,13 +606,8 @@ fn open_work_decoder(codec: Codec, allow_hw: bool) -> Result<(VideoDecoder, bool
             })
             .collect();
         if !order.is_empty()
-            && let Ok(decoder) = VideoDecoder::open_any(
-                codec,
-                Pictures::default(),
-                order,
-                false,
-                |_hw, _why| {},
-            )
+            && let Ok(decoder) =
+                VideoDecoder::open_any(codec, Pictures::default(), order, false, |_hw, _why| {})
         {
             return Ok((decoder, true));
         }
@@ -727,7 +704,15 @@ fn decode_bitstream_into(
         return false;
     };
     let was_hw = slot.using_hw;
-    match decode_once(slot, target, surface, track, frame_number, is_idr, bitstream) {
+    match decode_once(
+        slot,
+        target,
+        surface,
+        track,
+        frame_number,
+        is_idr,
+        bitstream,
+    ) {
         Ok(refused) => {
             if was_hw && refused {
                 hw_fallback_surfaces.insert(surface);
@@ -955,7 +940,11 @@ impl DecodingWorkVideoSink {
             return out;
         };
         let (failed, ready): (Vec<CompletedDecode>, Vec<(SurfaceKey, MailboxEntry)>) = {
-            let mut state = worker.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = worker
+                .shared
+                .state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             let failed = std::mem::take(&mut state.failed_jobs);
             let mut ready = Vec::new();
             for (surface, mut entry) in std::mem::take(&mut state.mailbox) {
@@ -1203,19 +1192,34 @@ impl YuvToRgbaCoeffs {
     }
 
     #[inline(always)]
-    fn convert(self, y: u16, u: u16, v: u16) -> [u8; 4] {
-        let yv = (i32::from(y) - self.y_bias) * self.cy + YUV_FP_HALF;
+    fn chroma_terms(self, u: u16, v: u16) -> (i32, i32, i32) {
         let cb = i32::from(u) - self.c_bias;
         let cr = i32::from(v) - self.c_bias;
-        let r = (yv + self.cr_r * cr) >> YUV_FP_SHIFT;
-        let g = (yv + self.cb_g * cb + self.cr_g * cr) >> YUV_FP_SHIFT;
-        let b = (yv + self.cb_b * cb) >> YUV_FP_SHIFT;
+        (
+            self.cr_r * cr,
+            self.cb_g * cb + self.cr_g * cr,
+            self.cb_b * cb,
+        )
+    }
+
+    #[inline(always)]
+    fn convert_with_chroma(self, y: u16, r_c: i32, g_c: i32, b_c: i32) -> [u8; 4] {
+        let yv = (i32::from(y) - self.y_bias) * self.cy + YUV_FP_HALF;
+        let r = (yv + r_c) >> YUV_FP_SHIFT;
+        let g = (yv + g_c) >> YUV_FP_SHIFT;
+        let b = (yv + b_c) >> YUV_FP_SHIFT;
         [
             r.clamp(0, 255) as u8,
             g.clamp(0, 255) as u8,
             b.clamp(0, 255) as u8,
             255,
         ]
+    }
+
+    #[inline(always)]
+    fn convert(self, y: u16, u: u16, v: u16) -> [u8; 4] {
+        let (r_c, g_c, b_c) = self.chroma_terms(u, v);
+        self.convert_with_chroma(y, r_c, g_c, b_c)
     }
 }
 
@@ -1272,59 +1276,166 @@ fn convert_planar_to_rgba32_into(
 
     prepare_reuse_buf(rgba, total);
     let coeffs = YuvToRgbaCoeffs::new(colorspace, full_range, ten_bit);
-    let shift = if high_bits_16 { 6 } else { 0 };
-    let dst_ptr = rgba.as_mut_ptr();
-    for y in 0..height {
-        let cy = if chroma444 { y } else { y >> 1 };
-        let row_off = y * pitch;
-        if ten_bit {
-            // SAFETY: FFmpeg guarantees plane 0 (`data[0]`) holds at least `height * y_stride` readable bytes,
-            // and `y_stride >= width * 2` was checked above.
-            let y_row = unsafe { std::slice::from_raw_parts(data[0].add(y * y_stride), width * 2) };
-            // SAFETY: FFmpeg guarantees plane 1 (`data[1]`) holds at least `chroma_h * u_stride` readable bytes,
-            // and `u_stride >= chroma_w * 2` was checked above.
-            let u_row =
-                unsafe { std::slice::from_raw_parts(data[1].add(cy * u_stride), chroma_w * 2) };
-            // SAFETY: FFmpeg guarantees plane 2 (`data[2]`) holds at least `chroma_h * v_stride` readable bytes,
-            // and `v_stride >= chroma_w * 2` was checked above.
-            let v_row =
-                unsafe { std::slice::from_raw_parts(data[2].add(cy * v_stride), chroma_w * 2) };
-            for x in 0..width {
-                let cx = if chroma444 { x } else { x >> 1 };
-                let yv = (u16::from_le_bytes([y_row[x * 2], y_row[x * 2 + 1]]) >> shift) & 0x3FF;
-                let uv = (u16::from_le_bytes([u_row[cx * 2], u_row[cx * 2 + 1]]) >> shift) & 0x3FF;
-                let vv = (u16::from_le_bytes([v_row[cx * 2], v_row[cx * 2 + 1]]) >> shift) & 0x3FF;
-                let px = coeffs.convert(yv, uv, vv);
-                // SAFETY: `prepare_reuse_buf` ensured `rgba.capacity() >= total`, and `row_off + x * 4 + 4 <= total`.
-                unsafe {
-                    std::ptr::copy_nonoverlapping(px.as_ptr(), dst_ptr.add(row_off + x * 4), 4);
-                }
+    // SAFETY: `prepare_reuse_buf` ensured `rgba.capacity() >= total` (`width * height * 4`).
+    // `MaybeUninit<[u8; 4]>` has alignment 1 (matching `u8`) and imposes no initialization
+    // invariant on uninitialized spare capacity; every element is written via
+    // `MaybeUninit::write` below before `rgba.set_len(total)`.
+    let dst_pixels = unsafe {
+        std::slice::from_raw_parts_mut(
+            rgba.as_mut_ptr().cast::<std::mem::MaybeUninit<[u8; 4]>>(),
+            width * height,
+        )
+    };
+    if ten_bit {
+        #[inline(always)]
+        fn convert_10bit<const SHIFT6: bool>(
+            spec: &PlanarSpec,
+            chroma_w: usize,
+            data: [*mut u8; 3],
+            strides: [usize; 3],
+            coeffs: YuvToRgbaCoeffs,
+            dst_pixels: &mut [std::mem::MaybeUninit<[u8; 4]>],
+        ) {
+            let (width, height, chroma444) = (spec.width, spec.height, spec.chroma444);
+            let [y_stride, u_stride, v_stride] = strides;
+            #[inline(always)]
+            fn sample10<const SHIFT6: bool>(b: [u8; 2]) -> u16 {
+                let raw = u16::from_le_bytes(b);
+                if SHIFT6 { raw >> 6 } else { raw & 0x3FF }
             }
-        } else {
-            // SAFETY: FFmpeg guarantees plane 0 (`data[0]`) holds at least `height * y_stride` readable bytes,
-            // and `y_stride >= width` was checked above.
-            let y_row = unsafe { std::slice::from_raw_parts(data[0].add(y * y_stride), width) };
-            // SAFETY: FFmpeg guarantees plane 1 (`data[1]`) holds at least `chroma_h * u_stride` readable bytes,
-            // and `u_stride >= chroma_w` was checked above.
-            let u_row = unsafe { std::slice::from_raw_parts(data[1].add(cy * u_stride), chroma_w) };
-            // SAFETY: FFmpeg guarantees plane 2 (`data[2]`) holds at least `chroma_h * v_stride` readable bytes,
-            // and `v_stride >= chroma_w` was checked above.
-            let v_row = unsafe { std::slice::from_raw_parts(data[2].add(cy * v_stride), chroma_w) };
-            for (x, &yv) in y_row.iter().enumerate().take(width) {
-                let cx = if chroma444 { x } else { x >> 1 };
-                let px = coeffs.convert(
-                    u16::from(yv),
-                    u16::from(u_row[cx]),
-                    u16::from(v_row[cx]),
-                );
-                // SAFETY: `prepare_reuse_buf` ensured `rgba.capacity() >= total`, and `row_off + x * 4 + 4 <= total`.
-                unsafe {
-                    std::ptr::copy_nonoverlapping(px.as_ptr(), dst_ptr.add(row_off + x * 4), 4);
+            if chroma444 {
+                for y in 0..height {
+                    // SAFETY: Caller verified plane 0 holds `height * y_stride` readable bytes (`y_stride >= width * 2`).
+                    let y_row =
+                        unsafe { std::slice::from_raw_parts(data[0].add(y * y_stride), width * 2) };
+                    // SAFETY: Caller verified plane 1 holds `height * u_stride` readable bytes (`u_stride >= width * 2`).
+                    let u_row =
+                        unsafe { std::slice::from_raw_parts(data[1].add(y * u_stride), width * 2) };
+                    // SAFETY: Caller verified plane 2 holds `height * v_stride` readable bytes (`v_stride >= width * 2`).
+                    let v_row =
+                        unsafe { std::slice::from_raw_parts(data[2].add(y * v_stride), width * 2) };
+                    let dst_row = &mut dst_pixels[y * width..(y + 1) * width];
+                    for (((dst, &yb), &ub), &vb) in dst_row
+                        .iter_mut()
+                        .zip(y_row.as_chunks::<2>().0)
+                        .zip(u_row.as_chunks::<2>().0)
+                        .zip(v_row.as_chunks::<2>().0)
+                    {
+                        dst.write(coeffs.convert(
+                            sample10::<SHIFT6>(yb),
+                            sample10::<SHIFT6>(ub),
+                            sample10::<SHIFT6>(vb),
+                        ));
+                    }
+                }
+            } else {
+                let pairs = width / 2;
+                let odd = width & 1 != 0;
+                for y in 0..height {
+                    let cy = y >> 1;
+                    // SAFETY: Caller verified plane 0 holds `height * y_stride` readable bytes (`y_stride >= width * 2`).
+                    let y_row =
+                        unsafe { std::slice::from_raw_parts(data[0].add(y * y_stride), width * 2) };
+                    // SAFETY: Caller verified plane 1 holds `chroma_h * u_stride` readable bytes (`u_stride >= chroma_w * 2`).
+                    let u_row = unsafe {
+                        std::slice::from_raw_parts(data[1].add(cy * u_stride), chroma_w * 2)
+                    };
+                    // SAFETY: Caller verified plane 2 holds `chroma_h * v_stride` readable bytes (`v_stride >= chroma_w * 2`).
+                    let v_row = unsafe {
+                        std::slice::from_raw_parts(data[2].add(cy * v_stride), chroma_w * 2)
+                    };
+                    let y_pairs = y_row.as_chunks::<4>().0;
+                    let u_samples = u_row.as_chunks::<2>().0;
+                    let v_samples = v_row.as_chunks::<2>().0;
+                    let dst_row = &mut dst_pixels[y * width..(y + 1) * width];
+                    for (((dst_pair, &yb), &ub), &vb) in dst_row
+                        .as_chunks_mut::<2>()
+                        .0
+                        .iter_mut()
+                        .zip(&y_pairs[..pairs])
+                        .zip(&u_samples[..pairs])
+                        .zip(&v_samples[..pairs])
+                    {
+                        let (r_c, g_c, b_c) =
+                            coeffs.chroma_terms(sample10::<SHIFT6>(ub), sample10::<SHIFT6>(vb));
+                        dst_pair[0].write(coeffs.convert_with_chroma(
+                            sample10::<SHIFT6>([yb[0], yb[1]]),
+                            r_c,
+                            g_c,
+                            b_c,
+                        ));
+                        dst_pair[1].write(coeffs.convert_with_chroma(
+                            sample10::<SHIFT6>([yb[2], yb[3]]),
+                            r_c,
+                            g_c,
+                            b_c,
+                        ));
+                    }
+                    if odd {
+                        let yv = sample10::<SHIFT6>([y_row[pairs * 4], y_row[pairs * 4 + 1]]);
+                        dst_row[width - 1].write(coeffs.convert(
+                            yv,
+                            sample10::<SHIFT6>(u_samples[pairs]),
+                            sample10::<SHIFT6>(v_samples[pairs]),
+                        ));
+                    }
                 }
             }
         }
+        let strides = [y_stride, u_stride, v_stride];
+        if high_bits_16 {
+            convert_10bit::<true>(&spec, chroma_w, data, strides, coeffs, dst_pixels);
+        } else {
+            convert_10bit::<false>(&spec, chroma_w, data, strides, coeffs, dst_pixels);
+        }
+    } else if chroma444 {
+        for y in 0..height {
+            // SAFETY: FFmpeg guarantees plane 0 holds `height * y_stride` readable bytes (`y_stride >= width`).
+            let y_row = unsafe { std::slice::from_raw_parts(data[0].add(y * y_stride), width) };
+            // SAFETY: FFmpeg guarantees plane 1 holds `height * u_stride` readable bytes (`u_stride >= width`).
+            let u_row = unsafe { std::slice::from_raw_parts(data[1].add(y * u_stride), width) };
+            // SAFETY: FFmpeg guarantees plane 2 holds `height * v_stride` readable bytes (`v_stride >= width`).
+            let v_row = unsafe { std::slice::from_raw_parts(data[2].add(y * v_stride), width) };
+            let dst_row = &mut dst_pixels[y * width..(y + 1) * width];
+            for (((dst, &yv), &uv), &vv) in dst_row.iter_mut().zip(y_row).zip(u_row).zip(v_row) {
+                dst.write(coeffs.convert(u16::from(yv), u16::from(uv), u16::from(vv)));
+            }
+        }
+    } else {
+        let pairs = width / 2;
+        let odd = width & 1 != 0;
+        for y in 0..height {
+            let cy = y >> 1;
+            // SAFETY: FFmpeg guarantees plane 0 holds `height * y_stride` readable bytes (`y_stride >= width`).
+            let y_row = unsafe { std::slice::from_raw_parts(data[0].add(y * y_stride), width) };
+            // SAFETY: FFmpeg guarantees plane 1 holds `chroma_h * u_stride` readable bytes (`u_stride >= chroma_w`).
+            let u_row = unsafe { std::slice::from_raw_parts(data[1].add(cy * u_stride), chroma_w) };
+            // SAFETY: FFmpeg guarantees plane 2 holds `chroma_h * v_stride` readable bytes (`v_stride >= chroma_w`).
+            let v_row = unsafe { std::slice::from_raw_parts(data[2].add(cy * v_stride), chroma_w) };
+            let dst_row = &mut dst_pixels[y * width..(y + 1) * width];
+            for (((dst_pair, &yp), &uv), &vv) in dst_row
+                .as_chunks_mut::<2>()
+                .0
+                .iter_mut()
+                .zip(y_row.as_chunks::<2>().0)
+                .zip(&u_row[..pairs])
+                .zip(&v_row[..pairs])
+            {
+                let (r_c, g_c, b_c) = coeffs.chroma_terms(u16::from(uv), u16::from(vv));
+                dst_pair[0].write(coeffs.convert_with_chroma(u16::from(yp[0]), r_c, g_c, b_c));
+                dst_pair[1].write(coeffs.convert_with_chroma(u16::from(yp[1]), r_c, g_c, b_c));
+            }
+            if odd {
+                dst_row[width - 1].write(coeffs.convert(
+                    u16::from(y_row[width - 1]),
+                    u16::from(u_row[pairs]),
+                    u16::from(v_row[pairs]),
+                ));
+            }
+        }
     }
-    // SAFETY: every byte in `0..total` was unconditionally initialized above.
+    // SAFETY: every `MaybeUninit<[u8; 4]>` element in `0..width * height` (all `total` bytes)
+    // was unconditionally initialized above.
     unsafe { rgba.set_len(total) };
     Some(pitch)
 }
@@ -1354,10 +1465,20 @@ fn convert_p010_to_rgba32_into(
     }
     prepare_reuse_buf(rgba, total);
     let coeffs = YuvToRgbaCoeffs::new(colorspace, full_range, true);
-    let dst_ptr = rgba.as_mut_ptr();
+    // SAFETY: `prepare_reuse_buf` ensured `rgba.capacity() >= total` (`width * height * 4`).
+    // `MaybeUninit<[u8; 4]>` has alignment 1 (matching `u8`) and imposes no initialization
+    // invariant on uninitialized spare capacity; every element is written via
+    // `MaybeUninit::write` below before `rgba.set_len(total)`.
+    let dst_pixels = unsafe {
+        std::slice::from_raw_parts_mut(
+            rgba.as_mut_ptr().cast::<std::mem::MaybeUninit<[u8; 4]>>(),
+            width * height,
+        )
+    };
+    let pairs = width / 2;
+    let odd = width & 1 != 0;
     for y in 0..height {
         let cy = y >> 1;
-        let row_off = y * pitch;
         // SAFETY: FFmpeg guarantees P010 luma plane (`data[0]`) holds at least `height * y_stride` readable bytes,
         // and `y_stride >= width * 2` was checked above.
         let y_row = unsafe { std::slice::from_raw_parts(data[0].add(y * y_stride), width * 2) };
@@ -1365,19 +1486,33 @@ fn convert_p010_to_rgba32_into(
         // readable bytes, and `uv_stride >= chroma_w * 4` was checked above.
         let uv_row =
             unsafe { std::slice::from_raw_parts(data[1].add(cy * uv_stride), chroma_w * 4) };
-        for x in 0..width {
-            let cx = x >> 1;
-            let yv = u16::from_le_bytes([y_row[x * 2], y_row[x * 2 + 1]]) >> 6;
-            let uv = u16::from_le_bytes([uv_row[cx * 4], uv_row[cx * 4 + 1]]) >> 6;
-            let vv = u16::from_le_bytes([uv_row[cx * 4 + 2], uv_row[cx * 4 + 3]]) >> 6;
-            let px = coeffs.convert(yv, uv, vv);
-            // SAFETY: `prepare_reuse_buf` ensured `rgba.capacity() >= total`, and `row_off + x * 4 + 4 <= total`.
-            unsafe {
-                std::ptr::copy_nonoverlapping(px.as_ptr(), dst_ptr.add(row_off + x * 4), 4);
-            }
+        let dst_row = &mut dst_pixels[y * width..(y + 1) * width];
+        let uv_pairs = uv_row.as_chunks::<4>().0;
+        for ((dst_pair, &yb), &uvb) in dst_row
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip(y_row.as_chunks::<4>().0)
+            .zip(&uv_pairs[..pairs])
+        {
+            let uv = u16::from_le_bytes([uvb[0], uvb[1]]) >> 6;
+            let vv = u16::from_le_bytes([uvb[2], uvb[3]]) >> 6;
+            let (r_c, g_c, b_c) = coeffs.chroma_terms(uv, vv);
+            let y0 = u16::from_le_bytes([yb[0], yb[1]]) >> 6;
+            let y1 = u16::from_le_bytes([yb[2], yb[3]]) >> 6;
+            dst_pair[0].write(coeffs.convert_with_chroma(y0, r_c, g_c, b_c));
+            dst_pair[1].write(coeffs.convert_with_chroma(y1, r_c, g_c, b_c));
+        }
+        if odd {
+            let yv = u16::from_le_bytes([y_row[pairs * 4], y_row[pairs * 4 + 1]]) >> 6;
+            let uvb = uv_pairs[pairs];
+            let uv = u16::from_le_bytes([uvb[0], uvb[1]]) >> 6;
+            let vv = u16::from_le_bytes([uvb[2], uvb[3]]) >> 6;
+            dst_row[width - 1].write(coeffs.convert(yv, uv, vv));
         }
     }
-    // SAFETY: every byte in `0..total` was unconditionally initialized above.
+    // SAFETY: every `MaybeUninit<[u8; 4]>` element in `0..width * height` (all `total` bytes)
+    // was unconditionally initialized above.
     unsafe { rgba.set_len(total) };
     Some(pitch)
 }
@@ -1625,9 +1760,9 @@ fn extract_decoded_frame_into(
         }
         FRAME_P010 => {
             let mut rgba = take_reusable_rgba(target);
-            let Some(pitch) =
-                convert_p010_to_rgba32_into(width, height, data, linesize, full_range, colorspace, &mut rgba)
-            else {
+            let Some(pitch) = convert_p010_to_rgba32_into(
+                width, height, data, linesize, full_range, colorspace, &mut rgba,
+            ) else {
                 volatile_zero_bytes(&mut rgba);
                 return false;
             };
@@ -2102,5 +2237,127 @@ mod tests {
         assert_eq!(sink.decode_failure_count(), 3);
         assert!(sink.decoded_frame(surf).is_none());
         assert!(sink.take_dirty_surfaces().is_empty());
+    }
+
+    #[test]
+    fn planar_and_p010_converters_initialize_fresh_uninitialized_capacity_cleanly() {
+        // Test both even and odd dimensions across every planar variant (8-bit 4:2:0 / 4:4:4,
+        // 10-bit low-bits / high-bits 4:2:0 / 4:4:4) and P010 writing into freshly reserved
+        // empty `Vec`s (zero initialized prefix).
+        for (width, height) in [(4usize, 4usize), (5, 3)] {
+            let expected_bytes = width * height * 4;
+            let chroma_w = width.div_ceil(2);
+            let chroma_h = height.div_ceil(2);
+
+            // 8-bit 4:2:0 and 4:4:4
+            for chroma444 in [false, true] {
+                let cw = if chroma444 { width } else { chroma_w };
+                let ch = if chroma444 { height } else { chroma_h };
+                let mut y_plane = vec![235u8; width * height];
+                let mut u_plane = vec![128u8; cw * ch];
+                let mut v_plane = vec![128u8; cw * ch];
+                let mut out = Vec::with_capacity(expected_bytes);
+                assert_eq!(out.len(), 0);
+                let pitch = convert_planar_to_rgba32_into(
+                    PlanarSpec {
+                        width,
+                        height,
+                        chroma444,
+                        ten_bit: false,
+                        high_bits_16: false,
+                        full_range: false,
+                        colorspace: 1, // Rec. 709
+                    },
+                    [
+                        y_plane.as_mut_ptr(),
+                        u_plane.as_mut_ptr(),
+                        v_plane.as_mut_ptr(),
+                    ],
+                    [width as i32, cw as i32, cw as i32],
+                    &mut out,
+                );
+                assert_eq!(pitch, Some(width * 4));
+                assert_eq!(out.len(), expected_bytes);
+                for &px in out.as_chunks::<4>().0 {
+                    assert_eq!(px, [255, 255, 255, 255]);
+                }
+            }
+
+            // 10-bit 4:2:0 and 4:4:4 (both low-10 and high-10 packing)
+            for chroma444 in [false, true] {
+                for high_bits_16 in [false, true] {
+                    let cw = if chroma444 { width } else { chroma_w };
+                    let ch = if chroma444 { height } else { chroma_h };
+                    let shift = if high_bits_16 { 6 } else { 0 };
+                    let y_val = (940u16 << shift).to_le_bytes();
+                    let c_val = (512u16 << shift).to_le_bytes();
+                    let mut y_plane: Vec<u8> = std::iter::repeat_n(y_val, width * height)
+                        .flatten()
+                        .collect();
+                    let mut u_plane: Vec<u8> =
+                        std::iter::repeat_n(c_val, cw * ch).flatten().collect();
+                    let mut v_plane: Vec<u8> =
+                        std::iter::repeat_n(c_val, cw * ch).flatten().collect();
+                    let mut out = Vec::with_capacity(expected_bytes);
+                    assert_eq!(out.len(), 0);
+                    let pitch = convert_planar_to_rgba32_into(
+                        PlanarSpec {
+                            width,
+                            height,
+                            chroma444,
+                            ten_bit: true,
+                            high_bits_16,
+                            full_range: false,
+                            colorspace: 1, // Rec. 709
+                        },
+                        [
+                            y_plane.as_mut_ptr(),
+                            u_plane.as_mut_ptr(),
+                            v_plane.as_mut_ptr(),
+                        ],
+                        [(width * 2) as i32, (cw * 2) as i32, (cw * 2) as i32],
+                        &mut out,
+                    );
+                    assert_eq!(pitch, Some(width * 4));
+                    assert_eq!(out.len(), expected_bytes);
+                    for &px in out.as_chunks::<4>().0 {
+                        assert_eq!(px, [255, 255, 255, 255]);
+                    }
+                }
+            }
+
+            // P010 (10-bit high-aligned semi-planar 4:2:0)
+            let y_val = (940u16 << 6).to_le_bytes();
+            let c_val = (512u16 << 6).to_le_bytes();
+            let mut y_plane: Vec<u8> = std::iter::repeat_n(y_val, width * height)
+                .flatten()
+                .collect();
+            let mut uv_plane: Vec<u8> = std::iter::repeat_n(
+                [c_val[0], c_val[1], c_val[0], c_val[1]],
+                chroma_w * chroma_h,
+            )
+            .flatten()
+            .collect();
+            let mut out = Vec::with_capacity(expected_bytes);
+            assert_eq!(out.len(), 0);
+            let pitch = convert_p010_to_rgba32_into(
+                width,
+                height,
+                [
+                    y_plane.as_mut_ptr(),
+                    uv_plane.as_mut_ptr(),
+                    std::ptr::null_mut(),
+                ],
+                [(width * 2) as i32, (chroma_w * 4) as i32, 0],
+                false,
+                1, // Rec. 709
+                &mut out,
+            );
+            assert_eq!(pitch, Some(width * 4));
+            assert_eq!(out.len(), expected_bytes);
+            for &px in out.as_chunks::<4>().0 {
+                assert_eq!(px, [255, 255, 255, 255]);
+            }
+        }
     }
 }

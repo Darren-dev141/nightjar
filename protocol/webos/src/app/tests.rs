@@ -20,11 +20,25 @@ fn wake_command_applies_the_active_profile_and_the_selected_pcs_override() {
     use super::{Display, Launcher, UiHosts};
     use nightjar_desktop_config::config::{HostRecord, Profile};
 
-    let display = Display { width: 1920, height: 1080, refresh_hz: 60.0, refresh_reported: true };
-    let mut launcher = Launcher::new(Settings::default(), Default::default(), Default::default(), display);
+    let display = Display {
+        width: 1920,
+        height: 1080,
+        refresh_hz: 60.0,
+        refresh_reported: true,
+    };
+    let mut launcher = Launcher::new(
+        Settings::default(),
+        Default::default(),
+        Default::default(),
+        display,
+    );
     launcher.tv = true;
-    let setting = |on: bool| serde_json::from_value(serde_json::json!({"wake_on_lan": on})).unwrap();
-    let mut model = UiHosts::without_discovery(vec![HostRecord::default(), HostRecord::default()], std::sync::Arc::new(|| {}));
+    let setting =
+        |on: bool| serde_json::from_value(serde_json::json!({"wake_on_lan": on})).unwrap();
+    let mut model = UiHosts::without_discovery(
+        vec![HostRecord::default(), HostRecord::default()],
+        std::sync::Arc::new(|| {}),
+    );
     let (a, b) = (model.list[0].id, model.list[1].id);
     launcher.settings.wake_on_lan = true;
     model.list[0].record.settings = Some(setting(false));
@@ -43,7 +57,10 @@ fn wake_command_applies_the_active_profile_and_the_selected_pcs_override() {
 fn stream_controls_hint_names_start_plus_back_not_quit_combo() {
     for capture in [false, true] {
         let with_pad = stream_controls_hint(1, capture);
-        assert!(with_pad.contains("Start + Back"), "hint must name Start + Back: {with_pad}");
+        assert!(
+            with_pad.contains("Start + Back"),
+            "hint must name Start + Back: {with_pad}"
+        );
         assert!(
             !with_pad.contains("LB") && !with_pad.contains("RB"),
             "hint must never tell users to press the Quit combo: {with_pad}"
@@ -126,7 +143,11 @@ fn key_text_pending_survives_unrelated_events_and_avoids_doubled_chars() {
             _ => None,
         })
         .collect();
-    assert_eq!(texts, vec!["A"], "character must be replaced once, not doubled");
+    assert_eq!(
+        texts,
+        vec!["A"],
+        "character must be replaced once, not doubled"
+    );
 }
 
 #[test]
@@ -166,7 +187,10 @@ fn early_stream_events_carry_session_id_for_buffering() {
         .stream_session_id(),
         None
     );
-    assert_eq!(Event::ConfirmReplace { session_id: 7 }.stream_session_id(), None);
+    assert_eq!(
+        Event::ConfirmReplace { session_id: 7 }.stream_session_id(),
+        None
+    );
     assert_eq!(
         Event::StreamFailed {
             session_id: 7,
@@ -182,17 +206,66 @@ fn tv_decoder_behind_tick_detects_throughput_buffer_and_submit_stalls() {
     let frame_60 = 1000.0 / 60.0;
     let frame_120 = 1000.0 / 120.0;
     // Healthy 60 fps and 120 fps streams do not trigger.
-    assert!(!tv_decoder_behind_tick(60.0, 60.0, frame_60, 16.0, 0.0, Some(1.0)));
-    assert!(!tv_decoder_behind_tick(120.0, 118.0, frame_120, 16.0, 0.0, Some(1.5)));
+    assert!(!tv_decoder_behind_tick(
+        60.0,
+        60.0,
+        frame_60,
+        16.0,
+        0.0,
+        Some(1.0)
+    ));
+    assert!(!tv_decoder_behind_tick(
+        120.0,
+        118.0,
+        frame_120,
+        16.0,
+        0.0,
+        Some(1.5)
+    ));
     // Low static desktop FPS (< 15 fps) does not trigger.
-    assert!(!tv_decoder_behind_tick(10.0, 6.0, frame_60, 100.0, 0.0, Some(20.0)));
+    assert!(!tv_decoder_behind_tick(
+        10.0,
+        6.0,
+        frame_60,
+        100.0,
+        0.0,
+        Some(20.0)
+    ));
     // Decoded FPS falling behind received FPS triggers.
-    assert!(tv_decoder_behind_tick(120.0, 90.0, frame_120, 16.0, 0.0, Some(1.0)));
+    assert!(tv_decoder_behind_tick(
+        120.0,
+        90.0,
+        frame_120,
+        16.0,
+        0.0,
+        Some(1.0)
+    ));
     // Saturated TV buffer without network loss triggers; with network loss it does not.
-    assert!(tv_decoder_behind_tick(60.0, 60.0, frame_60, 80.0, 0.0, Some(1.0)));
-    assert!(!tv_decoder_behind_tick(60.0, 60.0, frame_60, 80.0, 5.0, Some(1.0)));
+    assert!(tv_decoder_behind_tick(
+        60.0,
+        60.0,
+        frame_60,
+        80.0,
+        0.0,
+        Some(1.0)
+    ));
+    assert!(!tv_decoder_behind_tick(
+        60.0,
+        60.0,
+        frame_60,
+        80.0,
+        5.0,
+        Some(1.0)
+    ));
     // High NDL submit latency (>= 80% of frame interval) triggers.
-    assert!(tv_decoder_behind_tick(120.0, 120.0, frame_120, 8.0, 0.0, Some(7.0)));
+    assert!(tv_decoder_behind_tick(
+        120.0,
+        120.0,
+        frame_120,
+        8.0,
+        0.0,
+        Some(7.0)
+    ));
 }
 
 #[test]
@@ -282,5 +355,61 @@ fn host_record_from_entry_preserves_shared_and_extra_fields() {
             .app_settings("", 42)
             .is_some_and(|o| o.apply(&Settings::default()).hdr)
     );
-    assert_eq!(record.extra.get("custom_flag"), Some(&serde_json::json!(true)));
+    assert_eq!(
+        record.extra.get("custom_flag"),
+        Some(&serde_json::json!(true))
+    );
+}
+
+#[test]
+fn clamp_abs_mouse_prevents_i16_wraparound() {
+    assert_eq!(
+        super::input::clamp_abs_mouse(40_000, -40_000, 50_000, 0),
+        (i16::MAX, i16::MIN, i16::MAX, 1)
+    );
+    assert_eq!(
+        super::input::clamp_abs_mouse(120, 340, 1920, 1080),
+        (120, 340, 1920, 1080)
+    );
+}
+
+#[test]
+fn webos_stream_warnings_and_hints_are_suppressed_by_default_and_available_on_opt_in() {
+    use super::command::pre_stream_warning_toast;
+    use super::events::{stream_start_controls_toast, tv_decoder_behind_toast};
+    use super::overlay::should_show_poor_connection_toast;
+
+    let defaults = Settings::default();
+    assert!(defaults.hide_connection_warnings);
+    assert!(!should_show_poor_connection_toast(
+        true,
+        defaults.hide_connection_warnings
+    ));
+    assert!(should_show_poor_connection_toast(true, false));
+    assert!(!should_show_poor_connection_toast(false, false));
+
+    assert_eq!(
+        stream_start_controls_toast(defaults.hide_connection_warnings, 1, false),
+        None
+    );
+    assert!(
+        stream_start_controls_toast(false, 1, false).is_some_and(|s| s.contains("Start + Back"))
+    );
+
+    assert_eq!(
+        tv_decoder_behind_toast(defaults.hide_connection_warnings),
+        None
+    );
+    assert!(tv_decoder_behind_toast(false).is_some());
+
+    let notices = [
+        "On older webOS TVs, Native uses up to 1080p and Automatic up to 60 fps.",
+        nightjar_desktop_ui::ui::tv_stream::fall_behind_warning(),
+    ];
+    assert_eq!(
+        pre_stream_warning_toast(defaults.hide_connection_warnings, &notices),
+        None
+    );
+    assert!(pre_stream_warning_toast(false, &notices).is_some_and(|s| s.contains("1080p")));
+    assert_eq!(pre_stream_warning_toast(false, &[]), None);
 }

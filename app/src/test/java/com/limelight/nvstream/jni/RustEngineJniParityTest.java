@@ -481,17 +481,19 @@ public class RustEngineJniParityTest {
     }
 
     @Test public void frameWarpWritesTheShiftThenTheLensTermsEverywhere() throws IOException {
-        // Twelve floats: the centre's shift as fractions of the picture and in pixels, the lens terms, then the shader
-        // row. A renderer that read them in another order would turn the picture by its shift in pixels.
+        // Twelve floats: the centre's shift as fractions of the picture and in pixels, the lens terms
+        // [kx, ky, h00, h11], then the shader row [edge, probe, h01, h10]. A renderer that read them in
+        // another order would turn the picture by its shift in pixels.
         String rust = read("frame_warp.rs");
         assertTrue(rust.contains("pub const API_VERSION: u32 = 4;"));
         assertTrue(rust.contains("pub const WARP_FLOATS: usize = 12;"));
-        assertTrue(rust.contains("pub const WARP_STILL: [f32; WARP_FLOATS] = "
-                + "[0.0, 0.0, 0.0, 0.0, FLAT[0], FLAT[1], FLAT[2], FLAT[3], 0.0, 0.0, 0.0, 0.0];"));
-        assertTrue(rust.contains("let [kx, ky, nx, ny] = warp.lens;\n"
-                + "    let [edge, probe, confidence, flags] = warp.v2;\n"
-                + "    (code, [warp.uv[0], warp.uv[1], warp.pixels[0], warp.pixels[1], kx, ky, nx, ny, edge, probe, "
-                + "confidence, flags])"));
+        String rustCompact = rust.replaceAll("\\s+", " ");
+        assertTrue(rustCompact.contains("pub const WARP_STILL: [f32; WARP_FLOATS] = [ "
+                + "0.0, 0.0, 0.0, 0.0, FLAT[0], FLAT[1], FLAT[2], FLAT[3], 0.0, 0.0, 0.0, 0.0, ];"));
+        assertTrue(rustCompact.contains("let [kx, ky, h00, h11] = warp.lens; "
+                + "let [edge, probe, h01, h10] = warp.v2; "
+                + "( code, [ warp.uv[0], warp.uv[1], warp.pixels[0], warp.pixels[1], "
+                + "kx, ky, h00, h11, edge, probe, h01, h10, ], )"));
         assertTrue(rust.contains("unsafe fn write_shift(values: &[f32; WARP_FLOATS], out: *mut f32) {"));
         // Java's array is as long as Rust writes, and a shorter one draws the picture as it is.
         String lib = read("lib.rs");

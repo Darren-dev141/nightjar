@@ -218,6 +218,9 @@ bool VulkanRenderer::createSwapchain(bool& triedShared) {
     outputBits_ = chosen.format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 ? 10 : 8;
     frontBuffer_ = shared;
     frontBufferUnavailable_ = frontBufferRequested_ && !shared;
+    frontBufferCompressionUnconfirmed_.store(
+            compression.compressionUnconfirmed(shared, compressionReport),
+            std::memory_order_release);
     frontBufferPaced_ = shared && frontBufferAligned_ && presentAhead_;
     presentOnArrival_ = presentMode == VK_PRESENT_MODE_MAILBOX_KHR || (shared && !frontBufferPaced_);
     presentScheduler_.onSwapchainCreated();

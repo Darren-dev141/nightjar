@@ -736,6 +736,7 @@
     <string name="title_vulkan_front_buffer">Передний буфер Vulkan</string>
     <string name="summary_vulkan_front_buffer">В режиме «Минимальная задержка» с PyroWave или «Рендеринг через Vulkan» кадры рисуются прямо на экране. Отключите, если видите разрывы изображения или используете оверлей для генерации кадров.</string>
     <string name="vulkan_front_buffer_unavailable">Передний буфер недоступен для этого потока. Используется обычный вывод Vulkan.</string>
+    <string name="vulkan_front_buffer_compression_unconfirmed">Драйвер ГП оставил сжатие кадрового буфера включённым. Отключите Передний буфер Vulkan, если на линии разрыва появятся артефакты.</string>
     <string name="title_phase_lock">Фазовая синхронизация экрана</string>
     <string name="summary_phase_lock">Передаёт совместимому ПК тайминг обновления экрана, чтобы кадры приходили прямо перед выводом, снижая задержку и рывки без дополнительного буфера. Оставьте включённой, если частота обновления экрана стабильна.</string>
     <string name="title_wifi_keepawake">Не давать Wi-Fi засыпать</string>
@@ -1102,4 +1103,7 @@
     <string name="ws_err_upload_publication_failed">Хост не смог сохранить файл. Проверьте папку назначения и отправьте файл ещё раз.</string>
     <string name="ws_state_expanded">Развёрнуто</string>
     <string name="ws_state_collapsed">Свёрнуто</string>
+    <string name="controller_studio_rumble_test">Проверить вибрацию</string>
+    <string name="controller_studio_rumble_visual_only">Проверить вибрацию (только визуально)</string>
+    <string name="controller_studio_rumble_unsupported_a11y">Проверить вибрацию. Подключённый контроллер не поддерживает вибрацию; показывается только визуальный предпросмотр.</string>
 </resources>

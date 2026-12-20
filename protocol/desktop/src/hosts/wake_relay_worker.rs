@@ -867,7 +867,11 @@ mod no_poll_disk_io_tests {
         let mut drv = Driver::new(seed, false);
         let _ = drv.set_hosts(&[(host_id.clone(), "Living Room".into())]);
         let _ = drv.on_result(&host_id, Outcome::NotOffered("off on PC".into()), 1);
-        assert!(drv.hosts().iter().all(|h| h.devices.is_none() && h.off.is_some()));
+        assert!(
+            drv.hosts()
+                .iter()
+                .all(|h| h.devices.is_none() && h.off.is_some())
+        );
         let view = build_active_view(&drv, &RelayStatus::default(), false);
         assert!(view.has_saved);
 
@@ -875,12 +879,8 @@ mod no_poll_disk_io_tests {
             loads: AtomicUsize::new(0),
             starts: AtomicUsize::new(0),
         });
-        let mut ctrl = WakeRelayController::with_backend(
-            dir.clone(),
-            false,
-            Arc::new(|| {}),
-            backend.clone(),
-        );
+        let mut ctrl =
+            WakeRelayController::with_backend(dir.clone(), false, Arc::new(|| {}), backend.clone());
         ctrl.sync(true, false, None);
         let deadline = Instant::now() + Duration::from_secs(3);
         while !ctrl.status().running && Instant::now() < deadline {

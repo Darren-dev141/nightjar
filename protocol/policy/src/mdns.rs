@@ -42,9 +42,9 @@ pub fn is_excluded_global_ipv6(addr: Ipv6Addr) -> bool {
 pub fn best_ipv6_index(addrs: &[Ipv6Addr]) -> Option<usize> {
     let link_local = link_local_ipv6_index(addrs).map(|i| addrs[i].octets());
     if let Some(ll_octets) = link_local
-        && let Some(idx) = addrs
-            .iter()
-            .position(|&addr| !is_excluded_global_ipv6(addr) && addr.octets()[8..16] == ll_octets[8..16])
+        && let Some(idx) = addrs.iter().position(|&addr| {
+            !is_excluded_global_ipv6(addr) && addr.octets()[8..16] == ll_octets[8..16]
+        })
     {
         return Some(idx);
     }
@@ -123,7 +123,8 @@ impl DiscoveryState {
         if generation != self.generation || !self.computers.contains(&candidate) {
             return;
         }
-        self.answered.retain(|existing| existing.name != candidate.name);
+        self.answered
+            .retain(|existing| existing.name != candidate.name);
         self.answered.push(candidate);
     }
 

@@ -27,15 +27,15 @@ mod kernel;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub mod linux;
 
-use descriptors::{guessed_speed, interface_count};
 pub use descriptors::{
-    bus_and_device, parse_sysfs_configuration, speed_of_megabits, Configuration, Descriptors,
-    Interface,
+    Configuration, Descriptors, Interface, bus_and_device, parse_sysfs_configuration,
+    speed_of_megabits,
 };
+use descriptors::{guessed_speed, interface_count};
 pub use kernel::{
-    frames_of, Errno, IsoFrame, Kernel, Ready, Urb, UrbBox, EAGAIN, EBUSY, EINTR, EINVAL, ENODEV,
-    EPIPE, URB_BULK, URB_CONTROL, URB_INTERRUPT, URB_ISO, URB_ISO_ASAP, URB_SHORT_NOT_OK,
-    URB_ZERO_PACKET,
+    EAGAIN, EBUSY, EINTR, EINVAL, ENODEV, EPIPE, Errno, IsoFrame, Kernel, Ready, URB_BULK,
+    URB_CONTROL, URB_INTERRUPT, URB_ISO, URB_ISO_ASAP, URB_SHORT_NOT_OK, URB_ZERO_PACKET, Urb,
+    UrbBox, frames_of,
 };
 
 /// How long a reaper sleeps when nothing completes; only closing waits for it.
@@ -57,7 +57,13 @@ fn format_ifaces(ifaces: &[u8]) -> String {
     out
 }
 
-fn log_urb_error(state: &mut State, stage: &str, endpoint: u8, setup: Option<[u8; 8]>, status: i32) {
+fn log_urb_error(
+    state: &mut State,
+    stage: &str,
+    endpoint: u8,
+    setup: Option<[u8; 8]>,
+    status: i32,
+) {
     if status == 0 || status == wire::ENOENT || status == wire::ECONNRESET {
         return;
     }
@@ -191,12 +197,29 @@ struct State {
     closed: bool,
     /// Unplugged: nothing submits any more.
     gone: bool,
+    /// Number of threads currently running `Inner::intercept()` against `kernel` without holding
+    /// `state`. `UsbfsDevice::close()` waits until this drops to 0 before releasing interfaces,
+    /// reconnecting kernel drivers, or closing the fd.
+    intercepting: usize,
+}
+
+struct InterceptGuard<'a, K>(&'a Inner<K>);
+
+impl<K> Drop for InterceptGuard<'_, K> {
+    fn drop(&mut self) {
+        let mut state = self.0.state();
+        state.intercepting = state.intercepting.saturating_sub(1);
+        if state.intercepting == 0 {
+            self.0.intercept_done.notify_all();
+        }
+    }
 }
 
 struct Inner<K> {
     kernel: K,
     descriptors: Descriptors,
     state: Mutex<State>,
+    intercept_done: std::sync::Condvar,
     reaper: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
@@ -236,7 +259,9 @@ impl<K: Kernel> UsbfsDevice<K> {
                         error_logs: 0,
                         closed: false,
                         gone: false,
+                        intercepting: 0,
                     }),
+                    intercept_done: std::sync::Condvar::new(),
                     reaper: Mutex::new(None),
                 });
                 let configuration = inner.state().device.configuration;
@@ -659,6 +684,7 @@ fn pump_ep0_queue<K: Kernel>(inner: &Inner<K>) {
             } else if let Some((transfer, done)) = state.ep0_queue.pop_front() {
                 if is_intercepted(&transfer) {
                     state.ep0_in_flight = true;
+                    state.intercepting += 1;
                     Next::Intercept(transfer, done)
                 } else {
                     match build_control(&transfer) {
@@ -677,7 +703,9 @@ fn pump_ep0_queue<K: Kernel>(inner: &Inner<K>) {
         };
         match next {
             Next::Intercept(transfer, done) => {
+                let guard = InterceptGuard(inner);
                 let reply = inner.intercept(&transfer).unwrap_or_default();
+                drop(guard);
                 inner.state().ep0_in_flight = false;
                 done.complete(reply);
             }
@@ -871,6 +899,7 @@ impl<K: Kernel> UsbDevice for UsbfsDevice<K> {
                     Action::QueuedOrSubmitted
                 } else if is_intercepted(&transfer) {
                     state.ep0_in_flight = true;
+                    state.intercepting += 1;
                     Action::Intercept(transfer, done)
                 } else {
                     match build_control(&transfer) {
@@ -893,7 +922,9 @@ impl<K: Kernel> UsbDevice for UsbfsDevice<K> {
             match action {
                 Action::QueuedOrSubmitted => {}
                 Action::Intercept(transfer, done) => {
+                    let guard = InterceptGuard(&self.inner);
                     let reply = self.inner.intercept(&transfer).unwrap_or_default();
+                    drop(guard);
                     self.inner.state().ep0_in_flight = false;
                     done.complete(reply);
                     pump_ep0_queue(&self.inner);
@@ -988,6 +1019,19 @@ impl<K: Kernel> UsbDevice for UsbfsDevice<K> {
             && reaper.thread().id() != std::thread::current().id()
         {
             let _ = reaper.join();
+        }
+        // Wait for any in-flight `intercept()` ioctl (`set_configuration`, `set_interface`,
+        // `clear_halt`, `reset`) to finish before releasing interfaces, reconnecting kernel
+        // drivers, or closing the fd.
+        {
+            let mut state = self.inner.state();
+            while state.intercepting > 0 {
+                state = self
+                    .inner
+                    .intercept_done
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner);
+            }
         }
         release_all(&self.inner);
         reconnect_all(&self.inner);

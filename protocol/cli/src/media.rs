@@ -241,7 +241,11 @@ impl VideoDecoder for Decoder {
             let _ = file.write_all(data).and_then(|_| file.flush());
         }
         let (mut sequence, mut ticks, mut age) = (0u32, 0u64, -1.0f64);
-        let decoder = self.decoder.as_mut().expect("open decoder");
+        let Some(decoder) = self.decoder.as_mut() else {
+            c.frames.fetch_add(1, Ordering::SeqCst);
+            c.fail();
+            return DecodeStatus::Ok;
+        };
         if decoder.send(data, i64::from(frame.number)) < 0 {
             c.fail();
         }
@@ -265,7 +269,11 @@ impl VideoDecoder for Decoder {
                     }
                 }
             }
-            received = self.decoder.as_mut().expect("open decoder").receive();
+            let Some(decoder) = self.decoder.as_mut() else {
+                c.fail();
+                break;
+            };
+            received = decoder.receive();
         }
         if let Received::Error(_) = received {
             c.fail();
@@ -364,6 +372,9 @@ impl AudioRenderer for Audio {
             opus.channel_count, setup.samples_per_frame
         );
         self.channels = usize::from(opus.channel_count);
+        if self.channels == 0 {
+            return Err(-1);
+        }
         // The decoder writes up to 5760 samples for every channel, and 7.1.4 has twelve.
         self.pcm.resize(5760 * self.channels.max(8), 0.0);
         self.decoder = Some(decode::OpusDecoder::new(
@@ -383,10 +394,15 @@ impl AudioRenderer for Audio {
         let c = &self.state.counters;
         let (mut minimum, mut maximum) = (f64::INFINITY, 0.0f64);
         if count > 0 {
-            c.audio_packets.fetch_add(1, Ordering::SeqCst);
-            let samples = &self.pcm[..count as usize * self.channels];
-            let mut signal = lock(&self.state.audio);
-            (minimum, maximum) = signal.add(samples, self.channels, self.state.options.audio_tone);
+            let sample_count = (count as usize).checked_mul(self.channels);
+            if let Some(samples) = sample_count.and_then(|n| self.pcm.get(..n)) {
+                c.audio_packets.fetch_add(1, Ordering::SeqCst);
+                let mut signal = lock(&self.state.audio);
+                (minimum, maximum) =
+                    signal.add(samples, self.channels, self.state.options.audio_tone);
+            } else {
+                c.fail();
+            }
         } else {
             c.fail();
         }

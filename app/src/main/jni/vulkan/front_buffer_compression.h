@@ -92,6 +92,12 @@ struct FrontBufferCompression {
     const char* reported(PFN_vkGetImageSubresourceLayout2EXT getLayout, VkDevice device, VkImage image) const {
         return report(getLayout, device, image).label;
     }
+
+    // True only when shared front-buffer presentation is active, compression disable was
+    // requested (both extensions enabled), and the driver did not confirm compression disabled.
+    bool compressionUnconfirmed(bool sharedActive, const Report& r) const {
+        return sharedActive && enabled && r.compressionMayBeActive();
+    }
 };
 
 }  // namespace vkr

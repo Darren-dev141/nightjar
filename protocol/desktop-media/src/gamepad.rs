@@ -645,6 +645,7 @@ impl Gamepads {
             guide_bit: 1 << SDL_GAMEPAD_BUTTON_GUIDE.0,
             touchpad_contacts: Vec::new(),
             deck_imu: None,
+            rumble_failed: false,
         });
         self.note_opened(id);
         self.assign_slots();

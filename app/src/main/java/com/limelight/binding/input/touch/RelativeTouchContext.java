@@ -266,7 +266,9 @@ public class RelativeTouchContext implements TouchContext {
         }
 
         // Check if we've exceeded the maximum distance moved
-        distanceMoved += Math.sqrt(Math.pow(eventX - lastTouchX, 2) + Math.pow(eventY - lastTouchY, 2));
+        double dx = eventX - lastTouchX;
+        double dy = eventY - lastTouchY;
+        distanceMoved += Math.sqrt(dx * dx + dy * dy);
         if (distanceMoved >= TwoFingerTapGesture.DISTANCE_THRESHOLD_DP * density) {
             confirmedMove = true;
             cancelDragTimer();

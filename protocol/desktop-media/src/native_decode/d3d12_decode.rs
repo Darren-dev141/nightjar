@@ -448,7 +448,7 @@ pub fn build_h264_pic_params(
         // the spec's zigzag order (the order the parser stores them in).
         reserved16_bits: 3,
         status_report_feedback_number: feedback,
-        curr_field_order_cnt: [info.poc, info.poc + info.delta_poc_bottom],
+        curr_field_order_cnt: [info.poc, info.poc.saturating_add(info.delta_poc_bottom)],
         pic_init_qs_minus26: h264.pic_init_qs_minus26,
         chroma_qp_index_offset: h264.chroma_qp_index_offset,
         second_chroma_qp_index_offset: h264.second_chroma_qp_index_offset,
@@ -1445,10 +1445,16 @@ pub fn build_av1_pic_params(
     let mut tiles_widths = [0u16; 64];
     let mut tiles_heights = [0u16; 64];
     for (index, &value) in tile.width_in_sbs_minus_1.iter().take(columns).enumerate() {
-        tiles_widths[index] = u16::try_from(value + 1).map_err(|_| D3d12DecodeError::Overflow)?;
+        tiles_widths[index] = value
+            .checked_add(1)
+            .and_then(|v| u16::try_from(v).ok())
+            .ok_or(D3d12DecodeError::Overflow)?;
     }
     for (index, &value) in tile.height_in_sbs_minus_1.iter().take(rows).enumerate() {
-        tiles_heights[index] = u16::try_from(value + 1).map_err(|_| D3d12DecodeError::Overflow)?;
+        tiles_heights[index] = value
+            .checked_add(1)
+            .and_then(|v| u16::try_from(v).ok())
+            .ok_or(D3d12DecodeError::Overflow)?;
     }
     let mut coding: u32 = 0;
     set_u32_bit(&mut coding, 0, params.use_128x128_superblock);
@@ -1624,6 +1630,10 @@ pub fn build_av1_pic_params(
         ));
     }
     let strength = |primary: u32, secondary: u32| -> Result<u8> {
+        // `cros-codecs` expands coded secondary CDEF strength `3` to `4`
+        // (AV1 spec §5.9.19); DXVA `DXVA_PicParams_AV1::cdef` expects the raw
+        // 2-bit bitstream syntax element (0..=3) packed in bits 6..7.
+        let secondary = if secondary == 4 { 3 } else { secondary };
         if primary > 0x3F || secondary > 0x3 {
             return Err(D3d12DecodeError::BadParams(
                 "AV1 CDEF strength exceeds its 6-/2-bit DXVA packing",
@@ -1935,6 +1945,39 @@ fn decode_tier_refusal(decode_tier: i32) -> Option<&'static str> {
         Some("D3D12 video decode tier below 2 is not supported by this session")
     } else {
         None
+    }
+}
+
+/// Deduplicates `reference_slots` excluding `output_index` into `out` so a
+/// resource barrier batch never transitions the same slot twice or puts the
+/// current output slot in `DecodeRead` before `DecodeWrite`.
+#[cfg(any(windows, test))]
+fn unique_reference_slots(reference_slots: &[usize], output_index: usize, out: &mut Vec<usize>) {
+    out.clear();
+    for &slot in reference_slots {
+        if slot == output_index || out.contains(&slot) {
+            continue;
+        }
+        out.push(slot);
+    }
+}
+
+/// Displayable pool slots that need `DecodeRead` reference barriers around
+/// `DecodeFrame`: empty in `reference_only` mode (where `ReferenceFrames`
+/// binds only `ref_only` shadow textures and `resources` is touched solely at
+/// `output_index` as `pOutputTexture2D`), and [`unique_reference_slots`]
+/// otherwise.
+#[cfg(any(windows, test))]
+fn pool_reference_barrier_slots(
+    reference_slots: &[usize],
+    output_index: usize,
+    reference_only: bool,
+    out: &mut Vec<usize>,
+) {
+    if reference_only {
+        out.clear();
+    } else {
+        unique_reference_slots(reference_slots, output_index, out);
     }
 }
 
@@ -4115,7 +4158,18 @@ mod session_impl {
                 ..
             } = &mut self.scratch;
             barriers.clear();
-            for &slot in &reference_slots {
+            // Outside reference-only mode, deduplicated referenced pool slots
+            // (excluding `output_index`) move to VIDEO_DECODE_READ. In
+            // reference-only mode `ReferenceFrames` binds only the shadows, so
+            // transitioning `self.resources[slot]` would emit spurious GPU
+            // barriers on textures `DecodeFrame` never reads.
+            pool_reference_barrier_slots(
+                &reference_slots,
+                output_index,
+                self.reference_only,
+                transitioned,
+            );
+            for &slot in transitioned.iter() {
                 Self::transition(
                     barriers,
                     &self.resources[slot],
@@ -4135,12 +4189,8 @@ mod session_impl {
             // transitioned in this batch. They rest in COMMON between decodes
             // (the post-decode batch below returns them).
             if self.reference_only {
-                transitioned.clear();
-                for &slot in &reference_slots {
-                    if slot == output_index || transitioned.contains(&slot) {
-                        continue;
-                    }
-                    transitioned.push(slot);
+                unique_reference_slots(&reference_slots, output_index, transitioned);
+                for &slot in transitioned.iter() {
                     let resource = self.ref_only[slot]
                         .as_ref()
                         .expect("reference-only shadow validated at submit entry");
@@ -4289,12 +4339,13 @@ mod session_impl {
             // [`COPY_PRE_TRANSITIONS`]). Each referenced slot at most once, and never
             // the output slot (its own barrier follows).
             after_barriers.clear();
-            returned.clear();
-            for &slot in &reference_slots {
-                if slot == output_index || returned.contains(&slot) {
-                    continue;
-                }
-                returned.push(slot);
+            pool_reference_barrier_slots(
+                &reference_slots,
+                output_index,
+                self.reference_only,
+                returned,
+            );
+            for &slot in returned.iter() {
                 Self::transition(
                     after_barriers,
                     &self.resources[slot],
@@ -4312,12 +4363,8 @@ mod session_impl {
             // referenced shadows from VIDEO_DECODE_READ, the output shadow
             // from VIDEO_DECODE_WRITE, each at most once.
             if self.reference_only {
-                transitioned.clear();
-                for &slot in &reference_slots {
-                    if slot == output_index || transitioned.contains(&slot) {
-                        continue;
-                    }
-                    transitioned.push(slot);
+                unique_reference_slots(&reference_slots, output_index, transitioned);
+                for &slot in transitioned.iter() {
                     let resource = self.ref_only[slot]
                         .as_ref()
                         .expect("reference-only shadow validated at submit entry");
@@ -4372,8 +4419,10 @@ mod session_impl {
             self.bitstreams[staging_index]
                 .submitted
                 .record(decode_fence_value);
-            for &slot in &reference_slots {
-                self.states[slot] = ResourceState::Common;
+            if !self.reference_only {
+                for &slot in &reference_slots {
+                    self.states[slot] = ResourceState::Common;
+                }
             }
             self.states[output_index] = ResourceState::Common;
             if self.reference_only {
@@ -4390,8 +4439,10 @@ mod session_impl {
             // completion, retired pruning at each submit entry frees its
             // allocator once passed, and its staging buffer's reuse wait
             // bounds how long the GPU may still read it.
+            // Record `decode_fence_value` BEFORE attempting the copy so a copy-lease failure never
+            // loses track of the already-submitted decode command list.
+            self.tracker.record(decode_fence_value);
             let Some(transient_index) = transient_index else {
-                self.tracker.record(decode_fence_value);
                 return Ok(None);
             };
             // No CPU wait for the decode: the copy queues a GPU-side
@@ -4605,6 +4656,10 @@ mod session_impl {
         }
     }
 
+    fn should_retain_on_drop(wait_ok: bool, device_removed: bool) -> bool {
+        !wait_ok && !device_removed
+    }
+
     impl Drop for Session {
         fn drop(&mut self) {
             if self.retired.is_empty() {
@@ -4621,13 +4676,15 @@ mod session_impl {
                 };
                 let _ = unsafe { queue.Signal(&self.fence, self.timeline.value) };
             }
-            if matches!(
-                self.wait(self.timeline.value),
-                Err(D3d12DecodeError::Timeout)
-            ) {
-                // A removed device can be released. A live, wedged queue could
-                // still touch the recording and its resources after our bound.
-                eprintln!("nightjar: D3D12 decode drain timed out, retaining in-flight resources");
+            let wait_result = self.wait(self.timeline.value);
+            let device_removed = unsafe { self.device.GetDeviceRemovedReason().is_err() };
+            if should_retain_on_drop(wait_result.is_ok(), device_removed) {
+                // A removed device can be released. A live queue whose completion could not be
+                // proven (timeout or non-timeout fence/event error) may still touch in-flight
+                // resources, so retain them rather than causing GPU use-after-free.
+                eprintln!(
+                    "nightjar: D3D12 decode drain did not complete ({wait_result:?}), retaining in-flight resources"
+                );
                 std::mem::forget((
                     self.queue.clone(),
                     self.copy_queue.clone(),
@@ -5406,3 +5463,69 @@ pub use session_impl::{OutputLease, Probe, Session, probe_support};
 #[cfg(test)]
 #[path = "d3d12_decode_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod cdef_and_barrier_tests {
+    use super::*;
+
+    #[test]
+    fn av1_cdef_unexpands_cros_codecs_secondary_strength_four_to_coded_three() {
+        let clip = crate::mp4::read(crate::latency_bench::AV1_CLIP).expect("bundled AV1 clip");
+        let mut parser = crate::native_decode::Av1Parser::new();
+        let mut info = parser
+            .parse_access_unit(&clip.samples[0])
+            .expect("first AV1 AU parses");
+        info.frame.cdef.cdef_damping = 5;
+        info.frame.cdef.cdef_bits = 2;
+        info.frame.cdef.cdef_y_pri_strength = [15, 7, 3, 0, 12, 1, 2, 4];
+        info.frame.cdef.cdef_y_sec_strength = [4, 2, 1, 0, 4, 3, 0, 4];
+        info.frame.cdef.cdef_uv_pri_strength = [8, 6, 4, 2, 1, 0, 9, 10];
+        info.frame.cdef.cdef_uv_sec_strength = [4, 4, 2, 1, 0, 4, 1, 2];
+
+        let mirror = Av1SlotMirror::new(8);
+        let ref_sizes = vec![(info.frame.frame_width, info.frame.frame_height); 8];
+        let pic = build_av1_pic_params(&info, &mirror, &ref_sizes, 0)
+            .expect("expanded secondary CDEF strength 4 must pack as coded 3");
+        let y_strengths = pic.cdef.y_strengths;
+        let uv_strengths = pic.cdef.uv_strengths;
+        assert_eq!(y_strengths[0], 15 | (3 << 6));
+        assert_eq!(y_strengths[1], 7 | (2 << 6));
+        assert_eq!(y_strengths[2], 3 | (1 << 6));
+        assert_eq!(y_strengths[3], 0);
+        assert_eq!(y_strengths[4], 12 | (3 << 6));
+        assert_eq!(y_strengths[5], 1 | (3 << 6));
+        assert_eq!(uv_strengths[0], 8 | (3 << 6));
+        assert_eq!(uv_strengths[1], 6 | (3 << 6));
+        assert_eq!(uv_strengths[5], 3 << 6);
+
+        // Out-of-range secondary (> 4) and primary (> 0x3F) still fail visibly.
+        let mut bad_sec = info.clone();
+        bad_sec.frame.cdef.cdef_y_sec_strength[0] = 5;
+        assert!(matches!(
+            build_av1_pic_params(&bad_sec, &mirror, &ref_sizes, 0),
+            Err(D3d12DecodeError::BadParams(_))
+        ));
+        let mut bad_pri = info;
+        bad_pri.frame.cdef.cdef_uv_pri_strength[0] = 0x40;
+        assert!(matches!(
+            build_av1_pic_params(&bad_pri, &mirror, &ref_sizes, 0),
+            Err(D3d12DecodeError::BadParams(_))
+        ));
+    }
+
+    #[test]
+    fn barrier_slot_planner_deduplicates_skips_output_and_omits_pool_refs_in_reference_only_mode() {
+        let mut out = Vec::new();
+        // Repeated AV1 reference slots and a self-reference to `output_index` (2) collapse cleanly.
+        pool_reference_barrier_slots(&[0, 2, 0, 5, 5, 1, 2], 2, false, &mut out);
+        assert_eq!(out, vec![0, 5, 1]);
+
+        // In reference-only mode, `resources[slot]` has zero reference barriers (only `output_index`
+        // is transitioned as pOutputTexture2D); shadow textures still take the deduplicated list.
+        pool_reference_barrier_slots(&[0, 2, 0, 5, 5, 1, 2], 2, true, &mut out);
+        assert!(out.is_empty());
+
+        unique_reference_slots(&[0, 2, 0, 5, 5, 1, 2], 2, &mut out);
+        assert_eq!(out, vec![0, 5, 1]);
+    }
+}

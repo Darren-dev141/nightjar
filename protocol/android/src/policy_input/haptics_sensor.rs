@@ -534,7 +534,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_evaluate
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_decodeSteamHaptic(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _: JClass,
     report: JByteArray,
     out: JIntArray,
@@ -542,12 +542,28 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_decodeSt
     if !crate::bridge::array_len(&env, &out).is_some_and(|n| n >= 7) {
         return 0;
     }
-    let Some(bytes) = crate::bridge::byte_array_vec(&env, &report) else {
-        write_ints(&mut env, &out, &[0, 0, 0, 0, 0, 0, 0]);
+    let Some(report_len) = crate::bridge::array_len(&env, &report) else {
+        let _ = crate::bridge::write_ints_unchecked(&env, &out, &[0, 0, 0, 0, 0, 0, 0]);
         return 0;
     };
-    let Some(decoded) = decode_steam_haptic(&bytes) else {
-        write_ints(&mut env, &out, &[0, 0, 0, 0, 0, 0, 0]);
+    let mut stack = [0u8; 64];
+    let mut heap = Vec::new();
+    let bytes: &[u8] = if report_len <= stack.len() {
+        if !crate::bridge::read_bytes_unchecked(&env, &report, &mut stack[..report_len]) {
+            let _ = crate::bridge::write_ints_unchecked(&env, &out, &[0, 0, 0, 0, 0, 0, 0]);
+            return 0;
+        }
+        &stack[..report_len]
+    } else {
+        heap.resize(report_len, 0);
+        if !crate::bridge::read_bytes_unchecked(&env, &report, &mut heap) {
+            let _ = crate::bridge::write_ints_unchecked(&env, &out, &[0, 0, 0, 0, 0, 0, 0]);
+            return 0;
+        }
+        &heap
+    };
+    let Some(decoded) = decode_steam_haptic(bytes) else {
+        let _ = crate::bridge::write_ints_unchecked(&env, &out, &[0, 0, 0, 0, 0, 0, 0]);
         return 0;
     };
     let (kind, dev_amp, dev_dur) = match decoded.device {
@@ -571,8 +587,8 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_decodeSt
             (5, i32::from(amplitude), hold_ms as i32)
         }
     };
-    write_ints(
-        &mut env,
+    let _ = crate::bridge::write_ints_unchecked(
+        &env,
         &out,
         &[
             kind,

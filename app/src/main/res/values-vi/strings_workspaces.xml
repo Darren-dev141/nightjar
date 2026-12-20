@@ -47,4 +47,7 @@
     <string name="ws_toolbar_agent_actions">Thao tác</string>
     <string name="ws_toolbar_agent_actions_desc">Hiện hoặc ẩn các thao tác gần đây của tác tử AI</string>
     <string name="ws_toolbar_agent_feed_empty">Chưa có thao tác nào gần đây</string>
+    <string name="ws_toolbar_agent_pause">Tạm dừng</string>
+    <string name="ws_toolbar_agent_awaiting_approval">TÁC NHÂN AI ĐANG YÊU CẦU ĐIỀU KHIỂN</string>
+    <string name="ws_toolbar_agent_killed">TÁC NHÂN AI ĐÃ DỪNG — Đã kích hoạt ngắt khẩn cấp</string>
 </resources>

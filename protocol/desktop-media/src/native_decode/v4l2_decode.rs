@@ -1565,6 +1565,9 @@ mod linux {
 
     impl Drop for Inner {
         fn drop(&mut self) {
+            // Stop both V4L2 streams before unmapping output buffers or closing exported FDs.
+            let _ = self.stream(BUF_TYPE_CAPTURE_MPLANE, false);
+            let _ = self.stream(BUF_TYPE_OUTPUT_MPLANE, false);
             for capture in &self.captures {
                 for fd in &capture.export_fds {
                     if *fd >= 0 {
@@ -1579,8 +1582,6 @@ mod linux {
                     unsafe { libc::munmap(output.ptr as *mut _, output.len) };
                 }
             }
-            let _ = self.stream(BUF_TYPE_CAPTURE_MPLANE, false);
-            let _ = self.stream(BUF_TYPE_OUTPUT_MPLANE, false);
         }
     }
 

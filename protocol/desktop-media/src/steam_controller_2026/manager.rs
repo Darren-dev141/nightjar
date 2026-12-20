@@ -299,6 +299,7 @@ impl Sc26Manager {
         c.prev_local_axes = [0; 4];
         c.prev_local_pad_pos = [None; 2];
         c.prev_local_pad_clicks = 0;
+        c.suppressed_pad_clicks = 0;
         c.chord = Sc26ChordState::default();
         drained.linked_any = true;
     }
@@ -617,7 +618,7 @@ impl Sc26Manager {
         let buttons = sc26_hid::filter_button_flags(
             kind,
             caps,
-            buttons_override & allowed_buttons,
+            (buttons_override & !c.suppressed_pad_clicks) & allowed_buttons,
             queue.controller_identity(),
         );
         let _ = queue.send_controller(

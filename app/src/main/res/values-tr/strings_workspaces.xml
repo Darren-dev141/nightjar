@@ -47,4 +47,7 @@
     <string name="ws_toolbar_agent_actions">Eylemler</string>
     <string name="ws_toolbar_agent_actions_desc">Son YZ aracısı eylemlerini göster veya gizle</string>
     <string name="ws_toolbar_agent_feed_empty">Son aracı eylemi yok</string>
+    <string name="ws_toolbar_agent_pause">Duraklat</string>
+    <string name="ws_toolbar_agent_awaiting_approval">YAPAY ZEKA AJANI KONTROL İSTİYOR</string>
+    <string name="ws_toolbar_agent_killed">YAPAY ZEKA AJANI DURDURULDU — Acil durdurma etkin</string>
 </resources>

@@ -214,7 +214,10 @@ final class HomeAmbience implements ShelfAdapter.FocusListener, Choreographer.Fr
         String facts = item.game == null ? null : factsOf(context, item.game, cachedGenres.get(item.key), System.currentTimeMillis());
         if (facts == null) return line == null ? "" : line;
         android.text.SpannableStringBuilder text = new android.text.SpannableStringBuilder(facts);
-        text.setSpan(new android.text.style.ForegroundColorSpan(androidx.core.content.ContextCompat.getColor(context, R.color.nj_color_label_secondary)),
+        int factsInk = com.google.android.material.color.MaterialColors.getColor(context,
+                com.google.android.material.R.attr.colorOnSurfaceVariant,
+                androidx.core.content.ContextCompat.getColor(context, R.color.nj_color_label_secondary));
+        text.setSpan(new android.text.style.ForegroundColorSpan(factsInk),
                 0, facts.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return line == null ? text : text.append("    ").append(line);
     }

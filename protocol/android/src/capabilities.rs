@@ -83,7 +83,6 @@ fn feature_key(feature: Feature) -> &'static str {
         Feature::ImageClipboard => "image_clipboard",
         Feature::SharedFolders => "shared_folders",
         Feature::Coop => "coop",
-        Feature::NeuralFrameGeneration => "neural_frame_generation",
         Feature::MicOnly => "mic_only",
         Feature::ContinueHere => "continue_here",
         Feature::InternetPlay => "internet_play",
@@ -106,6 +105,10 @@ fn feature_key(feature: Feature) -> &'static str {
         Feature::WorkstationControl => "workstation_control",
         Feature::PairingGuide => "pairing_guide",
         Feature::WifiKeepAwake => "wifi_keep_awake",
+        Feature::PrivacyCurtain => "privacy_curtain",
+        Feature::MonitorSwitch => "monitor_switch",
+        Feature::DvrDownload => "dvr_download",
+        Feature::WorkstationAgent => "workstation_agent",
     }
 }
 
@@ -265,7 +268,16 @@ mod tests {
         let native_json = json!({
             "api_version": 1,
             "host": {"name": "RL", "version": "3.0.0", "unique_id": "rl"},
-            "features": ["power.restart", "power.shutdown", "update", "pairing.approve"],
+            "features": [
+                "power.restart",
+                "power.shutdown",
+                "update",
+                "pairing.approve",
+                "session.privacy_curtain",
+                "session.monitor_switch",
+                "stream.dvr.download",
+                "workstation_agent"
+            ],
             "permissions": {
                 "list": true,
                 "view": true,
@@ -288,6 +300,10 @@ mod tests {
         assert_eq!(ok["features"]["pairing_approve"]["state"], "supported");
         assert_eq!(ok["features"]["gamepad_override"]["state"], "supported");
         assert_eq!(ok["features"]["wifi_keep_awake"]["state"], "supported");
+        assert_eq!(ok["features"]["privacy_curtain"]["state"], "supported");
+        assert_eq!(ok["features"]["monitor_switch"]["state"], "supported");
+        assert_eq!(ok["features"]["dvr_download"]["state"], "supported");
+        assert_eq!(ok["features"]["workstation_agent"]["state"], "supported");
 
         let round_json = ok["json"].as_str().unwrap();
         let round: Value = serde_json::from_str(&call(Some(
@@ -301,6 +317,22 @@ mod tests {
         );
         assert_eq!(
             round["ok"]["features"]["wifi_keep_awake"]["state"],
+            "supported"
+        );
+        assert_eq!(
+            round["ok"]["features"]["privacy_curtain"]["state"],
+            "supported"
+        );
+        assert_eq!(
+            round["ok"]["features"]["monitor_switch"]["state"],
+            "supported"
+        );
+        assert_eq!(
+            round["ok"]["features"]["dvr_download"]["state"],
+            "supported"
+        );
+        assert_eq!(
+            round["ok"]["features"]["workstation_agent"]["state"],
             "supported"
         );
     }
