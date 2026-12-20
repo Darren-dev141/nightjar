@@ -6,7 +6,9 @@ use std::sync::atomic::Ordering;
 
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
 use nightjar_core::sdp::{COLOR_RANGE_FULL, COLORSPACE_REC_601, COLORSPACE_REC_2020};
-use nightjar_core::session::{DecodeStatus, VideoSetup};
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
+use nightjar_core::session::DecodeStatus;
+use nightjar_core::session::VideoSetup;
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
 use nightjar_core::video::FrameType;
 

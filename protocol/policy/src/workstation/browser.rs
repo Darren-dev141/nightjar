@@ -36,8 +36,9 @@ pub fn address(host: &str, http_port: u16) -> Option<String> {
     Some(format!("https://{host}:{port}/work/"))
 }
 
-/// A grant may be shown only in response to its original issue operation. In particular,
-/// a revoke response must never replace a secret with an unrelated new invitation.
+/// A grant may be shown only in response to its original issue operation. An idempotent
+/// retry of an already-executed issue omits `issued` so the one-time secret is returned
+/// once; a revoke response must never replace a secret with an unrelated new invitation.
 pub fn matches_request(request: &BrowserRequest, reply: &Browser) -> bool {
     if request.generation != reply.generation || request.request_id != reply.request_id {
         return false;
@@ -49,8 +50,8 @@ pub fn matches_request(request: &BrowserRequest, reply: &Browser) -> bool {
                 && grant.token.len() <= rubylight_native_api::workstation::MAX_ATTACHMENT_BYTES
                 && grant.token.bytes().all(|b| b.is_ascii_graphic())
         }
-        (BrowserOperation::Revoke { .. }, None) => true,
-        _ => false,
+        (BrowserOperation::Issue { .. } | BrowserOperation::Revoke { .. }, None) => true,
+        (BrowserOperation::Revoke { .. }, Some(_)) => false,
     }
 }
 
@@ -116,6 +117,11 @@ mod tests {
         reply.issued.as_mut().unwrap().token.push('\n');
         assert!(!matches_request(&request, &reply));
         reply.issued.as_mut().unwrap().token.pop();
+        let retry_reply = Browser {
+            issued: None,
+            ..reply.clone()
+        };
+        assert!(matches_request(&request, &retry_reply));
         request.operation = BrowserOperation::Revoke {
             token: "opaque".into(),
         };

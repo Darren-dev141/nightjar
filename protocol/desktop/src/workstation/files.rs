@@ -925,26 +925,115 @@ pub(crate) fn publish_verified_download_with_cancel(
     };
 
     // Path 1 (POSIX/Unix): atomic non-clobbering hard-link directly from the held FD/inode (B4).
+    // Only attempted when `handle` and `target_dir` live on the same device (avoiding wasted work
+    // before falling back to Path 2), and ALWAYS re-verifies exact byte count & SHA-256 directly
+    // from the held `handle` before exposing any hard-link inside `target_dir`.
     // On Linux, links `/proc/self/fd/<fd>` via `linkat(..., AT_SYMLINK_FOLLOW)` so pathname TOCTOU
     // on `staging_path` is eliminated; on fallback Unix or restricted `/proc`, re-verifies
     // `(dev, ino)` of the newly created destination link directly against `handle_meta` via
     // `fstatat(dest_dir_fd, cand, AT_SYMLINK_NOFOLLOW)` and unlinks immediately on any mismatch.
     #[cfg(unix)]
-    if !force_cross_fs {
+    {
         use std::ffi::CString;
         use std::os::unix::ffi::OsStrExt;
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
         use std::os::unix::io::AsRawFd;
 
-        let dest_fd = dest_dir_file.as_raw_fd();
-        let handle_dev = handle_meta.dev();
-        let handle_ino = handle_meta.ino();
-
-        // Linux FD-direct `linkat` through `/proc/self/fd/<fd>`.
-        #[cfg(target_os = "linux")]
+        if !force_cross_fs
+            && dest_dir_file
+                .metadata()
+                .is_ok_and(|dm| dm.dev() == handle_meta.dev())
         {
-            let proc_fd_path = format!("/proc/self/fd/{}", handle.as_raw_fd());
-            if let Ok(proc_cstr) = CString::new(proc_fd_path.as_bytes()) {
+            if handle.seek(SeekFrom::Start(0)).is_err() {
+                cleanup_verified_staging_handle(Some(handle), staging_path);
+                return Err(en("Could not rewind verified download handle.").to_owned());
+            }
+            let mut hasher = StreamingSha256::new();
+            let mut buf = vec![0u8; 64 * 1024];
+            let mut verified = 0u64;
+            loop {
+                if is_cancelled() {
+                    cleanup_verified_staging_handle(Some(handle), staging_path);
+                    return Err(en("Download publication cancelled.").to_owned());
+                }
+                let Ok(n) = handle.read(&mut buf) else {
+                    cleanup_verified_staging_handle(Some(handle), staging_path);
+                    return Err(en("Failed reading verified download handle.").to_owned());
+                };
+                if n == 0 {
+                    break;
+                }
+                hasher.update(&buf[..n]);
+                verified = verified.saturating_add(n as u64);
+                if verified > expected_size {
+                    cleanup_verified_staging_handle(Some(handle), staging_path);
+                    return Err(en("Verified download exceeded expected byte count.").to_owned());
+                }
+            }
+            if verified != expected_size || hasher.finalize() != expected_sha256 {
+                cleanup_verified_staging_handle(Some(handle), staging_path);
+                return Err(
+                    en("Verified download integrity check failed before publishing.").to_owned(),
+                );
+            }
+
+            let dest_fd = dest_dir_file.as_raw_fd();
+            let handle_dev = handle_meta.dev();
+            let handle_ino = handle_meta.ino();
+
+            // Linux FD-direct `linkat` through `/proc/self/fd/<fd>`.
+            #[cfg(target_os = "linux")]
+            {
+                let proc_fd_path = format!("/proc/self/fd/{}", handle.as_raw_fd());
+                if let Ok(proc_cstr) = CString::new(proc_fd_path.as_bytes()) {
+                    for attempt in 0..10_000u32 {
+                        if is_cancelled() {
+                            cleanup_verified_staging_handle(Some(handle), staging_path);
+                            return Err(en("Download publication cancelled.").to_owned());
+                        }
+                        let cand_name = candidate_name_for(attempt);
+                        let Ok(cand_cstr) = CString::new(cand_name.as_bytes()) else {
+                            break;
+                        };
+                        // SAFETY: valid open `dest_fd`, NUL-terminated `/proc/self/fd/<fd>` and `cand_cstr`;
+                        // `AT_SYMLINK_FOLLOW` resolves the magic `/proc/self/fd` link to the held inode.
+                        let rc = unsafe {
+                            libc::linkat(
+                                libc::AT_FDCWD,
+                                proc_cstr.as_ptr(),
+                                dest_fd,
+                                cand_cstr.as_ptr(),
+                                libc::AT_SYMLINK_FOLLOW,
+                            )
+                        };
+                        if rc == 0 {
+                            let _ = handle.set_permissions(fs::Permissions::from_mode(0o644));
+                            if let Some(sp) = staging_path
+                                && let Ok(sp_meta) = fs::symlink_metadata(sp)
+                                && !sp_meta.file_type().is_symlink()
+                                && sp_meta.dev() == handle_dev
+                                && sp_meta.ino() == handle_ino
+                            {
+                                let _ = fs::remove_file(sp);
+                            }
+                            let _ = dest_dir_file.sync_all();
+                            drop(handle);
+                            return Ok(target_dir.join(cand_name));
+                        }
+                        let err = io::Error::last_os_error();
+                        if err.raw_os_error() == Some(libc::EEXIST) {
+                            continue;
+                        }
+                        break;
+                    }
+                }
+            }
+
+            // Fallback Unix pathname `linkat` (no symlink follow on `sp`) + immediate post-link
+            // `fstatat(dest_fd, cand, AT_SYMLINK_NOFOLLOW)` inode verification against held `handle`.
+            if let Some(sp) = staging_path
+                && let Ok(sp_cstr) = CString::new(sp.as_os_str().as_bytes())
+            {
                 for attempt in 0..10_000u32 {
                     if is_cancelled() {
                         cleanup_verified_staging_handle(Some(handle), staging_path);
@@ -954,105 +1043,58 @@ pub(crate) fn publish_verified_download_with_cancel(
                     let Ok(cand_cstr) = CString::new(cand_name.as_bytes()) else {
                         break;
                     };
-                    // SAFETY: valid open `dest_fd`, NUL-terminated `/proc/self/fd/<fd>` and `cand_cstr`;
-                    // `AT_SYMLINK_FOLLOW` resolves the magic `/proc/self/fd` link to the held inode.
+                    // SAFETY: `sp_cstr` and `cand_cstr` are NUL-terminated; flags=0 forbids symlink follow.
                     let rc = unsafe {
                         libc::linkat(
                             libc::AT_FDCWD,
-                            proc_cstr.as_ptr(),
+                            sp_cstr.as_ptr(),
                             dest_fd,
                             cand_cstr.as_ptr(),
-                            libc::AT_SYMLINK_FOLLOW,
+                            0,
                         )
                     };
                     if rc == 0 {
-                        let _ = handle.set_permissions(fs::Permissions::from_mode(0o644));
-                        if let Some(sp) = staging_path
-                            && let Ok(sp_meta) = fs::symlink_metadata(sp)
-                            && !sp_meta.file_type().is_symlink()
-                            && sp_meta.dev() == handle_dev
-                            && sp_meta.ino() == handle_ino
-                        {
+                        // Verify the newly linked entry's exact `(dev, ino)` matches the held `handle`!
+                        let mut st: libc::stat =
+                        // SAFETY: POD C struct zero-initialized before `fstatat`.
+                        unsafe { std::mem::zeroed() };
+                        // SAFETY: `dest_fd` is valid and `cand_cstr` is NUL-terminated.
+                        let stat_rc = unsafe {
+                            libc::fstatat(
+                                dest_fd,
+                                cand_cstr.as_ptr(),
+                                &mut st,
+                                libc::AT_SYMLINK_NOFOLLOW,
+                            )
+                        };
+                        // B4: Use portable `as u64` casts (matching `std::os::unix::fs::MetadataExt`)
+                        // because Darwin/macOS defines `dev_t` as signed `i32`.
+                        #[allow(clippy::unnecessary_cast)]
+                        let matches_handle = stat_rc == 0
+                            && (st.st_mode & libc::S_IFMT) == libc::S_IFREG
+                            && (st.st_dev as u64) == handle_dev
+                            && (st.st_ino as u64) == handle_ino;
+                        if matches_handle {
+                            let _ = handle.set_permissions(fs::Permissions::from_mode(0o644));
                             let _ = fs::remove_file(sp);
+                            let _ = dest_dir_file.sync_all();
+                            drop(handle);
+                            return Ok(target_dir.join(cand_name));
                         }
-                        let _ = dest_dir_file.sync_all();
-                        drop(handle);
-                        return Ok(target_dir.join(cand_name));
+                        // Mismatch (staging path was swapped): remove link immediately and fall through
+                        // to Path 2, which streams exclusively from the verified open `handle`.
+                        // SAFETY: `dest_fd` is valid and `cand_cstr` is NUL-terminated.
+                        unsafe {
+                            libc::unlinkat(dest_fd, cand_cstr.as_ptr(), 0);
+                        }
+                        break;
                     }
                     let err = io::Error::last_os_error();
                     if err.raw_os_error() == Some(libc::EEXIST) {
                         continue;
                     }
-                    break;
+                    break; // EXDEV / EPERM / EOPNOTSUPP -> Path 2
                 }
-            }
-        }
-
-        // Fallback Unix pathname `linkat` (no symlink follow on `sp`) + immediate post-link
-        // `fstatat(dest_fd, cand, AT_SYMLINK_NOFOLLOW)` inode verification against held `handle`.
-        if let Some(sp) = staging_path
-            && let Ok(sp_cstr) = CString::new(sp.as_os_str().as_bytes())
-        {
-            for attempt in 0..10_000u32 {
-                if is_cancelled() {
-                    cleanup_verified_staging_handle(Some(handle), staging_path);
-                    return Err(en("Download publication cancelled.").to_owned());
-                }
-                let cand_name = candidate_name_for(attempt);
-                let Ok(cand_cstr) = CString::new(cand_name.as_bytes()) else {
-                    break;
-                };
-                // SAFETY: `sp_cstr` and `cand_cstr` are NUL-terminated; flags=0 forbids symlink follow.
-                let rc = unsafe {
-                    libc::linkat(
-                        libc::AT_FDCWD,
-                        sp_cstr.as_ptr(),
-                        dest_fd,
-                        cand_cstr.as_ptr(),
-                        0,
-                    )
-                };
-                if rc == 0 {
-                    // Verify the newly linked entry's exact `(dev, ino)` matches the held `handle`!
-                    let mut st: libc::stat =
-                        // SAFETY: POD C struct zero-initialized before `fstatat`.
-                        unsafe { std::mem::zeroed() };
-                    // SAFETY: `dest_fd` is valid and `cand_cstr` is NUL-terminated.
-                    let stat_rc = unsafe {
-                        libc::fstatat(
-                            dest_fd,
-                            cand_cstr.as_ptr(),
-                            &mut st,
-                            libc::AT_SYMLINK_NOFOLLOW,
-                        )
-                    };
-                    // B4: Use portable `as u64` casts (matching `std::os::unix::fs::MetadataExt`)
-                    // because Darwin/macOS defines `dev_t` as signed `i32`.
-                    #[allow(clippy::unnecessary_cast)]
-                    let matches_handle = stat_rc == 0
-                        && (st.st_mode & libc::S_IFMT) == libc::S_IFREG
-                        && (st.st_dev as u64) == handle_dev
-                        && (st.st_ino as u64) == handle_ino;
-                    if matches_handle {
-                        let _ = handle.set_permissions(fs::Permissions::from_mode(0o644));
-                        let _ = fs::remove_file(sp);
-                        let _ = dest_dir_file.sync_all();
-                        drop(handle);
-                        return Ok(target_dir.join(cand_name));
-                    }
-                    // Mismatch (staging path was swapped): remove link immediately and fall through
-                    // to Path 2, which streams exclusively from the verified open `handle`.
-                    // SAFETY: `dest_fd` is valid and `cand_cstr` is NUL-terminated.
-                    unsafe {
-                        libc::unlinkat(dest_fd, cand_cstr.as_ptr(), 0);
-                    }
-                    break;
-                }
-                let err = io::Error::last_os_error();
-                if err.raw_os_error() == Some(libc::EEXIST) {
-                    continue;
-                }
-                break; // EXDEV / EPERM / EOPNOTSUPP -> Path 2
             }
         }
     }
@@ -2615,7 +2657,8 @@ mod tests {
         assert_eq!(fs::read(&first).unwrap(), payload1);
         assert_eq!(fs::read(&second).unwrap(), payload2);
 
-        // B4: digest mismatch on cross-path publish (no staging_path -> forces handle copy & re-hash) fails cleanly.
+        // B4: digest mismatch fails cleanly on BOTH same-FS Path 1 and cross-path publish,
+        // never exposing an unverified file in `dest_dir`.
         let payload3 = b"third-payload";
         let (staging3, mut handle3, _res3) =
             create_private_staging_file(79, payload3.len() as u64).unwrap();
@@ -2633,7 +2676,27 @@ mod tests {
             )
             .is_err()
         );
+        assert!(!dest_dir.join("bad.bin").exists());
         remove_staging_file(&staging3);
+
+        let (staging4, mut handle4, _res4) =
+            create_private_staging_file(80, payload3.len() as u64).unwrap();
+        handle4.write_all(payload3).unwrap();
+        handle4.sync_all().unwrap();
+        assert!(
+            publish_verified_download(
+                handle4,
+                Some(&staging4),
+                [0xFF; 32], // wrong SHA-256 even with staging_path present (same-FS Path 1)
+                payload3.len() as u64,
+                "bad-same-fs.bin",
+                Some(&dest_dir),
+                &cancel,
+            )
+            .is_err()
+        );
+        assert!(!dest_dir.join("bad-same-fs.bin").exists());
+        assert!(!staging4.exists());
 
         // B4: symlink staging directory is rejected by prepare_private_staging_dir.
         // POSIX/Unix symlink security test.
