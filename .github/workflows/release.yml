@@ -91,8 +91,8 @@ jobs:
           echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
       - name: Check for a verified dry-run build to promote
         id: promote
-        # Never skip dry_run=true (Defender scans its signed Windows artifact), and never promote
-        # prereleases / RCs. Only stable tag publications may promote a verified main dry run.
+        # Never promote prereleases / RCs. Only stable tag publications may promote a verified main
+        # dry run when one exists; otherwise the tag run builds directly.
         if: github.ref_type == 'tag' && !inputs.dry_run && !contains(steps.version.outputs.version, '-')
         env:
           GH_TOKEN: ${{ github.token }}

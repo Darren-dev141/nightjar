@@ -88,12 +88,101 @@ fn render_hud_frame(
     (delta, primitives)
 }
 
+fn render_synthetic_mcp_screenshots(out_root: Option<&Path>) {
+    const WIDTH: usize = 1280;
+    const HEIGHT: usize = 720;
+    let size = Vec2::new(WIDTH as f32, HEIGHT as f32);
+
+    for (theme_name, theme) in [("dark", Theme::Dark), ("light", Theme::Light)] {
+        let look = crate::theme::Look::of(theme, false, false);
+        crate::theme::own_look(look);
+        crate::strings::set(Lang::En);
+
+        let ctx = Context::default();
+        crate::theme::set_theme_look(&ctx, look, true);
+        crate::theme::fonts_for(&ctx, Lang::En);
+
+        let mut guard = AgentGuard::new(AgentGuardConfig {
+            enabled: true,
+            require_session_approval: true,
+            panic_hotkey: "Ctrl+Alt+Esc".to_owned(),
+            human_takeover_cooldown_ms: 5_000,
+            max_actions_per_sec: 10,
+            stuck_key_timeout_ms: 5_000,
+            prefer_spectator_virtual_display: true,
+        });
+        assert_eq!(
+            guard.request_control(1_000, Some("Find Redline")),
+            Ok(AgentState::AwaitingApproval)
+        );
+        assert_eq!(guard.approve_session(1_500), Ok(AgentState::Active));
+        guard
+            .authorize_action(2_000, "session_status", "1280x720 @ 1.0x spectator")
+            .expect("session_status allowed");
+        guard
+            .authorize_action(2_600, "screen_capture", "1280x720 webp (diff 100%)")
+            .expect("screen_capture allowed");
+        guard
+            .authorize_action(3_000, "mouse_action", "click search (842, 42)")
+            .expect("mouse_action allowed");
+        guard
+            .authorize_action(3_400, "keyboard_type", "\"Redline\"")
+            .expect("keyboard_type allowed");
+        guard
+            .authorize_action(3_800, "wait_for_visual_change", "diff 34.2% in 180 ms")
+            .expect("wait_for_visual_change allowed");
+
+        let bg = if theme == Theme::Dark {
+            egui::Color32::from_rgb(20, 22, 28)
+        } else {
+            egui::Color32::from_rgb(240, 242, 246)
+        };
+        let texture = ctx.load_texture(
+            "mcp-synthetic-bg",
+            ColorImage::filled([WIDTH, HEIGHT], bg),
+            TextureOptions::LINEAR,
+        );
+        let mut canvas = Canvas::new(WIDTH, HEIGHT);
+
+        let mut feed_open = true;
+        let active_hud = guard.hud_snapshot(4_000);
+        assert_eq!(active_hud.recent_actions.len(), 5);
+        let (mut delta, primitives) =
+            render_hud_frame(&ctx, &texture, size, &active_hud, &mut feed_open, 4.0);
+        canvas.update_textures(&delta);
+        delta.clear();
+        canvas.paint(&primitives, 1.0);
+        if let Some(dir) = out_root {
+            canvas.save(&dir.join(format!("desktop-mcp-active-{theme_name}.png")));
+        }
+
+        let _ = guard.note_human_input(4_500);
+        assert_eq!(guard.state(4_500), AgentState::HumanPaused);
+        let paused_hud = guard.hud_snapshot(4_500);
+        assert!(paused_hud.paused);
+        assert!(paused_hud.cooldown_remaining_ms > 0);
+        let (mut delta, primitives) =
+            render_hud_frame(&ctx, &texture, size, &paused_hud, &mut feed_open, 4.5);
+        canvas.update_textures(&delta);
+        delta.clear();
+        canvas.paint(&primitives, 1.0);
+        if let Some(dir) = out_root {
+            canvas.save(&dir.join(format!("desktop-mcp-paused-{theme_name}.png")));
+        }
+    }
+}
+
 #[test]
-#[ignore = "renders README MCP takeover stills and sequence frames using NIGHTJAR_MCP_FRAMES"]
+#[ignore = "renders README MCP takeover stills and sequence frames (uses NIGHTJAR_MCP_FRAMES or synthetic backdrop)"]
 fn mcp_takeover_screenshots() {
-    let frames_root = std::env::var_os("NIGHTJAR_MCP_FRAMES")
-        .map(PathBuf::from)
-        .expect("set NIGHTJAR_MCP_FRAMES to the capture_readme.cjs mcp output directory");
+    let Some(frames_root) = std::env::var_os("NIGHTJAR_MCP_FRAMES").map(PathBuf::from) else {
+        let out_dir = std::env::var_os("NIGHTJAR_SHOTS").map(PathBuf::from);
+        if let Some(dir) = &out_dir {
+            std::fs::create_dir_all(dir).expect("create NIGHTJAR_SHOTS");
+        }
+        render_synthetic_mcp_screenshots(out_dir.as_deref());
+        return;
+    };
     let out_root = std::env::var_os("NIGHTJAR_MCP_OUT")
         .map(PathBuf::from)
         .unwrap_or_else(|| frames_root.join("../desktop-mcp"));

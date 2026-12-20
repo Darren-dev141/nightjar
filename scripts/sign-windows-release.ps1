@@ -5,7 +5,7 @@
 #   .\scripts\sign-windows-release.ps1 -Tag v5.10.0
 #
 # Run it once the release workflow has finished and the draft holds both Windows zips and
-# installers, before the release checks (defender-scan.ps1, the smoke and the stream). For x86_64
+# installers, before the release checks (the smoke and the stream). For x86_64
 # and arm64 it signs nightjar.exe inside the zip, rebuilds the installer from that zip with
 # packaging/windows/build-installer.ps1 -SignCommand (ISCC signs the installer and its uninstaller),
 # then uploads the four files and SHA256SUMS-<version>.txt with their new hashes and corrects the
