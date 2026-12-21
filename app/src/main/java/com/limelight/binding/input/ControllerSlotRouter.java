@@ -111,11 +111,12 @@ final class ControllerSlotRouter {
             context.destroy();
             if (joyConPeer != null && joyConPeer.assignedControllerNumber && !handler.stopped &&
                     handler.inputDeviceContexts.containsKey(joyConPeer.id)) {
-                // Clear any buttons/axes contributed by the removed half and refresh capabilities.
-                handler.sendControllerInputPacket(joyConPeer);
+                // Refresh arrival identity/capabilities BEFORE sending the surviving half's live
+                // input state so switching back to a solo Joy-Con does not clear held controls.
                 if (joyConPeer.inputDevice != null) {
                     joyConPeer.sendControllerArrival();
                 }
+                handler.sendControllerInputPacket(joyConPeer);
                 // If the surviving half (e.g. Left) had deferred motion to the removed Right half,
                 // re-evaluate motion sensor ownership so it seamlessly resumes streaming.
                 reapplyMotionRates(joyConPeer.controllerNumber,

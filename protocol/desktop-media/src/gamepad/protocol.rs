@@ -1021,7 +1021,9 @@ pub(super) fn describe_with(pad: &Pad, forced_ctype: u8) -> (u8, u32, u16) {
         if pad.plays_pcm() {
             caps |= nightjar_core::control::haptics::CAPABILITY;
         }
-        if SDL_GamepadHasAxis(pad.handle, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) {
+        if SDL_GamepadHasAxis(pad.handle, SDL_GAMEPAD_AXIS_LEFT_TRIGGER)
+            || SDL_GamepadHasAxis(pad.handle, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)
+        {
             caps |= capability::ANALOG_TRIGGERS;
         }
         if has(SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN) {
@@ -1075,9 +1077,12 @@ fn announce(pad: &mut Pad, mask: u16, motion: bool, forced_ctype: u8, queue: &mu
         caps |= PS_SPEAKER_CAPABILITY;
     }
     // Which controller it is goes first, so the host can choose its virtual pad on arrival
-    // (a Switch 2 Pro Controller its own); the queue sends it only to a host that takes it.
-    if pad.usb_id != (0, 0) {
-        let _ = queue.send_controller_identity(pad.sent_as, pad.usb_id.0, pad.usb_id.1);
+    // (Switch 2 Pro, individual Joy-Con L/R, etc.); the queue sends it only to a host that takes it.
+    // SAFETY: pad.handle is an open SDL_Gamepad for the lifetime of pad.
+    let gamepad_type = unsafe { SDL_GetGamepadType(pad.handle) };
+    let identity = effective_controller_identity(pad.usb_id, gamepad_type);
+    if identity != (0, 0) {
+        let _ = queue.send_controller_identity(pad.sent_as, identity.0, identity.1);
     }
     let _ = queue.send_controller_arrival(pad.sent_as, mask, kind, supported, caps);
     pad.announced = true;
@@ -1085,6 +1090,35 @@ fn announce(pad: &mut Pad, mask: u16, motion: bool, forced_ctype: u8, queue: &mu
         let mut percent = -1;
         let state = unsafe { SDL_GetGamepadPowerInfo(pad.handle, &mut percent) };
         send_battery(pad, state, percent, queue);
+    }
+}
+
+/// Resolves the USB `(vendor, product)` identity sent to the host: preserves non-zero hardware
+/// IDs, normalizes combined Joy-Con pairs whose backend reported a single-half PID, and
+/// synthesizes Nintendo Joy-Con (L/R/Pair) identities when a Bluetooth stack omits them while SDL
+/// still identifies the Joy-Con type (`Rubylight#325`).
+pub(super) fn effective_controller_identity(
+    usb_id: (u16, u16),
+    gamepad_type: SDL_GamepadType,
+) -> (u16, u16) {
+    use rubylight_protocol::controller_identity::{
+        NINTENDO, SWITCH_JOYCON_LEFT, SWITCH_JOYCON_PAIR, SWITCH_JOYCON_RIGHT,
+        is_switch_joycon_left, is_switch_joycon_right,
+    };
+    if gamepad_type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR
+        && (usb_id == (0, 0)
+            || is_switch_joycon_left(usb_id.0, usb_id.1)
+            || is_switch_joycon_right(usb_id.0, usb_id.1))
+    {
+        return (NINTENDO, SWITCH_JOYCON_PAIR);
+    }
+    if usb_id != (0, 0) {
+        return usb_id;
+    }
+    match gamepad_type {
+        SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT => (NINTENDO, SWITCH_JOYCON_LEFT),
+        SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT => (NINTENDO, SWITCH_JOYCON_RIGHT),
+        _ => (0, 0),
     }
 }
 

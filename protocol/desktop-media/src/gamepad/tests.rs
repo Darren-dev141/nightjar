@@ -483,3 +483,61 @@ fn sdl_button_indices_match_sdl3() {
         SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER.0
     );
 }
+
+#[test]
+fn effective_controller_identity_handles_joycon_bluetooth_fallback_and_pair_normalization() {
+    use super::protocol::effective_controller_identity;
+    use rubylight_protocol::controller_identity::{
+        NINTENDO, SWITCH_JOYCON_LEFT, SWITCH_JOYCON_PAIR, SWITCH_JOYCON_RIGHT, SWITCH2_PRO,
+    };
+
+    // Zero VID/PID synthesizes Nintendo Joy-Con L/R/Pair identities from SDL_GamepadType.
+    assert_eq!(
+        effective_controller_identity((0, 0), SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT),
+        (NINTENDO, SWITCH_JOYCON_LEFT)
+    );
+    assert_eq!(
+        effective_controller_identity((0, 0), SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT),
+        (NINTENDO, SWITCH_JOYCON_RIGHT)
+    );
+    assert_eq!(
+        effective_controller_identity((0, 0), SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR),
+        (NINTENDO, SWITCH_JOYCON_PAIR)
+    );
+    assert_eq!(
+        effective_controller_identity((0, 0), SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO),
+        (0, 0)
+    );
+
+    // Combined pair overrides a stale single-half PID to SWITCH_JOYCON_PAIR.
+    assert_eq!(
+        effective_controller_identity(
+            (NINTENDO, SWITCH_JOYCON_LEFT),
+            SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR
+        ),
+        (NINTENDO, SWITCH_JOYCON_PAIR)
+    );
+    assert_eq!(
+        effective_controller_identity(
+            (NINTENDO, SWITCH_JOYCON_RIGHT),
+            SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR
+        ),
+        (NINTENDO, SWITCH_JOYCON_PAIR)
+    );
+
+    // Real hardware VID/PIDs are preserved verbatim for Switch 2 Pro and solo Joy-Cons.
+    assert_eq!(
+        effective_controller_identity(
+            (NINTENDO, SWITCH2_PRO),
+            SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO
+        ),
+        (NINTENDO, SWITCH2_PRO)
+    );
+    assert_eq!(
+        effective_controller_identity(
+            (NINTENDO, SWITCH_JOYCON_RIGHT),
+            SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT
+        ),
+        (NINTENDO, SWITCH_JOYCON_RIGHT)
+    );
+}

@@ -872,9 +872,11 @@ impl Gamepads {
         let pad = self.pads.iter().find(|p| p.id == id)?;
         // SAFETY: the handle lives as long as its Pad.
         unsafe {
-            let stick = SDL_GamepadHasAxis(pad.handle, SDL_GAMEPAD_AXIS_LEFTX)
+            let left_stick = SDL_GamepadHasAxis(pad.handle, SDL_GAMEPAD_AXIS_LEFTX)
                 && SDL_GamepadHasAxis(pad.handle, SDL_GAMEPAD_AXIS_LEFTY);
-            stick.then(|| SDL_GetGamepadType(pad.handle))
+            let right_stick = SDL_GamepadHasAxis(pad.handle, SDL_GAMEPAD_AXIS_RIGHTX)
+                && SDL_GamepadHasAxis(pad.handle, SDL_GAMEPAD_AXIS_RIGHTY);
+            (left_stick || right_stick).then(|| SDL_GetGamepadType(pad.handle))
         }
     }
 

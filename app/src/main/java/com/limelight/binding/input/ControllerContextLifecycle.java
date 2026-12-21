@@ -539,7 +539,10 @@ final class ControllerContextLifecycle {
         if (!context.external && handler.slots.sharesSlotWithExternalPad(context)) return;
         if (!handler.prefConfig.sendControllers) return;
         // Which controller it is goes first, so the host can choose its pad on arrival.
-        handler.conn.sendControllerIdentityEvent((byte) context.controllerNumber, context.vendorId, context.productId);
+        boolean combinedJoyCon = context.joyCon != null && handler.joyCon.peer(context) != null;
+        int identityProductId = JoyConPairing.effectiveIdentityProductId(
+                context.vendorId, context.productId, combinedJoyCon);
+        handler.conn.sendControllerIdentityEvent((byte) context.controllerNumber, context.vendorId, identityProductId);
         handler.conn.sendControllerArrivalEvent((byte) context.controllerNumber, handler.getActiveControllerMask(),
                 context.reportedType, context.supportedButtonFlags, capabilities);
 

@@ -949,6 +949,9 @@ pub(crate) fn init_sdl() -> Result<(), String> {
     // Advertise controller sensor/rumble capabilities without switching Bluetooth pads into
     // high-rate enhanced HID reports until motion or effects actually need them (Nightjar #179).
     sdl::set_hint(SDL_HINT_JOYSTICK_ENHANCED_REPORTS, c"auto");
+    // Keep individual Nintendo Joy-Con (L)/(R) halves in vertical orientation so R/ZR/L/ZL,
+    // SL/SR, stick axes, and gyro/accel orientation pass through unrotated to the host (#325).
+    sdl::set_hint(SDL_HINT_JOYSTICK_HIDAPI_VERTICAL_JOY_CONS, c"1");
     if gamepad::should_disable_sdl_steam_hidapi() {
         sdl::set_hint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, c"0");
     }
