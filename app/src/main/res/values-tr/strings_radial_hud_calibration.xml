@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_gamepad_radial_wheel">Start basılı tutma dairesel menüsü</string>
-    <string name="summary_gamepad_radial_wheel">Denetim Merkezi, fare modu, klavye, HUD döngüsü, ekran görüntüsü, klip kaydetme, mikrofonu sessize alma ve iptal edilebilir bağlantı kesme için 8 bölmeli hızlı menüyü açmak üzere Start tuşunu basılı tutun. Kısa basış oyuna gider, kapalıyken ek gecikme olmaz.</string>
+    <string name="summary_gamepad_radial_wheel">Denetim Merkezi, fare modu, klavye, performans göstergesi, ekran görüntüsü, klip kaydetme, mikrofonu sessize alma ve iptal edilebilir bağlantı kesme için 8 bölmeli hızlı menüyü açmak üzere Start tuşunu basılı tutun. Kısa basış oyuna gider, kapalıyken ek gecikme olmaz.</string>
     <string name="radial_wheel_control_center">Denetim\nMerkezi</string>
     <string name="radial_wheel_mouse">Fare</string>
     <string name="radial_wheel_keyboard">Klavye</string>
