@@ -98,5 +98,16 @@ public class DecoderBenchmarkTest {
         assertNotEquals(boost, off);
         assertTrue(boost.endsWith("|mtk-low-latency-boost"));
         assertTrue(off.endsWith("|mtk-low-latency-off"));
+
+        java.lang.reflect.Method withQuarantine = DecoderBenchmark.class.getDeclaredMethod(
+                "key", int.class, int.class, String.class);
+        withQuarantine.setAccessible(true);
+        assertEquals(base, withQuarantine.invoke(null, hevcAuto,
+                com.limelight.preferences.PreferenceConfiguration.MTK_LOW_LATENCY_AUTO, ""));
+        String quarantined = (String) withQuarantine.invoke(null, hevcAuto,
+                com.limelight.preferences.PreferenceConfiguration.MTK_LOW_LATENCY_AUTO,
+                "c2.mtk.hevc.decoder|video/hevc");
+        assertNotEquals(base, quarantined);
+        assertTrue(quarantined.endsWith("|vendor-hangs=c2.mtk.hevc.decoder|video/hevc"));
     }
 }

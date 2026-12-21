@@ -534,7 +534,7 @@ final class MediaCodecFramePresenter {
                 dropForDisplayQueue(lastIndex, releaseNs);
                 shown = false;
             } else if (immediateActive) {
-                countRenderRelease(lastIndex, releaseNs, handoffAtNs, releaseNs);
+                countRenderRelease(lastIndex, releaseNs, handoffAtNs, 0L);
                 releaseOutputFrameImmediate(lastIndex, immediateZero);
             } else {
                 countRenderRelease(lastIndex, releaseNs, handoffAtNs, displayAtNs);

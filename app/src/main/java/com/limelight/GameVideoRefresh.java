@@ -273,12 +273,16 @@ final class GameVideoRefresh {
         // Only retry at startup after this exact output has already recovered in two streams.
         // Exclude recoveries that follow a later mode switch or judder episode.
         startupDeadlineMs = SystemClock.uptimeMillis() + 15_000;
-        String target = tvCompositorTarget();
-        if (target != null && TvCompositorHistory.proven(game.tombstonePrefs, target, System.currentTimeMillis())
-                && game.decoderRenderer.startRememberedCompositorProbe()) {
-            callbackProbeTarget = target;
-            rememberedProbe = true;
-            output.setAutoCompositorKeepalive(true);
+        if ("auto".equals(output.compositorDebugMode())) {
+            String target = tvCompositorTarget();
+            if (target != null && TvCompositorHistory.proven(game.tombstonePrefs, target, System.currentTimeMillis())
+                    && game.decoderRenderer.startRememberedCompositorProbe()) {
+                callbackProbeTarget = target;
+                rememberedProbe = true;
+                output.setAutoCompositorKeepalive(true);
+            }
+        } else {
+            output.updateCompositorHeartbeat();
         }
         game.bitrateHandler.removeCallbacks(output.pollRefreshSwitch);
         game.bitrateHandler.postDelayed(output.pollRefreshSwitch, 1000);
@@ -538,6 +542,11 @@ final class GameVideoRefresh {
         }
         boolean overlayVisible = (game.overlays != null && game.overlays.isPerformanceOverlayVisible())
                 || refreshHeartbeat != null;
+        if (!"auto".equals(output.compositorDebugMode())) {
+            game.decoderRenderer.pollCompositorKeepaliveAction(overlayVisible, true);
+            output.updateCompositorHeartbeat();
+            return;
+        }
         if (rememberedProbe && (!transparentLayerRunning() || !callbackProbeTarget.equals(tvCompositorTarget()))) {
             if (!transparentLayerRunning()) TvCompositorHistory.forget(game.tombstonePrefs, callbackProbeTarget);
             game.decoderRenderer.resetCompositorWatchWindow();

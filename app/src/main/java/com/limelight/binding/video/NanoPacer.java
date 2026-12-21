@@ -126,10 +126,9 @@ public final class NanoPacer {
                 reset();
                 return;
             }
-            float targetHz = streamHz;
-
-            int rateForLog = (int) (targetHz + 0.5f);
-            long targetIntervalNs = (long) (1_000_000_000d / targetHz);
+            // Use snapped rates for 1:1 eligibility, then pace at the exact negotiated fractional rate.
+            float targetHz = streamTargetFps;
+            long targetIntervalNs = Math.round(1_000_000_000d / targetHz);
             boolean highHz = targetHz >= 90f;
             int stabilityThreshold = highHz ? 8 : PACE_STABILITY_THRESHOLD;
             int disableThreshold = highHz ? (stabilityThreshold + 4) : (PACE_STABILITY_THRESHOLD + 2);
@@ -138,7 +137,8 @@ public final class NanoPacer {
             if (oneToOne && intervalNs != targetIntervalNs) {
                 intervalNs = targetIntervalNs;
                 nextDeadlineNs = nowNs + targetIntervalNs;
-                LimeLog.info("NanoPacer: pacing retarget (" + rateForLog + " fps, rr=" + rr + ", stream=" + streamTargetFps + ")");
+                LimeLog.info("NanoPacer: pacing retarget (" + String.format(java.util.Locale.US, "%.2f", targetHz)
+                        + " fps, rr=" + rr + ", stream=" + streamTargetFps + ")");
             }
 
             if (lastEvaluationNs != 0L && (nowNs - lastEvaluationNs) < (targetIntervalNs >> 1)) {
@@ -178,7 +178,8 @@ public final class NanoPacer {
                 monoBaseNs = 0L;
                 lastPtsUs = Long.MIN_VALUE;
                 slipNs = 0L;
-                LimeLog.info("NanoPacer: 1:1 pacing enabled (" + rateForLog + " fps, rr=" + rr + ", stream=" + streamTargetFps + ")");
+                LimeLog.info("NanoPacer: 1:1 pacing enabled (" + String.format(java.util.Locale.US, "%.2f", targetHz)
+                        + " fps, rr=" + rr + ", stream=" + streamTargetFps + ")");
             } else if (oneToOne && unstableCounter >= disableThreshold) {
                 oneToOne = false;
                 unstableCounter = 0;
@@ -355,5 +356,9 @@ public final class NanoPacer {
 
     boolean isOneToOne() {
         return oneToOne;
+    }
+
+    long intervalNs() {
+        return intervalNs;
     }
 }

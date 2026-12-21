@@ -745,3 +745,130 @@ fn trigger2_retries_immediately_without_pulse_for_escalated_keepalive_and_locks(
     }
     assert!(w.is_locked_on());
 }
+
+#[test]
+fn locked_callback_recovery_keeps_measuring_and_logs_persistent_post_lock_judder() {
+    let mut w = CompositorWatch::new();
+    let mut now = 100 * SEC_NS;
+    assert_eq!(w.poll(now, false, false), CompositorAction::None);
+
+    // Warmup (2 s) + 3 dead-callback seconds -> KeepOn probe
+    for _ in 0..5 {
+        feed_second(&mut w, now, 30, |_| 33_333_333, |_| None);
+        now += SEC_NS;
+        w.poll(now, false, false);
+    }
+    while w.take_event().is_some() {}
+
+    // Callbacks recover -> LockedOn { trigger: 1 }
+    feed_second(&mut w, now, 60, |_| FRAME_60_NS, |_| Some(FRAME_60_NS));
+    now += SEC_NS;
+    assert_eq!(w.poll(now, false, false), CompositorAction::None);
+    assert!(w.is_callback_recovery_locked());
+    assert!(w.take_event().is_some());
+
+    // Healthy post-lock buckets emit no diagnostic events.
+    for _ in 0..5 {
+        feed_second(&mut w, now, 60, |_| FRAME_60_NS, |_| Some(FRAME_60_NS));
+        now += SEC_NS;
+        assert_eq!(w.poll(now, false, false), CompositorAction::None);
+    }
+    assert!(w.take_event().is_none());
+
+    // 4 consecutive seconds of steady upstream with 50% bad render gaps while LockedOn
+    // emits one post-lock judder diagnostic event without dropping lock or flapping keepalive.
+    let mut logged = None;
+    for _ in 0..4 {
+        feed_second(
+            &mut w,
+            now,
+            60,
+            |_| FRAME_60_NS,
+            |f| Some(if f % 2 == 0 { 100_000 } else { FRAME_60_NS * 2 }),
+        );
+        now += SEC_NS;
+        assert_eq!(w.poll(now, false, false), CompositorAction::None);
+        if let Some(ev) = w.take_event() {
+            logged = Some(ev);
+        }
+    }
+    assert!(w.is_callback_recovery_locked());
+    let msg = logged.expect("expected post-lock judder diagnostic event");
+    assert!(msg.contains("post-lock judder persists"), "got {msg}");
+    assert!(msg.contains("trigger=1"), "got {msg}");
+
+    // Additional bad seconds within 60 s are throttled.
+    for _ in 0..5 {
+        feed_second(
+            &mut w,
+            now,
+            60,
+            |_| FRAME_60_NS,
+            |f| Some(if f % 2 == 0 { 100_000 } else { FRAME_60_NS * 2 }),
+        );
+        now += SEC_NS;
+        assert_eq!(w.poll(now, false, false), CompositorAction::None);
+        assert!(w.take_event().is_none());
+    }
+}
+
+#[test]
+fn post_lock_judder_streak_resets_across_overlay_or_missing_samples() {
+    let mut w = CompositorWatch::new();
+    let mut now = 100 * SEC_NS;
+    assert_eq!(w.poll(now, false, false), CompositorAction::None);
+    for _ in 0..5 {
+        feed_second(&mut w, now, 30, |_| 33_333_333, |_| None);
+        now += SEC_NS;
+        w.poll(now, false, false);
+    }
+    feed_second(&mut w, now, 60, |_| FRAME_60_NS, |_| Some(FRAME_60_NS));
+    now += SEC_NS;
+    w.poll(now, false, false);
+    assert!(w.is_callback_recovery_locked());
+    while w.take_event().is_some() {}
+
+    // 2 bad seconds, then an overlay-visible second -> streak resets.
+    for _ in 0..2 {
+        feed_second(
+            &mut w,
+            now,
+            60,
+            |_| FRAME_60_NS,
+            |f| Some(if f % 2 == 0 { 100_000 } else { FRAME_60_NS * 2 }),
+        );
+        now += SEC_NS;
+        assert_eq!(w.poll(now, false, false), CompositorAction::None);
+    }
+    now += SEC_NS;
+    assert_eq!(w.poll(now, true, false), CompositorAction::None);
+
+    // 2 more bad seconds, then a sparse/missing-stats second -> streak resets again.
+    for _ in 0..2 {
+        feed_second(
+            &mut w,
+            now,
+            60,
+            |_| FRAME_60_NS,
+            |f| Some(if f % 2 == 0 { 100_000 } else { FRAME_60_NS * 2 }),
+        );
+        now += SEC_NS;
+        assert_eq!(w.poll(now, false, false), CompositorAction::None);
+    }
+    now += SEC_NS;
+    assert_eq!(w.poll(now, false, false), CompositorAction::None);
+
+    // 2 more bad seconds must still not emit the 4-consecutive-second persistent-judder warning.
+    for _ in 0..2 {
+        feed_second(
+            &mut w,
+            now,
+            60,
+            |_| FRAME_60_NS,
+            |f| Some(if f % 2 == 0 { 100_000 } else { FRAME_60_NS * 2 }),
+        );
+        now += SEC_NS;
+        assert_eq!(w.poll(now, false, false), CompositorAction::None);
+    }
+    assert!(w.take_event().is_none());
+}

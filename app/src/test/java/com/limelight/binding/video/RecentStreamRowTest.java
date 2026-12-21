@@ -415,15 +415,23 @@ public class RecentStreamRowTest {
         ReflectionHelpers.setField(renderer, "outputFormat", unspecified);
         assertEquals("", renderer.diagnosticSummary());
 
-        // HDR PQ vs HLG transfer mismatch is surfaced.
+        // HDR PQ vs HLG transfer mismatch, BT.2020 standard mismatch, and HDR range mismatch are surfaced;
+        // Dolby Vision stays separate.
         ReflectionHelpers.setField(renderer, "currentHdrMode", Boolean.TRUE);
         ReflectionHelpers.setField(renderer, "announcedHdrFormat", HdrFormatPolicy.PQ);
         MediaFormat hlgMismatch = MediaFormat.createVideoFormat("video/raw", 3840, 2160);
         hlgMismatch.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_HLG);
+        hlgMismatch.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709);
+        hlgMismatch.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_FULL);
         ReflectionHelpers.setField(renderer, "outputFormat", hlgMismatch);
         String hdrSummary = renderer.diagnosticSummary();
         assertTrue(hdrSummary, hdrSummary.contains("PQ (ST 2084)"));
         assertTrue(hdrSummary, hdrSummary.contains("HLG"));
+        assertTrue(hdrSummary, hdrSummary.contains("HDR stream expects BT.2020"));
+        assertTrue(hdrSummary, hdrSummary.contains("requested HDR limited range"));
+        ReflectionHelpers.setField(renderer, "dolbyVisionActive", true);
+        assertEquals("", renderer.diagnosticSummary());
+        ReflectionHelpers.setField(renderer, "dolbyVisionActive", false);
         ReflectionHelpers.setField(renderer, "currentHdrMode", Boolean.FALSE);
 
         // Output mismatch + dead callback listener are both surfaced.

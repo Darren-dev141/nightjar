@@ -327,7 +327,7 @@ public class MediaCodecHelper {
         return MediaCodecCapabilities.debugSwitch(name, defaultValue);
     }
 
-    static String debugProperty(String name) {
+    public static String debugProperty(String name) {
         return MediaCodecCapabilities.debugProperty(name);
     }
 

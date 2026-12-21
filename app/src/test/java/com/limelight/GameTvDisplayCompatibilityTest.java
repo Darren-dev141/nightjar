@@ -436,4 +436,36 @@ public class GameTvDisplayCompatibilityTest {
         assertFalse(game.videoOutput.surfaceControlKeepaliveTried);
         assertFalse(game.videoOutput.autoCompositorViewFallback);
     }
+
+    @Test
+    public void debugCompositorPropertyForcesOffSc10AndView10() {
+        try {
+            org.robolectric.shadows.ShadowSystemProperties.override("debug.nightjar.compositor", "off");
+            Game offGame = streaming(false);
+            offGame.videoOutput.setAutoCompositorKeepalive(true);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals("off", offGame.videoOutput.compositorDebugMode());
+            assertNull("debug.nightjar.compositor=off must suppress keepalive",
+                    offGame.videoOutput.compositorHeartbeat);
+
+            org.robolectric.shadows.ShadowSystemProperties.override("debug.nightjar.compositor", "sc10");
+            Game sc10Game = streaming(false);
+            sc10Game.videoOutput.updateCompositorHeartbeat();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals("sc10", sc10Game.videoOutput.compositorDebugMode());
+            assertNotNull(sc10Game.videoOutput.compositorHeartbeat);
+            assertTrue(sc10Game.videoOutput.compositorHeartbeat.describe().contains("100 ms"));
+
+            org.robolectric.shadows.ShadowSystemProperties.override("debug.nightjar.compositor", "view10");
+            Game view10Game = streaming(false);
+            view10Game.videoOutput.updateCompositorHeartbeat();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals("view10", view10Game.videoOutput.compositorDebugMode());
+            assertNotNull(view10Game.videoOutput.compositorHeartbeat);
+            assertTrue(view10Game.videoOutput.compositorHeartbeat.describe().startsWith("view_black"));
+            assertTrue(view10Game.videoOutput.compositorHeartbeat.describe().contains("100 ms"));
+        } finally {
+            org.robolectric.shadows.ShadowSystemProperties.reset();
+        }
+    }
 }

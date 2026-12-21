@@ -62,6 +62,19 @@ public class NanoPacerTest {
     }
 
     @Test
+    public void preservesFractionalNegotiatedPeriodAt5994Hz() {
+        long[] clockNs = {1_000_000_000L};
+        NanoPacer pacer = newDeterministicPacer(clockNs);
+        long fractionalPeriod = Math.round(1_000_000_000d / 59.94d);
+        for (int i = 0; i < 7; i++) {
+            pacer.updatePacingModeAt(true, 59.94f, 59.94f, clockNs[0]);
+            clockNs[0] += fractionalPeriod;
+        }
+        assertTrue(pacer.isOneToOne());
+        assertEquals(fractionalPeriod, pacer.intervalNs());
+    }
+
+    @Test
     public void stopsPromptlyAndResetsDeadlineWhenInterrupted() {
         long[] clockNs = {1_000_000_000L};
         NanoPacer pacer = newDeterministicPacer(clockNs);

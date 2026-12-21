@@ -70,6 +70,7 @@ final class GameVideoOutput {
     boolean autoCompositorPulse;
     boolean autoCompositorViewFallback;
     boolean surfaceControlKeepaliveTried;
+    private String compositorDebugMode;
     private final Runnable endCompositorPulse = () -> {
         autoCompositorPulse = false;
         updateCompositorHeartbeat();
@@ -452,28 +453,64 @@ final class GameVideoOutput {
                 game.bitrateHandler.removeCallbacks(endCompositorPulse);
             }
         }
-        boolean keepalive = autoCompositorKeepalive || autoCompositorPulse;
-        boolean preferView = autoCompositorViewFallback;
+        String debugMode = compositorDebugMode();
+        boolean debugOff = "off".equals(debugMode);
+        boolean debugSc1 = "sc1".equals(debugMode);
+        boolean debugSc10 = "sc10".equals(debugMode);
+        boolean debugView10 = "view10".equals(debugMode);
+        boolean debugForced = debugSc1 || debugSc10 || debugView10;
+        boolean keepalive = !debugOff && (debugForced || autoCompositorKeepalive || autoCompositorPulse);
+        boolean preferView = debugView10 || (!debugForced && autoCompositorViewFallback);
+        long intervalMs = debugSc10
+                ? com.limelight.ui.CompositorHeartbeat.INTERVAL_MS
+                : com.limelight.ui.CompositorHeartbeat.STREAM_INTERVAL_MS;
         boolean show = holder != null && keepalive && refresh.refreshHeartbeat == null
                 && game.connected && activeWindow && !game.isDestroyed()
                 && (game.app == null || game.app.getRole() != NvApp.Role.INPUT_ONLY);
         if (compositorHeartbeat != null
-                && (!show || !compositorHeartbeat.matchesStreamTarget(holder, surfaceView, preferView))) {
+                && (!show || !compositorHeartbeat.matchesStreamTarget(holder, surfaceView, preferView, intervalMs))) {
             compositorHeartbeat.stop();
             compositorHeartbeat = null;
         }
         if (show && compositorHeartbeat == null) {
             compositorHeartbeat = preferView
                     ? com.limelight.ui.CompositorHeartbeat.forManualStream(holder)
-                    : com.limelight.ui.CompositorHeartbeat.forStream(holder, surfaceView);
+                    : com.limelight.ui.CompositorHeartbeat.forStream(holder, surfaceView, intervalMs);
             compositorHeartbeat.start();
+            String trigger = debugForced
+                    ? "debug:" + debugMode
+                    : autoCompositorViewFallback
+                    ? "auto:view_fallback"
+                    : autoCompositorKeepalive
+                    ? "auto:keep_on"
+                    : "auto:pulse";
+            LimeLog.info("Compositor keepalive active: layer=" + compositorHeartbeat.describe()
+                    + ", trigger=" + trigger);
         }
-        if (show && autoCompositorKeepalive && !preferView && compositorHeartbeat != null) {
+        if (show && !debugForced && autoCompositorKeepalive && !preferView && compositorHeartbeat != null) {
             surfaceControlKeepaliveTried = true;
         }
         if (refresh.refreshHeartbeat != null && !refresh.canKeepRefreshHeartbeat()) {
             refresh.stopRefreshHeartbeat();
         }
+    }
+
+    /**
+     * Resolves {@code debug.nightjar.compositor} once per stream activity for A/B sweeps:
+     * {@code auto} (default), {@code off}, {@code sc1} (1000 ms SurfaceControl), {@code sc10}
+     * (100 ms SurfaceControl), or {@code view10} (100 ms opaque 1 dp View).
+     */
+    String compositorDebugMode() {
+        if (compositorDebugMode == null) {
+            String raw = com.limelight.binding.video.MediaCodecHelper.debugProperty("compositor");
+            if ("off".equals(raw) || "sc1".equals(raw) || "sc10".equals(raw) || "view10".equals(raw)) {
+                compositorDebugMode = raw;
+                LimeLog.info("debug.nightjar.compositor=" + raw + " (override active)");
+            } else {
+                compositorDebugMode = "auto";
+            }
+        }
+        return compositorDebugMode;
     }
 
     void pulseCompositorKeepalive(long durationMs) {

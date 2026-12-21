@@ -546,12 +546,12 @@ final class MediaCodecOverlayReport {
                 ? format.getInteger(MediaFormat.KEY_COLOR_TRANSFER) : null;
         int wantedRange = r.getPreferredColorRange();
         if (!hdr) {
-            if (range != null && wantedRange == MoonBridge.COLOR_RANGE_LIMITED
-                    && range == MediaFormat.COLOR_RANGE_FULL) {
-                appendLine(out, "Color mismatch: requested SDR limited range, decoder reports full range");
-            } else if (range != null && wantedRange == MoonBridge.COLOR_RANGE_FULL
-                    && range == MediaFormat.COLOR_RANGE_LIMITED) {
-                appendLine(out, "Color mismatch: requested SDR full range, decoder reports limited range");
+            if (range != null && range != 0) {
+                if (wantedRange == MoonBridge.COLOR_RANGE_LIMITED && range == MediaFormat.COLOR_RANGE_FULL) {
+                    appendLine(out, "Color mismatch: requested SDR limited range, decoder reports full range");
+                } else if (wantedRange == MoonBridge.COLOR_RANGE_FULL && range == MediaFormat.COLOR_RANGE_LIMITED) {
+                    appendLine(out, "Color mismatch: requested SDR full range, decoder reports limited range");
+                }
             }
             int wantedSpace = r.getPreferredColorSpace();
             int wantedStandard = wantedSpace == MoonBridge.COLORSPACE_REC_601
@@ -568,18 +568,31 @@ final class MediaCodecOverlayReport {
                 appendLine(out, "Color mismatch: SDR stream, decoder reports HDR transfer "
                         + colorTransferName(transfer));
             }
-        } else if (transfer != null && transfer != 0) {
-            if (transfer == MediaFormat.COLOR_TRANSFER_SDR_VIDEO) {
-                appendLine(out, "Color mismatch: HDR stream, decoder reports SDR transfer");
-            } else {
-                int wantedTransfer = r.getStreamTransfer();
-                if ((wantedTransfer == MediaFormat.COLOR_TRANSFER_ST2084
-                        || wantedTransfer == MediaFormat.COLOR_TRANSFER_HLG)
-                        && (transfer == MediaFormat.COLOR_TRANSFER_ST2084
-                        || transfer == MediaFormat.COLOR_TRANSFER_HLG)
-                        && transfer != wantedTransfer) {
-                    appendLine(out, "Color mismatch: requested HDR transfer " + colorTransferName(wantedTransfer)
-                            + ", decoder reports " + colorTransferName(transfer));
+        } else {
+            if (range != null && range != 0) {
+                if (wantedRange == MoonBridge.COLOR_RANGE_LIMITED && range == MediaFormat.COLOR_RANGE_FULL) {
+                    appendLine(out, "Color mismatch: requested HDR limited range, decoder reports full range");
+                } else if (wantedRange == MoonBridge.COLOR_RANGE_FULL && range == MediaFormat.COLOR_RANGE_LIMITED) {
+                    appendLine(out, "Color mismatch: requested HDR full range, decoder reports limited range");
+                }
+            }
+            if (standard != null && standard != 0 && standard != MediaFormat.COLOR_STANDARD_BT2020) {
+                appendLine(out, "Color mismatch: HDR stream expects BT.2020, decoder reports "
+                        + colorStandardName(standard));
+            }
+            if (transfer != null && transfer != 0) {
+                if (transfer == MediaFormat.COLOR_TRANSFER_SDR_VIDEO) {
+                    appendLine(out, "Color mismatch: HDR stream, decoder reports SDR transfer");
+                } else {
+                    int wantedTransfer = r.getStreamTransfer();
+                    if ((wantedTransfer == MediaFormat.COLOR_TRANSFER_ST2084
+                            || wantedTransfer == MediaFormat.COLOR_TRANSFER_HLG)
+                            && (transfer == MediaFormat.COLOR_TRANSFER_ST2084
+                            || transfer == MediaFormat.COLOR_TRANSFER_HLG)
+                            && transfer != wantedTransfer) {
+                        appendLine(out, "Color mismatch: requested HDR transfer " + colorTransferName(wantedTransfer)
+                                + ", decoder reports " + colorTransferName(transfer));
+                    }
                 }
             }
         }
