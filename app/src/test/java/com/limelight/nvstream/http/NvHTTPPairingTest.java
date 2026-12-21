@@ -33,7 +33,8 @@ public class NvHTTPPairingTest {
     private static JSONObject pairLink(NvHTTP http, long manager, String key, String uri, boolean pinned)
             throws Exception {
         return new JSONObject(NightjarHostsJni.hostFlowPair(
-                http.httpHandle(), manager, key, 2, "", "", uri, pinned, false));
+                http.httpHandle(), manager, NightjarHostsJni.hostManagerGetSnapshot(manager, key),
+                2, "", "", uri, pinned, false));
     }
 
     @Test
@@ -47,14 +48,34 @@ public class NvHTTPPairingTest {
             String before = NightjarHostsJni.hostManagerGetSnapshot(manager, "pc");
             assertNotNull(before);
             byte[] der = TestHttpServer.otherCert().getEncoded();
-            assertFalse(NightjarHostsJni.hostManagerSetServerCertificate(manager, "missing", der));
+            assertFalse(NightjarHostsJni.hostManagerSavePairing(manager, "missing", der));
             Files.delete(registry);
             Files.createDirectory(registry);
-            assertFalse(NightjarHostsJni.hostManagerSetServerCertificate(manager, "pc", der));
+            assertFalse(NightjarHostsJni.hostManagerSavePairing(manager, before, der));
             assertEquals(before, NightjarHostsJni.hostManagerGetSnapshot(manager, "pc"));
             Files.delete(registry);
-            assertTrue(NightjarHostsJni.hostManagerSetServerCertificate(manager, "pc", der));
+            assertTrue(NightjarHostsJni.hostManagerSavePairing(manager, before, der));
             assertTrue(Files.isRegularFile(registry));
+        } finally {
+            NightjarHostsJni.hostManagerDestroy(manager);
+        }
+    }
+
+    @Test
+    public void changingRoutesDuringPairingRejectsTheOldCertificate() throws Exception {
+        Path dir = Files.createTempDirectory(RuntimeEnvironment.getApplication().getFilesDir().toPath(), "route-");
+        Files.writeString(dir.resolve("hosts.json"), "[{\"unique_id\":\"pc\",\"name\":\"PC\"}]");
+        long manager = NightjarHostsJni.hostManagerOpen(dir.toString(), "", "", "");
+        assertTrue(manager > 0);
+        try {
+            NightjarHostsJni.hostManagerPinAddress(manager, "pc", "192.0.2.1", 47989);
+            String before = NightjarHostsJni.hostManagerGetSnapshot(manager, "pc");
+            NightjarHostsJni.hostManagerPinAddress(manager, "pc", "192.0.2.2", 47989);
+            String after = NightjarHostsJni.hostManagerGetSnapshot(manager, "pc");
+            byte[] der = TestHttpServer.otherCert().getEncoded();
+            assertFalse(NightjarHostsJni.hostManagerSavePairing(manager, before, der));
+            assertEquals(after, NightjarHostsJni.hostManagerGetSnapshot(manager, "pc"));
+            assertTrue(NightjarHostsJni.hostManagerSavePairing(manager, after, der));
         } finally {
             NightjarHostsJni.hostManagerDestroy(manager);
         }
@@ -79,14 +100,16 @@ public class NvHTTPPairingTest {
                 String uri = "rubylight://pair?v=1&host=127.0.0.1&port=" + server.httpPort() + "&otp=4821&fp=";
                 MessageDigest sha = MessageDigest.getInstance("SHA-256");
                 String link = uri + HexFormat.of().formatHex(sha.digest(second));
-                NightjarHostsJni.hostManagerSetServerCertificate(manager, "host-1", first);
+                assertTrue(NightjarHostsJni.hostManagerSavePairing(manager,
+                        NightjarHostsJni.hostManagerGetSnapshot(manager, "host-1"), first));
 
                 // The unpaired sibling must reach the handshake even though the plain key has another pin.
                 assertFalse(pairLink(http, manager, key, link, false).getBoolean("ok"));
                 assertTrue(server.requests().stream().anyMatch(req -> "/pair".equals(req.path)));
                 assertEquals(7, pairLink(http, manager, "host-1", link, false).getInt("kind"));
 
-                NightjarHostsJni.hostManagerSetServerCertificate(manager, key, second);
+                assertTrue(NightjarHostsJni.hostManagerSavePairing(manager,
+                        NightjarHostsJni.hostManagerGetSnapshot(manager, key), second));
                 http.setServerCert(server.serverCert());
                 info.set(SERVER_INFO.replace("PairStatus>0", "PairStatus>1"));
                 JSONObject paired = pairLink(http, manager, key, link, true);

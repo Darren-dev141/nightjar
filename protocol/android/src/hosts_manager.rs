@@ -27,7 +27,34 @@ pub(crate) struct ManagedHostBridge {
     closed: Arc<AtomicBool>,
 }
 
+// Compare the target the player selected, both before network I/O and at save.
+// A local key can survive a DHCP move or a change to the pinned route.
+#[derive(Deserialize)]
+struct PairingSelection {
+    uuid: String,
+    server_id: String,
+    active: Option<EndpointSlot>,
+    pinned: Option<EndpointSlot>,
+    https_port: u16,
+    server_cert_b64: Option<String>,
+}
+
 impl ManagedHostBridge {
+    pub(super) fn pairing_target(&self, selection: &str) -> Option<HostSnapshot> {
+        let target: PairingSelection = serde_json::from_str(selection).ok()?;
+        let current = self.manager.get_snapshot(&target.uuid)?;
+        (current.entry.server_id() == target.server_id
+            && current.active_endpoint == target.active
+            && current.pinned_endpoint == target.pinned
+            && current.request_https_port() == target.https_port
+            && current
+                .entry
+                .server_certificate_der()
+                .map(|der| super::base64_encode(&der))
+                == target.server_cert_b64)
+            .then_some(current)
+    }
+
     fn shutdown_nonblocking(&self) {
         {
             let _q = lock(&self.events.0);
@@ -476,18 +503,17 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHostsJni_hostMana
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHostsJni_hostManagerSetServerCertificate(
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHostsJni_hostManagerSavePairing(
     mut env: JNIEnv,
     _: JClass,
     handle: jlong,
-    uuid: JString,
+    selection: JString,
     cert_der: JByteArray,
 ) -> jboolean {
     let Some(bridge) = HOST_MANAGERS.get(handle) else {
         return JNI_FALSE;
     };
-    let Some(selected) = jstr(&mut env, &uuid).and_then(|id| bridge.manager.get_snapshot(&id))
-    else {
+    let Some(selected) = jstr(&mut env, &selection).and_then(|s| bridge.pairing_target(&s)) else {
         return JNI_FALSE;
     };
     let Some(der) = jbytes(&env, &cert_der).filter(|bytes| !bytes.is_empty()) else {

@@ -312,10 +312,15 @@ public class ComputerManagerService extends Service {
             ComputerManagerService.this.forgetCertificate(uuid);
         }
 
-        public boolean setServerCertificate(String uuid, byte[] certDer) {
+        String pairingSelection(ComputerDetails pc) {
+            return detailsToDto(pc, null).put("server_id", pc.serverId())
+                    .put("active", fromTuple(pc.activeAddress)).toString();
+        }
+
+        boolean savePairing(String selection, byte[] certDer) {
             long handle = awaitHostManagerHandle();
-            return handle != 0 && uuid != null && certDer != null
-                    && NightjarHostsJni.hostManagerSetServerCertificate(handle, uuid, certDer);
+            return handle != 0 && selection != null && certDer != null
+                    && NightjarHostsJni.hostManagerSavePairing(handle, selection, certDer);
         }
 
         public long hostManagerHandle() { return awaitHostManagerHandle(); }

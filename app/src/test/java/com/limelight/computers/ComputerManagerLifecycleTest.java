@@ -342,7 +342,8 @@ public class ComputerManagerLifecycleTest {
                 service.transport.reply("tower", "wake", NativeApiFixtures.ok("{\"revision\":1,\"targets\":["
                         + "{\"mac\":\"02:e0:4c:68:00:01\",\"broadcasts\":[\"10.0.0.255\"]}]}"));
                 assertTrue(service.addComputerBlocking(initial));
-                binder.setServerCertificate("tower", srv.serverCert().getEncoded());
+                String selection = binder.pairingSelection(binder.getComputer("tower"));
+                assertTrue(binder.savePairing(selection, srv.serverCert().getEncoded()));
                 CountDownLatch online = new CountDownLatch(1);
                 binder.startPolling(details -> {
                     if ("tower".equals(details.uuid) && details.state == ComputerDetails.State.ONLINE

@@ -96,8 +96,8 @@ public final class NightjarHostsJni {
     public static native void hostManagerPinAddress(
             long handle, String uuid, String address, int port);
     public static native void hostManagerForgetCertificate(long handle, String uuid);
-    public static native boolean hostManagerSetServerCertificate(
-            long handle, String uuid, byte[] certDer);
+    public static native boolean hostManagerSavePairing(
+            long handle, String selectionJson, byte[] certDer);
     public static native void hostManagerRenameComputer(long handle, String uuid, String alias);
     public static native void hostManagerResetNetworkState(long handle, boolean available, long atMs);
     public static native void hostManagerPollNow(long handle, String uuid);
@@ -120,7 +120,7 @@ public final class NightjarHostsJni {
     public static native String hostFlowPair(
             long httpHandle,
             long managerHandle,
-            String hostKey,
+            String selectionJson,
             int pairingType,
             String pin,
             String passphrase,

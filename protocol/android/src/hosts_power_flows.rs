@@ -41,7 +41,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHostsJni_hostFlow
     _: JClass,
     http_handle: jlong,
     manager_handle: jlong,
-    host_key: JString,
+    selection: JString,
     pairing_type: jint,
     pin: JString,
     passphrase: JString,
@@ -75,12 +75,9 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHostsJni_hostFlow
     let paired = if manager_handle == 0 && !matches!(secret, PairSecret::Link(_)) {
         execute_pair_checked(&client, &secret, has_pinned_cert != 0, in_game != 0, &[])
     } else {
-        let Some(snapshot) = jstr(&mut env, &host_key).and_then(|key| {
-            HOST_MANAGERS
-                .get(manager_handle)?
-                .manager
-                .get_snapshot(&key)
-        }) else {
+        let Some(snapshot) = jstr(&mut env, &selection)
+            .and_then(|s| HOST_MANAGERS.get(manager_handle)?.pairing_target(&s))
+        else {
             return new_jstring(&env, &fail(PairFailureKind::ServerUnverified));
         };
         execute_pair_for_entry(&client, &secret, &snapshot.entry, in_game != 0)

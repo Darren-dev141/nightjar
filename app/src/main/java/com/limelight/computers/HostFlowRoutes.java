@@ -544,14 +544,16 @@ final class HostFlowRoutes {
 
     static void runPairWorker(
             Activity activity, HostActions actions, ComputerManagerService.ComputerManagerBinder binder,
-            ComputerDetails computer, PairingLink link, String pin, boolean oneTimePin,
+            ComputerDetails selected, PairingLink link, String pin, boolean oneTimePin,
             String passphrase, int generation) {
+        ComputerDetails computer = new ComputerDetails(selected);
         String message = null;
         boolean success = false;
         long httpHandle = 0;
         try {
             binder.waitForPollingStopped();
             if (!actions.currentPairing(generation)) return;
+            String selection = binder.pairingSelection(computer);
             ComputerDetails.AddressTuple addr = ServerHelper.getCurrentAddressFromComputer(computer);
             if (addr == null) {
                 message = activity.getString(R.string.pair_connection_fix);
@@ -571,7 +573,7 @@ final class HostFlowRoutes {
                 } else {
                     int mode = link != null ? 2 : (oneTimePin ? 1 : 0);
                     JSONObject res = new JSONObject(NightjarHostsJni.hostFlowPair(
-                            httpHandle, binder.hostManagerHandle(), computer.uuid, mode, pin,
+                            httpHandle, binder.hostManagerHandle(), selection, mode, pin,
                             passphrase == null ? "" : passphrase, link == null ? "" : link.text,
                             computer.serverCert != null, computer.runningGameId != 0));
                     if (res.optBoolean("ok")) {
@@ -583,7 +585,7 @@ final class HostFlowRoutes {
                                     .generateCertificate(new ByteArrayInputStream(der));
                             // The HTTP call can return while a cancellation or a replacement request is in flight.
                             if (!actions.currentPairing(generation)) return;
-                            if (binder.setServerCertificate(computer.uuid, der)) {
+                            if (binder.savePairing(selection, der)) {
                                 stored.serverCert = certificate;
                                 binder.invalidateStateForComputer(computer.uuid);
                                 success = true;
