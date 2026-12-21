@@ -159,7 +159,7 @@ pub fn redeem_pending(
     device_name: &str,
     now: u64,
 ) -> Result<Redeemed, String> {
-    internet::with_invite_slot(|slot| {
+    internet::with_invite_slot(&link.unique_id, |slot| {
         redeem_in_slot(link, extra_lan, identity, device_name, now, slot)
     })
 }
@@ -234,25 +234,18 @@ fn redeem_over(
 ) -> Result<Redeemed, String> {
     let info = reach_info(link, allow_internet)?;
     let mut answered = None;
-    let (path, address) = internet::reach_in_slot(
-        slot,
-        &link.unique_id,
-        lan,
-        Some(&info),
-        allow_internet,
-        |at| {
-            let found = HostClient::new(&at.ip().to_string(), at.port(), identity.clone())
-                .and_then(|client| client.server_info_http(true));
-            match found {
-                // Another PC at that address is no answer.
-                Ok(server) if server.unique_id == link.unique_id => {
-                    answered = Some(server);
-                    true
-                }
-                _ => false,
+    let (path, mut address) = internet::reach(slot, lan, Some(&info), allow_internet, |at| {
+        let found = HostClient::new(&at.ip().to_string(), at.port(), identity.clone())
+            .and_then(|client| client.server_info_http(true));
+        match found {
+            // Another PC at that address is no answer.
+            Ok(server) if server.unique_id == link.unique_id => {
+                answered = Some(server);
+                true
             }
-        },
-    )
+            _ => false,
+        }
+    })
     .map_err(|err| {
         if !allow_internet {
             INTERNET_OFF.to_owned()
@@ -319,9 +312,16 @@ fn redeem_over(
         return Err(ANOTHER_PC.to_owned());
     }
     // The link's rendezvous ends soon after it is spent: carry on with this device's own.
-    if path == InternetPath::Punched && slot == link.unique_id {
-        internet::stop(&link.unique_id);
-        let _ = internet::tunnel(&link.unique_id, &own);
+    if path == InternetPath::Punched {
+        if slot == link.unique_id {
+            internet::stop(&link.unique_id);
+            let _ = internet::tunnel(&link.unique_id, &own);
+        } else {
+            // The desktop starts its own path after accepting the result.
+            // Never save the temporary invite listener as the PC's address.
+            let local = rubylight_traverse::client::ClientConfig::loopback_for(&link.unique_id);
+            address.set_ip(rubylight_traverse::tunnel::bindable_loopback(local));
+        }
     }
     Ok(Redeemed {
         unique_id: link.unique_id.clone(),

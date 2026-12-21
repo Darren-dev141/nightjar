@@ -33,12 +33,20 @@ pub struct HostInfo {
 
 #[derive(Clone)]
 pub struct ClientConfig {
-    /// The host's unique id: names the loopback address the tunnel binds.
+    /// Local tunnel slot (normally the host ID). Only names the loopback
+    /// address. The rendezvous uses the secret, including during an invite.
     pub host_id: String,
     pub secret: Key,
     pub known: Option<HostInfo>,
     pub stun_servers: Vec<String>,
     pub bootstrap: Vec<String>,
+}
+
+impl ClientConfig {
+    /// Preferred local address before any platform-specific bind fallback.
+    pub fn loopback_for(slot: &str) -> IpAddr {
+        tunnel::loopback_for(78, slot)
+    }
 }
 
 impl std::fmt::Debug for ClientConfig {
@@ -292,7 +300,7 @@ impl ClientTunnel {
             .map_err(|error| format!("no UDP socket for the internet path: {error}"))?;
         *self.shared.node.lock().unwrap() = Some(node.clone());
         let keys = Keys::new(config.secret);
-        let local = tunnel::bindable_loopback(tunnel::loopback_for(78, &config.host_id));
+        let local = tunnel::bindable_loopback(ClientConfig::loopback_for(&config.host_id));
         let client_session: [u8; 16] = crate::crypto::random();
         let mut lookup = Some(look_up(&node, &keys));
         // What the LAN told is punched at once, while STUN and the DHT are asked: the punches
