@@ -61,6 +61,22 @@ public class TouchPresetTransferTest {
     }
 
     @Test
+    public void gyroHoldKeepsItsButtonAndSensitivityAcrossPresetTransfer() throws Exception {
+        PadLayout layout = PadLayout.parse("v1|zone=zone1,look_stick,0.5000,0.0000,1.0000,1.0000,"
+                + "0,0,0.85,0.08,100,0,linear,none");
+        layout.addCustomButton(new PadCustomButton("aim"));
+        String preset = layout.serialize().replace("linear,none", "linear,none,,g1:h:175:1:aim");
+        assertTrue(preset.contains("g1:h:175:1:aim"));
+        PadNamedPresets.create(store, "Gyro", true, PadLayout.parse(preset));
+        String file = TouchPresetTransfer.export(store, password);
+        TouchPresetTransfer.prepare(store, file, password).apply(store);
+        PadNamedPresets.Entry imported = PadNamedPresets.findByName(store, "Gyro (2)");
+        assertTrue(imported.hasLandscape);
+        assertFalse(imported.hasPortrait);
+        assertEquals(preset, PadNamedPresets.readLayout(store, imported.id, true).serialize());
+    }
+
+    @Test
     public void roundTripSelectsOnlyLiveRowsAndPreservesOtherStoresAndUndo() throws Exception {
         List<SharedPreferences> others = new ArrayList<>();
         others.add(PreferenceManager.getDefaultSharedPreferences(context));
