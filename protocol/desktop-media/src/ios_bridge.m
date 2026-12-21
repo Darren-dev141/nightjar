@@ -1203,9 +1203,11 @@ void nj_ios_install_keyboard_observer(void) {
             CGRect endFrame = val.CGRectValue;
             UIWindow *win = nj_ios_active_window(NULL);
             if (!win) return;
-            CGRect local = [win convertRect:endFrame fromWindow:nil];
-            CGFloat overlap = win.bounds.size.height - local.origin.y;
-            nj_ios_store_float(&g_keyboard_height_bits, overlap > 0.0 ? (float)overlap : 0.0f);
+            CGRect local = [win convertRect:endFrame fromCoordinateSpace:win.windowScene.screen.coordinateSpace];
+            CGRect covered = CGRectIntersection(win.bounds, local);
+            // A floating iPad keyboard does not reserve the bottom of the window.
+            bool docked = !CGRectIsEmpty(covered) && CGRectGetMaxY(covered) >= CGRectGetMaxY(win.bounds);
+            nj_ios_store_float(&g_keyboard_height_bits, docked ? (float)CGRectGetHeight(covered) : 0.0f);
         }];
         [nc addObserverForName:UIKeyboardWillHideNotification
                         object:nil

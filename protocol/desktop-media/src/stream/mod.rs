@@ -978,6 +978,16 @@ impl Streaming {
     /// Follows the host's focused text field with SDL text input, once per frame.
     pub fn follow_text_field(&mut self, window: *mut SDL_Window) {
         self.text_field.apply(window, self.menu_visible);
+        #[cfg(target_os = "ios")]
+        {
+            let target = self
+                .text_field
+                .pan_target(crate::ios_bridge::keyboard_height());
+            if self.mobile.keyboard_pan != target {
+                self.mobile.keyboard_pan = target;
+                self.needs_redraw = true;
+            }
+        }
         self.sync_ime(window);
     }
 

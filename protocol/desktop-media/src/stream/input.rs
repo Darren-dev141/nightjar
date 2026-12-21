@@ -325,6 +325,13 @@ impl Streaming {
                     self.note_render_device_lost(reason.into());
                 }
                 SDL_EVENT_WINDOW_RESIZED | SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED => {
+                    #[cfg(target_os = "ios")]
+                    {
+                        // Rotation can swap the edges without changing the physical panel.
+                        self.mobile.last_video_rect = None;
+                        self.text_field.cancel_tap();
+                        self.needs_redraw = true;
+                    }
                     #[cfg(any(windows, target_os = "linux"))]
                     {
                         self.last_output_size = (0, 0);
@@ -602,11 +609,6 @@ impl Streaming {
                             }
                         }
 
-                        // A tap on the virtual controller never asks for the PC's keyboard.
-                        if crate::ios_bridge::known_foldable() {
-                            self.text_field.finger(kind, f.fingerID.0, f.x, f.y);
-                        }
-
                         // 2. Mobile 6-mode touch engine (Trackpad, Touchpad, Direct, LocalCursor, MultiTouch, Off).
                         let touch_cfg = super::mobile_runtime::MobileRuntime::touch_config(
                             &self.settings,
@@ -629,6 +631,16 @@ impl Streaming {
                             flipped_touch = Some(self.mobile.flipped_touch(vp, f.x, f.y));
                         }
                         let (fx, fy) = flipped_touch.unwrap_or((f.x, f.y));
+                        #[cfg(target_os = "ios")]
+                        if self.facts.text_input && self.settings.keyboard_follows_text_fields {
+                            self.text_field.finger(
+                                kind,
+                                f.fingerID.0,
+                                (fx, fy),
+                                vp,
+                                touch_cfg.mode,
+                            );
+                        }
                         let now_ms = self.started.elapsed().as_millis() as u64;
                         let mut actions = std::mem::take(&mut self.mobile.touch_actions_scratch);
                         actions.clear();
@@ -662,6 +674,15 @@ impl Streaming {
                             ),
                         }
                         if !actions.is_empty() {
+                            #[cfg(target_os = "ios")]
+                            {
+                                self.mobile.map_direct_touch(
+                                    &touch_cfg,
+                                    vp,
+                                    (fx, fy),
+                                    &mut actions,
+                                );
+                            }
                             let ref_w = (self.facts.width.clamp(1, i32::from(i16::MAX))) as i16;
                             let ref_h = (self.facts.height.clamp(1, i32::from(i16::MAX))) as i16;
                             let mobile = &mut self.mobile;
@@ -743,7 +764,10 @@ impl Streaming {
                     {
                         let (mut win_w, mut win_h) = (0, 0);
                         SDL_GetWindowSize(window, &mut win_w, &mut win_h);
-                        let (wf, hf) = (win_w.max(1) as f32, win_h.max(1) as f32);
+                        let wf =
+                            (2.0 * rect.x + rect.w) * win_w.max(1) as f32 / area.0.max(1) as f32;
+                        let hf =
+                            (2.0 * rect.y + rect.h) * win_h.max(1) as f32 / area.1.max(1) as f32;
                         let mut flipped = *event;
                         match kind {
                             SDL_EVENT_PEN_MOTION => {

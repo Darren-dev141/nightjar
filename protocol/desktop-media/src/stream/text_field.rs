@@ -4,12 +4,18 @@
 //! keyboard (a Steam Deck, a tablet), so it opens over the stream; a lower, or opening the
 //! menu, stops it. A physical keyboard is untouched: without on-screen keyboard support no text
 //! input starts, and with it keys still go as keys, so only text that came without a key (a
-//! touch keyboard's characters) goes as UTF-8. The notice has no caret position, so the IME
-//! window keeps SDL's default place.
+//! touch keyboard's characters) goes as UTF-8. On iOS, the field rectangle lets a tap
+//! confirm focus and keeps the field visible above the keyboard.
+
+#[cfg(any(target_os = "ios", test))]
+mod ios;
+#[cfg(any(target_os = "ios", test))]
+pub(crate) use ios::KeyboardPan;
 
 use std::ffi::CStr;
 use std::time::{Duration, Instant};
 
+use nightjar_policy::http::HostCapabilities;
 use rubylight_protocol::keyboard_layout::{KeyboardLayout, LayoutSource, MAX_TAG_BYTES};
 use rubylight_protocol::text_input::{InputType, NoticeKind, TextInputNotice, TextInputRequest};
 use sdl3_sys::everything::*;
@@ -59,12 +65,15 @@ pub fn props(notice: &TextInputNotice) -> Props {
 
 /// What a stream asks of a host that offers notices: raises and lowers, never the text around
 /// the cursor, which nothing here shows.
-pub fn request() -> TextInputRequest {
+pub fn request(ios: bool, capabilities: &HostCapabilities) -> TextInputRequest {
     TextInputRequest {
         notices: true,
         surrounding_text: false,
         element_ids: false,
-        field_rect: false,
+        field_rect: ios
+            && capabilities
+                .evidence()
+                .is_some_and(|e| e.text_input_version >= 3),
         max_text: 0,
     }
 }
@@ -81,12 +90,8 @@ pub struct TextField {
     away: bool,
     /// iPhone Duo: when the host lowered the field the keyboard is still up for.
     lowered: Option<(Props, Instant)>,
-    /// iPhone Duo: the field that took the focus on the PC without a tap of the player's.
-    unasked: Option<Props>,
-    /// iPhone Duo: the finger that is down, where and since when.
-    finger: Option<(u64, f32, f32, Instant)>,
-    /// iPhone Duo: the player's last tap.
-    tapped: Option<Instant>,
+    #[cfg(any(target_os = "ios", test))]
+    ios: ios::IosFocus,
     /// iPhone Duo: the keyboard is closing to open again for a password, or after one.
     closing: Option<Closing>,
     /// iPhone Duo: when the keyboard was asked to open, until [`Self::look`] has seen it, and how
@@ -138,31 +143,17 @@ fn secure(props: Props) -> bool {
 /// at each touch and gives it back 0.5 to 0.8 s later, and the keyboard dropped and rose with it.
 const REFOCUS: Duration = Duration::from_millis(1200);
 
-/// iPhone Duo: how soon after a tap a field has the focus because of that tap. A program that
-/// starts takes longer until its own field has it, as a browser's address bar.
-const ASKED: Duration = Duration::from_millis(500);
-
-/// iPhone Duo: how long a field that had the focus before a tap must keep it after the tap to have
-/// been its target. The PC says nothing new about such a field, and a tap elsewhere lowers it.
-const SETTLED: Duration = Duration::from_millis(350);
-
-/// A tap's longest time, and the farthest its finger moves, in parts of the window.
-const TAP: (Duration, f32) = (Duration::from_millis(400), 0.02);
-
 impl TextField {
+    #[cfg(any(not(target_os = "ios"), test))]
     pub fn notice(&mut self, notice: &TextInputNotice) {
         if self.away && notice.kind == NoticeKind::Update {
             return;
         }
         self.away = false;
-        self.unasked = None;
         match notice.kind {
             NoticeKind::Lower => {
                 eprintln!("nightjar: text field: lower");
-                let field = self.focused.take();
-                if crate::ios_bridge::known_foldable() {
-                    self.lowered = field.map(|props| (props, Instant::now())).or(self.lowered);
-                }
+                self.focused = None;
             }
             NoticeKind::Raise | NoticeKind::Update => {
                 eprintln!(
@@ -174,62 +165,6 @@ impl TextField {
                 self.focused = Some(props(notice));
                 self.lowered = None;
             }
-        }
-    }
-
-    /// iPhone Duo: [`Self::notice`], but a field that takes the focus without a tap, as a
-    /// browser's address bar when it starts, waits for one.
-    pub fn notice_on_duo(&mut self, notice: &TextInputNotice) {
-        if notice.kind == NoticeKind::Lower
-            || self.asked()
-            || (self.away && notice.kind == NoticeKind::Update)
-        {
-            self.notice(notice);
-            return;
-        }
-        eprintln!(
-            "nightjar: text field: {:?} without a tap, the keyboard stays closed",
-            notice.input_type
-        );
-        self.away = false;
-        self.unasked = Some(props(notice));
-        self.tapped = None;
-    }
-
-    /// iPhone Duo: whether the player wants the keyboard for a field the host raises now: it is up
-    /// already, or a finger is down or has just tapped.
-    fn asked(&self) -> bool {
-        self.focused.is_some()
-            || self.started.is_some()
-            || self
-                .finger
-                .is_some_and(|(.., since)| since.elapsed() < ASKED)
-            || self.tapped.is_some_and(|at| at.elapsed() < ASKED)
-    }
-
-    /// iPhone Duo: a finger on the stream, to tell a tap into a field from a field that took the
-    /// focus by itself.
-    pub fn finger(&mut self, kind: SDL_EventType, id: u64, x: f32, y: f32) {
-        match kind {
-            SDL_EVENT_FINGER_DOWN => self.finger = Some((id, x, y, Instant::now())),
-            SDL_EVENT_FINGER_UP => {
-                if let Some((_, from_x, from_y, since)) =
-                    self.finger.take_if(|finger| finger.0 == id)
-                    && since.elapsed() < TAP.0
-                    && (x - from_x).abs().max((y - from_y).abs()) < TAP.1
-                {
-                    self.tapped = Some(Instant::now());
-                }
-            }
-            SDL_EVENT_FINGER_CANCELED => self.finger = None,
-            _ => {}
-        }
-    }
-
-    /// iPhone Duo: the player tapped the field that had taken the focus by itself.
-    fn settle(&mut self) {
-        if self.unasked.is_some() && self.tapped.is_some_and(|at| at.elapsed() >= SETTLED) {
-            self.focused = self.unasked.take();
         }
     }
 
@@ -270,7 +205,11 @@ impl TextField {
 
     /// Starts, restarts or stops SDL text input to match; on the main thread.
     pub fn apply(&mut self, window: *mut SDL_Window, menu_visible: bool) {
-        self.settle();
+        #[cfg(target_os = "ios")]
+        {
+            // SAFETY: the live stream window belongs to the calling thread.
+            unsafe { self.sync_ios(SDL_TextInputActive(window), SDL_HasKeyboard()) };
+        }
         self.look(window);
         if self.focused.is_none() && self.started.is_none() {
             return;
@@ -327,6 +266,10 @@ impl TextField {
                 props.autocorrect,
             );
             SDL_SetBooleanProperty(id, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, props.multiline);
+            if cfg!(target_os = "ios") {
+                // A stale egui caret would make UIKit shift the entire view a second time.
+                SDL_SetTextInputArea(window, std::ptr::null(), 0);
+            }
             let started = SDL_StartTextInputWithProperties(window, id);
             SDL_DestroyProperties(id);
             if started {
@@ -357,6 +300,8 @@ impl TextField {
 
     /// Manually opens the system on-screen keyboard (e.g. from mobile Control Center or gesture).
     pub fn open_manual(&mut self, window: *mut SDL_Window) {
+        #[cfg(any(target_os = "ios", test))]
+        self.dismiss_ios();
         self.focused = Some(Props {
             kind: SDL_TEXTINPUT_TYPE_TEXT,
             capitalization: SDL_CAPITALIZE_NONE,
@@ -379,19 +324,17 @@ impl TextField {
     /// closed until the host raises a field again, though the host's field keeps its focus.
     pub fn put_away(&mut self) {
         self.focused = None;
-        self.unasked = None;
         self.lowered = None;
-        self.finger = None;
-        self.tapped = None;
+        #[cfg(any(target_os = "ios", test))]
+        self.dismiss_ios();
+        self.closing = None;
         self.opened = None;
         self.away = true;
     }
 
     /// Stops the text input this started, at the end of the stream.
     pub fn stop(&mut self, window: *mut SDL_Window) {
-        self.focused = None;
-        self.unasked = None;
-        self.lowered = None;
+        self.put_away();
         self.apply(window, true);
     }
 
@@ -674,7 +617,7 @@ pub fn xkb_layout(text: &str) -> Option<KeyboardLayout> {
 mod tests {
     use super::*;
 
-    fn notice(kind: NoticeKind, input_type: InputType) -> TextInputNotice {
+    pub(super) fn notice(kind: NoticeKind, input_type: InputType) -> TextInputNotice {
         TextInputNotice {
             kind,
             input_type,
@@ -713,57 +656,6 @@ mod tests {
             field.focused.map(|p| p.kind.0),
             Some(SDL_TEXTINPUT_TYPE_NUMBER.0)
         );
-    }
-
-    #[test]
-    fn only_a_tap_asks_for_the_keyboard() {
-        let search = props(&notice(NoticeKind::Raise, InputType::Search));
-        let tap = |field: &mut TextField, to: f32| {
-            field.finger(SDL_EVENT_FINGER_DOWN, 7, 0.5, 0.5);
-            field.finger(SDL_EVENT_FINGER_UP, 7, to, 0.5);
-        };
-        let mut field = TextField::default();
-        field.notice_on_duo(&notice(NoticeKind::Raise, InputType::Search));
-        assert!(
-            field.focused.is_none() && field.unasked == Some(search),
-            "a program's own focus"
-        );
-        field.notice_on_duo(&notice(NoticeKind::Lower, InputType::Search));
-        assert!(field.unasked.is_none());
-        tap(&mut field, 0.7);
-        assert!(!field.asked(), "a swipe");
-        field.finger(SDL_EVENT_FINGER_DOWN, 7, 0.5, 0.5);
-        assert!(field.asked(), "the PC may answer before the finger lifts");
-        field.finger(SDL_EVENT_FINGER_UP, 7, 0.5, 0.5);
-        assert!(field.asked(), "a tap");
-        field.put_away();
-        assert!(
-            !field.asked(),
-            "a tap before closing cannot reopen the keyboard"
-        );
-        tap(&mut field, 0.5);
-        field.tapped = Instant::now().checked_sub(ASKED);
-        assert!(
-            !field.asked(),
-            "a tap long ago, as the one that started the program"
-        );
-
-        // The field has the focus already: the PC says nothing when it is tapped.
-        field = TextField {
-            unasked: Some(search),
-            ..Default::default()
-        };
-        field.settle();
-        assert!(field.focused.is_none());
-        tap(&mut field, 0.5);
-        field.settle();
-        assert!(
-            field.focused.is_none(),
-            "a tap elsewhere would lower it in a moment"
-        );
-        field.tapped = Instant::now().checked_sub(SETTLED);
-        field.settle();
-        assert_eq!(field.focused, Some(search));
     }
 
     #[test]
@@ -862,7 +754,7 @@ mod tests {
 
     #[test]
     fn the_request_asks_for_notices_only() {
-        let wire = request().encode();
+        let wire = request(false, &HostCapabilities::UNKNOWN).encode();
         assert_eq!(
             TextInputRequest::decode(&wire),
             Some(TextInputRequest {

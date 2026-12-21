@@ -615,9 +615,17 @@ impl Streaming {
                 );
             }
             ControlEvent::Roam(event) => eprintln!("nightjar: {event}"),
-            ControlEvent::TextInput(notice) if crate::ios_bridge::known_foldable() => {
-                self.text_field.notice_on_duo(&notice)
+            #[cfg(target_os = "ios")]
+            ControlEvent::TextInput(notice) => {
+                if self.facts.text_input && self.settings.keyboard_follows_text_fields {
+                    self.text_field.notice_ios(
+                        &notice,
+                        crate::ios_bridge::known_foldable(),
+                        text_field::request(true, &self.plan.info.capabilities).field_rect,
+                    );
+                }
             }
+            #[cfg(not(target_os = "ios"))]
             ControlEvent::TextInput(notice) => self.text_field.notice(&notice),
             ControlEvent::ClipboardSync(frame) => {
                 if let Some(step) = self

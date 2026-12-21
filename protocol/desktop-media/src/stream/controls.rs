@@ -645,6 +645,8 @@ impl Streaming {
         let mut mobile_actions = std::mem::take(&mut self.mobile.touch_actions_scratch);
         mobile_actions.clear();
         self.mobile.touch_sm.reset_contacts(&mut mobile_actions);
+        #[cfg(target_os = "ios")]
+        self.text_field.cancel_tap();
         let flush_pad = self.mobile.pad_runtime.state
             != nightjar_policy::onscreen_pad::VirtualGamepadState::default()
             || self.mobile.last_pad_sent;
@@ -1348,9 +1350,8 @@ impl Streaming {
         }
         self.menu_visible = !self.menu_visible;
         if self.menu_visible {
-            // iPhone Duo: its keyboard has no key that closes it, and it came back with the menu
-            // closed for as long as the PC's field had the focus (Start's search keeps it).
-            if crate::ios_bridge::known_foldable() {
+            // Keep the keyboard closed until the next tap, even if Start keeps focus.
+            if cfg!(target_os = "ios") {
                 self.text_field.put_away();
             }
             pads.stop_rumble();

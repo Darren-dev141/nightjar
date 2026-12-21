@@ -40,7 +40,10 @@ impl Streaming {
         // Without the request the PC sends no notices, so the keyboard stays as the user leaves it.
         if facts.text_input
             && connecting.settings.keyboard_follows_text_fields
-            && let Err(error) = session.send(ClientMessage::TextInputRequest(text_field::request()))
+            && let Err(error) = session.send(ClientMessage::TextInputRequest(text_field::request(
+                cfg!(target_os = "ios"),
+                &connecting.plan.info.capabilities,
+            )))
         {
             eprintln!("nightjar: text field: could not ask for notices: {error}");
         }

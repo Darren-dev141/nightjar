@@ -1,0 +1,287 @@
+//! iOS keyboard behavior without an SDL window or a device.
+
+use super::super::tests::notice;
+use super::*;
+use crate::config::Settings;
+use crate::stream::mobile_runtime::{MobileRuntime, SafeInsets};
+use nightjar_policy::touch_modes::{TouchAction, TouchConfig};
+
+fn field(serial: u32, top: u16, bottom: u16) -> TextInputNotice {
+    TextInputNotice {
+        serial,
+        rect: Some(FieldRect {
+            left: 10000,
+            right: 55000,
+            top,
+            bottom,
+        }),
+        ..notice(NoticeKind::Raise, InputType::Text)
+    }
+}
+
+fn tap(f: &mut TextField, point: (f32, f32)) {
+    for kind in [SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_UP] {
+        f.finger(
+            kind,
+            1,
+            point,
+            VideoViewport::default(),
+            TouchMode::MultiTouch,
+        );
+    }
+}
+
+#[test]
+fn only_ios_with_rect_support_requests_positions() {
+    assert!(!request(true, &HostCapabilities::UNKNOWN).field_rect);
+    for version in [0, 1, 2, 3, 4] {
+        let caps = HostCapabilities::from_server_info_xml(&format!(
+            "<root><TextInputVersion>{version}</TextInputVersion></root>"
+        ))
+        .unwrap();
+        let req = request(true, &caps);
+        assert_eq!(req.field_rect, version >= 3);
+        assert!(!req.surrounding_text && !req.element_ids && req.max_text == 0);
+        assert!(!request(false, &caps).field_rect);
+    }
+}
+
+#[test]
+fn autofocus_elsewhere_waits_for_a_real_tap_and_dismissal_keeps_host_focus() {
+    let mut f = TextField::default();
+    let mut n = field(1, 48000, 62000);
+    tap(&mut f, (0.95, 0.85));
+    f.notice_ios(&n, true, true);
+    assert!(!f.is_focused(), "Run took focus after an unrelated tap");
+    tap(&mut f, (0.5, 0.85));
+    assert!(f.is_focused());
+    f.started = f.focused;
+    f.opened = Some((Instant::now(), 0));
+    f.sync_ios(false, false);
+    assert!(
+        !f.active() && !f.is_focused() && f.opened.is_none(),
+        "Return stops SDL"
+    );
+    n.kind = NoticeKind::Update;
+    n.serial += 1;
+    f.notice_ios(&n, true, true);
+    assert!(!f.is_focused());
+    tap(&mut f, (0.5, 0.85));
+    assert!(f.is_focused());
+    f.put_away(); // menu
+    tap(&mut f, (0.5, 0.85));
+    assert!(f.is_focused());
+    f.started = f.focused;
+    tap(&mut f, (0.5, 0.3));
+    assert!(!f.is_focused() && f.held(false).is_none());
+    n.serial += 1;
+    f.notice_ios(&n, true, true);
+    assert!(!f.is_focused(), "stale field update after tapping X");
+    n.serial += 1;
+    n.rect = field(0, 12000, 24000).rect;
+    f.notice_ios(&n, true, true);
+    assert!(f.is_focused(), "same tap focused another field");
+    f.sync_ios(true, true);
+    assert!(!f.is_focused(), "physical keyboard");
+}
+
+#[test]
+fn lower_retires_focus_and_stale_notices_cannot_restore_it() {
+    let mut f = TextField::default();
+    let mut n = field(u32::MAX, 14000, 26000);
+    tap(&mut f, (0.5, 0.3));
+    f.notice_ios(&n, true, true);
+    f.started = f.focused;
+    assert!(f.pan_target(200.0).is_some());
+    n.kind = NoticeKind::Lower;
+    n.serial = 0;
+    f.notice_ios(&n, true, true);
+    f.notice_ios(&field(u32::MAX, 14000, 26000), true, true);
+    tap(&mut f, (0.5, 0.3));
+    assert!(!f.is_focused() && f.held(false).is_none());
+    assert!(f.pan_target(200.0).is_none());
+}
+
+#[test]
+fn an_outside_release_cancels_even_a_search_hold_that_started_mid_tap() {
+    let mut f = TextField::default();
+    let mut n = field(1, 42000, 61000);
+    n.input_type = InputType::Search;
+    f.notice_ios(&n, true, true);
+    tap(&mut f, (0.5, 0.8));
+    f.started = f.focused;
+    let before = f.pan_target(200.0);
+    f.finger(
+        SDL_EVENT_FINGER_DOWN,
+        1,
+        (0.5, 0.2),
+        VideoViewport::default(),
+        TouchMode::Direct,
+    );
+    n.kind = NoticeKind::Lower;
+    n.serial += 1;
+    f.notice_ios(&n, true, true);
+    assert!(f.held(false).is_some() && f.pan_target(200.0) == before);
+    f.finger(
+        SDL_EVENT_FINGER_UP,
+        1,
+        (0.5, 0.2),
+        VideoViewport::default(),
+        TouchMode::Direct,
+    );
+    assert!(f.held(false).is_none() && f.pan_target(200.0).is_none());
+}
+
+#[test]
+fn legacy_duo_waits_for_a_tap_and_only_holds_start_search() {
+    let mut f = TextField::default();
+    let mut n = notice(NoticeKind::Raise, InputType::Search);
+    f.notice_ios(&n, true, false);
+    assert!(!f.is_focused());
+    tap(&mut f, (0.5, 0.5));
+    f.settle();
+    assert!(!f.is_focused());
+    f.ios.tap.as_mut().unwrap().0 -= SETTLED;
+    f.settle();
+    assert!(f.is_focused());
+    f.started = f.focused;
+    n.kind = NoticeKind::Lower;
+    n.serial += 1;
+    f.notice_ios(&n, true, false);
+    assert!(f.held(false).is_some());
+    n.kind = NoticeKind::Raise;
+    n.serial += 1;
+    f.notice_ios(&n, true, false);
+    assert!(f.is_focused());
+    f.put_away();
+    tap(&mut f, (0.5, 0.5));
+    f.ios.tap.as_mut().unwrap().0 -= ASKED;
+    f.settle();
+    assert!(!f.is_focused());
+}
+
+#[test]
+fn letterbox_drags_cancellations_and_pinches_do_not_request_a_keyboard() {
+    let mut f = TextField::default();
+    let vp = VideoViewport {
+        y: 0.25,
+        h: 0.5,
+        ..Default::default()
+    };
+    let mut event = |kind, id, y| f.finger(kind, id, (0.5, y), vp, TouchMode::Direct);
+    event(SDL_EVENT_FINGER_DOWN, 1, 0.3);
+    event(SDL_EVENT_FINGER_MOTION, 1, 0.5);
+    event(SDL_EVENT_FINGER_UP, 1, 0.3);
+    event(SDL_EVENT_FINGER_DOWN, 1, 0.3);
+    event(SDL_EVENT_FINGER_CANCELED, 1, 0.3);
+    event(SDL_EVENT_FINGER_DOWN, 1, 0.3);
+    event(SDL_EVENT_FINGER_DOWN, 2, 0.3);
+    event(SDL_EVENT_FINGER_UP, 2, 0.3);
+    event(SDL_EVENT_FINGER_UP, 1, 0.3);
+    assert!(f.ios.tap.is_none());
+    f.notice_ios(&field(1, 0, 18000), false, true);
+    for kind in [SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_UP] {
+        f.finger(kind, 1, (0.5, 0.1), vp, TouchMode::Direct);
+    }
+    assert!(!f.is_focused(), "a letterbox tap is not a tap at y=0");
+}
+
+#[test]
+fn docked_keyboard_shifts_only_the_covered_field_and_tracks_updates() {
+    let mut f = TextField::default();
+    let mut n = field(1, 50000, 60000);
+    f.notice_ios(&n, false, true);
+    tap(&mut f, (0.5, 0.85));
+    f.started = f.focused;
+    let base = SDL_FRect {
+        x: 0.0,
+        y: 200.0,
+        w: 1200.0,
+        h: 600.0,
+    };
+    let mut dst = base;
+    f.pan_target(200.0)
+        .unwrap()
+        .apply(&mut dst, 1000, 2.0, 0.0, false);
+    assert!((dst.y + dst.h * n.rect.unwrap().bottom_fraction() - 584.0).abs() < 0.01);
+    assert!(f.pan_target(0.0).is_none());
+    n.kind = NoticeKind::Update;
+    n.serial += 1;
+    n.rect = field(0, 5000, 14000).rect;
+    f.notice_ios(&n, false, true);
+    dst = base;
+    f.pan_target(200.0)
+        .unwrap()
+        .apply(&mut dst, 1000, 2.0, 0.0, false);
+    assert_eq!(dst.y, base.y);
+    f.pan_target(200.0)
+        .unwrap()
+        .apply(&mut dst, 1000, 2.0, 0.0, true);
+    assert!(dst.y < base.y);
+}
+
+#[test]
+fn tall_editor_prefers_the_tapped_line_and_clamps_an_untapped_editor() {
+    let mut dst = SDL_FRect {
+        x: 0.0,
+        y: 100.0,
+        w: 800.0,
+        h: 1000.0,
+    };
+    let mut pan = KeyboardPan {
+        height: 400.0,
+        rect: field(1, 0, 65535).rect,
+        caret: None,
+    };
+    pan.apply(&mut dst, 1000, 1.0, 40.0, false);
+    assert_eq!(dst.y, 40.0);
+    pan.caret = Some(0.8);
+    pan.apply(&mut dst, 1000, 1.0, 40.0, false);
+    assert_eq!(dst.y + dst.h * 0.8, 592.0);
+}
+
+#[test]
+fn rotated_zoomed_picture_maps_the_same_point_for_direct_and_native_touch() {
+    let mut m = MobileRuntime::new();
+    let cfg = TouchConfig {
+        mode: TouchMode::Direct,
+        ..Default::default()
+    };
+    let mut actions = Vec::new();
+    let plain = VideoViewport::default();
+    m.touch_sm
+        .finger_down(1, 0.45, 0.5, 100, &cfg, plain, &mut actions);
+    m.touch_sm
+        .finger_down(2, 0.55, 0.5, 105, &cfg, plain, &mut actions);
+    m.touch_sm
+        .finger_move(1, 0.35, 0.5, 130, &cfg, plain, &mut actions);
+    m.touch_sm.reset_contacts(&mut actions);
+    (m.zoom_scale, m.pan_x, m.pan_y) = m.touch_sm.zoom_state();
+    assert!(m.zoom_scale > 1.5);
+    let settings = Settings {
+        flip_screen: true,
+        ..Default::default()
+    };
+    m.keyboard_pan = Some(KeyboardPan {
+        height: 200.0,
+        rect: field(1, 18000, 23000).rect,
+        caret: None,
+    });
+    let area = (1200, 1000);
+    let dst = m.video_rect((1920, 1080), area, 2.0, SafeInsets::default(), &settings);
+    let vp = m.video_viewport(Some((dst, area)), (600.0, 500.0));
+    let point = m.flipped_touch(vp, vp.x + vp.w * 0.6, vp.y + vp.h * 0.7);
+    let native = vp.to_video_norm(point.0, point.1);
+    assert!((native.0 - 0.4).abs() < 0.0001 && (native.1 - 0.3).abs() < 0.0001);
+    actions.clear();
+    m.touch_sm
+        .finger_down(3, point.0, point.1, 200, &cfg, vp, &mut actions);
+    m.map_direct_touch(&cfg, vp, point, &mut actions);
+    assert_eq!(
+        actions[0],
+        TouchAction::AbsoluteMouse {
+            nx: native.0,
+            ny: native.1
+        }
+    );
+}

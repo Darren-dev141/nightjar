@@ -180,6 +180,8 @@ pub struct MobileRuntime {
     pub last_pad_state: VirtualGamepadState,
     pub last_pad_sent: bool,
     pub osc_was_active: bool,
+    #[cfg(any(target_os = "ios", test))]
+    pub(super) keyboard_pan: Option<super::text_field::KeyboardPan>,
     pub zoom_scale: f32,
     pub pan_x: f32,
     pub pan_y: f32,
@@ -233,6 +235,8 @@ impl MobileRuntime {
             last_pad_state: VirtualGamepadState::default(),
             last_pad_sent: false,
             osc_was_active: false,
+            #[cfg(any(target_os = "ios", test))]
+            keyboard_pan: None,
             zoom_scale: 1.0,
             pan_x: 0.0,
             pan_y: 0.0,
@@ -361,7 +365,7 @@ impl MobileRuntime {
                     cfg!(any(target_os = "ios", target_os = "tvos")) && settings.safe_area_fit,
                     settings.video_scaling,
                 ));
-        adjust_video_rect(
+        let dst = adjust_video_rect(
             base,
             area,
             safe,
@@ -372,17 +376,20 @@ impl MobileRuntime {
             self.zoom_scale,
             self.pan_x,
             self.pan_y,
-        )
+        );
+        #[cfg(any(target_os = "ios", test))]
+        if let Some(pan) = self.keyboard_pan {
+            let mut dst = dst;
+            pan.apply(&mut dst, area.1, density, safe.top, settings.flip_screen);
+            return dst;
+        }
+        dst
     }
 
     /// SDL rotates the picture about its own centre. On a half-open phone the window
     /// centre is on the fold, so mirroring about it would send touches into the gamepad.
     pub(super) fn flipped_touch(&self, vp: VideoViewport, x: f32, y: f32) -> (f32, f32) {
-        if self.controls_pane.is_some() {
-            (2.0 * vp.x + vp.w - x, 2.0 * vp.y + vp.h - y)
-        } else {
-            (1.0 - x, 1.0 - y)
-        }
+        (2.0 * vp.x + vp.w - x, 2.0 * vp.y + vp.h - y)
     }
 
     /// Builds a normalized [`VideoViewport`] from the cached adjusted video rectangle, falling back
@@ -421,6 +428,28 @@ impl MobileRuntime {
             three_finger_tap: settings.three_finger_tap,
             four_finger_tap: settings.four_finger_tap,
             host_supports_multi_touch,
+        }
+    }
+
+    /// Direct mode in the shared gesture engine inverts zoom assuming a plain
+    /// viewport. Here the displayed viewport already includes zoom and pan.
+    #[cfg(any(target_os = "ios", test))]
+    pub(super) fn map_direct_touch(
+        &self,
+        config: &TouchConfig,
+        vp: VideoViewport,
+        point: (f32, f32),
+        actions: &mut [TouchAction],
+    ) {
+        if self.touch_sm.zoom_state().0 > 1.01
+            && TouchStateMachine::effective_mode(config)
+                == nightjar_policy::touch_modes::TouchMode::Direct
+        {
+            for action in actions {
+                if let TouchAction::AbsoluteMouse { nx, ny } = action {
+                    (*nx, *ny) = vp.to_video_norm(point.0, point.1);
+                }
+            }
         }
     }
 
@@ -804,7 +833,10 @@ mod tests {
         assert!((x - before.x - before.w).abs() < 0.0001);
         assert!((y - before.y - before.h).abs() < 0.0001);
         mobile.controls_pane = None;
-        assert_eq!(mobile.flipped_touch(before, 0.25, 0.5), (0.75, 0.5));
+        assert_eq!(
+            mobile.flipped_touch(VideoViewport::default(), 0.25, 0.5),
+            (0.75, 0.5)
+        );
     }
 
     #[test]
