@@ -28,11 +28,12 @@ fn host_dir(store_dir: &Path, unique_id: &str) -> PathBuf {
 /// cannot prove ownership if more than one saved PC could write to the same folder.
 pub(super) fn migrate_host_caches<'a>(
     store: &Store,
-    records: impl IntoIterator<Item = &'a HostRecord>,
+    records: impl IntoIterator<Item = &'a mut HostRecord>,
 ) {
     if store.is_read_only() {
         return;
     }
+    const SHARED: &str = "desktop_shared_legacy_hub";
     let mut groups = BTreeMap::<_, Vec<_>>::new();
     for pc in records {
         let key = &pc.unique_id;
@@ -76,18 +77,20 @@ pub(super) fn migrate_host_caches<'a>(
             let target = host_dir(store.dir(), key);
             // Write next to the new cache. The legacy folder may be read-only.
             let marker = target.with_added_extension("shared");
-            if shared {
+            if shared || pc.extra.get(SHARED).and_then(|v| v.as_str()) == Some(key.as_str()) {
                 // Removing one PC later must not release another PC's queued writes.
                 if let Err(e) = std::fs::File::create_new(marker)
                     && e.kind() != std::io::ErrorKind::AlreadyExists
                 {
-                    eprintln!("nightjar: could not mark a shared legacy Hub folder.");
+                    // If the cache is read-only, keep the exclusion in the host
+                    // record. A later PC removal saves it with the surviving list.
+                    pc.extra.insert(SHARED.into(), key.clone().into());
                 }
                 continue;
             }
             if pc.server_certificate.is_some()
                 && matches!(target.try_exists(), Ok(false))
-                && matches!(marker.try_exists(), Ok(false))
+                && matches!(marker.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
                 && read_snapshot(&old).is_some_and(|s| s.host_unique_id == *key)
                 && std::fs::rename(&old, &target).is_err()
             {
@@ -349,7 +352,7 @@ mod tests {
             server_certificate: Some("pem".into()),
             ..Default::default()
         };
-        migrate_host_caches(&store, [&pc]);
+        migrate_host_caches(&store, [&mut pc]);
         assert!(load_host_cache(&dir, "pc_123").outbox.is_empty());
         assert!(old.join("outbox.json").is_file());
 
@@ -358,17 +361,17 @@ mod tests {
             ..Default::default()
         };
         write_json(&old.join("snapshot.json"), &snap).unwrap();
-        migrate_host_caches(&store, [&pc]);
+        migrate_host_caches(&store, [&mut pc]);
         assert!(load_host_cache(&dir, "pc_123").outbox.is_empty());
         pc.set_host_key("pc#123".into(), "pc");
-        migrate_host_caches(&store, [&pc]);
+        migrate_host_caches(&store, [&mut pc]);
         assert!(load_host_cache(&dir, "pc#123").outbox.is_empty());
         pc.set_host_key("pc#123".into(), "pc#123");
-        migrate_host_caches(&store, [&pc]);
+        migrate_host_caches(&store, [&mut pc]);
         assert_eq!(load_host_cache(&dir, "pc#123").outbox, outbox);
         assert!(!old.exists());
         clear_host_cache(&dir, "pc#123");
-        migrate_host_caches(&store, [&pc]);
+        migrate_host_caches(&store, [&mut pc]);
         assert!(load_host_cache(&dir, "pc#123").outbox.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -384,8 +387,8 @@ mod tests {
         };
         for (id, other, folder) in [("pc#123", "pc_123", "pc_123"), ("PC", "pc", "PC")] {
             let old = dir.join("hub").join(folder);
-            let a = record(id);
-            let b = record(other);
+            let mut a = record(id);
+            let mut b = record(other);
             let snap = HubSnapshot {
                 host_unique_id: id.into(),
                 ..Default::default()
@@ -408,19 +411,24 @@ mod tests {
                 second_edits.push(outbox[0].clone());
                 write_json(&other_dir.join("snapshot.json"), &second).unwrap();
                 write_json(&other_dir.join("outbox.json"), &second_edits).unwrap();
-                migrate_host_caches(&store, [&a, &b]);
+                migrate_host_caches(&store, [&mut a, &mut b]);
                 assert_eq!(load_host_cache(&dir, id).outbox, outbox);
                 assert_eq!(load_host_cache(&dir, other).outbox, second_edits);
                 continue;
             }
-            let original = old.metadata().unwrap().permissions();
+            let parent = dir.join("hub");
+            let original = parent.metadata().unwrap().permissions();
             let mut read_only = original.clone();
             read_only.set_readonly(true);
-            std::fs::set_permissions(&old, read_only).unwrap();
-            migrate_host_caches(&store, [&a, &b]);
-            std::fs::set_permissions(&old, original).unwrap();
+            std::fs::set_permissions(&parent, read_only).unwrap();
+            migrate_host_caches(&store, [&mut a, &mut b]);
+            let registry = nightjar_core::hosts::HostStore::open(&dir);
+            registry.save_records(&[a]).unwrap();
+            std::fs::set_permissions(&parent, original).unwrap();
+            let mut saved: Vec<HostRecord> = registry.load_records(|_| {});
+            assert_eq!(saved.len(), 1);
+            migrate_host_caches(&store, &mut saved);
             assert!(host_dir(&dir, id).with_added_extension("shared").is_file());
-            migrate_host_caches(&store, [&a]);
             assert!(load_host_cache(&dir, id).outbox.is_empty());
             assert!(load_host_cache(&dir, other).outbox.is_empty());
             assert_eq!(

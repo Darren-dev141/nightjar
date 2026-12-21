@@ -183,7 +183,7 @@ impl Hosts {
     /// Loads cached `hub/<unique_id>/{snapshot,outbox,cover_etags}.json` for offline startup.
     pub fn load_cached_hubs(&mut self, store: &Store) {
         self.store_dir = Some(store.dir().to_path_buf());
-        hub_cache::migrate_host_caches(store, self.list.iter().map(|host| &host.record));
+        hub_cache::migrate_host_caches(store, self.list.iter_mut().map(|host| &mut host.record));
         for host in &mut self.list {
             if host.record.server_certificate.is_some() && !host.record.unique_id.is_empty() {
                 let cached = hub_cache::load_host_cache(store.dir(), &host.record.unique_id);
