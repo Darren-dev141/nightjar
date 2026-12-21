@@ -183,9 +183,9 @@ impl Hosts {
     /// Loads cached `hub/<unique_id>/{snapshot,outbox,cover_etags}.json` for offline startup.
     pub fn load_cached_hubs(&mut self, store: &Store) {
         self.store_dir = Some(store.dir().to_path_buf());
+        hub_cache::migrate_host_caches(store, self.list.iter().map(|host| &host.record));
         for host in &mut self.list {
             if host.record.server_certificate.is_some() && !host.record.unique_id.is_empty() {
-                hub_cache::migrate_host_cache(store, &host.record);
                 let cached = hub_cache::load_host_cache(store.dir(), &host.record.unique_id);
                 // Older clients folded punctuation into underscores. Never replay another
                 // PC's pending profile changes from a colliding directory.
