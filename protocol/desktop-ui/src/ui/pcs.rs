@@ -18,12 +18,8 @@ const ACTION_H: f32 = 48.0;
 const HOVER_RISE: f32 = 2.0;
 /// Where the PCs' cards start below the page's title.
 const TITLE_GAP: f32 = 18.0;
-/// Art on a PC's screen sits a little below its middle, where a cover's picture is.
-const FACE_ART_Y: f32 = 0.58;
-/// iPhone Duo: the middle of the picture in the PC's own covers (Desktop, Steam), from their top,
-/// and how much smaller they are than art that fills the screen's width.
+/// Centre of the icon and label in a PC-generated cover, measured from its top.
 const APP_ART_Y: f32 = 0.41;
-const APP_ART_SCALE: f32 = 0.82;
 /// What is left out at each side of such a cover: at its very edge the far side is mixed in.
 const APP_ART_SIDE: f32 = 0.015;
 /// An asleep PC's dark screen, what the stage shows through it.
@@ -243,26 +239,21 @@ impl PcLine {
     }
 }
 
-/// The part of art of size `art` a PC's screen shows: all it can, a little below the art's middle.
-pub(super) fn face_uv(art: Vec2, face: Vec2) -> Rect {
-    let uv = cover_uv(art, face);
-    let spare = 1.0 - uv.height();
-    uv.translate(vec2(0.0, spare * FACE_ART_Y - uv.top()))
+/// Fit an entire poster or landscape image on the PC screen.
+fn fitted_cover(art: Vec2, face: Rect) -> Rect {
+    let scale = (face.width() / art.x).min(face.height() / art.y);
+    Rect::from_center_size(face.center(), art * scale)
 }
 
-/// iPhone Duo: a cover the PC made itself ([`is_plain_cover`]), smaller and with its picture in the
-/// middle, so [`face_uv`] does not cut its top off. These covers are a plain ground around an icon
-/// and a name: the ground at the cover's sides goes on to the screen's. The parts of the screen
-/// `face`, each with the part of the art it shows, the cover itself last.
+/// Fit the icon and up to two lines of text into a square in the middle. Extend only
+/// the plain edges of the background to fill the rest of the monitor or Home banner.
 fn app_face(art: Vec2, face: Rect) -> [(Rect, Rect); 3] {
-    let whole = cover_uv(art, vec2(APP_ART_SCALE * face.width(), face.height()));
+    let width = face.height().min(0.82 * face.width());
+    let middle = Rect::from_center_size(face.center(), vec2(width, face.height()));
+    let whole = cover_uv(art, middle.size());
     let mut uv = Rect::from_center_size(whole.center(), whole.size() * (1.0 - 2.0 * APP_ART_SIDE));
     let top = (APP_ART_Y - uv.height() / 2.0).clamp(0.0, 1.0 - uv.height());
     uv = uv.translate(vec2(0.0, top - uv.top()));
-    let middle = Rect::from_center_size(
-        face.center(),
-        vec2(APP_ART_SCALE * face.width(), face.height()),
-    );
     let x = face.center().x;
     let edge = |u: f32| Rect::from_min_max(pos2(u, uv.top()), pos2(u, uv.bottom()));
     [
@@ -278,20 +269,18 @@ fn app_face(art: Vec2, face: Rect) -> [(Rect, Rect); 3] {
     ]
 }
 
-/// Whether the upright cover of size `art` is one the PC made itself, an icon over a name: that of
-/// an app no store sells, such as Desktop, or the one a Steam game without art gets. That one is
-/// 3:4, Steam's own are 2:3.
-fn is_plain_cover(host: &Host, app: i32, art: Vec2) -> bool {
-    let game = host
-        .library()
-        .and_then(|l| l.games.iter().find(|g| g.app_id as i32 == app));
-    art.y > art.x
-        && game.is_some_and(|g| match &g.store {
-            None => true,
-            Some(store) => {
-                store.source.eq_ignore_ascii_case("steam") && (art.x / art.y - 0.75).abs() < 0.01
-            }
-        })
+pub(super) fn paint_app_cover(
+    out: &mut Vec<Shape>,
+    ctx: &egui::Context,
+    face: Rect,
+    r: f32,
+    texture: &egui::TextureHandle,
+    tint: Color32,
+) {
+    let [left, right, middle] = app_face(texture.size_vec2(), face);
+    for ((part, uv), radius) in [(left, r), (right, r), (middle, 0.0)] {
+        glass::image(out, ctx, part, radius, texture.id(), uv, tint);
+    }
 }
 
 /// Keeps a point inside a rounded rect: the nearest point of it, for a point outside.
@@ -398,20 +387,30 @@ fn monitor(
         let reveal = ctx.animate_bool_with_time(reveal_id, true, seconds);
         let tint = Color32::WHITE.gamma_multiply(reveal);
         let size = texture.size_vec2();
-        if safe_area::duo(ctx).is_some() && game.is_some_and(|app| is_plain_cover(host, app, size))
-        {
-            let [left, right, middle] = app_face(size, face);
-            for ((part, uv), r) in [(left, r), (right, r), (middle, 0.0)] {
-                glass::image(out, ctx, part, r, texture.id(), uv, tint);
-            }
+        if crate::ambient::is_app_cover(ctx, texture) {
+            paint_app_cover(out, ctx, face, r, texture, tint);
         } else {
+            // The cover worker already supplies the blurred colours for the sides.
+            if !flat && let Some(back) = game.and_then(|app| host.ambient.get(&app)) {
+                glass::image(
+                    out,
+                    ctx,
+                    face,
+                    r,
+                    back.id(),
+                    cover_uv(back.size_vec2(), face.size()),
+                    tint,
+                );
+            }
+            let poster = fitted_cover(size, face);
+            let inset = (face.size() - poster.size()).max_elem() * 0.5;
             glass::image(
                 out,
                 ctx,
-                face,
-                r,
+                poster,
+                (r - inset).max(0.0),
                 texture.id(),
-                face_uv(size, face.size()),
+                Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
                 tint,
             );
         }
@@ -1670,7 +1669,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// iPhone Duo: Desktop's and Steam's covers, as the PC makes them (600 x 800), show whole icons
+    /// Desktop's and Steam's covers, as the PC makes them (600 x 800), show whole icons
     /// and names with room above and below, and the cover covers the side parts' round inner corners.
     #[test]
     fn an_apps_cover_shows_its_whole_picture_in_the_middle_of_the_screen() {
@@ -1704,22 +1703,15 @@ mod tests {
     }
 
     #[test]
-    fn a_screen_shows_art_a_little_below_its_middle_and_never_outside_it() {
-        // A 3:4 cover on a screen of 1:0.62: the height is what gets cut.
-        let uv = face_uv(vec2(300.0, 400.0), vec2(132.0, 82.0));
-        assert!(
-            uv.left().abs() < 1e-3 && (uv.right() - 1.0).abs() < 1e-3,
-            "{uv:?}"
-        );
-        let spare = 1.0 - uv.height();
-        assert!((uv.top() - spare * FACE_ART_Y).abs() < 1e-3, "{uv:?}");
-        assert!(uv.bottom() <= 1.0 + 1e-3);
-        // Wide art fills the height whatever the place: nothing to shift.
-        let wide = face_uv(vec2(1600.0, 400.0), vec2(132.0, 82.0));
-        assert!(
-            wide.top().abs() < 1e-3 && (wide.bottom() - 1.0).abs() < 1e-3,
-            "{wide:?}"
-        );
+    fn a_pc_screen_fits_posters_and_wide_app_art_without_stretching() {
+        let face = Rect::from_min_size(pos2(10.0, 20.0), vec2(132.0, 82.0));
+        for size in [vec2(400.0, 600.0), vec2(1600.0, 400.0), Vec2::splat(300.0)] {
+            let poster = fitted_cover(size, face);
+            assert!(face.contains_rect(poster));
+            assert_eq!(poster.center(), face.center());
+            assert!(poster.width() == face.width() || poster.height() == face.height());
+            assert!((poster.aspect_ratio() - size.x / size.y).abs() < 1e-4);
+        }
     }
 
     #[test]

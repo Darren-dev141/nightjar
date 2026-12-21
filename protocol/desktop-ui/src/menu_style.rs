@@ -25,8 +25,8 @@ use crate::ui::{
 
 /// A row's inner padding left and right, so its icon, label and control sit inside its hover fill.
 pub const PAD: f32 = 12.0;
-/// An action row's height.
-const ROW: f32 = 44.0;
+/// Minimum height of a row or a way out.
+const ROW: f32 = t::LAYOUT_TOUCH_MIN;
 /// The icons' size.
 const ICON: f32 = 18.0;
 /// Where a row's label starts: after its padding, its icon and a gap.
@@ -139,11 +139,13 @@ fn action_row(ui: &mut Ui, glyph: Icon, label: &str, trail: Trail<'_>, ink: Colo
     let width = ui.available_width();
     let enabled = ui.is_enabled();
     let dim = |c: Color32| if enabled { c } else { c.gamma_multiply(0.4) };
+    let room = (width - LABEL_X - PAD).max(40.0);
     let keys = match trail {
-        Trail::Keys(keys) => Some(ui.painter().layout_no_wrap(
+        Trail::Keys(keys) => Some(ui.painter().layout(
             keys.to_owned(),
             regular(text::CAPTION),
             dim(*ON_SURFACE_VARIANT),
+            room,
         )),
         _ => None,
     };
@@ -156,9 +158,21 @@ fn action_row(ui: &mut Ui, glyph: Icon, label: &str, trail: Trail<'_>, ink: Colo
         label.to_owned(),
         regular(text::BODY),
         dim(ink),
-        (width - LABEL_X - PAD - trail_w).max(40.0),
+        (room - trail_w).max(40.0),
     );
-    let height = (galley.size().y + 2.0 * 10.0).max(ROW);
+    // Keep a translated shortcut with its action. A long chord beside a wrapped
+    // label otherwise leaves as little as a single word on each line.
+    let stacked = keys.is_some() && (galley.rows.len() > 1 || galley.size().x + trail_w > room);
+    let (galley, keys_h) = if stacked {
+        (
+            ui.painter()
+                .layout(label.to_owned(), regular(text::BODY), dim(ink), room),
+            keys.as_ref().map_or(0.0, |g| g.size().y + 2.0),
+        )
+    } else {
+        (galley, 0.0)
+    };
+    let height = (galley.size().y + keys_h + 2.0 * 10.0).max(ROW);
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let painter = ui.painter();
     painter.rect_filled(
@@ -179,7 +193,7 @@ fn action_row(ui: &mut Ui, glyph: Icon, label: &str, trail: Trail<'_>, ink: Colo
     painter.galley(
         Pos2::new(
             rect.left() + LABEL_X,
-            rect.center().y - galley.size().y / 2.0,
+            rect.center().y - (galley.size().y + keys_h) / 2.0,
         ),
         galley,
         dim(ink),
@@ -187,14 +201,15 @@ fn action_row(ui: &mut Ui, glyph: Icon, label: &str, trail: Trail<'_>, ink: Colo
     match trail {
         Trail::Keys(_) => {
             if let Some(g) = keys {
-                painter.galley(
+                let at = if stacked {
+                    Pos2::new(rect.left() + LABEL_X, rect.bottom() - 10.0 - g.size().y)
+                } else {
                     Pos2::new(
                         rect.right() - PAD - g.size().x,
                         rect.center().y - g.size().y / 2.0,
-                    ),
-                    g,
-                    dim(*ON_SURFACE_VARIANT),
-                );
+                    )
+                };
+                painter.galley(at, g, dim(*ON_SURFACE_VARIANT));
             }
         }
         Trail::Chevron(open) => {
@@ -328,7 +343,7 @@ fn exit_button_inked(
     );
     job.wrap.max_rows = 2;
     let galley = ui.painter().layout_job(job);
-    let height = (galley.size().y + 2.0 * 10.0).max(EXIT);
+    let height = (galley.size().y + 2.0 * 10.0).max(ROW);
     let (rect, mut response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let r = FOOTER_CORNER;
     let mut shapes = Vec::new();
@@ -415,9 +430,6 @@ fn exit_button_inked(
     response
 }
 
-/// A way out's height.
-const EXIT: f32 = 48.0;
-
 /// A fold: a row that opens what is under it (a slider, a report, a list), its body lined up with
 /// the label. Returns what the body returned, while open.
 pub fn fold<R>(
@@ -465,7 +477,7 @@ pub fn row<R>(ui: &mut Ui, glyph: Icon, label: &str, control: impl FnOnce(&mut U
     let enabled = ui.is_enabled();
     let dim = |c: Color32| if enabled { c } else { c.gamma_multiply(0.4) };
     ui.allocate_ui_with_layout(
-        vec2(width, ROW + 4.0),
+        vec2(width, ROW),
         Layout::right_to_left(Align::Center),
         |ui| {
             ui.set_min_width(width);
@@ -488,7 +500,7 @@ pub fn row<R>(ui: &mut Ui, glyph: Icon, label: &str, control: impl FnOnce(&mut U
                 dim(*ON_SURFACE),
                 label_w,
             );
-            let height = (galley.size().y + 20.0).max(ROW + 4.0);
+            let height = (galley.size().y + 20.0).max(ROW);
             let (rect, _) = ui.allocate_exact_size(vec2(left_w, height), Sense::hover());
             let icon_rect = Rect::from_center_size(
                 Pos2::new(rect.left() + PAD + ICON / 2.0, rect.center().y),
@@ -524,7 +536,7 @@ pub fn switch(ui: &mut Ui, glyph: Icon, label: &str, on: &mut bool) -> Response 
         dim(*ON_SURFACE),
         label_w,
     );
-    let height = (galley.size().y + 20.0).max(ROW + 4.0);
+    let height = (galley.size().y + 20.0).max(ROW);
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let icon_rect = Rect::from_center_size(
         Pos2::new(rect.left() + PAD + ICON / 2.0, rect.center().y),
@@ -556,7 +568,7 @@ pub fn switch(ui: &mut Ui, glyph: Icon, label: &str, on: &mut bool) -> Response 
 /// and takes no hover.
 pub fn primary(ui: &mut Ui, label: &str, keys: Option<&str>) -> Response {
     let (rect, mut response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
     let enabled = ui.is_enabled();
     let r = FOOTER_CORNER;
     let mut shapes = Vec::new();

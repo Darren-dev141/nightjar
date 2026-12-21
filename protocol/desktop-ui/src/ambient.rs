@@ -38,6 +38,7 @@ const HERO_QUARTER_SIZE: [usize; 2] = [HERO_SIZE[0] / 4, HERO_SIZE[1] / 4];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreparedCover {
     thumb: Arc<[[u8; 3]]>,
+    plain_margins: bool,
     /// Quarter-size (`HERO_SIZE / 4`) double-blurred hero wash base.
     hero_blur: Option<Arc<[[u16; 3]]>>,
 }
@@ -55,6 +56,7 @@ impl PreparedCover {
             .map(|c| c.map(|v| (v * 65535.0 + 0.5).clamp(0.0, 65535.0) as u16))
             .collect();
         Self {
+            plain_margins: plain_margins(&thumb),
             thumb: thumb.into(),
             hero_blur: Some(hero_blur.into()),
         }
@@ -62,8 +64,10 @@ impl PreparedCover {
 
     #[cfg(any(test, feature = "demo-library"))]
     fn thumb_only(cover: &ColorImage) -> Self {
+        let thumb = thumb_bytes(cover);
         Self {
-            thumb: thumb_bytes(cover),
+            plain_margins: plain_margins(&thumb),
+            thumb,
             hero_blur: None,
         }
     }
@@ -83,6 +87,33 @@ impl PreparedCover {
         }
         bake_hero(&thumb_image(&self.thumb), day)
     }
+}
+
+/// Only extend a cover's background if the sides and the bands we would crop
+/// are smooth. Test the existing thumbnail once, off the rendering path.
+fn plain_margins(thumb: &[[u8; 3]]) -> bool {
+    let [w, h] = HERO_SIZE;
+    let smooth = |a: [u8; 3], b: [u8; 3]| a.into_iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 8);
+    thumb.iter().enumerate().all(|(i, &color)| {
+        let (x, y) = (i % w, i / w);
+        if (w / 12..w - w / 12).contains(&x) && (h / 8..3 * h / 4).contains(&y) {
+            return true;
+        }
+        (x == 0 || smooth(color, thumb[i - 1])) && (y == 0 || smooth(color, thumb[i - w]))
+    })
+}
+
+/// Desktop and the other generated icon covers are 3:4. Custom posters can
+/// have that shape too, so require known plain margins before stretching them.
+pub(crate) fn is_app_cover(ctx: &Context, texture: &egui::TextureHandle) -> bool {
+    let size = texture.size_vec2();
+    (size.x / size.y - 0.75).abs() < 0.01
+        && cover_cache(ctx)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .by_art
+            .get(&texture.id())
+            .is_some_and(|cover| cover.plain_margins)
 }
 
 #[derive(Default)]

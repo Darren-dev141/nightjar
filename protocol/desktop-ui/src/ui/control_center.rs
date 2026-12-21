@@ -29,8 +29,8 @@ use crate::theme::{bold, obsidian_ruby as ob, regular, semibold, text};
 pub const RADIUS: f32 = 24.0;
 /// Around the page inside the dock.
 pub const MARGIN: f32 = 16.0;
-/// A window narrower than this takes the dock's compact width.
-pub const COMPACT_BELOW: f32 = 960.0;
+/// The compact dock fits the 960 × 540 TV canvas, including a 1080p window at 200%.
+pub const COMPACT_BELOW: f32 = tokens::LAYOUT_TV_CANVAS_W;
 /// How much of the window the sheet takes, where `placement` gives the sheet.
 const SHEET_PART: f32 = 0.72;
 /// Height of the 4-pill top tab bar.
@@ -173,19 +173,25 @@ pub fn geometry_for(
     let placement = model::placement(form, screen.width(), screen.height());
     match placement {
         Placement::Dock => {
-            let width = if screen.width() < COMPACT_BELOW {
-                tokens::SIZE_CONTROL_CENTER_WIDTH_COMPACT
+            // Grow smoothly from the TV width. A single pixel of rounding at 200% zoom
+            // mustn't make the panel jump from 352 to 408 points over the video.
+            let compact = tokens::SIZE_CONTROL_CENTER_WIDTH_COMPACT;
+            let width = (screen.width() * compact / COMPACT_BELOW)
+                .round()
+                .clamp(compact, tokens::SIZE_CONTROL_CENTER_WIDTH);
+            let margin = if screen.height() <= tokens::LAYOUT_TV_CANVAS_H {
+                super::space::M
             } else {
-                tokens::SIZE_CONTROL_CENTER_WIDTH
+                MARGIN
             };
             let panel_w = (width + safe.right).min(screen.width());
             let panel =
                 Rect::from_min_max(pos2(screen.right() - panel_w, screen.top()), screen.max);
             let content = Rect::from_min_max(
-                pos2(panel.left() + MARGIN, panel.top() + MARGIN + safe.top),
+                pos2(panel.left() + margin, panel.top() + margin + safe.top),
                 pos2(
-                    panel.right() - MARGIN - safe.right,
-                    panel.bottom() - MARGIN - safe.bottom,
+                    panel.right() - margin - safe.right,
+                    panel.bottom() - margin - safe.bottom,
                 ),
             );
             Geometry {
@@ -568,7 +574,9 @@ fn tab_bar(
         } else {
             Sense::hover()
         };
-        let mut response = ui.interact(pill, tab_id(tab), sense);
+        // The gaps above and below the track are available for taps.
+        let hit = Rect::from_center_size(pill.center(), vec2(w, tokens::LAYOUT_TOUCH_MIN));
+        let mut response = ui.interact(hit, tab_id(tab), sense);
         if response.clicked() && !selected {
             state.tab = tab;
             state.focus = None;
@@ -791,6 +799,8 @@ pub fn show(
                     };
                     let list = egui::ScrollArea::vertical()
                         .id_salt(("control-center-page", active_tab.key(), frame.sub_page))
+                        // At high zoom even egui's 64-point minimum can cross into the footer.
+                        .min_scrolled_height(0.0)
                         .auto_shrink(false)
                         .show(ui, |ui| {
                             egui::Frame::new()
@@ -799,7 +809,23 @@ pub fn show(
                                     let w = ui.available_width().max(80.0);
                                     ui.set_width(w);
                                     ui.set_max_width(w);
+                                    if screen.height() <= tokens::LAYOUT_TV_CANVAS_H {
+                                        ui.spacing_mut().item_spacing.y = super::space::XS;
+                                    }
                                     page(ui, active_tab);
+                                    // The ordinary focus scroll brings the widget just inside
+                                    // the viewport. Keep its outline and text out of the fades.
+                                    if let Some(id) = ctx.memory(|m| m.focused())
+                                        && let Some(r) = ctx.read_response(id)
+                                        && r.gained_focus()
+                                        && r.layer_id == ui.layer_id()
+                                        && (!r.interact_rect.is_positive()
+                                            || page_rect.contains(r.interact_rect.center()))
+                                    {
+                                        let room = (page_rect.height() - r.rect.height()) / 2.0;
+                                        let pad = room.clamp(0.0, super::space::XL);
+                                        ui.scroll_to_rect(r.rect.expand2(vec2(0.0, pad)), None);
+                                    }
                                     ui.add_space(super::space::M);
                                 });
                         });

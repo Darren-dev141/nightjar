@@ -373,16 +373,26 @@ impl Launcher {
             let radius = if full_bleed { 0.0 } else { t::RADIUS_PANEL };
             if let Some(Art::Ready(texture)) = art {
                 crate::hosts::cover_used(ui.ctx(), texture);
-                let uv = landscape_uv(texture.size_vec2(), shot.size());
-                glass::image(
-                    &mut shapes,
-                    ui.ctx(),
-                    shot,
-                    radius,
-                    texture.id(),
-                    uv,
-                    Color32::WHITE,
-                );
+                if crate::ambient::is_app_cover(ui.ctx(), texture) {
+                    pcs::paint_app_cover(
+                        &mut shapes,
+                        ui.ctx(),
+                        shot,
+                        radius,
+                        texture,
+                        Color32::WHITE,
+                    );
+                } else {
+                    glass::image(
+                        &mut shapes,
+                        ui.ctx(),
+                        shot,
+                        radius,
+                        texture.id(),
+                        landscape_uv(texture.size_vec2(), shot.size()),
+                        Color32::WHITE,
+                    );
+                }
             } else {
                 glass::solid(
                     &mut shapes,

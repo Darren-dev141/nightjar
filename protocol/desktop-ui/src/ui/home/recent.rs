@@ -185,7 +185,11 @@ impl Launcher {
                 // Portrait covers often carry their title across the very top.
                 // Leave that line out of the square and use the label below.
                 let uv = cover_uv(texture.size_vec2(), image.size());
-                let uv = uv.translate(vec2(0.0, (1.0 - uv.height()) * 0.28));
+                let uv = if crate::ambient::is_app_cover(ui.ctx(), texture) {
+                    uv
+                } else {
+                    uv.translate(vec2(0.0, (1.0 - uv.height()) * 0.28))
+                };
                 glass::image(
                     &mut shapes,
                     ui.ctx(),

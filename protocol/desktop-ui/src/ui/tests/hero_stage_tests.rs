@@ -147,6 +147,58 @@ fn duo_keeps_the_home_actions_and_first_shelf_clear_of_the_fold() {
 }
 
 #[test]
+fn desktop_icon_and_both_lines_of_its_label_fit_home_and_the_pc_screen() {
+    let mut f = home_with_games(1);
+    f.size = vec2(1280.0, 720.0);
+    let mut image = egui::ColorImage::filled([60, 80], Color32::DARK_GRAY);
+    for row in 14..58 {
+        image.pixels[row * 60 + 15..row * 60 + 45].fill(Color32::WHITE);
+    }
+    let texture = f
+        .ctx
+        .load_texture("desktop", image.clone(), egui::TextureOptions::LINEAR);
+    crate::ambient::register_cover(&f.ctx, Some(texture.id()), None, &image);
+    let pc = &mut f.hosts.list[0];
+    let lib = Arc::make_mut(pc.native.library.as_mut().unwrap());
+    lib.revision = "desktop".into();
+    lib.games[0].artwork.cover = Some("cover".into());
+    lib.games[0].running = true;
+    pc.info.as_mut().unwrap().current_game = 1000;
+    Arc::make_mut(&mut pc.art).insert(1000, Art::Ready(texture.clone()));
+    for screen in [Screen::Home, Screen::Hosts] {
+        f.l.go(screen);
+        f.settle();
+        let meshes = meshes_drawn(&f);
+        let (picture, clip) = meshes
+            .iter()
+            .filter(|(m, _)| m.texture_id == texture.id())
+            .find(|(m, _)| {
+                m.vertices.iter().any(|v| v.uv.x < 0.1) && m.vertices.iter().any(|v| v.uv.x > 0.9)
+            })
+            .expect("app cover");
+        let uv = Rect::from_points(&picture.vertices.iter().map(|v| v.uv).collect::<Vec<_>>());
+        // Desktop, Steam and Virtual Desktop occupy rows 142 through 575 of 800.
+        assert!(uv.top() < 0.16 && uv.bottom() > 0.74, "{uv:?}");
+        assert!(clip.expand(1.0).contains_rect(picture.calc_bounds()));
+    }
+    // A custom poster can also be 3:4. Its bottom caption must survive on the PC.
+    image.pixels[74 * 60 + 10..74 * 60 + 50].fill(Color32::WHITE);
+    let poster = f
+        .ctx
+        .load_texture("poster", image.clone(), egui::TextureOptions::LINEAR);
+    assert!(!crate::ambient::is_app_cover(&f.ctx, &poster));
+    crate::ambient::register_cover(&f.ctx, Some(poster.id()), None, &image);
+    assert!(!crate::ambient::is_app_cover(&f.ctx, &poster));
+    Arc::make_mut(&mut f.hosts.list[0].art).insert(1000, Art::Ready(poster.clone()));
+    f.settle();
+    assert!(
+        meshes_drawn(&f)
+            .iter()
+            .any(|(m, _)| m.texture_id == poster.id() && m.vertices.iter().any(|v| v.uv.y > 0.99))
+    );
+}
+
+#[test]
 fn the_feature_uses_a_landscape_crop_of_the_games_cover_only_when_enabled() {
     let mut f = demo_frames(vec2(1280.0, 800.0));
     let host = &f.hosts.list[0];

@@ -52,6 +52,7 @@ struct Demo {
     host_update: Option<&'static str>,
     confirm_host_update: Option<&'static str>,
     kbps: u32,
+    desktop_demo: bool,
     night_mode: bool,
     headphone_surround: bool,
     adaptive_bitrate: bool,
@@ -105,6 +106,7 @@ impl Demo {
             host_update: None,
             confirm_host_update: None,
             kbps: 40_000,
+            desktop_demo: false,
             night_mode: true,
             headphone_surround: false,
             adaptive_bitrate: false,
@@ -120,6 +122,14 @@ impl Demo {
             video: None,
             textures: Default::default(),
         }
+    }
+
+    fn desktop_stream(&mut self, lang: crate::strings::Lang) {
+        self.lang = Some(lang);
+        self.input = InputSource::Pad(glyphs::Style::Xbox);
+        self.available.dvr = Some(false);
+        self.desktop_demo = true;
+        self.kbps = 110_000;
     }
 
     fn dock(&self) -> Dock {
@@ -178,9 +188,11 @@ impl Demo {
                     .paint_at(ui, screen);
             }
             let frame = Frame {
-                title: self.sub_page.unwrap_or("Open World"),
+                title: self.sub_page.unwrap_or(if self.desktop_demo { "Desktop · DEMO" } else { "Open World" }),
                 line: if self.sub_page.is_some() {
                     "Open World · Living Room PC"
+                } else if self.desktop_demo {
+                    "20.0 FPS · 1 ms RTT · 0.0% loss · AV1"
                 } else {
                     "120 FPS · 4 ms · 1440p HEVC HDR"
                 },
@@ -241,6 +253,16 @@ impl Demo {
                     if has_cards {
                         ui.add_space(cards::GAP);
                     }
+                    if tab == DrawerTab::Quick && self.desktop_demo {
+                        cards::card(ui, Id::unique("control-center-screenshot"), ui.available_width(), &cards::Card {
+                            icon: glyphs::Icon::Image,
+                            label: tr("Screenshot"),
+                            state: None,
+                            on: None,
+                            cap: None,
+                        });
+                        ui.add_space(cards::GAP);
+                    }
                     if matches!(tab, DrawerTab::Quick | DrawerTab::Picture) && self.available.quality {
                         cards::wide(ui, glyphs::Icon::Gauge, tr("Bitrate"), None, |ui| {
                             crate::stream_overlay_widgets::bitrate_slider_bar(ui, kbps, true);
@@ -266,6 +288,15 @@ impl Demo {
                     }
                     if tab == DrawerTab::Picture {
                         cards::status_row(ui, glyphs::Icon::Pulse, tr("Video encoder"), "62%");
+                    }
+                    if tab == DrawerTab::Quick && self.desktop_demo {
+                        stream_menu::dvr::notes(ui, &[(
+                            rubylight_protocol::stream_dvr::Op::SaveClip,
+                            tr("Save clip"),
+                            tr("Instant Replay is turned off on the host PC. Turn on Stream DVR in the host PC’s settings to save clips."),
+                            false,
+                            true,
+                        )]);
                     }
                     let rows: Vec<&'static str> = tab
                         .modules()
@@ -318,7 +349,7 @@ impl Demo {
                                     menu_style::action(ui, glyphs::Icon::Download, tr("Export statistics (last hour)"), None);
                                 }
                                 "help" => {
-                                    menu_style::action(ui, glyphs::Icon::Help, tr(HELP), None);
+                                    menu_style::action(ui, glyphs::Icon::Help, tr(HELP), Some(crate::shortcuts::Action::StreamShortcuts));
                                 }
                                 "usb_devices" => {
                                     if let Some(panel) = usb_panel {
@@ -362,7 +393,7 @@ impl Demo {
                         }
                     });
                 },
-                |ui| leave = (sub_page != Some(HELP)).then(|| stream_menu::dock_footer(ui, &dock, Some("Esc"))).flatten(),
+                |ui| leave = (sub_page != Some(HELP)).then(|| stream_menu::dock_footer(ui, &dock, Some(if matches!(self.input, InputSource::Pad(_)) { "B" } else { "Esc" }))).flatten(),
             );
             self.chosen = chosen;
             self.leave = leave;
@@ -378,6 +409,29 @@ impl Demo {
             self.frame(ctx, Vec::new());
         }
         self.frame(ctx, Vec::new())
+    }
+
+    /// Walk the Quick tab as a controller does and let each scroll finish.
+    fn down_to_return(&mut self, ctx: &Context) {
+        ctx.global_style_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
+        self.settle(ctx);
+        let page = self.state.page_area.unwrap();
+        for _ in 0..16 {
+            self.frame(ctx, key(Key::ArrowDown, Modifiers::NONE));
+            self.settle(ctx);
+            let current = ctx.read_response(focused(ctx).unwrap()).unwrap();
+            if current.interact_rect.is_positive() && current.rect.top() > page.bottom() {
+                assert!(current.rect.height() >= tokens::LAYOUT_TOUCH_MIN);
+                return;
+            }
+            assert!(
+                page.expand(0.5)
+                    .contains_rect(current.rect.expand2(vec2(0.0, 6.0))),
+                "focused row {:?} or its ring is cut off in {page:?}",
+                current.rect
+            );
+        }
+        panic!("Down did not reach Return to stream");
     }
 }
 
@@ -487,6 +541,54 @@ fn the_dock_sits_at_the_right_edge_and_uses_full_width_without_a_vertical_rail()
     assert!(tall.panel.top() > 200.0);
     assert_eq!(window(540.0, 400.0).placement, Placement::Dock);
     assert_eq!(window(300.0, 200.0).panel.width(), 300.0);
+}
+
+#[test]
+fn german_tv_quick_keeps_the_focused_row_and_pinned_actions_in_view() {
+    for size in [vec2(960.0, 540.0), vec2(720.0, 480.0)] {
+        let ctx = context();
+        let mut demo = Demo::new();
+        demo.size = size;
+        demo.desktop_stream(crate::strings::Lang::De);
+        let g = geometry(Rect::from_min_size(egui::Pos2::ZERO, size));
+        assert_eq!(g.panel.width(), tokens::SIZE_CONTROL_CENTER_WIDTH_COMPACT);
+        demo.down_to_return(&ctx);
+        let shapes = demo.settle(&ctx);
+        let page = demo.state.page_area.unwrap();
+        for tab in DrawerTab::ALL {
+            let hit = ctx.read_response(tab_id(tab)).unwrap().rect;
+            assert!(
+                hit.width().min(hit.height()) >= tokens::LAYOUT_TOUCH_MIN,
+                "{tab:?}: {hit:?}"
+            );
+            assert!(hit.bottom() <= page.top());
+        }
+        for label in [
+            "Tastenkürzel & Hilfe",
+            "Zurück zum Stream",
+            "Trennen",
+            "Spiel beenden",
+        ] {
+            let text = shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == label => Some(t),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing {label}"));
+            let bounds = text.visual_bounding_rect();
+            assert!(
+                !text.galley.elided && g.content.contains_rect(bounds),
+                "{label}: {bounds:?}"
+            );
+            if label == "Tastenkürzel & Hilfe" {
+                assert_eq!(text.galley.rows.len(), 1);
+                assert!(page.contains_rect(bounds));
+            } else {
+                assert!(bounds.top() > page.bottom());
+            }
+        }
+    }
 }
 
 #[test]
@@ -1046,7 +1148,7 @@ fn shoot(
     size: (f32, f32, f32),
     look: Look,
     bright: bool,
-    set: impl FnOnce(&mut Demo),
+    set: impl FnOnce(&mut Demo, &Context),
 ) {
     theme::own_look(look);
     let ctx = Context::default();
@@ -1077,13 +1179,14 @@ fn shoot(
     (demo.size, demo.ppp) = (vec2(size.0, size.1), size.2);
     demo.video = Some((video.id(), Color32::WHITE));
     demo.surface = Surface::Baked;
-    set(&mut demo);
+    set(&mut demo, &ctx);
     paint(&ctx, &mut demo).save(&dir.join(format!("{name}.png")));
     theme::own_palette();
 }
 
 /// Visual review screenshots of the 4-tab Obsidian Ruby Control Center:
 /// `NIGHTJAR_SHOTS=<dir> cargo test -p nightjar-desktop-ui --lib control_center_screenshots -- --ignored`.
+/// Set `NIGHTJAR_SHOTS_JA_FONT` to a Japanese font file to include the handheld capture.
 #[test]
 #[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
 fn control_center_screenshots() {
@@ -1097,6 +1200,42 @@ fn control_center_screenshots() {
             .is_none_or(|only| name.contains(only.as_str()))
     };
     let deck = (1280.0, 800.0, 1.0);
+    use crate::strings::Lang::{De, Ja};
+    let japanese = std::env::var_os("NIGHTJAR_SHOTS_JA_FONT");
+    let tv = (960.0, 540.0, 2.0);
+    let compact = (720.0, 480.0, 1.0);
+    for (suffix, size, lang, look, scroll) in [
+        ("tv", tv, De, Look::Night, false),
+        ("tv-footer", tv, De, Look::Night, true),
+        ("tv-4k", (960.0, 540.0, 4.0), De, Look::Night, true),
+        ("compact", compact, De, Look::HighContrast, true),
+        ("720", (1280.0, 720.0, 1.0), De, Look::Day, true),
+        ("handheld", deck, Ja, Look::Night, false),
+        ("4k", (1920.0, 1080.0, 2.0), De, Look::Night, false),
+    ] {
+        let name = format!("cc-stream-{suffix}");
+        if wanted(&name) && (lang != Ja || japanese.is_some()) {
+            shoot(&dir, &name, size, look, true, |demo, ctx| {
+                demo.desktop_stream(lang);
+                if lang == Ja
+                    && let Some(path) = &japanese
+                {
+                    // Headless rendering has no OS font loader.
+                    let face = egui::FontData::from_owned(std::fs::read(path).unwrap());
+                    theme::fonts_for(ctx, crate::strings::Lang::En);
+                    ctx.data_mut(|d| d.insert_temp(theme::fonts_key(), lang));
+                    ctx.set_fonts(theme::definitions(theme::SystemFonts {
+                        regular: Some(face.clone()),
+                        semibold: Some(face),
+                        ..Default::default()
+                    }));
+                }
+                if scroll {
+                    demo.down_to_return(ctx);
+                }
+            });
+        }
+    }
     for tab in DrawerTab::ALL {
         for bright in [true, false] {
             let name = format!(
@@ -1105,7 +1244,7 @@ fn control_center_screenshots() {
                 if bright { "bright" } else { "dark" }
             );
             if wanted(&name) {
-                shoot(&dir, &name, deck, Look::Night, bright, |demo| {
+                shoot(&dir, &name, deck, Look::Night, bright, |demo, _| {
                     demo.state.tab = tab;
                     demo.available.mouse = Some(true);
                     demo.available.dvr = Some(true);
@@ -1127,14 +1266,14 @@ fn control_center_screenshots() {
     ];
     for (name, size, look, bright) in cases {
         if wanted(name) {
-            shoot(&dir, name, size, look, bright, |demo| {
+            shoot(&dir, name, size, look, bright, |demo, _| {
                 demo.available.mouse = Some(true);
                 demo.input = InputSource::Pad(glyphs::Style::Xbox);
             });
         }
     }
     if wanted("cc-sub-page") {
-        shoot(&dir, "cc-sub-page", deck, Look::Night, true, |demo| {
+        shoot(&dir, "cc-sub-page", deck, Look::Night, true, |demo, _| {
             demo.sub_page = Some("Shortcuts")
         });
     }
@@ -1145,7 +1284,7 @@ fn control_center_screenshots() {
             deck,
             Look::Night,
             false,
-            |demo| {
+            |demo, _| {
                 demo.available.mouse = Some(true);
                 demo.host_update = Some("7.0.1");
                 demo.input = InputSource::Pad(glyphs::Style::Xbox);
@@ -1159,7 +1298,7 @@ fn control_center_screenshots() {
             deck,
             Look::Night,
             false,
-            |demo| {
+            |demo, _| {
                 demo.lang = Some(crate::strings::Lang::De);
                 demo.available.mouse = Some(true);
                 demo.host_update = Some("7.0.1");
@@ -1174,7 +1313,7 @@ fn control_center_screenshots() {
             deck,
             Look::Night,
             false,
-            |demo| {
+            |demo, _| {
                 demo.sub_page = Some("Update host");
                 demo.confirm_host_update = Some("7.0.1");
             },
@@ -1208,7 +1347,7 @@ fn control_center_screenshots() {
     ];
     for (name, size, lang, tab) in i18n_cases {
         if wanted(name) {
-            shoot(&dir, name, size, Look::Night, false, |demo| {
+            shoot(&dir, name, size, Look::Night, false, |demo, _| {
                 demo.lang = Some(lang);
                 demo.state.tab = tab;
                 demo.night_mode = false;
@@ -1308,6 +1447,7 @@ fn all_control_center_tabs_render_localized_rows_with_no_raw_keys() {
 #[test]
 fn overflowing_control_center_page_emits_scroll_fade_and_clears_footer() {
     for (size, tab, overflows) in [
+        (vec2(512.0, 288.0), DrawerTab::Quick, true),
         (vec2(720.0, 480.0), DrawerTab::Quick, true),
         (vec2(1280.0, 800.0), DrawerTab::Quick, false),
         (vec2(1280.0, 800.0), DrawerTab::ControlsPc, true),
