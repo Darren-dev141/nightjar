@@ -217,14 +217,16 @@ impl HostManager {
         };
         let mut tls = probe.clone();
         tls.https_port = discovery.info.https_port;
+        let colocated = |old: &EndpointSlot| {
+            !is_wan_candidate(probe)
+                && !is_tunnel_address(&probe.address)
+                && old.port != probe.port
+                && same_address(&old.address, &probe.address)
+        };
         let distinct = |s: &Service| {
-            if is_wan_candidate(probe) || is_tunnel_address(&probe.address) {
+            let Some(old) = s.primary.as_ref().filter(|old| colocated(old)) else {
                 return false;
-            }
-            let Some(old) = &s.primary else { return false };
-            if old.port == probe.port || !same_address(&old.address, &probe.address) {
-                return false;
-            }
+            };
             let previous = ProbeCandidate {
                 slot: CandidateSlot::Local,
                 address: old.address.clone(),
@@ -248,7 +250,12 @@ impl HostManager {
                 continue;
             };
             let conflicts = link.is_some_and(|sha| certificate_sha256_der(cert) != sha);
-            if owner.is_some() && conflicts {
+            // With a single saved PC and no possible local collision the link
+            // already contradicts its pin, regardless of HTTPS reachability.
+            if conflicts
+                && (owner.is_some()
+                    || (services.len() == 1 && !service.primary.as_ref().is_some_and(colocated)))
+            {
                 return Err(LinkAddOutcome::CertificateMismatch);
             }
             match check(&tls, Some(cert)) {
