@@ -900,17 +900,9 @@ impl AudioRenderer for Audio {
         };
         record_audio_setup(setup);
         if self.mode == AudioMode::Opus && self.passthrough != 0 {
-            let message = "The PC offered no passthrough format this audio output plays. This stream plays Opus.";
-            platform::warn(message);
-            b.with_env(|env| {
-                let message = env.new_string(message)?;
-                b.void(
-                    env,
-                    b.m.display_message,
-                    &[bridge::object(message.as_ref())],
-                );
-                Ok(())
-            });
+            // display_message is the startup error channel. Java reports the negotiated
+            // fallback only after the renderer and the rest of the stream have started.
+            platform::info("Audio passthrough was not negotiated. Starting Opus.");
         }
         if self.mode == AudioMode::Encoded {
             // The Java renderer opens an AC3 or E-AC3 AudioTrack, or refuses and says why.

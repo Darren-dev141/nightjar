@@ -103,6 +103,43 @@ public class GameRecoveryTest {
         assertEquals(com.limelight.preferences.StreamSettings.class.getName(), fromLibrary[0].getComponent().getClassName());
     }
 
+    @Test public void passthroughNoticeFollowsTheLaunchButStatusFollowsTheCurrentRoute() throws Exception {
+        Game first = recoveryGame();
+        first.prefConfig.disableWarnings = false;
+        String host = first.getString(R.string.audio_passthrough_host_fallback, "AC3");
+        String output = first.getString(R.string.audio_passthrough_output_fallback, "AC3");
+        first.audioPassthroughFallback(host);
+        assertTrue(first.messages.showing());
+        assertEquals(java.util.List.of(host), first.messages.notes());
+        assertNull(first.connectionErrorMessage);
+
+        Game recovered = recoveryGame();
+        recovered.prefConfig.disableWarnings = false;
+        try {
+            assertTrue(first.streamRecovery.tryAutomaticRecovery());
+            recovered.setIntent(awaitRecoveryLaunch(first, 1));
+        } finally {
+            cleanupRecovery(first);
+        }
+        assertTrue(recovered.messages.notes().isEmpty());
+        recovered.audioPassthroughFallback(output);
+        assertEquals(java.util.List.of(output), recovered.messages.notes());
+        assertFalse(recovered.messages.showing());
+
+        Game fresh = recoveryGame();
+        fresh.prefConfig.disableWarnings = false;
+        fresh.audioPassthroughFallback(host);
+        assertTrue(fresh.messages.showing());
+    }
+
+    @Test public void hiddenWarningsKeepPassthroughStatusWithoutAToast() {
+        Game game = recoveryGame();
+        game.prefConfig.disableWarnings = true;
+        game.audioPassthroughFallback("Using Opus");
+        assertEquals(java.util.List.of("Using Opus"), game.messages.notes());
+        assertFalse(game.messages.showing());
+    }
+
     @Test public void automaticRecoveryRestoresLocalAndControllerHostMuteBeforeCapture() throws Exception {
         for (boolean controllerMuted : new boolean[] {false, true}) {
             Game game = recoveryGame();

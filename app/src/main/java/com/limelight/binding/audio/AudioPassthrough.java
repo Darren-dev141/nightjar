@@ -50,6 +50,18 @@ public final class AudioPassthrough {
         return channels == 2 || channels == 6 ? playable & selected : 0;
     }
 
+    /** Require the preferred device to name the encoding. Empty rate/count lists allow any. */
+    static boolean supportsOutput(int codec, int channels, int[] encodings, int[] rates, int[] counts) {
+        return contains(encodings, encoding(codec))
+                && (rates.length == 0 || contains(rates, SAMPLE_RATE))
+                && (counts.length == 0 || contains(counts, channels));
+    }
+
+    private static boolean contains(int[] values, int wanted) {
+        for (int value : values) if (value == wanted) return true;
+        return false;
+    }
+
     /** The codecs the route plays for {@code channels}; 0 before Android 10, which cannot tell. */
     @SuppressLint("NewApi") // select() asks getDirectPlaybackSupport only on Android 13 and later.
     public static int playableCodecs(int channels) {

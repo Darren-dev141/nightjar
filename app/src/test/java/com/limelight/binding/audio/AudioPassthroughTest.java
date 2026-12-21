@@ -29,6 +29,19 @@ public class AudioPassthroughTest {
         assertEquals(0, AudioPassthrough.requestedCodecs(preAndroid10, AudioPassthrough.CODEC_AC3, 6));
     }
 
+    @Test public void preferredOutputMustAdvertiseTheRequestedDolbyFormat() {
+        int[] any = {};
+        int[] ac3 = {AudioFormat.ENCODING_AC3};
+        int[] pcm = {AudioFormat.ENCODING_PCM_16BIT};
+        assertFalse(AudioPassthrough.supportsOutput(AudioPassthrough.CODEC_AC3, 6, pcm, any, any));
+        assertFalse(AudioPassthrough.supportsOutput(AudioPassthrough.CODEC_AC3, 6, any, any, any));
+        assertFalse(AudioPassthrough.supportsOutput(AudioPassthrough.CODEC_EAC3, 6, ac3, any, any));
+        assertFalse(AudioPassthrough.supportsOutput(AudioPassthrough.CODEC_AC3, 6, ac3, new int[] {44100}, any));
+        assertFalse(AudioPassthrough.supportsOutput(AudioPassthrough.CODEC_AC3, 6, ac3, any, new int[] {2}));
+        assertTrue(AudioPassthrough.supportsOutput(AudioPassthrough.CODEC_AC3, 6, ac3, any, any));
+        assertTrue(AudioPassthrough.supportsOutput(AudioPassthrough.CODEC_AC3, 6, ac3, new int[] {48000}, new int[] {2, 6}));
+    }
+
     @Test public void aSoundbarThatDecodesDolbyButNotSurroundPcmGetsOnlyDolby() {
         List<Integer> masks = new ArrayList<>();
         int codecs = AudioPassthrough.playableCodecs(29, 6, (encoding, mask) -> {

@@ -16,6 +16,7 @@ import android.os.SystemClock;
 
 import com.limelight.LimeLog;
 import com.limelight.R;
+import com.limelight.binding.audio.AndroidAudioRenderer;
 import com.limelight.binding.audio.AudioPassthrough;
 import com.limelight.binding.audio.MicProcessing;
 import com.limelight.binding.audio.MicRoute;
@@ -323,7 +324,11 @@ final class NvConnectionAudio {
         }
         int selected = prefs.audioPassthroughCodec;
         int codecs = AudioPassthrough.requestedCodecs(playableCodecs.applyAsInt(channels), selected, channels);
-        if (selected != 0) return new Passthrough(selected, codecs);
+        if (selected != 0) {
+            if (codecs != 0 && renderer instanceof AndroidAudioRenderer output
+                    && !output.preferredOutputSupports(selected, channels)) codecs = 0;
+            return new Passthrough(selected, codecs);
+        }
         if (codecs != 0) {
             LimeLog.info(
                     "Audio passthrough: the audio output plays "
@@ -333,15 +338,11 @@ final class NvConnectionAudio {
                             + " channels");
         } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             LimeLog.warning("Audio passthrough: needs Android 10 or later; this stream plays Opus");
-            MoonBridge.bridgeClDisplayMessage(
-                    "Audio passthrough needs Android 10 or later. This stream plays Opus.");
         } else {
             LimeLog.warning(
                     "Audio passthrough: the audio output plays no passthrough format with "
                             + channels
                             + " channels; this stream plays Opus");
-            MoonBridge.bridgeClDisplayMessage(
-                    "This audio output plays no passthrough format. This stream plays Opus.");
         }
         return new Passthrough(0, codecs);
     }

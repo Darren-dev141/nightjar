@@ -341,6 +341,14 @@ public class RustEngineJniParityTest {
         }
     }
 
+    @Test public void opusFallbackCannotSupplyTheStartupErrorBeforeAudioTrackFails() throws IOException {
+        String renderer = read("renderers.rs");
+        int init = renderer.indexOf("impl AudioRenderer for Audio");
+        int start = renderer.indexOf("fn start(", init);
+        assertTrue(init >= 0 && start > init);
+        assertFalse(renderer.substring(init, start).contains(".display_message"));
+    }
+
     @Test public void startConnectionHasTheSameParameterNamesInTheSameOrder() throws IOException {
         // Many of its parameters share a type, so a swap of two ints passes the type check.
         String source = new String(Files.readAllBytes(new File(

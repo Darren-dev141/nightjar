@@ -436,6 +436,8 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     static final String EXTRA_RECOVERY_MEDIA_FAILURE = "RecoveryMediaFailure";
     // Packed full chroma failed in this session and the reconnect runs without it (not the setting).
     static final String EXTRA_PACKED_OFF = "PackedChromaOff";
+    // Recovery carries the shown flag in the launch intent. Each connection reports its own status.
+    private static final String EXTRA_PASSTHROUGH_NOTICE = "rubylight.passthroughNotice";
     static final String EXTRA_MICROPHONE_MUTED = "rubylight.microphoneMuted";
     // The mouse mode the player locked with the mouse mode hotkeys (AutomaticMouse.locked), which lasts for the stream
     // and its automatic reconnects.
@@ -775,7 +777,14 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     @Override public void displayMessage(final String message) { streamConnection.displayMessage(message); }
     @Override public void audioPassthroughFallback(String message) {
         runOnUiThread(() -> {
-            if (connected && !isFinishing() && !isDestroyed()) messages.follow(message);
+            if (!connected || isFinishing() || isDestroyed()) return;
+            if (messages.status("passthrough", message) && performanceOverlayView != null) {
+                overlays.updatePerformanceOverlay();
+            }
+            if (prefConfig.disableWarnings || messages.showing()
+                    || getIntent().getBooleanExtra(EXTRA_PASSTHROUGH_NOTICE, false)) return;
+            messages.alert(message, android.widget.Toast.LENGTH_LONG);
+            getIntent().putExtra(EXTRA_PASSTHROUGH_NOTICE, true);
         });
     }
     @Override public void streamMoved(String device) { streamConnection.streamMoved(device); }

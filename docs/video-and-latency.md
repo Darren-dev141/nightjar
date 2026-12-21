@@ -223,6 +223,8 @@ Nightjar plays stereo, 5.1 and 7.1 Opus, and 7.1.4 from a Rubylight 3.0 PC on a 
 
 On Android 10 or later, open **Settings → Audio → More** and enable **Audio passthrough** to see **Passthrough format**. **Automatic** prefers PCM, then E-AC3, then AC3. If your Fire TV picks PCM and your receiver needs AC3, choose **Dolby Digital (AC3) only**. For a receiver that needs E-AC3, choose **Dolby Digital Plus (E-AC3) only**. Use stereo or 5.1 and reconnect. If the output or speaker layout is incompatible, or the PC does not confirm the requested format, Nightjar uses Opus and explains why in the stream status. Changing the setting or connecting a different receiver takes effect on the next connection.
 
+For an explicit Dolby format, Android must report direct playback support. If Nightjar requests a particular output, such as a Bluetooth headset or USB audio device, that device must also report the requested encoding and allow 48 kHz and the stream’s channel count. Incomplete device reports can leave the stream on Opus. Nightjar checks at startup, and Android can still change the route during playback. Hidden warnings keep the reason in the status line. Otherwise the notice can appear once across a launch and its reconnects.
+
 The microphone and its effects are under [controls](controls.md#microphone).
 
 ## Performance overlay

@@ -152,6 +152,18 @@ public class AndroidAudioRenderer implements AudioRenderer {
         return AudioOutputSupport.findPreferredOutputDevice(context, audioOutputDevice);
     }
 
+    /** The direct playback probe describes Android's media route, before setPreferredDevice(). */
+    public boolean preferredOutputSupports(int codec, int channels) {
+        AudioDeviceInfo device = preferredOutputDevice();
+        if (device == null) return AudioOutputSupport.OUTPUT_AUTO.equals(audioOutputDevice);
+        try {
+            return AudioPassthrough.supportsOutput(codec, channels,
+                    device.getEncodings(), device.getSampleRates(), device.getChannelCounts());
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
     boolean isPassthroughPcm() {
         long[] stats = new long[MoonBridge.AUDIO_STATS_FIELDS];
         return MoonBridge.getAudioStreamStats(stats)

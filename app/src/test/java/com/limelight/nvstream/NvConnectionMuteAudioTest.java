@@ -37,6 +37,24 @@ public class NvConnectionMuteAudioTest {
         assertDisabled(game, output);
     }
 
+    @Test public void defaultMediaRouteCannotAuthorizeAnUnverifiedPreferredOutput() {
+        prefs.audioPassthrough = true;
+        for (String device : new String[] {"bluetooth", "usb"}) {
+            // The renderer has an explicit output, but it is unavailable at launch.
+            AudioRenderer preferred = new AndroidAudioRenderer(null, false, null, device);
+            for (int selected : new int[] {AUDIO_CODEC_AC3, AUDIO_CODEC_EAC3}) {
+                prefs.audioPassthroughCodec = selected;
+                NvConnectionAudio.Passthrough request = NvConnectionAudio.passthrough(
+                        prefs, game, preferred, 6, channels -> selected);
+                assertEquals(0, request.codecs());
+                assertEquals(R.string.audio_passthrough_output_fallback, request.fallbackMessage(AUDIO_CODEC_OPUS));
+            }
+            prefs.audioPassthroughCodec = 0;
+            int direct = AUDIO_CODEC_PCM | AUDIO_CODEC_AC3;
+            assertEquals(direct, NvConnectionAudio.passthrough(prefs, game, preferred, 6, channels -> direct).codecs());
+        }
+    }
+
     @Test public void unmutedOverrideRechecksTheRouteAndReportsOnlyConfirmedOpus() {
         prefs.audioPassthrough = true;
         prefs.audioPassthroughCodec = AUDIO_CODEC_AC3;
