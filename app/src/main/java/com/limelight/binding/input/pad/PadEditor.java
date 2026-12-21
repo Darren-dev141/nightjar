@@ -257,6 +257,38 @@ final class PadEditor extends FrameLayout {
         changed();
     }
 
+    /**
+     * Keeps a game's active preset binding synchronized when the user edits that bound preset and
+     * overwrites it with the current draft (#401).
+     */
+    void onPresetOverwritten(String presetId) {
+        if (pendingGamePresetId == null || presetId == null) return;
+        if (pendingGamePresetId.equals(PadNamedPresets.sanitizeId(presetId))) {
+            boundPresetSnapshot = draft.serialize();
+            changed();
+        }
+    }
+
+    /**
+     * Synchronizes the open editor's draft and pending game-preset binding when Undo Delete
+     * restores a preset whose binding for this game was reinstated (#402).
+     */
+    void onPresetRestored(String presetId) {
+        if (!gameAvailable || presetId == null || forController()) return;
+        String cleanId = PadNamedPresets.sanitizeId(presetId);
+        if (!cleanId.equals(controller.boundPresetForCurrentGame())) return;
+        if (pendingGamePresetId != null && !cleanId.equals(pendingGamePresetId)) return;
+        String baseline = cleanId.equals(pendingGamePresetId) && boundPresetSnapshot != null
+                ? boundPresetSnapshot : initialDraftSnapshot;
+        if (!baseline.equals(draft.serialize())) return;
+        perGame = true;
+        forController = false;
+        applyNamedPreset(cleanId);
+        pendingGamePresetId = cleanId;
+        boundPresetSnapshot = draft.serialize();
+        changed();
+    }
+
     void setSelectedControlHaptic(PadHapticStyle style) {
         if (selected == null) return;
         checkpoint(null);

@@ -114,7 +114,7 @@ public final class ModernController {
         this.gameKey = gameKey == null || gameKey.isEmpty() ? null : gameKey;
         this.store = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         this.gamepad = new LayoutGamepad(sink,
-                PadLayout.Control.values().length + PadCustomButton.MAX_CUSTOM_BUTTONS * 2);
+                PadLayout.Control.values().length + 48);
         this.heldInputs = new PadHeldInputs(sink);
         this.keys = heldInputs.asWasdKeys();
         this.painter = new PadPainter(context);
@@ -836,6 +836,11 @@ public final class ModernController {
         place();
         frame.addView(editor, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    /** Active named preset bound to this stream's game in storage, or null. */
+    String boundPresetForCurrentGame() {
+        return gameKey == null ? null : PadNamedPresets.boundPresetForGame(store, gameKey);
     }
 
     /** Closes the editor, keeping its layout when {@code save} is true. */

@@ -190,6 +190,9 @@ final class PadCustomOverlay {
 
         int buttonInsertAt = afterLastModernChildIndex();
         int customSlotBase = PadLayout.Control.values().length;
+        if (gamepad != null && !buttons.isEmpty()) {
+            gamepad.ensureSlotCount(customSlotBase + buttons.size() * 2);
+        }
         for (int i = 0; i < buttons.size(); i++) {
             PadCustomButton b = buttons.get(i);
             PadCustomButtonView bv = new PadCustomButtonView(context, b, skin, heldInputs,
