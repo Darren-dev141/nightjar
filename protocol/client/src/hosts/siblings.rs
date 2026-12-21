@@ -15,21 +15,10 @@ use super::manager::{HostManager, LinkAddOutcome};
 use super::poll::{PollIpSuccess, try_poll_ip_cancellable};
 use super::store::HostEntry;
 
-// A literal server ID can itself end in "#123". Only records we marked when splitting
-// a collision use a different local key. HostStore preserves this field across writes.
-const SIBLING_OF: &str = "nightjar_sibling_of";
-
 impl HostEntry {
-    fn sibling(&self) -> Option<(&str, u16)> {
-        let id = self.extra.get(SIBLING_OF)?.as_str()?;
-        let (base, suffix) = self.shared.unique_id.rsplit_once('#')?;
-        let port = suffix.parse::<u16>().ok()?;
-        (id == base && !id.is_empty() && port != 0).then_some((id, port))
-    }
-
     /// Exact serverinfo ID. Only a marked sibling has a different local registry key.
     pub fn server_id(&self) -> &str {
-        self.sibling().map_or(&self.shared.unique_id, |(id, _)| id)
+        nightjar_policy::hosts::server_id(&self.shared.unique_id, &self.extra)
     }
 
     /// A literal ID resembling a local key or an unreadable pin must fail closed.
@@ -40,12 +29,7 @@ impl HostEntry {
     }
 
     pub(super) fn set_host_key(&mut self, key: String, id: &str) {
-        self.shared.unique_id = key;
-        if self.shared.unique_id != id {
-            self.extra.insert(SIBLING_OF.into(), id.into());
-        } else {
-            self.extra.remove(SIBLING_OF);
-        }
+        nightjar_policy::hosts::set_host_key(&mut self.shared.unique_id, &mut self.extra, key, id);
     }
 
     fn primary(&self) -> Option<&EndpointSlot> {
