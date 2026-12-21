@@ -178,6 +178,21 @@ public class PresetPcTransferTest {
         assertThrows(IOException.class, () -> document.consume(0));
     }
 
+    @Test public void colocatedPcUsesRegistryKeyForSelectionAndRawServerIdForGrants() throws Exception {
+        pc.uuid = "pc#48989";
+        pc.serverId = "pc";
+        host = NativeApiFixtures.endpoint(pc, "client", NativeApiFixtures.crypto());
+        upload = download = true;
+        serverId = pc.uuid;
+        select(0);
+        message(R.string.files_offline);
+        assertEquals(0, files.lists);
+        serverId = pc.serverId();
+        select(document.write("bytes"));
+        assertEquals(TouchPresetTransfer.FILENAME, files.name);
+        assertEquals(5, files.queued);
+    }
+
     @Test public void grantsFromAnotherServerNeverAuthorizeListingOrTransfers() throws Exception {
         upload = download = true;
         serverId = "other";

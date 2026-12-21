@@ -140,7 +140,7 @@ final class PresetPcTransfer implements FileTransferController.Ui {
 
     private static boolean sameServer(ComputerDetails pc, String reply) {
         Object serverId = Json.parseObject(reply).getObject("host").raw("unique_id");
-        return serverId instanceof String && !((String) serverId).isEmpty() && serverId.equals(pc.uuid);
+        return serverId instanceof String && !((String) serverId).isEmpty() && serverId.equals(pc.serverId());
     }
 
     private void checked(ComputerDetails pc, RemoteFiles.Entry selected, int denial, RemoteFiles list) {
