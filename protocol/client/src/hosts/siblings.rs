@@ -116,6 +116,16 @@ pub(super) struct Service {
 }
 
 impl Service {
+    fn established_route(&self, probe: &ProbeCandidate) -> bool {
+        if is_wan_candidate(probe) || is_tunnel_address(&probe.address) {
+            self.known_route
+        } else {
+            self.primary
+                .as_ref()
+                .is_some_and(|ep| ep.port == probe.port)
+        }
+    }
+
     /// After an address change a copied certificate authenticates several local
     /// records. Require a unique prior service port, or the exact saved WAN route.
     fn verified_target<'a>(
@@ -129,13 +139,7 @@ impl Service {
         let mut matches = services
             .iter()
             .filter(|s| s.cert.is_none() || s.cert == self.cert)
-            .filter(|s| {
-                if is_wan_candidate(probe) || is_tunnel_address(&probe.address) {
-                    s.known_route
-                } else {
-                    s.primary.as_ref().is_some_and(|ep| ep.port == probe.port)
-                }
-            });
+            .filter(|s| s.established_route(probe));
         match (matches.next(), matches.next()) {
             (Some(only), None) => Ok(only),
             (None, _) if same_pin.nth(1).is_none() => Ok(self),
@@ -292,12 +296,8 @@ impl HostManager {
                     if conflicts {
                         return Err(LinkAddOutcome::CertificateMismatch);
                     }
-                    match win.path {
-                        InfoPath::Pinned => {}
-                        // The pinned TLS server refused this client. An exact-ID
-                        // HTTP fallback can start re-pairing, never assert pairing.
-                        InfoPath::Refused if link.is_some() => win.should_clear_cert = true,
-                        _ => return Err(LinkAddOutcome::CertificateMismatch),
+                    if !matches!(win.path, InfoPath::Pinned | InfoPath::Refused) {
+                        return Err(LinkAddOutcome::CertificateMismatch);
                     }
                     let service = match owner {
                         Some(owner) => owner,
@@ -305,6 +305,14 @@ impl HostManager {
                     };
                     if service.cert.is_none() {
                         return Ok((service.key.clone(), discovery.clone()));
+                    }
+                    // A client refused by its pinned host may start re-pairing
+                    // through a matching link. Never accept HTTP pairing claims.
+                    if win.path == InfoPath::Refused {
+                        if link.is_none() {
+                            return Err(LinkAddOutcome::CertificateMismatch);
+                        }
+                        win.should_clear_cert = true;
                     }
                     // Two installations may share both ID and certificate. Keep
                     // the original pairing on its still-live HTTPS endpoint.
@@ -325,6 +333,16 @@ impl HostManager {
             }
         }
 
+        // After DHCP the unpaired sibling may have its own certificate. Reuse
+        // its established service port only after checking every saved pin.
+        if !split && owner.is_none() && services.len() > 1 {
+            let mut routes = services.iter().filter(|s| s.established_route(probe));
+            if let (Some(only), None) = (routes.next(), routes.next())
+                && only.cert.is_none()
+            {
+                return Ok((only.key.clone(), discovery.clone()));
+            }
+        }
         // A stale alternate on one host cannot overrule another host's pin.
         if !split && let Some(known) = services.iter().find(|s| s.known_route) {
             if known.cert.is_none() {

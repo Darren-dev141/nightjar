@@ -667,12 +667,33 @@ fn matching_link_after_pinned_401_can_pair_again_without_trusting_http() {
 
 #[test]
 fn copied_pin_after_dhcp_change_does_not_pair_the_unpaired_sibling() {
-    let dir = temp_dir("sibling-unpaired-dhcp");
+    rediscover_unpaired_sibling("copied", fixture_other(), Some("pc"), "200 OK");
+}
+
+#[test]
+fn copied_pin_refusing_the_client_after_dhcp_still_identifies_the_unpaired_sibling() {
+    rediscover_unpaired_sibling("refused", fixture_other(), Some("pc"), "401 Unauthorized");
+}
+
+#[test]
+fn separate_pin_after_dhcp_does_not_duplicate_the_unpaired_sibling_when_a_moved_first() {
+    rediscover_unpaired_sibling("separate", fixture(), None, "200 OK");
+}
+
+fn rediscover_unpaired_sibling(
+    case: &str,
+    identity: crate::http::ClientIdentity,
+    reply: Option<&'static str>,
+    status: &'static str,
+) {
+    let dir = temp_dir(&format!("sibling-unpaired-dhcp-{case}"));
     let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
     let (_a, mut first) = service();
     let (b, moved) = service();
     first.shared.unique_id = "pc".into();
-    first.local_endpoint = EndpointSlot::new("192.0.2.1", first.shared.http_port);
+    if reply.is_some() {
+        first.local_endpoint = EndpointSlot::new("192.0.2.1", first.shared.http_port);
+    }
     first.shared.server_certificate = Some(fixture_other().certificate_pem().into());
     let original = mgr.upsert_tuple(first);
     let key = format!("pc#{}", moved.shared.http_port);
@@ -682,13 +703,18 @@ fn copied_pin_after_dhcp_change_does_not_pair_the_unpaired_sibling() {
     mgr.upsert_tuple(second);
     mgr.rename_computer(&key, Some("Unpaired")).unwrap();
 
-    let (port, tls) = tls_service(fixture_other(), [Some("pc")]);
+    let (port, tls) = tls_replies(identity, [reply], status);
     let server = serve(&b, xml("pc", "Moved", port));
+    let fallback = (status == "401 Unauthorized").then(|| serve(&b, xml("pc", "Moved", port)));
     let found = mgr.add_computer_blocking(moved).unwrap();
     assert_eq!(found.entry.shared.unique_id, key);
     assert_eq!(found.alias.as_deref(), Some("Unpaired"));
     assert!(!found.paired && found.entry.shared.server_certificate.is_none());
     assert_eq!(mgr.get_snapshot("pc").unwrap(), original);
+    assert_eq!(mgr.snapshots().len(), 2);
+    if let Some(thread) = fallback {
+        thread.join().unwrap();
+    }
     server.join().unwrap();
     tls.join().unwrap();
     std::fs::remove_dir_all(dir).unwrap();
