@@ -701,7 +701,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         this.hostFrameTimes = false;
         if (mediaClockConfigured) hostFrameClock.stop();
         hostFrameClock.start(clockMaxHz, hostFrameTimes,
-                clockSync, wantTrack, wantAdaptive);
+                clockSync, trackContentRate || hostFrameTimes, hostFrameTimes && hostClockAdaptive);
         lastHostClockMaxHz = clockMaxHz;
         lastHostClockAdaptive = wantAdaptive;
         lastHostClockSync = clockSync;
