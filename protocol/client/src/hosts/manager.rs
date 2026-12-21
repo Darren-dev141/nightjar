@@ -50,6 +50,38 @@ pub struct HostSnapshot {
     pub server_info: Option<ServerInfo>,
 }
 
+impl HostSnapshot {
+    /// Where a request for this snapshot goes, even before the first poll.
+    pub fn request_endpoint(&self) -> EndpointSlot {
+        let mut endpoint = self
+            .active_endpoint
+            .clone()
+            .unwrap_or_else(|| EndpointSlot {
+                address: self.entry.shared.address.clone(),
+                port: self.entry.shared.http_port,
+            });
+        if endpoint.port == 0 {
+            endpoint.port = nightjar_policy::hosts::DEFAULT_HTTP_PORT;
+        }
+        endpoint
+    }
+
+    pub fn request_https_port(&self) -> u16 {
+        self.server_info
+            .as_ref()
+            .map_or(self.entry.shared.https_port, |i| i.https_port)
+    }
+
+    pub(super) fn same_pairing_target(&self, current: &Self) -> bool {
+        self.entry.shared.unique_id == current.entry.shared.unique_id
+            && self.entry.server_id() == current.entry.server_id()
+            && self.request_endpoint() == current.request_endpoint()
+            && self.request_https_port() == current.request_https_port()
+            && self.entry.shared.server_certificate == current.entry.shared.server_certificate
+            && self.entry.pinned_endpoint == current.entry.pinned_endpoint
+    }
+}
+
 /// Outcome of [`HostManager::add_computer_for_link`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkAddOutcome {

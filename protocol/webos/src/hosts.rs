@@ -27,47 +27,19 @@ const COVER_DISK_HIGH_WATER: u64 = COVER_DISK_BUDGET + 4 * 1024 * 1024;
 
 const MDNS_SERVICE: &str = "_nvstream._tcp.local.";
 
-/// Where and how to reach a PC for one request.
-struct Reach {
-    entry: HostEntry,
-    endpoint: EndpointSlot,
-    https_port: u16,
-}
-
-impl Reach {
-    fn selected(manager: &HostManager, uuid: &str) -> Option<Self> {
-        let s = manager.get_snapshot(uuid)?;
-        Some(Self {
-            endpoint: current_endpoint(&s.entry, s.active_endpoint.as_ref()),
-            https_port: s
-                .server_info
-                .as_ref()
-                .map_or(s.entry.shared.https_port, |i| i.https_port),
-            entry: s.entry,
-        })
-    }
-
-    fn client(&self, manager: &HostManager) -> Result<HostClient, String> {
-        manager
-            .pool()
-            .take(
-                &self.endpoint.address,
-                self.endpoint.port,
-                self.https_port,
-                self.entry.server_certificate_der().as_deref(),
-            )
-            .map(|(client, _)| client)
-            .map_err(|e| e.to_string())
-    }
-
-    fn same_selection(&self, current: &Self) -> bool {
-        self.entry.shared.unique_id == current.entry.shared.unique_id
-            && self.entry.server_id() == current.entry.server_id()
-            && self.endpoint == current.endpoint
-            && self.https_port == current.https_port
-            && self.entry.shared.server_certificate == current.entry.shared.server_certificate
-            && self.entry.pinned_endpoint == current.entry.pinned_endpoint
-    }
+/// Build the request from the same snapshot used for identity and pairing checks.
+fn request_client(manager: &HostManager, selected: &HostSnapshot) -> Result<HostClient, String> {
+    let endpoint = selected.request_endpoint();
+    manager
+        .pool()
+        .take(
+            &endpoint.address,
+            endpoint.port,
+            selected.request_https_port(),
+            selected.entry.server_certificate_der().as_deref(),
+        )
+        .map(|(client, _)| client)
+        .map_err(|e| e.to_string())
 }
 
 /// Keep the expected server ID and TLS pin from one registry snapshot.
@@ -157,15 +129,20 @@ impl Hosts {
     }
 
     pub fn selected_client(&self, uuid: &str) -> Result<SelectedClient, String> {
-        let reach = Reach::selected(&self.manager, uuid).ok_or("This PC is no longer known.")?;
+        let reach = self
+            .manager
+            .get_snapshot(uuid)
+            .ok_or("This PC is no longer known.")?;
         Ok(SelectedClient {
-            client: reach.client(&self.manager)?,
+            client: request_client(&self.manager, &reach)?,
             server_id: reach.entry.server_id().to_owned(),
         })
     }
 
     pub fn address(&self, uuid: &str) -> Option<String> {
-        Reach::selected(&self.manager, uuid).map(|r| r.endpoint.address)
+        self.manager
+            .get_snapshot(uuid)
+            .map(|s| s.request_endpoint().address)
     }
 
     /// Parks or resumes the background serverinfo polls. Paused while a stream is
@@ -263,21 +240,16 @@ impl Hosts {
         let manager = self.manager.clone();
         let events = self.events.clone();
         let uuid = uuid.to_owned();
-        let reach = Reach::selected(&manager, &uuid);
+        let reach = manager.get_snapshot(&uuid);
         std::thread::spawn(move || {
             let result = (|| -> Result<(), String> {
                 let reach = reach.ok_or("This PC is no longer known.")?;
-                let client = reach.client(&manager)?;
+                let client = request_client(&manager, &reach)?;
                 let der =
                     execute_pair_for_entry(&client, &PairSecret::Pin(pin), &reach.entry, false)
                         .map_err(pair_failure_text)?;
-                let mut entry = HostEntry::default();
-                entry.set_server_certificate_der(Some(&der));
-                if !Reach::selected(&manager, &uuid).is_some_and(|now| reach.same_selection(&now)) {
-                    return Err("The selected PC changed during pairing. Try again.".into());
-                }
                 manager
-                    .set_server_certificate_pem(&uuid, entry.shared.server_certificate.as_deref())
+                    .save_pairing(&reach, &der)
                     .map_err(|e| e.to_string())?;
                 manager.poll_host(&uuid, true);
                 Ok(())
@@ -450,17 +422,6 @@ impl Hosts {
 }
 
 // A retained alternate can now belong to another service. Let the manager probe it.
-fn current_endpoint(entry: &HostEntry, active: Option<&EndpointSlot>) -> EndpointSlot {
-    let mut endpoint = active.cloned().unwrap_or_else(|| EndpointSlot {
-        address: entry.shared.address.clone(),
-        port: entry.shared.http_port,
-    });
-    if endpoint.port == 0 {
-        endpoint.port = DEFAULT_HTTP_PORT;
-    }
-    endpoint
-}
-
 fn reserve_add(
     adding: &Mutex<HashSet<EndpointSlot>>,
     address: String,
@@ -494,9 +455,7 @@ fn add_in_background(
     } else {
         manager.snapshots()
     };
-    let current = known
-        .iter()
-        .map(|s| current_endpoint(&s.entry, s.active_endpoint.as_ref()));
+    let current = known.iter().map(HostSnapshot::request_endpoint);
     let Some(endpoint) = reserve_add(adding, address, port, current) else {
         return;
     };
@@ -832,56 +791,25 @@ mod tests {
     #[test]
     fn discovery_rechecks_stale_manual_ports_but_deduplicates_current_and_pending() {
         let address = "192.0.2.1";
-        let mut entry = HostEntry {
-            local_endpoint: EndpointSlot::new(address, DEFAULT_HTTP_PORT),
-            manual_endpoint: EndpointSlot::new(address, 48989),
-            ..Default::default()
-        };
-        entry.sync_shared_from_slots();
+        let local = EndpointSlot::new(address, DEFAULT_HTTP_PORT).unwrap();
+        let manual = EndpointSlot::new(address, 48989).unwrap();
         let pending = Mutex::new(HashSet::new());
-        let discover = |port, active| {
+        let discover = |port, active: &EndpointSlot| {
             reserve_add(
                 &pending,
                 address.into(),
                 port,
-                std::iter::once(current_endpoint(&entry, active)),
+                std::iter::once(active.clone()),
             )
         };
-        assert!(discover(0, None).is_none());
-        assert!(discover(48989, entry.manual_endpoint.as_ref()).is_none());
-        let first = discover(48989, entry.local_endpoint.as_ref()).unwrap();
-        assert!(discover(48989, None).is_none());
-        assert!(discover(49989, None).is_some());
+        assert!(discover(0, &local).is_none());
+        assert!(discover(48989, &manual).is_none());
+        let first = discover(48989, &local).unwrap();
+        assert!(discover(48989, &local).is_none());
+        assert!(discover(49989, &local).is_some());
         pending.lock().unwrap().remove(&first);
-        assert!(discover(49989, None).is_none());
-        assert!(discover(48989, None).is_some());
-    }
-
-    #[test]
-    fn pairing_rejects_replaced_identity_endpoint_or_pin() {
-        let target = || {
-            let mut entry = HostEntry::default();
-            entry.shared.unique_id = "pc#48989".into();
-            entry
-                .extra
-                .insert("nightjar_sibling_of".into(), "pc".into());
-            Reach {
-                entry,
-                endpoint: EndpointSlot::new("192.0.2.1", 48989).unwrap(),
-                https_port: 48984,
-            }
-        };
-        let selected = target();
-        assert!(selected.same_selection(&target()));
-        let mut changed = target();
-        changed.entry.extra.clear();
-        assert!(!selected.same_selection(&changed));
-        let mut changed = target();
-        changed.endpoint.port = DEFAULT_HTTP_PORT;
-        assert!(!selected.same_selection(&changed));
-        let mut changed = target();
-        changed.entry.set_server_certificate_der(Some(&[1, 2, 3]));
-        assert!(!selected.same_selection(&changed));
+        assert!(discover(49989, &local).is_none());
+        assert!(discover(48989, &local).is_some());
     }
 
     #[test]

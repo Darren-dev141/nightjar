@@ -224,8 +224,29 @@ fn saved_pin_and_sibling_link_claims_stay_independent() {
     assert!(!snap.paired);
     assert!(snap.entry.shared.server_certificate.is_none());
     assert!(snap.entry.shared.internet_play.is_none());
-    mgr.set_server_certificate_pem(&key, Some(other.certificate_pem()))
-        .unwrap();
+    // Neither a replaced service at this key nor a stale PIN exchange can overwrite a pin.
+    let mut stale = snap.clone();
+    stale.entry.extra.clear();
+    assert!(mgr.save_pairing(&stale, other.certificate_der()).is_err());
+    stale = snap.clone();
+    let mut moved = stale.request_endpoint();
+    moved.port = first.shared.http_port;
+    stale.active_endpoint = Some(moved);
+    assert!(mgr.save_pairing(&stale, other.certificate_der()).is_err());
+    assert_eq!(mgr.get_snapshot(&key).unwrap().entry, snap.entry);
+    mgr.save_pairing(&snap, other.certificate_der()).unwrap();
+    assert!(
+        mgr.save_pairing(&snap, fixture().certificate_der())
+            .is_err()
+    );
+    assert_eq!(
+        mgr.store()
+            .get_by_uuid(&key)
+            .unwrap()
+            .server_certificate_der()
+            .as_deref(),
+        Some(other.certificate_der())
+    );
     drop(mgr);
 
     let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();

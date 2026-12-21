@@ -466,13 +466,43 @@ impl HostManager {
             .map(pem_decode_certificate)
             .transpose()
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
+        self.update_certificate(uuid, der.as_deref(), None)
+    }
+
+    /// A PIN exchange can outlive a route, pin or registry change. Check the selection
+    /// under the same tuple and removal locks that commit the certificate.
+    pub fn save_pairing(&self, selected: &HostSnapshot, der: &[u8]) -> io::Result<()> {
+        self.update_certificate(&selected.entry.shared.unique_id, Some(der), Some(selected))
+    }
+
+    fn update_certificate(
+        &self,
+        uuid: &str,
+        der: Option<&[u8]>,
+        selected: Option<&HostSnapshot>,
+    ) -> io::Result<()> {
+        let mut saved = false;
         self.mutate_live_tuple(uuid, |t| {
+            if selected.is_some_and(|s| !s.same_pairing_target(&t.snapshot)) {
+                return Err(io::Error::other(
+                    "The selected PC changed during pairing. Try again.",
+                ));
+            }
+            let mut entry = t.snapshot.entry.clone();
+            entry.set_server_certificate_der(der);
+            self.inner.store.replace_entry(entry.clone())?;
             t.poll_state.has_polled_successfully = false;
-            t.snapshot.entry.set_server_certificate_der(der.as_deref());
+            t.snapshot.entry = entry;
             t.snapshot.paired = der.is_some();
-            let _ = self.inner.store.replace_entry(t.snapshot.entry.clone());
+            saved = true;
             Ok(())
         })?;
+        if selected.is_some() && !saved {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "This PC is no longer known.",
+            ));
+        }
         self.inner.pool.clear();
         Ok(())
     }
