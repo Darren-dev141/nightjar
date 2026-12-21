@@ -96,7 +96,7 @@ public final class NightjarHostsJni {
     public static native void hostManagerPinAddress(
             long handle, String uuid, String address, int port);
     public static native void hostManagerForgetCertificate(long handle, String uuid);
-    public static native void hostManagerSetServerCertificate(
+    public static native boolean hostManagerSetServerCertificate(
             long handle, String uuid, byte[] certDer);
     public static native void hostManagerRenameComputer(long handle, String uuid, String alias);
     public static native void hostManagerResetNetworkState(long handle, boolean available, long atMs);

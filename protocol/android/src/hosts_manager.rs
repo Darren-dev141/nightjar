@@ -482,17 +482,18 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHostsJni_hostMana
     handle: jlong,
     uuid: JString,
     cert_der: JByteArray,
-) {
+) -> jboolean {
     let Some(bridge) = HOST_MANAGERS.get(handle) else {
-        return;
+        return JNI_FALSE;
     };
-    let Some(uuid) = jstr(&mut env, &uuid) else {
-        return;
+    let Some(selected) = jstr(&mut env, &uuid).and_then(|id| bridge.manager.get_snapshot(&id))
+    else {
+        return JNI_FALSE;
     };
-    let pem = jbytes(&env, &cert_der).map(|b| nightjar_core::http::pem_encode_certificate(&b));
-    let _ = bridge
-        .manager
-        .set_server_certificate_pem(&uuid, pem.as_deref());
+    let Some(der) = jbytes(&env, &cert_der).filter(|bytes| !bytes.is_empty()) else {
+        return JNI_FALSE;
+    };
+    jb(bridge.manager.save_pairing(&selected, &der).is_ok())
 }
 
 #[unsafe(no_mangle)]

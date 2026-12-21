@@ -37,6 +37,30 @@ public class NvHTTPPairingTest {
     }
 
     @Test
+    public void aFailedPinWriteNeverPublishesTheCertificate() throws Exception {
+        Path dir = Files.createTempDirectory(RuntimeEnvironment.getApplication().getFilesDir().toPath(), "pair-");
+        Path registry = dir.resolve("hosts.json");
+        Files.writeString(registry, "[{\"unique_id\":\"pc\",\"name\":\"PC\"}]");
+        long manager = NightjarHostsJni.hostManagerOpen(dir.toString(), "", "", "");
+        assertTrue(manager > 0);
+        try {
+            String before = NightjarHostsJni.hostManagerGetSnapshot(manager, "pc");
+            assertNotNull(before);
+            byte[] der = TestHttpServer.otherCert().getEncoded();
+            assertFalse(NightjarHostsJni.hostManagerSetServerCertificate(manager, "missing", der));
+            Files.delete(registry);
+            Files.createDirectory(registry);
+            assertFalse(NightjarHostsJni.hostManagerSetServerCertificate(manager, "pc", der));
+            assertEquals(before, NightjarHostsJni.hostManagerGetSnapshot(manager, "pc"));
+            Files.delete(registry);
+            assertTrue(NightjarHostsJni.hostManagerSetServerCertificate(manager, "pc", der));
+            assertTrue(Files.isRegularFile(registry));
+        } finally {
+            NightjarHostsJni.hostManagerDestroy(manager);
+        }
+    }
+
+    @Test
     public void linkPairingChecksTheSelectedSiblingAndItsOwnCertificate() throws Exception {
         AtomicReference<String> info = new AtomicReference<>(SERVER_INFO);
         try (TestHttpServer server = new TestHttpServer(req -> TestHttpServer.Response.xml(200,

@@ -147,7 +147,7 @@ impl Service {
 impl HostManager {
     /// Called once under removal_lock. Include legacy entries written after open
     /// and fail closed on conflicting disk and live identities.
-    pub(super) fn load_services(&self, id: &str, _sibling: &str) -> Result<(), LinkAddOutcome> {
+    pub(super) fn load_services(&self, id: &str) -> Result<(), LinkAddOutcome> {
         for mut entry in self.inner.store.all() {
             let key = &entry.shared.unique_id;
             if !possible_key(key, id) {

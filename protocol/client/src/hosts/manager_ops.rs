@@ -111,7 +111,7 @@ impl HostManager {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             guard.check(id, generation)?;
-            self.load_services(id, &sibling)?;
+            self.load_services(id)?;
             self.services(id, &discovery.candidate)?
         };
         // A discovery contributes addresses only. Credentials and pins belong

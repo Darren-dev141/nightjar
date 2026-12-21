@@ -578,16 +578,19 @@ final class HostFlowRoutes {
                         byte[] der = Base64.decode(res.optString("cert_b64", ""), Base64.DEFAULT);
                         ComputerDetails stored = binder.getComputer(computer.uuid);
                         if (stored != null && der.length > 0 && computer.serverId().equals(stored.serverId())
-                                && (link == null || java.util.Objects.equals(stored.serverCert, computer.serverCert))) {
+                                && java.util.Objects.equals(stored.serverCert, computer.serverCert)) {
                             X509Certificate certificate = (X509Certificate) CertificateFactory.getInstance("X.509")
                                     .generateCertificate(new ByteArrayInputStream(der));
                             // The HTTP call can return while a cancellation or a replacement request is in flight.
                             if (!actions.currentPairing(generation)) return;
-                            stored.serverCert = certificate;
-                            binder.setServerCertificate(computer.uuid, der);
-                            binder.invalidateStateForComputer(computer.uuid);
-                            success = true;
-                            com.limelight.console.SetupCard.offer(activity.getApplicationContext(), stored);
+                            if (binder.setServerCertificate(computer.uuid, der)) {
+                                stored.serverCert = certificate;
+                                binder.invalidateStateForComputer(computer.uuid);
+                                success = true;
+                                com.limelight.console.SetupCard.offer(activity.getApplicationContext(), stored);
+                            } else {
+                                message = activity.getString(R.string.pair_fail);
+                            }
                         } else {
                             message = activity.getString(R.string.pair_fail);
                         }

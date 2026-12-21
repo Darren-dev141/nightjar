@@ -312,11 +312,10 @@ public class ComputerManagerService extends Service {
             ComputerManagerService.this.forgetCertificate(uuid);
         }
 
-        public void setServerCertificate(String uuid, byte[] certDer) {
+        public boolean setServerCertificate(String uuid, byte[] certDer) {
             long handle = awaitHostManagerHandle();
-            if (handle != 0 && uuid != null) {
-                NightjarHostsJni.hostManagerSetServerCertificate(handle, uuid, certDer);
-            }
+            return handle != 0 && uuid != null && certDer != null
+                    && NightjarHostsJni.hostManagerSetServerCertificate(handle, uuid, certDer);
         }
 
         public long hostManagerHandle() { return awaitHostManagerHandle(); }
