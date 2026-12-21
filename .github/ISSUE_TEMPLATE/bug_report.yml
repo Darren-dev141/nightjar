@@ -99,6 +99,7 @@ body:
     id: server-driver
     attributes:
       label: Host GPU, driver and operating system
+      description: Enter "Not applicable" if the problem occurs before connecting to a host.
       placeholder: RX 7900 XT, Adrenalin 26.9.1, Windows 11 24H2
     validations:
       required: true
