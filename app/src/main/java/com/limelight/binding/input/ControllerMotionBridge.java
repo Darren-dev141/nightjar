@@ -160,7 +160,9 @@ public final class ControllerMotionBridge {
     /** atRest: also tell the PC each gyro is still, unless the caller's release has just done so. */
     void stopSensors(boolean atRest) {
         handler.sensorsEnabled = false;
-        refreshLocalAim();
+        // A quick resume must not let a queued refresh see only the enabled state.
+        TouchGyroSensor aim = localAim;
+        if (aim != null) handler.activityContext.runOnUiThread(aim::cancel);
         for (ControllerHandler.InputDeviceContext deviceContext : handler.inputDeviceContexts.values()) {
             deviceContext.disableSensors(atRest);
         }
@@ -172,20 +174,32 @@ public final class ControllerMotionBridge {
                 sendGyroAtRest(context.controllerNumber);
             }
         }
-        stopOnscreenSensors(atRest);
+        boolean gyroStopped;
+        synchronized (handler) {
+            gyroStopped = stopOnscreenSensors();
+        }
+        if (atRest && gyroStopped) sendGyroAtRest((short) 0);
     }
 
-    void stopOnscreenSensors(boolean atRest) {
+    // Slot assignment (including USB hotplug), registration and teardown share the handler lock.
+    void retireOnscreenMotion() {
+        // Unlike a pause, a change of owner invalidates the previous pad's saved rates.
+        onscreenAccelReportRateHz = onscreenGyroReportRateHz = 0;
+        stopOnscreenSensors();
+    }
+
+    private boolean stopOnscreenSensors() {
+        boolean gyroStopped = onscreenGyroListener != null;
         SensorManager sm = handler.deviceSensorManager;
         if (onscreenGyroListener != null) {
             if (sm != null) closeMotionListener(sm, onscreenGyroListener);
             onscreenGyroListener = null;
-            if (atRest) sendGyroAtRest((short) 0);
         }
         if (onscreenAccelListener != null) {
             if (sm != null) closeMotionListener(sm, onscreenAccelListener);
             onscreenAccelListener = null;
         }
+        return gyroStopped;
     }
 
     void enableSensors() {
@@ -203,17 +217,19 @@ public final class ControllerMotionBridge {
             registerUsbDeviceMotion(context, MoonBridge.LI_MOTION_TYPE_ACCEL);
             registerUsbDeviceMotion(context, MoonBridge.LI_MOTION_TYPE_GYRO);
         }
-        if (onscreenAccelReportRateHz != 0) {
-            updateOnscreenMotion(MoonBridge.LI_MOTION_TYPE_ACCEL, onscreenAccelReportRateHz);
-        }
-        if (onscreenGyroReportRateHz != 0) {
-            updateOnscreenMotion(MoonBridge.LI_MOTION_TYPE_GYRO, onscreenGyroReportRateHz);
+        synchronized (handler) {
+            if (onscreenAccelReportRateHz != 0) {
+                updateOnscreenMotion(MoonBridge.LI_MOTION_TYPE_ACCEL, onscreenAccelReportRateHz);
+            }
+            if (onscreenGyroReportRateHz != 0) {
+                updateOnscreenMotion(MoonBridge.LI_MOTION_TYPE_GYRO, onscreenGyroReportRateHz);
+            }
         }
     }
 
     private void updateOnscreenMotion(byte motionType, short reportRateHz) {
-        if (!handler.slots.announcesOnscreenPad() || handler.slots.onscreenDeviceMotionCapabilities() == 0) {
-            stopOnscreenSensors(false);
+        if (handler.stopped || !handler.slots.announcesOnscreenPad() || handler.slots.onscreenDeviceMotionCapabilities() == 0) {
+            retireOnscreenMotion();
             return;
         }
         SensorManager sm = handler.deviceSensorManager;
@@ -415,8 +431,10 @@ public final class ControllerMotionBridge {
                 }
             }
         }
-        if (controllerNumber == 0 && handler.slots.announcesOnscreenPad()) {
-            updateOnscreenMotion(motionType, reportRateHz);
+        if (controllerNumber == 0) {
+            synchronized (handler) {
+                updateOnscreenMotion(motionType, reportRateHz);
+            }
         }
     }
 

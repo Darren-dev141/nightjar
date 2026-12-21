@@ -247,6 +247,8 @@ final class GameRadialWheel implements ControllerHandler.RadialWheelHost {
     }
 
     private void openWheelUi() {
+        // The hold timer runs on main. Clear touch slots and their resends before neutralizing the host.
+        if (game.modernController != null) game.modernController.releaseInput();
         if (game.controllerHandler != null) {
             // Release all held game inputs so zero interference reaches the host while wheel is open.
             game.controllerHandler.releaseInput();
@@ -259,7 +261,6 @@ final class GameRadialWheel implements ControllerHandler.RadialWheelHost {
             boolean dvrAvailable = isSectorAvailable(StartRadialWheelState.Sector.SAVE_CLIP);
             boolean micAvailable = isSectorAvailable(StartRadialWheelState.Sector.MIC_MUTE);
             boolean micMuted = game.conn != null && game.conn.isMicrophoneMuted();
-            if (game.modernController != null) game.modernController.refreshGyro();
             view.refreshDefaultLabels(screenshotAvailable, dvrAvailable, micAvailable, micMuted);
             view.setSelectedSector(state.selectedSector());
             view.setVisibility(View.VISIBLE);

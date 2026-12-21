@@ -614,12 +614,13 @@ public final class ModernController {
     }
 
     public void releaseInput() {
+        // Neutralize the combined report before individual controls (including gyro) let go.
+        gamepad.releaseAll();
         for (PadControlView view : views.values()) view.release();
         overlay.releaseInput();
         handler.removeCallbacks(resend);
         resendScheduled = false;
         resendsSentForChange = 0;
-        gamepad.releaseAll();
         heldInputs.releaseAll();
     }
 

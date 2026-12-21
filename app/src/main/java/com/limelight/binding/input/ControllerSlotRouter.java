@@ -354,7 +354,7 @@ final class ControllerSlotRouter {
                                     handler.takesDeviceMotionFor(handler.prefConfig.gamepadMotionSensorsFallbackToDevice,
                                             (short) (context.controllerNumber - handler.deviceFallbackSlot),
                                             usbContext.device.getCapabilities(), usbContext.buttonMap)) {
-                                handler.motion.stopOnscreenSensors(false);
+                                handler.motion.retireOnscreenMotion();
                                 usbContext.deviceSensors = handler.deviceSensorManager;
                                 notifyTypeChanged = handler.motionOverridesTypeFor(usbContext.device.getType(), true, usbContext.buttonMap);
                             }
@@ -479,11 +479,9 @@ final class ControllerSlotRouter {
                     && !handler.dropsMotionAndTouchpadFor(devContext.buttonMap)
                     && !handler.motion.deviceSensorsInUse()) {
                 if (devContext.sensorManager == null) {
-                    handler.motion.stopOnscreenSensors(false);
                     devContext.sensorManager = handler.deviceSensorManager;
                 } else if (ControllerMotionBridge.findGyroscopeSensor(devContext.sensorManager) == null
                         && ControllerMotionBridge.findGyroscopeSensor(handler.deviceSensorManager) != null) {
-                    handler.motion.stopOnscreenSensors(false);
                     devContext.gyroSensorManager = handler.deviceSensorManager;
                 }
             }
@@ -510,6 +508,12 @@ final class ControllerSlotRouter {
             }
         }
 
+        // Retire the on-screen route before publishing slot zero, even if the new pad
+        // has its own gyro. A separate player may also have claimed the phone sensors.
+        if ((context.controllerNumber == 0 && handler.prefConfig.sendControllers)
+                || handler.motion.deviceSensorsInUse()) {
+            handler.motion.retireOnscreenMotion();
+        }
         LimeLog.info("Assigned as controller " + context.controllerNumber);
         context.assignedControllerNumber = true;
         invalidateActiveMask();

@@ -148,6 +148,7 @@ final class GameOnscreenControls {
                     game.foreground && game.connected && game.grabbedInput && game.desktopWindowFocused
                             && game.hasWindowFocus() && !game.isFinishing() && !game.isDestroyed()
                             && !game.isHidingOverlays && game.streamMenu == null && !game.radialWheel.isOverlayVisible()
+                            && !game.keyboardInput.isPcKeyboardVisible()
                             && !movingGameButtons() && game.prefConfig.onscreenController
                             && game.modernController.isShown() && !game.modernController.isEditing()
                             && game.conn != null && game.conn.canSendInput());

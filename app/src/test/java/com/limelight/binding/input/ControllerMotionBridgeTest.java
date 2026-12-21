@@ -275,6 +275,9 @@ public class ControllerMotionBridgeTest {
                 Map<Integer, ControllerHandler.UsbDeviceContext> usb =
                         ReflectionHelpers.getField(handler, "usbDeviceContexts");
                 assertTrue(usb.get(42).arrivalPending);
+                assertTrue(onscreenGyro.closed);
+                assertFalse(shadow.hasListener(onscreenGyro));
+                assertFalse(handler.motion.forwardingDeviceGyro());
 
                 // Device-sensor samples and gyro-at-rest on slot 0 must not bypass pending USB arrival.
                 deliver(shadow, onscreenGyro, sensorEvent(0.75f, -0.25f, 0.5f));
@@ -287,6 +290,79 @@ public class ControllerMotionBridgeTest {
             } finally {
                 handler.destroy();
             }
+        }
+    }
+
+    private ControllerHandler onscreenHandler(Activity activity) {
+        MotionSensorThreadTest.RecordingSensors sensors = Shadow.extract(activity.getSystemService(SensorManager.class));
+        sensors.addSensor(ShadowSensor.newInstance(Sensor.TYPE_GYROSCOPE));
+        sensors.addSensor(ShadowSensor.newInstance(Sensor.TYPE_ACCELEROMETER));
+        PreferenceConfiguration prefs = new PreferenceConfiguration();
+        prefs.multiController = false;
+        prefs.onscreenController = true;
+        prefs.sendControllers = true;
+        prefs.gamepadMotionSensors = prefs.gamepadMotionSensorsFallbackToDevice = true;
+        ControllerHandler handler = new ControllerHandler(activity, new RecordingConnection(), null, prefs);
+        handler.handleSetMotionEventState((short) 0, MoonBridge.LI_MOTION_TYPE_GYRO, (short) 100);
+        assertTrue(handler.motion.forwardingDeviceGyro());
+        return handler;
+    }
+
+    @Test public void physicalGyroTakesOverSlotZeroWithoutClaimingThePhoneGyro() {
+        try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
+            ControllerHandler handler = onscreenHandler(activity.get());
+            try {
+                ControllerMotionBridge.MotionListener old = ReflectionHelpers.getField(handler.motion, "onscreenGyroListener");
+                SensorManager padSensors = (SensorManager) Shadow.newInstanceOf("android.hardware.SystemSensorManager");
+                assertNotSame(handler.deviceSensorManager, padSensors);
+                MotionSensorThreadTest.RecordingSensors physical = Shadow.extract(padSensors);
+                physical.addSensor(ShadowSensor.newInstance(Sensor.TYPE_GYROSCOPE));
+                physical.addSensor(ShadowSensor.newInstance(Sensor.TYPE_ACCELEROMETER));
+                ControllerHandler.InputDeviceContext pad = handler.new InputDeviceContext();
+                pad.sensorManager = padSensors;
+                pad.hasJoystickAxes = pad.external = true;
+                handler.inputDeviceContexts.put(7, pad);
+                handler.slots.assignControllerNumberIfNeeded(pad);
+                assertTrue(pad.assignedControllerNumber);
+                assertEquals(0, pad.controllerNumber);
+                assertTrue(old.closed);
+                assertFalse(handler.motion.forwardingDeviceGyro());
+                handler.handleSetMotionEventState((short) 0, MoonBridge.LI_MOTION_TYPE_GYRO, (short) 100);
+                handler.handleSetMotionEventState((short) 0, MoonBridge.LI_MOTION_TYPE_ACCEL, (short) 100);
+                assertTrue(physical.hasListener(pad.gyroListener));
+                assertFalse(handler.motion.forwardingDeviceGyro());
+                handler.handleSetMotionEventState((short) 0, MoonBridge.LI_MOTION_TYPE_GYRO, (short) 0);
+                assertNull(pad.gyroListener);
+                assertTrue(physical.hasListener(pad.accelListener));
+                assertFalse(handler.motion.forwardingDeviceGyro());
+            } finally {
+                handler.destroy();
+            }
+        }
+    }
+
+    @Test public void zeroDemandAndDestroyCloseOnscreenListenersEvenAfterEligibilityChanges() {
+        try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
+            ControllerHandler handler = onscreenHandler(activity.get());
+            MotionSensorThreadTest.RecordingSensors sensors = Shadow.extract(handler.deviceSensorManager);
+            ControllerMotionBridge.MotionListener active;
+            try {
+                handler.prefConfig.onscreenController = false;
+                handler.handleSetMotionEventState((short) 0, MoonBridge.LI_MOTION_TYPE_GYRO, (short) 0);
+                assertFalse(handler.motion.forwardingDeviceGyro());
+                handler.prefConfig.onscreenController = true;
+                handler.disableSensors();
+                handler.enableSensors();
+                assertFalse(handler.motion.forwardingDeviceGyro());
+                handler.handleSetMotionEventState((short) 0, MoonBridge.LI_MOTION_TYPE_GYRO, (short) 100);
+                active = ReflectionHelpers.getField(handler.motion, "onscreenGyroListener");
+                assertTrue(sensors.hasListener(active));
+            } finally {
+                handler.destroy();
+            }
+            assertTrue(active.closed);
+            assertFalse(sensors.hasListener(active));
+            assertFalse(handler.motion.forwardingDeviceGyro());
         }
     }
 }

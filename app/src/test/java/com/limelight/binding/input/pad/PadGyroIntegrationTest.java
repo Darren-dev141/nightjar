@@ -294,13 +294,22 @@ public class PadGyroIntegrationTest extends ModernControllerHarness {
         press(button, MotionEvent.ACTION_UP);
         press(button, MotionEvent.ACTION_DOWN);
         turn();
+        post(listener(), -1);
         handler.disableSensors();
-        ShadowLooper.idleMainLooper();
-        assertNull(listener());
-        assertEquals(0, last()[3]);
         handler.enableSensors();
         ShadowLooper.idleMainLooper();
         assertNull(listener());
+        assertEquals(0, last()[3]);
+        press(button, MotionEvent.ACTION_UP);
+        press(button, MotionEvent.ACTION_DOWN);
+        turn();
+        assertEquals(16383, last()[3]);
+        post(listener(), -1);
+        handler.setInputEnabled(false);
+        handler.setInputEnabled(true);
+        ShadowLooper.idleMainLooper();
+        assertNull(listener());
+        assertEquals(0, last()[3]);
     }
 
     @Test public void absentSensorExplainsWhyAndLeavesTouchAlone() {

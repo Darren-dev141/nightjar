@@ -57,21 +57,25 @@ public final class TouchGyroSensor {
     }
 
     private boolean playing() {
-        return visible && handler.motion.localAim == this && !handler.stopped && handler.inputEnabled && handler.sensorsEnabled
+        return visible && handler.motion.localAim == this && !handler.stopped && handler.inputEnabled
+                && handler.sensorsEnabled && handler.padCapture == null
                 && allowed.getAsBoolean() && (!stick || handler.conn.canSendControllerInput())
                 && view.isShown() && view.getDisplay() != null;
     }
 
+    void cancel() {
+        held.clear();
+        stop();
+    }
+
     public void refresh() {
         if (!playing()) {
-            held.clear();
-            stop();
+            cancel();
             return;
         }
         int rotation = view.getDisplay().getRotation();
         if (listener != null && listener.rotation != rotation) {
-            held.clear();
-            stop();
+            cancel();
         }
         if (!always && held.isEmpty()) {
             stop();
