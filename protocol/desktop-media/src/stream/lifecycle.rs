@@ -256,7 +256,12 @@ impl Streaming {
                 .as_ref()
                 .map_or(wlan::Status::Inactive, wlan::StreamingMode::status);
         }
-        let direct_motion = direct_motion::DirectMotion::new(session.input_handle(), facts.touch);
+        // iOS uses the touch engine even when the PC lacks native touch.
+        // Its synthetic mouse events must also stay out of the direct filter.
+        let direct_motion = direct_motion::DirectMotion::new(
+            session.input_handle(),
+            facts.touch || cfg!(target_os = "ios"),
+        );
         let warp_presenter = facts.frame_warp.clone().map(|warp| {
             if facts.fps > 0 {
                 warp.set_fps(facts.fps as f32);

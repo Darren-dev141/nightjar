@@ -13,7 +13,7 @@ const ASKED: Duration = Duration::from_millis(500);
 /// been its target. The PC says nothing new about such a field, and a tap elsewhere lowers it.
 const SETTLED: Duration = Duration::from_millis(350);
 
-/// A tap's longest time, and the farthest its finger moves, in parts of the window.
+/// Limits for a pen or mouse click. Fingers use the shared touch engine.
 const TAP: (Duration, f32) = (Duration::from_millis(400), 0.02);
 
 #[derive(Default)]
@@ -24,15 +24,16 @@ pub(super) struct IosFocus {
     rect: Option<FieldRect>,
     /// A tap inside the current editor, retained while typing even after ASKED expires.
     caret: Option<f32>,
+    finger: Option<Target>,
     press: Option<Press>,
     tap: Option<(Instant, Target)>,
 }
 
 #[derive(PartialEq)]
 enum Source {
-    Finger(u64),
     Pen(SDL_PenID),
     Mouse(SDL_MouseID),
+    RelativeMouse(SDL_MouseID, (u64, u64)),
 }
 
 struct Press {
@@ -133,20 +134,12 @@ impl TextField {
     }
 
     /// The start point uses the very same (already unflipped) viewport as host input.
-    /// Wait for release so a drag or pinch cannot dismiss or raise the keyboard.
-    pub fn finger(
-        &mut self,
-        kind: SDL_EventType,
-        id: u64,
-        point: (f32, f32),
-        vp: VideoViewport,
-        mode: TouchMode,
-    ) {
+    /// The touch engine decides on release whether this contact was a tap.
+    pub fn finger_down(&mut self, point: (f32, f32), vp: VideoViewport, mode: TouchMode) {
         let (x, y) = point;
-        if mode == TouchMode::Off {
-            return self.cancel_tap();
-        }
-        self.contact(kind, Source::Finger(id), point, || match mode {
+        self.cancel_tap();
+        self.ios.finger = Some(match mode {
+            TouchMode::Off => return,
             TouchMode::Direct | TouchMode::MultiTouch => {
                 if x < vp.x || x > vp.x + vp.w || y < vp.y || y > vp.y + vp.h {
                     Target::Letterbox
@@ -157,6 +150,28 @@ impl TextField {
             }
             _ => Target::Relative,
         });
+    }
+
+    pub fn finger_up(&mut self, single_tap: bool) {
+        if let Some(target) = self.ios.finger.take().filter(|_| single_tap) {
+            self.tapped(target);
+        }
+    }
+
+    /// Captured movement has no absolute target. Either the SDL filter or
+    /// the event loop may have sent a drag between the two button events.
+    pub fn relative_mouse(&mut self, kind: SDL_EventType, id: SDL_MouseID, moves: (u64, u64)) {
+        let source = Source::RelativeMouse(id, moves);
+        if kind == SDL_EVENT_MOUSE_BUTTON_UP
+            && self.ios.press.as_ref().is_some_and(|p| {
+                matches!(p.source, Source::RelativeMouse(held, _) if held == id)
+                    && p.source != source
+            })
+        {
+            self.ios.press = None;
+            return;
+        }
+        self.contact(kind, source, (0.0, 0.0), || Target::Relative);
     }
 
     pub(in crate::stream) fn mouse(
@@ -200,11 +215,9 @@ impl TextField {
         point: (f32, f32),
         target: impl FnOnce() -> Target,
     ) {
-        if matches!(
-            kind,
-            SDL_EVENT_FINGER_DOWN | SDL_EVENT_PEN_DOWN | SDL_EVENT_MOUSE_BUTTON_DOWN
-        ) {
+        if matches!(kind, SDL_EVENT_PEN_DOWN | SDL_EVENT_MOUSE_BUTTON_DOWN) {
             self.ios.tap = None;
+            self.ios.finger = None;
             if self.ios.press.take().is_none() {
                 self.ios.press = Some(Press {
                     source,
@@ -218,26 +231,25 @@ impl TextField {
         let Some(press) = self.ios.press.as_ref().filter(|p| p.source == source) else {
             return;
         };
-        if matches!(
-            kind,
-            SDL_EVENT_FINGER_CANCELED | SDL_EVENT_PEN_PROXIMITY_OUT
-        ) || press.since.elapsed() >= TAP.0
+        if kind == SDL_EVENT_PEN_PROXIMITY_OUT
+            || press.since.elapsed() >= TAP.0
             || (point.0 - press.start.0)
                 .abs()
                 .max((point.1 - press.start.1).abs())
                 >= TAP.1
         {
             self.ios.press = None;
-        } else if matches!(
-            kind,
-            SDL_EVENT_FINGER_UP | SDL_EVENT_PEN_UP | SDL_EVENT_MOUSE_BUTTON_UP
-        ) {
+        } else if matches!(kind, SDL_EVENT_PEN_UP | SDL_EVENT_MOUSE_BUTTON_UP) {
             let target = press.target;
             self.ios.press = None;
-            self.ios.tap = Some((Instant::now(), target));
-            if self.ios.rect.is_some() && !matches!(target, Target::Relative) {
-                self.ask_for(target);
-            }
+            self.tapped(target);
+        }
+    }
+
+    fn tapped(&mut self, target: Target) {
+        self.ios.tap = Some((Instant::now(), target));
+        if self.ios.rect.is_some() && !matches!(target, Target::Relative) {
+            self.ask_for(target);
         }
     }
 
@@ -259,6 +271,7 @@ impl TextField {
     }
 
     pub fn cancel_tap(&mut self) {
+        self.ios.finger = None;
         self.ios.press = None;
         self.ios.tap = None;
     }

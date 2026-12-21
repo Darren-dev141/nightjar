@@ -446,6 +446,19 @@ impl Streaming {
                         if let Some(button) =
                             mouse_button_code(b.button, self.settings.mouse_nav_buttons)
                         {
+                            #[cfg(target_os = "ios")]
+                            if button == mouse_button::LEFT
+                                && self.captured
+                                && self.focused
+                                && self.follows_pointer()
+                            {
+                                // The filter already sent this captured click to the PC.
+                                self.text_field.relative_mouse(
+                                    kind,
+                                    b.which,
+                                    self.direct_motion.counts(),
+                                );
+                            }
                             reconcile_sent_press(
                                 &mut self.mouse_down,
                                 button,
@@ -502,12 +515,20 @@ impl Streaming {
                         return;
                     }
                     #[cfg(target_os = "ios")]
-                    if self.absolute && button == mouse_button::LEFT && self.follows_pointer() {
-                        let map = self.pointer_map(window, renderer);
-                        self.text_field.mouse(kind, b.which, b.x, b.y, &map);
-                        if b.down {
-                            // The picture can pan under a stationary pointer.
-                            self.send_absolute_position(map.reference(b.x, b.y));
+                    if button == mouse_button::LEFT && self.follows_pointer() {
+                        if self.absolute {
+                            let map = self.pointer_map(window, renderer);
+                            self.text_field.mouse(kind, b.which, b.x, b.y, &map);
+                            if b.down {
+                                // The picture can pan under a stationary pointer.
+                                self.send_absolute_position(map.reference(b.x, b.y));
+                            }
+                        } else {
+                            self.text_field.relative_mouse(
+                                kind,
+                                b.which,
+                                self.direct_motion.counts(),
+                            );
                         }
                     }
                     if b.down {
@@ -538,6 +559,14 @@ impl Streaming {
                         return;
                     }
                     let f = event.tfinger;
+                    #[cfg(target_os = "ios")]
+                    // The native mouse and supported pens have their own input
+                    // paths. SDL's synthetic copies would generate a second click.
+                    if f.touchID == SDL_MOUSE_TOUCHID
+                        || (f.touchID == SDL_PEN_TOUCHID && self.facts.touch)
+                    {
+                        return;
+                    }
                     let mut fallback = None;
                     let mut flipped_touch = None;
                     // Ignore indirect touch devices (e.g. macOS Force Touch trackpads); only direct
@@ -653,20 +682,11 @@ impl Streaming {
                         }
                         let (fx, fy) = flipped_touch.unwrap_or((f.x, f.y));
                         #[cfg(target_os = "ios")]
-                        // SDL synthesizes fingers for both native pointing devices.
-                        if self.facts.text_input
+                        if kind == SDL_EVENT_FINGER_DOWN
+                            && self.facts.text_input
                             && self.settings.keyboard_follows_text_fields
-                            && !((f.touchID == SDL_MOUSE_TOUCHID
-                                || (f.touchID == SDL_PEN_TOUCHID && self.facts.touch))
-                                && self.follows_pointer())
                         {
-                            self.text_field.finger(
-                                kind,
-                                f.fingerID.0,
-                                (fx, fy),
-                                vp,
-                                touch_cfg.mode,
-                            );
+                            self.text_field.finger_down((fx, fy), vp, touch_cfg.mode);
                         }
                         let now_ms = self.started.elapsed().as_millis() as u64;
                         let mut actions = std::mem::take(&mut self.mobile.touch_actions_scratch);
@@ -690,15 +710,19 @@ impl Streaming {
                                 vp,
                                 &mut actions,
                             ),
-                            _ => self.mobile.touch_sm.finger_up(
-                                f.fingerID.0,
-                                fx,
-                                fy,
-                                now_ms,
-                                kind == SDL_EVENT_FINGER_CANCELED,
-                                &touch_cfg,
-                                &mut actions,
-                            ),
+                            _ => {
+                                let _single_tap = self.mobile.touch_sm.finger_up(
+                                    f.fingerID.0,
+                                    fx,
+                                    fy,
+                                    now_ms,
+                                    kind == SDL_EVENT_FINGER_CANCELED,
+                                    &touch_cfg,
+                                    &mut actions,
+                                );
+                                #[cfg(target_os = "ios")]
+                                self.text_field.finger_up(_single_tap);
+                            }
                         }
                         if !actions.is_empty() {
                             #[cfg(target_os = "ios")]

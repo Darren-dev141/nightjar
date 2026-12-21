@@ -598,7 +598,8 @@ impl TouchStateMachine {
         }
     }
 
-    /// Handles a finger-up or finger-canceled event.
+    /// Handles a finger-up or finger-canceled event. Returns true only for the
+    /// release that completes a single-finger tap in an enabled mode.
     #[allow(clippy::too_many_arguments)]
     pub fn finger_up(
         &mut self,
@@ -609,14 +610,14 @@ impl TouchStateMachine {
         canceled: bool,
         config: &TouchConfig,
         out: &mut Vec<TouchAction>,
-    ) {
+    ) -> bool {
         let removed = self
             .fingers
             .iter()
             .position(|f| f.id == id)
             .map(|i| self.fingers.remove(i));
         let Some(finger) = removed else {
-            return;
+            return false;
         };
 
         let mode = Self::effective_mode(config);
@@ -684,9 +685,12 @@ impl TouchStateMachine {
                 self.vel_x = 0.0;
                 self.vel_y = 0.0;
             }
+            let single_tap = was_quick_tap && self.peak_fingers == 1 && mode != TouchMode::Off;
             self.peak_fingers = 0;
             self.gesture_moved = false;
+            return single_tap;
         }
+        false
     }
 
     fn emit_pointer_delta(

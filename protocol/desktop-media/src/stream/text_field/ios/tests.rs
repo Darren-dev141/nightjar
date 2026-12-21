@@ -4,7 +4,7 @@ use super::super::tests::notice;
 use super::*;
 use crate::config::Settings;
 use crate::stream::mobile_runtime::{MobileRuntime, SafeInsets};
-use nightjar_policy::touch_modes::{TouchAction, TouchConfig};
+use nightjar_policy::touch_modes::{FingerTapAction, TouchAction, TouchConfig, TouchStateMachine};
 
 fn field(serial: u32, top: u16, bottom: u16) -> TextInputNotice {
     TextInputNotice {
@@ -20,15 +20,8 @@ fn field(serial: u32, top: u16, bottom: u16) -> TextInputNotice {
 }
 
 fn tap(f: &mut TextField, point: (f32, f32)) {
-    for kind in [SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_UP] {
-        f.finger(
-            kind,
-            1,
-            point,
-            VideoViewport::default(),
-            TouchMode::MultiTouch,
-        );
-    }
+    f.finger_down(point, VideoViewport::default(), TouchMode::MultiTouch);
+    f.finger_up(true);
 }
 
 #[test]
@@ -111,24 +104,12 @@ fn an_outside_release_cancels_even_a_search_hold_that_started_mid_tap() {
     tap(&mut f, (0.5, 0.8));
     f.started = f.focused;
     let before = f.pan_target(200.0);
-    f.finger(
-        SDL_EVENT_FINGER_DOWN,
-        1,
-        (0.5, 0.2),
-        VideoViewport::default(),
-        TouchMode::Direct,
-    );
+    f.finger_down((0.5, 0.2), VideoViewport::default(), TouchMode::Direct);
     n.kind = NoticeKind::Lower;
     n.serial += 1;
     f.notice_ios(&n, true, true);
     assert!(f.held(false).is_some() && f.pan_target(200.0) == before);
-    f.finger(
-        SDL_EVENT_FINGER_UP,
-        1,
-        (0.5, 0.2),
-        VideoViewport::default(),
-        TouchMode::Direct,
-    );
+    f.finger_up(true);
     assert!(f.held(false).is_none() && f.pan_target(200.0).is_none());
 }
 
@@ -168,7 +149,28 @@ fn letterbox_drags_cancellations_and_pinches_do_not_request_a_keyboard() {
         h: 0.5,
         ..Default::default()
     };
-    let mut event = |kind, id, y| f.finger(kind, id, (0.5, y), vp, TouchMode::Direct);
+    let cfg = TouchConfig {
+        mode: TouchMode::Direct,
+        ..Default::default()
+    };
+    let mut sm = TouchStateMachine::default();
+    let mut actions = Vec::new();
+    let mut event = |kind, id, y| match kind {
+        SDL_EVENT_FINGER_DOWN => {
+            f.finger_down((0.5, y), vp, cfg.mode);
+            sm.finger_down(id, 0.5, y, 0, &cfg, vp, &mut actions);
+        }
+        SDL_EVENT_FINGER_MOTION => sm.finger_move(id, 0.5, y, 20, &cfg, vp, &mut actions),
+        _ => f.finger_up(sm.finger_up(
+            id,
+            0.5,
+            y,
+            50,
+            kind == SDL_EVENT_FINGER_CANCELED,
+            &cfg,
+            &mut actions,
+        )),
+    };
     event(SDL_EVENT_FINGER_DOWN, 1, 0.3);
     event(SDL_EVENT_FINGER_MOTION, 1, 0.5);
     event(SDL_EVENT_FINGER_UP, 1, 0.3);
@@ -180,10 +182,67 @@ fn letterbox_drags_cancellations_and_pinches_do_not_request_a_keyboard() {
     event(SDL_EVENT_FINGER_UP, 1, 0.3);
     assert!(f.ios.tap.is_none());
     f.notice_ios(&field(1, 0, 18000), false, true);
-    for kind in [SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_UP] {
-        f.finger(kind, 1, (0.5, 0.1), vp, TouchMode::Direct);
-    }
+    f.finger_down((0.5, 0.1), vp, TouchMode::Direct);
+    f.finger_up(true);
     assert!(!f.is_focused(), "a letterbox tap is not a tap at y=0");
+}
+
+#[test]
+fn trackpad_reopens_only_after_a_single_click_from_the_touch_engine() {
+    let cfg = TouchConfig {
+        mode: TouchMode::Trackpad,
+        three_finger_tap: FingerTapAction::None,
+        ..Default::default()
+    };
+    let vp = VideoViewport::default();
+    for (count, duration, clicks) in [(1, 300, false), (3, 80, false), (1, 80, true)] {
+        let mut f = TextField::default();
+        f.notice_ios(&field(1, 10000, 30000), false, true);
+        let mut sm = TouchStateMachine::default();
+        let mut actions = Vec::new();
+        for id in 1..=count {
+            f.finger_down((0.5, 0.4), vp, cfg.mode);
+            sm.finger_down(id, 0.5, 0.4, 0, &cfg, vp, &mut actions);
+        }
+        for id in (1..=count).rev() {
+            f.finger_up(sm.finger_up(id, 0.5, 0.4, duration, false, &cfg, &mut actions));
+        }
+        assert_eq!(
+            actions
+                .iter()
+                .any(|a| matches!(a, TouchAction::MouseButton { pressed: true, .. })),
+            clicks
+        );
+        assert_eq!(f.ios.tap.is_some(), clicks);
+        if let Some((at, _)) = f.ios.tap.as_mut() {
+            *at -= SETTLED;
+        }
+        f.settle();
+        assert_eq!(f.is_focused(), clicks);
+    }
+}
+
+#[test]
+fn captured_click_accepts_a_raise_and_reopens_a_dismissed_field_but_ignores_drags() {
+    let mut f = TextField::default();
+    let mouse = SDL_MouseID(7);
+    let click = |f: &mut TextField, start, end| {
+        f.relative_mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, mouse, start);
+        f.relative_mouse(SDL_EVENT_MOUSE_BUTTON_UP, mouse, end);
+    };
+    click(&mut f, (10, 0), (10, 0));
+    f.notice_ios(&field(1, 10000, 30000), false, true);
+    assert!(f.is_focused());
+    f.put_away();
+    // Both the SDL filter and the main loop can deliver relative motion.
+    for end in [(11, 0), (10, 1)] {
+        click(&mut f, (10, 0), end);
+        assert!(f.ios.tap.is_none());
+    }
+    click(&mut f, (11, 1), (11, 1));
+    f.ios.tap.as_mut().unwrap().0 -= SETTLED;
+    f.settle();
+    assert!(f.is_focused());
 }
 
 #[test]
