@@ -132,6 +132,9 @@ impl session_page::Api for HostClientPage {
     fn server_id(&self) -> &str {
         &self.1
     }
+    fn server_info_id(&self) -> Result<String, Error> {
+        Ok(self.0.server_info_https()?.unique_id)
+    }
     fn capabilities(&self) -> Result<Capabilities, Error> {
         self.0.native_capabilities()
     }
