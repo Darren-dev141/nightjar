@@ -15,7 +15,7 @@ pub use nightjar_policy::hosts::{
 #[serde(default)]
 pub struct HostRecord {
     pub pace: Option<PaceCalibration>,
-    /// The host's `uniqueid`; empty until the host answered once.
+    /// Local registry key. Use [`Self::server_id`] for serverinfo comparisons.
     pub unique_id: String,
     pub name: String,
     /// A name chosen on this device. The PC's own `name` keeps following what it reports.
@@ -107,6 +107,22 @@ impl PaceCalibration {
 }
 
 impl HostRecord {
+    pub fn server_id(&self) -> &str {
+        nightjar_policy::hosts::server_id(&self.unique_id, &self.extra)
+    }
+
+    /// Require the saved service's exact wire identity before using a paired response.
+    pub fn check_server_id(&self, id: &str) -> Result<(), String> {
+        if id.is_empty() || self.server_id() != id {
+            return Err(crate::strings::tr("A different PC answered at this address.").to_owned());
+        }
+        Ok(())
+    }
+
+    pub fn set_host_key(&mut self, key: String, id: &str) {
+        nightjar_policy::hosts::set_host_key(&mut self.unique_id, &mut self.extra, key, id);
+    }
+
     /// Whether there is a MAC to wake the PC by: serverinfo's, one its `/wake` listed, or one the
     /// user added. Every wake gate asks this.
     pub fn can_wake(&self) -> bool {

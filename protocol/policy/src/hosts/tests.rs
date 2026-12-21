@@ -5,6 +5,15 @@ use super::*;
 use crate::http::{HostCapabilities, ServerInfo};
 
 #[test]
+fn only_a_matching_marker_and_nonzero_final_suffix_identify_a_sibling() {
+    let extra = std::collections::BTreeMap::from([("nightjar_sibling_of".into(), "pc#1".into())]);
+    assert_eq!(server_id("pc#1#65535", &extra), "pc#1");
+    for key in ["pc#1", "pc#1#", "pc#1#0", "pc#1#65536", "pc#1#x", "PC#1#2"] {
+        assert_eq!(server_id(key, &extra), key);
+    }
+}
+
+#[test]
 fn pinned_address_round_trips_ipv4_and_ipv6() {
     let v4 = EndpointSlot::new("192.168.1.20", 47989).unwrap();
     let encoded = PinnedAddress::format(&v4);
