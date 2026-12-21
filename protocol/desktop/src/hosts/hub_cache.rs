@@ -33,7 +33,7 @@ pub(super) fn migrate_host_caches<'a>(
     if store.is_read_only() {
         return;
     }
-    let mut groups = BTreeMap::<String, Vec<_>>::new();
+    let mut groups = BTreeMap::<_, Vec<_>>::new();
     for pc in records {
         let key = &pc.unique_id;
         if key.is_empty() || key != pc.server_id() {
@@ -49,19 +49,32 @@ pub(super) fn migrate_host_caches<'a>(
                 }
             })
             .collect();
-        groups
-            .entry(old_name.to_ascii_lowercase())
-            .or_default()
-            .push((pc, old_name));
+        let old = store.dir().join("hub").join(old_name);
+        let Ok(meta) = std::fs::symlink_metadata(&old) else {
+            continue;
+        };
+        if !meta.is_dir() {
+            continue;
+        }
+        // Case variants can be separate folders even on the same platform.
+        #[cfg(unix)]
+        let identity = {
+            use std::os::unix::fs::MetadataExt;
+            (meta.dev(), meta.ino())
+        };
+        #[cfg(not(unix))]
+        let Ok(identity) = old.canonicalize() else {
+            continue;
+        };
+        groups.entry(identity).or_default().push((pc, old));
     }
     for group in groups.into_values() {
         let shared = group.len() > 1;
-        for (pc, name) in group {
-            let old = store.dir().join("hub").join(name);
-            if !std::fs::symlink_metadata(&old).is_ok_and(|m| m.is_dir()) {
-                continue;
-            }
-            let marker = old.join("ambiguous-owner");
+        for (pc, old) in group {
+            let key = &pc.unique_id;
+            let target = host_dir(store.dir(), key);
+            // Write next to the new cache. The legacy folder may be read-only.
+            let marker = target.with_added_extension("shared");
             if shared {
                 // Removing one PC later must not release another PC's queued writes.
                 if let Err(e) = std::fs::File::create_new(marker)
@@ -71,8 +84,6 @@ pub(super) fn migrate_host_caches<'a>(
                 }
                 continue;
             }
-            let key = &pc.unique_id;
-            let target = host_dir(store.dir(), key);
             if pc.server_certificate.is_some()
                 && matches!(target.try_exists(), Ok(false))
                 && matches!(marker.try_exists(), Ok(false))
@@ -386,7 +397,28 @@ mod tests {
             }];
             write_json(&old.join("snapshot.json"), &snap).unwrap();
             write_json(&old.join("outbox.json"), &outbox).unwrap();
+            let other_dir = dir.join("hub").join(other);
+            if !other_dir.try_exists().unwrap() {
+                let second = HubSnapshot {
+                    host_unique_id: other.into(),
+                    ..Default::default()
+                };
+                let mut second_edits = outbox.clone();
+                second_edits.push(outbox[0].clone());
+                write_json(&other_dir.join("snapshot.json"), &second).unwrap();
+                write_json(&other_dir.join("outbox.json"), &second_edits).unwrap();
+                migrate_host_caches(&store, [&a, &b]);
+                assert_eq!(load_host_cache(&dir, id).outbox, outbox);
+                assert_eq!(load_host_cache(&dir, other).outbox, second_edits);
+                continue;
+            }
+            let original = old.metadata().unwrap().permissions();
+            let mut read_only = original.clone();
+            read_only.set_readonly(true);
+            std::fs::set_permissions(&old, read_only).unwrap();
             migrate_host_caches(&store, [&a, &b]);
+            std::fs::set_permissions(&old, original).unwrap();
+            assert!(host_dir(&dir, id).with_added_extension("shared").is_file());
             migrate_host_caches(&store, [&a]);
             assert!(load_host_cache(&dir, id).outbox.is_empty());
             assert!(load_host_cache(&dir, other).outbox.is_empty());
