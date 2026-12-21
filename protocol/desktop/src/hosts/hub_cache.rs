@@ -18,17 +18,21 @@ pub struct CachedHub {
 }
 
 fn host_dir(store_dir: &Path, unique_id: &str) -> PathBuf {
-    let safe: String = unique_id
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let folder = if safe.is_empty() { "unknown" } else { &safe };
+    use std::fmt::Write;
+
+    // Keep existing safe directories. Escape other bytes (including '%') so a sibling's
+    // pending writes can never be loaded from the literal ID that used to alias it.
+    let mut folder = String::new();
+    for byte in unique_id.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_') {
+            folder.push(char::from(byte));
+        } else {
+            write!(folder, "%{byte:02X}").unwrap();
+        }
+    }
+    if folder.is_empty() {
+        folder.push_str("unknown");
+    }
     store_dir.join("hub").join(folder)
 }
 
@@ -249,6 +253,14 @@ pub fn clear_host_cache(store_dir: &Path, unique_id: &str) {
 mod tests {
     use super::*;
     use nightjar_core::http::native_api::hub::{ProfileScope, ProfileWrite};
+
+    #[test]
+    fn sibling_cache_cannot_alias_an_existing_literal_id() {
+        let root = Path::new("store");
+        assert_eq!(host_dir(root, "pc_123"), root.join("hub").join("pc_123"));
+        assert_ne!(host_dir(root, "pc#123"), host_dir(root, "pc_123"));
+        assert_ne!(host_dir(root, "pc#123"), host_dir(root, "pc%23123"));
+    }
 
     #[test]
     fn round_trips_snapshot_outbox_cover_etags_and_art_file() {

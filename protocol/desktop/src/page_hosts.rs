@@ -27,7 +27,20 @@ use nightjar_desktop_ui::ui::files::FileHost;
 use crate::hosts::{Host, client_for};
 
 /// Local orphan-rule newtype wrapping [`PooledHostClient`] for UI page worker traits.
-pub struct HostClientPage(pub PooledHostClient);
+pub struct HostClientPage(PooledHostClient, String);
+
+impl HostClientPage {
+    fn new(
+        identity: &Arc<ClientIdentity>,
+        record: &crate::config::HostRecord,
+        address: &str,
+    ) -> Result<Self, String> {
+        Ok(Self(
+            client_for(identity, record, address)?,
+            record.server_id().to_owned(),
+        ))
+    }
+}
 
 impl CoopSource for HostClientPage {
     fn coop(&self) -> Result<Coop, Error> {
@@ -117,7 +130,9 @@ impl RemoteProbe for HostClientPage {
 
 impl session_page::Api for HostClientPage {
     fn capabilities(&self) -> Result<Capabilities, Error> {
-        self.0.native_capabilities()
+        let caps = self.0.native_capabilities()?;
+        crate::config::verify_server_id(&self.1, &caps.host.unique_id)?;
+        Ok(caps)
     }
     fn session(&self) -> Result<Session, Error> {
         HostClient::session(&self.0)
@@ -138,7 +153,9 @@ impl session_page::Api for HostClientPage {
 
 impl FileHost for HostClientPage {
     fn capabilities(&self) -> Result<NativeCapabilities, Error> {
-        self.0.native_capabilities_with_files()
+        let caps = self.0.native_capabilities_with_files()?;
+        crate::config::verify_server_id(&self.1, &caps.capabilities.host.unique_id)?;
+        Ok(caps)
     }
 
     fn list(&self) -> Result<FileList, FileError> {
@@ -173,9 +190,7 @@ fn page_client(
     host: &Host,
 ) -> Result<HostClientPage, String> {
     match identity {
-        Some(identity) => {
-            client_for(identity, &host.record, host.connect_address()).map(HostClientPage)
-        }
+        Some(identity) => HostClientPage::new(identity, &host.record, host.connect_address()),
         None => Err(
             tr("Nightjar has no client identity yet. Restart Nightjar and try again.").to_owned(),
         ),
@@ -197,7 +212,7 @@ pub fn start_check(
         Ok(client) => remote.start(
             host.id,
             Arc::new(client),
-            host.record.unique_id.clone(),
+            host.record.server_id().to_owned(),
             waker,
         ),
         Err(error) => remote.fail(host.id, error),
@@ -313,7 +328,7 @@ pub fn open_session_page(
     let record = streaming.plan.record.clone();
     let address = record.address.clone();
     let page = session_page::Page::open(
-        move || client_for(&identity, &record, &address).map(HostClientPage),
+        move || HostClientPage::new(&identity, &record, &address),
         waker,
     );
     if let Some(exit) = pending_exit {
@@ -539,7 +554,7 @@ mod tests {
                 })
                 .expect("a paired host at that address");
         let page = session_page::Page::open(
-            move || client_for(&identity, &record, &address).map(HostClientPage),
+            move || HostClientPage::new(&identity, &record, &address),
             Arc::new(|| {}),
         );
         until("the first answers", || {

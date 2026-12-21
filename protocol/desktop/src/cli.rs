@@ -767,12 +767,18 @@ pub fn run_list(list: &List, store: &crate::config::Store) -> i32 {
     match list_apps_from_addresses(&addresses, &record.address, |address| {
         let client = crate::hosts::client_for(&identity, record, address)
             .map_err(|why| (why, LIST_NO_PC))?;
+        let info = client
+            .server_info_https()
+            .map_err(|e| list_error(&e, &list.host))?;
+        record
+            .check_server_id(&info.unique_id)
+            .map_err(|why| (why, LIST_NO_PC))?;
         if list.verbose && !announced_loading {
             announced_loading = true;
             let _ = out.write_all(b"Loading app list...\n");
         }
         client
-            .app_list(&nightjar_core::http::HostCapabilities::UNKNOWN)
+            .app_list(&info.capabilities)
             .map_err(|e| list_error(&e, &list.host))
     }) {
         Ok(apps) => {

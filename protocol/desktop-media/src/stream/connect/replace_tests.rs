@@ -516,6 +516,23 @@ fn only_the_launch_the_user_answered_confirms_the_replace() {
 }
 
 #[test]
+fn sibling_launch_keeps_the_local_key_but_rejects_it_as_a_server_id() {
+    let mut plan = launch_plan();
+    plan.record.set_host_key("uid#123".into(), "uid");
+    assert_eq!(recent_game(&plan).unwrap().host, "uid#123");
+    plan.info.unique_id = "uid#123".into();
+    let shared = Shared::new(Arc::new(|| {}), 2);
+    let Err(error) = connect(&mut plan, shared, &Interrupt::default()) else {
+        panic!("a different PC cannot start the stream");
+    };
+    assert!(!error.retryable);
+    assert_eq!(
+        error.message,
+        tr("A different PC answered at this address.")
+    );
+}
+
+#[test]
 fn microphone_only_reconnects_minimized_and_is_no_recent_game() {
     let mut plan = launch_plan();
     plan.record.unique_id = "uid".into();
