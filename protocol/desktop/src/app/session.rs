@@ -22,6 +22,7 @@ impl App {
         self.session_locked = false;
         self.lock_mic_was_muted = false;
         self.ui_feedback.suspend_for_stream();
+        self.work.set_stream_audio_suppressed(true);
         ui::feedback_hook::set_stream_active(&self.gui.ctx, true);
         self.overlay = StreamOverlay::default();
         // Discard any launcher-side SC26 trackpad deltas and cancel any held launcher click state

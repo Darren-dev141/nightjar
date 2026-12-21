@@ -286,6 +286,24 @@ public class UnusedSettingTagsTest {
             assertEquals("Not used with Immediate", reason(SettingRules.FRACTIONAL_VSYNC));
             assertEquals("Not used with Immediate", reason(SettingRules.PHASE_LOCK));
 
+            // Unlocked FPS above reported display refresh forces HostFrameClock, bypassing Immediate/Fast V-Sync.
+            screenAt(60f);
+            prefs.edit()
+                    .putBoolean(PreferenceConfiguration.UNLOCK_FPS_STRING, true)
+                    .putString(PreferenceConfiguration.FPS_PREF_STRING, "120")
+                    .commit();
+            assertEquals("Not used with Show all frame rates", reason(key));
+            prefs.edit().putString(key, "fast_vsync").commit();
+            assertEquals("Not used with Show all frame rates", reason(key));
+            prefs.edit().putString(key, "host_timing").commit();
+            assertNull("Follow PC frame timing stays active with unlocked FPS", reason(key));
+            prefs.edit()
+                    .putBoolean(PreferenceConfiguration.UNLOCK_FPS_STRING, false)
+                    .putString(PreferenceConfiguration.FPS_PREF_STRING, "60")
+                    .putString(key, "immediate")
+                    .commit();
+            screenAt(120f);
+
             // Ineligible modes report the exact blocking setting while keeping the saved selection.
             prefs.edit().putString("frame_pacing", "balanced").commit();
             assertEquals("Not used without Lowest latency", reason(key));

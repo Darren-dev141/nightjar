@@ -112,6 +112,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     // Guarded by reconfigure.vulkanRateLock. A rate can arrive before start or during cleanup.
     private boolean mediaClockConfigured;
     private boolean mediaClockSync;
+    private float lastHostClockMaxHz;
+    private boolean lastHostClockAdaptive;
+    private boolean lastHostClockSync;
+    private boolean lastHostClockTrackContentRate;
     final HostFrameClock hostFrameClock = new HostFrameClock();
     final PresentScheduler presentScheduler = new PresentScheduler(hostFrameClock);
     final DecoderQueuePolicy.Residency residency = new DecoderQueuePolicy.Residency();
@@ -643,6 +647,18 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
     }
 
+    /**
+     * Re-evaluates HostFrameClock only when Follow PC frame timing is selected, so Standard mode
+     * (including VRR or unlocked FPS above refresh) never restarts an existing clock during
+     * mid-stream Vulkan or upscaler handovers.
+     */
+    void refreshHostFrameClockForRendererChangeLocked() {
+        if (prefs == null || prefs.lowLatencyReleaseMode != PreferenceConfiguration.LOW_LATENCY_RELEASE_HOST_TIMING) {
+            return;
+        }
+        refreshHostFrameClockLocked();
+    }
+
     private void configureHostFrameClockLocked(boolean trackContentRate, boolean clockSync) {
         float reportedDisplayMaxHz = reportedDisplayMaxRefreshRate();
         int targetFpsMilliHz = streamFrameRateMilliHz > 0
@@ -663,6 +679,17 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
         boolean hostClockAdaptive = DisplayFrameRatePolicy.hostClockAdaptive(
                 adaptive, prefs.unlockFps, targetFpsMilliHz, reportedDisplayMaxHz);
+        float clockMaxHz = hostFrameTimes ? Math.max(maxDisplayRefreshRate(), targetFpsMilliHz / 1000f) : 0;
+        boolean wantTrack = trackContentRate || hostFrameTimes;
+        boolean wantAdaptive = hostFrameTimes && hostClockAdaptive;
+        if (mediaClockConfigured
+                && this.hostFrameTimes == hostFrameTimes
+                && Float.compare(lastHostClockMaxHz, clockMaxHz) == 0
+                && lastHostClockAdaptive == wantAdaptive
+                && lastHostClockSync == clockSync
+                && lastHostClockTrackContentRate == wantTrack) {
+            return;
+        }
         if (unlockedAboveRefresh && !prefs.vrr) {
             LimeLog.info(String.format(java.util.Locale.US,
                     "Unlock FPS (%.2f fps) exceeds reported display refresh (%.2f Hz); using PC frame times (adaptive jitter)",
@@ -670,12 +697,15 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         } else if (followPcFrameTiming) {
             LimeLog.info("Lowest latency release method: following PC frame timing");
         }
-        float clockMaxHz = hostFrameTimes ? Math.max(maxDisplayRefreshRate(), targetFpsMilliHz / 1000f) : 0;
         // Stop owns and joins the old probe. Never wait for it under the vsync monitor.
         this.hostFrameTimes = false;
         if (mediaClockConfigured) hostFrameClock.stop();
         hostFrameClock.start(clockMaxHz, hostFrameTimes,
-                clockSync, trackContentRate || hostFrameTimes, hostFrameTimes && hostClockAdaptive);
+                clockSync, wantTrack, wantAdaptive);
+        lastHostClockMaxHz = clockMaxHz;
+        lastHostClockAdaptive = wantAdaptive;
+        lastHostClockSync = clockSync;
+        lastHostClockTrackContentRate = wantTrack;
         this.hostFrameTimes = hostFrameTimes;
     }
 

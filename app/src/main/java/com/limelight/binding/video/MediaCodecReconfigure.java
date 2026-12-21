@@ -282,7 +282,7 @@ final class MediaCodecReconfigure {
     void publishVulkanRenderer(VulkanRendererBridge created) {
         synchronized (vulkanRateLock) {
             r.vulkanRenderer = created;
-            r.refreshHostFrameClockLocked();
+            r.refreshHostFrameClockForRendererChangeLocked();
             syncVulkanFrameRateLocked(created);
         }
     }

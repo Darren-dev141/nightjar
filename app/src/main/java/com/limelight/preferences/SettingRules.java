@@ -155,6 +155,10 @@ final class SettingRules {
                 if (!FramePacingChoice.LATENCY.equals(FramePacingChoice.read(prefs))) {
                     return context.getString(R.string.tag_unused_without, context.getString(R.string.pacing_latency));
                 }
+                if (mode != PreferenceConfiguration.LOW_LATENCY_RELEASE_HOST_TIMING
+                        && unlockedExceedsDisplayRefresh(context, prefs)) {
+                    return unusedWith(context, R.string.title_unlock_fps);
+                }
                 if (mode == PreferenceConfiguration.LOW_LATENCY_RELEASE_FAST_VSYNC) {
                     return fastVsyncRefreshReason(context, prefs);
                 }
@@ -241,6 +245,30 @@ final class SettingRules {
             default:
                 return R.string.low_latency_release_standard;
         }
+    }
+
+    /**
+     * Whether {@code checkbox_unlock_fps} requests a frame rate above the active display's
+     * reported max refresh, which forces {@code HostFrameClock} and bypasses Fast V-Sync / Immediate.
+     */
+    private static boolean unlockedExceedsDisplayRefresh(Context context, SharedPreferences prefs) {
+        if (!prefs.getBoolean(PreferenceConfiguration.UNLOCK_FPS_STRING, false)) return false;
+        android.view.Display display = PreferenceConfiguration.activeDisplay(context);
+        if (display == null) return false;
+        int fps, width, height;
+        try {
+            fps = Integer.parseInt(prefs.getString(PreferenceConfiguration.FPS_PREF_STRING, PreferenceConfiguration.DEFAULT_FPS));
+            String resolution = PreferenceConfiguration.streamResolution(context, prefs);
+            width = PreferenceConfiguration.getWidthFromResolutionString(resolution);
+            height = PreferenceConfiguration.getHeightFromResolutionString(resolution);
+        } catch (RuntimeException e) {
+            return false;
+        }
+        if (fps <= 0) return false;
+        float reportedMaxHz = Math.max(
+                DisplayFrameRatePolicy.maxRefreshRate(display, width, height),
+                display.getRefreshRate());
+        return DisplayFrameRatePolicy.unlockedExceedsDisplayRefresh(true, fps * 1000, reportedMaxHz);
     }
 
     /**

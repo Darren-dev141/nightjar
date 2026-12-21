@@ -548,7 +548,7 @@ final class MediaCodecVulkanHelper {
             r.upscaler.close();
             synchronized (r.reconfigure.vulkanRateLock) {
                 r.upscaler = null;
-                r.refreshHostFrameClockLocked();
+                r.refreshHostFrameClockForRendererChangeLocked();
             }
             if (handoverToVulkan || r.stopping) {
                 return;

@@ -796,7 +796,11 @@ impl App {
         let mut state_changed = false;
         // Ending attempts that their workers let go of since the last frame (a stuck one stays):
         // the settings below must see what is still in use, not what ended moments ago.
+        let was_busy = self.attempts.is_busy();
         self.attempts.reap();
+        if was_busy && !self.attempts.is_busy() && self.streaming.is_none() {
+            self.ui_feedback.resume_after_stream();
+        }
         for ended in self.attempts.drain_teardowns() {
             self.push_teardown(ended);
         }
@@ -1427,6 +1431,12 @@ impl App {
                 _ => {}
             }
         }
+        self.work.set_stream_audio_suppressed(
+            ui_feedback::launcher_audio_suppressed(
+                self.streaming.is_some(),
+                self.attempts.is_busy(),
+            ),
+        );
         let work_state_changed = self.work.poll_runtime_with_launcher(&mut self.launcher);
         if work_state_changed {
             state_changed = true;
@@ -1494,7 +1504,11 @@ impl App {
         }
         // A cancelled start's worker may still be inside a call that cannot be stopped; it ends on
         // its own, and a stream it makes late is stopped there.
+        let was_busy = self.attempts.is_busy();
         self.attempts.reap();
+        if was_busy && !self.attempts.is_busy() && self.streaming.is_none() {
+            self.ui_feedback.resume_after_stream();
+        }
         for ended in self.attempts.drain_teardowns() {
             self.push_teardown(ended);
         }
@@ -1819,7 +1833,7 @@ impl App {
             );
         });
         let stream_active =
-            ui_feedback::launcher_audio_suppressed(self.streaming.is_some(), self.attempts.is_connecting());
+            ui_feedback::launcher_audio_suppressed(self.streaming.is_some(), self.attempts.is_busy());
         let launching_stream = commands.iter().any(|cmd| {
             matches!(
                 cmd,

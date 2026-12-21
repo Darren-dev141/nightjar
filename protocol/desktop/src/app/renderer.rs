@@ -1157,15 +1157,16 @@ impl App {
         }
     }
 
-    /// Suspends launcher UI audio before spawning `Connecting::start`, registers the attempt with
-    /// `self.attempts`, and watches its shared device-loss latch through start and asynchronous
-    /// teardown.
+    /// Suspends launcher and Workstation SDL audio before spawning `Connecting::start`, registers
+    /// the attempt with `self.attempts`, and watches its shared device-loss latch through start
+    /// and asynchronous teardown.
     ///
-    /// Releasing the launcher's mono SDL audio stream before the connection worker opens streaming
-    /// audio guarantees SDL3 closes its 2-channel physical playback device first so 5.1/7.1 streams
-    /// open natively at 6 or 8 channels instead of downmixing to stereo (#299).
+    /// Releasing any open mono/stereo SDL audio streams before the connection worker opens
+    /// streaming audio guarantees SDL3 closes its 2-channel physical playback device first so
+    /// 5.1/7.1 streams open natively at 6 or 8 channels instead of downmixing to stereo (#299).
     pub(crate) fn begin_attempt(&mut self, plan: LaunchPlan, stopping: Vec<stream::Teardown>) {
         self.ui_feedback.suspend_for_stream();
+        self.work.set_stream_audio_suppressed(true);
         let connecting = Connecting::start(plan, self.waker.clone(), stopping);
         #[cfg(any(windows, target_os = "linux"))]
         self.recovery.watch_loss(connecting.loss_flag());

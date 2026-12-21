@@ -558,6 +558,9 @@ pub struct WorkCoordinator {
     shortcut_mode: nightjar_desktop_media::workstation::input::WorkShortcutMode,
     local_clipboard_dirty: bool,
     clipboard_upload_route_held: bool,
+    /// Suppresses Workstation's stereo SDL audio sink while a GameStream is connecting or active
+    /// so SDL3 releases the 2-channel physical device before surround GameStream audio opens (#299).
+    stream_audio_suppressed: bool,
     #[cfg(test)]
     drop_trace: Option<Arc<std::sync::Mutex<Vec<&'static str>>>>,
 }
@@ -675,8 +678,19 @@ impl WorkCoordinator {
             shortcut_mode: nightjar_desktop_media::workstation::input::WorkShortcutMode::Smart,
             local_clipboard_dirty: false,
             clipboard_upload_route_held: false,
+            stream_audio_suppressed: false,
             #[cfg(test)]
             drop_trace: None,
+        }
+    }
+
+    /// Suspends or resumes Workstation's stereo SDL playback sink around GameStream sessions.
+    /// When `suppressed` is true, destroys the Work audio stream synchronously so SDL3 closes the
+    /// 2-channel physical playback device before GameStream opens 5.1/7.1 audio (#299).
+    pub(crate) fn set_stream_audio_suppressed(&mut self, suppressed: bool) {
+        self.stream_audio_suppressed = suppressed;
+        if suppressed {
+            self.audio_sink.flush_and_stop();
         }
     }
 
@@ -5362,7 +5376,13 @@ impl WorkCoordinator {
             if !media_fast && rt.poll_webauthn() {
                 state_changed = true;
             }
-            let _ = rt.drain_audio_to_sink(Instant::now(), self.audio_sink.as_mut());
+            if self.stream_audio_suppressed {
+                let mut discarded =
+                    nightjar_desktop_media::workstation::audio::NoopWorkAudioSink::default();
+                let _ = rt.drain_audio_to_sink(Instant::now(), &mut discarded);
+            } else {
+                let _ = rt.drain_audio_to_sink(Instant::now(), self.audio_sink.as_mut());
+            }
             let _ = rt.pump_microphone_from_source(self.mic_source.as_mut());
             if !media_fast {
                 rt.pump_file_transfers();

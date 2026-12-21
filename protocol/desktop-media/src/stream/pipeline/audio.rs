@@ -1493,14 +1493,36 @@ mod drop_tests {
         use std::sync::Condvar;
         use std::time::{Duration, Instant};
 
-        static SDL_AUDIO_LOCK: Mutex<()> = Mutex::new(());
-        let _guard = SDL_AUDIO_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::sdl::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
 
         struct SdlAudioGuard;
         impl Drop for SdlAudioGuard {
             fn drop(&mut self) {
+                // SAFETY: serialized under `sdl::TEST_LOCK`.
                 unsafe {
                     SDL_QuitSubSystem(SDL_INIT_AUDIO);
+                    SDL_ResetHint(SDL_HINT_AUDIO_DRIVER);
+                }
+            }
+        }
+
+        struct PostmixStreamGuard {
+            stream: *mut SDL_AudioStream,
+            devid: SDL_AudioDeviceID,
+        }
+        impl Drop for PostmixStreamGuard {
+            fn drop(&mut self) {
+                // SAFETY: clears postmix callback and destroys stream (stopping device thread)
+                // before `capture` drops, even if an assertion unwinds.
+                unsafe {
+                    if self.devid.0 != 0 {
+                        let _ = SDL_SetAudioPostmixCallback(self.devid, None, std::ptr::null_mut());
+                    }
+                    if !self.stream.is_null() {
+                        SDL_DestroyAudioStream(self.stream);
+                    }
                 }
             }
         }
@@ -1520,7 +1542,7 @@ mod drop_tests {
             if userdata.is_null() || spec.is_null() || buffer.is_null() || buflen <= 0 {
                 return;
             }
-            // SAFETY: userdata points to the live `(Mutex<Capture>, Condvar)` until the device closes.
+            // SAFETY: userdata points to the live `(Mutex<Capture>, Condvar)` until `PostmixStreamGuard` drops.
             let pair = unsafe { &*(userdata as *const (Mutex<Capture>, Condvar)) };
             let spec = unsafe { &*spec };
             let count = (buflen as usize) / std::mem::size_of::<f32>();
@@ -1549,11 +1571,22 @@ mod drop_tests {
             }
         }
 
-        // SAFETY: serialized under SDL_AUDIO_LOCK using SDL's in-process dummy audio driver.
+        // SAFETY: serialized under `sdl::TEST_LOCK` with override priority so an ambient
+        // `SDL_AUDIO_DRIVER=dummy` environment variable never fails `SDL_SetHint`.
         unsafe {
             SDL_QuitSubSystem(SDL_INIT_AUDIO);
-            assert!(SDL_SetHint(SDL_HINT_AUDIO_DRIVER, c"dummy".as_ptr()));
+            assert!(SDL_SetHintWithPriority(
+                SDL_HINT_AUDIO_DRIVER,
+                c"dummy".as_ptr(),
+                SDL_HINT_OVERRIDE,
+            ));
             assert!(SDL_InitSubSystem(SDL_INIT_AUDIO));
+            let drv = SDL_GetCurrentAudioDriver();
+            assert!(!drv.is_null());
+            assert_eq!(
+                std::ffi::CStr::from_ptr(drv).to_str().unwrap_or(""),
+                "dummy"
+            );
         }
         let _sdl_guard = SdlAudioGuard;
 
@@ -1582,6 +1615,7 @@ mod drop_tests {
                     channels: channels as i32,
                     freq: 48_000,
                 };
+                // Declared strictly BEFORE `stream_guard` so `stream_guard` always drops first.
                 let capture = Box::new((
                     Mutex::new(Capture {
                         channels: 0,
@@ -1592,8 +1626,9 @@ mod drop_tests {
                 ));
                 let capture_ptr = (&*capture as *const (Mutex<Capture>, Condvar)) as *mut c_void;
 
-                // SAFETY: SDL audio initialized on dummy driver; postmix is cleared before `capture` drops.
-                let stream = unsafe {
+                // SAFETY: SDL audio initialized on dummy driver; `stream_guard` clears postmix
+                // and stops the audio thread before `capture` drops even on unwind.
+                let raw_stream = unsafe {
                     SDL_OpenAudioDeviceStream(
                         SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
                         &spec,
@@ -1601,11 +1636,15 @@ mod drop_tests {
                         std::ptr::null_mut(),
                     )
                 };
-                assert!(!stream.is_null(), "failed to open {channels}ch SDL stream");
-                let devid = unsafe { SDL_GetAudioStreamDevice(stream) };
+                assert!(!raw_stream.is_null(), "failed to open {channels}ch SDL stream");
+                let devid = unsafe { SDL_GetAudioStreamDevice(raw_stream) };
+                let stream_guard = PostmixStreamGuard {
+                    stream: raw_stream,
+                    devid,
+                };
                 unsafe {
                     assert!(SDL_SetAudioPostmixCallback(
-                        devid,
+                        stream_guard.devid,
                         Some(postmix),
                         capture_ptr
                     ));
@@ -1614,12 +1653,12 @@ mod drop_tests {
                     let byte_len = std::mem::size_of_val(active_pcm.as_slice()) as i32;
                     for _ in 0..repeat {
                         assert!(SDL_PutAudioStreamData(
-                            stream,
+                            stream_guard.stream,
                             active_pcm.as_ptr().cast(),
                             byte_len
                         ));
                     }
-                    assert!(SDL_ResumeAudioStreamDevice(stream));
+                    assert!(SDL_ResumeAudioStreamDevice(stream_guard.stream));
                 }
 
                 let deadline = Instant::now() + Duration::from_secs(2);
@@ -1641,12 +1680,7 @@ mod drop_tests {
                 let peaks = state.peaks.clone();
                 let saw_signal = state.saw_signal;
                 drop(state);
-
-                // SAFETY: destroy stream (closing physical device + stopping audio thread) before `capture` drops.
-                unsafe {
-                    let _ = SDL_SetAudioPostmixCallback(devid, None, std::ptr::null_mut());
-                    SDL_DestroyAudioStream(stream);
-                }
+                drop(stream_guard);
 
                 assert!(
                     saw_signal,

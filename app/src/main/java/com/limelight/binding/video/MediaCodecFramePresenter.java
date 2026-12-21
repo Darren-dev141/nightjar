@@ -158,6 +158,70 @@ final class MediaCodecFramePresenter {
         streamOverridesResolved = true;
     }
 
+    /**
+     * Diagnostic summary of requested vs effective lowest-latency release method, or empty when
+     * Standard mode is active with no debug override.
+     */
+    String describeReleaseMethod() {
+        int requested = r.prefs != null ? r.prefs.lowLatencyReleaseMode
+                : PreferenceConfiguration.LOW_LATENCY_RELEASE_STANDARD;
+        boolean overrideImmediate = streamOverridesResolved && cachedImmediateReleaseActive
+                && requested != PreferenceConfiguration.LOW_LATENCY_RELEASE_IMMEDIATE;
+        boolean overrideFastVsync = streamOverridesResolved && cachedFastVsyncEnabled
+                && requested != PreferenceConfiguration.LOW_LATENCY_RELEASE_FAST_VSYNC;
+        if (requested == PreferenceConfiguration.LOW_LATENCY_RELEASE_STANDARD
+                && !overrideImmediate && !overrideFastVsync) {
+            return "";
+        }
+        String reqName = releaseModeDiagnosticName(requested);
+        if (overrideImmediate || overrideFastVsync) {
+            String effective = overrideImmediate ? "immediate (debug)" : "Fast V-Sync (debug)";
+            return ", release method " + reqName + " -> " + effective;
+        }
+        String blocked = releaseMethodInactiveReason(requested);
+        if (blocked != null) {
+            return ", release method " + reqName + " (inactive: " + blocked + ")";
+        }
+        return ", release method " + reqName;
+    }
+
+    private static String releaseModeDiagnosticName(int mode) {
+        switch (mode) {
+            case PreferenceConfiguration.LOW_LATENCY_RELEASE_HOST_TIMING:
+                return "PC frame timing";
+            case PreferenceConfiguration.LOW_LATENCY_RELEASE_FAST_VSYNC:
+                return "Fast V-Sync";
+            case PreferenceConfiguration.LOW_LATENCY_RELEASE_IMMEDIATE:
+                return "immediate";
+            default:
+                return "standard";
+        }
+    }
+
+    private String releaseMethodInactiveReason(int requested) {
+        if (r.prefs == null) return null;
+        if (r.prefs.vrr) return "VRR";
+        if (r.vulkanRenderer != null || r.vulkanOutputs > 0) return "Vulkan";
+        if (r.upscaler != null) return "upscaling";
+        if (r.prefs.framePacing != PreferenceConfiguration.FRAME_PACING_MIN_LATENCY) return "not lowest latency";
+        if (requested == PreferenceConfiguration.LOW_LATENCY_RELEASE_HOST_TIMING) {
+            return r.hostFrameTimes ? null : "host clock off";
+        }
+        if (r.hostFrameTimes) return "PC frame times";
+        if (requested == PreferenceConfiguration.LOW_LATENCY_RELEASE_IMMEDIATE) {
+            if (streamOverridesResolved && !cachedImmediateReleaseActive) return "debug override";
+            if (AvSyncOffset.appliedOffsetMs() != 0) return "Bluetooth A/V offset";
+            return null;
+        }
+        if (requested == PreferenceConfiguration.LOW_LATENCY_RELEASE_FAST_VSYNC) {
+            if (streamOverridesResolved && !cachedFastVsyncEnabled) return "debug override";
+            if (r.vsyncPacer.streamExceedsDisplayRefresh()) return "exceeds refresh";
+            if (!r.nanoPacer.isOneToOne()) return "not 1:1";
+            return null;
+        }
+        return null;
+    }
+
     void resetAccumulators() {
         lastResidencyShouldDrop = false;
         r.nanoPacer.reset();

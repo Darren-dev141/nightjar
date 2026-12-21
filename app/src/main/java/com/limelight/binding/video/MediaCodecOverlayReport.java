@@ -118,17 +118,7 @@ final class MediaCodecOverlayReport {
     }
 
     private static String describeLowLatencyReleaseMode(MediaCodecDecoderRenderer r) {
-        if (r.prefs == null) return "";
-        switch (r.prefs.lowLatencyReleaseMode) {
-            case PreferenceConfiguration.LOW_LATENCY_RELEASE_HOST_TIMING:
-                return ", release method PC frame timing";
-            case PreferenceConfiguration.LOW_LATENCY_RELEASE_FAST_VSYNC:
-                return ", release method Fast V-Sync";
-            case PreferenceConfiguration.LOW_LATENCY_RELEASE_IMMEDIATE:
-                return ", release method immediate";
-            default:
-                return "";
-        }
+        return r.framePresenter != null ? r.framePresenter.describeReleaseMethod() : "";
     }
 
     private static String describeHostFrameTimes(MediaCodecDecoderRenderer r) {
