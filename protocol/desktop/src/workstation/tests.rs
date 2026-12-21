@@ -308,6 +308,106 @@ fn offers_workstation_control_and_status_gate_preserve_truthful_placeholder() {
 }
 
 #[test]
+fn idle_overview_start_dispatches_once_and_shows_host_refusal() {
+    use crate::app::drain_work_intents;
+    use crate::ui::{Screen, View, work::overview::ACTION_START_ID};
+
+    let (mut hosts, id, _) = setup_host(true);
+    let mut coord = WorkCoordinator::new();
+    let mut launcher = test_launcher();
+    let mut status = work_status(WorkPhase::Ended, true);
+    status.generation = 0;
+    status.displays = 0;
+    status.caller.approval_required = true;
+    coord.handle_event(
+        id,
+        WorkstationEvent::Status(Ok(status)),
+        &mut launcher,
+        &mut hosts,
+    );
+
+    // Restore Work without a runtime, then click the actual Overview button.
+    let mut view = hosts.ui_view();
+    view.list[0].record.last_home_work = true;
+    launcher.go(Screen::Apps(id));
+    let display = launcher.display;
+    let ctx = egui::Context::default();
+    crate::theme::own_palette();
+    crate::theme::apply(&ctx);
+    let mut frame = |events| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 1600.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            launcher.ui(
+                ui,
+                View {
+                    hosts: &view,
+                    pads: &Default::default(),
+                    connecting: None,
+                    waking: None,
+                },
+            );
+        });
+        output.textures_delta.clear();
+        drain_work_intents(&mut coord, &mut launcher, &mut hosts, || display)
+    };
+    assert!(!frame(vec![]));
+    assert!(!frame(vec![]));
+    let pos = ctx
+        .read_response(egui::Id::unique(ACTION_START_ID))
+        .unwrap()
+        .rect
+        .center();
+    let click = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    assert!(!frame(vec![egui::Event::PointerMoved(pos), click(true)]));
+    assert!(
+        frame(vec![click(false)]),
+        "Start must dispatch without a live session"
+    );
+    assert!(!frame(vec![]));
+
+    let requests = &coord.hosts[&id].pending_session_requests;
+    assert_eq!(requests.len(), 1);
+    let (&request_id, pending) = requests.iter().next().unwrap();
+    assert_eq!(pending.action, SessionAction::Start {});
+    assert_eq!(
+        (pending.expected_generation, pending.expected_revision),
+        (0, 3)
+    );
+    assert!(!coord.has_active_session());
+
+    let message = "Approve this device on the PC first.";
+    coord.handle_event(
+        id,
+        WorkstationEvent::Session {
+            request_id,
+            action: SessionAction::Start {},
+            result: Ok(SessionReply::Refused {
+                request_id,
+                reason: RefusalReason::ApprovalRequired,
+                message: message.into(),
+            }),
+        },
+        &mut launcher,
+        &mut hosts,
+    );
+    let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+    assert_eq!(work.status_notice.as_deref(), Some(message));
+    assert!(!coord.has_active_session());
+}
+
+#[test]
 fn coordinator_handles_refusal_error_ticket_and_disconnect_truthfully() {
     let (mut hosts, id, _) = setup_host(true);
     let mut coord = WorkCoordinator::new();

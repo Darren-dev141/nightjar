@@ -98,6 +98,27 @@ pub(crate) const fn should_run_launcher_ui(g: LauncherUiGate) -> bool {
     real_update || animation_tick
 }
 
+/// The launcher can request its first attachment. Only query SDL for display
+/// details when the launcher has work queued or a live session needs servicing.
+pub(crate) fn drain_work_intents(
+    work: &mut workstation::WorkCoordinator,
+    launcher: &mut Launcher,
+    hosts: &mut Hosts,
+    display: impl FnOnce() -> Display,
+) -> bool {
+    if !work.has_active_session() && launcher.work_intents().is_empty() {
+        return false;
+    }
+    let display = display();
+    let client_display = nightjar_core::http::native_api::workstation::ClientDisplay {
+        width: display.width.max(240),
+        height: display.height.max(240),
+        refresh_millihz: (display.refresh_hz.max(30.0) * 1000.0).round() as u32,
+        hdr: launcher.hdr_display,
+    };
+    work.drain_intents(launcher, hosts, client_display)
+}
+
 /// Whether the pass egui asked for, `wait` from now, belongs to this turn of the loop. iPhone Duo's
 /// turns come `once_per_refresh`, and each looks a moment earlier after the last pass than a whole
 /// `frame`: held to the full frame it would skip to the next turn at random, and a page coasting
@@ -809,7 +830,8 @@ impl App {
     }
 
     pub(crate) fn launcher_frame(&mut self) {
-        let mut state_changed = false;
+        // The last UI pass can queue a Work action after this loop's event wait.
+        let mut state_changed = !self.launcher.work_intents().is_empty();
         // Ending attempts that their workers let go of since the last frame (a stuck one stays):
         // the settings below must see what is still in use, not what ended moments ago.
         let was_busy = self.attempts.is_busy();
@@ -1457,8 +1479,6 @@ impl App {
         if work_state_changed {
             state_changed = true;
         }
-        // Work surfaces are independent SDL windows: render them even when the
-        // launcher window is minimized or hidden, while their media is pumped.
         if self.work.has_active_session() {
             self.work.sync_local_agent_hud(
                 self.mcp_bridge
@@ -1469,20 +1489,16 @@ impl App {
                 self.window_changed = true;
                 self.gui.ctx.request_repaint();
             }
-            let work_display = stream_display_of(self.window);
-            let client_display = nightjar_core::http::native_api::workstation::ClientDisplay {
-                width: work_display.width.max(240),
-                height: work_display.height.max(240),
-                refresh_millihz: (work_display.refresh_hz.max(30.0) * 1000.0).round() as u32,
-                hdr: self.launcher.hdr_display,
-            };
-            if self
-                .work
-                .drain_intents(&mut self.launcher, &mut self.hosts, client_display)
-            {
-                self.window_changed = true;
-                self.gui.ctx.request_repaint();
-            }
+        }
+        if drain_work_intents(&mut self.work, &mut self.launcher, &mut self.hosts, || {
+            stream_display_of(self.window)
+        }) {
+            self.window_changed = true;
+            self.gui.ctx.request_repaint();
+        }
+        // Work surfaces are independent SDL windows: render them even when the
+        // launcher window is minimized or hidden, while their media is pumped.
+        if self.work.has_active_session() {
             if self.work.needs_surface_render() {
                 self.work.render_surfaces();
             }
