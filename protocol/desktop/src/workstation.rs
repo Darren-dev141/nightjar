@@ -1124,14 +1124,9 @@ impl WorkCoordinator {
             .is_some_and(WorkSessionRuntime::is_active)
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn active_identity(&self) -> Option<&AttachmentIdentity> {
         self.active_identity.as_ref()
-    }
-
-    #[allow(dead_code)]
-    pub fn video_sink(&self) -> &SdlWorkVideoSink {
-        &self.video_sink
     }
 
     fn alloc_file_op_id(&mut self) -> u64 {
@@ -5341,7 +5336,6 @@ impl WorkCoordinator {
 
     /// Whether `render_surfaces` painted recently; launcher frames use this to
     /// avoid double-compositing the toolbar right after a fast media present.
-    #[allow(dead_code)]
     pub fn rendered_surfaces_within(&self, age: Duration) -> bool {
         self.surface_render_at.is_some_and(|at| at.elapsed() < age)
     }

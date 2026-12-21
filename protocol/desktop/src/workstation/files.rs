@@ -370,14 +370,6 @@ pub fn open_and_hash_local_file(
     Ok((file, hasher.finalize(), read_total))
 }
 
-/// Computes streaming SHA-256 and exact byte length of a local file without loading it into RAM.
-#[allow(dead_code)]
-pub fn hash_local_file(path: &Path) -> Result<([u8; 32], u64), String> {
-    let cancel = AtomicBool::new(false);
-    let (_file, digest, size) = open_and_hash_local_file(path, &cancel)?;
-    Ok((digest, size))
-}
-
 /// Formats a 32-byte digest as 64 lowercase hexadecimal ASCII characters.
 pub fn sha256_to_hex(digest: &[u8; 32]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
@@ -515,7 +507,6 @@ pub fn clipboard_download_file(entry: &FileEntry) -> Result<WireFile, String> {
 
 /// Convention #4 (`RWBN` kind `7` clipboard upload):
 /// sets `destination = 1` (private Workstation downloads folder).
-#[allow(dead_code)]
 pub fn clipboard_upload_file(entry: &FileEntry) -> Result<WireFile, String> {
     work_files::reference(Direction::Upload, entry, CLIPBOARD_UPLOAD_DESTINATION_ID)
         .map_err(|_| en("Clipboard upload selection failed wire validation.").to_owned())

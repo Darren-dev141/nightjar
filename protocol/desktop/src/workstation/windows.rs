@@ -18,12 +18,13 @@ use std::ffi::CString;
 use nightjar_core::video::{COLORSPACE_REC_601, COLORSPACE_REC_2020};
 use nightjar_desktop_media::workstation::video::{DecodedWorkFrame, DecodedWorkPixels};
 use nightjar_desktop_ui::ui::work::PresentationMode;
+#[cfg(test)]
+use nightjar_policy::workstation::windows::{SurfaceFrame, WindowAction};
 use nightjar_policy::workstation::{
     InputId,
     windows::{
-        Error as WindowError, FocusChange, PointerAction, Rect, ReleaseReport, Surface,
-        SurfaceFrame, SurfaceKey, SurfaceKind, SurfacePoint, SurfaceSnapshot, ViewLayout, ViewSize,
-        WindowAction, WindowController,
+        Error as WindowError, FocusChange, PointerAction, Rect, ReleaseReport, Surface, SurfaceKey,
+        SurfaceKind, SurfacePoint, SurfaceSnapshot, ViewLayout, ViewSize, WindowController,
     },
 };
 use sdl3_sys::everything::*;
@@ -183,7 +184,6 @@ impl SdlWindowBackend {
     }
 
     /// Returns the raw `SDL_Window` pointer for a managed handle, if still live.
-    #[allow(dead_code)]
     pub fn raw_window(&self, handle: NativeWindowId) -> Option<*mut SDL_Window> {
         self.windows.get(&handle).map(|m| m.window)
     }
@@ -756,8 +756,8 @@ pub struct MultiWindowManager<B: NativeWindowBackend> {
     handle_to_surface: BTreeMap<NativeWindowId, SurfaceKey>,
 }
 
-#[allow(dead_code)]
 impl<B: NativeWindowBackend> MultiWindowManager<B> {
+    #[cfg(test)]
     pub fn new(backend: B) -> Self {
         Self::with_presentation(backend, PresentationMode::Desktop)
     }
@@ -805,6 +805,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         self.surfaces.keys().copied().collect()
     }
 
+    #[cfg(test)]
     pub fn visible_surfaces(&self) -> Vec<SurfaceKey> {
         self.surfaces
             .iter()
@@ -854,6 +855,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
 
     /// Reconciles a host [`SurfaceSnapshot`] atomically through `controller` and
     /// syncs native window creation, dialog parenting, geometry updates, and removal.
+    #[cfg(test)]
     pub fn reconcile_snapshot(
         &mut self,
         controller: &mut WindowController,
@@ -880,12 +882,8 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
     /// `controller.apply_snapshot` (used after `work_video::Negotiation::accept` has already
     /// installed the host-authenticated track snapshot into `WindowController`, B1).
     /// Empty or absent snapshots clear and destroy all previously managed surfaces.
-    pub fn sync_from_controller(&mut self, controller: &WindowController) -> ReconcileReport {
-        self.sync_from_controller_with_hook(controller, |_| {})
-    }
-
-    /// Like [`Self::sync_from_controller`], invoking `before_destroy` STRICTLY BEFORE any
-    /// managed window or SDL renderer is destroyed so overlay GUI textures are freed first (H1).
+    /// Invokes `before_destroy` STRICTLY BEFORE any managed window or SDL renderer is
+    /// destroyed so overlay GUI textures are freed first (H1).
     pub fn sync_from_controller_with_hook(
         &mut self,
         controller: &WindowController,
@@ -1072,6 +1070,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
     }
 
     /// Records a presented frame on `frame.surface` through `controller`.
+    #[cfg(test)]
     pub fn accept_surface_frame(
         &mut self,
         controller: &mut WindowController,
@@ -1132,6 +1131,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
     }
 
     /// Forwards a local window resize into `controller` and updates the cached viewport layout.
+    #[cfg(test)]
     pub fn handle_resize(
         &mut self,
         controller: &mut WindowController,
@@ -1192,20 +1192,8 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         }
     }
 
-    /// Forwards a local window minimize event into `controller`.
-    pub fn handle_minimize(
-        &mut self,
-        controller: &mut WindowController,
-        key: SurfaceKey,
-    ) -> Result<InputId, WindowError> {
-        let id = controller.queue_action(key, WindowAction::Minimize)?;
-        if let Some(managed) = self.surfaces.get_mut(&key) {
-            managed.desc.minimized = true;
-        }
-        Ok(id)
-    }
-
     /// Forwards a local window close request into `controller`.
+    #[cfg(test)]
     pub fn handle_close(
         &mut self,
         controller: &mut WindowController,
@@ -1341,6 +1329,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
 
     /// Immediately clears frames and destroys every managed native window in strict
     /// children-before-parents order (H1).
+    #[cfg(test)]
     pub fn destroy_all(&mut self) {
         self.destroy_all_with_hook(|_| {});
     }

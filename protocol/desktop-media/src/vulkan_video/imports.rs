@@ -356,19 +356,18 @@ struct CachedImport {
     size: (u32, u32),
     /// Memory planes of the one combined image: one per descriptor layer.
     plane_count: u32,
-    /// Each plane's `(offset, pitch)` from the descriptor, for diagnostics.
-    #[allow(dead_code, reason = "read only by the mapped-VAAPI test diagnostics")]
+    /// Each plane's `(offset, pitch)` from the descriptor, for test diagnostics.
+    #[cfg(test)]
     layouts: Vec<(u64, u64)>,
     /// The descriptor modifier and combined Vulkan format the image was created with,
     /// for the mapped test's ANV layout diagnostic.
-    #[allow(dead_code, reason = "read only by the mapped-VAAPI test diagnostics")]
+    #[cfg(test)]
     modifier: u64,
-    #[allow(dead_code, reason = "read only by the mapped-VAAPI test diagnostics")]
+    #[cfg(test)]
     format: vk::Format,
     /// A test-only `dup` of the exported object's DMA-BUF, for the raw-memory diagnostic:
-    /// the import's own copy is owned by Vulkan, this one is ours to `pread`. `None`
-    /// outside test builds (and on a failed `dup` in them).
-    #[allow(dead_code, reason = "read only by the mapped-VAAPI test diagnostics")]
+    /// the import's own copy is owned by Vulkan, this one is ours to `pread`.
+    #[cfg(test)]
     diagnostic_fd: Option<c_int>,
     /// Generation of the VA-API surface pool this import belongs to, so `Planes` evicts stale
     /// wrapped textures across pool reopens at the same resolution.
@@ -514,8 +513,6 @@ impl CachedImport {
                 let duped = libc::dup(descriptor.objects[plan.object_index].fd);
                 (duped >= 0).then_some(duped)
             };
-            #[cfg(not(test))]
-            let diagnostic_fd: Option<c_int> = None;
             // From here on, `Drop` destroys what was made if a later step fails.
             let import = Self {
                 vulkan: vulkan.clone(),
@@ -523,9 +520,13 @@ impl CachedImport {
                 sampled,
                 size: (width, height),
                 plane_count: plan.plane_count,
+                #[cfg(test)]
                 layouts: plan.planes[..plan.plane_count as usize].to_vec(),
+                #[cfg(test)]
                 modifier: plan.modifier,
+                #[cfg(test)]
                 format,
+                #[cfg(test)]
                 diagnostic_fd,
                 pool_id,
                 lent: AtomicUsize::new(0),
@@ -742,8 +743,8 @@ impl ImportRef {
         self.0.plane_count
     }
 
-    /// Each plane's `(offset, pitch)` from the descriptor, for diagnostics.
-    #[allow(dead_code, reason = "read only by the mapped-VAAPI test diagnostics")]
+    /// Each plane's `(offset, pitch)` from the descriptor, for test diagnostics.
+    #[cfg(test)]
     pub fn layouts(&self) -> &[(u64, u64)] {
         &self.0.layouts
     }

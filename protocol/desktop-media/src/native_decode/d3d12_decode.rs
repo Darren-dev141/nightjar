@@ -2930,7 +2930,7 @@ mod session_impl {
     /// submits. Creating the session touches the GPU driver (device/decoder creation);
     /// decoding through it is the ignored-test path only in this wave.
     pub struct Session {
-        #[allow(dead_code)]
+        #[allow(dead_code, reason = "kept alive for COM decoder/heap lifetime")]
         video_device: mf::ID3D12VideoDevice,
         device: ID3D12Device,
         queue: ID3D12CommandQueue,
@@ -2942,8 +2942,6 @@ mod session_impl {
         /// Confirmed-decode accounting for async submits (see `PictureTracker`).
         tracker: PictureTracker,
         feedback: u32,
-        #[allow(dead_code)]
-        configuration: mf::D3D12_VIDEO_DECODE_CONFIGURATION,
         /// Codec-specific DPB + open-time parameter identity (see [`SessionState`]).
         state: SessionState,
         /// DPB slot resources first (`state.capacity()`), then the transient ring
@@ -3485,7 +3483,6 @@ mod session_impl {
                 timeline: Timeline::default(),
                 tracker: PictureTracker::default(),
                 feedback: 0,
-                configuration,
                 states,
                 reference_only,
                 ref_only,

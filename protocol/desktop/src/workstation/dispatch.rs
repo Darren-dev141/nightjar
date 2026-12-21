@@ -47,11 +47,6 @@ impl RequestIdGenerator {
             .ok_or(en("Workstation request ID sequence exhausted."))?;
         Ok(id)
     }
-
-    #[allow(dead_code)]
-    pub const fn peek(&self) -> u64 {
-        self.next
-    }
 }
 
 /// Snapshot of local attachment and display parameters used to build validated

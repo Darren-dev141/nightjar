@@ -351,11 +351,6 @@ impl WorkWebAuthnBridge {
         self.ceremony.state()
     }
 
-    #[allow(dead_code)]
-    pub fn is_focused(&self) -> bool {
-        self.focused
-    }
-
     pub fn set_backend(&mut self, backend: Arc<dyn WorkWebAuthnBackend>) {
         self.backend = backend;
     }
@@ -575,12 +570,6 @@ impl WorkWebAuthnBridge {
         })
     }
 
-    /// Immediately aborts any pending/in-flight ceremony on disconnect/handoff/connection loss.
-    #[allow(dead_code)]
-    pub fn on_connection_lost(&mut self) -> Option<WebAuthnOutbound> {
-        self.abort_with_reason(WireCancelReason::Disconnected)
-    }
-
     /// Clears local ceremony state and aborts the worker when the `Service::WebAuthn`
     /// channel was already stopped or refused by the host.
     pub fn on_channel_stopped(&mut self) {
@@ -788,7 +777,13 @@ impl WorkWebAuthnBackend for UnsupportedPlatformBackend {
 // ===========================================================================
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
+#[cfg_attr(
+    not(any(test, target_os = "windows")),
+    allow(
+        dead_code,
+        reason = "Null variant is decoded on all OSes and only re-encoded on Windows/tests"
+    )
+)]
 pub(crate) enum CborValue {
     Unsigned(u64),
     Negative(i64),
@@ -810,7 +805,13 @@ pub const CTAP2_STATUS_OK: u8 = 0x00;
 /// Parsed sanitized CTAP2 request carried in `RWWA::Request.cbor` (no RDPEWA
 /// wrapper or Windows `HWND`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
+#[cfg_attr(
+    not(any(test, target_os = "windows")),
+    allow(
+        dead_code,
+        reason = "Windows and tests inspect all parsed CTAP2 fields; Unix calls rp_id() only"
+    )
+)]
 pub(crate) enum Ctap2Request {
     MakeCredential {
         client_data_hash: Vec<u8>,
@@ -834,7 +835,6 @@ pub(crate) enum Ctap2Request {
     },
 }
 
-#[allow(dead_code)]
 impl CborValue {
     fn as_text(&self) -> Option<&str> {
         match self {
@@ -886,7 +886,6 @@ impl CborValue {
     }
 }
 
-#[allow(dead_code)]
 fn extract_ctap2_cred_ids(value: Option<&CborValue>) -> Vec<Vec<u8>> {
     let mut ids = Vec::new();
     let Some(CborValue::Array(items)) = value else {
@@ -904,7 +903,6 @@ fn extract_ctap2_cred_ids(value: Option<&CborValue>) -> Vec<Vec<u8>> {
     ids
 }
 
-#[allow(dead_code)]
 impl Ctap2Request {
     pub(crate) fn rp_id(&self) -> &str {
         match self {
@@ -1029,7 +1027,7 @@ pub(crate) fn parse_ctap2_request(bytes: &[u8], fallback_rp_id: &str) -> Option<
 
 /// Encodes a CTAP2 `authenticatorMakeCredential` response (`0x00` status byte
 /// followed by the CTAP2 CBOR map `{1: fmt, 2: authData, 3: attStmt}`).
-#[allow(dead_code)]
+#[cfg(any(test, target_os = "windows"))]
 pub(crate) fn encode_ctap2_make_credential_response(
     fmt_name: &str,
     auth_data: &[u8],
@@ -1059,7 +1057,7 @@ pub(crate) fn encode_ctap2_make_credential_response(
 
 /// Encodes a CTAP2 `authenticatorGetAssertion` response (`0x00` status byte
 /// followed by the CTAP2 CBOR map `{1?: credential, 2: authData, 3: signature, 4?: user}`).
-#[allow(dead_code)]
+#[cfg(any(test, target_os = "windows"))]
 pub(crate) fn encode_ctap2_get_assertion_response(
     cred_id: &[u8],
     auth_data: &[u8],
@@ -1098,7 +1096,6 @@ pub(crate) fn encode_ctap2_get_assertion_response(
     out
 }
 
-#[allow(dead_code)]
 struct CborReader<'a> {
     data: &'a [u8],
     pos: usize,
@@ -1107,7 +1104,6 @@ struct CborReader<'a> {
 
 const MAX_CBOR_DEPTH: usize = 16;
 
-#[allow(dead_code)]
 impl<'a> CborReader<'a> {
     fn new(data: &'a [u8]) -> Self {
         Self {
@@ -1221,7 +1217,6 @@ impl<'a> CborReader<'a> {
     }
 }
 
-#[allow(dead_code)]
 pub(crate) fn decode_cbor(bytes: &[u8]) -> Option<CborValue> {
     if bytes.is_empty() || bytes.len() > MAX_WEBAUTHN_PAYLOAD {
         return None;
@@ -1235,7 +1230,7 @@ pub(crate) fn decode_cbor(bytes: &[u8]) -> Option<CborValue> {
     }
 }
 
-#[allow(dead_code)]
+#[cfg(any(test, target_os = "windows"))]
 fn encode_cbor_head(out: &mut Vec<u8>, major: u8, val: u64) {
     let prefix = major << 5;
     if val < 24 {
@@ -1255,7 +1250,7 @@ fn encode_cbor_head(out: &mut Vec<u8>, major: u8, val: u64) {
     }
 }
 
-#[allow(dead_code)]
+#[cfg(any(test, target_os = "windows"))]
 pub(crate) fn encode_cbor(val: &CborValue, out: &mut Vec<u8>) {
     match val {
         CborValue::Unsigned(u) => encode_cbor_head(out, 0, *u),
@@ -1351,7 +1346,6 @@ pub(crate) trait CtapHidDevice {
     fn read_packet(&mut self, timeout_ms: i32) -> Result<Option<[u8; CTAPHID_PACKET_LEN]>, String>;
 }
 
-#[allow(dead_code)]
 fn check_hid_write_len(written: isize, expected: usize) -> Result<(), String> {
     if written < 0 {
         Err("FIDO HID write failed".to_owned())
@@ -1364,7 +1358,6 @@ fn check_hid_write_len(written: isize, expected: usize) -> Result<(), String> {
     }
 }
 
-#[allow(dead_code)]
 fn send_ctaphid_message(
     dev: &mut dyn CtapHidDevice,
     cid: u32,
@@ -1401,14 +1394,12 @@ fn send_ctaphid_message(
     Ok(())
 }
 
-#[allow(dead_code)]
 enum RecvStatus {
     Complete { cmd: u8, payload: Vec<u8> },
     Cancelled(WireCancelReason),
     TimedOut,
 }
 
-#[allow(dead_code)]
 fn recv_ctaphid_message(
     dev: &mut dyn CtapHidDevice,
     expected_cid: u32,
@@ -1505,7 +1496,6 @@ fn recv_ctaphid_message(
 /// Maps a raw CTAP2 CBOR response payload (leading status byte + CBOR map)
 /// into a [`BackendOutcome`], ensuring only `CTAP2_STATUS_OK` (`0x00`) with a
 /// non-empty CBOR body returns [`BackendOutcome::Signed`].
-#[allow(dead_code)]
 pub(crate) fn classify_ctap2_cbor_response(payload: Vec<u8>) -> BackendOutcome {
     match payload.first().copied() {
         Some(CTAP2_STATUS_OK) if payload.len() > 1 => BackendOutcome::Signed(payload),
@@ -1514,7 +1504,6 @@ pub(crate) fn classify_ctap2_cbor_response(payload: Vec<u8>) -> BackendOutcome {
     }
 }
 
-#[allow(dead_code)]
 fn map_ctap2_error_status(status: u8) -> BackendOutcome {
     match status {
         // CTAP2_ERR_OPERATION_DENIED (0x27), CTAP2_ERR_KEEPALIVE_CANCEL (0x2D)
@@ -1533,7 +1522,6 @@ fn map_ctap2_error_status(status: u8) -> BackendOutcome {
 /// Runs a complete CTAPHID_INIT + CTAPHID_CBOR exchange against one FIDO2 HID
 /// device, honoring `cancel` and `timeout` at every 50 ms polling slice and
 /// sending `CTAPHID_CANCEL` on abort so a YubiKey stops blinking immediately.
-#[allow(dead_code)]
 pub(crate) fn ctaphid_exchange(
     dev: &mut dyn CtapHidDevice,
     ceremony_id: [u8; 16],
@@ -1969,7 +1957,10 @@ mod windows_backend {
             Self
         }
 
-        #[allow(dead_code)]
+        #[allow(
+            dead_code,
+            reason = "Windows Hello platform-authenticator probe kept alongside DLL binding"
+        )]
         pub fn is_uvpaa(&self) -> bool {
             let Ok(dll) = load_webauthn_dll() else {
                 return false;

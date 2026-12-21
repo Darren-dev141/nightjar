@@ -11,7 +11,10 @@
 //! The fixture is keyed by a digest of each run's inputs.
 //!
 //! The test hosts follow the Rubylight host's packetizers (`rust/core/src/packet.rs`).
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "shared across golden_* test binaries; each uses a subset"
+)]
 
 use std::collections::HashMap;
 use std::sync::OnceLock;

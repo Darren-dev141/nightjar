@@ -64,7 +64,7 @@ pub fn presentation_mode_from_scope(scope: &str) -> PresentationMode {
 
 /// True only when the host has verified isolated child-session WebAuthn support
 /// AND this controller holds an explicit live `security_key` peripheral grant.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn security_key_channel_ready(status: &Status) -> bool {
     status.caller.has_security_key() && status.capabilities.security_key
 }

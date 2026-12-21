@@ -341,7 +341,7 @@ pub(super) struct FrameNow {
 
 /// FFmpeg's `AVDRMFrameDescriptor` (libavutil/hwcontext_drm.h): a DRM PRIME frame's `data[0]`.
 /// Only the layer formats are read; the rest is there for the layout.
-#[allow(dead_code)]
+#[allow(dead_code, reason = "FFmpeg AVDRMFrameDescriptor C ABI layout")]
 #[repr(C)]
 pub(super) struct DrmFrameDescriptor {
     pub(super) nb_objects: c_int,
@@ -350,7 +350,7 @@ pub(super) struct DrmFrameDescriptor {
     pub(super) layers: [DrmLayer; 4],
 }
 
-#[allow(dead_code)]
+#[allow(dead_code, reason = "FFmpeg AVDRMObjectDescriptor C ABI layout")]
 #[repr(C)]
 pub(super) struct DrmObject {
     pub(super) fd: c_int,
@@ -358,7 +358,7 @@ pub(super) struct DrmObject {
     pub(super) format_modifier: u64,
 }
 
-#[allow(dead_code)]
+#[allow(dead_code, reason = "FFmpeg AVDRMLayerDescriptor C ABI layout")]
 #[repr(C)]
 pub(super) struct DrmLayer {
     pub(super) format: u32,
@@ -366,7 +366,7 @@ pub(super) struct DrmLayer {
     pub(super) planes: [DrmPlane; 4],
 }
 
-#[allow(dead_code)]
+#[allow(dead_code, reason = "FFmpeg AVDRMPlaneDescriptor C ABI layout")]
 #[repr(C)]
 pub(super) struct DrmPlane {
     pub(super) object_index: c_int,

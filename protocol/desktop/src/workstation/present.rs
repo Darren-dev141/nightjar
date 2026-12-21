@@ -8,8 +8,7 @@
 use nightjar_core::video::Frame;
 use nightjar_core::work_video::Track;
 use nightjar_desktop_media::workstation::video::{
-    CompletedDecode, DecodeOutcomeKind, DecodedWorkFrame, DecodingWorkVideoSink, NoopVideoSink,
-    WorkVideoSink,
+    CompletedDecode, DecodeOutcomeKind, DecodingWorkVideoSink, NoopVideoSink, WorkVideoSink,
 };
 use nightjar_policy::workstation::windows::SurfaceKey;
 
@@ -136,7 +135,6 @@ pub struct SdlWorkVideoSink {
     cleared_any: bool,
 }
 
-#[allow(dead_code)]
 impl SdlWorkVideoSink {
     pub fn new() -> Self {
         Self::default()
@@ -182,36 +180,19 @@ impl SdlWorkVideoSink {
         }
     }
 
-    pub fn inner(&self) -> &DecodingWorkVideoSink {
-        &self.decoder
-    }
-
+    #[cfg(test)]
     pub fn inner_mut(&mut self) -> &mut DecodingWorkVideoSink {
         &mut self.decoder
     }
 
-    pub fn decoded_frame(&self, surface: SurfaceKey) -> Option<&DecodedWorkFrame> {
-        self.decoder.decoded_frame(surface)
-    }
-
+    #[cfg(test)]
     pub fn decoded_surface_count(&self) -> usize {
         self.decoder.decoded_surface_count()
     }
 
+    #[cfg(test)]
     pub fn active_decoder_count(&self) -> usize {
         self.decoder.active_decoder_count()
-    }
-
-    pub fn presented_count(&self) -> u64 {
-        self.decoder.presented_count()
-    }
-
-    pub fn decode_failure_count(&self) -> u64 {
-        self.decoder.decode_failure_count()
-    }
-
-    pub fn clear_count(&self) -> u64 {
-        self.decoder.clear_count()
     }
 
     /// Flushes all pending window clears (opaque black + GPU texture drop) and

@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 use std::fs::File as FsFile;
 use std::path::PathBuf;
+#[cfg(test)]
 use std::sync::Arc;
 #[cfg(test)]
 use std::sync::atomic::AtomicBool;
@@ -53,12 +54,14 @@ use nightjar_desktop_media::workstation::{
     },
 };
 use nightjar_desktop_ui::ui::work::{PresentationMode, TransferStatus, WorkFileTransfer};
+#[cfg(test)]
+use nightjar_policy::workstation::windows::SurfaceFrame;
 use nightjar_policy::workstation::{
     AttachmentResponse, AttachmentResult, FrameStamp, InputId, LossReason, Phase, PresentationId,
     Role, Scope, WorkOffer,
     webauthn::CeremonyState,
     windows::{
-        Error as WindowError, Incarnation, PointerAction, ReleaseReport, SurfaceFrame, SurfaceKey,
+        Error as WindowError, Incarnation, PointerAction, ReleaseReport, SurfaceKey,
         SurfaceSnapshot, WindowController, WindowId,
     },
 };
@@ -75,9 +78,9 @@ use super::files::{
     remove_staging_file,
 };
 use super::present::WindowedWorkVideoSink;
-use super::webauthn::{
-    WebAuthnOutbound, WorkWebAuthnBackend, WorkWebAuthnBridge, platform_webauthn_backend,
-};
+#[cfg(test)]
+use super::webauthn::WorkWebAuthnBackend;
+use super::webauthn::{WebAuthnOutbound, WorkWebAuthnBridge, platform_webauthn_backend};
 use super::windows::{
     MultiWindowManager, NativeWindowBackend, NativeWindowId, ReconcileReport, SdlWindowBackend,
 };
@@ -97,7 +100,6 @@ const MAX_PENDING_FILE_CANCELS: usize = 64;
 /// Resumption and 0-RTT early data are always disabled; `Debug` redacts all
 /// secret key and attachment token material.
 #[derive(Clone)]
-#[allow(dead_code)]
 pub struct WorkTlsEndpoint {
     pub host_address: String,
     pub work_port: u16,
@@ -139,7 +141,6 @@ impl std::fmt::Debug for WorkTlsEndpoint {
     }
 }
 
-#[allow(dead_code)]
 impl WorkTlsEndpoint {
     /// Validates `ticket`, decodes the paired host leaf certificate DER, and binds
     /// the client certificate/key from `identity` for TLS 1.3 ALPN `rubylight-work/1`.
@@ -206,24 +207,8 @@ impl WorkTlsEndpoint {
         })
     }
 
-    pub fn pinned_host_cert_der(&self) -> &[u8] {
-        &self.pinned_host_cert_der
-    }
-
     pub fn pinned_host_cert_sha256(&self) -> [u8; 32] {
         self.pinned_host_cert_sha256
-    }
-
-    pub fn client_cert_der(&self) -> &[u8] {
-        &self.client_cert_der
-    }
-
-    pub fn client_key_pkcs8(&self) -> &[u8] {
-        &self.client_key_pkcs8
-    }
-
-    pub fn attachment_token(&self) -> &str {
-        &self.attachment_token
     }
 
     /// Builds a [`WorkTlsConfig`] ready to dial this endpoint over mutual-TLS 1.3
@@ -501,7 +486,6 @@ pub fn parse_rwvd_record<'a>(
 }
 
 /// Live workstation session runtime bound to one exact [`AttachmentTicket`].
-#[allow(dead_code)]
 pub struct WorkSessionRuntime<B: NativeWindowBackend = SdlWindowBackend> {
     host_id: u64,
     host_unique_id: String,
@@ -562,7 +546,6 @@ pub struct WorkSessionRuntime<B: NativeWindowBackend = SdlWindowBackend> {
     pending_download_publishes: Vec<PendingDownloadPublish>,
     file_transfers: BTreeMap<u64, ManagedFileTransfer>,
     capabilities: WorkstationCapabilities,
-    playback_granted: bool,
     mic_granted: bool,
     tablet_granted: bool,
     files_read_granted: bool,
@@ -581,7 +564,6 @@ pub struct WorkSessionRuntime<B: NativeWindowBackend = SdlWindowBackend> {
     drop_trace: Option<Arc<std::sync::Mutex<Vec<&'static str>>>>,
 }
 
-#[allow(dead_code)]
 impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     fn attach_local_controller(
         controller: &mut WindowController,
@@ -680,7 +662,6 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             pending_download_publishes: Vec::new(),
             file_transfers: BTreeMap::new(),
             capabilities: WorkstationCapabilities::default(),
-            playback_granted: false,
             mic_granted: false,
             tablet_granted: false,
             files_read_granted: false,
@@ -858,10 +839,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.host_id
     }
 
+    #[cfg(test)]
     pub fn ticket(&self) -> &AttachmentTicket {
         &self.ticket
     }
 
+    #[cfg(test)]
     pub fn endpoint(&self) -> &WorkTlsEndpoint {
         &self.endpoint
     }
@@ -878,6 +861,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.active && self.phase() == Phase::Attached
     }
 
+    #[cfg(test)]
     pub fn has_live_channels(&self) -> bool {
         self.channels.is_some()
     }
@@ -886,6 +870,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         &self.controller
     }
 
+    #[cfg(test)]
     pub fn controller_mut(&mut self) -> &mut WindowController {
         &mut self.controller
     }
@@ -898,18 +883,22 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         &mut self.windows
     }
 
+    #[cfg(test)]
     pub fn media_video(&self) -> &WorkVideoAdapter {
         &self.media_video
     }
 
+    #[cfg(test)]
     pub fn media_video_mut(&mut self) -> &mut WorkVideoAdapter {
         &mut self.media_video
     }
 
+    #[cfg(test)]
     pub fn media_audio(&self) -> &WorkAudioAdapter {
         &self.media_audio
     }
 
+    #[cfg(test)]
     pub fn media_audio_mut(&mut self) -> &mut WorkAudioAdapter {
         &mut self.media_audio
     }
@@ -938,18 +927,22 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.routes.webauthn.is_some()
     }
 
+    #[cfg(test)]
     pub fn has_input_route(&self) -> bool {
         self.routes.input.is_some()
     }
 
+    #[cfg(test)]
     pub fn input_surface(&self) -> Option<SurfaceKey> {
         self.routes.input_surface
     }
 
+    #[cfg(test)]
     pub fn has_microphone_route(&self) -> bool {
         self.routes.microphone.is_some()
     }
 
+    #[cfg(test)]
     pub fn has_video_receiver(&self) -> bool {
         self.video.is_some()
     }
@@ -962,6 +955,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         !self.authenticated_window_apps.is_empty()
     }
 
+    #[cfg(test)]
     pub fn video_retry_attempts(&self) -> u8 {
         self.video_retry_attempts
     }
@@ -979,14 +973,17 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.drop_trace = Some(trace);
     }
 
+    #[cfg(test)]
     pub fn pending_video_negotiation(&self) -> bool {
         self.pending_video.is_some()
     }
 
+    #[cfg(test)]
     pub fn desired_video(&self) -> bool {
         self.desired.video
     }
 
+    #[cfg(test)]
     pub fn video_negotiation_error(&self) -> Option<VideoError> {
         self.video_terminal_error
     }
@@ -995,6 +992,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.pending_video_error_notice.take()
     }
 
+    #[cfg(test)]
     pub fn is_soft_suspended(&self) -> bool {
         self.soft_suspended
     }
@@ -1003,6 +1001,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.has_presented_frame
     }
 
+    #[cfg(test)]
     pub fn confirmed_clipboard_access(&self) -> Option<ClipboardAccess> {
         self.confirmed_clipboard_access
     }
@@ -1019,6 +1018,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.needs_transport_reset || self.pending_file_cancels_overflowed
     }
 
+    #[cfg(test)]
     pub fn has_transport_failed(&self) -> bool {
         self.transport_failed
     }
@@ -1172,10 +1172,6 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             && access.files_read
     }
 
-    pub fn capabilities(&self) -> WorkstationCapabilities {
-        self.capabilities
-    }
-
     fn queue_pending_file_cancel(&mut self, stream: [u8; 16]) -> bool {
         if self.pending_file_cancels.contains(&stream) {
             return true;
@@ -1294,7 +1290,6 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         mic_granted: bool,
         tablet_granted: bool,
     ) {
-        self.playback_granted = playback_granted;
         self.mic_granted = mic_granted;
         if self.tablet_granted && !tablet_granted {
             self.release_active_pen();
@@ -1375,13 +1370,13 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         }
     }
 
+    #[cfg(test)]
     pub fn set_webauthn_backend(&mut self, backend: Arc<dyn WorkWebAuthnBackend>) {
         self.webauthn.set_backend(backend);
     }
 
     /// Binds an established `nightjar_core::work_connection::Channels` (opened over
     /// TLS 1.3 ALPN `rubylight-work/1`) into this session runtime.
-    #[allow(dead_code)]
     pub fn attach_channels(&mut self, mut channels: Channels) {
         channels.set_capabilities(self.capabilities);
         if let Some(mut old) = self.channels.replace(channels) {
@@ -1740,6 +1735,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     }
 
     /// Accepts a presented frame for one surface and advances `WindowController`.
+    #[cfg(test)]
     pub fn accept_surface_frame(&mut self, frame: SurfaceFrame) -> Result<(), WindowError> {
         self.windows
             .accept_surface_frame(&mut self.controller, frame)?;
@@ -1786,6 +1782,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
 
     /// Switches presentation mode seamlessly (`Desktop` <-> `AppWindows` <-> `SingleMonitor`)
     /// without ending the Work session.
+    #[cfg(test)]
     pub fn switch_presentation(&mut self, mode: PresentationMode) {
         self.windows.set_presentation_mode(mode);
     }
@@ -1835,7 +1832,6 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     }
 
     /// Requests audio binding (Playback or Microphone) on the live TLS `Channels`.
-    #[allow(dead_code)]
     pub fn begin_audio(&mut self, direction: AudioDirection) -> Result<(), AudioError> {
         if self.has_in_flight_rwbn() {
             return Err(AudioError::Conflict);
@@ -1852,7 +1848,6 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     }
 
     /// Requests clipboard binding on the live TLS `Channels` with host-bounded `access`.
-    #[allow(dead_code)]
     pub fn begin_clipboard(
         &mut self,
         access: ClipboardAccess,
@@ -1878,7 +1873,6 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     }
 
     /// Requests focused-surface input binding on the live TLS `Channels`.
-    #[allow(dead_code)]
     pub fn begin_input(&mut self, surface: SurfaceKey) -> Result<(), InputError> {
         if self.has_in_flight_rwbn() {
             return Err(InputError::Conflict);
@@ -2414,8 +2408,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
 
     /// Polls the live TLS `Channels` non-blockingly, routing `RWVD` video datagrams,
     /// `RWBN` video and file negotiation replies, and `RWFT` bidirectional file transfer
-    /// records, and immediately triggers [`Self::handle_connection_lost`] if the peer
+    /// records, and immediately triggers [`Self::handle_connection_lost_with_hook`] if the peer
     /// closed the socket or a fatal transport sync error occurred (B1 + H2).
+    #[cfg(test)]
     pub fn poll_channels_or_teardown<S: WindowedWorkVideoSink>(
         &mut self,
         sink: &mut S,
@@ -3831,7 +3826,6 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     }
 
     /// Sends one captured 5 ms microphone [`Block`] over the live TLS audio route.
-    #[allow(dead_code)]
     pub fn send_microphone_block(&mut self, block: Block) -> Result<(), AudioError> {
         let (Some(channels), Some(route)) =
             (self.channels.as_mut(), self.routes.microphone.as_ref())
@@ -3842,7 +3836,6 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     }
 
     /// Seals and sends one local clipboard payload over the live TLS clipboard route.
-    #[allow(dead_code)]
     pub fn send_clipboard_copy(
         &mut self,
         payload: DesktopClipboardPayload,
@@ -4259,11 +4252,6 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         let release = self.media_input.release_all_held(&mut self.controller);
         let _ = self.controller.lose(reason);
         self.hard_teardown(TeardownReason::Revoked(reason), release, sink)
-    }
-
-    /// Immediate teardown on unexpected TLS/network connection loss.
-    pub fn handle_connection_lost<S: WorkVideoSink>(&mut self, sink: &mut S) -> TeardownReport {
-        self.handle_connection_lost_with_hook(sink, |_| {})
     }
 
     /// Immediate teardown on unexpected TLS/network connection loss, invoking `before_destroy`

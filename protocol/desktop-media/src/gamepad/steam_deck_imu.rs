@@ -1045,7 +1045,7 @@ fn run_reader(_device_path: PathBuf, _shared: Arc<DeckImuShared>, _input: InputH
 #[cfg(target_os = "linux")]
 #[repr(C)]
 struct HidrawDevinfo {
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "C ABI layout for HIDIOCGRAWINFO ioctl")]
     bustype: u32,
     vendor: i16,
     product: i16,

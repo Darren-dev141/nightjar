@@ -98,11 +98,6 @@ fn sample_motion(shown: &[f32], kept: &[f32], t: f32) -> (f32, Option<usize>, bo
     )
 }
 
-#[allow(dead_code)]
-pub(super) fn paint(pose: &Pose, rect: Rect, ink: &Ink, out: &mut Vec<Shape>) {
-    paint_interactive(pose, rect, ink, false, false, Interaction::default(), out);
-}
-
 pub(super) fn paint_interactive(
     pose: &Pose,
     rect: Rect,

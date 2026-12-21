@@ -65,11 +65,6 @@ fn video_ridge(u: f32) -> f32 {
     0.68
 }
 
-#[allow(dead_code)]
-pub(super) fn paint(pose: &Pose, rect: Rect, ink: &Ink, out: &mut Vec<Shape>) {
-    paint_interactive(pose, rect, ink, Interaction::default(), out);
-}
-
 pub(super) fn paint_interactive(
     pose: &Pose,
     rect: Rect,

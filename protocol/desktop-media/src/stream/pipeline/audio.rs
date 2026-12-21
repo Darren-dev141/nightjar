@@ -991,7 +991,10 @@ enum Sink<'a> {
     #[cfg(windows)]
     Wasapi(std::sync::MutexGuard<'a, super::super::wasapi::Queue>),
     #[cfg(not(windows))]
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "retains lifetime 'a when Wasapi variant is absent"
+    )]
     Unused(std::marker::PhantomData<&'a ()>),
 }
 
