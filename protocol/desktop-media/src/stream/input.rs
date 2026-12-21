@@ -229,6 +229,7 @@ impl Streaming {
                 && self.settings.controllers
                 && !self.plan.mic_only
                 && (focused || self.settings.background_controllers),
+            pads_local_actions: local_controller_action_allowed(focused),
         }
     }
 
@@ -357,12 +358,16 @@ impl Streaming {
                     #[cfg(target_os = "macos")]
                     self.direct_motion.set_mac_system_keys(window, false);
                     self.focused = false;
+                    self.guide_menu = false;
                     self.audio_follows_focus(false);
                     self.raise_all_keys_with_pad_mask(pads.active_mask());
                     if !self.settings.background_controllers {
                         pads.stop_rumble();
                         self.session.input(|q| pads.release(q));
+                    } else {
+                        pads.clear_local_chords(self.curtain_down());
                     }
+                    self.guide_waiting = pads.guide_waiting();
                     if self.captured {
                         self.set_capture(window, false);
                         self.captured = true; // recapture on focus
@@ -845,6 +850,9 @@ impl Streaming {
                     }
                     if launch_curtain::pad_input(kind) && self.curtain_down() && !self.menu_visible
                     {
+                        if !local_controller_action_allowed(focused) {
+                            return;
+                        }
                         if kind == SDL_EVENT_GAMEPAD_BUTTON_DOWN
                             && pads.curtain_button_clean(event.gbutton.which)
                             && self.curtain_press(
@@ -857,7 +865,7 @@ impl Streaming {
                         {
                             return;
                         }
-                        match pads.handle_curtain(event) {
+                        match local_controller_action(pads.handle_curtain(event), focused) {
                             Some(Action::Quit) => self.exit = Some(Exit::User),
                             Some(Action::Menu) => self.toggle_menu(window, pads),
                             _ => {}
@@ -865,11 +873,14 @@ impl Streaming {
                         return;
                     }
                     let mut action = acted;
+                    let allow_local = local_controller_action_allowed(focused);
                     if acted.is_none() {
                         self.direct_motion.note_pad_human_input(event);
-                        self.session.input(|q| action = pads.handle(event, q));
+                        self.session.input(|q| {
+                            action = pads.handle_with_local_actions(event, allow_local, q)
+                        });
                     }
-                    match action {
+                    match local_controller_action(action, focused) {
                         Some(Action::Quit) => self.exit = Some(Exit::User),
                         Some(Action::Menu) => self.toggle_menu(window, pads),
                         Some(Action::Mouse(active)) => {
@@ -890,7 +901,10 @@ impl Streaming {
         window: *mut SDL_Window,
         pads: &mut Gamepads,
     ) -> bool {
-        if !self.curtain_down() || self.menu_visible {
+        if !self.curtain_down()
+            || self.menu_visible
+            || !local_controller_action_allowed(self.focused)
+        {
             return false;
         }
         // SAFETY: union members read by event type.

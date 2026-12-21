@@ -313,7 +313,12 @@ impl Streaming {
             self.focused,
             self.settings.background_controllers,
         );
-        match pads.poll_sc26_handle(sc26_input.as_ref(), sc26_send_live) {
+        let sc26_action = pads.poll_sc26_handle_with_local_actions(
+            sc26_input.as_ref(),
+            sc26_send_live,
+            local_controller_action_allowed(self.focused),
+        );
+        match local_controller_action(sc26_action, self.focused) {
             Some(Action::Quit) => self.exit = Some(Exit::User),
             Some(Action::Menu) => self.guide_menu = true,
             _ => {}
@@ -359,14 +364,16 @@ impl Streaming {
             && self.settings.controllers
             && self.facts.role != AppRole::RemoteMonitor
             && !self.menu_visible
-            && (self.focused || self.settings.background_controllers)
+            && (self.focused || (self.settings.background_controllers && !self.curtain_down()))
         {
             // Only while a Guide press is pending: otherwise no input lock or control-thread wake per loop.
             if pads.guide_waiting() {
                 let now = Instant::now();
                 let suppress_host = self.curtain_down();
+                let mut triggered = false;
                 self.session
-                    .input(|q| self.guide_menu |= pads.guide_tick_mode(now, suppress_host, q));
+                    .input(|q| triggered = pads.guide_tick_mode(now, suppress_host, q));
+                self.guide_menu |= local_guide_menu_allowed(triggered, self.focused);
             }
             self.guide_waiting = pads.guide_waiting();
         } else {

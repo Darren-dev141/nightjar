@@ -1,0 +1,2 @@
+## desktop
+- **Suppress unfocused gamepad and Steam Controller input behind overlays.** While another window or overlay (such as Steam Big Picture / SteamOS overlay) covers Nightjar, launcher menus, Launch Curtain actions, Control Center, PC keyboard, Radial Quick Wheel, and held-Guide / chord shortcuts no longer accept gamepad or Steam Controller 2026 HID input (even when background controllers are enabled for live gameplay), and held navigation repeats clear on focus loss. (#429)

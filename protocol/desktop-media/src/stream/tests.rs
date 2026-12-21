@@ -1057,6 +1057,39 @@ fn sc26_live_forwarding_suppressed_while_virtual_keyboard_open_and_restored_on_c
 }
 
 #[test]
+fn unfocused_local_stream_actions_are_blocked_even_with_background_controllers() {
+    use crate::gamepad::Action;
+
+    // Live gameplay forwarding stays allowed when background_controllers is explicitly enabled...
+    assert!(sc26_live_forwarding_allowed(
+        false, false, false, false, true
+    ));
+    // ...but Launch Curtain, SC26 Menu/Quit chords, controller-mouse toggle, and held Guide
+    // menu triggers stay strictly gated on actual window focus (`nightjar#429`).
+    assert!(!local_controller_action_allowed(false));
+    assert!(local_controller_action_allowed(true));
+
+    assert_eq!(local_controller_action(Some(Action::Menu), false), None);
+    assert_eq!(local_controller_action(Some(Action::Quit), false), None);
+    assert_eq!(
+        local_controller_action(Some(Action::Mouse(true)), false),
+        None
+    );
+    assert_eq!(
+        local_controller_action(Some(Action::Menu), true),
+        Some(Action::Menu)
+    );
+    assert_eq!(
+        local_controller_action(Some(Action::Quit), true),
+        Some(Action::Quit)
+    );
+
+    assert!(!local_guide_menu_allowed(true, false));
+    assert!(local_guide_menu_allowed(true, true));
+    assert!(!local_guide_menu_allowed(false, true));
+}
+
+#[test]
 fn capture_after_menu_close_stays_off_when_virtual_keyboard_is_visible() {
     assert!(capture_after_menu_close(false, false, Some(true)));
     assert!(capture_after_menu_close(false, false, None));

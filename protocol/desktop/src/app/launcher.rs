@@ -9,7 +9,8 @@ use nightjar_desktop_media::shortcuts_runtime::ButtonSdlExt;
 mod helpers;
 pub(crate) use helpers::{
     FolderPick, StickNav, TriggerNav, animations_seen, effective_launcher_window_mode,
-    pointer_input, ui_gamepad_navigation_allowed, window_shown,
+    launcher_gamepad_input_allowed, pointer_input, sc26_stream_local_routing_allowed,
+    ui_gamepad_navigation_allowed, window_input_focused, window_shown,
 };
 use helpers::{decodes_on_device, synth_sc26_mouse_button, synth_sc26_mouse_motion};
 
@@ -233,6 +234,23 @@ impl App {
         )
     }
 
+    /// Whether gamepad / SC26 HID input may currently drive launcher menus: requires UI gamepad
+    /// navigation to be enabled AND the launcher window to be shown and holding SDL input focus
+    /// (`nightjar#429`).
+    pub(crate) fn launcher_gamepad_allowed(&self) -> bool {
+        let flags = if self.window.is_null() {
+            SDL_WindowFlags(0)
+        } else {
+            // SAFETY: SDL window flags query on the main thread.
+            unsafe { SDL_GetWindowFlags(self.window) }
+        };
+        launcher_gamepad_input_allowed(
+            self.cli_disable_ui_gamepad,
+            self.launcher.settings.disable_ui_gamepad,
+            flags,
+        )
+    }
+
     /// Gamepad buttons and the left stick become arrow keys, Enter and Escape for egui.
     /// Returns `true` when navigation emitted a key or updated held stick state.
     pub(crate) fn navigate(&mut self, event: &SDL_Event) -> bool {
@@ -414,6 +432,12 @@ impl App {
     }
 
     pub(crate) fn handle_sc26_launcher_events(&mut self, events: &[SDL_Event]) {
+        let allowed = self.launcher_gamepad_allowed();
+        if !allowed {
+            self.stick_nav.clear();
+            self.trigger_nav.clear();
+            self.nav_repeat.clear();
+        }
         for event in events {
             // SAFETY: reading event type and matching union fields.
             let kind = SDL_EventType(unsafe { event.r#type });
@@ -425,7 +449,7 @@ impl App {
                 self.cancel_sc26_launcher_pointer_buttons();
                 continue;
             }
-            if !self.ui_gamepad_enabled() {
+            if !allowed {
                 continue;
             }
             if let Some(source) = input_source::of(event, |id| self.pads.real_pad_type(id)) {
@@ -614,9 +638,10 @@ impl App {
         self.track_visibility(event);
         // SAFETY: reading the event type.
         self.window_changed |= window_needs_a_frame(SDL_EventType(unsafe { event.r#type }));
+        let pad_allowed = self.launcher_gamepad_allowed();
         if let Some(source) = input_source::of(event, |id| self.pads.real_pad_type(id)) {
             if matches!(source, input_source::InputSource::Pad(_)) {
-                if self.ui_gamepad_enabled() {
+                if pad_allowed {
                     self.screen_awake.active(Instant::now());
                     self.launcher.input_source = source;
                 }
@@ -659,14 +684,17 @@ impl App {
             self.refresh_hdr_display();
         }
         // SAFETY: SDL cursor calls on the main thread.
-        match self.pointer.input(pointer_input(event)) {
-            Some(true) => unsafe {
-                SDL_ShowCursor();
-            },
-            Some(false) => unsafe {
-                SDL_HideCursor();
-            },
-            None => {}
+        let p_input = pointer_input(event);
+        if p_input != handheld::Input::Controller || pad_allowed {
+            match self.pointer.input(p_input) {
+                Some(true) => unsafe {
+                    SDL_ShowCursor();
+                },
+                Some(false) => unsafe {
+                    SDL_HideCursor();
+                },
+                None => {}
+            }
         }
         let scale = Scale::of(self.window);
         // SAFETY: union members read by event type.
@@ -687,6 +715,9 @@ impl App {
                 }
                 SDL_EVENT_WINDOW_FOCUS_LOST => {
                     self.pads.stop_rumble();
+                    self.stick_nav.clear();
+                    self.trigger_nav.clear();
+                    self.nav_repeat.clear();
                     self.cancel_sc26_launcher_pointer_buttons();
                 }
                 SDL_EVENT_GAMEPAD_ADDED => {
@@ -705,9 +736,12 @@ impl App {
                 SDL_EVENT_GAMEPAD_BUTTON_DOWN
                 | SDL_EVENT_GAMEPAD_BUTTON_UP
                 | SDL_EVENT_GAMEPAD_AXIS_MOTION => {
-                    if self.ui_gamepad_enabled()
-                        && (self.launcher.screen != Screen::Controllers
-                            || !self.launcher.controller_test)
+                    if !pad_allowed {
+                        self.stick_nav.clear();
+                        self.trigger_nav.clear();
+                        self.nav_repeat.clear();
+                    } else if self.launcher.screen != Screen::Controllers
+                        || !self.launcher.controller_test
                     {
                         self.navigate(event);
                     }
@@ -785,7 +819,8 @@ impl App {
             }
             let sc26_events = self.pads.take_sc26_events();
             let sc26_pointer = self.pads.take_sc26_pointer_events();
-            sc26_event = !sc26_events.is_empty() || !sc26_pointer.is_empty();
+            sc26_event = self.launcher_gamepad_allowed()
+                && (!sc26_events.is_empty() || !sc26_pointer.is_empty());
             self.handle_sc26_launcher_events(&sc26_events);
             self.handle_sc26_launcher_pointer(&sc26_pointer);
         } else {

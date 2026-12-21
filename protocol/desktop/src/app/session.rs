@@ -222,6 +222,7 @@ impl App {
         }
         // SAFETY: a live window.
         let focused = unsafe { SDL_GetWindowFlags(self.window) & SDL_WINDOW_INPUT_FOCUS != 0 };
+        streaming.set_focused(focused);
         // A stream that opens behind another window starts silent with Mute in background.
         streaming.audio_follows_focus(focused);
         // The launch curtain's buttons keep the pointer; the stream takes it as the curtain lifts.
@@ -914,12 +915,20 @@ impl App {
                 });
         }
         // SAFETY: the window lives as long as the app.
-        let away =
-            unsafe { SDL_GetWindowFlags(window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN) != 0 };
+        let win_flags = if window.is_null() {
+            SDL_WindowFlags(0)
+        } else {
+            unsafe { SDL_GetWindowFlags(window) }
+        };
+        let focused = launcher::window_input_focused(win_flags);
+        let away = win_flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN) != 0;
         let local_overlay_open =
             self.overlay.pc_keyboard.visible || self.overlay.radial_wheel.is_overlay_visible();
-        let sc26_route_local =
-            streaming.menu_visible || streaming.curtain_down() || local_overlay_open;
+        let sc26_route_local = launcher::sc26_stream_local_routing_allowed(
+            focused,
+            away,
+            streaming.menu_visible || streaming.curtain_down() || local_overlay_open,
+        );
         streaming.drain_notices(&mut self.pads, away, local_overlay_open);
         // Session locked or unlocked since the last frame: mute and restore once, on
         // the edge — the microphone through `mute_microphone`, playback through the
@@ -967,7 +976,7 @@ impl App {
         }
         if !sc26_events.is_empty() {
             if self.overlay.pc_keyboard.visible && !streaming.menu_visible {
-                self.dispatch_sc26_pc_keyboard_events(&sc26_events);
+                self.dispatch_sc26_pc_keyboard_events(&sc26_events, focused && !away);
             } else {
                 self.dispatch_sc26_stream_events(&sc26_events, sc26_route_local);
             }
@@ -1992,6 +2001,9 @@ impl App {
         }
         if kind == SDL_EVENT_WINDOW_FOCUS_LOST {
             self.gui.clear_touch_state();
+            self.stick_nav.clear();
+            self.trigger_nav.clear();
+            self.nav_repeat.clear();
             self.cancel_sc26_stream_pointer_buttons();
             if self.overlay.radial_wheel.dismiss(true) {
                 self.sync_radial_overlay_isolation();
@@ -2362,7 +2374,7 @@ impl App {
         let Some((streaming, _)) = self.streaming.as_ref() else {
             return false;
         };
-        self.stream_controllers_allowed()
+        self.stream_local_controllers_allowed()
             && !streaming.menu_visible
             && !streaming.curtain_down()
             && !self.overlay.pc_keyboard.visible
@@ -2878,7 +2890,7 @@ impl App {
     }
 
     fn dispatch_pc_keyboard_gamepad(&mut self, event: &SDL_Event, kind: SDL_EventType) -> bool {
-        if !self.stream_controllers_allowed() {
+        if !self.stream_local_controllers_allowed() {
             return true;
         }
         if let Some(source) = input_source::of(event, |id| self.pads.real_pad_type(id))
@@ -2983,7 +2995,11 @@ impl App {
         }
     }
 
-    fn dispatch_sc26_pc_keyboard_events(&mut self, events: &[SDL_Event]) {
+    fn dispatch_sc26_pc_keyboard_events(&mut self, events: &[SDL_Event], route_local: bool) {
+        if !route_local {
+            self.stick_nav.clear();
+            self.nav_repeat.clear();
+        }
         for event in events {
             // SAFETY: reading event type and matching union fields.
             let kind = SDL_EventType(unsafe { event.r#type });
@@ -2993,6 +3009,9 @@ impl App {
                 self.stick_nav.remove_pad(pad_id);
                 self.nav_repeat.remove_pad(pad_id);
                 self.cancel_sc26_stream_pointer_buttons();
+                continue;
+            }
+            if !route_local {
                 continue;
             }
             if self.overlay.pc_keyboard.visible {

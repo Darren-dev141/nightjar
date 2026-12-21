@@ -923,6 +923,12 @@ impl App {
         active
     }
 
+    pub(super) fn window_input_focused(&self) -> bool {
+        !self.window.is_null()
+            // SAFETY: SDL window flags query on the main thread.
+            && launcher::window_input_focused(unsafe { SDL_GetWindowFlags(self.window) })
+    }
+
     pub(super) fn stream_controllers_allowed(&self) -> bool {
         let Some((s, _)) = self.streaming.as_ref() else {
             return false;
@@ -932,6 +938,13 @@ impl App {
             self.window,
             self.launcher.settings.background_controllers,
         )
+    }
+
+    /// Local in-stream Nightjar UI (Control Center, PC keyboard, Radial Quick Wheel, Launch
+    /// Curtain) always requires actual window input focus — never `background_controllers` —
+    /// so external overlays such as Steam Deck Big Picture never drive Nightjar menus (`nightjar#429`).
+    pub(super) fn stream_local_controllers_allowed(&self) -> bool {
+        self.stream_controllers_allowed() && self.window_input_focused()
     }
 
     pub(crate) fn stream_wake_after_dispatch(

@@ -151,7 +151,19 @@ impl Gamepads {
         input: Option<&InputHandle>,
         send_live: bool,
     ) -> Option<Action> {
-        self.poll_sc26_with(send_live, |f| {
+        self.poll_sc26_handle_with_local_actions(input, send_live, true)
+    }
+
+    /// Like [`Self::poll_sc26_handle`], gating local SC26 chords (Hold-Guide, Back-as-menu,
+    /// Quit/Menu combos) on `local_actions` while preserving live gameplay forwarding when
+    /// `send_live` is true.
+    pub fn poll_sc26_handle_with_local_actions(
+        &mut self,
+        input: Option<&InputHandle>,
+        send_live: bool,
+        local_actions: bool,
+    ) -> Option<Action> {
+        self.poll_sc26_with(send_live, local_actions, |f| {
             if let Some(handle) = input {
                 handle.input(f);
             }
@@ -160,8 +172,19 @@ impl Gamepads {
 
     /// Scans for hotplugged physical SC26 devices and drains HID input/battery reports into `queue`.
     pub fn poll_sc26(&mut self, queue: Option<&mut InputQueue>, send_live: bool) -> Option<Action> {
+        self.poll_sc26_with_local_actions(queue, send_live, true)
+    }
+
+    /// Scans for hotplugged physical SC26 devices and drains HID input/battery reports into
+    /// `queue`, gating local chords on `local_actions`.
+    pub fn poll_sc26_with_local_actions(
+        &mut self,
+        queue: Option<&mut InputQueue>,
+        send_live: bool,
+        local_actions: bool,
+    ) -> Option<Action> {
         let mut queue = queue;
-        self.poll_sc26_with(send_live, |f| {
+        self.poll_sc26_with(send_live, local_actions, |f| {
             if let Some(q) = queue.as_deref_mut() {
                 f(q);
             }
@@ -177,6 +200,7 @@ impl Gamepads {
     pub(crate) fn poll_sc26_with(
         &mut self,
         send_live: bool,
+        local_actions: bool,
         mut with_queue: impl FnMut(&mut dyn FnMut(&mut InputQueue)),
     ) -> Option<Action> {
         if self.sc26_disabled && self.sc26.is_empty() {
@@ -233,7 +257,11 @@ impl Gamepads {
 
         let mut action = None;
         if send_live {
-            action = self.apply_sc26_live_chords(&mut drained);
+            if local_actions {
+                action = self.apply_sc26_live_chords(&mut drained);
+            } else {
+                self.sync_sc26_unfocused_chords(&mut drained);
+            }
         }
 
         let needs_announce = send_live && self.sc26.has_unannounced();
@@ -348,6 +376,49 @@ impl Gamepads {
                 .drain(..self.sc26_pointer_events.len() + 1 - MAX_QUEUED);
         }
         self.sc26_pointer_events.push(event);
+    }
+
+    fn sync_sc26_unfocused_chords(
+        &mut self,
+        drained: &mut crate::steam_controller_2026::Sc26Drained,
+    ) {
+        let back_opens_menu = self.back_opens_menu;
+        let back_as_guide = self.back_as_guide && !back_opens_menu;
+        let back_bit = 1u32 << SDL_GAMEPAD_BUTTON_BACK.0;
+        for ev in &mut drained.events {
+            let Sc26QueuedEvent::Input { index, decoded, .. } = ev else {
+                continue;
+            };
+            let Some(c) = self.sc26.find_by_index_mut(*index) else {
+                continue;
+            };
+            let sdl_buttons = moonlight_buttons_to_sdl_mask(decoded.buttons);
+            c.chord.prev_live_buttons = sdl_buttons;
+            c.chord.raw_buttons = if back_opens_menu {
+                sdl_buttons & !back_bit
+            } else {
+                sdl_buttons
+            };
+            c.chord.back_waiting = false;
+            if !matches!(c.chord.guide, Guide::Tapped(_)) {
+                c.chord.guide = Guide::Up;
+            }
+            if back_opens_menu {
+                decoded.buttons &= !button::BACK;
+            }
+            if back_as_guide && (decoded.buttons & button::BACK) != 0 {
+                decoded.buttons = (decoded.buttons & !button::BACK) | button::SPECIAL;
+            }
+            if matches!(c.chord.guide, Guide::Tapped(_)) {
+                c.chord.raw_buttons |= c.chord.guide_bit;
+                let tapped = if back_as_guide && c.chord.guide_bit == back_bit {
+                    button::SPECIAL
+                } else {
+                    sdl_button_bit_to_moonlight(c.chord.guide_bit)
+                };
+                decoded.buttons |= tapped;
+            }
+        }
     }
 
     fn apply_sc26_live_chords(

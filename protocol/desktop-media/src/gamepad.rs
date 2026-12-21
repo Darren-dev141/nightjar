@@ -885,12 +885,24 @@ impl Gamepads {
     /// Applies an SDL gamepad event to the host's controller state. Returns an action for
     /// the special combos.
     pub fn handle(&mut self, event: &SDL_Event, queue: &mut InputQueue) -> Option<Action> {
+        self.handle_with_local_actions(event, true, queue)
+    }
+
+    /// Applies an SDL gamepad event to the host's controller state, gating local client actions
+    /// (Hold-Guide, Back-as-menu, Quit/Menu chords, and Start-hold controller-mouse toggle) on
+    /// `local_actions` (whether the Nightjar window currently owns input focus).
+    pub fn handle_with_local_actions(
+        &mut self,
+        event: &SDL_Event,
+        local_actions: bool,
+        queue: &mut InputQueue,
+    ) -> Option<Action> {
         let pad_settings = self.pad_settings();
         let forced_ctype = self.forced_ctype;
         let motion = self.motion;
         let mask = self.active_mask();
         let back_opens_menu = self.back_opens_menu;
-        let guide_hold = self.guide_hold;
+        let guide_hold = local_actions.then_some(self.guide_hold).flatten();
         let quit = quit_mask(self.quit_combo);
         let menu_combo = menu_combo_mask(self.menu_combo, self.quit_combo);
         let mouse_emulation = self.mouse_emulation;
@@ -971,6 +983,10 @@ impl Gamepads {
                     // The chosen menu combo, Start+Back by default, is the only menu chord.
                     let menu = menu_combo;
                     if back_opens_menu && i32::from(b.button) == SDL_GAMEPAD_BUTTON_BACK.0 {
+                        if !local_actions {
+                            pad.back_waiting = false;
+                            return None;
+                        }
                         // Back is Nightjar's and never reaches the PC. Pressed while only buttons of
                         // a quit combo with Select are held, it waits for the combo's last button
                         // and opens the controls on release if the combo doesn't complete.
@@ -995,7 +1011,8 @@ impl Gamepads {
                         } else {
                             0
                         };
-                    if b.down
+                    if local_actions
+                        && b.down
                         && (held == quit || held == menu || (menu_combo != 0 && held == menu_combo))
                     {
                         let action = if held == quit {
@@ -1015,9 +1032,10 @@ impl Gamepads {
                         return Some(action);
                     }
                     pad.update_with(pad_settings, forced_ctype);
-                    let action = pad.mouse.update(
+                    let action = pad.mouse.update_with_toggle(
                         pad.report(),
                         mouse_emulation,
+                        local_actions,
                         precision,
                         std::time::Instant::now(),
                         queue,

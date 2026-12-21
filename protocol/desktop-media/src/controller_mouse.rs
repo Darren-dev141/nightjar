@@ -115,6 +115,11 @@ impl Mouse {
         self.scroll_accum_h.reset();
     }
 
+    /// Clears any in-progress Start-hold timer without releasing active mouse buttons.
+    pub fn cancel_hold(&mut self) {
+        self.start = None;
+    }
+
     /// The stream menu's switch: flips the mouse whether or not holding Start does.
     pub fn toggle(&mut self, queue: &mut InputQueue) -> bool {
         self.release(queue);
@@ -131,19 +136,35 @@ impl Mouse {
         now: Instant,
         queue: &mut InputQueue,
     ) -> Option<bool> {
+        self.update_with_toggle(report, enabled, true, precision, now, queue)
+    }
+
+    pub fn update_with_toggle(
+        &mut self,
+        report: Report,
+        enabled: bool,
+        allow_toggle: bool,
+        precision: bool,
+        now: Instant,
+        queue: &mut InputQueue,
+    ) -> Option<bool> {
         let mut changed = None;
         if enabled {
-            if report.buttons & button::PLAY != 0 {
-                self.start.get_or_insert(now);
-            } else if self
-                .start
-                .take()
-                .is_some_and(|at| now.duration_since(at) >= Duration::from_millis(750))
-            {
-                self.release(queue);
-                self.active = !self.active;
-                self.from_menu = false;
-                changed = Some(self.active);
+            if allow_toggle {
+                if report.buttons & button::PLAY != 0 {
+                    self.start.get_or_insert(now);
+                } else if self
+                    .start
+                    .take()
+                    .is_some_and(|at| now.duration_since(at) >= Duration::from_millis(750))
+                {
+                    self.release(queue);
+                    self.active = !self.active;
+                    self.from_menu = false;
+                    changed = Some(self.active);
+                }
+            } else {
+                self.start = None;
             }
         } else if self.active && !self.from_menu {
             self.release(queue);
@@ -714,5 +735,88 @@ mod tests {
             assert_eq!(accum.scale(0.0, 1.0), 0);
         }
         assert_eq!(accum.scale(0.5, 1.0), 0);
+    }
+
+    #[test]
+    fn unfocused_start_hold_does_not_toggle_or_disable_active_mouse() {
+        let mut mouse = Mouse::default();
+        let mut queue = InputQueue::new(&nightjar_core::control::HostCapabilities::default());
+        let now = Instant::now();
+        let start_held = Report {
+            buttons: button::PLAY,
+            ..Default::default()
+        };
+        // Holding Start while unfocused (`allow_toggle = false`) never turns mouse mode on.
+        assert_eq!(
+            mouse.update_with_toggle(start_held, true, false, false, now, &mut queue),
+            None
+        );
+        assert_eq!(
+            mouse.update_with_toggle(
+                Report::default(),
+                true,
+                false,
+                false,
+                now + Duration::from_millis(900),
+                &mut queue
+            ),
+            None
+        );
+        assert!(!mouse.active);
+
+        // Losing focus mid-hold cancels the pending hold so refocusing and releasing does not fire.
+        mouse.update_with_toggle(start_held, true, true, false, now, &mut queue);
+        mouse.cancel_hold();
+        assert_eq!(
+            mouse.update_with_toggle(
+                Report::default(),
+                true,
+                true,
+                false,
+                now + Duration::from_millis(900),
+                &mut queue
+            ),
+            None
+        );
+        assert!(!mouse.active);
+
+        // Once active while focused, losing focus does not turn off Start-activated mouse mode
+        // or allow an unfocused Start hold to flip it off.
+        mouse.update_with_toggle(start_held, true, true, false, now, &mut queue);
+        assert_eq!(
+            mouse.update_with_toggle(
+                Report::default(),
+                true,
+                true,
+                false,
+                now + Duration::from_millis(800),
+                &mut queue
+            ),
+            Some(true)
+        );
+        assert!(mouse.active);
+        assert_eq!(
+            mouse.update_with_toggle(
+                start_held,
+                true,
+                false,
+                false,
+                now + Duration::from_millis(900),
+                &mut queue
+            ),
+            None
+        );
+        assert_eq!(
+            mouse.update_with_toggle(
+                Report::default(),
+                true,
+                false,
+                false,
+                now + Duration::from_millis(1800),
+                &mut queue
+            ),
+            None
+        );
+        assert!(mouse.active);
     }
 }

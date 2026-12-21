@@ -169,7 +169,7 @@ fn poll_sc26_never_locks_or_wakes_input_queue_when_empty_or_idle() {
     };
     let mut queue_locks = 0usize;
     for _ in 0..5 {
-        let _ = pads.poll_sc26_with(true, |_| {
+        let _ = pads.poll_sc26_with(true, true, |_| {
             queue_locks += 1;
         });
     }
@@ -410,7 +410,7 @@ fn sc26_unplug_while_send_live_false_flushes_removal_and_cancelled_touches() {
         .reports
         .push_back(make_report(2, sc26_btn::LEFT_PAD_TOUCH | sc26_btn::A));
     let mut locks = 0usize;
-    let _ = pads.poll_sc26_with(false, |f| {
+    let _ = pads.poll_sc26_with(false, true, |f| {
         locks += 1;
         f(&mut queue);
     });
@@ -1349,4 +1349,358 @@ fn steam_virtual_gamepad_guid_matches_even_when_usb_id_rewritten() {
         SDL_DetachVirtualJoystick(pad_id);
         SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     }
+}
+
+#[test]
+fn unfocused_sdl_local_actions_and_clear_local_chords_prevent_stale_fire() {
+    use nightjar_core::control::HostCapabilities;
+    use nightjar_core::input::InputQueue;
+    use std::time::{Duration, Instant};
+
+    let mut pads = Gamepads::default();
+    pads.configure(&crate::config::Settings {
+        controllers: true,
+        background_controllers: true,
+        controller_mouse: true,
+        guide_hold_ms: 500,
+        gamepad_menu_combo: crate::config::GamepadMenuCombo::StartSelect,
+        gamepad_quit_combo: crate::config::GamepadQuitCombo::StartSelectLbRb,
+        ..Default::default()
+    });
+    pads.push_test_mouse_pad((0, 0), (0, 0));
+    pads.pads[0].mouse.active = false;
+    let pad_id = pads.pads[0].id;
+    let mut queue = InputQueue::new(&HostCapabilities::default());
+
+    let btn_event = |button: SDL_GamepadButton, down: bool| -> SDL_Event {
+        let mut ev: SDL_Event = unsafe { std::mem::zeroed() };
+        ev.gbutton = SDL_GamepadButtonEvent {
+            r#type: if down {
+                SDL_EVENT_GAMEPAD_BUTTON_DOWN
+            } else {
+                SDL_EVENT_GAMEPAD_BUTTON_UP
+            },
+            which: pad_id,
+            button: button.0 as u8,
+            down,
+            ..Default::default()
+        };
+        ev
+    };
+
+    // Unfocused background forwarding: Start+Back menu chord must not fire or zero buttons.
+    assert_eq!(
+        pads.handle_with_local_actions(
+            &btn_event(SDL_GAMEPAD_BUTTON_START, true),
+            false,
+            &mut queue
+        ),
+        None
+    );
+    assert_eq!(
+        pads.handle_with_local_actions(
+            &btn_event(SDL_GAMEPAD_BUTTON_BACK, true),
+            false,
+            &mut queue
+        ),
+        None
+    );
+    assert_ne!(
+        pads.pads[0].raw_buttons, 0,
+        "unfocused Start+Back must not wipe held gameplay buttons"
+    );
+    assert!(!pads.mouse_active());
+    let _ = pads.handle_with_local_actions(
+        &btn_event(SDL_GAMEPAD_BUTTON_START, false),
+        false,
+        &mut queue,
+    );
+    let _ = pads.handle_with_local_actions(
+        &btn_event(SDL_GAMEPAD_BUTTON_BACK, false),
+        false,
+        &mut queue,
+    );
+
+    // Unfocused Guide press does not arm local Hold-Guide.
+    assert_eq!(
+        pads.handle_with_local_actions(
+            &btn_event(SDL_GAMEPAD_BUTTON_GUIDE, true),
+            false,
+            &mut queue
+        ),
+        None
+    );
+    assert!(!pads.guide_waiting());
+    let _ = pads.handle_with_local_actions(
+        &btn_event(SDL_GAMEPAD_BUTTON_GUIDE, false),
+        false,
+        &mut queue,
+    );
+
+    // Focused Launch Curtain Guide hold cleared by focus loss (`clear_local_chords(true)`)
+    // must not survive and trigger `guide_tick_mode` after refocus.
+    assert!(pads.curtain_button_clean(pad_id));
+    assert_eq!(
+        pads.handle_curtain(&btn_event(SDL_GAMEPAD_BUTTON_GUIDE, true)),
+        None
+    );
+    assert!(pads.guide_waiting());
+    assert!(!pads.curtain_button_clean(pad_id));
+    pads.clear_local_chords(true);
+    assert!(!pads.guide_waiting());
+    assert!(pads.curtain_button_clean(pad_id));
+    assert!(!pads.guide_tick_mode(Instant::now() + Duration::from_secs(2), true, &mut queue,));
+}
+
+#[test]
+fn unfocused_sc26_background_forwarding_skips_local_chords_and_clears_curtain_state() {
+    use crate::steam_controller_2026::{
+        HidBackend, HidDevice, HidDeviceInfo, Sc26Manager, sc26_joystick_id,
+    };
+    use nightjar_core::control::HostCapabilities;
+    use nightjar_core::input::InputQueue;
+    use nightjar_policy::sc26_hid::{INPUT_REPORT_ID, INPUT_REPORT_SIZE, sc26_btn};
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    #[derive(Default)]
+    struct MockSt {
+        reports: VecDeque<Vec<u8>>,
+    }
+    struct MockDev(Arc<Mutex<MockSt>>);
+    impl HidDevice for MockDev {
+        fn read_timeout(&mut self, buf: &mut [u8], _timeout_ms: i32) -> Result<usize, String> {
+            let Some(pkt) = self.0.lock().unwrap().reports.pop_front() else {
+                return Ok(0);
+            };
+            let n = pkt.len().min(buf.len());
+            buf[..n].copy_from_slice(&pkt[..n]);
+            Ok(n)
+        }
+        fn write_output(&mut self, report: &[u8]) -> Result<usize, String> {
+            Ok(report.len())
+        }
+        fn send_feature_report(&mut self, report: &[u8]) -> Result<usize, String> {
+            Ok(report.len())
+        }
+        fn get_feature_report(&mut self, _buf: &mut [u8]) -> Result<usize, String> {
+            Ok(0)
+        }
+    }
+    struct MockBackend(Arc<Mutex<MockSt>>);
+    impl HidBackend for MockBackend {
+        fn enumerate_sc26(&self) -> Vec<HidDeviceInfo> {
+            vec![HidDeviceInfo {
+                path: "/mock/sc26-focus".into(),
+                vid: 0x28DE,
+                pid: 0x1302,
+                usage_page: 0xFF00,
+                interface_number: 2,
+                busid: None,
+            }]
+        }
+        fn open(&self, _path: &str) -> Result<Box<dyn HidDevice>, String> {
+            Ok(Box::new(MockDev(Arc::clone(&self.0))))
+        }
+    }
+
+    let make_report = |seq: u8, buttons: u32| {
+        let mut pkt = vec![0u8; INPUT_REPORT_SIZE];
+        pkt[0] = INPUT_REPORT_ID;
+        pkt[1] = seq;
+        pkt[2..6].copy_from_slice(&buttons.to_le_bytes());
+        pkt
+    };
+    let drain_buttons = |q: &mut InputQueue| -> Vec<u32> {
+        let mut out = Vec::new();
+        q.poll(Instant::now(), false, &mut out);
+        out.into_iter()
+            .filter(|p| {
+                p.data.len() >= 34
+                    && u32::from_le_bytes(p.data[4..8].try_into().unwrap())
+                        == nightjar_core::input::packets::magic::MULTI_CONTROLLER
+            })
+            .map(|p| {
+                let lo = u32::from(u16::from_le_bytes(p.data[16..18].try_into().unwrap()));
+                let hi = u32::from(u16::from_le_bytes(p.data[30..32].try_into().unwrap())) << 16;
+                lo | hi
+            })
+            .collect()
+    };
+
+    let st = Arc::new(Mutex::new(MockSt::default()));
+    let mut pads = Gamepads {
+        sc26: Sc26Manager::with_backend(Arc::new(MockBackend(Arc::clone(&st)))),
+        ..Default::default()
+    };
+    pads.configure(&crate::config::Settings {
+        controllers: true,
+        background_controllers: true,
+        guide_hold_ms: 500,
+        gamepad_menu_combo: crate::config::GamepadMenuCombo::StartSelect,
+        gamepad_quit_combo: crate::config::GamepadQuitCombo::StartSelectLbRb,
+        ..Default::default()
+    });
+    let mut queue = InputQueue::new(&HostCapabilities {
+        app_version: [7, 1, 431, -1],
+        feature_flags: 0x03,
+        ..Default::default()
+    });
+    pads.prepare_sc26_announce();
+    pads.announce_all(&mut queue);
+    let _ = drain_buttons(&mut queue);
+
+    // 1. Unfocused live forwarding (send_live=true, local_actions=false) suppresses Start+Back and
+    // Hold-Guide while keeping `prev_live_buttons` synchronized across refocus.
+    st.lock()
+        .unwrap()
+        .reports
+        .push_back(make_report(1, sc26_btn::MENU | sc26_btn::VIEW));
+    assert_eq!(
+        pads.poll_sc26_with_local_actions(Some(&mut queue), true, false),
+        None
+    );
+    assert!(!pads.guide_waiting());
+    // Refocus while Start+Back are still held does NOT trigger a phantom edge chord.
+    st.lock()
+        .unwrap()
+        .reports
+        .push_back(make_report(2, sc26_btn::MENU | sc26_btn::VIEW));
+    assert_eq!(
+        pads.poll_sc26_with_local_actions(Some(&mut queue), true, true),
+        None
+    );
+    st.lock().unwrap().reports.push_back(make_report(3, 0));
+    assert_eq!(
+        pads.poll_sc26_with_local_actions(Some(&mut queue), true, true),
+        None
+    );
+    let _ = drain_buttons(&mut queue);
+
+    // 2. Short Guide tap started while focused keeps its synthetic SPECIAL press alive across
+    // subsequent unfocused neutral reports until `guide_tick_mode` completes the 50 ms hold.
+    st.lock()
+        .unwrap()
+        .reports
+        .push_back(make_report(4, sc26_btn::STEAM));
+    assert_eq!(
+        pads.poll_sc26_with_local_actions(Some(&mut queue), true, true),
+        None
+    );
+    st.lock().unwrap().reports.push_back(make_report(5, 0));
+    assert_eq!(
+        pads.poll_sc26_with_local_actions(Some(&mut queue), true, true),
+        None
+    );
+    assert!(pads.guide_waiting());
+    let _ = drain_buttons(&mut queue);
+    pads.clear_local_chords(false);
+    st.lock().unwrap().reports.push_back(make_report(6, 0));
+    assert_eq!(
+        pads.poll_sc26_with_local_actions(Some(&mut queue), true, false),
+        None
+    );
+    let unfocused_tap_buttons = drain_buttons(&mut queue);
+    assert!(
+        unfocused_tap_buttons
+            .iter()
+            .any(|&b| b & nightjar_core::input::packets::button::SPECIAL != 0),
+        "in-flight Guide::Tapped must stay held across unfocused HID reports: {unfocused_tap_buttons:?}"
+    );
+    assert!(!pads.guide_tick_mode(
+        Instant::now() + Duration::from_millis(100),
+        false,
+        &mut queue,
+    ));
+    let _ = drain_buttons(&mut queue);
+
+    // 3. `back_as_guide` preserves Back -> SPECIAL remapping while unfocused.
+    pads.configure(&crate::config::Settings {
+        controllers: true,
+        background_controllers: true,
+        back_as_guide: true,
+        guide_hold_ms: 500,
+        ..Default::default()
+    });
+    st.lock()
+        .unwrap()
+        .reports
+        .push_back(make_report(7, sc26_btn::MENU));
+    assert_eq!(
+        pads.poll_sc26_with_local_actions(Some(&mut queue), true, false),
+        None
+    );
+    let back_as_guide_buttons = drain_buttons(&mut queue);
+    assert!(
+        back_as_guide_buttons.iter().any(|&b| {
+            b & nightjar_core::input::packets::button::SPECIAL != 0
+                && b & nightjar_core::input::packets::button::BACK == 0
+        }),
+        "unfocused back_as_guide must send SPECIAL instead of BACK: {back_as_guide_buttons:?}"
+    );
+    st.lock().unwrap().reports.push_back(make_report(8, 0));
+    assert_eq!(
+        pads.poll_sc26_with_local_actions(Some(&mut queue), true, false),
+        None
+    );
+    let _ = drain_buttons(&mut queue);
+
+    // 4. `back_opens_menu`: holding Back unfocused and releasing after refocus must NOT leave
+    // Back stuck in `raw_buttons` or break a subsequent focused Hold-Guide.
+    pads.configure(&crate::config::Settings {
+        controllers: true,
+        background_controllers: true,
+        back_opens_menu: true,
+        guide_hold_ms: 500,
+        ..Default::default()
+    });
+    st.lock()
+        .unwrap()
+        .reports
+        .push_back(make_report(9, sc26_btn::MENU));
+    assert_eq!(
+        pads.poll_sc26_with_local_actions(Some(&mut queue), true, false),
+        None
+    );
+    st.lock().unwrap().reports.push_back(make_report(10, 0));
+    assert_eq!(
+        pads.poll_sc26_with_local_actions(Some(&mut queue), true, true),
+        None
+    );
+    st.lock()
+        .unwrap()
+        .reports
+        .push_back(make_report(11, sc26_btn::STEAM));
+    assert_eq!(
+        pads.poll_sc26_with_local_actions(Some(&mut queue), true, true),
+        None
+    );
+    assert!(
+        pads.guide_waiting(),
+        "stale Back from unfocused hold must not force Guide into Guide::Passed"
+    );
+    pads.clear_local_chords(true);
+    st.lock().unwrap().reports.push_back(make_report(12, 0));
+    assert_eq!(
+        pads.poll_sc26_with_local_actions(Some(&mut queue), true, true),
+        None
+    );
+
+    // 5. Focused Launch Curtain Guide hold on SC26 cleared by `clear_local_chords(true)`.
+    let sc26_id = sc26_joystick_id(0);
+    let mut guide_down: SDL_Event = unsafe { std::mem::zeroed() };
+    guide_down.gbutton = SDL_GamepadButtonEvent {
+        r#type: SDL_EVENT_GAMEPAD_BUTTON_DOWN,
+        which: sc26_id,
+        button: SDL_GAMEPAD_BUTTON_GUIDE.0 as u8,
+        down: true,
+        ..Default::default()
+    };
+    assert_eq!(pads.handle_curtain(&guide_down), None);
+    assert!(pads.guide_waiting());
+    pads.clear_local_chords(true);
+    assert!(!pads.guide_waiting());
+    assert!(pads.curtain_button_clean(sc26_id));
+    assert!(!pads.guide_tick_mode(Instant::now() + Duration::from_secs(2), true, &mut queue,));
 }

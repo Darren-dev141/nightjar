@@ -380,6 +380,12 @@ impl Streaming {
         self.captured = self.takes_input();
     }
 
+    /// Records the window's input-focus state when the stream starts before any SDL focus event
+    /// arrives (including while the Launch Curtain defers `set_capture`).
+    pub fn set_focused(&mut self, focused: bool) {
+        self.focused = focused;
+    }
+
     /// Once per pass: the hook keeps the Tab of a stream hotkey Windows would take, while that
     /// hotkey can act and the grab does not have the keyboard.
     #[cfg(windows)]
@@ -1318,7 +1324,10 @@ impl Streaming {
         window: *mut SDL_Window,
         pads: &mut Gamepads,
     ) -> Option<String> {
-        if std::mem::take(&mut self.guide_menu) && !self.menu_visible {
+        if std::mem::take(&mut self.guide_menu)
+            && !self.menu_visible
+            && local_controller_action_allowed(self.focused)
+        {
             self.toggle_menu(window, pads);
         }
         self.guests.take_prompt()

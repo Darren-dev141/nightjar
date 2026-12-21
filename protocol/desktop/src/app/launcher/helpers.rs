@@ -107,6 +107,37 @@ impl TriggerNav {
     }
 }
 
+/// Whether a window currently holds SDL input focus (`SDL_WINDOW_INPUT_FOCUS`).
+pub(crate) fn window_input_focused(flags: SDL_WindowFlags) -> bool {
+    flags & SDL_WINDOW_INPUT_FOCUS != 0
+}
+
+/// Whether controller navigation of the desktop launcher UI is permitted for the given window
+/// flags: requires UI gamepad navigation to be enabled AND the launcher window to be shown and
+/// holding input focus so Steam Deck / Big Picture overlays (`...`, Steam button) or another
+/// foreground window never double-receive gamepad or SC26 HID input (`nightjar#429`).
+pub(crate) fn launcher_gamepad_input_allowed(
+    cli_disabled: bool,
+    setting_disabled: bool,
+    flags: SDL_WindowFlags,
+) -> bool {
+    ui_gamepad_navigation_allowed(cli_disabled, setting_disabled)
+        && window_input_focused(flags)
+        && window_shown(flags)
+}
+
+/// Whether synthetic SC26 HID gamepad events should route into local in-stream Nightjar UI
+/// (Control Center, Launch Curtain, built-in PC keyboard, Radial Quick Wheel). Requires actual
+/// window focus and visibility so SteamOS / Big Picture overlays never pass SC26 presses into
+/// Nightjar (`nightjar#429`).
+pub(crate) const fn sc26_stream_local_routing_allowed(
+    focused: bool,
+    away: bool,
+    local_ui_open: bool,
+) -> bool {
+    focused && !away && local_ui_open
+}
+
 /// Whether controller navigation of the desktop launcher UI is permitted.
 ///
 /// In-stream controller passthrough is never affected by either `--disable-ui-gamepad` or the
@@ -157,7 +188,11 @@ impl App {
     /// the stream, or whose controller left, is checked against the controller and dropped.
     /// True when it stepped.
     pub(crate) fn repeat_navigation(&mut self) -> bool {
-        if self.streaming.is_none() && !self.ui_gamepad_enabled() {
+        if self.streaming.is_none() && !self.launcher_gamepad_allowed() {
+            self.nav_repeat.clear();
+            return false;
+        }
+        if self.streaming.is_some() && !self.window_input_focused() {
             self.nav_repeat.clear();
             return false;
         }
@@ -611,5 +646,29 @@ mod screenshot_tests {
         assert_eq!(toasts.len(), 2);
         assert!(toasts[0].contains("nightjar-shot.png"));
         assert!(toasts[1].contains("disk full"));
+    }
+
+    #[test]
+    fn unfocused_or_hidden_window_suppresses_launcher_and_local_stream_gamepad_routing() {
+        let focused_shown = SDL_WINDOW_INPUT_FOCUS;
+        let unfocused_overlay = SDL_WindowFlags(0);
+        let minimized = SDL_WINDOW_INPUT_FOCUS | SDL_WINDOW_MINIMIZED;
+        let hidden = SDL_WINDOW_INPUT_FOCUS | SDL_WINDOW_HIDDEN;
+
+        assert!(launcher_gamepad_input_allowed(false, false, focused_shown));
+        assert!(!launcher_gamepad_input_allowed(
+            false,
+            false,
+            unfocused_overlay
+        ));
+        assert!(!launcher_gamepad_input_allowed(false, false, minimized));
+        assert!(!launcher_gamepad_input_allowed(false, false, hidden));
+        assert!(!launcher_gamepad_input_allowed(true, false, focused_shown));
+        assert!(!launcher_gamepad_input_allowed(false, true, focused_shown));
+
+        assert!(sc26_stream_local_routing_allowed(true, false, true));
+        assert!(!sc26_stream_local_routing_allowed(false, false, true));
+        assert!(!sc26_stream_local_routing_allowed(true, true, true));
+        assert!(!sc26_stream_local_routing_allowed(true, false, false));
     }
 }

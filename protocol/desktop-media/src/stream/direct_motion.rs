@@ -329,6 +329,8 @@ pub struct Rules {
     pub clicks: Option<ClickRules>,
     /// Controllers send: menu hidden, controllers on, focused or allowed in the background.
     pub pads: bool,
+    /// Window owns input focus: local controller chords and Start-hold mouse toggle may act.
+    pub pads_local_actions: bool,
 }
 
 /// The settings that map a key.
@@ -852,7 +854,9 @@ unsafe fn route_with_now<I: InputSink>(
                         .pads
                         .as_mut()
                         .filter(|_| direct_pad(Some(rules), held))?;
-                    let action = shared.input.with_input(|q| pads.handle(&*event, q));
+                    let action = shared.input.with_input(|q| {
+                        pads.handle_with_local_actions(&*event, rules.pads_local_actions, q)
+                    });
                     if let Some(action) = action {
                         // Publish `queued_pads` BEFORE releasing `Frozen` so the controller poller
                         // thread cannot observe post-action state before `held` reflects it.

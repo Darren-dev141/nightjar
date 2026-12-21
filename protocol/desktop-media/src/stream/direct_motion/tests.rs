@@ -179,6 +179,7 @@ const PRESENTING: Rules = Rules {
     keys: Some(KEYS),
     clicks: Some(ClickRules { nav_buttons: true }),
     pads: true,
+    pads_local_actions: true,
 };
 
 /// Outside the present the main loop reads its events itself and may change what they do, so
@@ -214,6 +215,7 @@ fn keys_clicks_and_controllers_leave_from_the_filter_only_during_the_present() {
         keys: None,
         clicks: None,
         pads: false,
+        pads_local_actions: false,
     };
     assert_eq!(
         direct_key(Some(menu), (0, 0), SDL_SCANCODE_A, SDL_KMOD_NONE, true),
@@ -946,6 +948,7 @@ fn lent_controller_mouse_ticks_on_poller_only_when_presenting_unblocked() {
         keys: None,
         clicks: None,
         pads: false,
+        pads_local_actions: false,
     };
     lock(&frozen).rules = Some(menu_rules);
     assert_eq!(

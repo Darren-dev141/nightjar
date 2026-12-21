@@ -135,7 +135,7 @@ impl App {
             kind,
             SDL_EVENT_GAMEPAD_BUTTON_DOWN | SDL_EVENT_GAMEPAD_BUTTON_UP
         );
-        let allowed = button && self.stream_controllers_allowed();
+        let allowed = button && self.stream_local_controllers_allowed();
         // The gate's held buttons go stale once their releases can go unseen: the window lost focus,
         // a controller left, or its buttons stopped reaching the stream. It starts over.
         if matches!(
@@ -189,7 +189,7 @@ impl App {
         key_action: Option<Action>,
         repeat: bool,
     ) -> bool {
-        let pad_allowed = self.stream_controllers_allowed();
+        let pad_allowed = self.stream_local_controllers_allowed();
         if !pad_allowed
             && matches!(
                 kind,
@@ -371,6 +371,10 @@ impl App {
     /// Routes synthetic SC26 gamepad transitions into Control Center navigation or Launch Curtain
     /// dismissal/chords while cleaning up stick/repeat state on SC26 unplug.
     pub(super) fn dispatch_sc26_stream_events(&mut self, events: &[SDL_Event], route_local: bool) {
+        if !route_local {
+            self.stick_nav.clear();
+            self.nav_repeat.clear();
+        }
         for event in events {
             // SAFETY: reading event type and matching union fields.
             let kind = SDL_EventType(unsafe { event.r#type });
@@ -389,7 +393,7 @@ impl App {
             };
             if streaming.menu_visible {
                 let _ = self.dispatch_stream_menu(event, kind, None, false);
-            } else if streaming.curtain_down() && self.stream_controllers_allowed() {
+            } else if streaming.curtain_down() && self.stream_local_controllers_allowed() {
                 if let Some(source) = input_source::of(event, |id| self.pads.real_pad_type(id))
                     && source != self.overlay.input
                 {

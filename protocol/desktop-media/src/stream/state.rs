@@ -415,6 +415,31 @@ pub(super) fn sc26_live_forwarding_allowed(
     !menu_visible && !curtain_down && !virtual_keyboard_open && (focused || background_controllers)
 }
 
+/// Whether controller input may trigger local Nightjar actions (Launch Curtain dismiss/exit,
+/// Control Center menu, quit chords, controller-mouse toggle, or held-Guide menu). Local UI
+/// actions always require actual window focus even when `background_controllers` is enabled for
+/// remote gameplay forwarding (`nightjar#429`).
+pub(super) fn local_controller_action_allowed(focused: bool) -> bool {
+    focused
+}
+
+/// Filters a local controller [`Action`] (menu, quit, controller-mouse toggle) against window
+/// focus so unfocused overlays such as Steam Big Picture never open Nightjar's Control Center or
+/// disconnect the stream even when `background_controllers` is enabled (`nightjar#429`).
+pub(super) fn local_controller_action(
+    action: Option<crate::gamepad::Action>,
+    focused: bool,
+) -> Option<crate::gamepad::Action> {
+    local_controller_action_allowed(focused)
+        .then_some(action)
+        .flatten()
+}
+
+/// Whether a held-Guide timer expiration may open Nightjar's Control Center (`nightjar#429`).
+pub(super) fn local_guide_menu_allowed(guide_triggered: bool, focused: bool) -> bool {
+    guide_triggered && local_controller_action_allowed(focused)
+}
+
 /// Tracks temporary pointer/keyboard capture release across nested in-stream overlays
 /// (Control Center menu, built-in PC virtual keyboard, Hold-Start radial wheel / disconnect
 /// countdown, and MCP agent banner cursor release) so closing overlays in any order preserves

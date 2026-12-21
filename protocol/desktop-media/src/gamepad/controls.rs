@@ -36,6 +36,33 @@ impl Gamepads {
         self.sc26.release(mask, queue);
     }
 
+    /// Cancels pending local controller chords (Hold-Guide, Back-waiting, Start-hold controller
+    /// mouse toggle) when window focus is lost while background controllers keep running, so a
+    /// partial chord started while focused cannot fire after refocus. When `clear_curtain_buttons`
+    /// is true (the Launch Curtain is down, so unfocused button releases are dropped), also clears
+    /// tracked curtain button masks on SDL and SC26 controllers.
+    pub fn clear_local_chords(&mut self, clear_curtain_buttons: bool) {
+        for pad in &mut self.pads {
+            pad.back_waiting = false;
+            pad.mouse.cancel_hold();
+            if clear_curtain_buttons || !matches!(pad.guide, Guide::Tapped(_)) {
+                pad.guide = Guide::Up;
+            }
+            if clear_curtain_buttons {
+                pad.raw_buttons = 0;
+            }
+        }
+        for sc in self.sc26.controllers_mut() {
+            sc.chord.back_waiting = false;
+            if clear_curtain_buttons || !matches!(sc.chord.guide, Guide::Tapped(_)) {
+                sc.chord.guide = Guide::Up;
+            }
+            if clear_curtain_buttons {
+                sc.chord.raw_buttons = 0;
+            }
+        }
+    }
+
     /// Tracks local escape chords (Menu, Quit, Hold-Guide) while the Launch Curtain hides the PC
     /// screen, without sending controller state or short Guide taps to the host.
     pub fn handle_curtain(&mut self, event: &SDL_Event) -> Option<Action> {
