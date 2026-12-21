@@ -47,6 +47,14 @@ fn tls_service<const N: usize>(
     other: crate::http::ClientIdentity,
     replies: [Option<&'static str>; N],
 ) -> (u16, std::thread::JoinHandle<()>) {
+    tls_replies(other, replies, "200 OK")
+}
+
+fn tls_replies<const N: usize>(
+    other: crate::http::ClientIdentity,
+    replies: [Option<&'static str>; N],
+    status: &'static str,
+) -> (u16, std::thread::JoinHandle<()>) {
     let (tls, endpoint) = service();
     let port = endpoint.shared.http_port;
     let config = Arc::new(
@@ -76,7 +84,7 @@ fn tls_service<const N: usize>(
             let body = xml(id, "Verified", port);
             write!(
                 stream,
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             )
             .unwrap();
@@ -542,5 +550,94 @@ fn stale_manual_alternate_does_not_hide_a_moving_paired_sibling() {
     assert_eq!(mgr.snapshots().len(), 2);
     server.join().unwrap();
     tls.join().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn copied_pin_after_dhcp_change_keeps_aliases_on_their_established_ports() {
+    let dir = temp_dir("sibling-dhcp");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (_a, mut first) = service();
+    let (b, moved) = service();
+    let (unknown, ambiguous) = service();
+    let mut second = moved.clone();
+    let key = format!("pc#{}", second.shared.http_port);
+    first.shared.unique_id = "pc".into();
+    second.set_host_key(key.clone(), "pc");
+    for (mut entry, alias) in [(first, "A"), (second, "B")] {
+        entry.local_endpoint = EndpointSlot::new("192.0.2.1", entry.shared.http_port);
+        entry.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+        let id = entry.shared.unique_id.clone();
+        mgr.upsert_tuple(entry);
+        mgr.rename_computer(&id, Some(alias)).unwrap();
+    }
+    let before = mgr.snapshots();
+    let (port, tls) = tls_service(fixture_other(), [Some("pc"); 2]);
+    let server = serve(&unknown, xml("pc", "Ambiguous", port));
+    assert!(mgr.add_computer_blocking(ambiguous).is_none());
+    server.join().unwrap();
+    assert_eq!(mgr.snapshots(), before);
+
+    let server = serve(&b, xml("pc", "Moved", port));
+    let found = mgr.add_computer_blocking(moved).unwrap();
+    assert_eq!(found.entry.shared.unique_id, key);
+    assert_eq!(found.alias.as_deref(), Some("B"));
+    let original = mgr.get_snapshot("pc").unwrap();
+    assert_eq!(original.entry.shared.address, "192.0.2.1");
+    assert_eq!(original.alias.as_deref(), Some("A"));
+    server.join().unwrap();
+    tls.join().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_new_service_can_claim_a_migrated_hosts_stale_manual_route() {
+    let dir = temp_dir("sibling-reused-manual");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (a, mut first) = service();
+    let (b, second) = service();
+    first.shared.unique_id = "pc".into();
+    first.shared.server_certificate = Some(fixture().certificate_pem().into());
+    first.manual_endpoint = second.local_endpoint.clone();
+    let saved = mgr.upsert_tuple(first);
+
+    let (new_port, new_tls) = tls_service(fixture_other(), [None]);
+    let (old_port, old_tls) = tls_service(fixture(), [Some("pc")]);
+    let old = serve(&a, xml("pc", "Original", old_port));
+    let new = serve(&b, xml("pc", "New", new_port));
+    let found = mgr.add_computer_blocking(second.clone()).unwrap();
+    assert_eq!(
+        found.entry.shared.unique_id,
+        format!("pc#{}", second.shared.http_port)
+    );
+    assert!(!found.paired);
+    assert_eq!(mgr.get_snapshot("pc").unwrap(), saved);
+    for thread in [old, new, old_tls, new_tls] {
+        thread.join().unwrap();
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn matching_link_after_pinned_401_can_pair_again_without_trusting_http() {
+    let dir = temp_dir("sibling-revoked");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (a, candidate) = service();
+    let mut saved = candidate.clone();
+    saved.shared.unique_id = "pc".into();
+    saved.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+    mgr.upsert_tuple(saved);
+    let pin = crate::http::certificate_sha256_der(fixture_other().certificate_der());
+    let (port, tls) = tls_replies(fixture_other(), [Some("pc")], "401 Unauthorized");
+    let discovery = serve(&a, xml("pc", "Discovery", port));
+    let fallback = serve(&a, xml("pc", "Discovery", port));
+    let (outcome, snap) = mgr.add_computer_for_link(candidate, pin);
+    assert_eq!(outcome, LinkAddOutcome::Added);
+    let found = snap.unwrap();
+    assert_eq!(found.entry.shared.unique_id, "pc");
+    assert!(!found.paired && found.entry.shared.server_certificate.is_none());
+    for thread in [discovery, fallback, tls] {
+        thread.join().unwrap();
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
