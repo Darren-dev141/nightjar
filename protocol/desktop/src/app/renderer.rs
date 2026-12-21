@@ -1157,9 +1157,16 @@ impl App {
         }
     }
 
-    /// Registers a launch attempt with `self.attempts` and watches its shared device-loss latch
-    /// through start and asynchronous teardown.
-    pub(crate) fn begin_attempt(&mut self, connecting: Connecting) {
+    /// Suspends launcher UI audio before spawning `Connecting::start`, registers the attempt with
+    /// `self.attempts`, and watches its shared device-loss latch through start and asynchronous
+    /// teardown.
+    ///
+    /// Releasing the launcher's mono SDL audio stream before the connection worker opens streaming
+    /// audio guarantees SDL3 closes its 2-channel physical playback device first so 5.1/7.1 streams
+    /// open natively at 6 or 8 channels instead of downmixing to stereo (#299).
+    pub(crate) fn begin_attempt(&mut self, plan: LaunchPlan, stopping: Vec<stream::Teardown>) {
+        self.ui_feedback.suspend_for_stream();
+        let connecting = Connecting::start(plan, self.waker.clone(), stopping);
         #[cfg(any(windows, target_os = "linux"))]
         self.recovery.watch_loss(connecting.loss_flag());
         self.attempts.begin(connecting);
@@ -1211,7 +1218,7 @@ impl App {
         self.refresh_plan(&mut plan);
         let mut stopping = self.take_stopping();
         stopping.push(teardown);
-        self.begin_attempt(Connecting::start(plan, self.waker.clone(), stopping));
+        self.begin_attempt(plan, stopping);
     }
 
     /// Whether a mid-stream reconnect is waiting for `recover_renderer` to finish.
@@ -1414,7 +1421,7 @@ impl App {
             );
             self.refresh_plan(&mut plan);
             let stopping = self.take_stopping();
-            self.begin_attempt(Connecting::start(plan, self.waker.clone(), stopping));
+            self.begin_attempt(plan, stopping);
         }
     }
 
@@ -1570,7 +1577,7 @@ impl App {
             );
             self.refresh_plan(&mut plan);
             let stopping = self.take_stopping();
-            self.begin_attempt(Connecting::start(plan, self.waker.clone(), stopping));
+            self.begin_attempt(plan, stopping);
         }
     }
 

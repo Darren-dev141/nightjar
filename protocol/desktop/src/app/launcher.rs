@@ -1540,6 +1540,7 @@ impl App {
                         self.push_teardown(ended);
                     }
                     let gone = self.attempts.take();
+                    self.ui_feedback.resume_after_stream();
                     match failed {
                         ConnectFailed::Message(e) => match gone {
                             Some(c) => self.attempt_failed(&c, e),
@@ -1571,6 +1572,7 @@ impl App {
             );
             self.attempt_failed(&connecting, stream::connect_timeout_text());
             self.attempts.end(connecting);
+            self.ui_feedback.resume_after_stream();
         }
         state_changed |= answered;
 
@@ -1816,8 +1818,18 @@ impl App {
                 },
             );
         });
-        let stream_active = self.streaming.is_some();
-        let sounds_enabled = self.launcher.settings.ui_sounds;
+        let stream_active =
+            ui_feedback::launcher_audio_suppressed(self.streaming.is_some(), self.attempts.is_connecting());
+        let launching_stream = commands.iter().any(|cmd| {
+            matches!(
+                cmd,
+                Command::Launch { .. }
+                    | Command::LaunchUnasked { .. }
+                    | Command::LaunchInputOnly { .. }
+                    | Command::ConfirmReplace
+            )
+        });
+        let sounds_enabled = self.launcher.settings.ui_sounds && !launching_stream;
         let feedback_batch = ui::feedback_hook::drain(&self.gui.ctx);
         let pad_rumble_ok = !self.launcher.settings.disable_rumble
             && matches!(

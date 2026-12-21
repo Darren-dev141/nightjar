@@ -22,6 +22,12 @@ const MAX_QUEUED_BYTES: i32 = 4800 * 4;
 /// Wait before retrying audio device init after a transient open failure (e.g. device sleep/switch).
 const AUDIO_RETRY_COOLDOWN: Duration = Duration::from_secs(5);
 
+/// True whenever launcher UI feedback must stay muted and its SDL playback device closed
+/// (both while a stream is running and while a connection attempt is opening streaming audio).
+pub(crate) fn launcher_audio_suppressed(streaming: bool, connecting: bool) -> bool {
+    streaming || connecting
+}
+
 /// Pre-synthesized mono `f32` PCM waveforms for each [`Sound`] cue plus lazy SDL3 audio stream.
 pub(crate) struct UiFeedbackPlayer {
     stream: *mut SDL_AudioStream,
@@ -432,5 +438,105 @@ mod tests {
         assert!(player.should_skip_open(t0 + Duration::from_secs(1)));
         player.resume_after_stream();
         assert!(!player.should_skip_open(t0 + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn launcher_audio_suppressed_covers_connecting_and_streaming_only() {
+        assert!(!launcher_audio_suppressed(false, false));
+        assert!(launcher_audio_suppressed(false, true));
+        assert!(launcher_audio_suppressed(true, false));
+        assert!(launcher_audio_suppressed(true, true));
+    }
+
+    #[test]
+    fn suspend_before_stream_open_lets_51_and_71_open_native_channels() {
+        use std::sync::Mutex;
+
+        static SDL_AUDIO_LOCK: Mutex<()> = Mutex::new(());
+        let _guard = SDL_AUDIO_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+        struct SdlAudioGuard;
+        impl Drop for SdlAudioGuard {
+            fn drop(&mut self) {
+                unsafe {
+                    SDL_QuitSubSystem(SDL_INIT_AUDIO);
+                }
+            }
+        }
+
+        // SAFETY: serialized under SDL_AUDIO_LOCK using SDL's in-process dummy audio driver.
+        unsafe {
+            SDL_QuitSubSystem(SDL_INIT_AUDIO);
+            assert!(SDL_SetHint(SDL_HINT_AUDIO_DRIVER, c"dummy".as_ptr()));
+            assert!(SDL_InitSubSystem(SDL_INIT_AUDIO));
+        }
+        let _sdl_guard = SdlAudioGuard;
+
+        for channels in [6i32, 8i32] {
+            let mut player = UiFeedbackPlayer::new();
+            let batch = [Feedback {
+                haptic: None,
+                sound: Some(Sound::Select),
+            }];
+            player.play_batch(&batch, false, true, false);
+            assert!(
+                !player.stream.is_null(),
+                "launcher UI sound must open an SDL stream"
+            );
+
+            // Releasing the launcher stream before the connection worker opens surround audio
+            // must let SDL3 close the 2-channel physical device and reopen at 6 or 8 channels (#299).
+            player.suspend_for_stream();
+            assert!(player.stream.is_null());
+
+            let spec = SDL_AudioSpec {
+                format: SDL_AUDIO_F32,
+                channels,
+                freq: SAMPLE_RATE_HZ,
+            };
+            // SAFETY: SDL audio is initialized with the dummy driver and `spec` is valid.
+            let stream = unsafe {
+                SDL_OpenAudioDeviceStream(
+                    SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
+                    &spec,
+                    None,
+                    std::ptr::null_mut(),
+                )
+            };
+            assert!(
+                !stream.is_null(),
+                "surround {channels}ch stream failed to open"
+            );
+
+            let mut src = unsafe { std::mem::zeroed::<SDL_AudioSpec>() };
+            let mut dst = unsafe { std::mem::zeroed::<SDL_AudioSpec>() };
+            let mut dev = unsafe { std::mem::zeroed::<SDL_AudioSpec>() };
+            let mut dev_frames = 0;
+            // SAFETY: `stream` is live.
+            unsafe {
+                assert!(SDL_GetAudioStreamFormat(stream, &mut src, &mut dst));
+                let devid = SDL_GetAudioStreamDevice(stream);
+                assert!(SDL_GetAudioDeviceFormat(devid, &mut dev, &mut dev_frames));
+                SDL_DestroyAudioStream(stream);
+            }
+            assert_eq!(src.channels, channels, "input stream channels");
+            assert_eq!(
+                dst.channels, channels,
+                "output stream channels must not downmix to stereo"
+            );
+            assert_eq!(
+                dev.channels, channels,
+                "physical device channels must reopen natively at {channels}ch"
+            );
+
+            // Confirm launcher feedback reopens cleanly after stream end / cancel.
+            player.resume_after_stream();
+            player.play_batch(&batch, false, true, false);
+            assert!(
+                !player.stream.is_null(),
+                "launcher feedback should recover after stream teardown"
+            );
+            player.suspend_for_stream();
+        }
     }
 }

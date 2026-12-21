@@ -213,7 +213,7 @@ impl App {
                     plan.confirm_replace = true;
                     self.refresh_plan(&mut plan);
                     let stopping = self.take_stopping();
-                    self.begin_attempt(Connecting::start(*plan, self.waker.clone(), stopping));
+                    self.begin_attempt(*plan, stopping);
                 }
             }
             Command::Pair(host) => {
@@ -997,6 +997,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                     self.ending_probes.push(probe);
                 }
                 if self.attempts.cancel() {
+                    self.ui_feedback.resume_after_stream();
                     eprintln!(
                         "nightjar: the start was cancelled; the connecting screen ends and its worker finishes on its own"
                     );

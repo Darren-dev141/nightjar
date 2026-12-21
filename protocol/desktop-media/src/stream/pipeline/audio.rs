@@ -1489,6 +1489,192 @@ mod drop_tests {
     }
 
     #[test]
+    fn surround_51_and_71_preserve_channel_isolation_through_sdl_postmix() {
+        use std::sync::Condvar;
+        use std::time::{Duration, Instant};
+
+        static SDL_AUDIO_LOCK: Mutex<()> = Mutex::new(());
+        let _guard = SDL_AUDIO_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+        struct SdlAudioGuard;
+        impl Drop for SdlAudioGuard {
+            fn drop(&mut self) {
+                unsafe {
+                    SDL_QuitSubSystem(SDL_INIT_AUDIO);
+                }
+            }
+        }
+
+        struct Capture {
+            channels: usize,
+            peaks: Vec<f32>,
+            saw_signal: bool,
+        }
+
+        unsafe extern "C" fn postmix(
+            userdata: *mut c_void,
+            spec: *const SDL_AudioSpec,
+            buffer: *mut f32,
+            buflen: i32,
+        ) {
+            if userdata.is_null() || spec.is_null() || buffer.is_null() || buflen <= 0 {
+                return;
+            }
+            // SAFETY: userdata points to the live `(Mutex<Capture>, Condvar)` until the device closes.
+            let pair = unsafe { &*(userdata as *const (Mutex<Capture>, Condvar)) };
+            let spec = unsafe { &*spec };
+            let count = (buflen as usize) / std::mem::size_of::<f32>();
+            let samples = unsafe { std::slice::from_raw_parts(buffer, count) };
+            let ch_count = spec.channels.max(0) as usize;
+            let mut state = pair.0.lock().unwrap_or_else(|e| e.into_inner());
+            if state.channels == 0 {
+                state.channels = ch_count;
+                state.peaks.resize(ch_count, 0.0);
+            }
+            if ch_count == state.channels && ch_count > 0 {
+                for frame in samples.chunks_exact(ch_count) {
+                    for (ch, &s) in frame.iter().enumerate() {
+                        let a = s.abs();
+                        if a > state.peaks[ch] {
+                            state.peaks[ch] = a;
+                        }
+                        if a > 0.25 {
+                            state.saw_signal = true;
+                        }
+                    }
+                }
+            }
+            if state.saw_signal {
+                pair.1.notify_all();
+            }
+        }
+
+        // SAFETY: serialized under SDL_AUDIO_LOCK using SDL's in-process dummy audio driver.
+        unsafe {
+            SDL_QuitSubSystem(SDL_INIT_AUDIO);
+            assert!(SDL_SetHint(SDL_HINT_AUDIO_DRIVER, c"dummy".as_ptr()));
+            assert!(SDL_InitSubSystem(SDL_INIT_AUDIO));
+        }
+        let _sdl_guard = SdlAudioGuard;
+
+        for (channels, frame_samples) in [(6usize, 96usize), (8usize, 48usize)] {
+            for active_ch in 0..channels {
+                let mut playout = Playout::with_sample_rate(
+                    AudioDecoder::Pcm { channels },
+                    48_000,
+                    frame_samples,
+                    0,
+                );
+                let mut wire = Vec::with_capacity(frame_samples * channels * 2);
+                for _ in 0..frame_samples {
+                    for ch in 0..channels {
+                        let sample: i16 = if ch == active_ch { 16384 } else { 0 };
+                        wire.extend_from_slice(&sample.to_le_bytes());
+                    }
+                }
+                let Fed::Play { lead, .. } = playout.packet(Some(&wire), 0) else {
+                    panic!("expected Play for {channels}ch channel {active_ch}");
+                };
+                let active_pcm = playout.pcm()[lead * channels..].to_vec();
+
+                let spec = SDL_AudioSpec {
+                    format: SDL_AUDIO_F32,
+                    channels: channels as i32,
+                    freq: 48_000,
+                };
+                let capture = Box::new((
+                    Mutex::new(Capture {
+                        channels: 0,
+                        peaks: Vec::new(),
+                        saw_signal: false,
+                    }),
+                    Condvar::new(),
+                ));
+                let capture_ptr = (&*capture as *const (Mutex<Capture>, Condvar)) as *mut c_void;
+
+                // SAFETY: SDL audio initialized on dummy driver; postmix is cleared before `capture` drops.
+                let stream = unsafe {
+                    SDL_OpenAudioDeviceStream(
+                        SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
+                        &spec,
+                        None,
+                        std::ptr::null_mut(),
+                    )
+                };
+                assert!(!stream.is_null(), "failed to open {channels}ch SDL stream");
+                let devid = unsafe { SDL_GetAudioStreamDevice(stream) };
+                unsafe {
+                    assert!(SDL_SetAudioPostmixCallback(
+                        devid,
+                        Some(postmix),
+                        capture_ptr
+                    ));
+                    // Push ~60 ms of PCM so the dummy audio thread mixes multiple device callbacks.
+                    let repeat = (48_000 / 16) / frame_samples + 1;
+                    let byte_len = std::mem::size_of_val(active_pcm.as_slice()) as i32;
+                    for _ in 0..repeat {
+                        assert!(SDL_PutAudioStreamData(
+                            stream,
+                            active_pcm.as_ptr().cast(),
+                            byte_len
+                        ));
+                    }
+                    assert!(SDL_ResumeAudioStreamDevice(stream));
+                }
+
+                let deadline = Instant::now() + Duration::from_secs(2);
+                let mut state = capture.0.lock().unwrap_or_else(|e| e.into_inner());
+                while !state.saw_signal {
+                    let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
+                        break;
+                    };
+                    let (guard, timeout) = capture
+                        .1
+                        .wait_timeout(state, rem)
+                        .unwrap_or_else(|e| e.into_inner());
+                    state = guard;
+                    if timeout.timed_out() {
+                        break;
+                    }
+                }
+                let result_channels = state.channels;
+                let peaks = state.peaks.clone();
+                let saw_signal = state.saw_signal;
+                drop(state);
+
+                // SAFETY: destroy stream (closing physical device + stopping audio thread) before `capture` drops.
+                unsafe {
+                    let _ = SDL_SetAudioPostmixCallback(devid, None, std::ptr::null_mut());
+                    SDL_DestroyAudioStream(stream);
+                }
+
+                assert!(
+                    saw_signal,
+                    "{channels}ch ch {active_ch}: postmix saw no audio"
+                );
+                assert_eq!(
+                    result_channels, channels,
+                    "{channels}ch ch {active_ch}: SDL postmix downmixed to {result_channels}ch"
+                );
+                assert!(
+                    (peaks[active_ch] - 0.5).abs() < 0.02,
+                    "{channels}ch ch {active_ch}: expected ~0.5 peak, got {:?}",
+                    peaks
+                );
+                for (ch, &peak) in peaks.iter().enumerate() {
+                    if ch != active_ch {
+                        assert!(
+                            peak < 1e-4,
+                            "{channels}ch ch {active_ch}: crosstalk into ch {ch}: {:?}",
+                            peaks
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn controller_headphones_guard_only_routes_48khz_streams() {
         assert!(supports_controller_headphones(48_000));
         for rate in [44_100, 88_200, 96_000, 176_400, 192_000] {
