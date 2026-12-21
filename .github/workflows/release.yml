@@ -1497,9 +1497,12 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/scripts
+            RELEASE_NOTES.md
             app/build.gradle
             fastlane/metadata/android/en-US/changelogs
+            scripts/extract_release_notes.py
             scripts/gen_flatpak_repo_meta.py
+          sparse-checkout-cone-mode: false
       - name: Fetch the desktop packages
         if: needs.preflight.outputs.promote_run == ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1941,23 +1944,11 @@ jobs:
           fi
           SIGNING_NOTE="The APKs are signed by CI with the Nightjar release key; $DESKTOP_SIGNING SHA-256 hashes of everything are in SHA256SUMS-$VERSION.txt."
           VERSION_CODE=$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' app/build.gradle | head -n 1 || true)
-          CHANGELOG_FILE=""
-          if [[ -n "$VERSION_CODE" && -s "fastlane/metadata/android/en-US/changelogs/$VERSION_CODE.txt" ]]; then
-            CHANGELOG_FILE="fastlane/metadata/android/en-US/changelogs/$VERSION_CODE.txt"
-          fi
-          if [[ -n "$CHANGELOG_FILE" ]]; then
-            {
-              echo "## What's new"
-              echo ""
-              cat "$CHANGELOG_FILE"
-              echo ""
-              echo "---"
-              echo ""
-              echo "$SIGNING_NOTE"
-            } > release-notes.md
-          else
-            printf '%s\n' "$SIGNING_NOTE" > release-notes.md
-          fi
+          python3 scripts/extract_release_notes.py \
+            --version "$VERSION" \
+            --version-code "$VERSION_CODE" \
+            --signing-note "$SIGNING_NOTE" \
+            --out release-notes.md
           cp desktop/nightjar-desktop-* android/* webos/*.ipk flatpak-meta/nightjar.flatpakref out/
           if compgen -G "ios/nightjar-ios-*.ipa" > /dev/null; then
             cp ios/nightjar-ios-*.ipa out/

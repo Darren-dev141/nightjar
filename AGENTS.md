@@ -1,20 +1,21 @@
 # Nightjar
 
-Host-neutral Moonlight-protocol client for Android and desktop. **`Rubylight/client/` is the sole editing source of truth for Nightjar** — never edit the mirrored `RamazanKara/nightjar` repository directly (`nightjar-mirror.yml` mirrors `client/` fast-forward once Nightjar checks pass).
+Host-neutral Moonlight-protocol client for Android, Desktop (Windows, Linux, macOS), iOS/iPadOS, and webOS. **`Rubylight/client/` is the sole editing source of truth** — never edit `RamazanKara/nightjar` directly (`nightjar-mirror.yml` mirrors fast-forward). Global workspace, worktree, attribution, and Tier 0–3 rules live in `AGENTS.md` at the Rubylight repository root.
 
-- Start from the [code map](docs/code-map.md) and its narrowest test.
-- Gate host extras by `HostCapabilities`, never by brand; user-facing text says Nightjar.
-- Never add client-side workarounds in Nightjar to compensate for third-party host bugs (such as duplicate `<uniqueid>` on Vibepollo/Sunshine); fix host-side issues on the host when it is Rubylight, and otherwise tell the reporter it is a host-side bug.
-- Android and desktop stay at parity: shared Rust lives under `protocol/`, and a decision both apps make goes in `nightjar-policy` (`protocol/policy/`), which Android reaches through JNI; touch controls are Android-only.
-- Desktop builds for Windows, Linux and macOS: gate Linux-only code with `target_os = "linux"` (`cfg(unix)` includes macOS); a changed shader `.spv` needs `protocol/desktop-media/src/metal/generate.py`.
-- Settings are declared once in `protocol/policy/settings.toml`; `python3 scripts/generate-settings.py` writes the generated Rust, Java and `docs/settings.md`, which are never edited by hand (`--check` finds stale ones). Design tokens live in `design/tokens.json` and are checked with `python3 scripts/gen_design_tokens.py --check`.
-- Fewer settings: a safe, measured default instead of a new setting; merge related ones, drop always-right switches, hide what doesn't apply. A removed, merged or renamed key migrates or clears its stored values, and a retired name is never reused (`SettingsKeysTest`). A setting's help says what the player gets, what it costs and when to change it, in two short sentences, in both apps and all translations.
-- Never change applicationId `com.butterpollo.client` or the signing key.
-- Tiered workflow (from the Rubylight repo root):
-  - **Tier 0 (Linux / local fast loop):** `python3 tools/dev.py check --local` (or `tools\dev.ps1 check -Local` on Windows) and `python3 tools/dev.py cargo --client --incremental -- nextest run --profile local -p <crate> --locked` using the pinned `rust-toolchain.toml` (`1.98.1`, no `cargo +stable` overrides) and an NVMe-backed cache pool (`~/.cache/rubylight-target-pool` on Linux). Never set global `RUSTFLAGS` (it clobbers Android linker and ARM crypto flags). Single-ABI Android debug APKs use `-PabiFilters=arm64-v8a -PrustProfile=android-dev`; JVM unit tests support weight-balanced shards via `-PtestShard=1/2`.
-  - **Tier 1 (Windows build worker) & Tier 2 (hardware devices):** Windows desktop builds/checks run on a Windows worker; Android/desktop device validation runs against an isolated candidate host (exit code 3 from host e2e/checks = AMD encoder hang, stop immediately).
-  - **Tier 3 (CI & release):** prepare versions/notes idempotently with `python3 tools/release_prep.py <version>` (bumps `client/app/build.gradle`, assembles 3-tier release notes + `<=500`-char Play changelog via `tools/nightjar_notes.py`, audits contributor credits above the fold and zero port-credit leaks). Releases publish via `release.yml` on approved stable tag push (and can also promote a verified exact-SHA `dry_run=true` build from `main` via `provenance.json`) — never promote RC tags and never tag without explicit approval.
+## Product & architecture invariants
 
-## Release signing
+- Start from [docs/code-map.md](docs/code-map.md) and its narrowest test.
+- Gate host extras by `HostCapabilities`, never host brand; user-facing text says Nightjar.
+- Never add client workarounds for third-party host bugs (e.g. duplicate `<uniqueid>` on Vibepollo/Sunshine); fix Rubylight host bugs on the host, otherwise tell the reporter it is a host-side bug.
+- Keep Android and desktop at parity: shared Rust lives under `protocol/`, shared decisions in `nightjar-policy` (`protocol/policy/`, reached via JNI on Android); touch controls are Android-only.
+- Gate Linux-only desktop code with `target_os = "linux"` (`cfg(unix)` includes macOS) and Windows-only helpers with `#[cfg(target_os = "windows")]`. Any `.spv` shader change requires `protocol/desktop-media/src/metal/generate.py`.
+- Declare settings in `protocol/policy/settings.toml` (`python3 scripts/generate-settings.py`, `--check` verifies; never hand-edit generated files) and check tokens with `python3 scripts/gen_design_tokens.py --check`.
+- Fewer settings: prefer safe measured defaults; merge related switches and hide inapplicable ones. Migrate/clear removed, merged, or renamed keys and never reuse retired names (`SettingsKeysTest`, `SettingsRowCountTest`). Help text gives what the player gets, what it costs, and when to change it in two short sentences across both apps and all translations.
+- Never change `applicationId` (`com.butterpollo.client`) or the signing key.
 
-`keystore.properties` lives outside the repository: copy it to `client/` for a release build and delete it after; never print or commit it. `apksigner verify --print-certs` must show SHA-256 `312ed322c7c29d1aec4fae4a3979ebcb557af44d821d7f4746c0968548eb630b`.
+## Nightjar-specific commands & signing (from Rubylight root)
+
+- **Tier 0:** `python3 tools/dev.py check --local` and `python3 tools/dev.py cargo --client -- nextest run --profile local -p <crate> --locked` (warm `sccache` default; `--incremental` only for tight single-crate iteration).
+- **Android Gradle:** Single-ABI debug APKs use `-PabiFilters=arm64-v8a -PrustProfile=android-dev`; JVM tests use 3-tier workers and `-PtestShard=k/4`.
+- **Release & Play Store:** See `.agents/skills/release-prep/SKILL.md` (`python3 tools/release_prep.py <version>`, `client/RELEASE_NOTES.md`, `<=500`-char Play changelog via `tools/nightjar_notes.py`, optional exact-SHA `dry_run=true` promotion on stable tag push, manual Play dispatch when `PLAY_AUTO_UPLOAD=false`).
+- **Signing:** Copy `keystore.properties` from outside the repo into `client/` only for a release build, delete immediately after, never print/commit; `apksigner verify --print-certs` SHA-256 must be `312ed322c7c29d1aec4fae4a3979ebcb557af44d821d7f4746c0968548eb630b`.
