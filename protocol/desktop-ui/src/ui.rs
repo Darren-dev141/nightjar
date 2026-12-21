@@ -796,24 +796,11 @@ impl Launcher {
             }
             ctx.request_repaint();
         }
-        // Issue #330: LT / RT also switch main menu tabs after focused sliders and open numpads
-        // have had first dibs to consume the trigger keys.
-        if !blocked
-            && !menu_open
-            && !popover_open
-            && !numpad_open
-            && !work_dialog_open
-            && !ctx.text_edit_focused()
-            && self.screen != Screen::HdrCalibration
-        {
-            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, numpad::KEY_TRIGGER_LEFT)) {
-                self.step_destination(&ctx, false, &mut commands);
-            } else if ctx
-                .input_mut(|i| i.consume_key(egui::Modifiers::NONE, numpad::KEY_TRIGGER_RIGHT))
-            {
-                self.step_destination(&ctx, true, &mut commands);
-            }
-        }
+        // Main-menu tab switching uses shoulder bumpers (`LB`/`RB` -> `step_destination`) rather
+        // than analog triggers, so Steam Deck / Steam Controller mouse layouts that bind `LT`/`RT`
+        // to clicks never switch tabs out from under a click (`nightjar#418`). Focused numeric
+        // sliders and the open numeric keypad still consume `KEY_TRIGGER_LEFT`/`KEY_TRIGGER_RIGHT`
+        // for 10x coarse stepping.
         if commands
             .iter()
             .any(|c| matches!(c, Command::Launch { .. } | Command::LaunchInputOnly { .. }))

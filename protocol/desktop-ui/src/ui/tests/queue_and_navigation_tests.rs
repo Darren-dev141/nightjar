@@ -1211,31 +1211,47 @@ fn the_usbipd_notice_gives_devices_back_only_when_asked() {
 }
 
 #[test]
-fn triggers_step_main_menu_tabs_when_no_slider_or_dialog_owns_them() {
+fn triggers_do_not_switch_main_menu_tabs_while_shoulders_do() {
     use crate::ui::numpad::{KEY_TRIGGER_LEFT, KEY_TRIGGER_RIGHT};
     let mut f = Frames::new(record("Desk", true, false), Reach::Online);
     f.l.go(Screen::Home);
     f.settle();
     assert_eq!(f.l.screen, Screen::Home);
 
-    f.press(KEY_TRIGGER_RIGHT);
-    assert_eq!(f.l.screen, Screen::Hosts, "RT steps Home -> PCs");
-    f.press(KEY_TRIGGER_RIGHT);
-    assert_eq!(f.l.screen, Screen::Settings, "RT steps PCs -> Settings");
-    f.press(KEY_TRIGGER_RIGHT);
-    assert_eq!(f.l.screen, Screen::Help, "RT steps Settings -> Help");
-    f.press(KEY_TRIGGER_LEFT);
-    assert_eq!(f.l.screen, Screen::Settings, "LT steps Help -> Settings");
-    f.press(KEY_TRIGGER_LEFT);
-    assert_eq!(f.l.screen, Screen::Hosts, "LT steps Settings -> PCs");
-
-    // Open dialogs block trigger tab switching.
-    f.l.ask(Dialog::ConfirmExit);
-    f.settle();
+    // Trigger pulls alone (including when a trigger crosses threshold before a later-frame click
+    // on Steam Deck / Steam Controller mouse layouts) must never switch main-menu tabs (#418).
     f.press(KEY_TRIGGER_RIGHT);
     assert_eq!(
         f.l.screen,
+        Screen::Home,
+        "RT must not switch tabs away from Home"
+    );
+    f.press(KEY_TRIGGER_LEFT);
+    assert_eq!(
+        f.l.screen,
+        Screen::Home,
+        "LT must not switch tabs away from Home"
+    );
+
+    // Shoulder bumpers (`step_destination`) still switch tabs cleanly across destinations.
+    let mut commands = Vec::new();
+    f.l.step_destination(&f.ctx, true, &mut commands);
+    f.settle();
+    assert_eq!(f.l.screen, Screen::Hosts, "RB steps Home -> PCs");
+
+    // Same-frame pointer click + trigger pull also leaves the active tab untouched.
+    let mut events = vec![egui::Event::PointerButton {
+        pos: egui::pos2(10.0, 10.0),
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    }];
+    events.extend(tap_key(KEY_TRIGGER_RIGHT));
+    f.frame(events);
+    f.settle();
+    assert_eq!(
+        f.l.screen,
         Screen::Hosts,
-        "open dialog blocks trigger tab switch"
+        "trigger + pointer click must stay on PCs"
     );
 }

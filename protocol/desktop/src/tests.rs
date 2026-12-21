@@ -734,6 +734,12 @@ fn the_pointer_follows_real_controller_and_mouse_input_only() {
         e
     };
     let axis = |value: i16| event(SDL_EVENT_GAMEPAD_AXIS_MOTION, &|e| e.gaxis.value = value);
+    let trigger = |axis_id: SDL_GamepadAxis, value: i16| {
+        event(SDL_EVENT_GAMEPAD_AXIS_MOTION, &|e| {
+            e.gaxis.axis = axis_id.0 as u8;
+            e.gaxis.value = value;
+        })
+    };
     let motion = |which: SDL_MouseID| event(SDL_EVENT_MOUSE_MOTION, &|e| e.motion.which = which);
     let button =
         |which: SDL_MouseID| event(SDL_EVENT_MOUSE_BUTTON_DOWN, &|e| e.button.which = which);
@@ -743,6 +749,15 @@ fn the_pointer_follows_real_controller_and_mouse_input_only() {
     );
     assert_eq!(pointer_input(&axis(20000)), handheld::Input::Controller);
     assert_eq!(pointer_input(&axis(-20000)), handheld::Input::Controller);
+    assert_eq!(
+        pointer_input(&trigger(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767)),
+        handheld::Input::Other,
+        "triggers do not hide the cursor or drop pointer mode"
+    );
+    assert_eq!(
+        pointer_input(&trigger(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767)),
+        handheld::Input::Other
+    );
     assert_eq!(
         pointer_input(&axis(1500)),
         handheld::Input::Other,

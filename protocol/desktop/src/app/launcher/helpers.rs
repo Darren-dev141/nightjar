@@ -550,7 +550,9 @@ pub(super) fn decodes_on_device(plan: &LaunchPlan) -> bool {
 const POINTER_AXIS_THRESHOLD: i16 = 12000;
 
 /// What a launcher event is for the pointer (handheld::Pointer). Touch and pen arrive as mouse
-/// events too, but a tap is not the trackpad, so they leave the pointer as it is.
+/// events too, but a tap is not the trackpad, so they leave the pointer as it is. Triggers are
+/// excluded from controller axes because Steam Deck / Steam Controller mouse layouts bind LT/RT
+/// to clicks while still reporting analog trigger motion (`nightjar#418`).
 pub(crate) fn pointer_input(event: &SDL_Event) -> handheld::Input {
     let synthetic = |which: SDL_MouseID| matches!(which, SDL_TOUCH_MOUSEID | SDL_PEN_MOUSEID);
     // SAFETY: union members read by event type.
@@ -558,7 +560,10 @@ pub(crate) fn pointer_input(event: &SDL_Event) -> handheld::Input {
         match SDL_EventType(event.r#type) {
             SDL_EVENT_GAMEPAD_BUTTON_DOWN => handheld::Input::Controller,
             SDL_EVENT_GAMEPAD_AXIS_MOTION
-                if event.gaxis.value.unsigned_abs() > POINTER_AXIS_THRESHOLD as u16 =>
+                if !matches!(
+                    SDL_GamepadAxis(i32::from(event.gaxis.axis)),
+                    SDL_GAMEPAD_AXIS_LEFT_TRIGGER | SDL_GAMEPAD_AXIS_RIGHT_TRIGGER
+                ) && event.gaxis.value.unsigned_abs() > POINTER_AXIS_THRESHOLD as u16 =>
             {
                 handheld::Input::Controller
             }
