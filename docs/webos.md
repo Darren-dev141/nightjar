@@ -34,6 +34,8 @@ On **webOS 5 or later**, if your LG TV already has the [webOS Homebrew Channel](
 
 Each stable GitHub release automatically publishes an updated repository manifest and SHA-256 checksum to that URL.
 
+For catalog maintainers, releases containing the webOS 4.4 package also include `com.butterpollo.nightjar.manifest.json`. Its download URL and SHA-256 digest identify the 4.4 package for that exact release.
+
 ## Install with webOS Dev Manager
 
 1. **Turn on Developer Mode on the TV:**

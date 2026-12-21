@@ -17,7 +17,10 @@ def build_source(ipa: Path, version: str, repository: str, date: str) -> dict:
         raise ValueError("IPA name does not match the release")
     with zipfile.ZipFile(ipa) as archive:
         plist = "Payload/Nightjar.app/Info.plist"
-        if archive.namelist().count(plist) != 1 or any(".appex/" in p for p in archive.namelist()):
+        entries = archive.namelist()
+        bundles = {p.split("/")[1] for p in entries if p.startswith("Payload/") and p.split("/")[1].endswith(".app")}
+        if (bundles != {"Nightjar.app"} or entries.count(plist) != 1
+                or any(".appex/" in p for p in entries)):
             raise ValueError("expected one Nightjar app without extensions")
         info = plistlib.loads(archive.read(plist))
     if (info.get("CFBundleIdentifier") != "io.github.ramazankara.nightjar.ios"

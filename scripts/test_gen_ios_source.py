@@ -27,9 +27,11 @@ class IosSourceTest(unittest.TestCase):
             "NSPhotoLibraryUsageDescription": "Additional permission",
         }
 
-    def source(self, version="8.0.1"):
+    def source(self, version="8.0.1", extra=None):
         with zipfile.ZipFile(self.ipa, "w") as archive:
             archive.writestr("Payload/Nightjar.app/Info.plist", plistlib.dumps(self.info, fmt=plistlib.FMT_BINARY))
+            if extra:
+                archive.writestr(extra, b"")
         return build_source(self.ipa, version, "RamazanKara/nightjar", "2026-12-21")
 
     def test_device_metadata_matches_the_archive_and_release(self):
@@ -49,6 +51,9 @@ class IosSourceTest(unittest.TestCase):
                          {k: v for k, v in self.info.items() if k.endswith("UsageDescription")})
 
     def test_rejects_mismatched_or_incomplete_packages(self):
+        for extra in ("Payload/Other.app/Info.plist", "Payload/Nightjar.app/PlugIns/Widget.appex/Info.plist"):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                self.source(extra=extra)
         for key, value in [
             ("CFBundleIdentifier", "other"),
             ("CFBundleSupportedPlatforms", ["iPhoneSimulator"]),
