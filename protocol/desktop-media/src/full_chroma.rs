@@ -468,11 +468,13 @@ mod tests {
         // The launch then decides as for a decoder without either way: without it, said once per PC.
         let mut record = HostRecord::default();
         let missing = Known { renderer_missing: true, ..known(SCM_444, Some(HEVC8), &DECODES_444) };
-        for said in [true, false] {
+        // A successful stream with hidden warnings must not consume the notice.
+        for (hidden, pending) in [(true, true), (false, true), (false, false)] {
             let mut settings = on();
             let decision = decide(&mut settings, &mut record, &missing, false, || (0, None));
             assert_eq!(decision.pick, Pick::Without(Why::Decoder(NO_GPU_RENDERER.to_owned())));
-            assert_eq!(decision.note.as_deref(), said.then_some(DEVICE_NOTICE));
+            assert_eq!(decision.note.as_deref(), pending.then_some(DEVICE_NOTICE));
+            assert_eq!(started(&mut record, false, 0, decision.note.is_some() && !hidden), pending && !hidden);
             assert!(!settings.prefer_yuv444 && decision.modes == 0);
         }
     }

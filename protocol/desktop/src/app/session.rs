@@ -136,7 +136,7 @@ impl App {
                 &mut host.record,
                 packed,
                 describe_modes,
-                self.packed_note.is_some(),
+                self.packed_note.is_some() && !settings.hide_connection_warnings,
             )
         {
             self.save_hosts();
