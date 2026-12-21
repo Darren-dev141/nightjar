@@ -133,9 +133,15 @@ The driver reads the factory or user stick calibration and motion calibration fr
 
 Unplugging the controller releases every button and stops motion on the host; ending the stream stops rumble, turns the motion sensors off and hands the controller back to Android. Joy-Con, the Joy-Con Charging Grip and third-party Switch controllers with other USB IDs stay on Android's input path. **Controller test** reads the controller through this driver when it is on, and turning the driver off returns the controller to Android.
 
+### Hold Start radial wheel
+
+Enable **Hold Start radial wheel** in Controller settings, then hold **Start** for about 0.4 seconds during a stream. Select an action and release **Start** to run it. A short press still goes to the game.
+
+The wheel has eight fixed actions. You can open Control Center, switch mouse mode, open the PC keyboard, change the performance overlay, take a screenshot, save a clip, mute or unmute the mic, or disconnect. To send a [saved keyboard shortcut](#custom-keyboard-shortcuts), choose **Control Center** on the wheel, then select the shortcut on **Quick** or open **Shortcuts** (LB by default).
+
 ### Controller mouse mode
 
-With **Controller mouse mode** enabled, hold **Start** to toggle it. By default the left stick moves the pointer, the right stick scrolls, **A** left-clicks and **B** right-clicks. **Stick for scrolling** can swap the sticks or make both move the pointer.
+With **Controller mouse mode** enabled, hold **Start** to toggle it or choose **Mouse** if the wheel is on. By default the left stick moves the pointer, the right stick scrolls, **A** left-clicks and **B** right-clicks. **Stick for scrolling** can swap the sticks or make both move the pointer.
 
 **Precise controller mouse** (off by default) helps with small targets: while you hold **X**, each stick push moves the pointer a fixed number of pixels in the stick's direction instead of speeding up with the push. Press **Y** to double the step, 1, 2, 4 and so on up to 128 pixels, then back to 1; a short message shows the new step.
 
@@ -471,7 +477,7 @@ On Android, the earlier Ctrl+Alt+Shift+C (cursor) still works while that hotkey 
 | Shortcut | Action |
 | --- | --- |
 | Android Back | Open the Control Center. Back in a page one level down returns to its tab; Back again closes it. A keyboard's Back key sends Esc (**Send system keys**) or Win (**Keyboard Back sends Windows key**) instead. |
-| Hold Start on a controller | Toggle controller mouse mode when enabled. |
+| Hold Start on a controller | Open the [radial wheel](#hold-start-radial-wheel) if enabled. Otherwise toggle controller mouse mode if enabled. |
 | Hold X / press Y in controller mouse mode | Move in fixed steps / double the step, with **Precise controller mouse** on. |
 | Start+Back+LB+RB on a controller, USB-driver pads included | Open the Control Center once all four are released. The stream keeps running. |
 | Start+LB when the controller has no Select/Back button | Send Select/Back. |
@@ -495,7 +501,7 @@ The desktop client takes a keyboard, a mouse, a touchpad and controllers. It has
 | The controller menu combo | Open or close the Control Center, Start+Back by default (Start+Select+LB+RB on Android). **Buttons to show/hide the Control Center**, the first row of **Control Center** in Controller settings, chooses another in its place: Select+LB+RB+Y, Start+LB+RB+A, Start+LB+RB+B, LB+RB+X+Y, LB+RB+A+B, or the other platform's default (Start+Select+LB+RB on desktop, Start+Select on Android); on Android, Start+Select chosen there is no longer also Guide for a controller without a Guide button; **Unset** turns it off, and **Reset** sets the default back. Hold Guide and the Back button setting work either way. One combination can't do both: the one chosen to leave the stream isn't offered here, and the one chosen here isn't offered to leave. While another combination is chosen, a button of it pressed alone in the Control Center acts when let go rather than when pressed, and pressed together with another of its buttons does nothing there. |
 | The controller quit combo | Leave the stream. The combo is Start+Select+LB+RB by default, and **Buttons to leave the stream** offers five others. With **Back button** on **Control Center**, a combo with Select works as long as Select isn't the first of its buttons pressed. |
 | F12 | Save a screenshot of the window to the `screenshots` folder in the configuration folder. |
-| Hold Start for 750 ms on a controller | Toggle controller mouse mode: the stick moves the pointer, A and B click and the D-pad scrolls. |
+| Hold Start on a controller | Open the [radial wheel](#hold-start-radial-wheel) if enabled. Otherwise hold for 750 ms to toggle controller mouse mode. The stick moves the pointer, A and B click and the D-pad scrolls. |
 
 Outside a stream, **F1** opens **Help** from any page, and so does **?** when no text field has focus; Help is also in the top bar next to Settings. It lists every shortcut above and those of the launcher (arrow keys or Tab to move, Enter to select, Esc to go back, F2 or Shift+F10 for a PC's or game's options, Ctrl+N on the PCs page to add a PC, Ctrl+Plus and Ctrl+Minus to change the UI size and Ctrl+0 to put it back on Auto, F11 for full screen), the controller's buttons in the layout of the controller you use, how to share the clipboard, files, folders and USB devices, and fixes for the most common problems. The Control Center shows each action's shortcut at its right edge.
 

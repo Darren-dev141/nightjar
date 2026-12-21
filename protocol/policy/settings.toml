@@ -2759,7 +2759,7 @@ kind = "bool"
 xml_default = "false"
 scope = "global"
 desktop_key = "gamepad_radial_wheel"
-advice = "Hold Start for about 0.4 s during a stream to open an 8-sector quick wheel for Control Center, mouse mode, keyboard, HUD cycle, Windows shortcuts, mic/clip, and cancelable disconnect. Short-tapping Start still passes to the game, and leaving this off adds zero Start delay."
+advice = "Hold Start for about 0.4 seconds to open the wheel. You can open Control Center, toggle mouse mode or the keyboard, cycle the HUD, take a screenshot, save a clip, mute the mic, or disconnect with a chance to cancel. A short press still goes to the game, with no added delay when the wheel is off."
 
 [[android_setting]]
 key = "analog_scrolling"
