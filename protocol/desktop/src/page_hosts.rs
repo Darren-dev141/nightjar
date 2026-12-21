@@ -129,10 +129,11 @@ impl RemoteProbe for HostClientPage {
 }
 
 impl session_page::Api for HostClientPage {
+    fn server_id(&self) -> &str {
+        &self.1
+    }
     fn capabilities(&self) -> Result<Capabilities, Error> {
-        let caps = self.0.native_capabilities()?;
-        crate::config::verify_server_id(&self.1, &caps.host.unique_id)?;
-        Ok(caps)
+        self.0.native_capabilities()
     }
     fn session(&self) -> Result<Session, Error> {
         HostClient::session(&self.0)

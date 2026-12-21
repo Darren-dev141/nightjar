@@ -319,6 +319,7 @@ mod tests {
             playstation_mask: 0,
             prepared_controllers: String::new(),
             resume: false,
+            reconnecting: false,
             join: false,
             confirm_replace: false,
             network: crate::network::Network::default(),

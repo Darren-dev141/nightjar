@@ -20,6 +20,7 @@ pub(super) fn launch_plan() -> LaunchPlan {
             monitor_resume: false,
         },
         resume: false,
+        reconnecting: false,
         negotiated_packet_size: 0,
         join: false,
         small_stream_input_only: false,
@@ -513,6 +514,18 @@ fn only_the_launch_the_user_answered_confirms_the_replace() {
     assert!(!asks_replace(&rejoined, AppRole::Stream, &prompt));
     let monitor = rejoin(plan, AppRole::RemoteMonitor).expect("a plan");
     assert!(!monitor.resume && !monitor.confirm_replace);
+}
+
+#[test]
+fn manual_monitor_and_input_only_rejoins_still_require_a_live_server_check() {
+    let plan = launch_plan();
+    assert!(!plan.reconnecting);
+    for role in [AppRole::RemoteMonitor, AppRole::InputOnly] {
+        let next = rejoin(plan.clone(), role).unwrap();
+        assert!(next.reconnecting);
+        assert!(!next.resume);
+        assert!(next.recovery.is_none());
+    }
 }
 
 #[test]

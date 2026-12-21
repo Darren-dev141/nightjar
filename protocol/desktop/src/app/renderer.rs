@@ -1863,6 +1863,7 @@ mod device_loss_tests {
                 monitor_resume: false,
             },
             resume: false,
+            reconnecting: false,
             negotiated_packet_size: 0,
             join: false,
             small_stream_input_only: false,
