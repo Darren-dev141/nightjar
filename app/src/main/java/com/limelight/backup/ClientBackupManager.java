@@ -2,6 +2,7 @@
  * Password-encrypted full-client configuration backup, pre-apply diff preview, restore, and
  * Storage Access Framework (SAF) folder sync manager for Nightjar Android.
  *
+ * 2026-12-21: Share the SAF document writer with manual preset export.
  * Adapted in design from Moonlight V+ (https://github.com/qiin2333/moonlight-vplus,
  * BACKUP_AND_MIGRATION_EN.md, GPL-3.0).
  */
@@ -599,7 +600,7 @@ public final class ClientBackupManager {
         return created;
     }
 
-    private void writeUtf8ToUri(Uri uri, String content) throws IOException {
+    void writeUtf8ToUri(Uri uri, String content) throws IOException {
         try (OutputStream out = context.getContentResolver().openOutputStream(uri, "wt")) {
             if (out == null) {
                 LimeLog.warning("Backup: no output stream for the backup destination");

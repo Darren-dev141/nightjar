@@ -47,6 +47,17 @@ The page shows the PC's folder with its free space and a list of transfers. Each
 
 A download never overwrites a file: an existing name, or another download's unfinished `.part` file, stops it with an error. A download that exceeds the size the PC listed also stops, and an unfinished file that cannot be deleted is named. On Android, transfers continue through changes of theme, font size or language.
 
+### Move saved touch presets between Android devices
+
+1. On the first device, open **Settings → App → More settings → Backup and sync → Export saved touch presets**. Set a password and save `nightjar-touch.njpresets`. Keep the password separately.
+2. Open the paired PC’s **⋮ → Files → Send files** and select that document. It goes to the PC’s file-transfer folder.
+3. On the other Android device, open the same PC’s **⋮ → Files**. Under **On the PC**, choose **Download** next to the file and save it locally. You can also put a previously exported file in that folder on the PC.
+4. Open **Backup and sync → Import touch presets**, select the downloaded document and enter its password. Review the names and choose **Add**. A number distinguishes copies with matching names. Cancel to leave everything unchanged.
+
+Only saved presets travel, including their names, button labels and saved orientations. The active layout, game and controller assignments, history, deleted presets, pairing keys and other settings stay on each device. If a button switches to a deleted preset, restore that preset or edit the button before exporting. Use **Restore from backup file** only for full backups.
+
+The PC carries the encrypted document. Direct preset transfer from the backup screen would require separate support. Folder sync does not import these files.
+
 ## Shared folders
 
 A PC can share folders with a device. **Shared folders** opens them:

@@ -1,3 +1,4 @@
+/** Named touch layouts, their bindings and local version history. */
 package com.limelight.binding.input.pad;
 
 import android.content.Context;
@@ -106,11 +107,14 @@ public final class PadNamedPresets {
                 || key.startsWith(PAD_GAME_PRESET_PREFIX));
     }
 
+    public static SharedPreferences store(Context context) {
+        return context.getSharedPreferences(ModernController.PREFS, Context.MODE_PRIVATE);
+    }
+
     /** Convenience check using the app's {@code osc_modern} store. */
     public static boolean hasAny(Context context) {
         if (context == null) return false;
-        SharedPreferences store = context.getSharedPreferences(ModernController.PREFS, Context.MODE_PRIVATE);
-        return !list(store).isEmpty();
+        return !list(store(context)).isEmpty();
     }
 
     /** Creates a new named preset from {@code layout} for the active orientation and returns its {@link Entry}. */
@@ -257,8 +261,12 @@ public final class PadNamedPresets {
     /** Returns all saved presets sorted case-insensitively by name. */
     public static List<Entry> list(SharedPreferences store) {
         if (store == null) return Collections.emptyList();
+        return listSnapshot(store.getAll());
+    }
+
+    /** Lets export read metadata and exact orientations from the same snapshot. */
+    public static List<Entry> listSnapshot(Map<String, ?> all) {
         List<Entry> entries = new ArrayList<>();
-        Map<String, ?> all = store.getAll();
         for (Map.Entry<String, ?> item : all.entrySet()) {
             String key = item.getKey();
             if (key == null || !key.startsWith(META_PREFIX)) continue;
@@ -615,7 +623,7 @@ public final class PadNamedPresets {
         return new Version(index, savedAt, "L".equals(orient), serialized);
     }
 
-    private static String formatMeta(long updatedAtMs, String name) {
+    public static String formatMeta(long updatedAtMs, String name) {
         return updatedAtMs + "|" + name;
     }
 
