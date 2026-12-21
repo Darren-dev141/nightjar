@@ -27,6 +27,12 @@ pub struct PollIpSuccess {
     pub should_clear_cert: bool,
 }
 
+impl PollIpSuccess {
+    pub(super) fn paired(&self) -> bool {
+        self.path == InfoPath::Pinned && self.info.paired
+    }
+}
+
 /// Failed single-address `/serverinfo` poll.
 #[derive(Clone, Debug)]
 pub struct PollIpError {

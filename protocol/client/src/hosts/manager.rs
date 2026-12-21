@@ -9,7 +9,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use nightjar_policy::hosts::{EndpointSlot, HostReachState, PollTupleState, SERVERINFO_POLL_PERIOD_MS};
+use nightjar_policy::hosts::{
+    EndpointSlot, HostReachState, PollTupleState, SERVERINFO_POLL_PERIOD_MS,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::http::{ClientIdentity, ServerInfo};
@@ -167,7 +169,8 @@ pub(super) struct Inner {
     pub(super) meta: HostMetaStore,
     pub(super) pool: Arc<HostClientPool>,
     pub(super) tuples: Mutex<HashMap<String, Arc<Mutex<ManagedTuple>>>>,
-    pub(super) removal_lock: Mutex<()>,
+    /// Serializes registry commits. The generation changes when a PC is removed.
+    pub(super) removal_lock: Mutex<u64>,
     pub(super) polling_active: AtomicBool,
     /// Background polls parked while a stream runs (webOS): threads stay alive, no
     /// serverinfo request is made, and resuming forces one immediate pass per host.
@@ -267,7 +270,7 @@ impl HostManager {
                 meta,
                 pool,
                 tuples: Mutex::new(HashMap::new()),
-                removal_lock: Mutex::new(()),
+                removal_lock: Mutex::new(0),
                 polling_active: AtomicBool::new(false),
                 polling_paused: AtomicBool::new(false),
                 poll_cadence: Mutex::new(PollCadence::default()),
@@ -302,7 +305,11 @@ impl HostManager {
     }
 
     pub fn set_listener(&self, listener: Option<HostUpdateListener>) {
-        *self.inner.listener.lock().unwrap_or_else(|e| e.into_inner()) = listener;
+        *self
+            .inner
+            .listener
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = listener;
     }
 
     pub fn set_stun_resolver(&self, resolver: ExternalIpv4Resolver) {
@@ -384,7 +391,11 @@ impl HostManager {
 
     /// Joins stopped worker threads and blocks until every in-flight `poll_host` call completes.
     pub fn wait_for_polling_stopped(&self) {
-        let _wait = self.inner.wait_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _wait = self
+            .inner
+            .wait_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         loop {
             let handles = {
                 let mut stopping = self
@@ -463,6 +474,11 @@ impl HostManager {
 
     /// Loads saved entries from `hosts.json` into in-memory tuples.
     pub fn reload_from_store(&self) {
+        let _guard = self
+            .inner
+            .removal_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let saved = self.inner.store.all();
         for mut entry in saved {
             if entry.shared.unique_id.is_empty() {
@@ -481,7 +497,11 @@ impl HostManager {
         if entry.has_android_slots() {
             entry.sync_shared_from_slots();
         }
-        let alias = self.inner.meta.get_alias(&uuid).or(entry.shared.alias.clone());
+        let alias = self
+            .inner
+            .meta
+            .get_alias(&uuid)
+            .or(entry.shared.alias.clone());
         let pinned = self
             .inner
             .meta
@@ -744,7 +764,9 @@ impl HostManager {
         }
         let now_ms = self.now_ms();
         t.poll_state.enforce_ttl(now_ms);
-        let signal = Arc::new(PollSignal::new(self.inner.polling_paused.load(Ordering::Acquire)));
+        let signal = Arc::new(PollSignal::new(
+            self.inner.polling_paused.load(Ordering::Acquire),
+        ));
         t.poll_signal = Arc::clone(&signal);
 
         let uuid = t.snapshot.entry.shared.unique_id.clone();

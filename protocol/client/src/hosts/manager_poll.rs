@@ -4,12 +4,10 @@
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
+use nightjar_policy::hosts::poll::{filter_probe_plan_for_vpn_with_failures, vpn_wan_re_admitted};
 use nightjar_policy::hosts::{
     HostReachState, has_non_wan_candidate, is_internet_play_read_due, probe_plan_with_extras,
     punches_now,
-};
-use nightjar_policy::hosts::poll::{
-    filter_probe_plan_for_vpn_with_failures, vpn_wan_re_admitted,
 };
 
 use crate::http::{Error, HostApiError};
@@ -177,7 +175,7 @@ impl HostManager {
         // despite the VPN (egress goes through it either way); `wan_re_admitted` then also
         // lets the internet-play fallback below run despite it.
         let wan_re_admitted = vpn_wan_re_admitted(consecutive_poll_failures);
-        let candidates = filter_probe_plan_for_vpn_with_failures(
+        let mut candidates = filter_probe_plan_for_vpn_with_failures(
             probe_plan_with_extras(
                 &slots,
                 &snap_before.entry.shared.other_addresses,
@@ -190,12 +188,13 @@ impl HostManager {
             active_online_address,
             consecutive_poll_failures,
         );
+        candidates.retain(|p| self.owns_port(&snap_before.entry, p.port));
         let has_non_wan = has_non_wan_candidate(&candidates);
         let likely_online = initial_state == HostReachState::Online;
         let direct = parallel_poll_direct_cancellable(
             &self.inner.pool,
             &candidates,
-            Some(uuid),
+            Some(snap_before.entry.server_id()),
             cert_der.as_deref(),
             likely_online,
             Some(&pass_cancel),
@@ -230,7 +229,7 @@ impl HostManager {
                 &self.inner.pool,
                 uuid,
                 reply_json,
-                Some(uuid),
+                Some(snap_before.entry.server_id()),
                 cert_der.as_deref(),
                 &candidates,
                 direct.tried,
@@ -258,13 +257,13 @@ impl HostManager {
                     && self.stun_eligible_host(&w.candidate.address)
                     && self.inner.vpn_active.load(Ordering::Acquire)
             });
-        let committed_win = winner.clone();
         let mut changed_any = {
             let _rem_guard = self
                 .inner
                 .removal_lock
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
+            winner = winner.filter(|win| self.owns_port(&snap_before.entry, win.candidate.port));
             let mut t = arc.lock().unwrap_or_else(|e| e.into_inner());
             // A discovery or pin change can supersede this poll between the last
             // network cancellation check and acquiring the commit locks.
@@ -284,7 +283,7 @@ impl HostManager {
                 now_ms,
                 initial_state,
                 PollCommitOutcome {
-                    winner: committed_win,
+                    winner: winner.clone(),
                     resolved_stun_remote: None,
                     needs_vpn_stun,
                     internet_play_update: None,
@@ -371,7 +370,7 @@ impl HostManager {
                 }
             }
         }
-        if win.info.paired
+        if win.paired()
             && !win.should_clear_cert
             && !is_cancelled()
             && is_internet_play_read_due(last_internet_read_ms, now_ms)

@@ -6,7 +6,7 @@ use crate::http::identity::tests::fixture;
 use nightjar_policy::http::ServerInfo;
 use std::collections::BTreeMap;
 
-fn temp_dir(tag: &str) -> std::path::PathBuf {
+pub(super) fn temp_dir(tag: &str) -> std::path::PathBuf {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
