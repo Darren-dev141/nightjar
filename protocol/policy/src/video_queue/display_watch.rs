@@ -277,7 +277,7 @@ impl DisplayQueueWatch {
                 self.backoff_step = 0;
                 self.rearm_at_ns = 0;
                 self.event = Some(format!(
-                    "Display queue: wait {:.1} -> {:.1} ms after one dropped frame: sustained wait reduction of at least half a refresh",
+                    "Display queue: three-window median wait {:.1} -> {:.1} ms after one dropped frame, down by at least half a refresh",
                     self.check_from_ns as f64 / 1e6,
                     level as f64 / 1e6
                 ));
@@ -315,7 +315,7 @@ impl DisplayQueueWatch {
                     String::new()
                 };
                 self.event = Some(format!(
-                    "Display queue: wait {:.1} -> {:.1} ms after one dropped frame: no sustained reduction of at least half a refresh{}",
+                    "Display queue: three-window median wait {:.1} -> {:.1} ms after one dropped frame, did not fall by half a refresh{}",
                     self.check_from_ns as f64 / 1e6,
                     level as f64 / 1e6,
                     suffix
@@ -633,21 +633,29 @@ mod tests {
     }
 
     #[test]
-    fn brief_wait_reduction_after_drop_is_not_sustained() {
-        let mut watch = DisplayQueueWatch::new();
-        watch.configure(true, REFRESH_NS);
-        let mut t = 100_000 * MS;
-        assert!(step_until_drop(&mut watch, 20, 54 * MS, &mut t));
-        let _ = watch.take_event();
+    fn wait_reduction_after_drop_uses_the_median_of_three_windows() {
+        for (samples, expected, verdict) in [
+            ([37, 53, 53], 53, "did not fall by half a refresh"),
+            ([37, 53, 37], 37, "down by at least half a refresh"),
+        ] {
+            let mut watch = DisplayQueueWatch::new();
+            watch.configure(true, REFRESH_NS);
+            let mut t = 100_000 * MS;
+            assert!(step_until_drop(&mut watch, 20, 54 * MS, &mut t));
+            let _ = watch.take_event();
 
-        // One low second after the drop, then two near the original level (Shield, #7).
-        for wait_ms in [37, 53, 53] {
-            t += DisplayQueueWatch::SECOND_NS;
-            watch.on_second(wait_ms * MS, t);
+            // A brief improvement on Shield (#7), and an improvement interrupted by a rebound.
+            for wait_ms in samples {
+                t += DisplayQueueWatch::SECOND_NS;
+                watch.on_second(wait_ms * MS, t);
+            }
+            let event = watch.take_event().unwrap();
+            assert!(
+                event.contains(&format!("54.0 -> {expected}.0 ms")),
+                "{event}"
+            );
+            assert!(event.contains(verdict), "{event}");
         }
-        let event = watch.take_event().unwrap();
-        assert!(event.contains("54.0 -> 53.0 ms"), "{event}");
-        assert!(event.contains("no sustained reduction"), "{event}");
     }
 
     #[test]
@@ -665,7 +673,7 @@ mod tests {
             watch
                 .take_event()
                 .unwrap()
-                .contains("sustained wait reduction")
+                .contains("down by at least half a refresh")
         );
 
         // Miss 1 followed by an effective recovery resets consecutive_misses to 0.
@@ -673,7 +681,7 @@ mod tests {
         let _ = watch.take_event();
         assert_eq!(step_count_drops(&mut watch, 4, 48 * MS, &mut t), 0);
         let miss1 = watch.take_event().unwrap();
-        assert!(miss1.contains("no sustained reduction"), "{miss1}");
+        assert!(miss1.contains("did not fall by half a refresh"), "{miss1}");
         assert!(!miss1.contains("backing off"), "{miss1}");
         assert!(!miss1.contains("no more drops"), "{miss1}");
 
@@ -684,7 +692,7 @@ mod tests {
             watch
                 .take_event()
                 .unwrap()
-                .contains("sustained wait reduction")
+                .contains("down by at least half a refresh")
         );
 
         // Two consecutive misses enter 60 s backoff instead of disabling permanently.
@@ -713,7 +721,7 @@ mod tests {
             watch
                 .take_event()
                 .unwrap()
-                .contains("sustained wait reduction")
+                .contains("down by at least half a refresh")
         );
     }
 
@@ -732,7 +740,7 @@ mod tests {
             watch
                 .take_event()
                 .unwrap()
-                .contains("sustained wait reduction")
+                .contains("down by at least half a refresh")
         );
 
         // Miss 1 (drop 2) and Miss 2 (drop 3) -> 60 s backoff.
@@ -779,7 +787,7 @@ mod tests {
                 watch
                     .take_event()
                     .unwrap()
-                    .contains("sustained wait reduction")
+                    .contains("down by at least half a refresh")
             );
         }
 
@@ -820,7 +828,7 @@ mod tests {
             watch
                 .take_event()
                 .unwrap()
-                .contains("sustained wait reduction")
+                .contains("down by at least half a refresh")
         );
 
         // Healthy again -> zero drops.

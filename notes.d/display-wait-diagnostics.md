@@ -1,2 +1,2 @@
 ## en
-- Android problem reports now show whether display wait stayed lower after a dropped frame and clarify what the client reports to the host.
+- Android problem reports now compare median display wait before and after a dropped frame and clarify what timing data the client reports to the host.

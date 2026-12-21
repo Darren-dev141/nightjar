@@ -261,7 +261,7 @@ fn display_queue_watch_applies_detects_sustained_over_and_probes() {
     assert!(!step_for(&mut watch, 5, 30 * MS, &mut render_ns));
     let check_msg = watch.take_event().unwrap();
     assert!(
-        check_msg.contains("sustained wait reduction"),
+        check_msg.contains("down by at least half a refresh"),
         "{check_msg}"
     );
 
@@ -318,7 +318,7 @@ fn display_queue_watch_keeps_known_floor_after_mid_stream_recovery() {
         watch
             .take_event()
             .unwrap()
-            .contains("no sustained reduction")
+            .contains("did not fall by half a refresh")
     );
 
     // Mid-stream +1 refresh spike (61 ms >= 43 + 3/4 * 16.683) triggers an over-floor drop (not a probe).
@@ -337,7 +337,7 @@ fn display_queue_watch_keeps_known_floor_after_mid_stream_recovery() {
         watch
             .take_event()
             .unwrap()
-            .contains("sustained wait reduction")
+            .contains("down by at least half a refresh")
     );
     assert_eq!(step_count_drops(&mut watch, 90, 44 * MS, &mut render_ns), 0);
     assert!(watch.take_event().is_none());
@@ -411,7 +411,7 @@ fn display_queue_watch_recovers_shield_session_b_sub_refresh_extra_buffer() {
         watch
             .take_event()
             .unwrap()
-            .contains("no sustained reduction")
+            .contains("did not fall by half a refresh")
     );
 
     // Wait settles to 39.9 ms -> lowers learned floor to 39.9 ms and clears MIN_GAP_NS.
@@ -445,7 +445,7 @@ fn display_queue_watch_recovers_shield_session_b_sub_refresh_extra_buffer() {
         watch
             .take_event()
             .unwrap()
-            .contains("sustained wait reduction")
+            .contains("down by at least half a refresh")
     );
     assert_eq!(
         step_count_drops(&mut watch, 60, 39_900_000, &mut render_ns),
