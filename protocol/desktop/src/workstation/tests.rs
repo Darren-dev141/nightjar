@@ -7038,3 +7038,111 @@ fn agent_approve_deny_reset_route_exclusively_to_displayed_origin_while_takeover
         assert_eq!(reply.action, Some(WorkstationAgentAction::Takeover));
     }
 }
+
+#[test]
+fn zero_generation_idle_status_tears_down_live_runtime_and_clears_cached_displays() {
+    use nightjar_core::http::native_api::workstation::WorkDisplay;
+    for ready in [true, false] {
+        let (mut hosts, id, identity) = setup_host(true);
+        let mut coord = WorkCoordinator::new();
+        let mut launcher = test_launcher();
+
+        coord.handle_event(
+            id,
+            WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+            &mut launcher,
+            &mut hosts,
+        );
+
+        let mut srv = PassiveLoopbackServer::spawn(&identity, "idle_teardown_tok", 7);
+        let port = srv.port();
+        coord.register_pending_session_request_for_test(id, 1, SessionAction::Start {});
+        coord.handle_event(
+            id,
+            WorkstationEvent::Session {
+                request_id: 1,
+                action: SessionAction::Start {},
+                result: Ok(SessionReply::Ticket {
+                    request_id: 1,
+                    ticket: AttachmentTicket {
+                        resume_binding: None,
+                        attachment_token: "idle_teardown_tok".into(),
+                        generation: 7,
+                        role: WireRole::Control,
+                        scope: "desktop".into(),
+                        work_alpn: WORK_ALPN.into(),
+                        work_port: port,
+                    },
+                }),
+            },
+            &mut launcher,
+            &mut hosts,
+        );
+        assert!(coord.runtime.is_some(), "runtime must start before reset");
+        srv.wait_accepted();
+
+        // Cache a live Displays snapshot for generation 7.
+        coord.handle_event(
+            id,
+            WorkstationEvent::Displays(Ok(Displays {
+                revision: 3,
+                generation: 7,
+                request_id: 2,
+                displays: vec![WorkDisplay {
+                    id: 1,
+                    x: 0,
+                    y: 0,
+                    width: 2560,
+                    height: 1440,
+                    scale_pct: 100,
+                    orientation: WorkOrientation::Landscape,
+                    primary: true,
+                }],
+            })),
+            &mut launcher,
+            &mut hosts,
+        );
+        assert_eq!(
+            hosts
+                .get(id)
+                .unwrap()
+                .native
+                .work
+                .as_ref()
+                .unwrap()
+                .displays
+                .len(),
+            1
+        );
+
+        // Host restarts/resets its provider and reports zero-generation Ended (-> Idle).
+        let mut reset_status = work_status(WorkPhase::Ended, ready);
+        reset_status.generation = 0;
+        reset_status.revision = 0;
+        reset_status.controller = None;
+        reset_status.viewers.clear();
+        reset_status.displays = 0;
+        reset_status.telemetry = None;
+        coord.handle_event(
+            id,
+            WorkstationEvent::Status(Ok(reset_status)),
+            &mut launcher,
+            &mut hosts,
+        );
+
+        assert!(
+            coord.runtime.is_none(),
+            "zero-generation Idle status (ready={ready}) must tear down live runtime"
+        );
+        let entry = &coord.hosts[&id];
+        assert!(entry.ticket.is_none());
+        assert!(entry.extras.local_role.is_none());
+        assert!(entry.extras.ticket_scope.is_none());
+        assert!(entry.extras.displays.is_none());
+        let work = hosts.get(id).unwrap().native.work.as_ref().unwrap();
+        assert_eq!(work.phase, WorkSessionPhase::Idle);
+        assert!(work.displays.is_empty());
+        assert_eq!(work.readiness.ready, ready);
+        coord.shutdown();
+    }
+}

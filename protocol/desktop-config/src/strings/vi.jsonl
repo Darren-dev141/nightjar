@@ -2572,7 +2572,6 @@
 ["Workstation running in background", "Máy trạm đang chạy nền"]
 ["Workstation session active", "Phiên máy trạm đang hoạt động"]
 ["Workstation session scope", "Phạm vi phiên máy trạm"]
-["Workstation unavailable on this PC", "Máy trạm không khả dụng trên PC này"]
 ["Workstation worker (PID {})", "Tiến trình máy trạm (PID {})"]
 ["Your workstation attachment expired. Refresh and reattach.", "Kết nối máy trạm của bạn đã hết hạn. Hãy làm mới và gắn lại."]
 ["{} (this device)", "{} (thiết bị này)"]
@@ -2911,3 +2910,4 @@
 ["MCP bridge failed to start", "Không thể khởi động cầu nối MCP"]
 ["MCP bridge not running", "Cầu nối MCP chưa chạy"]
 ["Support development", "Hỗ trợ phát triển"]
+["Waiting for a controller to resume the workstation session.", "Đang chờ thiết bị điều khiển tiếp tục phiên máy trạm."]

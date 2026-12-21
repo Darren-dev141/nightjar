@@ -93,7 +93,7 @@ fn show_readiness_and_actions(
 
         ui.add_space(space::S);
         let summary = if work.readiness.summary.is_empty() {
-            default_phase_summary(work.phase, work.readiness.ready)
+            default_phase_summary(work.phase)
         } else {
             tr(&work.readiness.summary)
         };
@@ -203,7 +203,9 @@ fn show_readiness_and_actions(
             .filter(|s| !s.is_empty())
             .map(tr)
             .or_else(|| {
-                (!work.readiness.ready || work.phase == WorkSessionPhase::Blocked).then(|| {
+                let needs_remediation = work.phase == WorkSessionPhase::Blocked
+                    || (work.phase == WorkSessionPhase::Active && !work.readiness.ready);
+                needs_remediation.then(|| {
                     tr("Check Rubylight Console -> Workstations on the PC to verify isolation and grants.")
                 })
             });
@@ -236,10 +238,10 @@ fn show_readiness_and_actions(
                             Some(Icon::Play),
                             tr("Start"),
                             Tone::Primary,
-                            work.readiness.ready,
+                            true,
                             tv,
                         );
-                        if start.clicked() && work.readiness.ready {
+                        if start.clicked() {
                             intents.push(WorkIntent::Start);
                         }
                     } else if work.grants.can_watch() {
@@ -258,26 +260,18 @@ fn show_readiness_and_actions(
                             Some(Icon::Play),
                             tr("Resume"),
                             Tone::Primary,
-                            work.readiness.ready,
+                            true,
                             tv,
                         );
-                        if resume.clicked() && work.readiness.ready {
+                        if resume.clicked() {
                             intents.push(WorkIntent::Resume);
                         }
-                    }
-                    if work.grants.can_watch() {
-                        let watch = work_button(
-                            ui,
-                            Id::unique(ACTION_WATCH_ID),
-                            Some(Icon::Eye),
-                            tr("Watch"),
-                            Tone::Quiet,
-                            work.readiness.ready,
-                            tv,
+                    } else if work.grants.can_watch() {
+                        ui.label(
+                            RichText::new(tr("Waiting for a controller to resume the workstation session."))
+                                .font(regular(text::LABEL))
+                                .color(*ON_SURFACE_VARIANT),
                         );
-                        if watch.clicked() && work.readiness.ready {
-                            intents.push(WorkIntent::Watch);
-                        }
                     }
                 }
                 WorkSessionPhase::Active => {
@@ -901,30 +895,33 @@ fn build_localized_readiness_checks(work: &WorkHostState) -> Vec<(bool, String, 
     } else {
         work.displays.len() as u32
     };
-    let displays_detail = if display_count == 1 {
-        tr("1 virtual display").to_owned()
-    } else {
-        trf("{} virtual displays", &[&display_count.to_string()])
-    };
-    let mut checks = vec![
-        (
-            work.readiness.isolation_verified,
-            tr("Session isolation").to_owned(),
-            Some(
-                if work.readiness.isolation_verified {
-                    tr("Verified by host")
-                } else {
-                    tr("Verification required on PC")
-                }
-                .to_owned(),
-            ),
+    let mut checks = vec![(
+        work.readiness.isolation_verified,
+        tr("Session isolation").to_owned(),
+        Some(
+            if work.readiness.isolation_verified {
+                tr("Verified by host")
+            } else {
+                tr("Verification required on PC")
+            }
+            .to_owned(),
         ),
-        (
+    )];
+    if matches!(
+        work.phase,
+        WorkSessionPhase::Active | WorkSessionPhase::Detached
+    ) {
+        let displays_detail = if display_count == 1 {
+            tr("1 virtual display").to_owned()
+        } else {
+            trf("{} virtual displays", &[&display_count.to_string()])
+        };
+        checks.push((
             work.readiness.ready,
             tr("Workstation displays").to_owned(),
             Some(displays_detail),
-        ),
-    ];
+        ));
+    }
     // M2: Match runtime.rs:1367–1381 honestly — never show green "Isolated child channel ready"
     // from host capability alone; require controller role, live grant, capability, AND bound channel!
     let has_cap = work.capabilities.security_key;
@@ -961,7 +958,7 @@ fn build_localized_readiness_checks(work: &WorkHostState) -> Vec<(bool, String, 
     checks
 }
 
-fn default_phase_summary(phase: WorkSessionPhase, ready: bool) -> &'static str {
+fn default_phase_summary(phase: WorkSessionPhase) -> &'static str {
     match phase {
         WorkSessionPhase::Idle => tr("Workstation ready to start"),
         WorkSessionPhase::Checking => tr("Checking workstation readiness"),
@@ -969,13 +966,7 @@ fn default_phase_summary(phase: WorkSessionPhase, ready: bool) -> &'static str {
         WorkSessionPhase::Active => tr("Workstation session active"),
         WorkSessionPhase::Detached => tr("Workstation running in background"),
         WorkSessionPhase::Blocked => tr("Workstation paused for safety"),
-        WorkSessionPhase::Ended => {
-            if ready {
-                tr("Workstation ended · ready to start")
-            } else {
-                tr("Workstation unavailable on this PC")
-            }
-        }
+        WorkSessionPhase::Ended => tr("Workstation ended · ready to start"),
     }
 }
 

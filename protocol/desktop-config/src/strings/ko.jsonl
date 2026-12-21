@@ -2572,7 +2572,6 @@
 ["Workstation running in background", "워크스테이션 백그라운드 실행 중"]
 ["Workstation session active", "워크스테이션 세션 활성"]
 ["Workstation session scope", "워크스테이션 세션 범위"]
-["Workstation unavailable on this PC", "이 PC에서 워크스테이션을 사용할 수 없음"]
 ["Workstation worker (PID {})", "워크스테이션 워커 (PID {})"]
 ["Your workstation attachment expired. Refresh and reattach.", "워크스테이션 연결이 만료되었습니다. 새로 고친 후 다시 연결하세요."]
 ["{} (this device)", "{} (이 장치)"]
@@ -2911,3 +2910,4 @@
 ["MCP bridge failed to start", "MCP 브리지를 시작하지 못했습니다"]
 ["MCP bridge not running", "MCP 브리지가 실행 중이 아닙니다"]
 ["Support development", "개발 후원"]
+["Waiting for a controller to resume the workstation session.", "제어 장치가 워크스테이션 세션을 재개하기를 기다리는 중입니다."]

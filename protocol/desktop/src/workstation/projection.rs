@@ -107,15 +107,12 @@ pub fn project_work_host_state(
     status: &Status,
     extras: &WorkExtras,
 ) -> WorkHostState {
-    let phase = map_phase(status.phase, status.generation, status.ready);
+    let phase = map_phase(status.phase, status.generation);
     let grants = map_grants(&status.caller, previous.map(|p| &p.grants));
     let capabilities = map_capabilities(status.capabilities);
+    let running = matches!(phase, WorkSessionPhase::Active | WorkSessionPhase::Detached);
     // Only a live Active/Detached attachment has an authoritative local participant role.
-    let local_role = if matches!(phase, WorkSessionPhase::Active | WorkSessionPhase::Detached) {
-        extras.local_role
-    } else {
-        None
-    };
+    let local_role = if running { extras.local_role } else { None };
 
     // Never carry session-scoped state (transfers, offers, file browser,
     // shares, apps, displays) across generation changes or into Ended/Idle.
@@ -141,17 +138,29 @@ pub fn project_work_host_state(
 
     let viewers = project_viewers(status, extras.viewers.as_ref());
     let displays = project_displays(
-        extras.displays.as_ref(),
-        same_generation,
+        extras
+            .displays
+            .as_ref()
+            .filter(|d| running && d.generation == status.generation),
+        same_session,
         capabilities.multi_display,
     );
     let apps = project_apps(
-        extras.apps.as_ref(),
-        same_generation,
+        extras
+            .apps
+            .as_ref()
+            .filter(|a| running && a.generation == status.generation),
+        same_session,
         capabilities.app_shortcuts,
     );
-    let (processes, peripherals, terminal) =
-        project_manage(extras.manage.as_ref(), &grants, same_generation);
+    let (processes, peripherals, terminal) = project_manage(
+        extras
+            .manage
+            .as_ref()
+            .filter(|m| running && m.generation == status.generation),
+        &grants,
+        same_session,
+    );
 
     let active_display_id = same_generation
         .and_then(|p| p.active_display_id)
@@ -512,13 +521,13 @@ pub fn default_refusal_message(reason: RefusalReason) -> &'static str {
     }
 }
 
-pub fn map_phase(phase: WorkPhase, generation: u64, ready: bool) -> WorkSessionPhase {
+pub fn map_phase(phase: WorkPhase, generation: u64) -> WorkSessionPhase {
     match phase {
         WorkPhase::Active => WorkSessionPhase::Active,
         WorkPhase::Detached => WorkSessionPhase::Detached,
         WorkPhase::Blocked | WorkPhase::Unknown => WorkSessionPhase::Blocked,
         WorkPhase::Ended => {
-            if ready && generation == 0 {
+            if generation == 0 {
                 WorkSessionPhase::Idle
             } else {
                 WorkSessionPhase::Ended
@@ -1098,6 +1107,75 @@ mod tests {
             Some("Approve this device on the PC first.")
         );
         assert!(!projected.diagnostics.healthy);
+    }
+
+    #[test]
+    fn idle_and_detached_hosts_project_truthfully_across_ready_and_legacy_hosts() {
+        // Verified idle host (generation 0, ready=true, 0 running displays).
+        let mut idle_ready = sample_status(WorkPhase::Ended, true, true);
+        idle_ready.generation = 0;
+        idle_ready.controller = None;
+        idle_ready.viewers.clear();
+        idle_ready.displays = 0;
+        idle_ready.telemetry = None;
+        let projected = project_work_host_state(None, &idle_ready, &WorkExtras::default());
+        assert_eq!(projected.phase, WorkSessionPhase::Idle);
+        assert!(projected.readiness.ready);
+        assert!(projected.readiness.isolation_verified);
+        assert_eq!(projected.readiness.display_count, 0);
+        assert!(projected.diagnostics.healthy);
+
+        // Rubylight 8.0.0 idle host (generation 0, ready=false): still maps to Idle without
+        // fabricating isolation_verified.
+        let mut idle_legacy = idle_ready.clone();
+        idle_legacy.ready = false;
+        let projected_legacy = project_work_host_state(None, &idle_legacy, &WorkExtras::default());
+        assert_eq!(projected_legacy.phase, WorkSessionPhase::Idle);
+        assert!(!projected_legacy.readiness.ready);
+        assert!(!projected_legacy.readiness.isolation_verified);
+
+        // Verified detached host (ready=true) keeps Detached + isolation_verified.
+        let mut detached_ready = sample_status(WorkPhase::Detached, true, true);
+        detached_ready.controller = None;
+        let projected_detached =
+            project_work_host_state(None, &detached_ready, &WorkExtras::default());
+        assert_eq!(projected_detached.phase, WorkSessionPhase::Detached);
+        assert!(projected_detached.readiness.ready);
+        assert!(projected_detached.readiness.isolation_verified);
+
+        // Cached Displays/Apps/Manage snapshots from an old running generation must never
+        // survive into Ended, Idle, Blocked, or a newer generation.
+        let stale_extras = WorkExtras {
+            displays: Some(Displays {
+                revision: 7,
+                generation: 42,
+                request_id: 1,
+                displays: vec![WorkDisplay {
+                    id: 1,
+                    x: 0,
+                    y: 0,
+                    width: 1920,
+                    height: 1080,
+                    scale_pct: 100,
+                    orientation: WorkOrientation::Landscape,
+                    primary: true,
+                }],
+            }),
+            ..Default::default()
+        };
+        let ended_after_gen42 = sample_status(WorkPhase::Ended, true, true);
+        let projected_ended = project_work_host_state(None, &ended_after_gen42, &stale_extras);
+        assert_eq!(projected_ended.phase, WorkSessionPhase::Ended);
+        assert!(projected_ended.displays.is_empty());
+
+        let projected_idle = project_work_host_state(None, &idle_ready, &stale_extras);
+        assert_eq!(projected_idle.phase, WorkSessionPhase::Idle);
+        assert!(projected_idle.displays.is_empty());
+
+        let mut next_gen_active = sample_status(WorkPhase::Active, true, true);
+        next_gen_active.generation = 43;
+        let projected_next_gen = project_work_host_state(None, &next_gen_active, &stale_extras);
+        assert!(projected_next_gen.displays.is_empty());
     }
 
     #[test]

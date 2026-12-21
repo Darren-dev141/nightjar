@@ -3896,12 +3896,45 @@ impl WorkCoordinator {
                 if status_is_newer {
                     entry.latest_status = Some((status.generation, status.revision));
                 }
-                if status.viewers.is_empty()
+                let status_running = matches!(
+                    status.phase,
+                    nightjar_core::http::native_api::workstation::WorkPhase::Active
+                        | nightjar_core::http::native_api::workstation::WorkPhase::Detached
+                );
+                if !status_running
+                    || status.viewers.is_empty()
                     || entry.extras.viewers.as_ref().is_some_and(|v| {
                         v.generation != status.generation || v.revision < status.revision
                     })
                 {
                     entry.extras.viewers = None;
+                }
+                if !status_running
+                    || entry
+                        .extras
+                        .displays
+                        .as_ref()
+                        .is_some_and(|d| d.generation != status.generation)
+                {
+                    entry.extras.displays = None;
+                }
+                if !status_running
+                    || entry
+                        .extras
+                        .apps
+                        .as_ref()
+                        .is_some_and(|a| a.generation != status.generation)
+                {
+                    entry.extras.apps = None;
+                }
+                if !status_running
+                    || entry
+                        .extras
+                        .manage
+                        .as_ref()
+                        .is_some_and(|m| m.generation != status.generation)
+                {
+                    entry.extras.manage = None;
                 }
                 let next = {
                     let prev = hosts.get(host_id).and_then(|h| h.native.work.as_ref());
@@ -3955,7 +3988,7 @@ impl WorkCoordinator {
                     .is_some_and(|rt| rt.host_id() == host_id)
                 {
                     match live_phase {
-                        Some(WorkSessionPhase::Ended) => {
+                        Some(WorkSessionPhase::Ended | WorkSessionPhase::Idle) => {
                             // H1 + B2: Release toolbar GUI textures BEFORE destroying SDL renderers
                             // and close any open confirmation modal immediately!
                             launcher.work_ui.close_dialog();
@@ -3972,6 +4005,10 @@ impl WorkCoordinator {
                                 entry.ticket = None;
                                 entry.extras.local_role = None;
                                 entry.extras.ticket_scope = None;
+                                entry.extras.displays = None;
+                                entry.extras.apps = None;
+                                entry.extras.viewers = None;
+                                entry.extras.manage = None;
                                 entry.last_video_display_layout = None;
                             }
                             self.sync_launcher_attachment(launcher);
@@ -3996,6 +4033,10 @@ impl WorkCoordinator {
                                 entry.ticket = None;
                                 entry.extras.local_role = None;
                                 entry.extras.ticket_scope = None;
+                                entry.extras.displays = None;
+                                entry.extras.apps = None;
+                                entry.extras.viewers = None;
+                                entry.extras.manage = None;
                                 entry.last_video_display_layout = None;
                             }
                             self.sync_launcher_attachment(launcher);
@@ -4644,6 +4685,15 @@ impl WorkCoordinator {
                     entry.ticket = None;
                     entry.extras.local_role = None;
                     entry.extras.ticket_scope = None;
+                    if matches!(
+                        action,
+                        SessionAction::Restart { .. } | SessionAction::End { .. }
+                    ) {
+                        entry.extras.displays = None;
+                        entry.extras.apps = None;
+                        entry.extras.viewers = None;
+                        entry.extras.manage = None;
+                    }
                     entry.last_video_display_layout = None;
                 }
                 self.sync_launcher_attachment(launcher);
@@ -4657,6 +4707,15 @@ impl WorkCoordinator {
                     entry.ticket = None;
                     entry.extras.local_role = None;
                     entry.extras.ticket_scope = None;
+                    if matches!(
+                        action,
+                        SessionAction::Restart { .. } | SessionAction::End { .. }
+                    ) {
+                        entry.extras.displays = None;
+                        entry.extras.apps = None;
+                        entry.extras.viewers = None;
+                        entry.extras.manage = None;
+                    }
                     entry.last_video_display_layout = None;
                 }
             } else {
@@ -4942,15 +5001,21 @@ impl WorkCoordinator {
         let Some(work) = hosts.get_mut(host_id).and_then(|h| h.native.work.as_mut()) else {
             return;
         };
-        work.local_role = if matches!(
+        let running = matches!(
             work.phase,
             WorkSessionPhase::Active | WorkSessionPhase::Detached
-        ) {
+        );
+        work.local_role = if running {
             entry.extras.local_role.unwrap_or(WorkRole::None)
         } else {
             WorkRole::None
         };
-        if let Some(displays) = &entry.extras.displays {
+        if let Some(displays) = entry
+            .extras
+            .displays
+            .as_ref()
+            .filter(|d| running && d.generation == work.generation)
+        {
             let single_panel = !work.capabilities.multi_display && displays.displays.len() == 1;
             work.displays = displays
                 .displays
@@ -4967,7 +5032,12 @@ impl WorkCoordinator {
                 })
                 .collect();
         }
-        if let Some(apps) = &entry.extras.apps {
+        if let Some(apps) = entry
+            .extras
+            .apps
+            .as_ref()
+            .filter(|a| running && a.generation == work.generation)
+        {
             let existing: BTreeMap<u64, _> = work
                 .apps
                 .iter()
@@ -5038,7 +5108,12 @@ impl WorkCoordinator {
                 .collect();
             work.sharing_active = !work.viewers.is_empty();
         }
-        if let Some(manage) = &entry.extras.manage {
+        if let Some(manage) = entry
+            .extras
+            .manage
+            .as_ref()
+            .filter(|m| running && m.generation == work.generation)
+        {
             work.processes = manage
                 .processes
                 .iter()

@@ -2572,7 +2572,6 @@
 ["Workstation running in background", "Poste de travail actif en arrière-plan"]
 ["Workstation session active", "Session du poste de travail active"]
 ["Workstation session scope", "Périmètre de la session du poste"]
-["Workstation unavailable on this PC", "Poste de travail indisponible sur ce PC"]
 ["Workstation worker (PID {})", "Processus du poste de travail (PID {})"]
 ["Your workstation attachment expired. Refresh and reattach.", "Votre rattachement au poste de travail a expiré. Actualisez et reconnectez-vous."]
 ["{} (this device)", "{} (cet appareil)"]
@@ -2911,3 +2910,4 @@
 ["MCP bridge failed to start", "Échec du démarrage de la passerelle MCP"]
 ["MCP bridge not running", "La passerelle MCP n’est pas en cours d’exécution"]
 ["Support development", "Soutenir le développement"]
+["Waiting for a controller to resume the workstation session.", "En attente d'un contrôleur pour reprendre la session de poste de travail."]

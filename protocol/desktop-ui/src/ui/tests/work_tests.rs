@@ -567,7 +567,51 @@ fn work_overview_renders_readiness_never_autostarts_and_emits_lifecycle_intents(
         }]
     );
 
-    // Detached phase offers Resume and Watch.
+    // Idle verified host hides the "Workstation displays" check row even if a stale
+    // display entry was present, while keeping Start enabled.
+    let w = f.hosts.list[0].native.work.as_mut().unwrap();
+    w.readiness.checks.clear();
+    w.readiness.display_count = 0;
+    f.settle();
+    assert!(shows(&f, "Isolation verified"));
+    assert!(shows(&f, "Session isolation"));
+    assert!(!shows(&f, "0 virtual displays"));
+    assert!(!shows(&f, "Workstation displays"));
+
+    // Legacy 8.0.0 idle/ended/detached hosts that report ready=false must still keep Start
+    // and Resume enabled (matching Android parity) without showing a contradictory Console
+    // remediation hint, while Blocked withholds them and shows remediation guidance.
+    let w = f.hosts.list[0].native.work.as_mut().unwrap();
+    w.readiness.ready = false;
+    w.readiness.isolation_verified = false;
+    w.phase = WorkSessionPhase::Idle;
+    f.settle();
+    assert!(shows(&f, "Workstation ready to start"));
+    assert!(shows(&f, "Isolation unverified"));
+    assert!(!shows(
+        &f,
+        "Next step: Check Rubylight Console -> Workstations on the PC to verify isolation and grants."
+    ));
+    assert_eq!(
+        click_id(&mut f, Id::unique(ACTION_START_ID)),
+        vec![HostWorkIntent {
+            host,
+            attachment: None,
+            intent: WorkIntent::Start
+        }]
+    );
+    f.hosts.list[0].native.work.as_mut().unwrap().phase = WorkSessionPhase::Ended;
+    f.settle();
+    assert!(shows(&f, "Workstation ended · ready to start"));
+    assert!(!shows(&f, "Workstation displays"));
+    assert_eq!(
+        click_id(&mut f, Id::unique(ACTION_START_ID)),
+        vec![HostWorkIntent {
+            host,
+            attachment: None,
+            intent: WorkIntent::Start
+        }]
+    );
     f.hosts.list[0].native.work.as_mut().unwrap().phase = WorkSessionPhase::Detached;
     f.settle();
     assert_eq!(
@@ -578,18 +622,55 @@ fn work_overview_renders_readiness_never_autostarts_and_emits_lifecycle_intents(
             intent: WorkIntent::Resume
         }]
     );
+    assert!(
+        f.ctx.read_response(Id::unique(ACTION_WATCH_ID)).is_none(),
+        "Detached workstation has no live controller/invitation so Watch must be hidden"
+    );
+    f.hosts.list[0].native.work.as_mut().unwrap().phase = WorkSessionPhase::Blocked;
+    f.settle();
+    assert!(shows(
+        &f,
+        "Next step: Check Rubylight Console -> Workstations on the PC to verify isolation and grants."
+    ));
+    assert!(f.ctx.read_response(Id::unique(ACTION_START_ID)).is_none());
+    assert!(f.ctx.read_response(Id::unique(ACTION_RESUME_ID)).is_none());
+
+    // Restore ready=true for the remaining Active/Detached lifecycle checks.
+    let w = f.hosts.list[0].native.work.as_mut().unwrap();
+    w.readiness.ready = true;
+    w.readiness.isolation_verified = true;
+    w.readiness.display_count = 1;
+
+    // Detached phase offers Resume for controllers, never impossible Watch.
+    f.hosts.list[0].native.work.as_mut().unwrap().phase = WorkSessionPhase::Detached;
+    f.settle();
     assert_eq!(
-        click_id(&mut f, Id::unique(ACTION_WATCH_ID)),
+        click_id(&mut f, Id::unique(ACTION_RESUME_ID)),
         vec![HostWorkIntent {
             host,
             attachment: None,
-            intent: WorkIntent::Watch
+            intent: WorkIntent::Resume
         }]
     );
+    assert!(f.ctx.read_response(Id::unique(ACTION_WATCH_ID)).is_none());
 
-    // Another device controlling offers Continue here (Handoff) and Watch.
+    // View-only device in Detached phase sees waiting notice and neither Resume nor Watch.
+    f.hosts.list[0].native.work.as_mut().unwrap().grants.control = false;
+    f.settle();
+    assert!(shows(
+        &f,
+        "Waiting for a controller to resume the workstation session."
+    ));
+    assert!(f.ctx.read_response(Id::unique(ACTION_RESUME_ID)).is_none());
+    assert!(f.ctx.read_response(Id::unique(ACTION_WATCH_ID)).is_none());
+    f.hosts.list[0].native.work.as_mut().unwrap().grants.control = true;
+
+    // Active phase with ready=false (e.g. pending admission / unverified live session) keeps
+    // Continue here and Watch disabled and shows remediation guidance.
     let w = f.hosts.list[0].native.work.as_mut().unwrap();
     w.phase = WorkSessionPhase::Active;
+    w.readiness.ready = false;
+    w.readiness.isolation_verified = false;
     w.controller = Some(WorkMember {
         visit_id: 2,
         device: "Surface".into(),
@@ -598,12 +679,42 @@ fn work_overview_renders_readiness_never_autostarts_and_emits_lifecycle_intents(
         since_label: "2m ago".into(),
     });
     f.settle();
+    assert!(shows(
+        &f,
+        "Next step: Check Rubylight Console -> Workstations on the PC to verify isolation and grants."
+    ));
+    assert!(
+        !f.ctx
+            .read_response(Id::unique(ACTION_HANDOFF_ID))
+            .unwrap()
+            .enabled()
+    );
+    assert!(
+        !f.ctx
+            .read_response(Id::unique(ACTION_WATCH_ID))
+            .unwrap()
+            .enabled()
+    );
+
+    // Another device controlling with ready=true offers Continue here (Handoff) and Watch.
+    let w = f.hosts.list[0].native.work.as_mut().unwrap();
+    w.readiness.ready = true;
+    w.readiness.isolation_verified = true;
+    f.settle();
     assert_eq!(
         click_id(&mut f, Id::unique(ACTION_HANDOFF_ID)),
         vec![HostWorkIntent {
             host,
             attachment: None,
             intent: WorkIntent::Handoff
+        }]
+    );
+    assert_eq!(
+        click_id(&mut f, Id::unique(ACTION_WATCH_ID)),
+        vec![HostWorkIntent {
+            host,
+            attachment: None,
+            intent: WorkIntent::Watch
         }]
     );
 

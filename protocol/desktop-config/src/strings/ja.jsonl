@@ -2572,7 +2572,6 @@
 ["Workstation running in background", "ワークステーションはバックグラウンドで実行中"]
 ["Workstation session active", "ワークステーションセッション稼働中"]
 ["Workstation session scope", "ワークステーションセッション範囲"]
-["Workstation unavailable on this PC", "この PC ではワークステーションを利用できません"]
 ["Workstation worker (PID {})", "ワークステーションワーカー (PID {})"]
 ["Your workstation attachment expired. Refresh and reattach.", "ワークステーション接続の有効期限が切れました。更新して再接続してください。"]
 ["{} (this device)", "{}（このデバイス）"]
@@ -2911,3 +2910,4 @@
 ["MCP bridge failed to start", "MCP ブリッジを起動できませんでした"]
 ["MCP bridge not running", "MCP ブリッジは実行されていません"]
 ["Support development", "開発を支援"]
+["Waiting for a controller to resume the workstation session.", "操作元がワークステーションセッションを再開するのを待っています。"]

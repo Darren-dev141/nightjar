@@ -2572,7 +2572,6 @@
 ["Workstation running in background", "工作站正在后台运行"]
 ["Workstation session active", "工作站会话活动中"]
 ["Workstation session scope", "工作站会话范围"]
-["Workstation unavailable on this PC", "此电脑上工作站不可用"]
 ["Workstation worker (PID {})", "工作站进程 (PID {})"]
 ["Your workstation attachment expired. Refresh and reattach.", "您的工作站连接已过期。请刷新并重新连接。"]
 ["{} (this device)", "{}（此设备）"]
@@ -2911,3 +2910,4 @@
 ["MCP bridge failed to start", "MCP 桥接启动失败"]
 ["MCP bridge not running", "MCP 桥接未运行"]
 ["Support development", "支持开发"]
+["Waiting for a controller to resume the workstation session.", "正在等待控制端恢复工作站会话。"]

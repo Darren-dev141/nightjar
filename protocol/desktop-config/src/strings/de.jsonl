@@ -2572,7 +2572,6 @@
 ["Workstation running in background", "Arbeitsstation läuft im Hintergrund"]
 ["Workstation session active", "Arbeitsstationssitzung aktiv"]
 ["Workstation session scope", "Nur Arbeitsstationssitzung"]
-["Workstation unavailable on this PC", "Arbeitsstation auf diesem PC nicht verfügbar"]
 ["Workstation worker (PID {})", "Arbeitsstationsprozess (PID {})"]
 ["Your workstation attachment expired. Refresh and reattach.", "Ihre Arbeitsstationsverbindung ist abgelaufen. Aktualisieren und neu verbinden."]
 ["{} (this device)", "{} (dieses Gerät)"]
@@ -2911,3 +2910,4 @@
 ["MCP bridge failed to start", "MCP-Brücke konnte nicht gestartet werden"]
 ["MCP bridge not running", "MCP-Brücke läuft nicht"]
 ["Support development", "Entwicklung unterstützen"]
+["Waiting for a controller to resume the workstation session.", "Wartet darauf, dass eine Steuerung die Arbeitsstationssitzung fortsetzt."]

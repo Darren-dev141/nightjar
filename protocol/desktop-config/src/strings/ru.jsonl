@@ -2572,7 +2572,6 @@
 ["Workstation running in background", "Рабочая станция работает в фоне"]
 ["Workstation session active", "Сеанс рабочей станции активен"]
 ["Workstation session scope", "Только сеанс рабочей станции"]
-["Workstation unavailable on this PC", "Рабочая станция недоступна на этом ПК"]
 ["Workstation worker (PID {})", "Процесс рабочей станции (PID {})"]
 ["Your workstation attachment expired. Refresh and reattach.", "Срок действия подключения к рабочей станции истёк. Обновите и подключитесь снова."]
 ["{} (this device)", "{} (это устройство)"]
@@ -2911,3 +2910,4 @@
 ["MCP bridge failed to start", "Не удалось запустить мост MCP"]
 ["MCP bridge not running", "Мост MCP не запущен"]
 ["Support development", "Поддержать разработку"]
+["Waiting for a controller to resume the workstation session.", "Ожидание возобновления сеанса рабочей станции управляющим устройством."]

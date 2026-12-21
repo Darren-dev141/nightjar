@@ -304,7 +304,7 @@ pub struct Status {
     pub revision: u64,
     pub generation: u64,
     pub phase: WorkPhase,
-    /// The workstation is running with verified isolation and can admit.
+    /// The verified workstation provider can admit (`start`, `resume`, `watch`, or `handoff`).
     pub ready: bool,
     pub controller: Option<MemberSummary>,
     pub viewers: Vec<MemberSummary>,
