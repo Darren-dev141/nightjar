@@ -858,3 +858,28 @@ fn prime_scanout_only_accepts_v4l2_hevc_main_on_kms_planes() {
     assert_eq!(frame_kind(AV_PIX_FMT_DRM_PRIME, None, true), (FRAME_DMABUF, 0));
     assert_eq!(frame_kind(AV_PIX_FMT_DRM_PRIME, None, false), (4, 0));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn corrupt_prime_requests_fail_before_probe_transfer_or_stream_export() {
+    let mut decoder = VideoDecoder::open(Codec::Hevc, Hardware::None, 1, false).unwrap();
+    decoder.hardware = Hardware::V4l2m2m;
+    assert!(decoder.asynchronous());
+    decoder._format.hardware = AV_PIX_FMT_DRM_PRIME;
+    assert!(!decoder.asynchronous());
+    for export in [false, true] {
+        if export {
+            assert!(decoder.export_dmabuf());
+        }
+        let frame = Frame::pooled(&decoder.frames).unwrap();
+        // SAFETY: this test owns a fresh AVFrame with no descriptor. Attempting
+        // to use its layout would mark the decoder refused, unlike a lost frame.
+        unsafe {
+            let raw = &mut *frame.raw.unwrap().as_ptr();
+            raw.format = AV_PIX_FMT_DRM_PRIME;
+            raw.flags |= AV_FRAME_FLAG_CORRUPT as c_int;
+        }
+        assert!(matches!(decoder.receive_prime(frame, &mut None), Received::Error));
+        assert!(!decoder.refused());
+    }
+}

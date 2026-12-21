@@ -315,6 +315,21 @@ fn a_picture_takes_the_times_of_its_own_frame_and_drops_those_of_frames_without_
     assert_eq!(in_flight, [times(1)]);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn late_prime_stream_refusal_leaves_an_independent_m2m_attempt() {
+    let (mut decoder, _) = decoder();
+    let backend = Hardware::V4l2m2m;
+    decoder.hardware = backend;
+    let format = nightjar_core::sdp::VIDEO_FORMAT_H265;
+    assert_eq!(decoder.after_refusal(Attempt::Prime, format), [backend]);
+    assert!(decoder.prime_refused);
+    assert!(decoder.refused.is_empty());
+    let m2m = Attempt::Backend(backend);
+    assert!(decoder.after_refusal(m2m, format).is_empty());
+    assert_eq!(decoder.refused, [(backend, format)]);
+}
+
 #[test]
 fn a_refused_backend_goes_on_with_the_ones_after_it() {
     let gpu = std::ptr::dangling_mut::<c_void>();

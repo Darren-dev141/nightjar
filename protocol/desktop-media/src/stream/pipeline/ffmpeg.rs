@@ -263,6 +263,48 @@ pub(super) fn stood_in_for_vaapi(refused: Hardware, stands_in: Option<u32>, form
     matches!(refused, Hardware::Vulkan(_)) && stands_in == Some(format)
 }
 
+/// Pi's HEVC request decoder runs immediately before V4L2 M2M. Keep that
+/// distinction until a picture arrives, since either can open and fail later.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::stream) enum Attempt {
+    Prime,
+    Backend(Hardware),
+}
+
+impl Attempt {
+    pub(in crate::stream) fn of(decoder: &media::VideoDecoder) -> Self {
+        if decoder.is_prime() {
+            Self::Prime
+        } else {
+            Self::Backend(decoder.hardware)
+        }
+    }
+
+    pub(in crate::stream) fn backend(self) -> Hardware {
+        match self {
+            Self::Prime => Hardware::V4l2m2m,
+            Self::Backend(backend) => backend,
+        }
+    }
+
+    pub(in crate::stream) fn label(self) -> &'static str {
+        match self {
+            Self::Prime => "HEVC DRM PRIME",
+            Self::Backend(backend) => backend.label(),
+        }
+    }
+
+    pub(in crate::stream) fn after(self, order: Vec<Hardware>) -> Vec<Hardware> {
+        match self {
+            Self::Prime => order
+                .into_iter()
+                .skip_while(|&hw| hw != Hardware::V4l2m2m)
+                .collect(),
+            Self::Backend(backend) => backends_after(order, backend),
+        }
+    }
+}
+
 /// The backends of `order` after `refused`, which FFmpeg took to software: none when it is not
 /// in the order.
 pub(in crate::stream) fn backends_after(order: Vec<Hardware>, refused: Hardware) -> Vec<Hardware> {
@@ -1005,7 +1047,7 @@ impl Decoder {
         if status == DecodeStatus::NeedIdr
             && fed.device_removed == D3d11Removal::None
             && !asynchronous
-            && flushes_on_decode_error(&setup, decoder.hardware)
+            && (decoder.is_prime() || flushes_on_decode_error(&setup, decoder.hardware))
         {
             decoder.flush_buffers();
             self.in_flight.clear();

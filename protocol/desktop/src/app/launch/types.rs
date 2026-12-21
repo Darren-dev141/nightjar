@@ -36,11 +36,30 @@ pub(crate) fn small_stream(settings: &mut config::Settings) {
     (settings.upscaling, settings.frame_warp) = (config::Upscaling::Bilinear, false);
 }
 
-/// What a decoder check's result holds for: the decoder and the formats it checked.
+/// The decoder, formats and whether HEVC Main can try KMS planes.
 pub(crate) type ProbeKey = (Hardware, u32, bool);
 
-pub(crate) fn probe_key(hardware: Hardware, wanted: u32, _settings: &config::Settings) -> ProbeKey {
-    (hardware, wanted, false)
+pub(crate) fn base_probe_key(hardware: Hardware, wanted: u32, kms_planes: bool) -> ProbeKey {
+    let planes = kms_planes && wanted & nightjar_core::sdp::VIDEO_FORMAT_H265 != 0;
+    (hardware, wanted, planes)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn prime_probe_cache_tracks_plane_eligibility_only_for_hevc_main() {
+    use nightjar_core::sdp::{VIDEO_FORMAT_H265, VIDEO_FORMAT_H265_MAIN10};
+    let hardware = Hardware::Auto(std::ptr::null_mut(), None);
+    let key = |format, planes| base_probe_key(hardware, format, planes);
+    let cached = Some(CachedBaseProbe {
+        key: key(VIDEO_FORMAT_H265, true),
+        result: stream::color_probe::Base::software(),
+        sticky: true,
+    });
+    assert!(peek_base_probe(&cached, key(VIDEO_FORMAT_H265, false)).is_none());
+    assert_eq!(
+        key(VIDEO_FORMAT_H265_MAIN10, true),
+        key(VIDEO_FORMAT_H265_MAIN10, false)
+    );
 }
 
 /// Cached result of `color_probe::probe_base`. A transient V4L2 M2M failure (Nightjar #77) is

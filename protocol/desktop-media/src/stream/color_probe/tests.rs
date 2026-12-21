@@ -81,6 +81,7 @@ fn the_fixtures_are_above_every_backends_smallest_picture_and_stay_small() {
             media::Pictures::default(),
             codec,
             data,
+            false,
             &mut ProbeBudget::default(),
         )
         .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -220,13 +221,15 @@ fn the_4_4_4_fixtures_are_lossy_and_within_hardware_decoder_limits() {
 fn a_backend_that_opens_but_fails_has_the_ones_after_it_tried() {
     use media::Hardware::{Cuda, V4l2m2m, Vaapi, Vulkan};
     let gpu = std::ptr::dangling_mut::<std::ffi::c_void>();
+    use Attempt::Backend;
     let mut asked = Vec::new();
-    let decoded = first_that_decodes(vec![Vulkan(gpu), Vaapi, V4l2m2m, Cuda], |order| {
+    let order = vec![Vulkan(gpu), Vaapi, V4l2m2m, Cuda];
+    let decoded = first_that_decodes(order, false, |order, _| {
         asked.push(order.clone());
         match order[0] {
-            Vulkan(_) => Ok((order[0], Err("no picture".to_owned()))),
+            Vulkan(_) => Ok((Backend(order[0]), Err("no picture".to_owned()))),
             // VAAPI does not open, so V4L2 M2M is the first that does.
-            Vaapi => Ok((V4l2m2m, Ok(7))),
+            Vaapi => Ok((Backend(V4l2m2m), Ok(7))),
             _ => unreachable!(),
         }
     });
@@ -239,9 +242,9 @@ fn a_backend_that_opens_but_fails_has_the_ones_after_it_tried() {
         ]
     );
     // Every backend failing, or none opening, names each reason.
-    let failed = first_that_decodes(vec![Vaapi, Cuda], |order| {
+    let failed = first_that_decodes(vec![Vaapi, Cuda], false, |order, _| {
         Ok::<_, String>((
-            order[0],
+            Backend(order[0]),
             Err::<(), _>(format!("{} failed", order[0].label())),
         ))
     });
@@ -250,10 +253,34 @@ fn a_backend_that_opens_but_fails_has_the_ones_after_it_tried() {
         reason.contains("VAAPI failed") && reason.contains("NVDEC failed"),
         "{reason}"
     );
-    let unopened = first_that_decodes(vec![Vaapi], |_| {
+    let unopened = first_that_decodes(vec![Vaapi], false, |_, _| {
         Err::<(_, Result<(), _>), _>("nothing opens".to_owned())
     });
     assert_eq!(unopened, Err("nothing opens".to_owned()));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn late_prime_probe_failure_keeps_m2m_before_cuda() {
+    use media::Hardware::{Cuda, V4l2m2m, Vaapi};
+    let mut asked = Vec::new();
+    let result = first_that_decodes(vec![Vaapi, V4l2m2m, Cuda], true, |order, prime| {
+        asked.push((order, prime));
+        assert!(asked.len() <= 2);
+        if prime {
+            Ok((Attempt::Prime, Err("NV12 transfer failed".into())))
+        } else {
+            Ok((Attempt::Backend(V4l2m2m), Ok(7)))
+        }
+    });
+    assert_eq!(result, Ok((7, V4l2m2m)));
+    assert_eq!(
+        asked,
+        [
+            (vec![Vaapi, V4l2m2m, Cuda], true),
+            (vec![V4l2m2m, Cuda], false)
+        ]
+    );
 }
 
 /// Nightjar issue 77: on Qualcomm Iris the HEVC and Main10 probes sometimes made no picture of
@@ -592,6 +619,7 @@ fn d3d11va_decodes_hevc_4_4_4_where_the_gpu_lists_it() {
     let base = probe_base(
         hardware,
         VIDEO_FORMAT_H265 | VIDEO_FORMAT_H265_MAIN10,
+        false,
         &mut ProbeBudget::default(),
     );
     assert_eq!(

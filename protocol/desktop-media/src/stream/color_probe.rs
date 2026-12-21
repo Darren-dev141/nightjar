@@ -8,6 +8,7 @@
 use nightjar_core::sdp::*;
 use sdl3_sys::everything::*;
 
+use super::pipeline::Attempt;
 use crate::media;
 
 /// The fixtures: standard lossy 256x256 4:4:4 pictures (at least NVDEC's minimum size, Level 2.1,
@@ -137,7 +138,12 @@ impl Base {
 /// Main10 or AV1 on an older one) would be offered, and FFmpeg would decode it in software, or
 /// for AV1 not at all. Software decoding decodes them all and is not checked. Only the formats of
 /// `wanted` are decoded (`negotiate::base_probe_formats`): the others are not offered anyway.
-pub fn probe_base(hardware: media::Hardware, wanted: u32, budget: &mut ProbeBudget) -> Base {
+pub fn probe_base(
+    hardware: media::Hardware,
+    wanted: u32,
+    kms_planes: bool,
+    budget: &mut ProbeBudget,
+) -> Base {
     if hardware == media::Hardware::None {
         return Base::software();
     }
@@ -169,7 +175,14 @@ pub fn probe_base(hardware: media::Hardware, wanted: u32, budget: &mut ProbeBudg
         } else {
             1
         });
-        let result = decode(probe.hardware, pictures, codec, data, &mut format_budget);
+        let result = decode(
+            probe.hardware,
+            pictures,
+            codec,
+            data,
+            kms_planes,
+            &mut format_budget,
+        );
         budget.reclaim(format_budget);
         match result {
             Ok((_, backend, map_state)) => {
@@ -233,7 +246,14 @@ pub fn probe(
         } else {
             1
         });
-        let result = decode(probe.hardware, pictures, codec, data, &mut format_budget);
+        let result = decode(
+            probe.hardware,
+            pictures,
+            codec,
+            data,
+            false,
+            &mut format_budget,
+        );
         budget.reclaim(format_budget);
         match result.and_then(|(info, backend, map_state)| {
             drawable(&info, yuv444, &planes)?;
@@ -317,6 +337,7 @@ fn decode(
     pictures: media::Pictures,
     codec: media::Codec,
     data: &[u8],
+    kms_planes: bool,
     budget: &mut ProbeBudget,
 ) -> Result<(media::FrameInfo, media::Hardware, VulkanMapProbe), String> {
     if hardware == media::Hardware::None {
@@ -329,9 +350,8 @@ fn decode(
     let mut attempt = 0;
     loop {
         // The stream's decoder order, as the stream goes on after a backend that fails mid-stream.
-        let tried = first_that_decodes(attempt_order.clone(), |order| {
-            // KMS planes use OpenGL. The GPU renderer owns the display itself.
-            let planes = matches!(hardware, media::Hardware::Auto(gpu, _) if gpu.is_null());
+        let try_prime = kms_planes && attempt == 0;
+        let tried = first_that_decodes(attempt_order.clone(), try_prime, |order, planes| {
             let mut decoder =
                 media::VideoDecoder::open_stream(codec, pictures, order, true, planes, |_, _| {})?;
             // When running on the Vulkan GPU renderer, verify VAAPI -> Vulkan image mapping
@@ -351,7 +371,7 @@ fn decode(
                 };
                 (info, map_state)
             });
-            Ok((decoder.hardware, decoded))
+            Ok((Attempt::of(&decoder), decoded))
         });
         match tried {
             // A V4L2 M2M decoder that made no picture gets one more go on a decoder opened anew:
@@ -501,17 +521,17 @@ fn retry_worthwhile(order: &[media::Hardware], reason: &str) -> bool {
 /// but fails on the fixture has the ones after it tried, not just the first that opens.
 fn first_that_decodes<T>(
     mut order: Vec<media::Hardware>,
-    mut attempt: impl FnMut(
-        Vec<media::Hardware>,
-    ) -> Result<(media::Hardware, Result<T, String>), String>,
+    mut planes: bool,
+    mut attempt: impl FnMut(Vec<media::Hardware>, bool) -> Result<(Attempt, Result<T, String>), String>,
 ) -> Result<(T, media::Hardware), String> {
     let mut failures = Vec::new();
     loop {
-        match attempt(order.clone()) {
-            Ok((backend, Ok(decoded))) => return Ok((decoded, backend)),
-            Ok((backend, Err(reason))) => {
-                failures.push(format!("{}: {reason}", backend.label()));
-                order = super::pipeline::backends_after(order, backend);
+        match attempt(order.clone(), planes) {
+            Ok((opened, Ok(decoded))) => return Ok((decoded, opened.backend())),
+            Ok((opened, Err(reason))) => {
+                failures.push(format!("{}: {reason}", opened.label()));
+                planes &= opened != Attempt::Prime;
+                order = opened.after(order);
                 if order.is_empty() {
                     break;
                 }

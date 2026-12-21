@@ -46,7 +46,7 @@ pub use audio::{
 };
 pub use audio_list::{GuardedList, Lockable};
 pub use ffmpeg::MAC_CPU_INSTEAD;
-pub(super) use ffmpeg::{backends_after, map_to_vulkan};
+pub(super) use ffmpeg::{Attempt, backends_after, map_to_vulkan};
 pub use shared::{Counters, DecodeWindow, Decoded, Events, GpuDevice, Notice, Shared};
 #[cfg(all(target_os = "linux", test))]
 pub(super) use vk_direct::shared_device as vk_shared_device;
@@ -180,6 +180,8 @@ pub struct Decoder {
     dmabuf: bool,
     /// The pictures go straight onto a display plane (`kms_scanout`), which takes 10-bit too.
     kms_planes: bool,
+    /// Only HEVC Main can try PRIME. Its refusal leaves ordinary V4L2 M2M available.
+    prime_refused: bool,
     /// Whether SDL's active renderer is `"metal"` (required for Apple direct VideoToolbox).
     #[cfg_attr(
         not(any(target_os = "macos", target_os = "ios", target_os = "tvos")),
@@ -310,6 +312,7 @@ impl Decoder {
             gpu: None,
             dmabuf: false,
             kms_planes: false,
+            prime_refused: false,
             metal_renderer: false,
             gpu_renderer: false,
             _device: media::DeviceRef::default(),
@@ -884,25 +887,41 @@ impl Decoder {
         true
     }
 
+    fn after_refusal(&mut self, attempt: Attempt, format: u32) -> Vec<Hardware> {
+        if attempt == Attempt::Prime {
+            self.prime_refused = true;
+            // Release the request decoder before asking M2M to open the device.
+            self.decoder = None;
+        } else {
+            self.refused.push((attempt.backend(), format));
+        }
+        let mut rest: Vec<_> = attempt
+            .after(self.hardware.order())
+            .into_iter()
+            .filter(|&backend| !self.refused.contains(&(backend, format)))
+            .collect();
+        // Vulkan video stood in for VAAPI, whose pictures could not be mapped: VAAPI decodes the
+        // stream, through memory, before the decoders after both and before software.
+        if stood_in_for_vaapi(attempt.backend(), self.stands_in.take(), format)
+            && !self.refused.contains(&(Hardware::Vaapi, format))
+        {
+            rest.insert(0, Hardware::Vaapi);
+        }
+        rest
+    }
+
     /// FFmpeg took the `refused` backend to software (`media::VideoDecoder::refused`): says so,
     /// and opens the next backend of the order that opens, or the software decoder after them,
     /// so the stream never decodes in software under a hardware decoder's name, nor fails every
     /// frame (AV1) while another decoder could decode it.
     fn replace_refused(&mut self, refused: Hardware) {
         let setup = self.setup.expect("decoder setup precedes frames");
-        self.refused.push((refused, setup.format));
+        let attempt = self
+            .decoder
+            .as_ref()
+            .map_or(Attempt::Backend(refused), Attempt::of);
+        let rest = self.after_refusal(attempt, setup.format);
         let codec = codec_of(&setup);
-        let mut rest: Vec<_> = backends_after(self.hardware.order(), refused)
-            .into_iter()
-            .filter(|&backend| !self.refused.contains(&(backend, setup.format)))
-            .collect();
-        // Vulkan video stood in for VAAPI, whose pictures could not be mapped: VAAPI decodes the
-        // stream, through memory, before the decoders after both and before software.
-        if stood_in_for_vaapi(refused, self.stands_in.take(), setup.format)
-            && !self.refused.contains(&(Hardware::Vaapi, setup.format))
-        {
-            rest.insert(0, Hardware::Vaapi);
-        }
         let hardware = if rest.is_empty() {
             Err("no other hardware decoder".to_owned())
         } else {
@@ -911,7 +930,7 @@ impl Decoder {
                 self.pictures(&setup),
                 rest,
                 setup.chroma_packing != 0,
-                self.kms_planes,
+                self.kms_planes && !self.prime_refused,
                 log_unavailable,
             )
         };
@@ -919,7 +938,7 @@ impl Decoder {
             Ok(decoder) => {
                 let now = trf(
                     "{} cannot decode this stream. Now decoding with {}.",
-                    &[&refused.label(), &decoder.hardware.label()],
+                    &[&attempt.label(), &decoder.hardware.label()],
                 );
                 (Ok(decoder), now)
             }
@@ -927,7 +946,7 @@ impl Decoder {
                 // The software decoder cannot unpack the layout (setup refuses it the same way).
                 eprintln!(
                     "nightjar: after {} refused the packed 4:4:4 stream: {error}; no software decoder can show it",
-                    refused.label()
+                    attempt.label()
                 );
                 self.decoder = None;
                 self.shared.notify(Notice::DecoderFailed(
@@ -938,11 +957,11 @@ impl Decoder {
             Err(error) => {
                 eprintln!(
                     "nightjar: after {} refused the stream: {error}",
-                    refused.label()
+                    attempt.label()
                 );
                 let now = trf(
                     "{} cannot decode this stream. Now decoding in software.",
-                    &[&refused.label()],
+                    &[&attempt.label()],
                 );
                 (
                     media::VideoDecoder::open(codec, Hardware::None, self.software_threads, false),
@@ -960,7 +979,7 @@ impl Decoder {
             Err(error) => {
                 self.shared.notify(Notice::DecoderFailed(trf(
                     "{} cannot decode this stream, and no other decoder opens: {}",
-                    &[&refused.label(), &error],
+                    &[&attempt.label(), &error],
                 )));
             }
         }
@@ -1554,7 +1573,7 @@ impl Decoder {
                         }
                     };
                 }
-                media::VideoDecoder::open_stream(codec, pictures, order, setup.chroma_packing != 0, self.kms_planes, log_unavailable).or_else(|e| {
+                media::VideoDecoder::open_stream(codec, pictures, order, setup.chroma_packing != 0, self.kms_planes && !self.prime_refused, log_unavailable).or_else(|e| {
                     if setup.chroma_packing != 0 {
                         return Err(e);
                     }
@@ -1705,9 +1724,9 @@ impl VideoDecoder for Decoder {
             self.shared.keep_decoder.load(Ordering::Relaxed) && self.failing == Failing::default();
         if let (true, Some(setup)) = (keep, self.setup) {
             if let Some(decoder) = self.decoder.take() {
-                // V4L2 M2M's driver queues outlive avcodec_flush_buffers: a reused decoder would
-                // hand the new stream a capture buffer of the last one.
-                if !decoder.refused() && !decoder.asynchronous() {
+                // M2M driver queues outlive a flush. PRIME also shares this hardware
+                // preference but depends on the new stream's display plane eligibility.
+                if !decoder.refused() && decoder.hardware != Hardware::V4l2m2m {
                     let key = super::decoder_cache::MediaKey {
                         codec: codec_of(&setup),
                         requested: self.hardware,
@@ -1793,6 +1812,7 @@ impl VideoDecoder for Decoder {
         // nothing there, but a reused decoder would otherwise start with the
         // last stream's refusals and failure ladder still in force.
         self.refused.clear();
+        self.prime_refused = false;
         self.stands_in = None;
         self.d3d11_rebuilt = false;
         self.pyrowave_failed = false;

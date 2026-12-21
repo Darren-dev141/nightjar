@@ -721,8 +721,13 @@ fn the_base_probe_checks_only_formats_the_launch_can_offer() {
         }
     }
     assert!(
-        color_probe::probe_base(Hardware::None, 0, &mut color_probe::ProbeBudget::default())
-            .decodable
+        color_probe::probe_base(
+            Hardware::None,
+            0,
+            false,
+            &mut color_probe::ProbeBudget::default()
+        )
+        .decodable
             == color_probe::BASE_FORMATS,
         "software is never checked"
     );
@@ -818,6 +823,7 @@ fn plain_formats_the_hardware_decoder_cannot_decode_are_not_offered() {
         color_probe::probe_base(
             Hardware::None,
             color_probe::BASE_FORMATS,
+            false,
             &mut color_probe::ProbeBudget::default()
         ),
         software,

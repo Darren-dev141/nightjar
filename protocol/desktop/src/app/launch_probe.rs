@@ -94,7 +94,7 @@ impl ProbeWork {
                 let base = base.map(|(key, wanted)| {
                     (
                         key,
-                        stream::color_probe::probe_base(key.0, wanted, &mut budget),
+                        stream::color_probe::probe_base(key.0, wanted, key.2, &mut budget),
                     )
                 });
                 ProbeResult::ColorAndBase { color, base }

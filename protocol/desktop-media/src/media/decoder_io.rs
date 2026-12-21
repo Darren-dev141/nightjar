@@ -121,6 +121,11 @@ impl VideoDecoder {
         if !self.refused() || std::mem::replace(&mut self.told, true) {
             return None;
         }
+        if self.is_prime() {
+            // PRIME requires hardware. It never switched to software under M2M's name.
+            eprintln!("nightjar: HEVC DRM PRIME refused the stream, trying V4L2 M2M");
+            return Some(&self.name);
+        }
         self.name = refused_name(&self.name, self.hardware);
         eprintln!("nightjar: FFmpeg cannot decode this stream with {} after all: {}", self.hardware.label(), self.name);
         Some(&self.name)
@@ -140,10 +145,19 @@ impl VideoDecoder {
         copy_or_drop_map(&mut map, &mut self.cuda_fallback, |_| Err(why.to_owned()));
     }
 
+    /// The Pi request hwaccel shares the V4L2 preference, but runs synchronously
+    /// inside FFmpeg's HEVC decoder, before the separate M2M decoder.
+    pub(crate) fn is_prime(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        return self._format.hardware == AV_PIX_FMT_DRM_PRIME;
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
+
     /// Whether pictures come out of it on their own time, not the frame they were sent with: the
     /// V4L2 M2M decoders answer "no picture yet" while the driver still takes input.
     pub fn asynchronous(&self) -> bool {
-        self.hardware == Hardware::V4l2m2m
+        self.hardware == Hardware::V4l2m2m && !self.is_prime()
     }
 
     /// Whether its pictures hold a surface of the decoder's fixed pool until they are dropped
@@ -152,7 +166,7 @@ impl VideoDecoder {
     pub fn pooled(&self) -> bool {
         match self.hardware {
             #[cfg(target_os = "linux")]
-            Hardware::V4l2m2m if self._format.hardware == AV_PIX_FMT_DRM_PRIME => !self.refused(),
+            Hardware::V4l2m2m if self.is_prime() => !self.refused(),
             Hardware::D3d11(_) | Hardware::Vaapi | Hardware::Vulkan(_) => !self.refused(),
             _ => false,
         }
@@ -295,7 +309,7 @@ impl VideoDecoder {
     /// Hands supported hardware pictures to the presenter as DMA-BUFs.
     pub fn export_dmabuf(&mut self) -> bool {
         #[cfg(target_os = "linux")]
-        if self._format.hardware == AV_PIX_FMT_DRM_PRIME {
+        if self.is_prime() {
             self.dmabuf = Some(Default::default());
             return true;
         }
@@ -433,6 +447,38 @@ impl VideoDecoder {
         received
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) fn receive_prime(
+        &mut self,
+        mut frame: Frame,
+        synced: &mut Option<std::time::Instant>,
+    ) -> Received {
+        // A failed request can still return a descriptor. Never export or transfer
+        // its contents, including during the probe. Request a clean key frame.
+        if frame.corrupt() {
+            return Received::Error;
+        }
+        let raw = frame.raw.expect("FFmpeg returned a picture");
+        let decline = self.dmabuf.as_ref()
+            .filter(|d| !d.load(std::sync::atomic::Ordering::Relaxed));
+        // SAFETY: FFmpeg has finished the request and the export drops before the frame.
+        let why = match unsafe { crate::dmabuf::prime_export(raw.as_ref(), decline) } {
+            Ok(Some(export)) => {
+                *synced = Some(std::time::Instant::now());
+                frame.dmabuf = Some(Box::new(export));
+                return Received::Frame(frame);
+            }
+            Ok(None) => match frame.map_to_memory() {
+                Some(memory) => return Received::Frame(memory),
+                None => "NV12 transfer failed",
+            },
+            Err(why) => why,
+        };
+        eprintln!("nightjar: HEVC DRM PRIME {why}, changing decoder");
+        self.refused = true;
+        Received::Error
+    }
+
     /// `receive`, setting `decoded` once FFmpeg has handed over a picture and `synced` once a
     /// synchronous GPU-decode barrier (`vaSyncSurface`) completes.
     fn receive_picture(
@@ -481,24 +527,8 @@ impl VideoDecoder {
             let format = (*raw.as_ptr()).format;
             self.refused |= refused_by(self._format.hardware, format);
             #[cfg(target_os = "linux")]
-            if self._format.hardware == AV_PIX_FMT_DRM_PRIME {
-                let decline = self.dmabuf.as_ref().filter(|d| !d.load(std::sync::atomic::Ordering::Relaxed));
-                // SAFETY: FFmpeg has finished the request and the export drops before the frame.
-                let why = match crate::dmabuf::prime_export(raw.as_ref(), decline) {
-                    Ok(Some(export)) => {
-                        *synced = Some(std::time::Instant::now());
-                        frame.dmabuf = Some(Box::new(export));
-                        return Received::Frame(frame);
-                    }
-                    Ok(None) => match frame.map_to_memory() {
-                        Some(memory) => return Received::Frame(memory),
-                        None => "NV12 transfer failed",
-                    },
-                    Err(why) => why,
-                };
-                eprintln!("nightjar: HEVC DRM PRIME {why}, changing decoder");
-                self.refused = true;
-                return Received::Error;
+            if self.is_prime() {
+                return self.receive_prime(frame, synced);
             }
             if format == AV_PIX_FMT_VAAPI {
                 // Linux and macOS (unix): export VAAPI surface as DMA-BUF when OpenGL import is active.

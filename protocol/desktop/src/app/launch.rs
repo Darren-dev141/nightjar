@@ -836,7 +836,7 @@ impl App {
         self.switch_for_stream(&settings);
         // Linux and macOS (unix): check whether the SDL_GPU renderer is available for requested stream features.
         #[cfg(unix)]
-        let packed_without_gpu = {
+        let (packed_without_gpu, kms_planes) = {
             // Straight to the display the GPU renderer could not be made: what needs it plays
             // without it and the start says so, instead of a refused stream.
             if kms::active()
@@ -862,7 +862,7 @@ impl App {
                 ..settings.clone()
             };
             match full_chroma::gpu_check(&for_renderer, |need| self.gpu_missing(need)) {
-                Ok(left_out) => left_out,
+                Ok(left_out) => (left_out, planes),
                 Err(advice) => {
                     let mode = stream::stream_mode(&settings, stream_display_of(self.window));
                     self.start_failed(
@@ -877,12 +877,10 @@ impl App {
         };
         // Non-Unix platforms (Windows) use D3D11 directly rather than switching to SDL's GPU renderer.
         #[cfg(not(unix))]
-        let packed_without_gpu = false;
+        let (packed_without_gpu, kms_planes) = (false, false);
         self.hdr_note = false;
         let hdr_output = sdl::hdr_available(self.renderer)
-            || (settings.hdr
-                && kms_planned(&settings, self.renderer)
-                && kms_display_hdr(self.window));
+            || (settings.hdr && kms_planes && kms_display_hdr(self.window));
         // The window's HDR report can come a moment after it is shown. The start waits for it
         // over the next frames and comes back here (`network_launch`), so the launcher keeps
         // drawing and Cancel works; at the wait's end it goes on with what the window reports.
@@ -1017,10 +1015,10 @@ impl App {
         // Cancel and the deadline. Their results are kept per decoder and renderer device.
         let native = full_chroma::native_probe_settings(&settings);
         let color_wanted = stream::color_probe_formats(&native);
-        let color_key = probe_key(hardware, color_wanted, &native);
+        let color_key = (hardware, color_wanted, false);
         let color_asked = !packed_without_gpu && stream::probes_color(&native);
         let base_wanted = stream::base_probe_formats(&native);
-        let base_key = probe_key(hardware, base_wanted, &native);
+        let base_key = base_probe_key(hardware, base_wanted, kms_planes);
         let cached_color = self
             .color_probed
             .as_ref()
