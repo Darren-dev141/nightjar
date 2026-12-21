@@ -2,7 +2,7 @@
 <!-- A dark sky behind the TV's white pairing lock. The centre stays clear of the moon and the ridges. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="240dp" android:height="149dp" android:viewportWidth="240" android:viewportHeight="149">
+    android:width="192dp" android:height="119.2dp" android:viewportWidth="240" android:viewportHeight="149">
     <clip-path android:pathData="M11,0 H229 Q240,0 240,11 V138 Q240,149 229,149 H11 Q0,149 0,138 V11 Q0,0 11,0 Z" />
     <path android:pathData="M0,0 H240 V149 H0 Z">
         <aapt:attr name="android:fillColor">
