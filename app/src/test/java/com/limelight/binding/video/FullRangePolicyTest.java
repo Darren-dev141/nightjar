@@ -653,4 +653,67 @@ public class FullRangePolicyTest {
             assertNotNull(renderer.getDecoderFailure());
         }
     }
+
+    @Test
+    public void releaseMethodDiagnosticsPreserveBluetoothBlockCheckOverridesAndHandleVulkanHandback() throws IOException {
+        try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
+            PreferenceConfiguration prefs = new PreferenceConfiguration();
+            prefs.framePacing = PreferenceConfiguration.FRAME_PACING_MIN_LATENCY;
+            prefs.lowLatencyReleaseMode = PreferenceConfiguration.LOW_LATENCY_RELEASE_IMMEDIATE;
+            MediaCodecDecoderRenderer r = new MediaCodecDecoderRenderer(activity.get(), prefs,
+                    null, 0, false, false, "", null);
+            ReflectionHelpers.setField(r, "videoFormat", MoonBridge.VIDEO_FORMAT_H265);
+            ReflectionHelpers.setField(r, "streamFrameRateMilliHz", 60_000);
+            ReflectionHelpers.setField(r, "refreshRate", 60);
+            MediaCodec codec = MediaCodec.createDecoderByType("video/avc");
+            try {
+                ReflectionHelpers.setField(r, "videoDecoder", codec);
+
+                // 1. Immediate blocked by Bluetooth A/V offset during playback: clearing AvSyncOffset
+                // at audio teardown must not hide the observed block in the final stream summary.
+                com.limelight.binding.audio.AvSyncOffset.updateAvOffset(true, 45);
+                try {
+                    MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+                    info.presentationTimeUs = 1_000L;
+                    r.framePresenter.handleDecodedOutput(0, 10_000_000L, info, 10_000_000L);
+                } finally {
+                    com.limelight.binding.audio.AvSyncOffset.clearAvOffset();
+                }
+                assertEquals(", release method immediate (inactive: Bluetooth A/V offset)",
+                        r.framePresenter.describeReleaseMethod());
+
+                // 2. HDR handback from Vulkan to direct output: historical vulkanOutputs > 0 must not
+                // misreport current direct playback as inactive due to Vulkan.
+                r.vulkanOutputs = 42;
+                r.vulkanRenderer = null;
+                MediaCodec.BufferInfo directInfo = new MediaCodec.BufferInfo();
+                directInfo.presentationTimeUs = 17_666L;
+                r.framePresenter.handleDecodedOutput(1, 26_666_000L, directInfo, 26_666_000L);
+                assertEquals(", release method immediate", r.framePresenter.describeReleaseMethod());
+
+                // 3. PyroWave explicitly marks MediaCodec release method inactive.
+                ReflectionHelpers.setField(r, "videoFormat", MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE);
+                assertEquals(", release method immediate (inactive: PyroWave)",
+                        r.framePresenter.describeReleaseMethod());
+                ReflectionHelpers.setField(r, "videoFormat", MoonBridge.VIDEO_FORMAT_H265);
+            } finally {
+                codec.release();
+            }
+
+            // 4. Debug override on Standard mode must still check eligibility (Balanced blocks it).
+            org.robolectric.shadows.ShadowSystemProperties.override("debug.nightjar.immediate_release", "zero");
+            try {
+                PreferenceConfiguration stdPrefs = new PreferenceConfiguration();
+                stdPrefs.framePacing = PreferenceConfiguration.FRAME_PACING_BALANCED;
+                stdPrefs.lowLatencyReleaseMode = PreferenceConfiguration.LOW_LATENCY_RELEASE_STANDARD;
+                MediaCodecDecoderRenderer blocked = new MediaCodecDecoderRenderer(activity.get(), stdPrefs,
+                        null, 0, false, false, "", null);
+                blocked.framePresenter.resolveStreamOverrides();
+                assertEquals(", release method standard (inactive: not lowest latency)",
+                        blocked.framePresenter.describeReleaseMethod());
+            } finally {
+                org.robolectric.shadows.ShadowSystemProperties.reset();
+            }
+        }
+    }
 }

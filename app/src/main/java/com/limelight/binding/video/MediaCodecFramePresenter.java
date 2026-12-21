@@ -70,6 +70,13 @@ final class MediaCodecFramePresenter {
     private volatile boolean cachedImmediateReleaseActive;
     private volatile boolean cachedImmediateReleaseZero;
     private volatile boolean cachedFastVsyncEnabled;
+    private static final int RELEASE_STATE_UNOBSERVED = 0;
+    private static final int RELEASE_STATE_ACTIVE_REQUESTED = 1;
+    private static final int RELEASE_STATE_ACTIVE_DEBUG_IMMEDIATE = 2;
+    private static final int RELEASE_STATE_ACTIVE_DEBUG_FAST_VSYNC = 3;
+    private static final int RELEASE_STATE_INACTIVE = 4;
+    private volatile int observedReleaseState = RELEASE_STATE_UNOBSERVED;
+    private volatile String observedReleaseReason;
     private volatile String fullRangeDeferredReason;
     private volatile boolean fullRangeDeferralUsed;
     private volatile int fullRangeConfirmAtFrame;
@@ -158,9 +165,25 @@ final class MediaCodecFramePresenter {
         streamOverridesResolved = true;
     }
 
+    private boolean tracksReleaseDiagnostic() {
+        int requested = r.prefs != null ? r.prefs.lowLatencyReleaseMode
+                : PreferenceConfiguration.LOW_LATENCY_RELEASE_STANDARD;
+        return requested != PreferenceConfiguration.LOW_LATENCY_RELEASE_STANDARD
+                || (streamOverridesResolved && (cachedImmediateReleaseActive || cachedFastVsyncEnabled));
+    }
+
+    private void recordObservedRelease(int state, String reason) {
+        if (observedReleaseState != state
+                || (reason == null ? observedReleaseReason != null : !reason.equals(observedReleaseReason))) {
+            observedReleaseReason = reason;
+            observedReleaseState = state;
+        }
+    }
+
     /**
      * Diagnostic summary of requested vs effective lowest-latency release method, or empty when
-     * Standard mode is active with no debug override.
+     * Standard mode is active with no debug override. Uses the decision recorded during playback
+     * so teardown (e.g. audio cleanup clearing {@link AvSyncOffset}) cannot hide runtime blocks.
      */
     String describeReleaseMethod() {
         int requested = r.prefs != null ? r.prefs.lowLatencyReleaseMode
@@ -174,13 +197,37 @@ final class MediaCodecFramePresenter {
             return "";
         }
         String reqName = releaseModeDiagnosticName(requested);
-        if (overrideImmediate || overrideFastVsync) {
-            String effective = overrideImmediate ? "immediate (debug)" : "Fast V-Sync (debug)";
-            return ", release method " + reqName + " -> " + effective;
+        if ((r.videoFormat & com.limelight.nvstream.jni.MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0) {
+            return ", release method " + reqName + " (inactive: PyroWave)";
         }
-        String blocked = releaseMethodInactiveReason(requested);
+        int state = observedReleaseState;
+        if (state != RELEASE_STATE_UNOBSERVED) {
+            switch (state) {
+                case RELEASE_STATE_ACTIVE_REQUESTED:
+                    return ", release method " + reqName;
+                case RELEASE_STATE_ACTIVE_DEBUG_IMMEDIATE:
+                    return ", release method " + reqName + " -> immediate (debug)";
+                case RELEASE_STATE_ACTIVE_DEBUG_FAST_VSYNC:
+                    return ", release method " + reqName + " -> Fast V-Sync (debug)";
+                default: {
+                    String reason = observedReleaseReason;
+                    return reason != null
+                            ? ", release method " + reqName + " (inactive: " + reason + ")"
+                            : ", release method " + reqName;
+                }
+            }
+        }
+        // Fallback before any decoded output has been observed: check current eligibility first
+        // so ineligible debug overrides are never reported as active.
+        String blocked = liveReleaseMethodInactiveReason(requested, overrideImmediate, overrideFastVsync);
         if (blocked != null) {
             return ", release method " + reqName + " (inactive: " + blocked + ")";
+        }
+        if (overrideImmediate) {
+            return ", release method " + reqName + " -> immediate (debug)";
+        }
+        if (overrideFastVsync) {
+            return ", release method " + reqName + " -> Fast V-Sync (debug)";
         }
         return ", release method " + reqName;
     }
@@ -198,12 +245,23 @@ final class MediaCodecFramePresenter {
         }
     }
 
-    private String releaseMethodInactiveReason(int requested) {
+    private String liveReleaseMethodInactiveReason(int requested, boolean overrideImmediate, boolean overrideFastVsync) {
         if (r.prefs == null) return null;
         if (r.prefs.vrr) return "VRR";
-        if (r.vulkanRenderer != null || r.vulkanOutputs > 0) return "Vulkan";
+        if (r.vulkanRenderer != null) return "Vulkan";
         if (r.upscaler != null) return "upscaling";
         if (r.prefs.framePacing != PreferenceConfiguration.FRAME_PACING_MIN_LATENCY) return "not lowest latency";
+        if (overrideImmediate) {
+            if (r.hostFrameTimes) return "PC frame times";
+            if (AvSyncOffset.appliedOffsetMs() != 0) return "Bluetooth A/V offset";
+            return null;
+        }
+        if (overrideFastVsync) {
+            if (r.hostFrameTimes) return "PC frame times";
+            if (r.vsyncPacer.streamExceedsDisplayRefresh()) return "exceeds refresh";
+            if (!r.nanoPacer.isOneToOne()) return "not 1:1";
+            return null;
+        }
         if (requested == PreferenceConfiguration.LOW_LATENCY_RELEASE_HOST_TIMING) {
             return r.hostFrameTimes ? null : "host clock off";
         }
@@ -251,6 +309,9 @@ final class MediaCodecFramePresenter {
 
         if (r.vulkanRenderer != null) {
             r.vulkanOutputs++;
+            if (tracksReleaseDiagnostic()) {
+                recordObservedRelease(RELEASE_STATE_INACTIVE, "Vulkan");
+            }
             // The Vulkan pacer owns all timed output. In Lowest latency avoid sending a
             // burst through the image reader only to discard all but its last image there.
             if (r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY &&
@@ -272,6 +333,9 @@ final class MediaCodecFramePresenter {
                 outIndex = releaseNewestOutput(outIndex, ptsUs, info, outputDrainStartNs);
             } else {
                 r.balancedOnVsync++;
+                if (tracksReleaseDiagnostic()) {
+                    recordObservedRelease(RELEASE_STATE_INACTIVE, "not lowest latency");
+                }
                 queueOutputForDisplay(outIndex, ptsUs);
             }
         }
@@ -616,6 +680,21 @@ final class MediaCodecFramePresenter {
         }
 
         if (scheduled) {
+            if (!streamOverridesResolved) {
+                resolveStreamOverrides();
+            }
+            if (tracksReleaseDiagnostic()) {
+                int requested = r.prefs != null ? r.prefs.lowLatencyReleaseMode
+                        : PreferenceConfiguration.LOW_LATENCY_RELEASE_STANDARD;
+                if (requested == PreferenceConfiguration.LOW_LATENCY_RELEASE_HOST_TIMING
+                        && r.hostFrameTimes && !r.prefs.vrr && r.upscaler == null && r.vulkanRenderer == null) {
+                    recordObservedRelease(RELEASE_STATE_ACTIVE_REQUESTED, null);
+                } else {
+                    recordObservedRelease(RELEASE_STATE_INACTIVE,
+                            r.prefs != null && r.prefs.vrr ? "VRR"
+                                    : r.upscaler != null ? "upscaling" : "PC frame times");
+                }
+            }
             lastPtsUs = r.vsyncPacer.releaseScheduled(lastIndex, lastPtsUs, drained > 0);
         } else {
             if (!streamOverridesResolved) {
@@ -626,8 +705,9 @@ final class MediaCodecFramePresenter {
             // Opt-in GPU Raw immediate release (or debug.nightjar.immediate_release=zero|bool|off)
             // applies only to direct Lowest latency without a Bluetooth A/V sync offset, and takes
             // precedence over Fast V-Sync so it never silently bypasses other pacing or A/V policies.
+            int appliedAvOffsetMs = AvSyncOffset.appliedOffsetMs();
             boolean immediateActive = directLowestLatency && cachedImmediateReleaseActive
-                    && AvSyncOffset.appliedOffsetMs() == 0;
+                    && appliedAvOffsetMs == 0;
             boolean immediateZero = cachedImmediateReleaseZero;
             boolean fastVsyncActive = !immediateActive && directLowestLatency && !exceedsRefresh
                     && outIndex != MediaCodec.INFO_OUTPUT_FORMAT_CHANGED && cachedFastVsyncEnabled;
@@ -663,6 +743,35 @@ final class MediaCodecFramePresenter {
             } else if (nanoPacerActive) {
                 r.nanoPacer.reset();
                 nanoPacerActive = false;
+            }
+            if (tracksReleaseDiagnostic()) {
+                int requested = r.prefs != null ? r.prefs.lowLatencyReleaseMode
+                        : PreferenceConfiguration.LOW_LATENCY_RELEASE_STANDARD;
+                if (immediateActive) {
+                    recordObservedRelease(requested == PreferenceConfiguration.LOW_LATENCY_RELEASE_IMMEDIATE
+                            ? RELEASE_STATE_ACTIVE_REQUESTED
+                            : RELEASE_STATE_ACTIVE_DEBUG_IMMEDIATE, null);
+                } else if (fastVsyncPaced) {
+                    recordObservedRelease(requested == PreferenceConfiguration.LOW_LATENCY_RELEASE_FAST_VSYNC
+                            ? RELEASE_STATE_ACTIVE_REQUESTED
+                            : RELEASE_STATE_ACTIVE_DEBUG_FAST_VSYNC, null);
+                } else {
+                    String reason = r.prefs != null && r.prefs.vrr ? "VRR"
+                            : r.vulkanRenderer != null ? "Vulkan"
+                            : r.upscaler != null ? "upscaling"
+                            : r.prefs != null && r.prefs.framePacing != PreferenceConfiguration.FRAME_PACING_MIN_LATENCY
+                                    ? "not lowest latency"
+                            : r.hostFrameTimes ? "PC frame times"
+                            : (cachedImmediateReleaseActive && appliedAvOffsetMs != 0) ? "Bluetooth A/V offset"
+                            : (requested == PreferenceConfiguration.LOW_LATENCY_RELEASE_IMMEDIATE && !cachedImmediateReleaseActive)
+                                    ? "debug override"
+                            : (requested == PreferenceConfiguration.LOW_LATENCY_RELEASE_FAST_VSYNC && !cachedFastVsyncEnabled)
+                                    ? "debug override"
+                            : (cachedFastVsyncEnabled && exceedsRefresh) ? "exceeds refresh"
+                            : (cachedFastVsyncEnabled && !r.nanoPacer.isOneToOne()) ? "not 1:1"
+                            : "host clock off";
+                    recordObservedRelease(RELEASE_STATE_INACTIVE, reason);
+                }
             }
             long releaseNs = r.nowNs();
             // After skipping a burst, keep the one remaining picture. The pacer
