@@ -1,2 +1,0 @@
-## desktop
-- **Workstation Mode Start and Resume from idle and detached PCs.** Work > Overview now maps an unstarted workstation cleanly to ready-to-start, keeps Start and Resume enabled for controllers across both updated hosts and Rubylight 8.0.0, hides unavailable Watch actions while detached, clears cached session displays and tears down stale runtimes on host reset, and only shows the virtual displays check while a session is running.
