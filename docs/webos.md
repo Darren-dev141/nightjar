@@ -4,6 +4,8 @@
 
 Nightjar runs as a native app on LG TVs with webOS 5 or later; it is tested on webOS 26 (an LG C5) and webOS 25 (an LG B2, 2022). It streams from PCs running Sunshine or another Moonlight host. You install it in the TV's Developer Mode as an `.ipk`.
 
+**On webOS 4.4**, look for `com.butterpollo.nightjar_<version>_arm-webos44.ipk` in the [stable release](https://github.com/RamazanKara/nightjar/releases/latest) and install it with Dev Manager. This optional build targets glibc 2.24. If the TV needs the older video decoder, use H.264 at up to 1080p60. The two builds share an app ID, so installing the standard package can replace the 4.4 build.
+
 ## What it does
 
 The TV app shows Nightjar's own interface, the one the desktop app draws: Home with your games and their covers, the PCs, a page for every game, Settings and the same dialogs. It runs on the TV's engine, with the TV's hardware decoder (LG's NDL DirectMedia, the path moonlight-tv uses).
@@ -19,7 +21,7 @@ The TV app shows Nightjar's own interface, the one the desktop app draws: Home w
 
 ## Install with Homebrew Channel (automatic updates)
 
-If your LG TV already has the [webOS Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel) installed, add Nightjar's repository once to install Nightjar and receive updates directly on the TV:
+On **webOS 5 or later**, if your LG TV already has the [webOS Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel) installed, add Nightjar's repository once to install Nightjar and receive updates directly on the TV:
 
 1. Open **Homebrew Channel** on the TV and go to **Settings → Repositories**.
 2. Add the repository URL:
@@ -43,7 +45,7 @@ Each stable GitHub release automatically publishes an updated repository manifes
    1. Install [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop/releases) on your computer.
    2. Add the TV with its IP address and the passphrase the Developer Mode app shows.
    3. On webOS 26, use Dev Manager **1.99.20 or later**. Older versions cannot install on webOS 11.x, which is the version webOS 26 reports.
-3. **Install Nightjar:** in Dev Manager open **Apps**, choose **Install**, and pick `com.butterpollo.nightjar_<version>_arm.ipk`.
+3. **Install Nightjar:** in Dev Manager open **Apps**, choose **Install**, and pick the file ending in `_arm.ipk` for webOS 5 or later, or `_arm-webos44.ipk` for webOS 4.4.
 4. Start **Nightjar** from the TV's home screen.
 
 Developer Mode expires after 50 hours unless you extend it in the Developer Mode app. Dev Manager can extend it for you.

@@ -167,6 +167,9 @@ jobs:
               },
           }
           optional_files = {
+              "webos44-release": {
+                  f"com.butterpollo.nightjar_{version}_arm-webos44.ipk",
+              },
               "desktop-linux-aarch64": {
                   f"nightjar-desktop-{version}-linux-aarch64.tar.gz",
                   f"nightjar-desktop-{version}-linux-aarch64.deb",
@@ -1303,12 +1306,13 @@ jobs:
           if-no-files-found: error
 
   webos44:
-    # Optional testing build for LG webOS 4.4 TVs (glibc 2.24, bundled libopus, legacy NDL v1).
-    # Kept in its own job and target directory so it never contaminates the webOS 5+ 2.28 cache
-    # or blocks a release; uploaded as a testing artifact only, not wired into release assets yet.
+    # Optional build for LG webOS 4.4 TVs (glibc 2.24, bundled libopus, legacy NDL v1).
+    # Keep it separate from the webOS 5+ cache and normal Homebrew Channel repository.
     needs: preflight
     if: needs.preflight.outputs.promote_run == ''
     continue-on-error: true
+    outputs:
+      package_id: ${{ steps.upload.outputs.artifact-id }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -1370,6 +1374,7 @@ jobs:
             grep -qx "$entry" <<< "$members" || { echo "::error::$variant is missing $entry"; exit 1; }
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: upload
         with:
           name: webos44-release
           path: protocol/target-glibc-2.24/webos44/com.butterpollo.nightjar_*_arm-webos44.ipk
@@ -1456,7 +1461,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [preflight, desktop-linux, desktop-windows, sign-windows, desktop-macos-universal, android, webos, ios]
+    needs: [preflight, desktop-linux, desktop-windows, sign-windows, desktop-macos-universal, android, webos, webos44, ios]
     # Runs either after all build/sign jobs succeed (normal/dry-run/RC/fallback) OR when
     # preflight selected a verified main dry_run build to promote (all build/sign jobs skipped).
     if: >-
@@ -1509,6 +1514,7 @@ jobs:
             scripts/extract_release_notes.py
             scripts/gen_flatpak_repo_meta.py
             scripts/gen_ios_source.py
+            scripts/gen_webos_repo.py
           sparse-checkout-cone-mode: false
       - name: Fetch the desktop packages
         if: needs.preflight.outputs.promote_run == ''
@@ -1542,6 +1548,12 @@ jobs:
         with:
           name: webos-release
           path: webos
+      - name: Fetch the optional webOS 4.4 package
+        if: needs.preflight.outputs.promote_run == '' && needs.webos44.outputs.package_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: webos44-release
+          path: webos44
       - name: Fetch the iOS package
         if: needs.preflight.outputs.promote_run == ''
         continue-on-error: true
@@ -1629,6 +1641,7 @@ jobs:
           allowed_artifacts = {
               **required_artifacts,
               "desktop-linux-aarch64": ["desktop"],
+              "webos44-release": ["webos44"],
           }
           prov_artifacts = prov.get("artifacts")
           if not isinstance(prov_artifacts, dict):
@@ -1637,7 +1650,7 @@ jobs:
           if missing_required:
               fail(f"provenance missing required artifacts: {', '.join(missing_required)}")
 
-          for out_dir in ("desktop", "windows", "android", "webos", "ios"):
+          for out_dir in ("desktop", "windows", "android", "webos", "webos44", "ios"):
               Path(out_dir).mkdir(parents=True, exist_ok=True)
 
           verified_count = 0
@@ -1731,6 +1744,11 @@ jobs:
                   "LG webOS",
                   "required",
                   [f"webos/com.butterpollo.nightjar_{version}_arm.ipk"],
+              ),
+              (
+                  "LG webOS 4.4",
+                  "optional",
+                  [f"webos44/com.butterpollo.nightjar_{version}_arm-webos44.ipk"],
               ),
               (
                   "macOS universal",
@@ -1852,6 +1870,9 @@ jobs:
               ("webos-release", "webos", [
                   f"com.butterpollo.nightjar_{version}_arm.ipk",
               ], True),
+              ("webos44-release", "webos44", [
+                  f"com.butterpollo.nightjar_{version}_arm-webos44.ipk",
+              ], False),
               ("ios-release", "ios", [
                   f"nightjar-ios-{version}-arm64.ipa",
               ], True),
@@ -1908,6 +1929,19 @@ jobs:
           path: provenance/provenance.json
           retention-days: 7
           if-no-files-found: error
+      - name: Generate the webOS 4.4 release manifest
+        if: ${{ !contains(env.VERSION, '-') }}
+        run: |
+          ipk="webos44/com.butterpollo.nightjar_${VERSION}_arm-webos44.ipk"
+          if [[ -s "$ipk" ]]; then
+            release="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION}"
+            python3 scripts/gen_webos_repo.py --ipk "$ipk" --version "$VERSION" \
+              --ipk-url "$release/$(basename "$ipk")" \
+              --icon-url "https://ramazankara.github.io/nightjar/webos/icon.png" \
+              --manifest-url "$release/com.butterpollo.nightjar.manifest.json" \
+              --out-dir webos44-meta
+            jq -e '.id == "com.butterpollo.nightjar"' webos44-meta/manifest.json
+          fi
       - name: Generate the stable iOS update source
         if: ${{ !contains(env.VERSION, '-') }}
         run: |
@@ -1971,7 +2005,12 @@ jobs:
             cp "$ipa" out/
             if [[ $VERSION != *-* ]]; then cp nightjar-source.json out/; fi
           fi
-          (cd out && sha256sum nightjar-* nightjar.apk nightjar.flatpakref com.butterpollo.nightjar_*.ipk >"SHA256SUMS-$VERSION.txt")
+          ipk="webos44/com.butterpollo.nightjar_${VERSION}_arm-webos44.ipk"
+          if [[ $VERSION != *-* && -s "$ipk" ]]; then
+            cp "$ipk" out/
+            cp webos44-meta/manifest.json out/com.butterpollo.nightjar.manifest.json
+          fi
+          (cd out && sha256sum nightjar-* nightjar.apk nightjar.flatpakref com.butterpollo.nightjar* >"SHA256SUMS-$VERSION.txt")
           flags=()
           if [[ $VERSION == *-* ]]; then flags+=(--prerelease --latest=false); fi
           # rc.yml made a release candidate's release as a draft with its text: publish it now.
