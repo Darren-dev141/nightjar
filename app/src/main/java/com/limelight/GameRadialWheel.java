@@ -259,6 +259,7 @@ final class GameRadialWheel implements ControllerHandler.RadialWheelHost {
             boolean dvrAvailable = isSectorAvailable(StartRadialWheelState.Sector.SAVE_CLIP);
             boolean micAvailable = isSectorAvailable(StartRadialWheelState.Sector.MIC_MUTE);
             boolean micMuted = game.conn != null && game.conn.isMicrophoneMuted();
+            if (game.modernController != null) game.modernController.refreshGyro();
             view.refreshDefaultLabels(screenshotAvailable, dvrAvailable, micAvailable, micMuted);
             view.setSelectedSector(state.selectedSector());
             view.setVisibility(View.VISIBLE);
@@ -350,6 +351,7 @@ final class GameRadialWheel implements ControllerHandler.RadialWheelHost {
 
     private void hideView() {
         runOnMain(() -> {
+            if (game.modernController != null) game.modernController.refreshGyro();
             if (view != null) {
                 view.setVisibility(View.GONE);
             }

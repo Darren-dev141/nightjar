@@ -7,7 +7,9 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 
+import com.limelight.binding.input.ControllerHandler;
 import com.limelight.binding.input.LayoutGamepad;
+import com.limelight.binding.input.TouchGyroSensor;
 import com.limelight.binding.input.TouchLayout;
 import com.limelight.binding.input.touch.PointerAcceleration;
 import com.limelight.ui.OverlayPlacement;
@@ -15,6 +17,7 @@ import com.limelight.ui.OverlayPlacement;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 /**
  * Coordinates {@link PadTouchZoneView}s and {@link PadCustomButtonView}s inside {@link ModernController}'s
@@ -52,6 +55,9 @@ final class PadCustomOverlay {
     private boolean explicitSafeInsets;
     private int safeLeft, safeTop, safeRight, safeBottom;
     private boolean hasLookZone;
+    ControllerHandler controller;
+    BooleanSupplier playing;
+    TouchGyroSensor gyro;
     private String defaultStickCurve = PointerAcceleration.LINEAR;
     private int defaultStickSpeedPercent = PadTouchZone.DEFAULT_SENSITIVITY;
 
@@ -154,6 +160,9 @@ final class PadCustomOverlay {
         aimForwarder.setSinks(pointerOut, aimStickSink);
         if (zones.isEmpty() && buttons.isEmpty()) return;
 
+        PadTouchZone owner = PadGyroConfig.owner(layout);
+        int customSlotBase = PadLayout.Control.values().length;
+        int gyroSlot = customSlotBase + buttons.size() * 2;
         int moveSlotIdx = 0;
         int lookSlotIdx = 0;
 
@@ -183,13 +192,20 @@ final class PadCustomOverlay {
                 }
             } : null;
             handler.setSinks(zonePointerOut, zoneStick);
+            if (z == owner && controller != null) {
+                boolean stick = z.kind == PadTouchZone.Kind.LOOK_STICK;
+                if (stick) gamepad.ensureSlotCount(gyroSlot + 1);
+                gyro = new TouchGyroSensor(controller, zv, playing,
+                        new PadGyroAim(z, pointerOut, stick ? stickSink(gyroSlot) : null),
+                        z.gyro.buttons.isEmpty(), stick);
+                zv.gyro = gyro;
+            }
             zv.setPointerSink(pointerSink);
             zoneViews.add(zv);
             frame.addView(zv, zoneInsertAt++, new FrameLayout.LayoutParams(0, 0, Gravity.TOP | Gravity.LEFT));
         }
 
         int buttonInsertAt = afterLastModernChildIndex();
-        int customSlotBase = PadLayout.Control.values().length;
         if (gamepad != null && !buttons.isEmpty()) {
             gamepad.ensureSlotCount(customSlotBase + buttons.size() * 2);
         }
@@ -197,6 +213,7 @@ final class PadCustomOverlay {
             PadCustomButton b = buttons.get(i);
             PadCustomButtonView bv = new PadCustomButtonView(context, b, skin, heldInputs,
                     aimForwarder, BUTTON_TOKEN_BASE + i);
+            if (gyro != null && owner.gyro.buttons.contains(b.id)) bv.gyro = gyro;
             bv.setPrepareAim(() -> prepareButtonAim(b.bindingKind == PadCustomButton.BindingKind.GAMEPAD_BUTTON));
             bv.setPointerSink(pointerSink);
             bv.setGamepad(gamepad, customSlotBase + i * 2, customSlotBase + i * 2 + 1, gamepadChanged);
@@ -254,6 +271,7 @@ final class PadCustomOverlay {
             zv.setLayoutParams(lp);
         }
 
+        if (gyro != null) gyro.setVisible(visible);
         int safeW = Math.max(0, frameW - insetL - insetR);
         int safeH = Math.max(0, frameH - insetT - insetB);
         for (PadCustomButtonView bv : buttonViews) {
@@ -281,12 +299,17 @@ final class PadCustomOverlay {
     }
 
     void releaseInput() {
+        if (gyro != null) gyro.setVisible(false);
         for (PadTouchZoneView zv : zoneViews) zv.releaseInput();
         for (PadCustomButtonView bv : buttonViews) bv.releaseInput();
         aimForwarder.cancelAll();
     }
 
     void removeViews() {
+        if (gyro != null) {
+            gyro.close();
+            gyro = null;
+        }
         releaseInput();
         for (PadTouchZoneView zv : zoneViews) frame.removeView(zv);
         for (PadCustomButtonView bv : buttonViews) {

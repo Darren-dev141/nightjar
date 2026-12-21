@@ -347,6 +347,7 @@ final class GameLifecycle {
         if (game.controllerHandler != null) {
             game.controllerHandler.setInputEnabled(hasFocus && game.grabbedInput);
         }
+        if (hasFocus && game.modernController != null) game.modernController.refreshGyro();
         if (game.audioHapticsEngine != null) {
             game.audioHapticsEngine.setPaused(!hasFocus && game.streamMenu == null);
         }
@@ -705,6 +706,7 @@ final class GameLifecycle {
             game.touchInput.setInputGrabState(true);
         }
         restoreInputOnResume = false;
+        if (game.modernController != null) game.modernController.refreshGyro();
         if (game.connected) {
             game.videoOutput.hideSystemUi(150);
         }
@@ -723,6 +725,7 @@ final class GameLifecycle {
         // Shown again on the next stream unless it was read.
         game.overlays.dismissStreamMenuHint(false);
         game.foreground = false;
+        if (game.modernController != null) game.modernController.refreshGyro();
         maybeAutoSuspendForSleep(game.isScreenInteractive());
         if (game.audioHapticsEngine != null) {
             game.audioHapticsEngine.setPaused(true);

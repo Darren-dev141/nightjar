@@ -288,6 +288,9 @@ public final class PadLayout {
         for (int i = 0; i < customButtons.size(); i++) {
             if (id.equals(customButtons.get(i).id)) {
                 customButtons.remove(i);
+                for (PadTouchZone zone : touchZones) {
+                    if (zone.gyro != null) zone.gyro = zone.gyro.without(id);
+                }
                 return true;
             }
         }
@@ -295,6 +298,9 @@ public final class PadLayout {
     }
 
     public void clearCustomButtons() {
+        for (PadTouchZone zone : touchZones) {
+            if (zone.gyro != null && !zone.gyro.buttons.isEmpty()) zone.gyro = null;
+        }
         customButtons.clear();
     }
 

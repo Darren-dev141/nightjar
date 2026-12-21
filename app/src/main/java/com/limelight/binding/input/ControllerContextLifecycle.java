@@ -155,6 +155,8 @@ final class ControllerContextLifecycle {
         if (handler.stopped) return;
         handler.stopped = true;
         handler.heldRemoteKeys.clear();
+        TouchGyroSensor aim = handler.motion.localAim;
+        if (aim != null) handler.activityContext.runOnUiThread(aim::close);
         handler.presenceListener = null;
         handler.inputManager.unregisterInputDeviceListener(handler);
         for (ControllerHandler.InputDeviceContext deviceContext : handler.inputDeviceContexts.values()) {

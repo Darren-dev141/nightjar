@@ -342,6 +342,7 @@ final class GameConnection {
         com.limelight.binding.video.CrashAccounting.clearStreamActive(game.tombstonePrefs);
         if (game.connecting || game.connected) {
             game.connecting = game.connected = false;
+            if (game.modernController != null) game.modernController.refreshGyro();
             game.videoOutput.updatePipAutoEnter();
             game.videoOutput.updateCompositorHeartbeat();
             if (game.controllerHandler != null) game.controllerHandler.stop();

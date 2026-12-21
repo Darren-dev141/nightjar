@@ -82,6 +82,7 @@ final class PadLayoutCodec {
         if (text == null) return layout;
         String[] parts = text.split("\\|");
         if (parts.length == 0 || (!VERSION.equals(parts[0]) && !VERSION_V2.equals(parts[0]))) return layout;
+        boolean validCustom = true;
         boolean padBelow = false;
         for (int i = 1; i < parts.length; i++) {
             String part = parts[i];
@@ -106,7 +107,8 @@ final class PadLayoutCodec {
                         PadLayout.PointerMode.CAMERA : PadLayout.PointerMode.MOUSE);
                 continue;
             }
-            if (PadCustomButtonCodec.parseToken(part, layout)) {
+            if (PadCustomButtonCodec.isCustom(part)) {
+                validCustom &= PadCustomButtonCodec.parseToken(part, layout);
                 continue;
             }
             String[] fields = part.split(",", -1);
@@ -146,6 +148,7 @@ final class PadLayoutCodec {
             }
         }
         PadLayout.Spec pad = layout.spec(PadLayout.Control.POINTER_PAD);
+        if (!validCustom || PadGyroConfig.owner(layout) == null) PadGyroConfig.select(layout, null, null);
         if (!padBelow && !pad.hidden && !pad.placed()) {
             // Added before its default place moved and never dragged: it stays in the middle, where it was.
             pad.cx = .5f;

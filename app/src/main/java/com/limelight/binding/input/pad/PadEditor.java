@@ -249,6 +249,9 @@ final class PadEditor extends FrameLayout {
     void applyNamedPreset(String presetId) {
         PadLayout loaded = PadNamedPresets.readLayout(controller.store(), presetId, controller.isLandscape());
         if (loaded == null) return;
+        if (!controller.store().contains(PadNamedPresets.layoutKey(presetId, controller.isLandscape()))) {
+            PadGyroConfig.select(loaded, null, null);
+        }
         checkpoint(null);
         draft.copyFrom(loaded);
         painter.setGlyph(draft.glyph());

@@ -15,6 +15,7 @@ import android.widget.FrameLayout;
 import androidx.core.view.ViewCompat;
 
 import com.limelight.R;
+import com.limelight.binding.input.ControllerHandler;
 import com.limelight.binding.input.HeldInputState;
 import com.limelight.binding.input.LayoutGamepad;
 import com.limelight.binding.input.touch.PointerAcceleration;
@@ -27,6 +28,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 
 /**
  * The modern on-screen controller: analog sticks that float or stay put, a D-pad, the face cluster,
@@ -156,6 +158,17 @@ public final class ModernController {
     }
 
     private void load() {
+        loadLayout();
+        // Buttons and zones can fall back to the other orientation. Sensor opt-in cannot.
+        if (PadGyroConfig.owner(layout) == null) return;
+        String preset = activePresetId();
+        String key = preset != null ? PadNamedPresets.layoutKey(preset, landscape)
+                : controllerModel != null ? PadControllerLayouts.key(landscape, controllerModel, perGame ? gameKey : null)
+                : PadLayoutKeys.key(landscape, perGame ? gameKey : null);
+        if (!store.contains(key)) PadGyroConfig.select(layout, null, null);
+    }
+
+    private void loadLayout() {
         // 1. Transient runtime preset override (SWITCH_LAYOUT or quick switcher; cleared on exit).
         if (transientPresetId != null) {
             String presetText = PadNamedPresets.read(store, transientPresetId, landscape);
@@ -284,6 +297,16 @@ public final class ModernController {
         pointerSink = sink;
         for (PadControlView view : views.values()) view.setPointerSink(sink);
         overlay.setPointerSink(sink);
+    }
+
+    /** Supply the stream's sensor owner and live input gate before the first layout refresh. */
+    public void setGyroInput(ControllerHandler handler, BooleanSupplier playing) {
+        overlay.controller = handler;
+        overlay.playing = playing;
+    }
+
+    public void refreshGyro() {
+        if (overlay.gyro != null) overlay.gyro.setVisible(shown && editor == null);
     }
 
     /** Repositions custom buttons and edge-to-edge touch zones when Safe Fit or cutout padding flips. */

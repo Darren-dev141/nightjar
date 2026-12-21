@@ -30,6 +30,27 @@ public final class ControllerMotionBridge {
     private MotionListener onscreenAccelListener;
     private MotionListener onscreenGyroListener;
 
+    // Count successful device gyro registrations across on-screen, fallback and USB routes.
+    // Motion requests and context teardown can arrive on different threads.
+    volatile TouchGyroSensor localAim;
+    private volatile int deviceGyros;
+
+    boolean forwardingDeviceGyro() {
+        return deviceGyros != 0;
+    }
+
+    private synchronized void setForwarding(MotionListener listener, boolean active) {
+        if (listener.forwardsDeviceGyro == active) return;
+        listener.forwardsDeviceGyro = active;
+        deviceGyros += active ? 1 : -1;
+        if (deviceGyros == (active ? 1 : 0)) refreshLocalAim();
+    }
+
+    private void refreshLocalAim() {
+        TouchGyroSensor aim = localAim;
+        if (aim != null) handler.mainThreadHandler.post(aim::refresh);
+    }
+
     ControllerMotionBridge(ControllerHandler handler) {
         this.handler = handler;
     }
@@ -118,6 +139,7 @@ public final class ControllerMotionBridge {
         listener.close();
         sensors.unregisterListener(listener);
         displayRotation.release(listener);
+        if (sensors == handler.deviceSensorManager) setForwarding(listener, false);
     }
 
     /** Registers a motion listener; one that maps device orientation keeps the rotation current while it is registered. */
@@ -126,7 +148,9 @@ public final class ControllerMotionBridge {
         // Acquired before registering, so the first sample already finds the rotation read.
         if (listener.needsDeviceOrientationCorrection) displayRotation.acquire(listener);
         boolean registered = handler.motionSensorThread.register(sensors, sensor, listener, samplingPeriodUs);
-        if (!registered) {
+        if (registered && sensors == handler.deviceSensorManager && listener.motionType == MoonBridge.LI_MOTION_TYPE_GYRO) {
+            setForwarding(listener, true);
+        } else if (!registered) {
             listener.close();
             displayRotation.release(listener);
         }
@@ -136,6 +160,7 @@ public final class ControllerMotionBridge {
     /** atRest: also tell the PC each gyro is still, unless the caller's release has just done so. */
     void stopSensors(boolean atRest) {
         handler.sensorsEnabled = false;
+        refreshLocalAim();
         for (ControllerHandler.InputDeviceContext deviceContext : handler.inputDeviceContexts.values()) {
             deviceContext.disableSensors(atRest);
         }
@@ -169,6 +194,7 @@ public final class ControllerMotionBridge {
         }
 
         handler.sensorsEnabled = true;
+        refreshLocalAim();
 
         for (ControllerHandler.InputDeviceContext deviceContext : handler.inputDeviceContexts.values()) {
             deviceContext.enableSensors();
@@ -546,6 +572,7 @@ public final class ControllerMotionBridge {
         volatile boolean closed;
         // Whether this listener holds the display rotation; guarded by the DeviceRotation monitor.
         boolean holdsRotation;
+        boolean forwardsDeviceGyro;
 
         MotionListener(short controllerNumber, byte motionType, boolean needsDeviceOrientationCorrection,
                        ControllerHandler.InputDeviceContext livenessContext, GyroAxisTransformer gyroMapping) {

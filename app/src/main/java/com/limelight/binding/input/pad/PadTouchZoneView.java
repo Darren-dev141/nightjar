@@ -10,6 +10,7 @@ import android.view.MotionEvent;
 import android.view.View;
 
 import com.limelight.binding.input.ControllerHandler;
+import com.limelight.binding.input.TouchGyroSensor;
 
 /**
  * Play-mode view for a {@link PadTouchZone}: claims touches edge-to-edge under strict
@@ -22,6 +23,7 @@ final class PadTouchZoneView extends View {
     private static final int DECAY_TICK_MS = 16;
 
     final PadTouchZone zone;
+    TouchGyroSensor gyro;
     final PadTouchZoneHandler handler;
     private final PadSkin70 skin;
     private final float density;
@@ -308,6 +310,12 @@ final class PadTouchZoneView extends View {
     public void setVisibility(int visibility) {
         super.setVisibility(visibility);
         if (visibility != VISIBLE) releaseInput();
+    }
+
+    @Override
+    public void onVisibilityAggregated(boolean isVisible) {
+        super.onVisibilityAggregated(isVisible);
+        if (gyro != null) gyro.setVisible(isVisible);
     }
 
     @Override

@@ -495,6 +495,7 @@ final class GameTouchInput {
         if (game.controllerHandler != null) {
             game.controllerHandler.setInputEnabled(grab && game.hasWindowFocus());
         }
+        if (grab && game.modernController != null) game.modernController.refreshGyro();
     }
 
     /** The alternative finger trackpad with the physical touchpad's gestures; Trackpad and Local cursor keep their own. */

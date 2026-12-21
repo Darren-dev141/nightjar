@@ -22,6 +22,7 @@ public final class PadCustomButtonCodec {
     /** Appends {@code |zone=...} and {@code |kbm=...} tokens; leaves output empty when none exist. */
     static void appendTokens(PadLayout layout, StringBuilder out) {
         List<PadTouchZone> zones = layout.touchZones();
+        PadTouchZone gyro = PadGyroConfig.owner(layout);
         int zoneLimit = Math.min(PadTouchZone.MAX_ZONES, zones.size());
         for (int i = 0; i < zoneLimit; i++) {
             PadTouchZone z = zones.get(i);
@@ -41,7 +42,10 @@ public final class PadCustomButtonCodec {
                     .append(z.tapAction.name().toLowerCase(Locale.ROOT));
             if (z.indicatorOpacity != PadTouchZone.INDICATOR_OPACITY_INHERIT) {
                 out.append(',').append(z.indicatorOpacity);
+            } else if (z == gyro) {
+                out.append(',');
             }
+            if (z == gyro) out.append(',').append(z.gyro.encode());
         }
         List<PadCustomButton> buttons = layout.customButtons();
         int buttonLimit = Math.min(PadCustomButton.MAX_CUSTOM_BUTTONS, buttons.size());
@@ -90,6 +94,7 @@ public final class PadCustomButtonCodec {
             PadTouchZone bz = bzList.get(i);
             if (!java.util.Objects.equals(az.id, bz.id)
                     || az.kind != bz.kind
+                    || !java.util.Objects.equals(az.gyro, bz.gyro)
                     || az.opacity != bz.opacity
                     || az.autoSprint != bz.autoSprint
                     || az.sensitivityPercent != bz.sensitivityPercent
@@ -199,21 +204,20 @@ public final class PadCustomButtonCodec {
         }
     }
 
-    /** Parses a single {@code zone=...} or {@code kbm=...} token into {@code layout}; returns true if recognized. */
+    static boolean isCustom(String token) {
+        return token.startsWith(ZONE_PREFIX) || token.startsWith(KBM_PREFIX);
+    }
+
+    /** Keep legacy best-effort loading, but signal ambiguous or repaired IDs to the gyro reader. */
     static boolean parseToken(String token, PadLayout layout) {
         if (token.startsWith(ZONE_PREFIX)) {
-            if (layout.touchZones().size() >= PadTouchZone.MAX_ZONES) return true;
+            if (layout.touchZones().size() >= PadTouchZone.MAX_ZONES) return false;
             PadTouchZone z = parseZone(token.substring(ZONE_PREFIX.length()));
-            if (z != null) layout.addTouchZone(z);
-            return true;
+            return layout.addTouchZone(z) && token.startsWith(ZONE_PREFIX + z.id + ",");
         }
-        if (token.startsWith(KBM_PREFIX)) {
-            if (layout.customButtons().size() >= PadCustomButton.MAX_CUSTOM_BUTTONS) return true;
-            PadCustomButton b = parseButton(token.substring(KBM_PREFIX.length()));
-            if (b != null) layout.addCustomButton(b);
-            return true;
-        }
-        return false;
+        if (layout.customButtons().size() >= PadCustomButton.MAX_CUSTOM_BUTTONS) return false;
+        PadCustomButton b = parseButton(token.substring(KBM_PREFIX.length()));
+        return layout.addCustomButton(b) && token.startsWith(KBM_PREFIX + b.id + ",");
     }
 
     private static PadTouchZone parseZone(String body) {
@@ -241,6 +245,7 @@ public final class PadCustomButtonCodec {
             if (fields.length >= 15 && !fields[14].isEmpty()) {
                 z.setIndicatorOpacity(Integer.parseInt(fields[14].trim()));
             }
+            if (fields.length == 16) z.gyro = PadGyroConfig.parse(fields[15]);
             return z;
         } catch (IllegalArgumentException e) {
             return null;
@@ -401,6 +406,7 @@ public final class PadCustomButtonCodec {
         StringBuilder sb = new StringBuilder(256);
         sb.append("{\"version\":1,\"touch_zones\":[");
         List<PadTouchZone> zones = layout.touchZones();
+        PadTouchZone gyro = PadGyroConfig.owner(layout);
         for (int i = 0; i < zones.size(); i++) {
             if (i > 0) sb.append(',');
             PadTouchZone z = zones.get(i);
@@ -419,6 +425,7 @@ public final class PadCustomButtonCodec {
             jsonBool(sb, "invert_y", z.invertY).append(',');
             jsonField(sb, "acceleration_curve", PadTouchZone.normalizeCurve(z.accelerationCurve)).append(',');
             jsonField(sb, "tap_action", z.tapAction.name().toLowerCase(Locale.ROOT)).append(',');
+            if (z == gyro) jsonField(sb, "gyro", z.gyro.encode()).append(',');
             jsonInt(sb, "indicator_opacity", z.indicatorOpacity).append('}');
         }
         sb.append("],\"custom_buttons\":[");
@@ -478,13 +485,17 @@ public final class PadCustomButtonCodec {
         JsonMap root = (JsonMap) parsed;
         List<PadTouchZone> zones = new ArrayList<>();
         Set<String> zoneIds = new HashSet<>();
+        boolean valid = true;
         Object rawZones = root.get("touch_zones");
         if (rawZones instanceof List<?>) {
             for (Object item : (List<?>) rawZones) {
                 if (zones.size() >= PadTouchZone.MAX_ZONES) break;
                 if (!(item instanceof JsonMap)) continue;
                 PadTouchZone z = zoneFromJson((JsonMap) item);
-                if (z != null && zoneIds.add(z.id)) zones.add(z);
+                if (z != null && zoneIds.add(z.id)) {
+                    zones.add(z);
+                    valid &= z.id.equals(((JsonMap) item).get("id"));
+                }
             }
         }
         List<PadCustomButton> buttons = new ArrayList<>();
@@ -495,13 +506,19 @@ public final class PadCustomButtonCodec {
                 if (buttons.size() >= PadCustomButton.MAX_CUSTOM_BUTTONS) break;
                 if (!(item instanceof JsonMap)) continue;
                 PadCustomButton b = buttonFromJson((JsonMap) item);
-                if (b != null && buttonIds.add(b.id)) buttons.add(b);
+                if (b != null && buttonIds.add(b.id)) {
+                    buttons.add(b);
+                    valid &= b.id.equals(((JsonMap) item).get("id"));
+                }
             }
         }
         layout.clearTouchZones();
-        for (PadTouchZone z : zones) layout.addTouchZone(z);
         layout.clearCustomButtons();
+        for (PadTouchZone z : zones) layout.addTouchZone(z);
         for (PadCustomButton b : buttons) layout.addCustomButton(b);
+        if (!valid || (rawZones instanceof List<?> && zones.size() != ((List<?>) rawZones).size())
+                || (rawButtons instanceof List<?> && buttons.size() != ((List<?>) rawButtons).size())
+                || PadGyroConfig.owner(layout) == null) PadGyroConfig.select(layout, null, null);
         return true;
     }
 
@@ -522,6 +539,9 @@ public final class PadCustomButtonCodec {
             z.setAccelerationCurve(map.str("acceleration_curve", "linear").toLowerCase(Locale.ROOT));
             z.tapAction = PadTouchZone.TapAction.valueOf(
                     map.str("tap_action", "none").toUpperCase(Locale.ROOT));
+            if (map.get("kind") instanceof String && map.keys.indexOf("gyro") == map.keys.lastIndexOf("gyro")) {
+                z.gyro = PadGyroConfig.parse(map.str("gyro", null));
+            }
             z.setIndicatorOpacity(map.num("indicator_opacity", PadTouchZone.INDICATOR_OPACITY_INHERIT));
             return z;
         } catch (IllegalArgumentException e) {
