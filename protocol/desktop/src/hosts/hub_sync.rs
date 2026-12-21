@@ -185,6 +185,7 @@ impl Hosts {
         self.store_dir = Some(store.dir().to_path_buf());
         for host in &mut self.list {
             if host.record.server_certificate.is_some() && !host.record.unique_id.is_empty() {
+                hub_cache::migrate_host_cache(store, &host.record);
                 let cached = hub_cache::load_host_cache(store.dir(), &host.record.unique_id);
                 // Older clients folded punctuation into underscores. Never replay another
                 // PC's pending profile changes from a colliding directory.
