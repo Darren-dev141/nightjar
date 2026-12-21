@@ -231,6 +231,7 @@ fn polling_is_gated_by_the_intervals_and_stops_for_a_host_without_radeon() {
 // A host that counts what it is asked, with the doc's Radeon answer.
 struct Fake {
     reported_id: Option<&'static str>,
+    https_id: Option<&'static str>,
     reads: Arc<AtomicUsize>,
     read_times: Arc<Mutex<Vec<Instant>>>,
     sessions: Arc<AtomicUsize>,
@@ -276,6 +277,7 @@ fn fake(writable: bool) -> (Fake, Counters) {
     };
     let fake = Fake {
         reported_id: Some("x"),
+        https_id: Some("x"),
         reads: counters.reads.clone(),
         read_times: counters.read_times.clone(),
         sessions: counters.sessions.clone(),
@@ -304,6 +306,9 @@ fn api_error(status: u16, code: ErrorCode, setting: Option<&str>) -> Error {
 impl Api for Fake {
     fn server_id(&self) -> &str {
         "x"
+    }
+    fn server_info_id(&self) -> Result<String, Error> {
+        self.https_id.map(String::from).ok_or(Error::NotPaired)
     }
     fn capabilities(&self) -> Result<Capabilities, Error> {
         let mut caps: Capabilities = serde_json::from_str(
@@ -699,8 +704,19 @@ fn a_write_that_gets_404_hides_the_panel_and_stops_the_reads() {
 
 #[test]
 fn identity_mismatch_stops_queued_actions_before_the_first_read() {
+    reject_before_actions(Some("different"), Some("x"));
+}
+
+#[test]
+fn missing_capabilities_requires_a_verified_https_identity_before_quit() {
+    reject_before_actions(None, Some("different"));
+    reject_before_actions(None, None);
+}
+
+fn reject_before_actions(native: Option<&'static str>, https: Option<&'static str>) {
     let (mut fake, counters) = fake(true);
-    fake.reported_id = Some("different");
+    fake.reported_id = native;
+    fake.https_id = https;
     let (ready, wait) = channel();
     let page = Page::open(
         move || {
@@ -898,6 +914,9 @@ fn slow_reads_do_not_starve_buttons_between_or_across_cycles() {
     impl Api for SlowApi {
         fn server_id(&self) -> &str {
             "x"
+        }
+        fn server_info_id(&self) -> Result<String, Error> {
+            panic!("native capabilities already identify this PC")
         }
         fn capabilities(&self) -> Result<Capabilities, Error> {
             Ok(serde_json::from_str(

@@ -35,6 +35,8 @@ pub const RADEON_INTERVAL: Duration = Duration::from_secs(1);
 /// The calls of the native API the page makes.
 pub trait Api: Send + 'static {
     fn server_id(&self) -> &str;
+    /// Read the wire ID over pinned HTTPS when native capabilities are unavailable.
+    fn server_info_id(&self) -> Result<String, Error>;
     fn capabilities(&self) -> Result<Capabilities, Error>;
     fn session(&self) -> Result<Session, Error>;
     fn session_action(&self, action: ActionId) -> Result<Session, Error>;
@@ -527,8 +529,16 @@ impl Worker {
             ) => {
                 return self.fail_setup(e.to_string());
             }
-            // A classic host has no native capabilities. Preserve the page's hints.
-            Err(_) => {}
+            // A classic host has no native capabilities. Verify the responding PC
+            // before a queued quit or other action can reach the selected route.
+            Err(_) => {
+                if let Err(e) = api
+                    .server_info_id()
+                    .and_then(|id| crate::config::verify_server_id(api.server_id(), &id))
+                {
+                    return self.fail_setup(e.to_string());
+                }
+            }
         }
         loop {
             if !self.drain_requests(&api, &inbox) {
