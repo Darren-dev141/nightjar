@@ -2,7 +2,7 @@
  * Settings activity for password-encrypted full-client backups, pre-apply restore diff previews,
  * and Storage Access Framework (SAF) cloud-folder sync.
  *
- * 2026-12-21: Added separate, manual named touch preset transfer for Nightjar.
+ * 2026-12-21: Added document and paired PC transfer of named touch presets for Nightjar.
  * Adapted in workflow from Moonlight V+ (https://github.com/qiin2333/moonlight-vplus,
  * BACKUP_AND_MIGRATION_EN.md, GPL-3.0).
  */
@@ -29,6 +29,8 @@ import com.google.android.material.materialswitch.MaterialSwitch;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.binding.input.pad.PadNamedPresets;
+import com.limelight.files.FileTransferEngine;
+import com.limelight.nativeapi.JniNativeApiTransport;
 import com.limelight.ui.NavigationDialogBuilder;
 import com.limelight.ui.NightjarActivity;
 import com.limelight.ui.StageView;
@@ -38,6 +40,7 @@ import com.limelight.utils.UiHelper;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -53,10 +56,13 @@ public class BackupSyncActivity extends NightjarActivity {
     private static final int REQ_EXPORT_PRESETS = 104;
     private static final int REQ_IMPORT_PRESETS = 105;
     private static final int MAX_PREVIEW_KEYS = 8;
+    private static final String PENDING_PRESET = "preset_document";
 
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     private ClientBackupManager manager;
-    private String pendingPresetExport;
+    private PresetDocument pendingPresetExport;
+    private PresetPcTransfer transfer;
+    private int presetGeneration;
     private ClientBackupManager.PreparedRestore pendingRestore;
     private boolean applyingPendingRestore;
     private TextView folderStatusText;
@@ -75,6 +81,10 @@ public class BackupSyncActivity extends NightjarActivity {
         UiHelper.setLocale(this);
         super.onCreate(savedInstanceState);
         manager = new ClientBackupManager(this);
+        if (savedInstanceState != null) {
+            pendingPresetExport = PresetDocument.restore(this, savedInstanceState.getString(PENDING_PRESET));
+        }
+        ioExecutor.execute(() -> PresetDocument.prune(this));
 
         FrameLayout content = TopAppBar.setUpPage(this, R.string.backup_sync_title, this::finish);
         StageView.behind(this);
@@ -107,14 +117,24 @@ public class BackupSyncActivity extends NightjarActivity {
         MaterialButton exportPresets = new MaterialButton(this, null,
                 com.google.android.material.R.attr.materialButtonOutlinedStyle);
         exportPresets.setText(R.string.touch_presets_export);
-        exportPresets.setOnClickListener(v -> promptPresetExport(exportPresets));
+        exportPresets.setOnClickListener(v -> promptPresetExport(exportPresets, false));
         column.addView(exportPresets, matchWrap(gap));
 
         MaterialButton importPresets = new MaterialButton(this, null,
                 com.google.android.material.R.attr.materialButtonOutlinedStyle);
         importPresets.setText(R.string.touch_presets_import);
         importPresets.setOnClickListener(v -> launchRestorePicker(REQ_IMPORT_PRESETS));
-        column.addView(importPresets, matchWrap(gap * 2));
+        column.addView(importPresets, matchWrap(gap));
+
+        MaterialButton send = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        send.setText(R.string.touch_presets_send_pc);
+        send.setOnClickListener(v -> promptPresetExport(send, true));
+        column.addView(send, matchWrap(gap));
+
+        MaterialButton receive = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        receive.setText(R.string.touch_presets_from_pc);
+        receive.setOnClickListener(v -> startTransfer(PresetDocument.create(this), 0));
+        column.addView(receive, matchWrap(gap * 2));
 
         TextView folderHeader = new TextView(this);
         folderHeader.setText(R.string.backup_folder_section_title);
@@ -180,7 +200,22 @@ public class BackupSyncActivity extends NightjarActivity {
     }
 
     @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        if (pendingPresetExport != null) state.putString(PENDING_PRESET, pendingPresetExport.token);
+    }
+
+    @Override
+    protected void onStop() {
+        presetGeneration++;
+        if (transfer != null) transfer.close();
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
+        if (transfer != null) transfer.close();
+        if (isFinishing()) discardPendingExport();
         super.onDestroy();
         if (pendingRestore != null && !applyingPendingRestore) {
             pendingRestore.clear();
@@ -239,7 +274,7 @@ public class BackupSyncActivity extends NightjarActivity {
         try {
             startActivityForResult(intent, requestCode);
         } catch (ActivityNotFoundException | SecurityException e) {
-            if (requestCode == REQ_EXPORT_PRESETS) pendingPresetExport = null;
+            if (requestCode == REQ_EXPORT_PRESETS) discardPendingExport();
             Toast.makeText(this, R.string.folders_no_picker, Toast.LENGTH_LONG).show();
         }
     }
@@ -272,10 +307,12 @@ public class BackupSyncActivity extends NightjarActivity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_EXPORT_PRESETS) {
-            String encrypted = pendingPresetExport;
-            pendingPresetExport = null;
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                writePresets(data.getData(), encrypted);
+                PresetDocument document = pendingPresetExport;
+                pendingPresetExport = null;
+                writePresets(data.getData(), document);
+            } else {
+                discardPendingExport();
             }
             return;
         }
@@ -288,7 +325,7 @@ public class BackupSyncActivity extends NightjarActivity {
         } else if (requestCode == REQ_RESTORE_FILE) {
             promptRestorePasswordForFile(uri);
         } else if (requestCode == REQ_IMPORT_PRESETS) {
-            promptUnlockPasswordDialog(password -> importPresets(uri, password));
+            promptUnlockPasswordDialog(password -> importPresets(() -> manager.readEncryptedFromUri(uri), password));
         } else if (requestCode == REQ_PICK_FOLDER) {
             manager.saveBackupFolder(uri);
             refreshFolderUi();
@@ -296,23 +333,32 @@ public class BackupSyncActivity extends NightjarActivity {
     }
 
     // Encrypt first so cancellation or invalid presets never create an empty document.
-    private void promptPresetExport(MaterialButton button) {
+    private void promptPresetExport(MaterialButton button, boolean toPc) {
         if (!PadNamedPresets.hasAny(this)) {
             showError(getString(R.string.pad_preset_empty));
             return;
         }
-        promptSavePasswordDialog(R.string.touch_presets_export, false, (password, ignored) -> {
+        promptSavePasswordDialog(toPc ? R.string.touch_presets_send_pc : R.string.touch_presets_export,
+                false, (password, ignored) -> {
+            int generation = ++presetGeneration;
             button.setEnabled(false);
             runIo(() -> {
                 try {
                     String encrypted = TouchPresetTransfer.export(PadNamedPresets.store(this), password);
+                    PresetDocument document = PresetDocument.create(this);
+                    long bytes = document.write(encrypted);
                     runOnUiThread(() -> {
-                        if (isFinishing() || isDestroyed()) return;
-                        pendingPresetExport = encrypted;
-                        launchExportPicker(REQ_EXPORT_PRESETS);
+                        if (isFinishing() || isDestroyed() || generation != presetGeneration) {
+                            document.discard();
+                        } else if (toPc) {
+                            startTransfer(document, bytes);
+                        } else {
+                            pendingPresetExport = document;
+                            launchExportPicker(REQ_EXPORT_PRESETS);
+                        }
                     });
                 } catch (Exception e) {
-                    presetError(e);
+                    presetError(generation, e);
                 } finally {
                     Arrays.fill(password, '\0');
                     runOnUiThread(() -> button.setEnabled(true));
@@ -321,41 +367,69 @@ public class BackupSyncActivity extends NightjarActivity {
         });
     }
 
-    private void writePresets(Uri uri, String encrypted) {
-        if (encrypted == null) {
+    private void startTransfer(PresetDocument document, long uploadBytes) {
+        presetGeneration++;
+        if (transfer != null) transfer.close();
+        transfer = new PresetPcTransfer(this, ioExecutor, FileTransferEngine.jni(),
+                new JniNativeApiTransport(), document, uploadBytes);
+        transfer.start();
+    }
+
+    void transferClosed(PresetPcTransfer attempt) {
+        if (transfer == attempt) transfer = null;
+    }
+
+    private void discardPendingExport() {
+        if (pendingPresetExport != null) ioExecutor.execute(pendingPresetExport::discard);
+        pendingPresetExport = null;
+    }
+
+    private void writePresets(Uri uri, PresetDocument document) {
+        if (document == null) {
             showError(getString(R.string.backup_export_failed_generic));
             return;
         }
         runIo(() -> {
             try {
-                manager.writeUtf8ToUri(uri, encrypted);
+                manager.writeUtf8ToUri(uri, document.consume(0));
                 runOnUiThread(() -> Toast.makeText(this, R.string.backup_export_success, Toast.LENGTH_LONG).show());
             } catch (Exception e) {
                 runOnUiThread(() -> showError(getString(R.string.backup_export_failed_generic)));
             }
-        }, null);
+        }, document::discard);
     }
 
-    private void importPresets(Uri uri, char[] password) {
+    void unlockPresets(String encrypted) {
+        promptUnlockPasswordDialog(password -> importPresets(() -> encrypted, password));
+    }
+
+    private void importPresets(Callable<String> source, char[] password) {
+        int generation = ++presetGeneration;
         runIo(() -> {
             try {
                 TouchPresetTransfer.Preview preview = TouchPresetTransfer.prepare(
-                        PadNamedPresets.store(this), manager.readEncryptedFromUri(uri), password);
-                runOnUiThread(() -> showPresetPreview(preview));
+                        PadNamedPresets.store(this), source.call(), password);
+                runOnUiThread(() -> {
+                    if (generation == presetGeneration) showPresetPreview(preview);
+                });
             } catch (BackupCrypto.BackupDecryptionException e) {
-                runOnUiThread(() -> showError(getString(R.string.backup_wrong_password)));
+                runOnUiThread(() -> {
+                    if (generation == presetGeneration) showError(getString(R.string.backup_wrong_password));
+                });
             } catch (Exception e) {
-                presetError(e);
+                presetError(generation, e);
             } finally {
                 Arrays.fill(password, '\0');
             }
         }, () -> Arrays.fill(password, '\0'));
     }
 
-    private void presetError(Exception error) {
+    private void presetError(int generation, Exception error) {
         int message = error instanceof TouchPresetTransfer.MissingTarget
                 ? R.string.touch_presets_missing : R.string.touch_presets_invalid;
-        runOnUiThread(() -> showError(getString(message, error.getMessage())));
+        runOnUiThread(() -> {
+            if (generation == presetGeneration) showError(getString(message, error.getMessage()));
+        });
     }
 
     void showPresetPreview(TouchPresetTransfer.Preview preview) {
@@ -674,7 +748,7 @@ public class BackupSyncActivity extends NightjarActivity {
                 .create());
     }
 
-    private void showError(String message) {
+    void showError(String message) {
         if (isFinishing() || isDestroyed()) {
             return;
         }

@@ -49,14 +49,19 @@ A download never overwrites a file: an existing name, or another download's unfi
 
 ### Move saved touch presets between Android devices
 
-1. On the first device, open **Settings → App → More settings → Backup and sync → Export saved touch presets**. Set a password and save `nightjar-touch.njpresets`. Keep the password separately.
-2. Open the paired PC’s **⋮ → Files → Send files** and select that document. It goes to the PC’s file-transfer folder.
-3. On the other Android device, open the same PC’s **⋮ → Files**. Under **On the PC**, choose **Download** next to the file and save it locally. You can also put a previously exported file in that folder on the PC.
-4. Open **Backup and sync → Import touch presets**, select the downloaded document and enter its password. Review the names and choose **Add**. A number distinguishes copies with matching names. Cancel to leave everything unchanged.
+Open **Settings → App → More settings → Backup and sync** on Android. Use an online paired PC with file transfer enabled. The sending device needs **Upload files** and the receiving device needs **Download files**.
+
+1. Choose **Send touch presets to PC**, set a password and select the PC. Keep the password separately. Note the saved filename. If `nightjar-touch.njpresets` already exists, the PC adds a number.
+2. On the receiving device, choose **Import touch presets from PC** and select the same PC. Choose the `.njpresets` file from its file-transfer folder and confirm **Download**.
+3. Enter the password and review the names. Choose **Add** to import copies. Matching names get a number. Cancel to leave everything unchanged.
+
+Stay on the backup screen during transfer. If you leave or Android recreates the screen, start the action again. If Files is busy, finish those transfers first. The encrypted file can be up to 8 MiB.
+
+To use the Android document picker instead, choose **Export saved touch presets** and save the encrypted file. Move it with **Files** or another storage provider, then select it under **Import touch presets**. Both routes use the same password and preview.
 
 Only saved presets travel, including their names, button labels and saved orientations. The active layout, game and controller assignments, history, deleted presets, pairing keys and other settings stay on each device. If a button switches to a deleted preset, restore that preset or edit the button before exporting. Use **Restore from backup file** only for full backups.
 
-The PC carries the encrypted document. Direct preset transfer from the backup screen would require separate support. Folder sync does not import these files.
+Folder sync does not import these files.
 
 ## Shared folders
 
