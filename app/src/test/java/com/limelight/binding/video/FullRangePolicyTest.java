@@ -49,19 +49,34 @@ public class FullRangePolicyTest {
     public static class FakeVulkanBridge {
         static boolean supported = true;
         static int probes;
+        static VulkanRendererBridge created;
+        static Surface createdSurface;
 
         @Implementation public static synchronized boolean isSupported() {
             probes++;
             return supported;
         }
 
-        // The renderer never starts here.
         @Implementation public static VulkanRendererBridge create(Surface output, int streamWidth, int streamHeight,
                 int streamFps, int framePacing, int jitterBuffer, int ditherMode, int colorspace, boolean fullRange,
                 boolean tenBit, boolean hlg, float displayRefreshHz, String codec, String decoderName,
                 String traceDirectory, boolean frontBuffer, long frameWarpApi) {
-            return null;
+            return created;
         }
+
+        @Implementation public Surface getDecoderSurface() {
+            return createdSurface;
+        }
+
+        @Implementation public void setStreamFrameRateMilliHz(int fpsMilliHz) { }
+        @Implementation public long getOutputDomainEpoch() { return 0L; }
+        @Implementation public long getColorLutStatusPacked() { return 0L; }
+        @Implementation public void setColorLutEnabled(boolean enabled) { }
+        @Implementation public void clearColorLut(long opRev) { }
+        @Implementation public boolean isOutputHdr() { return false; }
+        @Implementation public boolean isHdrToneMapped() { return false; }
+        @Implementation public boolean stop() { return true; }
+        @Implementation public void destroy() { }
 
         @Implementation public static String getLastError() {
             return "";
@@ -72,9 +87,10 @@ public class FullRangePolicyTest {
     public static class FakeCodec extends ShadowMediaCodec {
         static final List<String> calls = new ArrayList<>();
         static MediaFormat output;
+        static String name = "c2.qti.hevc.decoder";
 
         @Implementation public String getName() {
-            return "c2.qti.hevc.decoder";
+            return name;
         }
 
         @Implementation public MediaFormat getOutputFormat() {
@@ -99,8 +115,11 @@ public class FullRangePolicyTest {
         ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", true);
         FakeVulkanBridge.supported = true;
         FakeVulkanBridge.probes = 0;
+        FakeVulkanBridge.created = null;
+        FakeVulkanBridge.createdSurface = null;
         FakeCodec.calls.clear();
         FakeCodec.output = null;
+        FakeCodec.name = "c2.qti.hevc.decoder";
     }
 
     @Test
@@ -244,9 +263,11 @@ public class FullRangePolicyTest {
                 assertEquals(true, ReflectionHelpers.getField(renderer, "wantVulkan"));
                 assertEquals(true, ReflectionHelpers.getField(renderer, "rebuildForVulkan"));
                 assertEquals(true, ReflectionHelpers.getField(renderer, "fullRangeFallbackAttempted"));
+                assertEquals(true, ReflectionHelpers.getField(renderer, "fullRangeVulkanPending"));
+                assertEquals(false, ReflectionHelpers.getField(renderer, "fullRangeVulkanActive"));
                 shadowOf(Looper.getMainLooper()).idle();
-                assertEquals(activity.get().getString(R.string.full_range_vulkan_switched),
-                        ShadowToast.getTextOfLatestToast());
+                // Success is announced only after Vulkan renderer creation actually succeeds.
+                assertNull(ShadowToast.getLatestToast());
 
                 // Running a second time (e.g., if Vulkan later declined) never loops.
                 recovery.set(ReflectionHelpers.getStaticField(MediaCodecDecoderRenderer.class, "CR_RECOVERY_TYPE_NONE"));
@@ -378,9 +399,54 @@ public class FullRangePolicyTest {
                         ClassParameter.from(MediaFormat.class,
                                 MediaFormat.createVideoFormat("video/hevc", 1920, 1080)));
                 assertEquals(false, ReflectionHelpers.getField(renderer, "wantVulkan"));
+                assertEquals(false, ReflectionHelpers.getField(renderer, "fullRangeVulkanPending"));
+                assertEquals(false, ReflectionHelpers.getField(renderer, "fullRangeVulkanActive"));
                 shadowOf(Looper.getMainLooper()).idle();
                 assertEquals(activity.get().getString(R.string.full_range_vulkan_unavailable),
                         ShadowToast.getTextOfLatestToast());
+            } finally {
+                codec.release();
+            }
+        }
+    }
+
+    @Test
+    public void mediaTekOutputFallbackExplainsLostVendorKeys() throws IOException {
+        try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
+            MediaCodecDecoderRenderer renderer = buildRenderer(activity.get(), true, true,
+                    MoonBridge.VIDEO_FORMAT_H265_MAIN10, "c2.mtk.hevc.decoder");
+            MediaCodec codec = MediaCodec.createDecoderByType("video/avc");
+            try {
+                ReflectionHelpers.setField(renderer, "videoDecoder", codec);
+                MediaFormat limited = MediaFormat.createVideoFormat("video/raw", 1920, 1080);
+                limited.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709);
+                limited.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
+                limited.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
+                FakeCodec.output = limited;
+
+                ReflectionHelpers.callInstanceMethod(renderer, "onOutputFormatChanged");
+
+                assertEquals(true, ReflectionHelpers.getField(renderer, "fullRangeVulkanPending"));
+                assertEquals(false, ReflectionHelpers.getField(renderer, "fullRangeVulkanActive"));
+                shadowOf(Looper.getMainLooper()).idle();
+                assertNull(ShadowToast.getLatestToast());
+
+                // Once Vulkan creation succeeds, the MediaTek notice fires and active flips on.
+                FakeCodec.name = "c2.mtk.hevc.decoder";
+                FakeVulkanBridge.created = new VulkanRendererBridge(1L);
+                FakeVulkanBridge.createdSurface = new Surface(new android.graphics.SurfaceTexture(0));
+                ReflectionHelpers.setField(renderer, "outputDisplay",
+                        activity.get().getWindowManager().getDefaultDisplay());
+                Object session = ReflectionHelpers.getField(renderer, "session");
+                ReflectionHelpers.callInstanceMethod(session, "configureAndStartDecoder",
+                        ClassParameter.from(MediaFormat.class,
+                                MediaFormat.createVideoFormat("video/hevc", 1920, 1080)));
+                assertEquals(false, ReflectionHelpers.getField(renderer, "fullRangeVulkanPending"));
+                assertEquals(true, ReflectionHelpers.getField(renderer, "fullRangeVulkanActive"));
+                shadowOf(Looper.getMainLooper()).idle();
+                assertEquals(activity.get().getString(R.string.full_range_vulkan_switched_mediatek),
+                        ShadowToast.getTextOfLatestToast());
+                FakeVulkanBridge.createdSurface.release();
             } finally {
                 codec.release();
             }

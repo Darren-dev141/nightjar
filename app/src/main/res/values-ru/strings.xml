@@ -1106,4 +1106,18 @@
     <string name="controller_studio_rumble_test">Проверить вибрацию</string>
     <string name="controller_studio_rumble_visual_only">Проверить вибрацию (только визуально)</string>
     <string name="controller_studio_rumble_unsupported_a11y">Проверить вибрацию. Подключённый контроллер не поддерживает вибрацию; показывается только визуальный предпросмотр.</string>
+    <string name="full_range_vulkan_switched_mediatek">Декодер отбросил полный диапазон. Включён Vulkan, который отключает ключи низкой задержки MediaTek и может добавить задержку; выключите Полный цветовой диапазон, чтобы сохранить низкую задержку.</string>
+    <string name="vendor_keys_dropped_after_hang_notice">Ключи низкой задержки производителя пропущены после предыдущего зависания этого декодера. Сбросьте их в Настройки &gt; Дополнительно &gt; Совместимость, чтобы попробовать снова.</string>
+    <string name="title_reset_vendor_key_hangs">Повторить ключи низкой задержки декодера</string>
+    <string name="summary_reset_vendor_key_hangs">Пропущено после зависания: %1$s. Выберите, чтобы сбросить и повторить при следующем запуске.</string>
+    <string name="toast_vendor_key_hangs_reset">Ключи низкой задержки декодера будут повторно применены при следующем запуске</string>
+    <string name="title_mtk_low_latency_mode">Настройка декодера MediaTek</string>
+    <string name="summary_mtk_low_latency_mode">Авто использует стандартный профиль MediaTek. Усиление добавляет дополнительные ключи низкой задержки и приоритет 0, что может снизить задержку или повесить часть декодеров; Выкл. пропускает профиль.</string>
+    <string name="mtk_low_latency_auto">Авто</string>
+    <string name="mtk_low_latency_boost">Усиление</string>
+    <string name="mtk_low_latency_off">Выкл.</string>
+    <string name="title_immediate_release">Немедленный вывод кадров</string>
+    <string name="summary_immediate_release">Применяется к прямому выводу с минимальной задержкой без сдвига A/V для Bluetooth и имеет приоритет над Быстрым V-Sync. Выводит декодированные кадры сразу без метки времени V-Sync. Снижает задержку на некоторых ТВ, но может вызывать рывки или отключать отклики отрисовки.</string>
+    <string name="title_fast_vsync">Быстрый V-Sync</string>
+    <string name="summary_fast_vsync">Применяется к прямому выводу с минимальной задержкой, когда FPS совпадает с экраном. Использует кооперативный цикл вместо Choreographer для плавного движения и разбора очереди, слегка повышая нагрузку на CPU и добавляя до двух кадров задержки.</string>
 </resources>

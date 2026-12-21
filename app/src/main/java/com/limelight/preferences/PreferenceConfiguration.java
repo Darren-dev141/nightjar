@@ -247,8 +247,22 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public boolean reportDeviceBattery;
     /** The HEVC low-latency mode is Off; reference-frame invalidation for HEVC goes with it. */
     public boolean disableHevcLowLatency;
+    /** Opt-in MediaTek decoder low-latency tuning mode ({@code list_mtk_low_latency_mode}). */
+    public static final String MTK_LOW_LATENCY_MODE_PREF_STRING = "list_mtk_low_latency_mode";
+    public static final int MTK_LOW_LATENCY_AUTO = 0;
+    public static final int MTK_LOW_LATENCY_BOOST = 1;
+    public static final int MTK_LOW_LATENCY_OFF = 2;
+    public static final String IMMEDIATE_RELEASE_PREF_STRING = "checkbox_immediate_release";
+    public static final String FAST_VSYNC_PREF_STRING = "checkbox_fast_vsync";
+
     /** Auto or On while {@link #disableHevcLowLatency} is false; use {@link #hevcLowLatency()}. */
     public int hevcLowLatencyMode;
+    /** MediaTek tuning profile ({@link #MTK_LOW_LATENCY_AUTO}, BOOST, or OFF). */
+    public int mtkLowLatencyMode;
+    /** Opt-in GPU Raw immediate release ({@code releaseOutputBuffer(index, 0L)}). */
+    public boolean immediateRelease;
+    /** Opt-in Fast V-Sync cooperative pacing loop ({@code NanoPacer}). */
+    public boolean fastVsync;
     public boolean phonePerformanceHints;
     public String decoderCpuWarmup = "off";
     public boolean fractionalVsync;
@@ -602,6 +616,14 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
         if (prefs.getBoolean(DISABLE_HEVC_LOW_LATENCY_PREF_STRING, false)) return HEVC_LOW_LATENCY_OFF;
         return "on".equals(prefs.getString(HEVC_LOW_LATENCY_MODE_PREF_STRING, "auto")) ?
                 HEVC_LOW_LATENCY_ON : HEVC_LOW_LATENCY_AUTO;
+    }
+
+    /** The MediaTek low-latency tuning mode: Auto by default, Boost or Off when opted in. */
+    public static int readMtkLowLatencyMode(SharedPreferences prefs) {
+        String value = prefs.getString(MTK_LOW_LATENCY_MODE_PREF_STRING, "auto");
+        if ("boost".equals(value)) return MTK_LOW_LATENCY_BOOST;
+        if ("off".equals(value)) return MTK_LOW_LATENCY_OFF;
+        return MTK_LOW_LATENCY_AUTO;
     }
 
     /** The HEVC low-latency mode the decoder uses: Off whenever {@link #disableHevcLowLatency} says so. */

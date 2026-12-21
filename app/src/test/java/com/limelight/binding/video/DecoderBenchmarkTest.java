@@ -78,4 +78,25 @@ public class DecoderBenchmarkTest {
         stored.put("|video/avc", 1000L);
         assertTrue(DecoderBenchmark.decoders(stored).isEmpty());
     }
+
+    @Test public void cacheKeySeparatesMediaTekModesAndKeepsAutoLegacy() throws Exception {
+        java.lang.reflect.Method legacy = DecoderBenchmark.class.getDeclaredMethod("key", int.class);
+        java.lang.reflect.Method withMtk = DecoderBenchmark.class.getDeclaredMethod("key", int.class, int.class);
+        legacy.setAccessible(true);
+        withMtk.setAccessible(true);
+        int hevcAuto = com.limelight.preferences.PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO;
+        String base = (String) legacy.invoke(null, hevcAuto);
+        String auto = (String) withMtk.invoke(null, hevcAuto,
+                com.limelight.preferences.PreferenceConfiguration.MTK_LOW_LATENCY_AUTO);
+        String boost = (String) withMtk.invoke(null, hevcAuto,
+                com.limelight.preferences.PreferenceConfiguration.MTK_LOW_LATENCY_BOOST);
+        String off = (String) withMtk.invoke(null, hevcAuto,
+                com.limelight.preferences.PreferenceConfiguration.MTK_LOW_LATENCY_OFF);
+        assertEquals(base, auto);
+        assertNotEquals(auto, boost);
+        assertNotEquals(auto, off);
+        assertNotEquals(boost, off);
+        assertTrue(boost.endsWith("|mtk-low-latency-boost"));
+        assertTrue(off.endsWith("|mtk-low-latency-off"));
+    }
 }

@@ -1100,4 +1100,18 @@
     <string name="controller_studio_rumble_test">振動をテスト</string>
     <string name="controller_studio_rumble_visual_only">振動をテスト（視覚のみ）</string>
     <string name="controller_studio_rumble_unsupported_a11y">振動をテスト。接続中のコントローラーは振動に非対応のため、視覚プレビューのみ再生します。</string>
+    <string name="full_range_vulkan_switched_mediatek">デコーダーがフルレンジを適用しないため Vulkan に切り替えましたが、MediaTek の低遅延キーが無効になり遅延が増える場合があります。低遅延を保つには「フルカラーレンジ」をオフにしてください。</string>
+    <string name="vendor_keys_dropped_after_hang_notice">このデコーダーで以前ハングしたため、ベンダーの低遅延キーを省略しました。再試行するには設定 &gt; 詳細設定 &gt; 互換性でリセットしてください。</string>
+    <string name="title_reset_vendor_key_hangs">デコーダー低遅延キーを再試行</string>
+    <string name="summary_reset_vendor_key_hangs">以前のハング後に省略: %1$s。選択するとクリアされ、次のストリームで再試行します。</string>
+    <string name="toast_vendor_key_hangs_reset">次のストリームでデコーダー低遅延キーを再試行します</string>
+    <string name="title_mtk_low_latency_mode">MediaTek デコーダー調整</string>
+    <string name="summary_mtk_low_latency_mode">自動は標準の MediaTek プリセットを維持します。ブーストは追加の低遅延キーと優先度 0 を有効化し、遅延をさらに減らせる一方、一部のデコーダーでは停止する場合があります。オフはプリセットを省略します。</string>
+    <string name="mtk_low_latency_auto">自動</string>
+    <string name="mtk_low_latency_boost">ブースト</string>
+    <string name="mtk_low_latency_off">オフ</string>
+    <string name="title_immediate_release">フレーム即時表示</string>
+    <string name="summary_immediate_release">Bluetooth A/V 同期オフセットなしの「最低遅延」ダイレクト出力に適用され、高速 V-Sync より優先されます。デコード済みフレームを V-Sync タイムスタンプなしで即座に表示します。一部のテレビで遅延を減らせますが、ジャダーや表示コールバックの停止が起きる場合があります。</string>
+    <string name="title_fast_vsync">高速 V-Sync</string>
+    <string name="summary_fast_vsync">ストリーム FPS が画面と一致するときの「最低遅延」ダイレクト出力に適用されます。Choreographer の代わりに協調ペーシングループでキューを排出しつつ動きを安定させ、CPU 負荷がわずかに増え最大 2 フレーム遅延します。</string>
 </resources>

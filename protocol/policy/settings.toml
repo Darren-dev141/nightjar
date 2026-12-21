@@ -4046,6 +4046,41 @@ scope = "global"
 advice = "Choose Lowest latency and turn off VRR to draw straight into the displayed image on supported devices. Enable Render through Vulkan unless you use PyroWave. Leave this off if you see tearing or need an overlay that relies on per-frame presents."
 
 [[android_setting]]
+key = "list_mtk_low_latency_mode"
+category = "category_advanced_compatibility"
+tier = "more"
+kind = "list"
+xml_default = "auto"
+scope = "global"
+advice = "Shown only on devices with MediaTek decoders. Auto keeps the standard MediaTek preset; Boost adds ultra-low-latency, generic low-latency aliases, try-1 vdec-lowlatency, and priority 0 (which may crash or stall some decoders); Off skips the MediaTek preset. Applies to the next stream."
+
+[[android_setting]]
+key = "checkbox_immediate_release"
+category = "category_advanced_compatibility"
+tier = "more"
+kind = "bool"
+xml_default = "false"
+scope = "global"
+advice = "Applies only to Lowest latency direct output without a Bluetooth A/V sync offset, and takes precedence over Fast V-Sync. Releases decoded frames immediately without waiting for a vsync timestamp. Lowers hold delay on some TVs, but can add judder or lose display-render callbacks on devices that expect scheduled timestamps."
+
+[[android_setting]]
+key = "checkbox_fast_vsync"
+category = "category_advanced_compatibility"
+tier = "more"
+kind = "bool"
+xml_default = "false"
+scope = "global"
+advice = "Applies only to Lowest latency direct output when the stream matches the display refresh rate. Uses a lightweight cooperative pacing loop instead of Choreographer to steady motion and drain queued frames, at the cost of a little extra CPU wake and up to two frames of delay."
+
+[[android_setting]]
+key = "reset_vendor_key_hangs"
+category = "category_advanced_compatibility"
+tier = "more"
+kind = "action"
+scope = "global"
+advice = "Shown only after a decoder stopped taking input with vendor low-latency keys and was switched off them automatically. Clears the saved list so the next stream tries those keys again."
+
+[[android_setting]]
 key = "more_advanced"
 category = "category_more_advanced"
 tier = "main"

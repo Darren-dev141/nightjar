@@ -150,6 +150,10 @@ final class GameStreamDoctor implements StreamDoctorController.Host {
                 technical.append('\n').append(signal.technicalSummary());
             }
         }
+        String decoderSummary = game.decoderRenderer.diagnosticSummary();
+        if (!decoderSummary.isEmpty()) {
+            technical.append('\n').append(decoderSummary);
+        }
         f.technical = technical.toString();
         return f;
     }

@@ -1102,4 +1102,18 @@
     <string name="controller_studio_rumble_test">Probar vibración</string>
     <string name="controller_studio_rumble_visual_only">Probar vibración (solo visual)</string>
     <string name="controller_studio_rumble_unsupported_a11y">Probar vibración. El mando conectado no admite vibración; solo vista previa visual.</string>
+    <string name="full_range_vulkan_switched_mediatek">El decodificador descartó el rango completo. Cambiado a Vulkan, que desactiva las claves de baja latencia de MediaTek y puede añadir retraso; desactiva Rango de color completo para mantener baja latencia.</string>
+    <string name="vendor_keys_dropped_after_hang_notice">Las claves de baja latencia del fabricante se omitieron tras un bloqueo previo de este decodificador. Restablécelas en Ajustes &gt; Avanzado &gt; Compatibilidad para volver a probarlas.</string>
+    <string name="title_reset_vendor_key_hangs">Reintentar claves de baja latencia del decodificador</string>
+    <string name="summary_reset_vendor_key_hangs">Omitido tras un bloqueo previo: %1$s. Selecciona para borrar y volver a probar en la próxima transmisión.</string>
+    <string name="toast_vendor_key_hangs_reset">Las claves de baja latencia del decodificador se volverán a probar en la próxima transmisión</string>
+    <string name="title_mtk_low_latency_mode">Ajuste del decodificador MediaTek</string>
+    <string name="summary_mtk_low_latency_mode">Automático mantiene el ajuste estándar de MediaTek. Boost añade alias de baja latencia y prioridad 0, que pueden reducir más el retraso o bloquear algunos decodificadores; Desactivado omite el ajuste.</string>
+    <string name="mtk_low_latency_auto">Automático</string>
+    <string name="mtk_low_latency_boost">Boost</string>
+    <string name="mtk_low_latency_off">Desactivado</string>
+    <string name="title_immediate_release">Entrega inmediata de fotogramas</string>
+    <string name="summary_immediate_release">Se aplica a la salida directa de menor latencia sin ajuste A/V de Bluetooth y prevalece sobre V-Sync rápido. Libera los fotogramas decodificados al instante sin marca de tiempo V-Sync. Reduce la espera en algunos televisores, pero puede añadir tirones o desactivar las notificaciones de renderizado.</string>
+    <string name="title_fast_vsync">V-Sync rápido</string>
+    <string name="summary_fast_vsync">Se aplica a la salida directa de menor latencia cuando los FPS coinciden con la pantalla. Usa un bucle cooperativo en lugar de Choreographer para estabilizar el movimiento y drenar fotogramas en cola, con algo más de CPU y hasta dos fotogramas de retraso.</string>
 </resources>

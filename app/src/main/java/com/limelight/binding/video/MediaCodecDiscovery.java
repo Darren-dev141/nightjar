@@ -50,6 +50,7 @@ final class MediaCodecDiscovery {
 
     static void forgetCodecList() {
         codecInfos = null;
+        MediaCodecCapabilities.forgetHasMediaTekDecoderCache();
     }
 
     @SuppressWarnings("RedundantThrows")

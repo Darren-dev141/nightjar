@@ -1102,4 +1102,18 @@
     <string name="controller_studio_rumble_test">Prova vibrazione</string>
     <string name="controller_studio_rumble_visual_only">Prova vibrazione (solo visiva)</string>
     <string name="controller_studio_rumble_unsupported_a11y">Prova vibrazione. Il controller connesso non supporta la vibrazione; solo anteprima visiva.</string>
+    <string name="full_range_vulkan_switched_mediatek">Il decoder ha ignorato la gamma completa. Passaggio a Vulkan, che disattiva i parametri a bassa latenza MediaTek e può aumentare il ritardo; disattiva Gamma colori completa per mantenere bassa latenza.</string>
+    <string name="vendor_keys_dropped_after_hang_notice">I parametri a bassa latenza del produttore sono stati saltati dopo un blocco precedente di questo decoder. Ripristinali in Impostazioni &gt; Avanzate &gt; Compatibilità per riprovare.</string>
+    <string name="title_reset_vendor_key_hangs">Riprova parametri bassa latenza decoder</string>
+    <string name="summary_reset_vendor_key_hangs">Saltato dopo un blocco precedente: %1$s. Seleziona per cancellare e riprovare al prossimo stream.</string>
+    <string name="toast_vendor_key_hangs_reset">I parametri a bassa latenza del decoder verranno riprovati al prossimo stream</string>
+    <string name="title_mtk_low_latency_mode">Ottimizzazione decoder MediaTek</string>
+    <string name="summary_mtk_low_latency_mode">Automatico mantiene il preset standard MediaTek. Boost aggiunge alias a bassa latenza e priorità 0, che possono ridurre ulteriormente il ritardo o bloccare alcuni decoder; Disattivato salta il preset.</string>
+    <string name="mtk_low_latency_auto">Automatico</string>
+    <string name="mtk_low_latency_boost">Boost</string>
+    <string name="mtk_low_latency_off">Disattivato</string>
+    <string name="title_immediate_release">Rilascio immediato dei fotogrammi</string>
+    <string name="summary_immediate_release">Si applica all\'uscita diretta a latenza minima senza offset A/V Bluetooth e ha la precedenza su V-Sync rapido. Rilascia subito i fotogrammi decodificati senza timestamp V-Sync. Riduce l\'attesa su alcune TV, ma può introdurre microscatti o disabilitare i callback di rendering.</string>
+    <string name="title_fast_vsync">V-Sync rapido</string>
+    <string name="summary_fast_vsync">Si applica all\'uscita diretta a latenza minima quando gli FPS combaciano con lo schermo. Usa un ciclo cooperativo invece di Choreographer per stabilizzare il movimento e svuotare la coda, con un po\' più di CPU e fino a due fotogrammi di ritardo.</string>
 </resources>

@@ -54,7 +54,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     volatile int announcedHdrFormat;
     // The announced Dolby Vision 8.1 stream was asked for full range.
     volatile boolean dolbyVisionFullRange;
-    volatile boolean dolbyVisionFailed, dolbyVisionActive, reconfigureRequested, packedTenBitOffered, fullRangeFallbackAttempted, rebuildForVulkan, stopping;
+    volatile boolean dolbyVisionFailed, dolbyVisionActive, reconfigureRequested, packedTenBitOffered, fullRangeFallbackAttempted, fullRangeVulkanPending, fullRangeVulkanActive, rebuildForVulkan, stopping;
     String vividSeiDropDecoder, packedTenBitIssue, glRenderer;
     volatile byte[] currentHdrMetadata, uncheckedHdrStaticInfo;
     volatile Boolean currentHdrMode;
@@ -127,6 +127,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     volatile int outputBufferQueueLimit = 1;
     volatile int configuredOutputBufferQueueLimit = 1;
     final RefreshSlots refreshSlots = new RefreshSlots();
+    final NanoPacer nanoPacer = new NanoPacer();
+    final NanoPacer.LatestOutput nanoLatest = new NanoPacer.LatestOutput();
     final PyroWaveDisplayClock pyroWaveDisplayClock = new PyroWaveDisplayClock();
     Display streamDisplay;
     final Display outputDisplay;
@@ -276,6 +278,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public String takeCompositorWatchEvent() { return compositorWatch.takeEvent(); }
     public boolean isCompositorKeepaliveLockedOn() { return compositorWatch.isLockedOn(); }
     public boolean isCallbackRecoveryLocked() { return compositorWatch.isCallbackRecoveryLocked(); }
+    /** Concise actionable decoder/color/callback anomalies for Stream Doctor technical output, or empty. */
+    public String diagnosticSummary() { return MediaCodecOverlayReport.diagnosticSummary(this); }
     public boolean startRememberedCompositorProbe() {
         return compositorWatch.startRememberedProbe(System.nanoTime());
     }

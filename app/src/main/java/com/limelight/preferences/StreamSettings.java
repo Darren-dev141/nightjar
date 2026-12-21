@@ -72,6 +72,8 @@ public class StreamSettings extends NightjarActivity {
     static final String HOST_DISPLAY_KEY = "host_display_location";
     /** A saved PC's PyroWave frame pace, opened from Debug › Diagnostics. */
     static final String PACE_CALIBRATION_KEY = "pace_calibration";
+    /** Clears persisted VendorKeyHangs records when at least one decoder dropped vendor keys after a hang. */
+    static final String RESET_VENDOR_KEY_HANGS_KEY = "reset_vendor_key_hangs";
     /** Opens the interactive 3-step HDR display calibration screen. */
     static final String HDR_CALIBRATION_KEY = "hdr_calibration";
     /** Opens the per-display client-side 3D color LUT manager. */
@@ -154,6 +156,8 @@ public class StreamSettings extends NightjarActivity {
     boolean anyRtxVideoPc;
     /** A saved PC advertises per-game emulated controller overrides (GamepadOverrideVersion). */
     boolean anyGamepadOverridePc;
+    /** This device exposes a MediaTek hardware video decoder (probed off the UI thread). */
+    boolean hasMediaTekDecoder;
     MaterialToolbar toolbar;
     String searchQuery = "";
     SearchView searchView;

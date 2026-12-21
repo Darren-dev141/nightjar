@@ -75,7 +75,8 @@ public final class DecoderBenchmark {
         }
         Context app = context.getApplicationContext();
         int hevcLowLatencyMode = hevcLowLatencyMode(app);
-        String benchmarkKey = key(hevcLowLatencyMode);
+        int mtkLowLatencyMode = mtkLowLatencyMode(app);
+        String benchmarkKey = key(hevcLowLatencyMode, mtkLowLatencyMode);
         String glRenderer = GlPreferences.readPreferences(app).glRenderer;
         // Decoder lists depend on the GPU; Game records it on the first stream.
         if (glRenderer == null || glRenderer.isEmpty()) return;
@@ -107,7 +108,7 @@ public final class DecoderBenchmark {
                         complete = false;
                         break;
                     }
-                    long us = measure(app, decoder, MIMES[i], CLIPS[i], hevcLowLatencyMode);
+                    long us = measure(app, decoder, MIMES[i], CLIPS[i], hevcLowLatencyMode, mtkLowLatencyMode);
                     LimeLog.info("Decoder benchmark " + decoder.getName() + ": " + (us > 0 ? us + " us/frame" : "failed"));
                     if (us > 0) {
                         measuredAny = true;
@@ -146,7 +147,7 @@ public final class DecoderBenchmark {
     public static long result(Context context, MediaCodecInfo decoder, String mime) {
         if (decoder == null) return 0;
         SharedPreferences prefs = prefs(context);
-        if (!prefs.getString("key", "").equals(key(hevcLowLatencyMode(context)))) return 0;
+        if (!prefs.getString("key", "").equals(key(context))) return 0;
         return prefs.getLong(decoder.getName() + "|" + mime, 0);
     }
 
@@ -189,7 +190,7 @@ public final class DecoderBenchmark {
         results.clipWidth = CLIP_WIDTH;
         results.clipHeight = CLIP_HEIGHT;
         results.clipFps = CLIP_FPS;
-        results.decoderBenchmarkMeasured = prefs.getString("key", "").equals(key(hevcLowLatencyMode(context)));
+        results.decoderBenchmarkMeasured = prefs.getString("key", "").equals(key(context));
         if (results.decoderBenchmarkMeasured) results.decoders.addAll(decoders(prefs.getAll()));
     }
 
@@ -232,16 +233,37 @@ public final class DecoderBenchmark {
         return PreferenceConfiguration.readHevcLowLatencyMode(PreferenceManager.getDefaultSharedPreferences(context));
     }
 
+    private static int mtkLowLatencyMode(Context context) {
+        return PreferenceConfiguration.readMtkLowLatencyMode(PreferenceManager.getDefaultSharedPreferences(context));
+    }
+
+    private static String key(Context context) {
+        return key(hevcLowLatencyMode(context), mtkLowLatencyMode(context));
+    }
+
     // Auto and Off keep the key they had before On existed, so earlier measurements stay valid.
     private static String key(int hevcLowLatencyMode) {
-        return Build.FINGERPRINT + "|" + BuildConfig.VERSION_CODE + "|hevc-low-latency-off=" +
+        return key(hevcLowLatencyMode, PreferenceConfiguration.MTK_LOW_LATENCY_AUTO);
+    }
+
+    // MediaTek Auto keeps the legacy key so earlier measurements stay valid.
+    private static String key(int hevcLowLatencyMode, int mtkLowLatencyMode) {
+        String base = Build.FINGERPRINT + "|" + BuildConfig.VERSION_CODE + "|hevc-low-latency-off=" +
                 (hevcLowLatencyMode == PreferenceConfiguration.HEVC_LOW_LATENCY_OFF) +
                 (hevcLowLatencyMode == PreferenceConfiguration.HEVC_LOW_LATENCY_ON ? "|hevc-low-latency-on" : "");
+        if (mtkLowLatencyMode == PreferenceConfiguration.MTK_LOW_LATENCY_BOOST) {
+            return base + "|mtk-low-latency-boost";
+        }
+        if (mtkLowLatencyMode == PreferenceConfiguration.MTK_LOW_LATENCY_OFF) {
+            return base + "|mtk-low-latency-off";
+        }
+        return base;
     }
 
     // Feeds one frame at a time and waits for it, as a low-latency stream does.
     @TargetApi(Build.VERSION_CODES.Q)
-    private static long measure(Context context, MediaCodecInfo decoder, String mime, String clip, int hevcLowLatencyMode) {
+    private static long measure(Context context, MediaCodecInfo decoder, String mime, String clip,
+                                int hevcLowLatencyMode, int mtkLowLatencyMode) {
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec codec = null;
         SurfaceTexture texture = null;
@@ -264,7 +286,7 @@ public final class DecoderBenchmark {
             if (frames.isEmpty()) return 0;
 
             MediaCodecHelper.setDecoderLowLatencyOptions(format, decoder, 0, true, true, true,
-                    hevcLowLatencyMode, false);
+                    hevcLowLatencyMode, mtkLowLatencyMode, false);
             texture = new SurfaceTexture(false);
             texture.setDefaultBufferSize(format.getInteger(MediaFormat.KEY_WIDTH), format.getInteger(MediaFormat.KEY_HEIGHT));
             surface = new Surface(texture);

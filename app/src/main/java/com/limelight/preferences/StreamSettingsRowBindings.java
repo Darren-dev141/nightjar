@@ -76,20 +76,45 @@ final class StreamSettingsRowBindings {
      * one saved: without them the rows are hidden (they leave the More count and search).
      */
     static void refreshNetworkTests(StreamSettingsFragment fragment) {
-        withSavedPcs(fragment, (pcs, pace) -> {
-            StreamSettings activity = (StreamSettings) fragment.getActivity();
-            activity.anySavedPc = !pcs.isEmpty();
-            activity.anyPacePc = !pace.isEmpty();
-            activity.anyJumboPc = anyJumboPc(pcs);
-            activity.anyRtxHdrPc = anyEnhancementPc(pcs, com.limelight.nvstream.http.HostCapabilities.RTX_HDR);
-            activity.anyRtxVideoPc = anyEnhancementPc(pcs, com.limelight.nvstream.http.HostCapabilities.RTX_VIDEO);
-            activity.anyGamepadOverridePc = anyGamepadOverridePc(pcs);
-            boolean rowsChanged = showKnownPcRows(fragment);
-            if (rowsChanged) {
-                fragment.placeRows();
-                // Results already on screen were found without the rows' new state.
-                if (!activity.searchQuery.isEmpty()) fragment.filterPreferences();
+        StreamSettings activity = (StreamSettings) fragment.getActivity();
+        if (activity == null) return;
+        Context context = activity.getApplicationContext();
+        activity.savedPcReader.execute(() -> {
+            boolean hasMtk = false;
+            try {
+                hasMtk = com.limelight.binding.video.MediaCodecHelper.hasMediaTekDecoder();
+            } catch (RuntimeException e) {
+                LimeLog.warning("Settings could not probe MediaTek decoders: " + e);
             }
+            List<com.limelight.nvstream.http.ComputerDetails> pcs = null;
+            List<com.limelight.nvstream.http.ComputerDetails> pace = null;
+            try {
+                pcs = savedPcs(context);
+                pace = pacePcs(context, pcs);
+            } catch (RuntimeException e) {
+                LimeLog.warning("Settings could not read the saved PCs: " + e);
+            }
+            final boolean mtkFound = hasMtk;
+            final List<com.limelight.nvstream.http.ComputerDetails> finalPcs = pcs;
+            final List<com.limelight.nvstream.http.ComputerDetails> finalPace = pace;
+            activity.runOnUiThread(() -> {
+                if (!fragment.isAdded() || fragment.getActivity() != activity || activity.isFinishing()) return;
+                activity.hasMediaTekDecoder = mtkFound;
+                if (finalPcs != null && finalPace != null) {
+                    activity.anySavedPc = !finalPcs.isEmpty();
+                    activity.anyPacePc = !finalPace.isEmpty();
+                    activity.anyJumboPc = anyJumboPc(finalPcs);
+                    activity.anyRtxHdrPc = anyEnhancementPc(finalPcs, com.limelight.nvstream.http.HostCapabilities.RTX_HDR);
+                    activity.anyRtxVideoPc = anyEnhancementPc(finalPcs, com.limelight.nvstream.http.HostCapabilities.RTX_VIDEO);
+                    activity.anyGamepadOverridePc = anyGamepadOverridePc(finalPcs);
+                }
+                boolean rowsChanged = showKnownPcRows(fragment);
+                if (rowsChanged) {
+                    fragment.placeRows();
+                    // Results already on screen were found without the rows' new state.
+                    if (!activity.searchQuery.isEmpty()) fragment.filterPreferences();
+                }
+            });
         });
     }
 
@@ -104,6 +129,8 @@ final class StreamSettingsRowBindings {
         boolean jumboHidden = fragment.hidden.contains(PreferenceConfiguration.JUMBO_FRAMES_PREF_STRING);
         boolean rtxHdrHidden = fragment.hidden.contains(PreferenceConfiguration.RTX_HDR_PREF_STRING);
         boolean rtxVideoHidden = fragment.hidden.contains(PreferenceConfiguration.RTX_VIDEO_PREF_STRING);
+        boolean vendorHangsHidden = fragment.hidden.contains(StreamSettings.RESET_VENDOR_KEY_HANGS_KEY);
+        boolean mtkHidden = fragment.hidden.contains(PreferenceConfiguration.MTK_LOW_LATENCY_MODE_PREF_STRING);
         fragment.setShown(StreamSettings.NETWORK_TESTS_KEY, activity.anySavedPc);
         fragment.setShown(StreamSettings.PACE_CALIBRATION_KEY, activity.anyPacePc);
         // Jumbo frames only where a saved PC offers more than stock packets.
@@ -111,12 +138,18 @@ final class StreamSettingsRowBindings {
         // RTX HDR / RTX Video only where a saved PC advertises them.
         fragment.setShown(PreferenceConfiguration.RTX_HDR_PREF_STRING, activity.anyRtxHdrPc);
         fragment.setShown(PreferenceConfiguration.RTX_VIDEO_PREF_STRING, activity.anyRtxVideoPc);
+        fragment.setShown(StreamSettings.RESET_VENDOR_KEY_HANGS_KEY,
+                com.limelight.binding.video.VendorKeyHangs.hasRecords(activity));
+        fragment.setShown(PreferenceConfiguration.MTK_LOW_LATENCY_MODE_PREF_STRING,
+                activity.hasMediaTekDecoder);
         updateEmulatedControllerEntries(fragment, activity.anyGamepadOverridePc);
         return testsHidden != fragment.hidden.contains(StreamSettings.NETWORK_TESTS_KEY)
                 || paceHidden != fragment.hidden.contains(StreamSettings.PACE_CALIBRATION_KEY)
                 || jumboHidden != fragment.hidden.contains(PreferenceConfiguration.JUMBO_FRAMES_PREF_STRING)
                 || rtxHdrHidden != fragment.hidden.contains(PreferenceConfiguration.RTX_HDR_PREF_STRING)
-                || rtxVideoHidden != fragment.hidden.contains(PreferenceConfiguration.RTX_VIDEO_PREF_STRING);
+                || rtxVideoHidden != fragment.hidden.contains(PreferenceConfiguration.RTX_VIDEO_PREF_STRING)
+                || vendorHangsHidden != fragment.hidden.contains(StreamSettings.RESET_VENDOR_KEY_HANGS_KEY)
+                || mtkHidden != fragment.hidden.contains(PreferenceConfiguration.MTK_LOW_LATENCY_MODE_PREF_STRING);
     }
 
     /** Whether any saved PC reported a jumbo video packet offer. */
@@ -498,6 +531,17 @@ final class StreamSettingsRowBindings {
             withSavedPcs(fragment, (pcs, pace) -> openPcTests(fragment, pace, R.string.pace_calibration_title));
             return true;
         });
+        Preference resetVendorHangs = fragment.findPreference(StreamSettings.RESET_VENDOR_KEY_HANGS_KEY);
+        if (resetVendorHangs != null) {
+            resetVendorHangs.setOnPreferenceClickListener(preference -> {
+                com.limelight.binding.video.VendorKeyHangs.clear(activity);
+                Toast.makeText(activity, R.string.toast_vendor_key_hangs_reset, Toast.LENGTH_SHORT).show();
+                showKnownPcRows(fragment);
+                fragment.placeRows();
+                if (!activity.searchQuery.isEmpty()) fragment.filterPreferences();
+                return true;
+            });
+        }
         fragment.findPreference("about_app").setSummary(fragment.getString(R.string.settings_version, BuildConfig.VERSION_NAME));
         fragment.findPreference("about_app").setOnPreferenceClickListener(preference -> {
             showAbout(fragment.getActivity());

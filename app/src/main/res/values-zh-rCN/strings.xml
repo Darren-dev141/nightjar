@@ -1100,4 +1100,18 @@
     <string name="controller_studio_rumble_test">测试震动</string>
     <string name="controller_studio_rumble_visual_only">测试震动（仅视觉）</string>
     <string name="controller_studio_rumble_unsupported_a11y">测试震动。当前连接的手柄不支持震动，仅播放视觉预览。</string>
+    <string name="full_range_vulkan_switched_mediatek">解码器丢弃了全范围色彩，已切换到 Vulkan，这会关闭 MediaTek 低延迟参数并可能增加延迟；关闭“全色彩范围”可保持低延迟。</string>
+    <string name="vendor_keys_dropped_after_hang_notice">此解码器此前发生过卡死，已跳过厂商低延迟参数。可在设置 &gt; 高级 &gt; 兼容性中重置以重试。</string>
+    <string name="title_reset_vendor_key_hangs">重试解码器低延迟参数</string>
+    <string name="summary_reset_vendor_key_hangs">此前卡死后已跳过：%1$s。选择以清除并在下次串流时重试。</string>
+    <string name="toast_vendor_key_hangs_reset">将在下次串流时重试解码器低延迟参数</string>
+    <string name="title_mtk_low_latency_mode">MediaTek 解码器调优</string>
+    <string name="summary_mtk_low_latency_mode">自动保持标准 MediaTek 预设。增强会添加额外低延迟参数和优先级 0，可能进一步降低延迟，但也可能导致部分解码器卡死；关闭会跳过该预设。</string>
+    <string name="mtk_low_latency_auto">自动</string>
+    <string name="mtk_low_latency_boost">增强</string>
+    <string name="mtk_low_latency_off">关闭</string>
+    <string name="title_immediate_release">帧即时输出</string>
+    <string name="summary_immediate_release">仅适用于未启用蓝牙音画同步偏移的最低延迟直出模式，且优先于快速 V-Sync。不附带 V-Sync 时间戳直接输出已解码帧。可在部分电视上降低等待延迟，但可能引起抖动或使显示回调失效。</string>
+    <string name="title_fast_vsync">快速 V-Sync</string>
+    <string name="summary_fast_vsync">适用于串流帧率与屏幕刷新率匹配时的最低延迟直出模式。使用协作式节拍循环代替 Choreographer 来清空积压帧并稳住画面，会略微增加 CPU 唤醒并带来最多两帧延迟。</string>
 </resources>

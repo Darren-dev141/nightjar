@@ -195,6 +195,8 @@ final class MediaCodecVulkanHelper {
         }
         vulkanHandoverPending = false;
         r.wantVulkan = false;
+        r.fullRangeVulkanPending = false;
+        r.fullRangeVulkanActive = false;
         vulkanForFrameWarp = false;
         if (frameWarp) declineFrameWarp(R.string.frame_warp_reason_renderer);
         r.vulkanRenderer = null;

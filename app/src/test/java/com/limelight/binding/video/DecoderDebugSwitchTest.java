@@ -9,6 +9,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowSystemProperties;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -42,5 +43,107 @@ public class DecoderDebugSwitchTest {
         ShadowSystemProperties.override("debug.nightjar.test_switch", "yes");
         assertFalse(MediaCodecHelper.debugSwitch("test_switch", false));
         assertTrue(MediaCodecHelper.debugSwitch("test_switch", true));
+    }
+
+    @Test
+    public void debugPropertyTrimsAndLowercases() {
+        assertEquals("", MediaCodecHelper.debugProperty("mtk_preset"));
+        ShadowSystemProperties.override("debug.nightjar.mtk_preset", "  ULL ");
+        assertEquals("ull", MediaCodecHelper.debugProperty("mtk_preset"));
+    }
+
+    @Test
+    public void mediaTekDebugSwitchesRespectDefaultsAndOverrides() {
+        boolean wasInit = org.robolectric.util.ReflectionHelpers.getStaticField(MediaCodecHelper.class, "initialized");
+        org.robolectric.util.ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", true);
+        try {
+            android.media.MediaCodecInfo mtk = org.robolectric.shadows.MediaCodecInfoBuilder.newBuilder()
+                    .setName("c2.mtk.hevc.decoder").build();
+            android.media.MediaFormat base = android.media.MediaFormat.createVideoFormat("video/hevc", 1920, 1080);
+            assertTrue(MediaCodecHelper.setDecoderLowLatencyOptions(base, mtk, 0, true, true, true,
+                    com.limelight.preferences.PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO, false));
+            assertEquals(2, base.getInteger("vendor.mtk.vdec.input.max.queue.depth"));
+            assertEquals(1, base.getInteger("vdec-lowlatency"));
+            assertFalse(base.containsKey("vendor.mtk.vdec.ultra-low-latency"));
+            assertFalse(base.containsKey(android.media.MediaFormat.KEY_PRIORITY));
+
+            ShadowSystemProperties.override("debug.nightjar.mtk_preset", "full");
+            ShadowSystemProperties.override("debug.nightjar.mtk_vdec_ll", "0");
+            ShadowSystemProperties.override("debug.nightjar.mtk_priority", "1");
+            android.media.MediaFormat full = android.media.MediaFormat.createVideoFormat("video/hevc", 1920, 1080);
+            MediaCodecHelper.setDecoderLowLatencyOptions(full, mtk, 0, true, true, true,
+                    com.limelight.preferences.PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO, false);
+            assertEquals(3, full.getInteger("vendor.mtk.vdec.input.max.queue.depth"));
+            assertFalse(full.containsKey("vdec-lowlatency"));
+            assertEquals(0, full.getInteger(android.media.MediaFormat.KEY_PRIORITY));
+
+            ShadowSystemProperties.override("debug.nightjar.mtk_preset", "ull");
+            android.media.MediaFormat ull = android.media.MediaFormat.createVideoFormat("video/hevc", 1920, 1080);
+            MediaCodecHelper.setDecoderLowLatencyOptions(ull, mtk, 0, true, true, true,
+                    com.limelight.preferences.PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO, false);
+            assertEquals(1, ull.getInteger("vendor.mtk.vdec.ultra-low-latency"));
+
+            ShadowSystemProperties.override("debug.nightjar.mtk_preset", "off");
+            android.media.MediaFormat off = android.media.MediaFormat.createVideoFormat("video/hevc", 1920, 1080);
+            MediaCodecHelper.setDecoderLowLatencyOptions(off, mtk, 0, true, true, true,
+                    com.limelight.preferences.PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO, false);
+            assertFalse(off.containsKey("vendor.mtk.vdec.low-latency.mode"));
+            assertFalse(off.containsKey("vdec-lowlatency"));
+
+            // User-facing MediaTek mode enum (with no system property overrides).
+            ShadowSystemProperties.reset();
+            android.media.MediaFormat boost = android.media.MediaFormat.createVideoFormat("video/hevc", 1920, 1080);
+            MediaCodecHelper.setDecoderLowLatencyOptions(boost, mtk, 0, true, true, true,
+                    com.limelight.preferences.PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO,
+                    com.limelight.preferences.PreferenceConfiguration.MTK_LOW_LATENCY_BOOST, false);
+            assertEquals(1, boost.getInteger("vendor.mtk.vdec.ultra-low-latency"));
+            assertEquals(1, boost.getInteger("media.low-latency.enable"));
+            assertEquals(1, boost.getInteger("vendor.low-latency.enable"));
+            assertEquals(0, boost.getInteger(android.media.MediaFormat.KEY_PRIORITY));
+            assertEquals(1, boost.getInteger("vdec-lowlatency"));
+
+            android.media.MediaFormat boostTry1 = android.media.MediaFormat.createVideoFormat("video/hevc", 1920, 1080);
+            MediaCodecHelper.setDecoderLowLatencyOptions(boostTry1, mtk, 1, true, true, true,
+                    com.limelight.preferences.PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO,
+                    com.limelight.preferences.PreferenceConfiguration.MTK_LOW_LATENCY_BOOST, false);
+            assertEquals(1, boostTry1.getInteger("vdec-lowlatency"));
+
+            // AV1 Boost keeps switches + generic aliases without queue/preload/ull keys.
+            android.media.MediaFormat boostAv1 = android.media.MediaFormat.createVideoFormat("video/av01", 1920, 1080);
+            MediaCodecHelper.setDecoderLowLatencyOptions(boostAv1, mtk, 0, true, true, true,
+                    com.limelight.preferences.PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO,
+                    com.limelight.preferences.PreferenceConfiguration.MTK_LOW_LATENCY_BOOST, false);
+            assertFalse(boostAv1.containsKey("vendor.mtk.vdec.input.max.queue.depth"));
+            assertFalse(boostAv1.containsKey("vendor.mtk.vdec.ultra-low-latency"));
+            assertEquals(1, boostAv1.getInteger("media.low-latency.enable"));
+
+            android.media.MediaFormat modeOff = android.media.MediaFormat.createVideoFormat("video/hevc", 1920, 1080);
+            MediaCodecHelper.setDecoderLowLatencyOptions(modeOff, mtk, 0, true, true, true,
+                    com.limelight.preferences.PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO,
+                    com.limelight.preferences.PreferenceConfiguration.MTK_LOW_LATENCY_OFF, false);
+            assertFalse(modeOff.containsKey("vendor.mtk.vdec.low-latency.mode"));
+            assertFalse(modeOff.containsKey("vdec-lowlatency"));
+        } finally {
+            org.robolectric.util.ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", wasInit);
+        }
+    }
+
+    @Test
+    public void mediaTekMimeFilterRejectsAudioDecoders() {
+        android.media.MediaCodecInfo audio = org.robolectric.shadows.MediaCodecInfoBuilder.newBuilder()
+                .setName("c2.mtk.mp3.decoder")
+                .setCapabilities(org.robolectric.shadows.MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder()
+                        .setMediaFormat(android.media.MediaFormat.createAudioFormat("audio/mpeg", 48000, 2))
+                        .build())
+                .build();
+        android.media.MediaCodecInfo video = org.robolectric.shadows.MediaCodecInfoBuilder.newBuilder()
+                .setName("c2.mtk.hevc.decoder")
+                .setCapabilities(org.robolectric.shadows.MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder()
+                        .setMediaFormat(android.media.MediaFormat.createVideoFormat("video/hevc", 1920, 1080))
+                        .setColorFormats(new int[] {android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface})
+                        .build())
+                .build();
+        assertFalse(MediaCodecCapabilities.supportsVideoMime(audio));
+        assertTrue(MediaCodecCapabilities.supportsVideoMime(video));
     }
 }

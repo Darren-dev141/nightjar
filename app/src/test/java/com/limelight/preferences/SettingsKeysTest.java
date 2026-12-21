@@ -63,7 +63,7 @@ public class SettingsKeysTest {
     };
     // Rows that open a screen or a dialog and store nothing under their key.
     private static final Set<String> ACTIONS = new HashSet<>(Arrays.asList(
-            "gpu_driver", "color_lut", "keyboard_shortcuts_editor", "stream_hotkeys", "controller_button_mapping",
+            "gpu_driver", "color_lut", "reset_vendor_key_hangs", "keyboard_shortcuts_editor", "stream_hotkeys", "controller_button_mapping",
             "controller_test", "controller_stick_calibration", "gyro_mapping_profiles", "stream_profiles", "performance_overlay_customize", "reset_osc", "check_updates_now", "help", "latency_benchmark", "report_problem", "about_app", "reset_all", "export_latency_csv",
             "pin_lock",
             "backup_and_sync",
@@ -418,6 +418,9 @@ public class SettingsKeysTest {
         reads.put("checkbox_quick_resume", new Read(false, true, c -> c.quickResume));
         reads.put("checkbox_ui_sounds", new Read(true, false, c -> c.uiSounds));
         reads.put("list_hevc_low_latency_mode", new Read("auto", "on", c -> c.hevcLowLatencyMode));
+        reads.put("list_mtk_low_latency_mode", new Read("auto", "boost", c -> c.mtkLowLatencyMode));
+        reads.put("checkbox_immediate_release", new Read(false, true, c -> c.immediateRelease));
+        reads.put("checkbox_fast_vsync", new Read(false, true, c -> c.fastVsync));
         reads.put("checkbox_phone_performance_hints", new Read(false, true, c -> c.phonePerformanceHints));
         reads.put("list_decoder_cpu_warmup", new Read("off", "strong", c -> c.decoderCpuWarmup));
         reads.put("checkbox_fractional_vsync", new Read(true, false, c -> c.fractionalVsync));

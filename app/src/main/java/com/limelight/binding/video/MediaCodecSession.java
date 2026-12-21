@@ -52,7 +52,11 @@ final class MediaCodecSession {
     volatile boolean frameRenderedListenerSet;
     // Follow the content rate for Game's frame rate vote (host frame times, scheduled or not).
     volatile boolean trackContentRate;
+    // Why vendor low-latency keys were skipped for the configured decoder ("vulkan", "hang", "hevc_off", "setting", "override", "fallback", "none"), or null.
+    volatile String vendorLowLatencyOffReason;
+    private boolean vendorKeysRequestedOnTry;
     private boolean hevcLowLatencyAutoNoticeShown;
+    private boolean vendorKeysHangNoticeShown;
 
     MediaCodecSession(MediaCodecDecoderRenderer renderer) {
         this.r = renderer;
@@ -210,6 +214,15 @@ final class MediaCodecSession {
             VulkanRendererBridge created = r.vulkanHelper.createVulkanRenderer();
             r.reconfigure.publishVulkanRenderer(created);
             if (r.vulkanRenderer != null) {
+                if (r.fullRangeVulkanPending) {
+                    r.fullRangeVulkanPending = false;
+                    r.fullRangeVulkanActive = true;
+                    String decoderName = r.videoDecoder != null ? r.videoDecoder.getName() : r.activeDecoderName;
+                    boolean mediaTek = MediaCodecHelper.isMediaTekDecoder(decoderName);
+                    r.vulkanHelper.notifyFullRange(mediaTek
+                            ? R.string.full_range_vulkan_switched_mediatek
+                            : R.string.full_range_vulkan_switched);
+                }
                 // Vulkan paces its own frames; stop any Choreographer thread started before a mid-stream switch.
                 r.vsyncPacer.quitChoreographerThread();
                 r.colorLut.applyToActivePresenter();
@@ -223,7 +236,9 @@ final class MediaCodecSession {
                             (detail == null || detail.isEmpty() ? "" : " (" + detail + ")"));
                 }
                 // The stream was switched for full color range: it stays on direct output after all.
-                if (r.fullRangeFallbackAttempted) {
+                if (r.fullRangeVulkanPending || r.fullRangeFallbackAttempted) {
+                    r.fullRangeVulkanPending = false;
+                    r.fullRangeVulkanActive = false;
                     r.vulkanHelper.notifyFullRange(R.string.full_range_vulkan_unavailable);
                 }
                 r.colorLut.onPresenterHandedBackToDirect();
@@ -279,6 +294,7 @@ final class MediaCodecSession {
         // After reconfiguration, we must resubmit CSD buffers
         r.decodeLoop.clearCsdOnConfigure();
         r.compositorWatch.resetWindow();
+        r.nanoPacer.reset();
 
         try {
             setFrameRenderedListener();
@@ -388,17 +404,19 @@ final class MediaCodecSession {
     static boolean lowLatencyOptions(MediaFormat format, MediaCodecInfo decoder, int tryNumber,
                                      PreferenceConfiguration prefs, boolean vendorLowLatency) {
         int hevcLowLatencyMode = prefs != null ? prefs.hevcLowLatency() : PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO;
+        int mtkLowLatencyMode = prefs != null ? prefs.mtkLowLatencyMode : PreferenceConfiguration.MTK_LOW_LATENCY_AUTO;
         return MediaCodecHelper.setDecoderLowLatencyOptions(format, decoder, tryNumber,
                 !MediaCodecHelper.hasLowLatencyCorruptingDecoder(),
-                vendorLowLatency, true, hevcLowLatencyMode);
+                vendorLowLatency, true, hevcLowLatencyMode, mtkLowLatencyMode);
     }
 
     private List<String> vendorAddedKeys(List<String> triedKeys, String mimeType, MediaCodecInfo decoder, int tryNumber,
                                          List<String> vendorParams) {
         int hevcLowLatencyMode = r.prefs != null ? r.prefs.hevcLowLatency() : PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO;
+        int mtkLowLatencyMode = r.prefs != null ? r.prefs.mtkLowLatencyMode : PreferenceConfiguration.MTK_LOW_LATENCY_AUTO;
         return MediaCodecHelper.vendorAddedKeys(triedKeys, createBaseMediaFormat(mimeType), decoder, tryNumber,
                 !MediaCodecHelper.hasLowLatencyCorruptingDecoder(), true,
-                hevcLowLatencyMode, vendorParams);
+                hevcLowLatencyMode, mtkLowLatencyMode, vendorParams);
     }
 
     boolean dropsVendorKeysAfterHang(String decoderName, String mimeType) {
@@ -546,7 +564,10 @@ final class MediaCodecSession {
     boolean prepareVendorLowLatency(MediaCodecInfo selectedDecoderInfo, String mimeType) {
         boolean vendorLowLatency = MediaCodecHelper.usesVendorLowLatency(true,
                 selectedDecoderInfo.getName(), r.wantVulkan);
+        vendorLowLatencyOffReason = null;
+        vendorKeysRequestedOnTry = false;
         if (!vendorLowLatency) {
+            vendorLowLatencyOffReason = "vulkan";
             LimeLog.info("Decoder " + selectedDecoderInfo.getName() +
                     " gets no vendor low-latency keys: the Vulkan renderer draws its frames");
         }
@@ -558,6 +579,20 @@ final class MediaCodecSession {
         lowLatencyKeysDecoder = decoderKey;
         if (vendorLowLatency && dropsVendorKeysAfterHang(selectedDecoderInfo.getName(), mimeType)) {
             vendorLowLatency = false;
+            vendorLowLatencyOffReason = "hang";
+        } else if (vendorLowLatency) {
+            int hevcLowLatencyMode = r.prefs != null ? r.prefs.hevcLowLatency() : PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO;
+            if (MediaCodecLowLatencyOptions.omitsHevcLowLatencyFlags(mimeType, selectedDecoderInfo.getName(), hevcLowLatencyMode)) {
+                vendorLowLatencyOffReason = "hevc_off";
+            } else if (MediaCodecHelper.isMediaTekDecoder(selectedDecoderInfo.getName())) {
+                String mtkOverride = MediaCodecHelper.debugProperty("mtk_preset");
+                if ("off".equals(mtkOverride)) {
+                    vendorLowLatencyOffReason = "override";
+                } else if (mtkOverride.isEmpty() && r.prefs != null
+                        && r.prefs.mtkLowLatencyMode == PreferenceConfiguration.MTK_LOW_LATENCY_OFF) {
+                    vendorLowLatencyOffReason = "setting";
+                }
+            }
         }
         return vendorLowLatency;
     }
@@ -573,6 +608,9 @@ final class MediaCodecSession {
         lowLatencyKeysApplied = triedKeys;
         r.lowLatencyKeysVendor = vendorLowLatency ?
                 vendorAddedKeys(triedKeys, mimeType, selectedDecoderInfo, tryNumber, vendorParams) : new ArrayList<>();
+        if (!r.lowLatencyKeysVendor.isEmpty()) {
+            vendorKeysRequestedOnTry = true;
+        }
         return firstTryKeys;
     }
 
@@ -586,6 +624,9 @@ final class MediaCodecSession {
         if (retryWithoutUpscaling) {
             r.upscalingPolicy.fail(UpscalingPolicy.Reason.GPU_ERROR);
             r.vulkanHelper.notifyUpscalingFallback();
+        }
+        if (vendorLowLatencyOffReason == null && r.lowLatencyKeysVendor.isEmpty()) {
+            vendorLowLatencyOffReason = vendorKeysRequestedOnTry ? "fallback" : "none";
         }
         lowLatencyKeysExperimental = MediaCodecHelper.isExperimentalVendorDecoder(selectedDecoderInfo.getName());
         MediaCodecDecoderRenderer.HungKeys hung = hungKeysOfConfigured();
@@ -601,6 +642,10 @@ final class MediaCodecSession {
             LimeLog.info("Decoder " + selectedDecoderInfo.getName() + " restarts as a new codec:" +
                     " stop() and configure() are not safe on it as it is set up");
         }
+        if (!vendorKeysHangNoticeShown && "hang".equals(vendorLowLatencyOffReason) && hung != null) {
+            vendorKeysHangNoticeShown = true;
+            showNoticeOnce(R.string.vendor_keys_dropped_after_hang_notice);
+        }
         if (!hevcLowLatencyAutoNoticeShown && "video/hevc".equals(mimeType) &&
                 selectedDecoderInfo != null && r.prefs != null &&
                 r.prefs.hevcLowLatency() == PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO &&
@@ -608,22 +653,25 @@ final class MediaCodecSession {
             hevcLowLatencyAutoNoticeShown = true;
             LimeLog.info("HEVC low-latency flags and RFI skipped automatically for " +
                     selectedDecoderInfo.getName() + " (HEVC low-latency = Auto)");
-            Activity activity = r.activity;
-            Context toastContext = r.context != null ? r.context : activity;
-            if (activity != null && toastContext != null && !r.stopping) {
-                activity.runOnUiThread(() -> {
-                    if (r.stopping) return;
-                    String text = toastContext.getString(R.string.hevc_low_latency_auto_disabled_notice);
-                    StreamMessages messages = StreamMessages.activeFor(activity);
-                    if (messages != null) {
-                        if (r.prefs != null && r.prefs.disableWarnings) messages.note(text);
-                        else messages.alert(text, Toast.LENGTH_LONG);
-                    } else {
-                        Toast.makeText(toastContext, text, Toast.LENGTH_LONG).show();
-                    }
-                });
-            }
+            showNoticeOnce(R.string.hevc_low_latency_auto_disabled_notice);
         }
+    }
+
+    private void showNoticeOnce(int messageRes) {
+        Activity activity = r.activity;
+        Context toastContext = r.context != null ? r.context : activity;
+        if (activity == null || toastContext == null || r.stopping) return;
+        activity.runOnUiThread(() -> {
+            if (r.stopping) return;
+            String text = toastContext.getString(messageRes);
+            StreamMessages messages = StreamMessages.activeFor(activity);
+            if (messages != null) {
+                if (r.prefs != null && r.prefs.disableWarnings) messages.note(text);
+                else messages.alert(text, Toast.LENGTH_LONG);
+            } else {
+                Toast.makeText(toastContext, text, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     int recordSetupRejection(MediaCodecInfo selectedDecoderInfo, String mimeType) {
@@ -664,6 +712,7 @@ final class MediaCodecSession {
         r.refreshRate = redrawRate;
         r.asyncMode.prepareForSetup(format);
         r.decodeLoop.resetForSetup();
+        r.framePresenter.resolveStreamOverrides();
         r.pendingRenderedFrames.set(0);
         boolean reconnecting = r.streamStartMs >= 0;
         if (r.streamStartMs < 0) {

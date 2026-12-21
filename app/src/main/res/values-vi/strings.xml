@@ -1100,4 +1100,18 @@
     <string name="controller_studio_rumble_test">Thử rung</string>
     <string name="controller_studio_rumble_visual_only">Thử rung (chỉ hiển thị)</string>
     <string name="controller_studio_rumble_unsupported_a11y">Thử rung. Tay cầm đang kết nối không hỗ trợ rung; chỉ phát hiệu ứng xem trước.</string>
+    <string name="full_range_vulkan_switched_mediatek">Bộ giải mã đã bỏ dải màu đầy đủ. Đã chuyển sang Vulkan, thao tác này tắt các khóa độ trễ thấp của MediaTek và có thể làm tăng độ trễ; hãy tắt Dải màu đầy đủ để giữ độ trễ thấp.</string>
+    <string name="vendor_keys_dropped_after_hang_notice">Đã bỏ qua các khóa độ trễ thấp của nhà sản xuất sau lần treo trước đó trên bộ giải mã này. Đặt lại trong Cài đặt &gt; Nâng cao &gt; Tương thích để thử lại.</string>
+    <string name="title_reset_vendor_key_hangs">Thử lại khóa độ trễ thấp của bộ giải mã</string>
+    <string name="summary_reset_vendor_key_hangs">Đã bỏ qua sau lần treo trước: %1$s. Chọn để xóa và thử lại trong luồng tiếp theo.</string>
+    <string name="toast_vendor_key_hangs_reset">Khóa độ trễ thấp của bộ giải mã sẽ được thử lại trong luồng tiếp theo</string>
+    <string name="title_mtk_low_latency_mode">Tinh chỉnh bộ giải mã MediaTek</string>
+    <string name="summary_mtk_low_latency_mode">Tự động giữ cài đặt MediaTek tiêu chuẩn. Tăng cường thêm các khóa độ trễ thấp và mức ưu tiên 0, có thể giảm thêm độ trễ hoặc làm treo một số bộ giải mã; Tắt sẽ bỏ qua cài đặt này.</string>
+    <string name="mtk_low_latency_auto">Tự động</string>
+    <string name="mtk_low_latency_boost">Tăng cường</string>
+    <string name="mtk_low_latency_off">Tắt</string>
+    <string name="title_immediate_release">Xuất khung hình tức thì</string>
+    <string name="summary_immediate_release">Áp dụng cho xuất trực tiếp độ trễ thấp nhất khi không bật bù đồng bộ A/V Bluetooth và ưu tiên hơn V-Sync nhanh. Xuất khung hình đã giải mã ngay lập tức không cần dấu thời gian V-Sync. Giảm độ trễ trên một số TV nhưng có thể gây giật hoặc mất phản hồi hiển thị.</string>
+    <string name="title_fast_vsync">V-Sync nhanh</string>
+    <string name="summary_fast_vsync">Áp dụng cho xuất trực tiếp độ trễ thấp nhất khi FPS khớp với màn hình. Dùng vòng lặp điều nhịp hợp tác thay cho Choreographer để ổn định chuyển động và xả hàng đợi khung hình, đổi lại CPU thức nhiều hơn một chút và trễ tối đa hai khung hình.</string>
 </resources>

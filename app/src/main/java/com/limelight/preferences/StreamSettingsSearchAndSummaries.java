@@ -264,6 +264,10 @@ final class StreamSettingsSearchAndSummaries {
                         : calibrated.summary();
             } else if (StreamSettings.COLOR_LUT_KEY.equals(pref.getKey())) {
                 value = com.limelight.utils.ColorLutStore.summaryForCurrentDisplay(activity);
+            } else if (StreamSettings.RESET_VENDOR_KEY_HANGS_KEY.equals(pref.getKey())) {
+                java.util.List<String> decoders = com.limelight.binding.video.VendorKeyHangs.recordedDecoders(activity);
+                if (decoders.isEmpty()) continue;
+                value = fragment.getString(R.string.summary_reset_vendor_key_hangs, String.join(", ", decoders));
             } else {
                 continue;
             }

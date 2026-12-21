@@ -1253,6 +1253,27 @@
             android:title="@string/title_vulkan_front_buffer"
             android:dialogMessage="@string/summary_vulkan_front_buffer"
             android:defaultValue="false" />
+        <com.limelight.preferences.MaterialListPreference
+            android:key="list_mtk_low_latency_mode"
+            android:title="@string/title_mtk_low_latency_mode"
+            android:dialogMessage="@string/summary_mtk_low_latency_mode"
+            android:entries="@array/mtk_low_latency_mode_names"
+            android:entryValues="@array/mtk_low_latency_mode_values"
+            android:defaultValue="auto" />
+        <com.limelight.preferences.MaterialSwitchPreference
+            android:key="checkbox_immediate_release"
+            android:title="@string/title_immediate_release"
+            android:dialogMessage="@string/summary_immediate_release"
+            android:defaultValue="false" />
+        <com.limelight.preferences.MaterialSwitchPreference
+            android:key="checkbox_fast_vsync"
+            android:title="@string/title_fast_vsync"
+            android:dialogMessage="@string/summary_fast_vsync"
+            android:defaultValue="false" />
+        <Preference
+            android:key="reset_vendor_key_hangs"
+            android:title="@string/title_reset_vendor_key_hangs"
+            android:persistent="false" />
     </PreferenceCategory>
 
     <!-- Debug: settings whose default is right for nearly everyone, kept for troubleshooting. -->

@@ -54,7 +54,7 @@ final class StreamSettingsChrome {
     // Kept by a reset: the language is applied by the OS, the others are actions
     private static final List<String> RESET_EXCLUDED_KEYS = Arrays.asList(
             PreferenceConfiguration.LANGUAGE_PREF_STRING, "export_latency_csv", "about_app", "check_updates_now",
-            "gpu_driver", StreamSettings.COLOR_LUT_KEY);
+            "gpu_driver", StreamSettings.COLOR_LUT_KEY, StreamSettings.RESET_VENDOR_KEY_HANGS_KEY);
 
     private final StreamSettings activity;
     com.limelight.console.PageChrome chrome;
@@ -393,6 +393,7 @@ final class StreamSettingsChrome {
                 .remove(PreferenceConfiguration.DISABLE_HEVC_LOW_LATENCY_PREF_STRING)
                 .commit();
         PreferenceMigrations.retireUnusedPrefs(prefs);
+        com.limelight.binding.video.VendorKeyHangs.clear(context);
         PreferenceManager.setDefaultValues(context, R.xml.preferences, true);
         // Reset global defaults only; keep legacy PC profiles from re-running one-time migration.
         PreferenceMigrations.migrateToNativeDefaults(prefs, PreferenceResolution.nativeResolution(context),

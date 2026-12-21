@@ -1157,4 +1157,18 @@
     <string name="controller_studio_rumble_test">Test rumble</string>
     <string name="controller_studio_rumble_visual_only">Test rumble (visual only)</string>
     <string name="controller_studio_rumble_unsupported_a11y">Test rumble. Connected controller does not support rumble; plays visual preview only.</string>
+    <string name="full_range_vulkan_switched_mediatek">The decoder dropped full color range. Switched to Vulkan, which turns off MediaTek low-latency keys and can add delay; turn off Full color range to keep low latency.</string>
+    <string name="vendor_keys_dropped_after_hang_notice">Vendor low-latency keys were skipped after an earlier hang on this decoder. Reset them in Settings &gt; Advanced &gt; Compatibility to try again.</string>
+    <string name="title_reset_vendor_key_hangs">Retry decoder low-latency keys</string>
+    <string name="summary_reset_vendor_key_hangs">Skipped after an earlier hang: %1$s. Select to clear and try again on the next stream.</string>
+    <string name="toast_vendor_key_hangs_reset">Decoder low-latency keys will be retried on the next stream</string>
+    <string name="title_mtk_low_latency_mode">MediaTek decoder tuning</string>
+    <string name="summary_mtk_low_latency_mode">Auto keeps the standard MediaTek low-latency preset. Boost adds extra low-latency aliases and priority 0, which may cut delay further or stall some decoders; Off skips the preset.</string>
+    <string name="mtk_low_latency_auto">Auto</string>
+    <string name="mtk_low_latency_boost">Boost</string>
+    <string name="mtk_low_latency_off">Off</string>
+    <string name="title_immediate_release">Immediate frame release</string>
+    <string name="summary_immediate_release">Applies to Lowest latency direct output without Bluetooth A/V sync offset and overrides Fast V-Sync. Releases decoded frames immediately without a vsync timestamp. Lowers hold delay on some TVs, but may add judder or disable display-render callbacks.</string>
+    <string name="title_fast_vsync">Fast V-Sync</string>
+    <string name="summary_fast_vsync">Applies to Lowest latency direct output when stream FPS matches the display. Uses a cooperative pacing loop instead of Choreographer to steady motion and drain queued frames, with slightly more CPU wake and up to two frames of delay.</string>
 </resources>

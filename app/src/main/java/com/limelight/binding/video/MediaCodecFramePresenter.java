@@ -61,6 +61,11 @@ final class MediaCodecFramePresenter {
 
     private volatile PacingPolicyCache pacingPolicyCache;
     private volatile DropQueuedCache dropQueuedCache;
+    private volatile boolean streamOverridesResolved;
+    private volatile boolean cachedImmediateReleaseActive;
+    private volatile boolean cachedImmediateReleaseZero;
+    private volatile boolean cachedFastVsyncEnabled;
+    private boolean nanoPacerActive;
     private boolean lastResidencyShouldDrop;
 
     // Guarded by synchronized (displayQueue).
@@ -130,8 +135,23 @@ final class MediaCodecFramePresenter {
         return dropQueued;
     }
 
+    void resolveStreamOverrides() {
+        String immediateOverride = MediaCodecHelper.debugProperty("immediate_release");
+        boolean prefImmediate = r.prefs != null && r.prefs.immediateRelease;
+        boolean prefFastVsync = r.prefs != null && r.prefs.fastVsync;
+        cachedImmediateReleaseActive = "zero".equals(immediateOverride)
+                || "bool".equals(immediateOverride)
+                || (immediateOverride.isEmpty() && prefImmediate);
+        cachedImmediateReleaseZero = "zero".equals(immediateOverride)
+                || (immediateOverride.isEmpty() && prefImmediate);
+        cachedFastVsyncEnabled = MediaCodecHelper.debugSwitch("fast_vsync", prefFastVsync);
+        streamOverridesResolved = true;
+    }
+
     void resetAccumulators() {
         lastResidencyShouldDrop = false;
+        r.nanoPacer.reset();
+        nanoPacerActive = false;
         PacingCadenceGuard.resetAccumulators(r.debt, r.residency, null);
         synchronized (displayQueue) {
             PacingCadenceGuard.resetAccumulators(null, null, displayQueue);
@@ -208,9 +228,10 @@ final class MediaCodecFramePresenter {
         synchronized (r.codecRecoveryMonitor) {
             if (r.stopping) return;
             r.wantVulkan = r.rebuildForVulkan = true;
+            r.fullRangeVulkanPending = true;
+            r.fullRangeVulkanActive = false;
             r.codecRecoveryAttempts = 0;
             LimeLog.warning("Decoder " + r.telemetry.decoderName() + " " + reason + "; switching this stream to the Vulkan renderer");
-            r.vulkanHelper.notifyFullRange(R.string.full_range_vulkan_switched);
             r.session.requestRestart("full color range on Vulkan");
         }
     }
@@ -428,15 +449,65 @@ final class MediaCodecFramePresenter {
         if (scheduled) {
             lastPtsUs = r.vsyncPacer.releaseScheduled(lastIndex, lastPtsUs, drained > 0);
         } else {
+            if (!streamOverridesResolved) {
+                resolveStreamOverrides();
+            }
+            boolean directLowestLatency = r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY
+                    && !r.hostFrameTimes && !r.prefs.vrr && r.upscaler == null && r.vulkanRenderer == null;
+            // Opt-in GPU Raw immediate release (or debug.nightjar.immediate_release=zero|bool|off)
+            // applies only to direct Lowest latency without a Bluetooth A/V sync offset, and takes
+            // precedence over Fast V-Sync so it never silently bypasses other pacing or A/V policies.
+            boolean immediateActive = directLowestLatency && cachedImmediateReleaseActive
+                    && AvSyncOffset.appliedOffsetMs() == 0;
+            boolean immediateZero = cachedImmediateReleaseZero;
+            boolean fastVsyncActive = !immediateActive && directLowestLatency && !exceedsRefresh
+                    && outIndex != MediaCodec.INFO_OUTPUT_FORMAT_CHANGED && cachedFastVsyncEnabled;
+            boolean fastVsyncPaced = false;
+            if (fastVsyncActive) {
+                float streamHz = r.streamFrameRateMilliHz > 0 ? r.streamFrameRateMilliHz / 1000f : r.refreshRate;
+                float displayHz = r.vsyncIntervalNs > 0 ? (float) (1e9 / r.vsyncIntervalNs)
+                        : (r.outputDisplay != null ? r.outputDisplay.getRefreshRate() : r.refreshRate);
+                r.nanoPacer.updatePacingMode(true, streamHz, displayHz);
+                if (r.nanoPacer.isOneToOne()) {
+                    nanoPacerActive = true;
+                    r.nanoLatest.index = lastIndex;
+                    r.nanoLatest.ptsUs = lastPtsUs;
+                    r.nanoLatest.flags = info.flags;
+                    r.nanoLatest.dequeueNs = r.nowNs();
+                    r.nanoLatest.formatChanged = false;
+                    r.nanoLatest.paced = false;
+                    int remainingDrain = FramePacingPolicy.MAX_OUTPUT_DRAIN - drained;
+                    long remainingBudgetNs = r.vsyncPacer.remainingOutputDrainBudgetNs(
+                            r.elapsedNs() - outputDrainStartNs, r.streamFrameRateMilliHz);
+                    int extra = r.nanoPacer.waitAndDrainLatest(
+                            info, r.nanoLatest, nanoPacerCallbacks, remainingDrain, remainingBudgetNs);
+                    r.numFramesOut += extra;
+                    lastIndex = r.nanoLatest.index;
+                    lastPtsUs = r.nanoLatest.ptsUs;
+                    if (r.nanoLatest.formatChanged) {
+                        outIndex = MediaCodec.INFO_OUTPUT_FORMAT_CHANGED;
+                    }
+                    fastVsyncPaced = r.nanoLatest.paced;
+                } else {
+                    nanoPacerActive = false;
+                }
+            } else if (nanoPacerActive) {
+                r.nanoPacer.reset();
+                nanoPacerActive = false;
+            }
             long releaseNs = r.nowNs();
             // After skipping a burst, keep the one remaining picture. The pacer
             // still owns timestamp ordering and any explicit fractional holds.
             boolean caughtUp = drained > 0 && r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY &&
                     !r.hostFrameTimes && !r.prefs.vrr && r.upscaler == null;
-            boolean displayQueueDrop = !exceedsRefresh && !caughtUp && displayQueueDropDue(releaseNs);
+            boolean displayQueueDrop = !immediateActive && !fastVsyncPaced && !exceedsRefresh && !caughtUp
+                    && displayQueueDropDue(releaseNs);
             long displayAtNs;
             long handoffAtNs;
-            if (r.hostFrameTimes && (exceedsRefresh ||
+            if (immediateActive || fastVsyncPaced) {
+                displayAtNs = releaseNs;
+                handoffAtNs = releaseNs;
+            } else if (r.hostFrameTimes && (exceedsRefresh ||
                     (r.prefs.framePacing != PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS &&
                      r.prefs.framePacing != PreferenceConfiguration.FRAME_PACING_CAP_FPS))) {
                 // Real VRR / PC frame times: pace on the host frame clock without quantizing to a
@@ -462,12 +533,15 @@ final class MediaCodecFramePresenter {
             if (displayQueueDrop) {
                 dropForDisplayQueue(lastIndex, releaseNs);
                 shown = false;
+            } else if (immediateActive) {
+                countRenderRelease(lastIndex, releaseNs, handoffAtNs, releaseNs);
+                releaseOutputFrameImmediate(lastIndex, immediateZero);
             } else {
                 countRenderRelease(lastIndex, releaseNs, handoffAtNs, displayAtNs);
                 releaseOutputFrame(lastIndex, displayAtNs);
                 // A codec handoff may block past the latch. Report the time the frame was
                 // ready to submit, before that wait, just as on the Choreographer path.
-                if (!exceedsRefresh) r.vsyncPacer.reportPhaseSlack(releaseNs);
+                if (!exceedsRefresh && !fastVsyncPaced) r.vsyncPacer.reportPhaseSlack(releaseNs);
             }
         }
         // Artemis counts the frame it presents. Its decode time ended when the
@@ -604,6 +678,40 @@ final class MediaCodecFramePresenter {
             r.frameLatencyStats.onOutputHandedOff(index, releaseNs, handoffAtNs, releaseTimestampNs, reportsRenderTimes());
         } else {
             r.frameLatencyStats.onOutputReleased(index, releaseNs, rendersOnRelease(), reportsRenderTimes());
+        }
+    }
+
+    private final NanoPacer.OutputCallbacks nanoPacerCallbacks = new NanoPacer.OutputCallbacks() {
+        @Override public int nextOutputIndex(BufferInfo out, int timeoutUs) {
+            if (r.asyncMode.isActive()) {
+                return r.asyncMode.pollPendingOutput(out);
+            }
+            return r.videoDecoder.dequeueOutputBuffer(out, timeoutUs);
+        }
+
+        @Override public void releaseOutputBuffer(int index, boolean render) {
+            if (!render) {
+                r.frameLatencyStats.onOutputDropped(index, "fast_vsync", r.nowNs(), reportsRenderTimes());
+            }
+            r.videoDecoder.releaseOutputBuffer(index, render);
+        }
+
+        @Override public void onDequeued(long presentationTimeUs, long dequeueNs) {
+            long outNs = r.asyncMode.isActive() ? r.asyncMode.outputNsForPolled(r.nanoLatest.index, dequeueNs) : dequeueNs;
+            noteDecoderOutput(r.nanoLatest.index, presentationTimeUs, outNs);
+        }
+
+        @Override public boolean shouldStop() {
+            return r.stopping || r.codecRecoveryType.get() != MediaCodecDecoderRenderer.CR_RECOVERY_TYPE_NONE;
+        }
+    };
+
+    private void releaseOutputFrameImmediate(int index, boolean zeroTimestamp) {
+        if (zeroTimestamp) {
+            // Opt-in GPU Raw immediate release: bypasses future vsync timestamp gating.
+            r.videoDecoder.releaseOutputBuffer(index, 0L);
+        } else {
+            r.videoDecoder.releaseOutputBuffer(index, true);
         }
     }
 

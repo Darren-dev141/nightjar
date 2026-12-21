@@ -153,6 +153,14 @@ final class MediaCodecLowLatencyOptions {
     static boolean setDecoderLowLatencyOptions(MediaFormat videoFormat, MediaCodecInfo decoderInfo, int tryNumber,
                                                boolean lowLatency, boolean vendorLowLatency, boolean performanceHints,
                                                int hevcLowLatencyMode, boolean logOverrides) {
+        return setDecoderLowLatencyOptions(videoFormat, decoderInfo, tryNumber, lowLatency, vendorLowLatency,
+                performanceHints, hevcLowLatencyMode, PreferenceConfiguration.MTK_LOW_LATENCY_AUTO, logOverrides);
+    }
+
+    /** As above with explicit MediaTek tuning mode ({@link PreferenceConfiguration#MTK_LOW_LATENCY_AUTO}..OFF). */
+    static boolean setDecoderLowLatencyOptions(MediaFormat videoFormat, MediaCodecInfo decoderInfo, int tryNumber,
+                                               boolean lowLatency, boolean vendorLowLatency, boolean performanceHints,
+                                               int hevcLowLatencyMode, int mtkLowLatencyMode, boolean logOverrides) {
         // Options here should be tried in the order of most to least risky. The decoder will use
         // the first MediaFormat that doesn't fail in configure().
 
@@ -172,7 +180,15 @@ final class MediaCodecLowLatencyOptions {
                         ": if video updates about once a second, set HEVC low-latency flags to Auto (erratum 22)");
             }
         }
-        boolean useVendorOptions = vendorLowLatency && !disableLowLatency;
+        boolean isMediaTek = MediaCodecHelper.isMediaTekDecoder(decoderInfo.getName());
+        String mtkPreset = isMediaTek ? MediaCodecHelper.debugProperty("mtk_preset") : "";
+        boolean mtkBoost = isMediaTek && mtkLowLatencyMode == PreferenceConfiguration.MTK_LOW_LATENCY_BOOST;
+        boolean mtkPresetOff = isMediaTek && ("off".equals(mtkPreset)
+                || (mtkPreset.isEmpty() && mtkLowLatencyMode == PreferenceConfiguration.MTK_LOW_LATENCY_OFF));
+        boolean useVendorOptions = vendorLowLatency && !disableLowLatency && !mtkPresetOff;
+        if (logOverrides && tryNumber == 0 && isMediaTek && !mtkPreset.isEmpty()) {
+            LimeLog.info("debug.nightjar.mtk_preset=" + mtkPreset + " on " + decoderInfo.getName());
+        }
         // Keep this exception local to Dolby Vision configuration. Disabling vendor keys
         // after a hang must also restore the generic priority hint instead of the top rate.
         boolean qualcomm = VendorLowLatencyKeys.isQualcommDecoder(decoderInfo.getName()) ||
@@ -209,12 +225,14 @@ final class MediaCodecLowLatencyOptions {
             // count as another optional tuning attempt, so configure failures still terminate.
             setNewOption |= !requiredVdec || tryNumber == 0;
         }
-        else if (useVendorOptions && tryNumber < 1 &&
+        else if (useVendorOptions && tryNumber < (mtkBoost ? 2 : 1) &&
                 decoderInfo.getName().toLowerCase(Locale.ROOT).startsWith("c2.mtk") &&
-                !VendorLowLatencyKeys.isMediaTekAv1(mime, decoderInfo.getName())) {
+                !VendorLowLatencyKeys.isMediaTekAv1(mime, decoderInfo.getName()) &&
+                MediaCodecHelper.debugSwitch("mtk_vdec_ll", true)) {
             // Try 0 automatic MediaTek Codec2 AVC/HEVC probe (retired opt-in toggle); protected by
             // configure fallback on try >= 1 and VendorKeyHangs per-(decoder, mime, build) quarantine.
             // Excluded on MediaTek AV1 / AV1 Dolby Vision where only MEDIATEK_AV1 switches apply.
+            // Opt-in Boost mode keeps it on try 1 as Artemide's fallback does.
             videoFormat.setInteger("vdec-lowlatency", 1);
             setNewOption = true;
         }
@@ -230,6 +248,9 @@ final class MediaCodecLowLatencyOptions {
                     MediaCodecHelper.isDecoderInList(MediaCodecCapabilities.mediaTekDecoderPrefixes, decoderInfo.getName()));
             if (rateOnly || decoderSupportsMaxOperatingRate(qualcomm)) {
                 videoFormat.setInteger(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE);
+                if (isMediaTek && useVendorOptions && MediaCodecHelper.debugSwitch("mtk_priority", mtkBoost)) {
+                    videoFormat.setInteger(MediaFormat.KEY_PRIORITY, 0);
+                }
                 setNewOption = true;
             }
             else if (useVendorOptions && tryNumber < 1 &&
@@ -276,8 +297,25 @@ final class MediaCodecLowLatencyOptions {
         // Experimental: we have no MediaTek device to run the preset on.
         if (useVendorOptions && tryNumber < 2 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 MediaCodecHelper.isDecoderInList(MediaCodecCapabilities.mediaTekDecoderPrefixes, decoderInfo.getName())) {
-            for (Map.Entry<String, Integer> key : VendorLowLatencyKeys.mediaTekKeys(tryNumber, mime, decoderInfo.getName()).entrySet()) {
+            boolean av1 = VendorLowLatencyKeys.isMediaTekAv1(mime, decoderInfo.getName());
+            Map<String, Integer> mtkKeys;
+            if ("full".equals(mtkPreset) && !av1) {
+                mtkKeys = VendorLowLatencyKeys.MEDIATEK;
+            } else if ("switches".equals(mtkPreset)) {
+                mtkKeys = VendorLowLatencyKeys.MEDIATEK_AV1;
+            } else if (("ull".equals(mtkPreset) || (mtkPreset.isEmpty() && mtkBoost)) && !av1) {
+                mtkKeys = VendorLowLatencyKeys.MEDIATEK_ULL;
+            } else {
+                mtkKeys = VendorLowLatencyKeys.mediaTekKeys(tryNumber, mime, decoderInfo.getName());
+            }
+            for (Map.Entry<String, Integer> key : mtkKeys.entrySet()) {
                 videoFormat.setInteger(key.getKey(), key.getValue());
+            }
+            // Generic low-latency aliases from derflacco's Artemide_Experimental_Async try 0.
+            // Opt-in behind Boost mode (or debug.nightjar.mtk_generic_ll=1 for A/B sweeps).
+            if (tryNumber == 0 && MediaCodecHelper.debugSwitch("mtk_generic_ll", mtkBoost)) {
+                videoFormat.setInteger("media.low-latency.enable", 1);
+                videoFormat.setInteger("vendor.low-latency.enable", 1);
             }
             setNewOption = true;
         }
@@ -487,13 +525,14 @@ final class MediaCodecLowLatencyOptions {
         List<String> keys = new ArrayList<>(VendorLowLatencyKeys.KNOWN.keySet());
         keys.add(0, MediaFormat.KEY_LOW_LATENCY);
         keys.add(1, "vdec-lowlatency");
+        keys.add("media.low-latency.enable");
         keys.add("vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-rdy");
         for (String key : VendorLowLatencyKeys.TEGRA.keySet()) {
             if (!keys.contains(key)) {
                 keys.add(key);
             }
         }
-        for (String key : VendorLowLatencyKeys.MEDIATEK.keySet()) {
+        for (String key : VendorLowLatencyKeys.MEDIATEK_ULL.keySet()) {
             if (!keys.contains(key)) {
                 keys.add(key);
             }
@@ -540,8 +579,15 @@ final class MediaCodecLowLatencyOptions {
     static List<String> vendorAddedKeys(List<String> configured, MediaFormat keyless, MediaCodecInfo decoderInfo,
                                         int tryNumber, boolean lowLatency, boolean performanceHints,
                                         int hevcLowLatencyMode, List<String> vendorParams) {
+        return vendorAddedKeys(configured, keyless, decoderInfo, tryNumber, lowLatency, performanceHints,
+                hevcLowLatencyMode, PreferenceConfiguration.MTK_LOW_LATENCY_AUTO, vendorParams);
+    }
+
+    static List<String> vendorAddedKeys(List<String> configured, MediaFormat keyless, MediaCodecInfo decoderInfo,
+                                        int tryNumber, boolean lowLatency, boolean performanceHints,
+                                        int hevcLowLatencyMode, int mtkLowLatencyMode, List<String> vendorParams) {
         setDecoderLowLatencyOptions(keyless, decoderInfo, tryNumber, lowLatency, false, performanceHints,
-                hevcLowLatencyMode, false);
+                hevcLowLatencyMode, mtkLowLatencyMode, false);
         List<String> added = new ArrayList<>(configured);
         added.removeAll(requestedTuningKeys(keyless, vendorParams));
         return added;

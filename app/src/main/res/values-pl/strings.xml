@@ -1106,4 +1106,18 @@
     <string name="controller_studio_rumble_test">Testuj wibracje</string>
     <string name="controller_studio_rumble_visual_only">Testuj wibracje (tylko wizualnie)</string>
     <string name="controller_studio_rumble_unsupported_a11y">Testuj wibracje. Podłączony kontroler nie obsługuje wibracji; odtwarzany jest tylko podgląd wizualny.</string>
+    <string name="full_range_vulkan_switched_mediatek">Dekoder pominął pełny zakres. Przełączono na Vulkan, co wyłącza klucze niskiego opóźnienia MediaTek i może zwiększyć opóźnienie; wyłącz Pełny zakres kolorów, aby zachować niskie opóźnienie.</string>
+    <string name="vendor_keys_dropped_after_hang_notice">Klucze niskiego opóźnienia producenta zostały pominięte po wcześniejszym zawieszeniu tego dekodera. Zresetuj je w Ustawienia &gt; Zaawansowane &gt; Zgodność, aby spróbować ponownie.</string>
+    <string name="title_reset_vendor_key_hangs">Ponów klucze niskiego opóźnienia dekodera</string>
+    <string name="summary_reset_vendor_key_hangs">Pominięte po wcześniejszym zawieszeniu: %1$s. Wybierz, aby wyczyścić i spróbować ponownie w następnym strumieniu.</string>
+    <string name="toast_vendor_key_hangs_reset">Klucze niskiego opóźnienia dekodera zostaną ponowione w następnym strumieniu</string>
+    <string name="title_mtk_low_latency_mode">Strojenie dekodera MediaTek</string>
+    <string name="summary_mtk_low_latency_mode">Auto zachowuje standardowy profil MediaTek. Boost dodaje dodatkowe klucze niskiego opóźnienia i priorytet 0, co może zmniejszyć opóźnienie lub zawiesić część dekoderów; Wył. pomija profil.</string>
+    <string name="mtk_low_latency_auto">Auto</string>
+    <string name="mtk_low_latency_boost">Boost</string>
+    <string name="mtk_low_latency_off">Wył.</string>
+    <string name="title_immediate_release">Natychmiastowe wyświetlanie klatek</string>
+    <string name="summary_immediate_release">Dotyczy bezpośredniego wyjścia o najniższym opóźnieniu bez korekty A/V Bluetooth i ma pierwszeństwo przed Szybkim V-Sync. Wyświetla zdekodowane klatki natychmiast bez znacznika czasu V-Sync. Zmniejsza opóźnienie na części telewizorów, ale może powodować szarpanie lub wyłączyć powiadomienia wyświetlania.</string>
+    <string name="title_fast_vsync">Szybki V-Sync</string>
+    <string name="summary_fast_vsync">Dotyczy bezpośredniego wyjścia o najniższym opóźnieniu, gdy FPS strumienia zgadza się z ekranem. Używa pętli kooperacyjnej zamiast Choreographer do stabilizacji ruchu i opróżniania kolejki, kosztem nieco większego obciążenia CPU i do dwóch klatek opóźnienia.</string>
 </resources>

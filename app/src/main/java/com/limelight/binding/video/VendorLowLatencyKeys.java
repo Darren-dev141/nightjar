@@ -22,6 +22,8 @@ final class VendorLowLatencyKeys {
     static final Map<String, Integer> MEDIATEK;
     // The MediaTek preset for the first configure try: the same keys with shorter queues and waits, no preload.
     static final Map<String, Integer> MEDIATEK_SHORT;
+    // The MediaTek preset with vendor.mtk.vdec.ultra-low-latency=1 for opt-in A/B runs only (debug.nightjar.mtk_preset=ull).
+    static final Map<String, Integer> MEDIATEK_ULL;
     // The MediaTek preset for AV1: the low-latency, boost and clock switches only, no queue,
     // wait or preload keys.
     static final Map<String, Integer> MEDIATEK_AV1;
@@ -139,6 +141,10 @@ final class VendorLowLatencyKeys {
         mtkShort.put("vendor.mtk.vdec.input.max.queue.depth", 2);
         mtkShort.put("vendor.mtk.vdec.output.max.queue.depth", 2);
         MEDIATEK_SHORT = Collections.unmodifiableMap(mtkShort);
+
+        Map<String, Integer> mtkUll = new LinkedHashMap<>(mtkShort);
+        mtkUll.put("vendor.mtk.vdec.ultra-low-latency", 1);
+        MEDIATEK_ULL = Collections.unmodifiableMap(mtkUll);
 
         // Moonlight X (MoreOrLessSoftware's mlsoft-x branch, GPL-3.0) sends all three to every
         // Exynos decoder, H.264, HEVC and AV1: the low-latency switch, the shortest output queue
