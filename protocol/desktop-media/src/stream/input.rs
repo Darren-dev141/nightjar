@@ -280,9 +280,8 @@ impl Streaming {
 
     #[cfg(target_os = "ios")]
     fn follows_pointer(&self) -> bool {
-        self.facts.text_input
-            && self.settings.keyboard_follows_text_fields
-            && text_field::request(true, &self.plan.info.capabilities).field_rect
+        // Legacy Duo also needs a tap to confirm a notice without geometry.
+        self.facts.text_input && self.settings.keyboard_follows_text_fields
     }
 
     fn handle_event(
@@ -456,7 +455,7 @@ impl Streaming {
                                 self.text_field.relative_mouse(
                                     kind,
                                     b.which,
-                                    self.direct_motion.counts(),
+                                    direct_motion::click_motion(event, self.direct_motion.counts()),
                                 );
                             }
                             reconcile_sent_press(
@@ -519,7 +518,10 @@ impl Streaming {
                         if self.absolute {
                             let map = self.pointer_map(window, renderer);
                             self.text_field.mouse(kind, b.which, b.x, b.y, &map);
-                            if b.down {
+                            if b.down
+                                && text_field::request(true, &self.plan.info.capabilities)
+                                    .field_rect
+                            {
                                 // The picture can pan under a stationary pointer.
                                 self.send_absolute_position(map.reference(b.x, b.y));
                             }
@@ -527,7 +529,7 @@ impl Streaming {
                             self.text_field.relative_mouse(
                                 kind,
                                 b.which,
-                                self.direct_motion.counts(),
+                                direct_motion::click_motion(event, self.direct_motion.counts()),
                             );
                         }
                     }

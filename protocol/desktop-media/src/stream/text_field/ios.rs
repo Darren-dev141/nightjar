@@ -33,7 +33,7 @@ pub(super) struct IosFocus {
 enum Source {
     Pen(SDL_PenID),
     Mouse(SDL_MouseID),
-    RelativeMouse(SDL_MouseID, (u64, u64)),
+    RelativeMouse(SDL_MouseID, (u16, u64)),
 }
 
 struct Press {
@@ -160,7 +160,7 @@ impl TextField {
 
     /// Captured movement has no absolute target. Either the SDL filter or
     /// the event loop may have sent a drag between the two button events.
-    pub fn relative_mouse(&mut self, kind: SDL_EventType, id: SDL_MouseID, moves: (u64, u64)) {
+    pub fn relative_mouse(&mut self, kind: SDL_EventType, id: SDL_MouseID, moves: (u16, u64)) {
         let source = Source::RelativeMouse(id, moves);
         if kind == SDL_EVENT_MOUSE_BUTTON_UP
             && self.ios.press.as_ref().is_some_and(|p| {

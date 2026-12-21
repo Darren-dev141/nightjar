@@ -49,6 +49,10 @@ const QUEUED_PAD: u32 = 0x4E4A_5150;
 const BARRIER: u32 = 0x4E4A_4252;
 /// Marks a key, click or wheel turn the filter sent: the main loop keeps its state, sends nothing.
 const SENT: u32 = 0x4E4A_534E;
+/// iOS uses the low 16 bits for the number of moves at the moment the
+/// filter sent the button. The loop can receive both edges after a drag.
+#[cfg(any(target_os = "ios", test))]
+const SENT_CLICK: u32 = 0x4E4B_0000;
 /// Marks a controller event the filter applied that asks the main loop to act, plus the action's
 /// place in [`ACTIONS`]; it holds later events back like [`QUEUED`].
 const ACTED: u32 = 0x4E4A_4100;
@@ -800,7 +804,14 @@ unsafe fn route_with_now<I: InputSink>(
             if sent.is_some() {
                 shared.human_input_epoch.fetch_add(1, Ordering::Release);
                 shared.sent_input.fetch_add(1, Ordering::Relaxed);
-                mark(event, SENT, None);
+                let stamp = SENT;
+                #[cfg(any(target_os = "ios", test))]
+                let stamp = if kind == SDL_EVENT_MOUSE_WHEEL {
+                    stamp
+                } else {
+                    SENT_CLICK | u32::from(shared.sent_direct.load(Ordering::Relaxed) as u16)
+                };
+                mark(event, stamp, None);
             } else {
                 mark(event, ORDERED, Some(&shared.ordered));
             }
@@ -944,7 +955,26 @@ fn release(ordered: &AtomicU32, queued: &AtomicU32, queued_pads: &AtomicU32, eve
 /// nothing.
 pub fn sent(event: &SDL_Event) -> bool {
     // SAFETY: every event starts with the common header.
-    unsafe { event.common.reserved == SENT }
+    let mark = unsafe { event.common.reserved };
+    #[cfg(any(target_os = "ios", test))]
+    if mark & 0xFFFF_0000 == SENT_CLICK {
+        return true;
+    }
+    mark == SENT
+}
+
+/// Ordered clicks hold back direct motion until dispatched. Filtered
+/// clicks instead carry the move counter sampled before SDL queued them.
+#[cfg(any(target_os = "ios", test))]
+pub(super) fn click_motion(event: &SDL_Event, (direct, queued): (u64, u64)) -> (u16, u64) {
+    // SAFETY: every event starts with the common header.
+    let mark = unsafe { event.common.reserved };
+    let moves = if mark & 0xFFFF_0000 == SENT_CLICK {
+        mark as u16
+    } else {
+        direct as u16
+    };
+    (moves, queued)
 }
 
 /// The action of a controller event the filter applied; the main loop only acts on it.
@@ -1842,6 +1872,49 @@ mod sc26_warp_echo_tests {
             ..Default::default()
         };
         ev
+    }
+
+    #[test]
+    fn captured_drag_keeps_its_motion_between_button_events_queued_during_a_present() {
+        let shared = test_shared(true);
+        lock(&shared.frozen).rules = Some(Rules {
+            clicks: Some(ClickRules { nav_buttons: true }),
+            ..Default::default()
+        });
+        let mouse = SDL_MouseID(7);
+        let button = |down| SDL_Event {
+            button: SDL_MouseButtonEvent {
+                r#type: if down {
+                    SDL_EVENT_MOUSE_BUTTON_DOWN
+                } else {
+                    SDL_EVENT_MOUSE_BUTTON_UP
+                },
+                which: mouse,
+                button: SDL_BUTTON_LEFT as u8,
+                down,
+                ..Default::default()
+            },
+        };
+        let mut press = button(true);
+        let mut drag = motion_event(mouse, 1.0, 0.0, 1.0, 0.0);
+        let mut release = button(false);
+        // SAFETY: each SDL event has its matching union member initialized.
+        unsafe {
+            assert!(route_with_now(&shared, &mut press, Instant::now));
+            assert!(!route_with_now(&shared, &mut drag, Instant::now));
+            assert!(route_with_now(&shared, &mut release, Instant::now));
+        }
+        assert!(sent(&press) && sent(&release));
+        let after = (shared.sent_direct.load(Ordering::Relaxed), 0);
+        assert_eq!(click_motion(&press, after), (0, 0));
+        assert_eq!(click_motion(&release, after), (1, 0));
+
+        lock(&shared.frozen).rules = None;
+        let mut queued = button(true);
+        // SAFETY: the button is a valid SDL mouse button event.
+        assert!(unsafe { route_with_now(&shared, &mut queued, Instant::now) });
+        assert!(!sent(&queued));
+        assert_eq!(click_motion(&queued, (1, 2)), (1, 2));
     }
 
     #[test]

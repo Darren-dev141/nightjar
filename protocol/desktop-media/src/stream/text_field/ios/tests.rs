@@ -223,6 +223,30 @@ fn trackpad_reopens_only_after_a_single_click_from_the_touch_engine() {
 }
 
 #[test]
+fn legacy_duo_accepts_a_native_mouse_or_pen_click_without_a_synthetic_finger() {
+    let mut f = TextField::default();
+    let n = notice(NoticeKind::Raise, InputType::Text);
+    for kind in [SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP] {
+        f.relative_mouse(kind, SDL_MouseID(7), (0, 0));
+    }
+    f.notice_ios(&n, true, false);
+    assert!(f.is_focused());
+    f.put_away();
+    let rect = SDL_FRect {
+        x: 0.0,
+        y: 0.0,
+        w: 640.0,
+        h: 480.0,
+    };
+    for kind in [SDL_EVENT_PEN_DOWN, SDL_EVENT_PEN_UP] {
+        f.pen(kind, SDL_PenID(1), (200.0, 100.0), rect, (640, 480));
+    }
+    f.ios.tap.as_mut().unwrap().0 -= SETTLED;
+    f.settle();
+    assert!(f.is_focused());
+}
+
+#[test]
 fn captured_click_accepts_a_raise_and_reopens_a_dismissed_field_but_ignores_drags() {
     let mut f = TextField::default();
     let mouse = SDL_MouseID(7);
