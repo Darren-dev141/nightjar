@@ -32,8 +32,11 @@ jobs:
 
           run = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["workflow_run"]
           ref = run["head_branch"] or ""
-          if not ((run["event"] == "workflow_dispatch" and ref == "main") or
-                  (run["event"] == "push" and re.fullmatch(r"v\d+\.\d+\.\d+", ref))):
+          version_tag = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?")
+          tag = version_tag.fullmatch(ref)
+          is_rc = bool(tag and tag.group(1))
+          if not ((run["event"] == "workflow_dispatch" and (ref == "main" or is_rc)) or
+                  (run["event"] == "push" and tag and not is_rc)):
               raise SystemExit(0)
 
           def api(path, *args):
@@ -60,6 +63,15 @@ jobs:
               annotations = api(f"check-runs/{job['id']}/annotations")
               if not any(a["message"].startswith("The job was not acquired by Runner of type hosted")
                          for a in annotations):
+                  raise SystemExit(0)
+
+          if is_rc:
+              # rc.yml cancels older builds, but a completed failure can still have a
+              # pending retry. Ignore main dry runs and fail closed if this run aged out.
+              recent = api("actions/workflows/release.yml/runs?per_page=100")["workflow_runs"]
+              latest = max((r for r in recent if version_tag.fullmatch(r["head_branch"] or "")),
+                           key=lambda r: r["run_number"], default=None)
+              if not latest or latest["id"] != run["id"]:
                   raise SystemExit(0)
 
           # Don't race a maintainer's rerun or replay an old completion event.
