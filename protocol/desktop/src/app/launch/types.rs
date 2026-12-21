@@ -36,12 +36,71 @@ pub(crate) fn small_stream(settings: &mut config::Settings) {
     (settings.upscaling, settings.frame_warp) = (config::Upscaling::Bilinear, false);
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChromaRetry {
+    /// The host refused packed color after launch. Explain that refusal once.
+    HostRefused(u64),
+    /// The renderer changed after local fallback. Keep its notice and probe on that renderer.
+    PlainProbe(u64),
+}
+
+/// Match the settings the renderer can actually draw, keeping the saved preference intact.
+// Linux and macOS check for missing GPU features before launch.
+#[cfg(unix)]
+pub(crate) fn plain_planes(
+    mut request: config::Settings,
+    planned: impl FnOnce(&config::Settings) -> bool,
+) -> bool {
+    request.prefer_yuv444 = false;
+    planned(&request)
+}
+
 /// The decoder, formats and whether HEVC Main can try KMS planes.
 pub(crate) type ProbeKey = (Hardware, u32, bool);
 
 pub(crate) fn base_probe_key(hardware: Hardware, wanted: u32, kms_planes: bool) -> ProbeKey {
     let planes = kms_planes && wanted & nightjar_core::sdp::VIDEO_FORMAT_H265 != 0;
     (hardware, wanted, planes)
+}
+
+pub(crate) fn plane_probe_changed(key: ProbeKey, final_planes: bool) -> bool {
+    key.0 != Hardware::None && key != base_probe_key(key.0, key.1, final_planes)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn losing_full_chroma_probes_the_final_hevc_plane_path() {
+    use nightjar_core::sdp::VIDEO_FORMAT_H265;
+    let request = config::Settings {
+        prefer_yuv444: true,
+        upscaling: config::Upscaling::Bilinear,
+        frame_warp: false,
+        ..Default::default()
+    };
+    let gl = |s: &config::Settings| stream::kms_scanout::renderer_work(s).is_none();
+    assert!(!gl(&request));
+    let left_out = full_chroma::gpu_check(&request, |_| Some("OpenGL".into())).unwrap();
+    assert!(left_out);
+    let final_planes = plain_planes(request.clone(), gl);
+    assert!(final_planes);
+    let key = |planes| {
+        base_probe_key(
+            Hardware::Auto(std::ptr::null_mut(), None),
+            VIDEO_FORMAT_H265,
+            planes,
+        )
+    };
+    // Explicit OpenGL probes plain HEVC immediately. Automatic switching off the GPU
+    // after a failed packed probe must discard the incompatible result exactly once.
+    assert!(!plane_probe_changed(key(final_planes), final_planes));
+    assert!(plane_probe_changed(key(false), final_planes));
+    assert!(!plain_planes(
+        config::Settings {
+            frame_warp: true,
+            ..request
+        },
+        gl
+    ));
 }
 
 #[cfg(all(test, target_os = "linux"))]

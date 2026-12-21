@@ -392,9 +392,7 @@ impl VideoDecoder {
         let _ = kms_planes;
         first_opened(order, |backend| {
             #[cfg(target_os = "linux")]
-            if prime_candidate(codec, pictures, backend, kms_planes)
-                && crate::kms::active()
-                && std::env::var("NIGHTJAR_HEVC_DRM_PRIME").as_deref() == Ok("1")
+            if prime_candidate(codec, pictures, backend, kms_planes) && crate::kms::hevc_drm_prime()
             {
                 match Self::open_backend(codec, pictures, backend, 1, true, true) {
                     Ok(video) => return Ok(video),

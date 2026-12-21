@@ -208,6 +208,11 @@ pub fn active() -> bool {
     BACKEND.get() == Some(&Backend::Kms)
 }
 
+/// Opt in to the Raspberry Pi request decoder for eligible HEVC streams.
+pub fn hevc_drm_prime() -> bool {
+    cfg!(target_os = "linux") && active() && std::env::var("NIGHTJAR_HEVC_DRM_PRIME").as_deref() == Ok("1")
+}
+
 /// Whether SDL's cursor can't reach the display: straight to the display on the GPU renderer,
 /// the Vulkan driver holds DRM master, so SDL cannot set the display's cursor plane. The
 /// launcher then draws its pointer itself, and a stream asks the host to keep its cursor in the

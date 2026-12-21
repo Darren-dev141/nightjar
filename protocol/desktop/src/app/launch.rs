@@ -419,7 +419,7 @@ impl App {
             "nightjar: the PC refused full chroma after the launch; starting again without it{}",
             kind.log_suffix()
         );
-        self.full_chroma_off = Some(plan.host_id);
+        self.full_chroma_off = Some(ChromaRetry::HostRefused(plan.host_id));
         // A microphone-only start launches nothing to resume.
         self.launch_ready(plan.host_id, plan.app.id, kind != LaunchKind::MicOnly, kind);
     }
@@ -833,6 +833,11 @@ impl App {
         // Sharper colored text without the GPU renderer starts without it (`full_chroma::decide`), as
         // on a decoder without it; anything else that needs the renderer refuses the stream.
         self.kms_notes.clear();
+        let plain_retry = self.full_chroma_off == Some(ChromaRetry::PlainProbe(host_id));
+        if plain_retry {
+            // Do not switch back to the GPU renderer and invalidate the new plane probe.
+            settings.prefer_yuv444 = false;
+        }
         self.switch_for_stream(&settings);
         // Linux and macOS (unix): check whether the SDL_GPU renderer is available for requested stream features.
         #[cfg(unix)]
@@ -862,7 +867,14 @@ impl App {
                 ..settings.clone()
             };
             match full_chroma::gpu_check(&for_renderer, |need| self.gpu_missing(need)) {
-                Ok(left_out) => (left_out, planes),
+                Ok(true) => {
+                    // Explicit OpenGL leaves 4:4:4 out. Probe the plain stream that will run.
+                    (
+                        true,
+                        plain_planes(for_renderer, |s| kms_planned(s, self.renderer)),
+                    )
+                }
+                Ok(false) => (false, planes),
                 Err(advice) => {
                     let mode = stream::stream_mode(&settings, stream_display_of(self.window));
                     self.start_failed(
@@ -1006,7 +1018,7 @@ impl App {
         }
         // Before the launch: a stream that cannot have sharper colored text starts without it,
         // instead of launching the game and being refused in the handshake.
-        let refused_now = self.full_chroma_off == Some(host_id);
+        let refused_now = self.full_chroma_off == Some(ChromaRetry::HostRefused(host_id));
         let (hardware, size) = (self.hardware(&settings), (settings.width, settings.height));
         // It tries the codec's own 4:4:4 first: what this device decodes of it, and of the plain
         // formats, as a stream without packing has them. Offers follow what the decoder decodes
@@ -1117,16 +1129,41 @@ impl App {
             self.save_hosts();
         }
         // The restart after a refusal decided without full chroma; the next start is a new one.
-        if refused_now {
+        if refused_now || plain_retry {
             self.full_chroma_off = None;
         }
-        self.packed_note = chroma.note;
+        if !plain_retry {
+            self.packed_note = chroma.note;
+        }
         let packed_modes = chroma.modes;
         // If `full_chroma::decide` turned off packed 4:4:4 (for example, 1440p240 exceeding
         // decoder budget), re-evaluate renderer selection so macOS switches back from `"gpu"`
         // to `"metal"` and keeps zero-copy VideoToolbox (`macos_vt_direct`).
         if packed_modes == 0 && !settings.prefer_yuv444 {
             self.switch_for_stream(&settings);
+        }
+        let final_planes = kms_planned(&settings, self.renderer);
+        // Automatic can return to OpenGL after losing 4:4:4. A GPU probe cannot tell
+        // whether PRIME decodes HEVC on the final renderer, and conversely.
+        if !plain_retry
+            && packed_modes == 0
+            && plane_probe_changed(base_key, final_planes)
+            && kms::hevc_drm_prime()
+        {
+            let hardware = self.hardware(&settings);
+            let key = base_probe_key(hardware, base_wanted, final_planes);
+            self.full_chroma_off = Some(ChromaRetry::PlainProbe(host_id));
+            self.decoder_probe(
+                ProbeWork::ColorAndBase {
+                    color: None,
+                    base: Some((key, base_wanted)),
+                    device: self.probe_device(),
+                },
+                hardware,
+                (host_id, app_id, resume, kind),
+                app.name.clone(),
+            );
+            return;
         }
         // Packed full chroma checks its own formats (`stream::packed444::decode_all`, drawn and
         // read back on this thread) and offers the plain ones whatever the decoder check found.
@@ -1185,7 +1222,7 @@ impl App {
             // Both decoders' device: D3D11VA's (`hardware`) and PyroWave's (`gpu_decoder`).
             device: media::DeviceRef::of_device(self.renderer_device()),
             dmabuf: self.dmabuf_import(),
-            kms_planes: kms_planned(&settings, self.renderer),
+            kms_planes: final_planes,
             metal_renderer: sdl::renderer_is(self.renderer, "metal"),
             gpu_renderer: sdl::renderer_is(self.renderer, "gpu"),
             gpu_decoder,

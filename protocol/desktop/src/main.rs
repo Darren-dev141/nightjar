@@ -199,9 +199,8 @@ struct App {
     dock_vrr_checked: bool,
     /// SteamOS BenQ GR10 dock VRR preflight warning (permission or failure), shown non-blockingly.
     dock_vrr_note: Option<String>,
-    /// The PC (by id) refused full chroma after this start's launch: the start made again for it
-    /// runs without it (`full_chroma::decide`).
-    full_chroma_off: Option<u64>,
+    /// Why the pending launch is resuming without full chroma.
+    full_chroma_off: Option<app::ChromaRetry>,
     running: bool,
     autostream: Option<autostream::Autostream>,
     cli: Option<cli::CliLaunch>,
