@@ -202,7 +202,11 @@ impl Listener for EventListener {
     }
 
     fn host_control_messages(&self, messages: &[u16]) {
-        *self.media.control_messages.lock().unwrap_or_else(|p| p.into_inner()) = messages.to_vec();
+        *self
+            .media
+            .control_messages
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = messages.to_vec();
     }
 
     fn stage_failed(&self, stage: Stage, error: i32) {
@@ -380,7 +384,12 @@ fn offered_formats(codec: Codec, hdr: bool) -> u32 {
 
 /// Starts `request` on a worker thread; the result arrives as `Event::StreamStarted`,
 /// `Event::ConfirmReplace`, or `Event::StreamFailed`.
-pub fn start(client: Result<HostClient, String>, request: Request, events: Sender<Event>, interrupt: Interrupt) {
+pub fn start(
+    client: Result<HostClient, String>,
+    request: Request,
+    events: Sender<Event>,
+    interrupt: Interrupt,
+) {
     let session_id = request.session_id;
     let connect_guard = connect_gate().begin_stop();
     let spawn_events = events.clone();
@@ -415,7 +424,13 @@ pub fn start(client: Result<HostClient, String>, request: Request, events: Sende
                     send_event(&events, Event::ConfirmReplace { session_id });
                 }
                 Err(ConnectError::Message(message)) => {
-                    send_event(&events, Event::StreamFailed { session_id, message });
+                    send_event(
+                        &events,
+                        Event::StreamFailed {
+                            session_id,
+                            message,
+                        },
+                    );
                 }
             }
         })
@@ -438,7 +453,20 @@ fn connect(
 ) -> Result<Running, ConnectError> {
     let session_id = request.session_id;
     let client = client?;
-    let settings = &request.options;
+    // A legacy TV (NDL v1, webOS 4 and earlier) decodes H.264 through 1080p60 stereo only;
+    // cap the negotiation itself so explicit settings above that still stream.
+    let mut options = request.options.clone();
+    if crate::ndl::media_path() == crate::ndl::MediaPath::Legacy {
+        options.limit_to_legacy();
+        logf!(
+            "legacy NDL v1 path: negotiating {}x{}@{} H.264 stereo at {} kbps",
+            options.width,
+            options.height,
+            options.fps,
+            options.bitrate_kbps
+        );
+    }
+    let settings = &options;
     // Wait for any previous detached `stop()` to finish tearing down its session and unloading NDL
     // before launching/loading the new stream.
     if !stop_gate().wait_until_idle(interrupt) {
@@ -455,7 +483,9 @@ fn connect(
         .server_info_https()
         .map_err(|e| format!("The PC could not be reached: {e}"))?;
     if !info.paired {
-        return Err("This TV is no longer paired with the PC. Pair it again.".to_owned().into());
+        return Err("This TV is no longer paired with the PC. Pair it again."
+            .to_owned()
+            .into());
     }
     if request.intent.continue_here {
         send_event(
@@ -572,7 +602,11 @@ fn connect(
         audio,
         supported_video_formats: formats,
         client_refresh_rate_x100: (fps * 100) as i32,
-        color_space: if hdr { COLORSPACE_REC_2020 } else { COLORSPACE_REC_709 },
+        color_space: if hdr {
+            COLORSPACE_REC_2020
+        } else {
+            COLORSPACE_REC_709
+        },
         color_range: COLOR_RANGE_LIMITED,
         // Remote input is always encrypted; video stays in the clear as Moonlight's default, which
         // spares the TV's CPU from decrypting tens of megabits a second.
@@ -840,7 +874,10 @@ mod tests {
         assert!(!default_opts.resume_only);
         assert!(default_opts.never_replace);
         assert_eq!(
-            ReplacePolicy { allow: default_intent.confirm_replace }.confirm_replace(false),
+            ReplacePolicy {
+                allow: default_intent.confirm_replace
+            }
+            .confirm_replace(false),
             ConfirmChoice::Rejected
         );
 
@@ -864,9 +901,11 @@ mod tests {
         let replace_opts = launch_flow_options(replace_intent, false);
         assert!(!replace_opts.never_replace);
         assert_eq!(
-            ReplacePolicy { allow: replace_intent.confirm_replace }.confirm_replace(false),
+            ReplacePolicy {
+                allow: replace_intent.confirm_replace
+            }
+            .confirm_replace(false),
             ConfirmChoice::Confirmed
         );
     }
 }
-

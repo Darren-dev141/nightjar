@@ -506,11 +506,18 @@ impl<'a> App<'a> {
         if let Some(overrides) = h.record.app_settings(&app.uuid, app.id) {
             settings = overrides.apply(&settings);
         }
-        let options =
+        let mut options =
             StreamOptions::from_settings(&settings, self.launcher.display, self.multichannel);
+        let is_legacy_ndl = crate::ndl::media_path() == crate::ndl::MediaPath::Legacy;
+        let legacy_adjusted = is_legacy_ndl && options.limit_to_legacy_for(&settings);
         // Chosen on another device: the TV has no PyroWave decoder, and says so (below).
         let pyrowave = settings.codec.is_pyrowave();
-        let (width, height, fps) = (options.width, options.height, options.fps);
+        let (width, height, fps, bitrate_kbps) = (
+            options.width,
+            options.height,
+            options.fps,
+            options.bitrate_kbps,
+        );
         // The controllers and mouse/keyboard modes follow this PC's and game's own settings.
         self.pads.configure(&settings);
         self.stream_mouse_mode = settings.mouse_mode;
@@ -563,13 +570,23 @@ impl<'a> App<'a> {
         );
         // One toast shows at a time, so what the start has to say goes in one.
         let mut notices = Vec::new();
-        if self.legacy_panel_limits
+        if legacy_adjusted {
+            logf!(
+                "legacy NDL v1 path: adjusted stream to {}x{}@{} H.264 stereo at {} kbps",
+                width,
+                height,
+                fps,
+                bitrate_kbps
+            );
+            notices.push("This TV’s legacy decoder supports H.264 up to 1080p60 with stereo audio; stream settings were adjusted to match.");
+        } else if !is_legacy_ndl
+            && self.legacy_panel_limits
             && (settings.width == 0 || settings.height == 0 || settings.fps == 0)
         {
             logf!("panel: older webOS TV caps Native at 1080p and Automatic at 60 fps");
             notices.push("On older webOS TVs, Native uses up to 1080p and Automatic up to 60 fps. Choose a resolution or frame rate in Settings to change it.");
         }
-        if pyrowave {
+        if pyrowave && !legacy_adjusted {
             logf!("codec: PyroWave needs a GPU decoder this TV lacks; this stream uses Automatic");
             notices.push("PyroWave isn’t available on a TV: this stream uses Automatic.");
         }
@@ -579,7 +596,11 @@ impl<'a> App<'a> {
             logf!("stream {width}x{height}@{fps} is above 4K60: the decoder may fall behind");
             notices.push(nightjar_desktop_ui::ui::tv_stream::fall_behind_warning());
         }
-        if let Some(text) = pre_stream_warning_toast(settings.hide_connection_warnings, &notices) {
+        // Always surface forced legacy setting adjustments even if connection warnings are hidden.
+        if let Some(text) = pre_stream_warning_toast(
+            settings.hide_connection_warnings && !legacy_adjusted,
+            &notices,
+        ) {
             self.toast(text);
         }
         self.dirty = true;

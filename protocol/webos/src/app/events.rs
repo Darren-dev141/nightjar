@@ -22,6 +22,14 @@ impl<'a> App<'a> {
         while let Ok(event) = self.rx.try_recv() {
             self.on_event(event);
         }
+        if let Some(message) = self
+            .running
+            .as_ref()
+            .map(|r| r.media.take_error())
+            .filter(|m| !m.is_empty())
+        {
+            self.end_stream(false, Some(message));
+        }
         if self
             .overlay
             .toast
