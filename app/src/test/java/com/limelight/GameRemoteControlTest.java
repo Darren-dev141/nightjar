@@ -76,7 +76,9 @@ public class GameRemoteControlTest {
     }
 
     private KeyEvent event(int action, int key, int deviceId, int source) {
-        KeyEvent event = new KeyEvent(100, 100, action, key, 0, 0, deviceId, 0, 0, source);
+        // Simultaneous presses share a down time. Give releases a normal hold duration.
+        long eventTime = action == KeyEvent.ACTION_DOWN ? 100 : 150;
+        KeyEvent event = new KeyEvent(100, eventTime, action, key, 0, 0, deviceId, 0, 0, source);
         Shadows.shadowOf(event).setDevice(attached != null && attached.getId() == deviceId ? attached : null);
         return event;
     }
