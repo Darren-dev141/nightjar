@@ -133,19 +133,15 @@ impl Service {
         services: &'a [Self],
         probe: &ProbeCandidate,
     ) -> Result<&'a Self, LinkAddOutcome> {
-        // An unpaired sibling may have copied the same certificate. Its
-        // established endpoint still belongs to it, without inheriting a pin.
-        // A port-only migration can still be attributed to a unique pin. If
-        // the PC moved as well, a sibling without a pin is also a candidate.
-        let ambiguous = services.iter().any(|s| {
-            s != self
-                && (s.cert == self.cert
-                    || (s.cert.is_none()
-                        && !s
-                            .primary
-                            .as_ref()
-                            .is_some_and(|ep| same_address(&ep.address, &probe.address))))
-        });
+        // Only the pinned record's own address proves a port-only move.
+        // An unpaired sibling may move first and share its certificate.
+        let same_pc = self
+            .primary
+            .as_ref()
+            .is_some_and(|ep| same_address(&ep.address, &probe.address));
+        let ambiguous = services
+            .iter()
+            .any(|s| s != self && (s.cert == self.cert || (s.cert.is_none() && !same_pc)));
         let mut matches = services
             .iter()
             .filter(|s| s.cert.is_none() || s.cert == self.cert)
@@ -321,6 +317,15 @@ impl HostManager {
                     if distinct(service) {
                         split = true;
                         continue;
+                    }
+                    // With no matching endpoint, an unpaired response under a
+                    // copied certificate cannot revoke a sibling's pairing.
+                    if owner.is_none()
+                        && !service.established_route(probe)
+                        && !win.paired()
+                        && services.iter().any(|s| s.cert.is_none())
+                    {
+                        return Err(LinkAddOutcome::CertificateMismatch);
                     }
                     // A client refused by its pinned host may start re-pairing
                     // through a matching link. Never accept HTTP pairing claims.

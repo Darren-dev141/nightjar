@@ -753,7 +753,7 @@ fn rediscover_unpaired_sibling(
     mgr.upsert_tuple(second);
     mgr.rename_computer(&key, Some("Unpaired")).unwrap();
 
-    if status == "200 OK" && reply.is_some() {
+    let assert_ambiguous_move_refused = || {
         // Address and port both changed. An unpaired response under a copied
         // certificate cannot revoke the saved PC or replace its routes.
         let (unknown, ambiguous) = service();
@@ -764,6 +764,9 @@ fn rediscover_unpaired_sibling(
         assert_eq!(mgr.snapshots(), before);
         server.join().unwrap();
         tls.join().unwrap();
+    };
+    if status == "200 OK" && reply.is_some() {
+        assert_ambiguous_move_refused();
     }
 
     let (port, tls) = tls_replies(identity, [reply], status);
@@ -775,6 +778,10 @@ fn rediscover_unpaired_sibling(
     assert!(!found.paired && found.entry.shared.server_certificate.is_none());
     assert_eq!(mgr.get_snapshot("pc").unwrap(), original);
     assert_eq!(mgr.snapshots().len(), 2);
+    if status == "200 OK" && reply.is_some() {
+        // B is now at its new address. A has yet to move.
+        assert_ambiguous_move_refused();
+    }
     if let Some(thread) = fallback {
         thread.join().unwrap();
     }
