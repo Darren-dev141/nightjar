@@ -468,6 +468,16 @@ impl Gui {
         self.ignore_synthetic_pen_mouse = ignore;
     }
 
+    pub(crate) fn window_focused(&self) -> bool {
+        self.focused
+    }
+
+    /// Keep pointer cancellation and earlier focus transitions in the same SDL batch.
+    pub(crate) fn cancel_pending_keys(&mut self) {
+        self.events.retain(|e| !matches!(e, Event::Key { .. }));
+        self.text_field.held = None;
+    }
+
     /// B2: Discards all queued/deferred input, modifiers, and touch state (called when a
     /// Workstation attachment is invalidated or replaced so stale input can never confirm a
     /// dialog or fire against the replacement attachment).
