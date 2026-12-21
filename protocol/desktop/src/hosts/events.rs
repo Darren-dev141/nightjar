@@ -22,8 +22,8 @@ impl Hosts {
             drained_any = true;
             let mut resolved = None;
             let event = match event {
-                Event::Checked(selection, event) => {
-                    if selection.current(self) {
+                Event::Checked(mut selection, event) => {
+                    if selection.current(self, &event) {
                         resolved = selection.key.map(|key| (key, selection.migrate));
                         *event
                     } else {
@@ -1300,12 +1300,7 @@ impl Hosts {
         let listed = self
             .list
             .iter()
-            .position(|h| http_port(h.record.http_port) == port && at_address(h))
-            .or_else(|| {
-                self.list
-                    .iter()
-                    .position(|h| h.record.other_http_ports.contains(&port) && at_address(h))
-            });
+            .position(|h| http_port(h.record.http_port) == port && at_address(h));
         if let Some(host) = listed.map(|at| &mut self.list[at]) {
             if host.record.name.is_empty() {
                 host.record.name = name;

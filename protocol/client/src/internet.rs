@@ -267,6 +267,30 @@ pub fn reach(
     lan: &[IpAddr],
     info: Option<&InternetPlay>,
     punch: bool,
+    probe: impl FnMut(SocketAddr) -> bool,
+) -> Result<(Path, SocketAddr), String> {
+    reach_in_slot(host_id, host_id, lan, info, punch, probe)
+}
+
+/// The attempt ends on the worker, before its result is queued. A stale
+/// completion therefore cannot replace or stop a newer device tunnel.
+pub(crate) fn with_invite_slot<T>(redeem: impl FnOnce(&str) -> T) -> T {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    // ':' is not legal in a serverinfo ID.
+    let slot = format!(":invite:{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let result = redeem(&slot);
+    stop(&slot);
+    result
+}
+
+/// A pending invite has its own registry slot. The rendezvous still needs
+/// the exact wire ID, even when two attempts name the same PC.
+pub(crate) fn reach_in_slot(
+    slot: &str,
+    host_id: &str,
+    lan: &[IpAddr],
+    info: Option<&InternetPlay>,
+    punch: bool,
     mut probe: impl FnMut(SocketAddr) -> bool,
 ) -> Result<(Path, SocketAddr), String> {
     let known = match info {
@@ -280,13 +304,17 @@ pub fn reach(
     path::first_working(&known, |path, address| match (path, address) {
         (Path::Punched, _) => {
             let info = info.ok_or(Outcome::Unknown)?;
-            let tunnel = tunnel(host_id, info).map_err(Outcome::Failed)?;
+            let tunnel = tunnel_with(slot, info, |mut cfg| {
+                cfg.host_id = host_id.to_owned();
+                ClientTunnel::start(cfg)
+            })
+            .map_err(Outcome::Failed)?;
             let ip = wait(&tunnel, PUNCH_WAIT).map_err(Outcome::Failed)?;
             let at = SocketAddr::new(ip, info.ports.http);
             if probe(at) {
                 Ok(at)
             } else {
-                stop_taken(take(host_id));
+                stop_taken(take(slot));
                 Err(Outcome::Failed(
                     "the PC did not answer over the direct path".into(),
                 ))
@@ -672,6 +700,27 @@ mod tests {
             "tunnel created during disable race must be stopped, got {:?}",
             created.status()
         );
+    }
+
+    #[test]
+    fn pending_invite_cleanup_leaves_the_readded_device_tunnel_alone() {
+        let _restore = test_lock_enabled(true);
+        let mut info = InternetPlay::parse(REPLY).unwrap();
+        info.secret = Some([0x77; 32]);
+        let start = |mut cfg: ClientConfig| {
+            cfg.stun_servers.clear();
+            cfg.bootstrap.clear();
+            ClientTunnel::start(cfg)
+        };
+        let id = "pending-readded";
+        let (attempt, replacement) = with_invite_slot(|slot| {
+            let attempt = tunnel_with(slot, &info, start).unwrap();
+            let replacement = tunnel_with(id, &info, start).unwrap();
+            (attempt, replacement)
+        });
+        assert!(!attempt.is_active());
+        assert!(replacement.is_active() && active(id));
+        stop(id);
     }
 
     #[test]

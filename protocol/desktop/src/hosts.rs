@@ -537,7 +537,7 @@ impl Hosts {
             let now = SystemTime::now()
                 .duration_since(SystemTime::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs());
-            let result = nightjar_core::invite::redeem_with_lan(
+            let result = nightjar_core::invite::redeem_pending(
                 &link,
                 &known_lan,
                 identity,
@@ -574,9 +574,6 @@ impl Hosts {
             eprintln!(
                 "nightjar: an invite paired a PC that a known PC with another certificate already is; not kept"
             );
-            // The redeem may have pointed this ID's internet path at the invite's PC: the known
-            // PC's next poll makes its own again from its kept details.
-            nightjar_core::internet::stop(&redeemed.unique_id);
             return Err(tr(INVITE_KNOWN_PC).to_owned());
         }
         let known = self
@@ -609,6 +606,13 @@ impl Hosts {
                 ..Default::default()
             }),
         };
+        // The temporary path has closed. Try this device's own punched
+        // path on the first poll, including when renewing a saved LAN PC.
+        if redeemed.path == nightjar_core::internet::InternetPath::Punched
+            && let Some(host) = self.get_mut(id)
+        {
+            host.reach = Reach::Offline;
+        }
         self.poll_one(id);
         Ok(id)
     }
@@ -635,12 +639,7 @@ impl Hosts {
         let listed = self
             .list
             .iter()
-            .position(|h| here(h) && http_port(h.record.http_port) == wanted)
-            .or_else(|| {
-                self.list
-                    .iter()
-                    .position(|h| here(h) && h.record.other_http_ports.contains(&wanted))
-            });
+            .position(|h| here(h) && http_port(h.record.http_port) == wanted);
         if let Some(host) = listed.map(|at| &mut self.list[at]) {
             host.record.manual = true;
             let id = host.id;

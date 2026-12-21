@@ -17,7 +17,7 @@ use crate::config::HostRecord;
 use super::host::Target;
 use nightjar_core::hosts::manager::LinkAddOutcome;
 use nightjar_core::hosts::poll::{PollIpError, PollIpSuccess, try_poll_ip};
-use nightjar_core::hosts::siblings::Service;
+use nightjar_core::hosts::siblings::{Service, same_address};
 use nightjar_policy::hosts::{CandidateSlot, ProbeCandidate};
 
 /// The worker cannot know a new sighting's server ID before serverinfo. Keep
@@ -60,9 +60,16 @@ impl Selection {
         Event::Checked(Box::new(self), Box::new(event))
     }
 
-    pub(super) fn current(&self, hosts: &Hosts) -> bool {
+    pub(super) fn current(&mut self, hosts: &Hosts, event: &Event) -> bool {
         let source = self.source.as_ref().and_then(|s| hosts.get(s.id));
-        let current = hosts.selection(source, &self.server);
+        let mut current = hosts.selection(source, &self.server);
+        if matches!(event, Event::Paired { .. } | Event::Unpaired { .. }) {
+            for snapshot in [&mut *self, &mut current] {
+                for target in snapshot.source.iter_mut().chain(&mut snapshot.peers) {
+                    target.pairing_route();
+                }
+            }
+        }
         self.identity.as_ref().map(Arc::as_ptr) == current.identity.as_ref().map(Arc::as_ptr)
             && self.source == current.source
             && self.link == current.link
@@ -87,11 +94,10 @@ impl Selection {
     /// previous-endpoint probe. A live alias keeps the user's original port.
     fn resolve(
         &mut self,
-        discovery: &PollIpSuccess,
+        mut discovery: PollIpSuccess,
         check: impl Fn(&ProbeCandidate, Option<&[u8]>) -> Result<PollIpSuccess, PollIpError>,
     ) -> Result<PollIpSuccess, LinkAddOutcome> {
-        let id = &discovery.info.unique_id;
-        let probe = &discovery.candidate;
+        let id = &self.server;
         if id.is_empty()
             || self
                 .peers
@@ -102,14 +108,66 @@ impl Selection {
         }
         let mut group: Vec<_> = self.peers.iter().filter(|p| p.server == *id).collect();
         group.sort_unstable_by_key(|p| &p.entry.shared.unique_id);
+        // The fastest mDNS address may be IPv6 while the existing PC is
+        // saved under IPv4. An announcement alone cannot prove co-location.
+        let source = &self.source.as_ref().unwrap().entry.shared;
+        if !source.other_addresses.is_empty()
+            && source.pinned_address.is_none()
+            && !nightjar_policy::hosts::is_wan_candidate(&discovery.candidate)
+            && !nightjar_policy::hosts::is_tunnel_address(&discovery.candidate.address)
+        {
+            let announced = |address: &str| {
+                std::iter::once(&source.address)
+                    .chain(&source.other_addresses)
+                    .any(|a| same_address(a, address))
+            };
+            let shared = group.iter().filter_map(|p| p.primary()).find(|ep| {
+                ep.port != discovery.candidate.port
+                    && announced(&ep.address)
+                    && !nightjar_policy::hosts::is_tunnel_address(&ep.address)
+            });
+            if let Some(ep) = shared
+                && !same_address(&ep.address, &discovery.candidate.address)
+            {
+                let other = ProbeCandidate {
+                    address: ep.address,
+                    https_port: 0,
+                    ..discovery.candidate.clone()
+                };
+                let verified = check(&other, None).map_err(|_| LinkAddOutcome::Unreachable)?;
+                if verified.info.unique_id != *id
+                    || verified.info.https_port != discovery.info.https_port
+                {
+                    return Err(LinkAddOutcome::CertificateMismatch);
+                }
+                discovery = verified;
+            }
+        }
+        let probe = &discovery.candidate;
         let services = group
             .iter()
-            .map(|p| Service::from_entry(&p.entry, p.primary(), probe))
+            .map(|p| {
+                // A former port is only a hint. It may now serve a second PC.
+                if p.entry.shared.server_certificate.is_none()
+                    && p.primary().is_some_and(|ep| {
+                        ep.port != probe.port && same_address(&ep.address, &probe.address)
+                    })
+                {
+                    let mut primary = nightjar_core::hosts::HostEntry::default();
+                    primary
+                        .shared
+                        .unique_id
+                        .clone_from(&p.entry.shared.unique_id);
+                    Service::from_entry(&primary, p.primary(), probe)
+                } else {
+                    Service::from_entry(&p.entry, p.primary(), probe)
+                }
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let aliases = std::cell::RefCell::new(Vec::new());
         let (key, win) = Service::resolve(
             &services,
-            discovery,
+            &discovery,
             self.link,
             &format!("{id}#{}", probe.port),
             |candidate, cert| {
@@ -170,14 +228,14 @@ impl Selection {
                     },
                     should_clear_cert: false,
                 };
-                let resolved = self.resolve(&discovery, |probe, cert| {
-                    check(&discovery.info.unique_id, probe, cert)
-                });
+                let resolved =
+                    self.resolve(discovery, |probe, cert| check(&info.unique_id, probe, cert));
                 self.peers
                     .retain(|p| p.server == self.server || p.entry.shared.unique_id == self.server);
                 match resolved {
                     Ok(mut win) => {
                         win.info.paired &= win.path == InfoPath::Pinned;
+                        *address = win.candidate.address;
                         *path = win.path;
                         **info = win.info;
                     }
@@ -925,7 +983,7 @@ impl Hosts {
                 addresses.retain(|address| {
                     !blocked.iter().any(|ep| {
                         ep.port == super::http_port(record.http_port)
-                            && nightjar_core::hosts::siblings::same_address(&ep.address, address)
+                            && same_address(&ep.address, address)
                     })
                 });
             }

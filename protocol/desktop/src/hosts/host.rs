@@ -475,6 +475,9 @@ impl Host {
             ..Default::default()
         };
         entry.set_slots(&r.slots());
+        if r.unique_id.is_empty() {
+            entry.shared.other_addresses.clone_from(&r.other_addresses);
+        }
         Target {
             id: self.id,
             server: r.server_id().to_owned(),
@@ -486,6 +489,19 @@ impl Host {
 }
 
 impl Target {
+    /// STUN can update an unrelated WAN slot while the user is entering a PIN.
+    /// Keep a WAN endpoint if it is the one selected for this connection.
+    pub(super) fn pairing_route(&mut self) {
+        let r = &self.entry.shared;
+        if self.via_remote.is_none()
+            && self.entry.remote_endpoint.as_ref().is_some_and(|ep| {
+                ep.address != r.address && r.pinned_address.as_ref() != Some(&ep.address)
+            })
+        {
+            self.entry.remote_endpoint = None;
+        }
+    }
+
     pub(super) fn primary(&self) -> Option<nightjar_core::hosts::EndpointSlot> {
         let r = &self.entry.shared;
         nightjar_core::hosts::EndpointSlot::new(
