@@ -9,23 +9,16 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
-import android.app.Application;
-
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.jni.Json;
 
 import org.junit.After;
 import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.robolectric.RobolectricTestRunner;
-import org.robolectric.annotation.Config;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /** Verifies wire DTO decoding, capability gating, all five actions, and API errors. */
-@RunWith(RobolectricTestRunner.class)
-@Config(sdk = 29, application = Application.class)
 public class NativeWorkstationAgentTest {
     private static final String ACTIVE_STATUS_JSON = "{"
             + "\"available\":true,"
@@ -159,7 +152,7 @@ public class NativeWorkstationAgentTest {
         };
         ComputerDetails host = nativeHost("agent-pc", "Agent PC", true);
         NativeApiClient client = new NativeApiClient(
-                transport, HostEndpoint.of(host, "unique", NativeApiFixtures.crypto()));
+                transport, NativeApiFixtures.endpoint(host, "unique", NativeApiFixtures.crypto()));
 
         NativeWorkstationAgent.Status initial = client.workstationAgentStatus();
         assertEquals(NativeWorkstationAgent.State.ACTIVE, initial.state);

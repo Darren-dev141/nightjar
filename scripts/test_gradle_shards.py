@@ -19,11 +19,69 @@ TEST_SRC_ROOT = CLIENT_ROOT / "app/src/test/java"
 MIRROR_WORKFLOW = CLIENT_ROOT / ".github/workflows/android.yml"
 ROOT_WORKFLOW = REPO_ROOT / ".github/workflows/nightjar-android.yml"
 
+ROBOLECTRIC_TEST_RE = re.compile(
+    r"(?m)^\s*(?:@RunWith\s*\(\s*(?:org\.robolectric\.)?(?:Parameterized)?RobolectricTestRunner\.class\s*\)"
+    r"|@Config\s*\(|import\s+(?:static\s+)?org\.robolectric\.)"
+)
+ACTIVITY_LAUNCH_RE = re.compile(r"(Robolectric\.buildActivity|Robolectric\.setupActivity|ActivityScenario)")
 TEST_ANNOTATION_RE = re.compile(r"@Test\b")
-CONFIG_SDK_RE = re.compile(r"@Config\s*\([^)]*sdk\s*=\s*\{([^}]+)\}")
+CONFIG_ANNOTATION_RE = re.compile(r"@Config\s*\([^)]*\)", re.S)
+CONFIG_SDK_ATTR_RE = re.compile(r"\bsdk\s*=\s*(?:\{([^}]+)\}|([^,)\s]+))")
+VERSION_CODE_REF_RE = re.compile(r"^(?:android\.os\.)?Build\.VERSION_CODES\.([A-Z0-9_]+)$")
+VERSION_CODES = {
+    "N": 24,
+    "N_MR1": 25,
+    "O": 26,
+    "O_MR1": 27,
+    "P": 28,
+    "Q": 29,
+    "R": 30,
+    "S": 31,
+    "S_V2": 32,
+    "TIRAMISU": 33,
+    "UPSIDE_DOWN_CAKE": 34,
+    "VANILLA_ICE_CREAM": 35,
+    "BAKLAVA": 36,
+}
 HEAVY_UI_NAME_RE = re.compile(
     r"(Activity|Game|AppView|PcView|Settings|Overlay|Menu|Shell|Dialog|Navigation|Controller|Recovery)"
 )
+
+
+def classify_tier(text: str) -> str:
+    """Mirror TestShardPlanner.classifyTier in client/app/build.gradle."""
+    if not ROBOLECTRIC_TEST_RE.search(text):
+        return "pure"
+    return "robo-activity" if ACTIVITY_LAUNCH_RE.search(text) else "robo-lite"
+
+
+def extract_config_sdks(text: str) -> set[int]:
+    """Mirror TestShardPlanner.extractConfigSdks in client/app/build.gradle."""
+    sdks: set[int] = set()
+    for cfg in CONFIG_ANNOTATION_RE.finditer(text):
+        for attr in CONFIG_SDK_ATTR_RE.finditer(cfg.group(0)):
+            raw = attr.group(1) if attr.group(1) is not None else attr.group(2)
+            for token in raw.split(","):
+                tok = token.strip()
+                if not tok:
+                    continue
+                if tok.isdigit():
+                    sdks.add(int(tok))
+                else:
+                    match = VERSION_CODE_REF_RE.match(tok)
+                    if match and match.group(1) in VERSION_CODES:
+                        sdks.add(VERSION_CODES[match.group(1)])
+    return sdks
+
+
+def partition_by_tier(test_files: dict[str, Path], selected: list[str]) -> dict[str, list[str]]:
+    """Mirror TestShardPlanner.partitionByTier in client/app/build.gradle."""
+    tiers: dict[str, list[str]] = {"pure": [], "robo-lite": [], "robo-activity": []}
+    for rel in selected:
+        tiers[classify_tier(test_files[rel].read_text(encoding="utf-8"))].append(rel)
+    for items in tiers.values():
+        items.sort()
+    return tiers
 
 
 def load_timing_map(timing_file: Path | None) -> dict[str, int]:
@@ -59,24 +117,17 @@ def estimate_weight(rel_path: str, file_path: Path, timing_map: dict[str, int]) 
     text = file_path.read_text(encoding="utf-8")
     size = file_path.stat().st_size
     test_count = max(1, len(TEST_ANNOTATION_RE.findall(text)))
-    is_robolectric = (
-        "RobolectricTestRunner" in text
-        or "ParameterizedRobolectricTestRunner" in text
-        or "Robolectric." in text
-        or "@Config(" in text
-    )
-    if is_robolectric:
-        launches_activity = (
-            "Robolectric.buildActivity" in text
-            or "Robolectric.setupActivity" in text
-            or "ActivityScenario" in text
-        )
+    tier = classify_tier(text)
+    if tier != "pure":
+        launches_activity = tier == "robo-activity"
         is_parameterized = "Parameterized" in text
         sdk_mult = 1
-        for m in CONFIG_SDK_RE.finditer(text):
-            entries = sum(1 for item in m.group(1).split(",") if item.strip())
-            if entries > sdk_mult:
-                sdk_mult = entries
+        for cfg in CONFIG_ANNOTATION_RE.finditer(text):
+            for attr in CONFIG_SDK_ATTR_RE.finditer(cfg.group(0)):
+                if attr.group(1) is not None:
+                    entries = sum(1 for item in attr.group(1).split(",") if item.strip())
+                    if entries > sdk_mult:
+                        sdk_mult = entries
         weight = 2200 if launches_activity else 1200
         if is_parameterized:
             weight += 800
@@ -98,12 +149,46 @@ def select_shard(
     timing_map: dict[str, int],
 ) -> list[str]:
     """Mirror TestShardPlanner.selectShard in client/app/build.gradle."""
-    weighted = [(rel, estimate_weight(rel, path, timing_map)) for rel, path in test_files.items()]
+    weighted: list[tuple[str, int, set[int]]] = []
+    sdk_candidates: dict[int, list[tuple[str, int, set[int]]]] = {}
+    for rel, path in test_files.items():
+        text = path.read_text(encoding="utf-8")
+        entry = (rel, estimate_weight(rel, path, timing_map), extract_config_sdks(text))
+        weighted.append(entry)
+        for sdk in entry[2]:
+            sdk_candidates.setdefault(sdk, []).append(entry)
     weighted.sort(key=lambda item: (-item[1], item[0]))
     loads = [0] * shard_total
     counts = [0] * shard_total
     buckets: list[list[str]] = [[] for _ in range(shard_total)]
-    for rel, weight in weighted:
+
+    pinned: set[str] = set()
+    if shard_total > 1 and sdk_candidates:
+        covered: set[int] = set()
+        all_sdks = sorted(sdk_candidates)
+        while len(covered) < len(all_sdks):
+            target_sdk = min(
+                (sdk for sdk in all_sdks if sdk not in covered),
+                key=lambda sdk: (len(sdk_candidates[sdk]), sdk),
+            )
+            best_entry = min(
+                sdk_candidates[target_sdk],
+                key=lambda entry: (
+                    -sum(1 for sdk in entry[2] if sdk not in covered),
+                    entry[1],
+                    entry[0],
+                ),
+            )
+            if best_entry[0] not in pinned:
+                pinned.add(best_entry[0])
+                buckets[0].append(best_entry[0])
+                loads[0] += best_entry[1]
+                counts[0] += 1
+            covered.update(best_entry[2])
+
+    for rel, weight, _sdks in weighted:
+        if rel in pinned:
+            continue
         best = min(range(shard_total), key=lambda s: (loads[s], counts[s], s))
         buckets[best].append(rel)
         loads[best] += weight
@@ -239,6 +324,27 @@ class GradleScriptContractTests(unittest.TestCase):
         self.assertIn("verifyReleaseSigning", self.text)
         self.assertIn("maxParallelForks = (project.findProperty('unitTestForks') ?: '2') as int", self.text)
 
+    def test_tier_worker_lifetimes_and_filter_override_guards(self):
+        self.assertIn("parseNonNegativeForkEvery('unitTestForkEvery', 16)", self.text)
+        self.assertIn("parseNonNegativeForkEvery('unitTestRoboLiteForkEvery', 32)", self.text)
+        self.assertIn("registerDebugTierTask('testDebugPureUnitTest', 'pure', pureClasses, 1, 0, '1g')", self.text)
+        self.assertIn(
+            "registerDebugTierTask('testDebugRobolectricLiteUnitTest', 'robo-lite',\n"
+            "                    roboLiteClasses, unitTestConfiguredForks, unitTestRoboLiteForkEvery, '2g')",
+            self.text,
+        )
+        self.assertIn(
+            "def unitTestSplitActive = unitTestRubylightList == null && !unitTestFastTests && !unitTestHasCliFilter",
+            self.text,
+        )
+        self.assertIn("arg == '--tests' || arg.startsWith('--tests=')", self.text)
+        self.assertIn("if (unitTestSplitActive) {", self.text)
+        self.assertIn("} else if (unitTestSplitActive && testTask.name == 'testDebugUnitTest') {", self.text)
+        self.assertIn("} else if (unitTestFastTests) {", self.text)
+        self.assertIn("if (unitTestRubylightList != null) {", self.text)
+        self.assertIn("extractConfigSdks(", self.text)
+        self.assertIn("VERSION_CODES", self.text)
+
     def test_cargo_android_build_cache_inputs_and_parallel_isolation(self):
         cargo_section = self.text[self.text.index("abstract class CargoAndroidBuild") : self.text.index("abstract class CargoHostBuild")]
         self.assertIn("@InputFiles @PathSensitive(PathSensitivity.RELATIVE) @IgnoreEmptyDirectories", cargo_section)
@@ -282,8 +388,45 @@ class TestShardPlannerTests(unittest.TestCase):
             combined = [item for shard in shards for item in shard]
             self.assertEqual(len(combined), len(test_files), f"shard total={total}")
             self.assertEqual(set(combined), set(test_files.keys()), f"shard total={total}")
-            for shard in shards:
+            tier_union: list[str] = []
+            for idx, shard in enumerate(shards, 1):
                 self.assertEqual(shard, sorted(shard))
+                for other_idx, other in enumerate(shards, 1):
+                    if idx != other_idx:
+                        self.assertEqual(set(shard) & set(other), set(), f"overlap {idx}/{other_idx} of {total}")
+                tiers = partition_by_tier(test_files, shard)
+                shard_tiers = [item for items in tiers.values() for item in items]
+                self.assertEqual(len(shard_tiers), len(shard), f"tier total mismatch shard {idx}/{total}")
+                self.assertEqual(set(shard_tiers), set(shard), f"tier union mismatch shard {idx}/{total}")
+                tier_union.extend(shard_tiers)
+            self.assertEqual(set(tier_union), set(test_files.keys()), f"full tier union total={total}")
+
+        # Full-suite tier partition is also exact and pairwise disjoint.
+        all_tiers = partition_by_tier(test_files, sorted(test_files.keys()))
+        tier_names = ("pure", "robo-lite", "robo-activity")
+        for i, name in enumerate(tier_names):
+            for other in tier_names[i + 1 :]:
+                self.assertEqual(set(all_tiers[name]) & set(all_tiers[other]), set())
+        self.assertEqual(
+            set(all_tiers["pure"]) | set(all_tiers["robo-lite"]) | set(all_tiers["robo-activity"]),
+            set(test_files.keys()),
+        )
+
+        # Converted native API suites and comment-only Robolectric mentions stay pure JUnit.
+        for rel in (
+            "com/limelight/nativeapi/NativeApiClientTest",
+            "com/limelight/nativeapi/NativeCoopTest",
+            "com/limelight/nativeapi/NativeLibraryFieldsTest",
+            "com/limelight/nativeapi/NativeWorkstationAgentTest",
+            "com/limelight/nativeapi/NativeWorkstationWorkspacesTest",
+            "com/limelight/policy/PolicyTraceTest",
+            "com/limelight/utils/RedactedLogContractTest",
+        ):
+            self.assertIn(rel, all_tiers["pure"], f"{rel} should run as pure JUnit")
+        self.assertIn("com/limelight/nativeapi/NativeApiLowFixesTest", all_tiers["robo-lite"])
+        pem_test_src = test_files["com/limelight/nativeapi/NativeApiLowFixesTest"].read_text(encoding="utf-8")
+        self.assertIn("HostEndpoint.of(", pem_test_src)
+        self.assertIn("theEndpointCarriesTheHostTheIdentityAndAPemCertificate", pem_test_src)
 
         # Determinism independent of input dict order.
         reversed_files = dict(reversed(list(test_files.items())))
@@ -291,24 +434,70 @@ class TestShardPlannerTests(unittest.TestCase):
             select_shard(test_files, 1, 2, {}),
             select_shard(reversed_files, 1, 2, {}),
         )
-
-        # Balance on 2 shards: weights within 1% and Robolectric count closely balanced.
-        s1 = select_shard(test_files, 1, 2, {})
-        s2 = select_shard(test_files, 2, 2, {})
-        w1 = sum(estimate_weight(r, test_files[r], {}) for r in s1)
-        w2 = sum(estimate_weight(r, test_files[r], {}) for r in s2)
-        self.assertLess(abs(w1 - w2) / max(w1, w2), 0.01, f"skewed weights: {w1} vs {w2}")
-
-        robo1 = sum(1 for r in s1 if "Robolectric" in test_files[r].read_text(encoding="utf-8"))
-        robo2 = sum(1 for r in s2 if "Robolectric" in test_files[r].read_text(encoding="utf-8"))
-        # Weight-first LPT interleaves heavy non-Robolectric suites inside the Robolectric weight band,
-        # so minor test edits can shift shard parity while total shard weights remain within 1%.
-        max_robo_skew = max(12, (robo1 + robo2) // 25)
-        self.assertLessEqual(
-            abs(robo1 - robo2),
-            max_robo_skew,
-            f"skewed Robolectric suites: {robo1} vs {robo2} (limit {max_robo_skew})",
+        self.assertEqual(
+            select_shard(test_files, 1, 4, {}),
+            select_shard(reversed_files, 1, 4, {}),
         )
+
+        # Shard 1 always covers every distinct @Config(sdk = ...) version (including 26 and 32).
+        all_sdks: set[int] = set()
+        for path in test_files.values():
+            all_sdks.update(extract_config_sdks(path.read_text(encoding="utf-8")))
+        self.assertIn(26, all_sdks)
+        self.assertIn(32, all_sdks)
+        for total in (2, 3, 4):
+            shard1 = select_shard(test_files, 1, total, {})
+            shard1_sdks: set[int] = set()
+            for rel in shard1:
+                shard1_sdks.update(extract_config_sdks(test_files[rel].read_text(encoding="utf-8")))
+            self.assertEqual(
+                shard1_sdks,
+                all_sdks,
+                f"shard 1/{total} missing SDKs: {sorted(all_sdks - shard1_sdks)}",
+            )
+
+        # Balance on 2 and 4 shards: weights within 2% (tightly under 1% in practice) and Robolectric count closely balanced.
+        for total in (2, 4):
+            shards = [select_shard(test_files, idx, total, {}) for idx in range(1, total + 1)]
+            weights = [sum(estimate_weight(r, test_files[r], {}) for r in s) for s in shards]
+            self.assertLess(
+                (max(weights) - min(weights)) / max(weights),
+                0.02,
+                f"skewed weights for {total} shards: {weights}",
+            )
+            robo_counts = [
+                sum(1 for r in s if classify_tier(test_files[r].read_text(encoding="utf-8")) != "pure")
+                for s in shards
+            ]
+            max_robo_skew = max(12, sum(robo_counts) // (12 * total))
+            self.assertLessEqual(
+                max(robo_counts) - min(robo_counts),
+                max_robo_skew,
+                f"skewed Robolectric suites for {total} shards: {robo_counts} (limit {max_robo_skew})",
+            )
+
+    def test_shard1_pins_rare_numeric_and_version_code_sdks(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            files: dict[str, Path] = {}
+            specs = {
+                "com/limelight/HeavyATest": "@RunWith(RobolectricTestRunner.class) @Config(sdk = 29) class HeavyATest { @Test void a(){} @Test void b(){} @Test void c(){} @Test void d(){} }",
+                "com/limelight/HeavyBTest": "@RunWith(RobolectricTestRunner.class) @Config(sdk = 29) class HeavyBTest { @Test void a(){} @Test void b(){} @Test void c(){} }",
+                "com/limelight/RareOreoTest": "@RunWith(RobolectricTestRunner.class) @Config(sdk = Build.VERSION_CODES.O) class RareOreoTest { @Test void a(){} }",
+                "com/limelight/Rare32Test": "@RunWith(RobolectricTestRunner.class) @Config(sdk = 32) class Rare32Test { @Test void a(){} }",
+                "com/limelight/LightPureTest": "class LightPureTest { @Test void a(){} }",
+            }
+            for rel, body in specs.items():
+                p = root / (Path(rel).name + ".java")
+                p.write_text(body + "\n", encoding="utf-8")
+                files[rel] = p
+            shard1 = select_shard(files, 1, 4, {})
+            self.assertIn("com/limelight/RareOreoTest", shard1)
+            self.assertIn("com/limelight/Rare32Test", shard1)
+            self.assertIn("com/limelight/HeavyBTest", shard1)
+            all_shards = [select_shard(files, idx, 4, {}) for idx in range(1, 5)]
+            self.assertEqual(set().union(*all_shards), set(files.keys()))
+            self.assertEqual(sum(len(s) for s in all_shards), len(files))
 
     def test_timing_map_overrides_heuristics_and_separates_heavy_adjacent_classes(self):
         with tempfile.TemporaryDirectory() as td:

@@ -879,13 +879,13 @@ fn every_page_scrolls_whole_beneath_the_chrome() {
 fn the_arrow_keys_keep_the_focus_clear_of_the_chrome_on_every_long_page() {
     use super::demo::Page;
     let size = vec2(1280.0, 480.0);
+    let mut f = demo_frames(size);
     for (name, page) in [
         ("all-games", Page::AllGames),
         ("apps", Page::Apps),
         ("settings", Page::Settings),
         ("pc-settings", Page::PcSettings),
     ] {
-        let mut f = demo_frames(size);
         // Recommended and the compact Video rows fit this window. Open the detail rows so
         // both settings pages must actually scroll while focus walks down and back up.
         (f.l.settings_view.rail_more, f.l.settings_view.section) = (true, "Video");
@@ -901,6 +901,26 @@ fn the_arrow_keys_keep_the_focus_clear_of_the_chrome_on_every_long_page() {
                     .rect,
             )
         };
+        let press_and_settle = |f: &mut Frames, key: Key| {
+            f.frame(tap_key(key).to_vec());
+            let mut prev = (f.l.page_scrolled, focused(f));
+            let mut stable = 0;
+            // Safety cap matches the old `press()` (4) + two `settle()` (8) calls.
+            for _ in 0..12 {
+                f.frame(Vec::new());
+                let cur = (f.l.page_scrolled, focused(f));
+                if (cur.0 - prev.0).abs() < 0.01 && cur.1 == prev.1 {
+                    stable += 1;
+                    if stable >= 2 {
+                        break;
+                    }
+                } else {
+                    stable = 0;
+                }
+                prev = cur;
+            }
+            prev.1
+        };
         // Down the rows of a settings page: the list beside them takes Right first.
         if matches!(page, Page::Settings | Page::PcSettings) {
             f.press(Key::ArrowRight);
@@ -909,10 +929,7 @@ fn the_arrow_keys_keep_the_focus_clear_of_the_chrome_on_every_long_page() {
         let mut walked = 0;
         let mut last = focused(&f).0;
         for _ in 0..14 {
-            f.press(Key::ArrowDown);
-            f.settle();
-            f.settle();
-            let (id, rect) = focused(&f);
+            let (id, rect) = press_and_settle(&mut f, Key::ArrowDown);
             if id == last {
                 continue;
             }
@@ -934,10 +951,7 @@ fn the_arrow_keys_keep_the_focus_clear_of_the_chrome_on_every_long_page() {
             f.l.page_scrolled
         );
         for _ in 0..20 {
-            f.press(Key::ArrowUp);
-            f.settle();
-            f.settle();
-            let (_, rect) = focused(&f);
+            let (_, rect) = press_and_settle(&mut f, Key::ArrowUp);
             assert!(
                 rect.bottom() >= 0.0 && rect.top() <= size.y,
                 "{name}: the focus stays on screen going up: {rect:?}"

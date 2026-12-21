@@ -23,14 +23,15 @@ import xml.etree.ElementTree as ET
 central = re.compile(r"Server returned HTTP response code: 429 for URL: "
                      r"https://(repo1\.maven\.org|repo\.maven\.apache\.org)/maven2/org/robolectric/android-all(-instrumented)?/")
 found = False
-for report in Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"):
-    for node in ET.parse(report).iter():
-        if node.tag in ("failure", "error"):
-            # Never rerun a mixed failure and risk masking a broken test.
-            trace = "".join(node.itertext())
-            if "MavenArtifactFetcher.java:" not in trace or not central.search(trace):
-                raise SystemExit(1)
-            found = True
+for task_dir in ("testDebugPureUnitTest", "testDebugRobolectricLiteUnitTest", "testDebugUnitTest"):
+    for report in (Path("app/build/test-results") / task_dir).glob("TEST-*.xml"):
+        for node in ET.parse(report).iter():
+            if node.tag in ("failure", "error"):
+                # Never rerun a mixed failure and risk masking a broken test.
+                trace = "".join(node.itertext())
+                if "MavenArtifactFetcher.java:" not in trace or not central.search(trace):
+                    raise SystemExit(1)
+                found = True
 raise SystemExit(0 if found else 1)
 PY
 }

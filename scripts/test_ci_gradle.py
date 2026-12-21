@@ -20,7 +20,7 @@ CENTRAL = "https://repo.maven.apache.org/maven2/junit/junit/4.13.2/junit-4.13.2.
 
 @unittest.skipUnless(BASH, "CI runs the wrapper with Bash")
 class GradleRetryTest(unittest.TestCase):
-    def run_stub(self, message, first=1, second=0, xml=None):
+    def run_stub(self, message, first=1, second=0, xml=None, extra_xml=None):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             shutil.copyfile(WRAPPER, root / "ci-gradle.sh")
@@ -28,6 +28,11 @@ class GradleRetryTest(unittest.TestCase):
                 reports = root / "app/build/test-results/testDebugUnitTest"
                 reports.mkdir(parents=True)
                 (reports / "TEST-example.xml").write_text(xml, encoding="utf-8")
+            if extra_xml:
+                for task_dir, content in extra_xml.items():
+                    reports = root / "app/build/test-results" / task_dir
+                    reports.mkdir(parents=True, exist_ok=True)
+                    (reports / "TEST-extra.xml").write_text(content, encoding="utf-8")
             (root / "gradlew").write_text(
                 """set -eu
 test "$#" = 2 && test "$1" = ':app:lintRelease' && test "$2" = '-Pname=two words' || exit 99
@@ -63,6 +68,21 @@ exit "$FIRST"
         for report in (None, mixed, xml.replace(message, ""), xml.replace("429", "403"),
                        xml.replace("repo1.maven.org", "other.invalid")):
             self.assertEqual(self.run_stub(message, xml=report), (1, ["0"]))
+        # Split Robolectric-lite tier retries on 429, but refuses mixed failures across tiers.
+        self.assertEqual(
+            self.run_stub(message, extra_xml={"testDebugRobolectricLiteUnitTest": xml}),
+            (0, ["0", "1"]),
+        )
+        self.assertEqual(
+            self.run_stub(
+                message,
+                extra_xml={
+                    "testDebugRobolectricLiteUnitTest": xml,
+                    "testDebugPureUnitTest": "<testsuite><failure>Pure unit failure</failure></testsuite>",
+                },
+            ),
+            (1, ["0"]),
+        )
 
     def test_other_failures_and_success_run_once(self):
         for message in (

@@ -15,8 +15,10 @@ import java.math.BigInteger;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
+import java.security.cert.CertificateEncodingException;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -65,6 +67,34 @@ public final class NativeApiFixtures {
             @Override public byte[] getPemEncodedClientCertificate() { return new byte[0]; }
             @Override public String encodeBase64String(byte[] data) { return ""; }
         };
+    }
+
+    /**
+     * Pure-JVM {@link HostEndpoint} fixture matching {@link HostEndpoint#of} without calling
+     * {@code android.util.Base64}, so native API unit tests run without Robolectric.
+     */
+    public static HostEndpoint endpoint(ComputerDetails host, String uniqueId, LimelightCryptoProvider crypto) {
+        if (host == null || host.activeAddress == null || host.serverCert == null || crypto == null) {
+            return null;
+        }
+        X509Certificate clientCert = crypto.getClientCertificate();
+        PrivateKey clientKey = crypto.getClientPrivateKey();
+        if (clientCert == null || clientKey == null) {
+            return null;
+        }
+        try {
+            String base64 = Base64.getEncoder().encodeToString(host.serverCert.getEncoded());
+            StringBuilder pem = new StringBuilder("-----BEGIN CERTIFICATE-----\n");
+            for (int i = 0; i < base64.length(); i += 64) {
+                pem.append(base64, i, Math.min(i + 64, base64.length())).append('\n');
+            }
+            pem.append("-----END CERTIFICATE-----\n");
+            return new HostEndpoint(host.uuid, host.activeAddress.address, host.activeAddress.port,
+                    Math.max(host.httpsPort, 0), pem.toString(), uniqueId,
+                    clientCert.getEncoded(), clientKey.getEncoded());
+        } catch (CertificateEncodingException e) {
+            return null;
+        }
     }
 
     public static ComputerDetails host(String uuid, String name, HostCapabilities caps, boolean online) {

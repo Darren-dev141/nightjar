@@ -2,6 +2,21 @@
 
 use super::*;
 
+/// Static RSA-2048 client identity fixture (avoids per-test key generation).
+fn test_client_identity() -> Arc<ClientIdentity> {
+    static IDENTITY: std::sync::OnceLock<Arc<ClientIdentity>> = std::sync::OnceLock::new();
+    Arc::clone(IDENTITY.get_or_init(|| {
+        Arc::new(
+            ClientIdentity::from_pem(
+                "0123456789abcdef",
+                include_str!("../../../../client/tests/fixtures/tls/client.pem"),
+                include_str!("../../../../client/tests/fixtures/tls/client.key"),
+            )
+            .expect("static client TLS fixture"),
+        )
+    }))
+}
+
 pub(super) fn png(color: [u8; 3]) -> Vec<u8> {
     png_of([30, 40], color)
 }
@@ -541,7 +556,7 @@ fn a_saved_library_restores_only_the_matching_cover_before_reconnecting() {
 
     let (waker, woken) = telling_waker();
     let mut hosts = Hosts::without_discovery(vec![paired_record("uid")], waker);
-    hosts.set_identity(Arc::new(ClientIdentity::generate().expect("a key")));
+    hosts.set_identity(test_client_identity());
     hosts.load_cached_libraries(&store);
     let id = hosts.list[0].id;
     assert!(
@@ -606,7 +621,7 @@ fn an_offline_placeholder_never_queues_a_cover_download() {
     let (store, dir) = art_store("offline-placeholder");
     let (waker, woken) = telling_waker();
     let mut hosts = Hosts::without_discovery(vec![paired_record("uid")], waker);
-    hosts.set_identity(Arc::new(ClientIdentity::generate().expect("a key")));
+    hosts.set_identity(test_client_identity());
     let mut saved = library();
     saved.games[0].app_id = 7;
     saved.games[0].artwork.version = "v1".into();
@@ -655,7 +670,7 @@ fn a_cover_given_up_comes_back_from_its_file_without_its_pc() {
     let (store, dir) = art_store("back");
     let (waker, woken) = telling_waker();
     let mut hosts = Hosts::without_discovery(vec![paired_record("uid")], waker);
-    hosts.set_identity(Arc::new(ClientIdentity::generate().expect("a key")));
+    hosts.set_identity(test_client_identity());
     let id = hosts.list[0].id;
     cover_file(&store, 7, &png_of([900, 1350], [20, 200, 20]));
     Arc::make_mut(&mut hosts.list[0].art_versions).insert(7, "v1".into());
@@ -689,7 +704,7 @@ fn a_cover_given_up_whose_file_is_gone_waits_for_its_pc() {
     let (store, dir) = art_store("gone");
     let (waker, woken) = telling_waker();
     let mut hosts = Hosts::without_discovery(vec![paired_record("uid")], waker);
-    hosts.set_identity(Arc::new(ClientIdentity::generate().expect("a key")));
+    hosts.set_identity(test_client_identity());
     let id = hosts.list[0].id;
     Arc::make_mut(&mut hosts.list[0].art_versions).insert(7, "v1".into());
     Arc::make_mut(&mut hosts.list[0].art).insert(7, Art::Dropped);
@@ -1150,7 +1165,7 @@ fn corrupt_cached_cover_is_removed_instead_of_staying_stuck() {
     let mut record = paired_record("uid");
     record.address = "127.0.0.1".into();
     let mut hosts = Hosts::without_discovery(vec![record], waker);
-    hosts.set_identity(Arc::new(ClientIdentity::generate().expect("a key")));
+    hosts.set_identity(test_client_identity());
     hosts.list[0].apps = Apps::Loaded(Arc::new(vec![App {
         name: "Game".into(),
         id: 7,
@@ -1228,7 +1243,7 @@ fn offline_host_loads_cached_hero_art_from_disk() {
     let (store, dir) = art_store("hero-offline");
     let (waker, woken) = telling_waker();
     let mut hosts = Hosts::without_discovery(vec![paired_record("uid")], waker);
-    hosts.set_identity(Arc::new(ClientIdentity::generate().expect("identity")));
+    hosts.set_identity(test_client_identity());
     let id = hosts.list[0].id;
     hosts.list[0].reach = Reach::Offline;
     let hero_path = store.art_path("uid", 9, "hero-v1");

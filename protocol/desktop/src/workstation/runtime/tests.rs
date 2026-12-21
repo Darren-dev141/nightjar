@@ -8,8 +8,96 @@ use nightjar_policy::workstation::windows::{Incarnation, Rect, Surface, SurfaceK
 use sdl3_sys::everything::*;
 use std::sync::atomic::AtomicBool;
 
-fn test_identity() -> ClientIdentity {
-    ClientIdentity::generate().unwrap()
+/// Static RSA-2048 host identity fixture (avoids per-test key generation).
+fn test_server_identity() -> ClientIdentity {
+    static IDENTITY: std::sync::OnceLock<ClientIdentity> = std::sync::OnceLock::new();
+    IDENTITY
+        .get_or_init(|| {
+            ClientIdentity::from_pem(
+                "fedcba9876543210",
+                include_str!("../../../../client/tests/fixtures/tls/host.pem"),
+                include_str!("../../../../client/tests/fixtures/tls/host.key"),
+            )
+            .expect("static host TLS fixture")
+        })
+        .clone()
+}
+
+/// Static RSA-2048 client identity fixture distinct from the host fixture.
+fn test_client_identity() -> ClientIdentity {
+    static IDENTITY: std::sync::OnceLock<ClientIdentity> = std::sync::OnceLock::new();
+    IDENTITY
+        .get_or_init(|| {
+            ClientIdentity::from_pem(
+                "0123456789abcdef",
+                include_str!("../../../../client/tests/fixtures/tls/client.pem"),
+                include_str!("../../../../client/tests/fixtures/tls/client.key"),
+            )
+            .expect("static client TLS fixture")
+        })
+        .clone()
+}
+
+/// Third distinct RSA-2048 identity fixture for certificate-mismatch checks.
+fn test_other_identity() -> ClientIdentity {
+    static IDENTITY: std::sync::OnceLock<ClientIdentity> = std::sync::OnceLock::new();
+    IDENTITY
+        .get_or_init(|| {
+            ClientIdentity::from_pem(
+                "1122334455667788",
+                include_str!("../../../../client/tests/fixtures/tls/other.pem"),
+                include_str!("../../../../client/tests/fixtures/tls/other.key"),
+            )
+            .expect("static other TLS fixture")
+        })
+        .clone()
+}
+
+fn test_peer_identities() -> (ClientIdentity, ClientIdentity) {
+    (test_server_identity(), test_client_identity())
+}
+
+fn bind_loopback(
+    server_id: &ClientIdentity,
+    client_id: &ClientIdentity,
+) -> nightjar_core::work_connection::loopback::LoopbackWorkServer {
+    nightjar_core::work_connection::loopback::LoopbackWorkServer::bind(
+        server_id,
+        client_id.certificate_der().to_vec(),
+        vec![nightjar_core::work_connection::ALPN.to_vec()],
+    )
+    .unwrap()
+}
+
+fn send_reply(send: &mut dyn FnMut(&[u8]) -> bool, reply: &[u8]) -> Result<(), WireError> {
+    if !send(reply) {
+        return Err(WireError::Unavailable);
+    }
+    Ok(())
+}
+
+fn poll_while(
+    runtime: &mut WorkSessionRuntime<FakeWindowBackend>,
+    sink: &mut NoopVideoSink,
+    mut keep_polling: impl FnMut(&WorkSessionRuntime<FakeWindowBackend>) -> bool,
+) {
+    let deadline = Instant::now() + std::time::Duration::from_secs(3);
+    while Instant::now() < deadline && keep_polling(runtime) {
+        let _ = runtime.poll_channels_or_teardown(sink);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+fn test_ticket_on(port: u16) -> AttachmentTicket {
+    let mut ticket = test_ticket();
+    ticket.work_port = port;
+    ticket
+}
+
+fn test_ticket_with(token: &str, port: u16) -> AttachmentTicket {
+    let mut ticket = test_ticket_on(port);
+    ticket.attachment_token = token.into();
+    ticket
 }
 
 fn test_record(cert_pem: &str) -> HostRecord {
@@ -96,10 +184,7 @@ fn server_accept_video_bind_only(
             for s in streams {
                 keys.push(*s.key);
             }
-            if !send(&reply) {
-                return Err(WireError::Unavailable);
-            }
-            Ok(())
+            send_reply(send, &reply)
         })
         .expect("respond video bind");
     keys
@@ -374,7 +459,7 @@ mod test_aes_gcm {
 
 #[test]
 fn tls_endpoint_enforces_alpn_pinned_cert_and_redacts_secrets() {
-    let id = test_identity();
+    let id = test_client_identity();
     let record = test_record(id.certificate_pem());
     let mut ticket = test_ticket();
 
@@ -399,7 +484,7 @@ fn tls_endpoint_enforces_alpn_pinned_cert_and_redacts_secrets() {
 
 #[test]
 fn focus_loss_release_input_handoff_and_revocation_clear_frames_keys_audio_and_clipboard() {
-    let id = test_identity();
+    let id = test_client_identity();
     let record = test_record(id.certificate_pem());
     let ticket = test_ticket();
     let mut runtime =
@@ -526,21 +611,13 @@ fn focus_loss_release_input_handoff_and_revocation_clear_frames_keys_audio_and_c
 
 #[test]
 fn loopback_tls13_runtime_attaches_and_tears_down_immediately_on_server_disconnect() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
 
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
 
     let (close_tx, close_rx) = std::sync::mpsc::channel::<()>();
@@ -567,10 +644,7 @@ fn loopback_tls13_runtime_attaches_and_tears_down_immediately_on_server_disconne
             .respond(|srv, raw, send| -> Result<(), WireError> {
                 let verified = srv.receive(&server_token, server_gen, raw)?;
                 let (_channel, reply) = verified.input([0x5A; 16])?;
-                if !send(&reply) {
-                    return Err(WireError::Unavailable);
-                }
-                Ok(())
+                send_reply(send, &reply)
             })
             .expect("respond input bind");
 
@@ -691,7 +765,7 @@ fn rwvd_header_parser_enforces_exact_32_byte_wire_contract() {
 
 #[test]
 fn runtime_wheel_dispatches_without_held_keys_and_drops_when_released() {
-    let id = test_identity();
+    let id = test_client_identity();
     let record = test_record(id.certificate_pem());
     let ticket = test_ticket();
     let mut runtime =
@@ -741,7 +815,6 @@ fn loopback_webauthn_negotiation_explicit_approval_cancel_and_revocation_abort()
         AuthenticatorRequest, BackendOutcome, CTAP2_CMD_GET_ASSERTION, CancelHandle, CborValue,
         WorkWebAuthnBackend, encode_cbor, encode_ctap2_get_assertion_response,
     };
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use nightjar_core::work_webauthn::{CancelReason, Record};
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -793,18 +866,11 @@ fn loopback_webauthn_negotiation_explicit_approval_cancel_and_revocation_abort()
     );
     let ctap2_resp = encode_ctap2_get_assertion_response(&[1, 2, 3], &[0xAA; 37], &[0xBB; 64], &[]);
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
 
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -840,14 +906,10 @@ fn loopback_webauthn_negotiation_explicit_approval_cancel_and_revocation_abort()
                     if kind == Some(10) {
                         let (ch, reply) = verified.webauthn([0x55; 16])?;
                         wa_channel = Some(ch);
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
+                        send_reply(send, &reply)?;
                     } else {
                         let (_in_ch, reply) = verified.input([0x56; 16])?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
+                        send_reply(send, &reply)?;
                     }
                     Ok(())
                 })
@@ -1012,7 +1074,6 @@ fn webauthn_handoff_and_focus_loss_abort_ceremony_immediately() {
         AuthenticatorRequest, BackendOutcome, CTAP2_CMD_GET_ASSERTION, CancelHandle, CborValue,
         WorkWebAuthnBackend, encode_cbor,
     };
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use nightjar_core::work_webauthn::{CancelReason, Record};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
@@ -1054,18 +1115,11 @@ fn webauthn_handoff_and_focus_loss_abort_ceremony_immediately() {
         &mut ctap2_req,
     );
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
 
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -1094,14 +1148,10 @@ fn webauthn_handoff_and_focus_loss_abort_ceremony_immediately() {
                     if kind == Some(10) {
                         let (wa, reply) = verified.webauthn([0x66; 16])?;
                         ch = Some(wa);
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
+                        send_reply(send, &reply)?;
                     } else {
                         let (_in_ch, reply) = verified.input([0x67; 16])?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
+                        send_reply(send, &reply)?;
                     }
                     Ok(())
                 })
@@ -1226,24 +1276,16 @@ fn webauthn_handoff_and_focus_loss_abort_ceremony_immediately() {
 
 #[test]
 fn loopback_wheel_pen_capability_gating_and_focus_loss_pen_lift() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use nightjar_core::work_input::{
         Event as WireInputEvent, PEN_BUTTON_TIP, PEN_FLAG_IN_RANGE, PEN_MAX_PRESSURE, PEN_MAX_TILT,
     };
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
 
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -1271,10 +1313,7 @@ fn loopback_wheel_pen_capability_gating_and_focus_loss_pen_lift() {
                 let verified = srv.receive(&token, generation, raw)?;
                 let (ch, reply) = verified.input([0x31; 16])?;
                 input_ch = Some(ch);
-                if !send(&reply) {
-                    return Err(WireError::Unavailable);
-                }
-                Ok(())
+                send_reply(send, &reply)
             })
             .expect("accept input");
         let mut ch = input_ch.unwrap();
@@ -1435,21 +1474,13 @@ fn loopback_wheel_pen_capability_gating_and_focus_loss_pen_lift() {
 
 #[test]
 fn loopback_multi_window_a_to_b_focus_switch_rebinds_input() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
 
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -1478,10 +1509,7 @@ fn loopback_multi_window_a_to_b_focus_switch_rebinds_input() {
             .respond(|srv, raw, send| -> Result<(), WireError> {
                 let verified = srv.receive(&token, generation, raw)?;
                 let (_ch, reply) = verified.input([0x41; 16])?;
-                if !send(&reply) {
-                    return Err(WireError::Unavailable);
-                }
-                Ok(())
+                send_reply(send, &reply)
             })
             .expect("reply A");
 
@@ -1494,10 +1522,7 @@ fn loopback_multi_window_a_to_b_focus_switch_rebinds_input() {
             .respond(|srv, raw, send| -> Result<(), WireError> {
                 let verified = srv.receive(&token, generation, raw)?;
                 let (_ch, reply) = verified.input([0x42; 16])?;
-                if !send(&reply) {
-                    return Err(WireError::Unavailable);
-                }
-                Ok(())
+                send_reply(send, &reply)
             })
             .expect("reply B");
         transport.close();
@@ -1542,21 +1567,13 @@ fn loopback_multi_window_a_to_b_focus_switch_rebinds_input() {
 
 #[test]
 fn host_stopped_input_waits_for_explicit_refocus_and_never_loops_on_presented_frames() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
 
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -1588,10 +1605,7 @@ fn host_stopped_input_waits_for_explicit_refocus_and_never_loops_on_presented_fr
                 let verified = srv.receive(&token, generation, raw)?;
                 let (ch, reply) = verified.input([0x42; 16])?;
                 input_ch = Some(ch);
-                if !send(&reply) {
-                    return Err(WireError::Unavailable);
-                }
-                Ok(())
+                send_reply(send, &reply)
             })
             .expect("accept initial input bind");
         let key_raw = transport.receive().expect("initial input key");
@@ -1630,10 +1644,7 @@ fn host_stopped_input_waits_for_explicit_refocus_and_never_loops_on_presented_fr
             .respond(|srv, raw, send| -> Result<(), WireError> {
                 let verified = srv.receive(&token, generation, raw)?;
                 let (_ch, reply) = verified.input([0x43; 16])?;
-                if !send(&reply) {
-                    return Err(WireError::Unavailable);
-                }
-                Ok(())
+                send_reply(send, &reply)
             })
             .expect("accept explicit refocus input bind");
         let _ = close_rx.recv_timeout(Duration::from_secs(3));
@@ -1650,11 +1661,7 @@ fn host_stopped_input_waits_for_explicit_refocus_and_never_loops_on_presented_fr
     .unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt.has_input_route() {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| !rt.has_input_route());
     assert!(rt.has_input_route());
     let surface = rt.windows().surface_keys()[0];
     let key_id = rt.controller_mut().queue_key(0x04, true).unwrap();
@@ -1707,11 +1714,7 @@ fn host_stopped_input_waits_for_explicit_refocus_and_never_loops_on_presented_fr
     checked_ok_rx.recv_timeout(Duration::from_secs(3)).unwrap();
 
     rt.handle_window_focus(surface);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt.has_input_route() {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| !rt.has_input_route());
     assert_eq!(rt.input_surface(), Some(surface));
     assert!(
         rt.controller().held_inputs().is_empty(),
@@ -1725,21 +1728,13 @@ fn host_stopped_input_waits_for_explicit_refocus_and_never_loops_on_presented_fr
 
 #[test]
 fn host_refused_input_bind_blocks_presented_frame_retries_until_pointer_gesture() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
 
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -1796,10 +1791,7 @@ fn host_refused_input_bind_blocks_presented_frame_retries_until_pointer_gesture(
             .respond(|srv, raw, send| -> Result<(), WireError> {
                 let verified = srv.receive(&token, generation, raw)?;
                 let (_ch, reply) = verified.input([0x52; 16])?;
-                if !send(&reply) {
-                    return Err(WireError::Unavailable);
-                }
-                Ok(())
+                send_reply(send, &reply)
             })
             .expect("accept pointer retry input bind");
 
@@ -1868,11 +1860,7 @@ fn host_refused_input_bind_blocks_presented_frame_retries_until_pointer_gesture(
 
     // A genuine user pointer-down gesture clears the retry fence.
     rt.handle_sdl_pointer(surface, 100.0, 100.0, PointerAction::Down(1));
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt.has_input_route() {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| !rt.has_input_route());
     assert_eq!(rt.input_surface(), Some(surface));
     assert!(rt.controller().held_inputs().is_empty());
     post_check_tx.send(()).unwrap();
@@ -1888,23 +1876,15 @@ fn host_refused_input_bind_blocks_presented_frame_retries_until_pointer_gesture(
 #[test]
 fn loopback_clipboard_file_upload_announces_offer_then_negotiates_kind7_and_sends_chunks() {
     use crate::workstation::files::open_and_hash_local_file;
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use nightjar_desktop_ui::ui::work::TransferDirection;
     use std::io::Write;
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
 
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -1962,15 +1942,11 @@ fn loopback_clipboard_file_upload_announces_offer_then_negotiates_kind7_and_send
                                 },
                             )?;
                             clip_ch = Some(ch);
-                            if !send(&reply) {
-                                return Err(WireError::Unavailable);
-                            }
+                            send_reply(send, &reply)?;
                         }
                         _ => {
                             let (_in_ch, reply) = verified.input([0x73; 16])?;
-                            if !send(&reply) {
-                                return Err(WireError::Unavailable);
-                            }
+                            send_reply(send, &reply)?;
                         }
                     }
                     Ok(())
@@ -2001,10 +1977,7 @@ fn loopback_clipboard_file_upload_announces_offer_then_negotiates_kind7_and_send
                 let verified = srv.receive(&token, generation, req_raw)?;
                 let (_req, ch, reply) = verified.file([0x72; 16], expected_file, false)?;
                 file_ch = Some(ch);
-                if !send(&reply) {
-                    return Err(WireError::Unavailable);
-                }
-                Ok(())
+                send_reply(send, &reply)
             })
             .expect("verify kind 7 copy upload");
         let mut file_ch = file_ch.expect("host file channel");
@@ -2057,11 +2030,7 @@ fn loopback_clipboard_file_upload_announces_offer_then_negotiates_kind7_and_send
         files_write: true,
     };
     rt.sync_clipboard_grant(access);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt.clipboard_file_upload_ready() {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| !rt.clipboard_file_upload_ready());
     assert!(rt.clipboard_file_upload_ready());
     assert_eq!(rt.confirmed_clipboard_access(), Some(access));
 
@@ -2126,20 +2095,12 @@ fn loopback_clipboard_file_upload_announces_offer_then_negotiates_kind7_and_send
 #[test]
 fn desktop_pending_download_cancel_defers_cleanup_and_retires_new_stream_after_reply() {
     use crate::workstation::files::sha256_to_hex;
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -2179,10 +2140,7 @@ fn desktop_pending_download_cancel_defers_cleanup_and_retires_new_stream_after_r
                         let verified = srv.receive(&token, generation, req_raw)?;
                         let (_req, _ch, reply) =
                             verified.direct_file([0x82; 16], expected_file, 12)?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("reply pending direct download");
             } else if raw.starts_with(b"RWBN") {
@@ -2190,10 +2148,7 @@ fn desktop_pending_download_cancel_defers_cleanup_and_retires_new_stream_after_r
                     .respond(|srv, raw, send| -> Result<(), WireError> {
                         let verified = srv.receive(&token, generation, raw)?;
                         let (_in_ch, reply) = verified.input([0x81; 16])?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("reply input bind");
             } else if raw.starts_with(b"RWFC") {
@@ -2283,20 +2238,12 @@ fn desktop_pending_download_cancel_defers_cleanup_and_retires_new_stream_after_r
 #[test]
 fn desktop_pending_download_teardown_cleans_staging_after_dropping_negotiation() {
     use crate::workstation::files::sha256_to_hex;
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -2324,10 +2271,7 @@ fn desktop_pending_download_teardown_cleans_staging_after_dropping_negotiation()
                     .respond(|srv, raw, send| -> Result<(), WireError> {
                         let verified = srv.receive(&token, generation, raw)?;
                         let (_in_ch, reply) = verified.input([0x89; 16])?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("reply input bind");
             }
@@ -2392,23 +2336,11 @@ fn desktop_pending_download_teardown_cleans_staging_after_dropping_negotiation()
 #[test]
 fn desktop_paused_resume_failure_cancels_old_stream_on_capable_host() {
     use crate::workstation::files::sha256_to_hex;
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server1 = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
-    let server2 = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server1 = bind_loopback(&server_id, &client_id);
+    let server2 = bind_loopback(&server_id, &client_id);
     let port1 = server1.port();
     let port2 = server2.port();
     let payload = b"resume-failure-payload".to_vec();
@@ -2446,20 +2378,14 @@ fn desktop_paused_resume_failure_cancels_old_stream_on_capable_host() {
                 t1.respond(|srv, req_raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token1_srv, generation, req_raw)?;
                     let (_req, _ch, reply) = verified.direct_file([0x83; 16], expected_file, 12)?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("reply direct download");
             } else if raw.starts_with(b"RWBN") {
                 t1.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token1_srv, generation, raw)?;
                     let (_in_ch, reply) = verified.input([0x81; 16])?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("reply input bind");
             }
@@ -2482,10 +2408,7 @@ fn desktop_paused_resume_failure_cancels_old_stream_on_capable_host() {
                 t2.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token2_srv, generation2, raw)?;
                     let (_in_ch, reply) = verified.input([0x8A; 16])?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("reply input bind");
             } else if raw.starts_with(b"RWFC") {
@@ -2605,23 +2528,11 @@ fn desktop_paused_resume_failure_cancels_old_stream_on_capable_host() {
 #[test]
 fn desktop_paused_resume_refusal_cancels_old_stream_on_capable_host() {
     use crate::workstation::files::sha256_to_hex;
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server1 = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
-    let server2 = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server1 = bind_loopback(&server_id, &client_id);
+    let server2 = bind_loopback(&server_id, &client_id);
     let port1 = server1.port();
     let port2 = server2.port();
     let payload = b"resume-refusal-payload".to_vec();
@@ -2659,20 +2570,14 @@ fn desktop_paused_resume_refusal_cancels_old_stream_on_capable_host() {
                 t1.respond(|srv, req_raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token1_srv, generation, req_raw)?;
                     let (_req, _ch, reply) = verified.direct_file([0x86; 16], expected_file, 12)?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("reply direct download");
             } else if raw.starts_with(b"RWBN") {
                 t1.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token1_srv, generation, raw)?;
                     let (_in_ch, reply) = verified.input([0x81; 16])?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("reply input bind");
             }
@@ -2701,10 +2606,7 @@ fn desktop_paused_resume_refusal_cancels_old_stream_on_capable_host() {
                 t2.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token2_srv, generation2, raw)?;
                     let (_in_ch, reply) = verified.input([0x8A; 16])?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("reply input bind");
             } else if raw.starts_with(b"RWFC") {
@@ -2824,20 +2726,12 @@ fn desktop_paused_resume_refusal_cancels_old_stream_on_capable_host() {
 #[test]
 fn desktop_active_download_chunk_error_cancels_current_stream_and_stays_live() {
     use crate::workstation::files::sha256_to_hex;
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -2876,10 +2770,7 @@ fn desktop_active_download_chunk_error_cancels_current_stream_and_stays_live() {
                             let verified = srv.receive(&token, generation, req_raw)?;
                             let (_req, _ch, reply) =
                                 verified.direct_file([0x84; 16], expected_file, 12)?;
-                            if !send(&reply) {
-                                return Err(WireError::Unavailable);
-                            }
-                            Ok(())
+                            send_reply(send, &reply)
                         })
                         .expect("reply direct download");
                     let mut malformed = vec![0u8; 65];
@@ -2904,10 +2795,7 @@ fn desktop_active_download_chunk_error_cancels_current_stream_and_stays_live() {
                     .respond(|srv, raw, send| -> Result<(), WireError> {
                         let verified = srv.receive(&token, generation, raw)?;
                         let (_in_ch, reply) = verified.input([0x81; 16])?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("reply input bind");
             } else if raw.starts_with(b"RWFC") {
@@ -3003,23 +2891,11 @@ fn desktop_unacknowledged_cancel_retries_on_authorized_reattach() {
 
 fn verify_detached_cancellation(cancel_before_disconnect: bool) {
     use crate::workstation::files::sha256_to_hex;
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server1 = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
-    let server2 = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server1 = bind_loopback(&server_id, &client_id);
+    let server2 = bind_loopback(&server_id, &client_id);
     let port1 = server1.port();
     let port2 = server2.port();
     let payload = b"detached-cancel-payload".to_vec();
@@ -3065,20 +2941,14 @@ fn verify_detached_cancellation(cancel_before_disconnect: bool) {
                 t1.respond(|srv, req_raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token1_srv, generation, req_raw)?;
                     let (_req, _ch, reply) = verified.direct_file([0x85; 16], expected_file, 12)?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("reply direct download");
             } else if raw.starts_with(b"RWBN") {
                 t1.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token1_srv, generation, raw)?;
                     let (_in_ch, reply) = verified.input([0x81; 16])?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("reply input bind");
             }
@@ -3108,10 +2978,7 @@ fn verify_detached_cancellation(cancel_before_disconnect: bool) {
                 t2.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token2_srv, generation2, raw)?;
                     let (_in_ch, reply) = verified.input([0x8A; 16])?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .ok();
             }
@@ -3229,20 +3096,12 @@ fn verify_detached_cancellation(cancel_before_disconnect: bool) {
 #[test]
 fn desktop_pending_cancel_local_accept_failure_projects_connection_loss_and_cleans_staging() {
     use crate::workstation::files::sha256_to_hex;
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -3281,10 +3140,7 @@ fn desktop_pending_cancel_local_accept_failure_projects_connection_loss_and_clea
                         let verified = srv.receive(&token, generation, req_raw)?;
                         let (_req, _ch, reply) =
                             verified.direct_file([0x87; 16], expected_file, 12)?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("reply direct download");
             } else if raw.starts_with(b"RWBN") {
@@ -3292,10 +3148,7 @@ fn desktop_pending_cancel_local_accept_failure_projects_connection_loss_and_clea
                     .respond(|srv, raw, send| -> Result<(), WireError> {
                         let verified = srv.receive(&token, generation, raw)?;
                         let (_in_ch, reply) = verified.input([0x81; 16])?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("reply input bind");
             }
@@ -3364,7 +3217,6 @@ fn desktop_pending_cancel_local_accept_failure_projects_connection_loss_and_clea
 
 #[test]
 fn loopback_clipboard_rgba_image_large_text_and_isolated_microphone() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use nightjar_desktop_media::workstation::audio::{NoopWorkMicSource, WORK_MIC_BLOCK_SAMPLES};
     use std::time::Duration;
 
@@ -3392,18 +3244,11 @@ fn loopback_clipboard_rgba_image_large_text_and_isolated_microphone() {
         }
     }
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
 
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -3447,22 +3292,16 @@ fn loopback_clipboard_rgba_image_large_text_and_isolated_microphone() {
                                 },
                             )?;
                             clip_ch = Some(ch);
-                            if !send(&reply) {
-                                return Err(WireError::Unavailable);
-                            }
+                            send_reply(send, &reply)?;
                         }
                         Some(1 | 2) => {
                             let (ch, reply) = verified.audio([0x52; 16])?;
                             mic_ch = Some(ch);
-                            if !send(&reply) {
-                                return Err(WireError::Unavailable);
-                            }
+                            send_reply(send, &reply)?;
                         }
                         _ => {
                             let (_in_ch, reply) = verified.input([0x53; 16])?;
-                            if !send(&reply) {
-                                return Err(WireError::Unavailable);
-                            }
+                            send_reply(send, &reply)?;
                         }
                     }
                     Ok(())
@@ -3590,30 +3429,13 @@ fn loopback_clipboard_rgba_image_large_text_and_isolated_microphone() {
 #[test]
 fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contract() {
     use crate::workstation::files::{StreamingSha256, open_and_hash_local_file, sha256_to_hex};
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::io::Write;
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server1 = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
-    let server2 = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
-    let server3 = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server1 = bind_loopback(&server_id, &client_id);
+    let server2 = bind_loopback(&server_id, &client_id);
+    let server3 = bind_loopback(&server_id, &client_id);
     let port1 = server1.port();
     let port2 = server2.port();
     let port3 = server3.port();
@@ -3682,10 +3504,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
                     let verified = srv.receive(&token1_srv, generation, raw)?;
                     let (_req, _ch, reply) =
                         verified.direct_file([0x61; 16], expected_dl_file, 12)?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("verify kind 11 download");
                 break;
@@ -3693,10 +3512,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
                 t1.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token1_srv, generation, raw)?;
                     let (_in_ch, reply) = verified.input([0x64; 16])?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("c1 input");
             }
@@ -3722,10 +3538,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
                 t2.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token2_srv, generation, raw)?;
                     let (_req, _ch, reply) = verified.file([0x62; 16], expected_dl_file, true)?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("verify kind 8 resume");
                 break;
@@ -3733,10 +3546,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
                 t2.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token2_srv, generation, raw)?;
                     let (_in_ch, reply) = verified.input([0x66; 16])?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("c2 input");
             }
@@ -3762,10 +3572,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
                     let verified = srv.receive(&token3_srv, generation, raw)?;
                     let (_req, _ch, reply) =
                         verified.direct_file([0x63; 16], expected_ul_file, 12)?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("verify kind 11 upload");
                 break;
@@ -3773,10 +3580,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
                 t3.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token3_srv, generation, raw)?;
                     let (_in_ch, reply) = verified.input([0x68; 16])?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("c3 input");
             }
@@ -3802,11 +3606,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt1, &mut sink);
     rt1.switch_presentation(PresentationMode::AppWindows);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt1.has_input_route() {
-        let _ = rt1.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt1, &mut sink, |rt| !rt.has_input_route());
     rt1.set_capabilities(WorkstationCapabilities {
         files_download: true,
         ..Default::default()
@@ -3823,11 +3623,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
         sha256: Some(sha256_to_hex(&dl_sha)),
     };
     let dl_id = rt1.start_direct_download(7, &stat, 12, None).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt1.pending_file.is_some() {
-        let _ = rt1.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt1, &mut sink, |rt| rt.pending_file.is_some());
     assert!(rt1.pending_file.is_none());
     assert!(rt1.has_active_file_transfer());
 
@@ -3861,11 +3657,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
     assert!(rt2.resume_file_transfer(dl_id, true).is_err());
     assert!(rt2.file_transfers[&dl_id].transfer.is_some());
     drain_video_bind(&mut rt2, &mut sink);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt2.has_input_route() {
-        let _ = rt2.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt2, &mut sink, |rt| !rt.has_input_route());
     rt2.set_capabilities(WorkstationCapabilities {
         files_download: true,
         ..Default::default()
@@ -3877,11 +3669,7 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
     // B3: Resume refused without explicit fresh consent!
     assert!(rt2.resume_file_transfer(dl_id, false).is_err());
     rt2.resume_file_transfer(dl_id, true).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt2.pending_file.is_some() {
-        let _ = rt2.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt2, &mut sink, |rt| rt.pending_file.is_some());
     assert!(rt2.pending_file.is_none());
     assert!(rt2.has_active_file_transfer());
 
@@ -3935,21 +3723,15 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
     )
     .unwrap();
     drain_video_bind(&mut rt3, &mut sink);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt3.has_input_route() {
-        let _ = rt3.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt3, &mut sink, |rt| !rt.has_input_route());
     rt3.sync_file_grants(true, true);
     let (ul_handle3, _, _) = open_and_hash_local_file(&ul_path, &cancel_flag).unwrap();
     let ul_id = rt3
         .start_direct_upload(&prep, "upload.bin".into(), ul_handle3, ul_sz, ul_hash)
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt3.file_transfers[&ul_id].awaiting_ack {
-        let _ = rt3.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt3, &mut sink, |rt| {
+        !rt.file_transfers[&ul_id].awaiting_ack
+    });
     assert!(rt3.file_transfers[&ul_id].awaiting_ack);
     let _ = std::fs::remove_file(&ul_path);
 
@@ -3959,21 +3741,13 @@ fn loopback_direct_file_download_disconnect_resume_and_direct_upload_wire_contra
 #[test]
 fn loopback_video_negotiation_rwvd_decode_and_native_present_establishes_receipt() {
     use crate::workstation::present::SdlWorkVideoSink;
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
 
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -4016,10 +3790,7 @@ fn loopback_video_negotiation_rwvd_decode_and_native_present_establishes_receipt
             .respond(|srv, raw, send| -> Result<(), WireError> {
                 let verified = srv.receive(&token, generation, raw)?;
                 let (_ch, reply) = verified.input([0x72; 16])?;
-                if !send(&reply) {
-                    return Err(WireError::Unavailable);
-                }
-                Ok(())
+                send_reply(send, &reply)
             })
             .expect("accept input after presentation");
 
@@ -4044,10 +3815,7 @@ fn loopback_video_negotiation_rwvd_decode_and_native_present_establishes_receipt
                 let verified = srv.receive(&token, generation, raw)?;
                 let (_streams, reply) =
                     verified.video([0x73; 16], &[track_45_resized], &[], None)?;
-                if !send(&reply) {
-                    return Err(WireError::Unavailable);
-                }
-                Ok(())
+                send_reply(send, &reply)
             })
             .expect("respond updated video inventory");
         let _ = done_rx.recv_timeout(Duration::from_secs(5));
@@ -4104,11 +3872,7 @@ fn loopback_video_negotiation_rwvd_decode_and_native_present_establishes_receipt
 
     // Explicitly focus the rendered window; only then may Service::Input bind.
     runtime.handle_window_focus(surface_44);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !runtime.has_input_route() {
-        let _ = runtime.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut runtime, &mut sink, |rt| !rt.has_input_route());
     assert!(
         runtime.has_input_route(),
         "Service::Input must bind after real native frame presentation and focus"
@@ -4116,11 +3880,9 @@ fn loopback_video_negotiation_rwvd_decode_and_native_present_establishes_receipt
 
     // Request renegotiation -> host removes window 44 & resizes window 45 to 640x480!
     runtime.request_video_renegotiation();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && runtime.windows().surface_count() != 1 {
-        let _ = runtime.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut runtime, &mut sink, |rt| {
+        rt.windows().surface_count() != 1
+    });
     assert_eq!(runtime.windows().surface_count(), 1);
     assert!(runtime.windows().descriptor(surface_44).is_none());
     assert!(runtime.windows().descriptor(surface_45_v1).is_none());
@@ -4155,23 +3917,11 @@ fn loopback_video_negotiation_rwvd_decode_and_native_present_establishes_receipt
 
 fn run_direct_download_switch_resume(start_after_switch: bool, pause_before_switch: bool) {
     use crate::workstation::files::{StreamingSha256, sha256_to_hex};
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server1 = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
-    let server2 = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server1 = bind_loopback(&server_id, &client_id);
+    let server2 = bind_loopback(&server_id, &client_id);
     let port1 = server1.port();
     let port2 = server2.port();
     let payload = b"wave20-switch-direct-download-payload".to_vec();
@@ -4212,10 +3962,7 @@ fn run_direct_download_switch_resume(start_after_switch: bool, pause_before_swit
                 t1.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token1_srv, generation, raw)?;
                     let (_req, _ch, reply) = verified.direct_file([0x69; 16], expected1, 12)?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("verify direct download negotiation");
                 break;
@@ -4223,10 +3970,7 @@ fn run_direct_download_switch_resume(start_after_switch: bool, pause_before_swit
                 t1.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token1_srv, generation, raw)?;
                     let (_in_ch, reply) = verified.input([0x6A; 16])?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("accept c1 input");
             }
@@ -4251,10 +3995,7 @@ fn run_direct_download_switch_resume(start_after_switch: bool, pause_before_swit
                 t2.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token2_srv, generation2, raw)?;
                     let (_req, _ch, reply) = verified.file([0x6C; 16], expected2, true)?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("verify resumed direct download");
                 break;
@@ -4262,10 +4003,7 @@ fn run_direct_download_switch_resume(start_after_switch: bool, pause_before_swit
                 t2.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token2_srv, generation2, raw)?;
                     let (_in_ch, reply) = verified.input([0x6D; 16])?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("accept c2 input");
             }
@@ -4291,11 +4029,7 @@ fn run_direct_download_switch_resume(start_after_switch: bool, pause_before_swit
     .unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt1, &mut sink);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt1.has_input_route() {
-        let _ = rt1.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt1, &mut sink, |rt| !rt.has_input_route());
     assert!(rt1.has_input_route());
     rt1.set_capabilities(WorkstationCapabilities {
         files_download: true,
@@ -4320,11 +4054,7 @@ fn run_direct_download_switch_resume(start_after_switch: bool, pause_before_swit
         sha256: Some(sha256_to_hex(&sha)),
     };
     let dl_id = rt1.start_direct_download(7, &stat, 12, None).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt1.pending_file.is_some() {
-        let _ = rt1.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt1, &mut sink, |rt| rt.pending_file.is_some());
     assert!(rt1.pending_file.is_none());
     let before = rt1.file_transfers[&dl_id].transfer.as_ref();
     assert!(before.is_some());
@@ -4380,11 +4110,7 @@ fn run_direct_download_switch_resume(start_after_switch: bool, pause_before_swit
     assert!(rt2.resume_file_transfer(dl_id, true).is_err());
     assert!(rt2.file_transfers[&dl_id].transfer.is_some());
     drain_video_bind(&mut rt2, &mut sink);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt2.has_input_route() {
-        let _ = rt2.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt2, &mut sink, |rt| !rt.has_input_route());
     assert!(rt2.has_input_route());
     rt2.set_capabilities(WorkstationCapabilities {
         files_download: true,
@@ -4393,11 +4119,7 @@ fn run_direct_download_switch_resume(start_after_switch: bool, pause_before_swit
     rt2.sync_file_grants(true, true);
     assert!(rt2.resume_file_transfer(dl_id, false).is_err());
     rt2.resume_file_transfer(dl_id, true).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt2.pending_file.is_some() {
-        let _ = rt2.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt2, &mut sink, |rt| rt.pending_file.is_some());
     assert!(rt2.pending_file.is_none());
     assert!(rt2.file_transfers[&dl_id].transfer.is_some());
     assert_eq!(rt2.active_transfer_id, Some(dl_id));
@@ -4418,24 +4140,12 @@ fn presentation_switch_preserves_direct_transfer_started_after_switch() {
 #[test]
 fn presentation_switch_preserves_clipboard_upload_across_detach_resume_with_auto_sync_off() {
     use crate::workstation::files::{StreamingSha256, open_and_hash_local_file};
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::io::Write;
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server1 = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
-    let server2 = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server1 = bind_loopback(&server_id, &client_id);
+    let server2 = bind_loopback(&server_id, &client_id);
     let port1 = server1.port();
     let port2 = server2.port();
     let payload = b"wave20-switch-clipboard-upload".to_vec();
@@ -4493,10 +4203,7 @@ fn presentation_switch_preserves_clipboard_upload_across_detach_resume_with_auto
                     t1.respond(|srv, raw, send| -> Result<(), WireError> {
                         let verified = srv.receive(&token1_srv, generation, raw)?;
                         let (_ch, reply) = verified.clipboard([0x71; 16], write_access)?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("grant clip upload write route");
                 }
@@ -4504,10 +4211,7 @@ fn presentation_switch_preserves_clipboard_upload_across_detach_resume_with_auto
                     t1.respond(|srv, raw, send| -> Result<(), WireError> {
                         let verified = srv.receive(&token1_srv, generation, raw)?;
                         let (_req, _ch, reply) = verified.file([0x72; 16], expected1, false)?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("verify clip upload kind7");
                     break;
@@ -4516,10 +4220,7 @@ fn presentation_switch_preserves_clipboard_upload_across_detach_resume_with_auto
                     t1.respond(|srv, raw, send| -> Result<(), WireError> {
                         let verified = srv.receive(&token1_srv, generation, raw)?;
                         let (_in_ch, reply) = verified.input([0x73; 16])?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("accept c1 input");
                 }
@@ -4549,10 +4250,7 @@ fn presentation_switch_preserves_clipboard_upload_across_detach_resume_with_auto
                     t2.respond(|srv, raw, send| -> Result<(), WireError> {
                         let verified = srv.receive(&token2_srv, generation2, raw)?;
                         let (_ch, reply) = verified.clipboard([0x75; 16], write_access)?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("grant reattached clip upload write route");
                 }
@@ -4560,10 +4258,7 @@ fn presentation_switch_preserves_clipboard_upload_across_detach_resume_with_auto
                     t2.respond(|srv, raw, send| -> Result<(), WireError> {
                         let verified = srv.receive(&token2_srv, generation2, raw)?;
                         let (_req, _ch, reply) = verified.file([0x76; 16], expected2, true)?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("verify resumed clip upload kind8");
                     break;
@@ -4572,10 +4267,7 @@ fn presentation_switch_preserves_clipboard_upload_across_detach_resume_with_auto
                     t2.respond(|srv, raw, send| -> Result<(), WireError> {
                         let verified = srv.receive(&token2_srv, generation2, raw)?;
                         let (_in_ch, reply) = verified.input([0x77; 16])?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("accept c2 input");
                 }
@@ -4616,18 +4308,10 @@ fn presentation_switch_preserves_clipboard_upload_across_detach_resume_with_auto
     rt1.set_os_clipboard_sync(false, false);
     rt1.sync_file_grants(true, true);
     rt1.sync_clipboard_grant(write_access);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt1.clipboard_file_upload_ready() {
-        let _ = rt1.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt1, &mut sink, |rt| !rt.clipboard_file_upload_ready());
     assert!(rt1.clipboard_file_upload_ready());
     let upload_id = rt1.start_clipboard_upload(&entry, handle).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt1.pending_file.is_some() {
-        let _ = rt1.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt1, &mut sink, |rt| rt.pending_file.is_some());
     assert!(rt1.pending_file.is_none());
     assert!(rt1.file_transfers[&upload_id].transfer.is_some());
     assert_eq!(rt1.active_transfer_id, Some(upload_id));
@@ -4680,19 +4364,11 @@ fn presentation_switch_preserves_clipboard_upload_across_detach_resume_with_auto
     rt2.set_os_clipboard_sync(false, false);
     rt2.sync_file_grants(true, true);
     rt2.sync_clipboard_grant(write_access);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt2.clipboard_file_upload_ready() {
-        let _ = rt2.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt2, &mut sink, |rt| !rt.clipboard_file_upload_ready());
     assert!(rt2.clipboard_file_upload_ready());
     assert!(!rt2.os_clipboard_sync_read && !rt2.os_clipboard_sync_write);
     rt2.resume_file_transfer(upload_id, true).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt2.pending_file.is_some() {
-        let _ = rt2.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt2, &mut sink, |rt| rt.pending_file.is_some());
     assert!(rt2.pending_file.is_none());
     assert!(rt2.file_transfers[&upload_id].transfer.is_some());
     assert_eq!(rt2.active_transfer_id, Some(upload_id));
@@ -4704,23 +4380,12 @@ fn presentation_switch_preserves_clipboard_upload_across_detach_resume_with_auto
 fn run_clipboard_download_switch_resume(start_after_switch: bool, fail_begin_resume: bool) {
     use crate::workstation::files::StreamingSha256;
     use nightjar_core::work_clipboard::Item;
-    use nightjar_core::work_connection::{ALPN, Service, loopback::LoopbackWorkServer};
+    use nightjar_core::work_connection::Service;
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server1 = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
-    let server2 = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server1 = bind_loopback(&server_id, &client_id);
+    let server2 = bind_loopback(&server_id, &client_id);
     let port1 = server1.port();
     let port2 = server2.port();
     let payload = b"wave20-switch-clipboard-download".to_vec();
@@ -4779,10 +4444,7 @@ fn run_clipboard_download_switch_resume(start_after_switch: bool, fail_begin_res
                 t1.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token1_srv, generation, raw)?;
                     let (_req, _ch, reply) = verified.file([0x79; 16], expected1, false)?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("verify clip download kind7");
                 break;
@@ -4792,20 +4454,14 @@ fn run_clipboard_download_switch_resume(start_after_switch: bool, fail_begin_res
                     let verified = srv.receive(&token1_srv, generation, raw)?;
                     let (ch, reply) = verified.clipboard([0x7A; 16], read_access)?;
                     clip_ch = Some(ch);
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("grant clip download read route");
             } else if raw.starts_with(b"RWBN") {
                 t1.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token1_srv, generation, raw)?;
                     let (_in_ch, reply) = verified.input([0x7B; 16])?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("accept c1 input");
             }
@@ -4846,30 +4502,21 @@ fn run_clipboard_download_switch_resume(start_after_switch: bool, fail_begin_res
                 t2.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token2_srv, generation2, raw)?;
                     let (_req, _ch, reply) = verified.file([0x7D; 16], expected2, true)?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("verify clip download kind8");
             } else if raw.starts_with(b"RWBN") && matches!(raw.get(5), Some(3 | 9)) {
                 t2.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token2_srv, generation2, raw)?;
                     let (_ch, reply) = verified.clipboard([0x7E; 16], read_access)?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("grant reattached clip download read route");
             } else if raw.starts_with(b"RWBN") {
                 t2.respond(|srv, raw, send| -> Result<(), WireError> {
                     let verified = srv.receive(&token2_srv, generation2, raw)?;
                     let (_in_ch, reply) = verified.input([0x7F; 16])?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("accept c2 input");
             }
@@ -4915,11 +4562,7 @@ fn run_clipboard_download_switch_resume(start_after_switch: bool, fail_begin_res
     assert!(rt1.clipboard_file_download_ready());
     let offer = rt1.media_clipboard().pending_file_offers()[0].clone();
     let dl_id = rt1.start_clipboard_download(&offer, None).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt1.pending_file.is_some() {
-        let _ = rt1.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt1, &mut sink, |rt| rt.pending_file.is_some());
     assert!(rt1.pending_file.is_none());
     assert!(rt1.file_transfers[&dl_id].transfer.is_some());
     let staging_path = rt1.file_transfers[&dl_id]
@@ -4973,11 +4616,9 @@ fn run_clipboard_download_switch_resume(start_after_switch: bool, fail_begin_res
     rt2.set_os_clipboard_sync(false, false);
     rt2.sync_file_grants(true, true);
     rt2.sync_clipboard_grant(read_access);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt2.clipboard_file_download_ready() {
-        let _ = rt2.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt2, &mut sink, |rt| {
+        !rt.clipboard_file_download_ready()
+    });
     assert!(rt2.clipboard_file_download_ready());
     assert!(!rt2.os_clipboard_sync_read && !rt2.os_clipboard_sync_write);
     if fail_begin_resume {
@@ -5017,11 +4658,7 @@ fn run_clipboard_download_switch_resume(start_after_switch: bool, fail_begin_res
         ..Default::default()
     });
     rt2.resume_file_transfer(dl_id, true).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt2.pending_file.is_some() {
-        let _ = rt2.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt2, &mut sink, |rt| rt.pending_file.is_some());
     assert!(rt2.pending_file.is_none());
     assert!(rt2.file_transfers[&dl_id].transfer.is_some());
     assert_eq!(rt2.active_transfer_id, Some(dl_id));
@@ -5042,8 +4679,8 @@ fn clipboard_download_resume_begin_failure_cleans_staging_reservation_and_slot()
 
 #[test]
 fn presentation_switch_keeps_stable_presentation_and_latest_continuity_tuple() {
-    let client = test_identity();
-    let host = test_identity();
+    let client = test_client_identity();
+    let host = test_server_identity();
     let record = test_record(host.certificate_pem());
     let mut ticket = test_ticket();
     ticket.scope = "desktop".into();
@@ -5194,8 +4831,8 @@ fn presentation_switch_keeps_stable_presentation_and_latest_continuity_tuple() {
 
 #[test]
 fn detached_resume_keeps_selection_history_without_a_transfer_and_rejects_retired_authority() {
-    let client = test_identity();
-    let host = test_identity();
+    let client = test_client_identity();
+    let host = test_server_identity();
     let record = test_record(host.certificate_pem());
     let ticket = test_ticket();
     let mut runtime = WorkSessionRuntime::open_from_ticket(
@@ -5281,24 +4918,13 @@ fn detached_resume_keeps_selection_history_without_a_transfer_and_rejects_retire
 #[test]
 fn reattach_discards_detached_session_on_host_cert_generation_or_role_mismatch() {
     use crate::workstation::files::{StreamingSha256, sha256_to_hex};
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::time::Duration;
 
-    let server_id_a = test_identity();
-    let server_id_b = test_identity();
-    let client_id = test_identity();
-    let srv_a = LoopbackWorkServer::bind(
-        &server_id_a,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
-    let srv_b = LoopbackWorkServer::bind(
-        &server_id_b,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let server_id_a = test_server_identity();
+    let server_id_b = test_other_identity();
+    let client_id = test_client_identity();
+    let srv_a = bind_loopback(&server_id_a, &client_id);
+    let srv_b = bind_loopback(&server_id_b, &client_id);
     let port_a = srv_a.port();
     let port_b = srv_b.port();
 
@@ -5332,10 +4958,7 @@ fn reattach_discards_detached_session_on_host_cert_generation_or_role_mismatch()
                 tr.respond(|s, r, send| -> Result<(), WireError> {
                     let v = s.receive("tok_a", 11, r)?;
                     let (_, _, reply) = v.direct_file([0x82; 16], dl_file, 1)?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .unwrap();
                 break;
@@ -5343,10 +4966,7 @@ fn reattach_discards_detached_session_on_host_cert_generation_or_role_mismatch()
                 tr.respond(|s, r, send| -> Result<(), WireError> {
                     let v = s.receive("tok_a", 11, r)?;
                     let (_, reply) = v.input([0x83; 16])?;
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .unwrap();
             }
@@ -5370,9 +4990,7 @@ fn reattach_discards_detached_session_on_host_cert_generation_or_role_mismatch()
     });
 
     let rec_a = test_record(server_id_a.certificate_pem());
-    let mut ticket_a = test_ticket();
-    ticket_a.attachment_token = "tok_a".into();
-    ticket_a.work_port = port_a;
+    let ticket_a = test_ticket_with("tok_a", port_a);
     let mut rt_a = WorkSessionRuntime::connect_from_ticket(
         1,
         ticket_a,
@@ -5383,11 +5001,7 @@ fn reattach_discards_detached_session_on_host_cert_generation_or_role_mismatch()
     .unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt_a, &mut sink);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt_a.has_input_route() {
-        let _ = rt_a.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt_a, &mut sink, |rt| !rt.has_input_route());
     rt_a.set_capabilities(WorkstationCapabilities {
         files_download: true,
         ..Default::default()
@@ -5402,20 +5016,14 @@ fn reattach_discards_detached_session_on_host_cert_generation_or_role_mismatch()
         sha256: Some(sha256_to_hex(&sha)),
     };
     let _ = rt_a.start_direct_download(1, &stat, 1, None).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt_a.pending_file.is_some() {
-        let _ = rt_a.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt_a, &mut sink, |rt| rt.pending_file.is_some());
     let _ = rt_a.handle_disconnect(&mut sink);
     let detached = rt_a.into_detached_session().expect("detached host A");
     assert_eq!(detached.transfers.len(), 1);
 
     // Attempt reattach against a host with a DIFFERENT pinned certificate -> MUST discard detached transfers!
     let rec_b = test_record(server_id_b.certificate_pem());
-    let mut ticket_b = test_ticket();
-    ticket_b.attachment_token = "tok_b".into();
-    ticket_b.work_port = port_b;
+    let ticket_b = test_ticket_with("tok_b", port_b);
     let (mut rt_b, resumed) = WorkSessionRuntime::reattach_from_ticket(
         1,
         detached,
@@ -5438,21 +5046,13 @@ fn reattach_discards_detached_session_on_host_cert_generation_or_role_mismatch()
 
 #[test]
 fn soft_teardown_clears_input_route_and_clipboard_revocation_renegotiates() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
 
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -5498,9 +5098,7 @@ fn soft_teardown_clears_input_route_and_clipboard_revocation_renegotiates() {
                         };
                         let (_ch, reply) =
                             verified.clipboard([0x90 + clip_binds as u8; 16], access)?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
+                        send_reply(send, &reply)?;
                     }
                     Some(5 | 6) => {
                         let (_streams, reply) = verified.video(
@@ -5509,16 +5107,12 @@ fn soft_teardown_clears_input_route_and_clipboard_revocation_renegotiates() {
                             &[],
                             None,
                         )?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
+                        send_reply(send, &reply)?;
                     }
                     _ => {
                         input_binds += 1;
                         let (_ch, reply) = verified.input([0xA0 + input_binds as u8; 16])?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
+                        send_reply(send, &reply)?;
                     }
                 }
                 Ok(())
@@ -5539,11 +5133,7 @@ fn soft_teardown_clears_input_route_and_clipboard_revocation_renegotiates() {
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
     let app = sample_surface(10, SurfaceKind::Application, None);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt.has_input_route() {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| !rt.has_input_route());
     assert!(rt.has_input_route());
 
     // Bind read+write clipboard first.
@@ -5553,11 +5143,7 @@ fn soft_teardown_clears_input_route_and_clipboard_revocation_renegotiates() {
         files_read: false,
         files_write: false,
     });
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt.routes.clipboard.is_none() {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| rt.routes.clipboard.is_none());
     assert!(rt.routes.clipboard.is_some());
 
     // H5: Revoking ONLY write (read stays true) MUST immediately retire old route & renegotiate read-only!
@@ -5571,11 +5157,7 @@ fn soft_teardown_clears_input_route_and_clipboard_revocation_renegotiates() {
         rt.routes.clipboard.is_none(),
         "directional revocation must immediately retire old clipboard route"
     );
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt.routes.clipboard.is_none() {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| rt.routes.clipboard.is_none());
     assert!(rt.routes.clipboard.is_some());
 
     // H2: Soft teardown clears routes.input so refocusing the SAME surface cleanly rebinds!
@@ -5585,11 +5167,7 @@ fn soft_teardown_clears_input_route_and_clipboard_revocation_renegotiates() {
         "soft teardown must clear retired input route"
     );
     rt.handle_window_focus(app.key);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt.has_input_route() {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| !rt.has_input_route());
     assert!(
         rt.has_input_route(),
         "refocusing the same window after soft teardown must rebind Service::Input"
@@ -5600,7 +5178,7 @@ fn soft_teardown_clears_input_route_and_clipboard_revocation_renegotiates() {
 
 #[test]
 fn wheel_and_pen_drop_on_surface_mismatch_and_windowless_proximity_out_lifts() {
-    let id = test_identity();
+    let id = test_client_identity();
     let record = test_record(id.certificate_pem());
     let ticket = test_ticket();
     let mut rt =
@@ -5670,7 +5248,6 @@ fn wheel_and_pen_drop_on_surface_mismatch_and_windowless_proximity_out_lifts() {
 #[test]
 fn h1_transport_loss_and_video_topology_removal_release_gui_textures_strictly_before_destroy_renderer()
  {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::sync::Mutex;
     use std::time::Duration;
 
@@ -5721,17 +5298,10 @@ fn h1_transport_loss_and_video_topology_removal_release_gui_textures_strictly_be
         }
     }
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let mut ticket = test_ticket_on(port);
     ticket.scope = "desktop".into();
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
@@ -5766,10 +5336,7 @@ fn h1_transport_loss_and_video_topology_removal_release_gui_textures_strictly_be
                         let mut track10_v2 = sample_video_track(10, 1280, 720);
                         track10_v2.incarnation = 2;
                         let (_v, reply) = verified.video([0x62; 16], &[track10_v2], &[], None)?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("video topology removal reply");
                 break;
@@ -5795,11 +5362,7 @@ fn h1_transport_loss_and_video_topology_removal_release_gui_textures_strictly_be
     let mut sink = NoopVideoSink::default();
 
     // Wait for initial 2-surface layout (windows 10 and 20).
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt.windows().surface_count() < 2 {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| rt.windows().surface_count() < 2);
     assert_eq!(rt.windows().surface_count(), 2);
 
     let key_20 = rt
@@ -5912,21 +5475,13 @@ fn h1_transport_loss_and_video_topology_removal_release_gui_textures_strictly_be
 
 #[test]
 fn h2_soft_teardown_blocks_channel_reopening_across_polls_and_rejects_late_input_bind() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -5977,10 +5532,7 @@ fn h2_soft_teardown_blocks_channel_reopening_across_polls_and_rejects_late_input
                         }
                         _ => verified.input([0x73; 16])?.1,
                     };
-                    if !send(&reply) {
-                        return Err(WireError::Unavailable);
-                    }
-                    Ok(())
+                    send_reply(send, &reply)
                 })
                 .expect("accept initial bind");
             bound_count += 1;
@@ -6016,10 +5568,7 @@ fn h2_soft_teardown_blocks_channel_reopening_across_polls_and_rejects_late_input
                         .respond(|srv, req_raw, send| -> Result<(), WireError> {
                             let verified = srv.receive(&token, generation, req_raw)?;
                             let (_ch, reply) = verified.input([0x74; 16])?;
-                            if !send(&reply) {
-                                return Err(WireError::Unavailable);
-                            }
-                            Ok(())
+                            send_reply(send, &reply)
                         })
                         .expect("send late input accept");
                     break;
@@ -6028,10 +5577,7 @@ fn h2_soft_teardown_blocks_channel_reopening_across_polls_and_rejects_late_input
                     let _ = transport.respond(|srv, req_raw, send| -> Result<(), WireError> {
                         let verified = srv.receive(&token, generation, req_raw)?;
                         let (_streams, reply) = verified.video([0x75; 16], &[track], &[], None)?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     });
                 } else {
                     let _ = transport.respond(|srv, req_raw, _send| -> Result<(), WireError> {
@@ -6142,7 +5688,6 @@ fn h2_soft_teardown_blocks_channel_reopening_across_polls_and_rejects_late_input
 
 #[test]
 fn h5_clipboard_pending_bind_grant_change_renegotiates_and_receive_only_local_copy_wins() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use nightjar_desktop_media::workstation::clipboard::WorkClipboardBackend;
     use std::sync::Mutex;
     use std::sync::atomic::Ordering;
@@ -6182,17 +5727,10 @@ fn h5_clipboard_pending_bind_grant_change_renegotiates_and_receive_only_local_co
         }
     }
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -6230,10 +5768,7 @@ fn h5_clipboard_pending_bind_grant_change_renegotiates_and_receive_only_local_co
                                 files_write: false,
                             },
                         )?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("reply old RW clipboard bind");
                 break;
@@ -6265,10 +5800,7 @@ fn h5_clipboard_pending_bind_grant_change_renegotiates_and_receive_only_local_co
                                 files_write: false,
                             },
                         )?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("reply fresh R-only clipboard bind");
                 break;
@@ -6302,11 +5834,7 @@ fn h5_clipboard_pending_bind_grant_change_renegotiates_and_receive_only_local_co
         files_write: false,
     };
     rt.sync_clipboard_grant(rw);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt.pending_clipboard_bind.is_none() {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| rt.pending_clipboard_bind.is_none());
     assert_eq!(rt.pending_clipboard_bind, Some((rw, false)));
 
     // Revoke write grant BEFORE host replies to R+W bind, then release server reply!
@@ -6314,11 +5842,9 @@ fn h5_clipboard_pending_bind_grant_change_renegotiates_and_receive_only_local_co
     let _ = reply_tx.send(());
 
     // Runtime MUST retire the stale R+W route and renegotiate R-only!
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt.confirmed_clipboard_access() != Some(r_only) {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| {
+        rt.confirmed_clipboard_access() != Some(r_only)
+    });
     assert!(
         saw_first_retire.load(Ordering::SeqCst),
         "H5: stale pending clipboard bind whose grants changed in flight must be retired via RWST"
@@ -6355,21 +5881,13 @@ fn h5_clipboard_pending_bind_grant_change_renegotiates_and_receive_only_local_co
 
 #[test]
 fn h6_mute_poll_unmute_resumes_microphone_capture_cleanly() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use nightjar_desktop_media::workstation::audio::{NoopWorkMicSource, WORK_MIC_BLOCK_SAMPLES};
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -6396,9 +5914,7 @@ fn h6_mute_poll_unmute_resumes_microphone_capture_cleanly() {
                     if matches!(kind, Some(1 | 2)) {
                         let (ch, reply) = verified.audio([0x91; 16])?;
                         mic_ch = Some(ch);
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
+                        send_reply(send, &reply)?;
                     } else {
                         return Err(WireError::Denied);
                     }
@@ -6435,11 +5951,7 @@ fn h6_mute_poll_unmute_resumes_microphone_capture_cleanly() {
         ..Default::default()
     });
     rt.sync_peripheral_grants(false, true, false);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt.has_microphone_route() {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| !rt.has_microphone_route());
     assert!(rt.has_microphone_route());
 
     let mut mic = NoopWorkMicSource::default();
@@ -6469,24 +5981,16 @@ fn h6_mute_poll_unmute_resumes_microphone_capture_cleanly() {
 
 #[test]
 fn h2_soft_suspended_blocks_video_negotiation_drops_frames_and_requests_keyframe_on_resume() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::Duration;
 
     const HEVC_IDR: &[u8] =
         include_bytes!("../../../../desktop-media/tests/fixtures/hevc-420-8.bin");
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -6520,10 +6024,7 @@ fn h2_soft_suspended_blocks_video_negotiation_drops_frames_and_requests_keyframe
             .respond(|srv, req_raw, send| -> Result<(), WireError> {
                 let verified = srv.receive(&token, generation, req_raw)?;
                 let (_ch, reply) = verified.input([0xA9; 16])?;
-                if !send(&reply) {
-                    return Err(WireError::Unavailable);
-                }
-                Ok(())
+                send_reply(send, &reply)
             })
             .expect("accept initial input bind");
 
@@ -6554,9 +6055,7 @@ fn h2_soft_suspended_blocks_video_negotiation_drops_frames_and_requests_keyframe
                         let (streams, reply) =
                             verified.video([0xA2; 16], &[resumed_track], &[], None)?;
                         let ks: Vec<[u8; 16]> = streams.into_iter().map(|s| *s.key).collect();
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
+                        send_reply(send, &reply)?;
                         Ok(ks)
                     })
                     .expect("accept resume video negotiation");
@@ -6681,24 +6180,16 @@ fn h2_soft_suspended_blocks_video_negotiation_drops_frames_and_requests_keyframe
 
 #[test]
 fn h2_immediate_refocus_without_intervening_packets_still_requests_keyframe() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     const HEVC_IDR: &[u8] =
         include_bytes!("../../../../desktop-media/tests/fixtures/hevc-420-8.bin");
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -6724,10 +6215,7 @@ fn h2_immediate_refocus_without_intervening_packets_still_requests_keyframe() {
             .respond(|srv, req_raw, send| -> Result<(), WireError> {
                 let verified = srv.receive(&token, generation, req_raw)?;
                 let (_ch, reply) = verified.input([0xB9; 16])?;
-                if !send(&reply) {
-                    return Err(WireError::Unavailable);
-                }
-                Ok(())
+                send_reply(send, &reply)
             })
             .expect("accept initial input bind");
         // Send zero packets during focus loss; expect immediate keyframe renegotiation on refocus!
@@ -6745,9 +6233,7 @@ fn h2_immediate_refocus_without_intervening_packets_still_requests_keyframe() {
                         let (streams, reply) =
                             verified.video([0xB2; 16], &[resumed_track], &[], None)?;
                         let ks: Vec<[u8; 16]> = streams.into_iter().map(|s| *s.key).collect();
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
+                        send_reply(send, &reply)?;
                         Ok(ks)
                     })
                     .expect("accept immediate refocus video negotiation");
@@ -6820,21 +6306,13 @@ fn h2_immediate_refocus_without_intervening_packets_still_requests_keyframe() {
 
 #[test]
 fn h5_obsolete_clipboard_bind_refusal_after_narrowing_renegotiates_read_only() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -6891,10 +6369,7 @@ fn h5_obsolete_clipboard_bind_refusal_after_narrowing_renegotiates_read_only() {
                                 files_write: false,
                             },
                         )?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("accept renegotiated R-only clipboard bind");
                 break;
@@ -6934,11 +6409,7 @@ fn h5_obsolete_clipboard_bind_refusal_after_narrowing_renegotiates_read_only() {
 
     // 1. Start R+W clipboard bind and wait until it is in flight.
     rt.sync_clipboard_grant(rw);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt.pending_clipboard_bind.is_none() {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| rt.pending_clipboard_bind.is_none());
     assert_eq!(rt.pending_clipboard_bind, Some((rw, false)));
 
     // 2. Narrow live grant to read-only BEFORE host refuses the obsolete R+W request!
@@ -6947,11 +6418,9 @@ fn h5_obsolete_clipboard_bind_refusal_after_narrowing_renegotiates_read_only() {
     let _ = refuse_tx.send(());
 
     // 3. Runtime MUST ignore the obsolete refusal's wipe and automatically bind read-only!
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt.confirmed_clipboard_access() != Some(r_only) {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| {
+        rt.confirmed_clipboard_access() != Some(r_only)
+    });
     assert_eq!(
         clip_binds.load(Ordering::SeqCst),
         2,
@@ -6967,21 +6436,13 @@ fn h5_obsolete_clipboard_bind_refusal_after_narrowing_renegotiates_read_only() {
 #[test]
 fn loopback_failed_clipboard_upload_announcement_preserves_next_bind_sequence() {
     use crate::workstation::files::open_and_hash_local_file;
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::io::Write;
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -7044,15 +6505,11 @@ fn loopback_failed_clipboard_upload_announcement_preserves_next_bind_sequence() 
                                 },
                             )?;
                             clip_ch = Some(ch);
-                            if !send(&reply) {
-                                return Err(WireError::Unavailable);
-                            }
+                            send_reply(send, &reply)?;
                         }
                         _ => {
                             let (_in_ch, reply) = verified.input([0x76; 16])?;
-                            if !send(&reply) {
-                                return Err(WireError::Unavailable);
-                            }
+                            send_reply(send, &reply)?;
                         }
                     }
                     Ok(())
@@ -7072,10 +6529,7 @@ fn loopback_failed_clipboard_upload_announcement_preserves_next_bind_sequence() 
             .respond(|srv, req_raw, send| -> Result<(), WireError> {
                 let verified = srv.receive(&token, generation, req_raw)?;
                 let (_req, _ch, reply) = verified.file([0x77; 16], expected_file, false)?;
-                if !send(&reply) {
-                    return Err(WireError::Unavailable);
-                }
-                Ok(())
+                send_reply(send, &reply)
             })
             .expect("verify kind 7 upload on same transport");
         let _ = transport.receive();
@@ -7099,11 +6553,7 @@ fn loopback_failed_clipboard_upload_announcement_preserves_next_bind_sequence() 
         files_write: true,
     };
     rt.sync_clipboard_grant(access);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt.clipboard_file_upload_ready() {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| !rt.clipboard_file_upload_ready());
     assert!(rt.clipboard_file_upload_ready());
 
     let path = std::env::temp_dir().join(format!(
@@ -7151,11 +6601,7 @@ fn loopback_failed_clipboard_upload_announcement_preserves_next_bind_sequence() 
             good_handle,
         )
         .expect("next clip bind after failed announcement must work");
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt.pending_file.is_some() {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| rt.pending_file.is_some());
     assert!(rt.pending_file.is_none());
     assert!(rt.file_transfers[&upload_id].transfer.is_some());
     assert_eq!(rt.active_transfer_id, Some(upload_id));
@@ -7166,21 +6612,13 @@ fn loopback_failed_clipboard_upload_announcement_preserves_next_bind_sequence() 
 
 fn run_direct_upload_pause_before_reply(early_resume: bool) {
     use crate::workstation::files::open_and_hash_local_file;
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::io::Write;
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -7235,10 +6673,7 @@ fn run_direct_upload_pause_before_reply(early_resume: bool) {
                         let verified = srv.receive(&token, generation, req_raw)?;
                         let (_req, _ch, reply) =
                             verified.direct_file([0x79; 16], expected_file, 12)?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("accept direct upload");
             } else if raw.starts_with(b"RWFT") {
@@ -7250,10 +6685,7 @@ fn run_direct_upload_pause_before_reply(early_resume: bool) {
                     .respond(|srv, raw, send| -> Result<(), WireError> {
                         let verified = srv.receive(&token, generation, raw)?;
                         let (_in_ch, reply) = verified.input([0x7A; 16])?;
-                        if !send(&reply) {
-                            return Err(WireError::Unavailable);
-                        }
-                        Ok(())
+                        send_reply(send, &reply)
                     })
                     .expect("reply input bind");
             }
@@ -7271,11 +6703,7 @@ fn run_direct_upload_pause_before_reply(early_resume: bool) {
     .unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt.has_input_route() {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| !rt.has_input_route());
     assert!(rt.has_input_route());
     rt.sync_file_grants(true, true);
     settle_loopback_channels(&mut rt, &mut sink);
@@ -7315,11 +6743,7 @@ fn run_direct_upload_pause_before_reply(early_resume: bool) {
         assert!(!rt.file_transfers[&upload_id].user_paused);
     }
     release_tx.send(()).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt.pending_file.is_some() {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| rt.pending_file.is_some());
     assert!(rt.pending_file.is_none());
     assert!(rt.file_transfers[&upload_id].transfer.is_some());
     assert_eq!(rt.active_transfer_id, Some(upload_id));
@@ -7372,21 +6796,13 @@ fn loopback_early_resume_before_direct_upload_reply_activates_on_acceptance() {
 #[test]
 fn loopback_pause_before_clipboard_upload_reply_holds_chunks_until_resume() {
     use crate::workstation::files::open_and_hash_local_file;
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::io::Write;
     use std::time::Duration;
 
-    let server_id = test_identity();
-    let client_id = test_identity();
-    let server = LoopbackWorkServer::bind(
-        &server_id,
-        client_id.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let (server_id, client_id) = test_peer_identities();
+    let server = bind_loopback(&server_id, &client_id);
     let port = server.port();
-    let mut ticket = test_ticket();
-    ticket.work_port = port;
+    let ticket = test_ticket_on(port);
     let record = test_record(server_id.certificate_pem());
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -7452,15 +6868,11 @@ fn loopback_pause_before_clipboard_upload_reply_holds_chunks_until_resume() {
                                 },
                             )?;
                             clip_ch = Some(ch);
-                            if !send(&reply) {
-                                return Err(WireError::Unavailable);
-                            }
+                            send_reply(send, &reply)?;
                         }
                         _ => {
                             let (_in_ch, reply) = verified.input([0x7D; 16])?;
-                            if !send(&reply) {
-                                return Err(WireError::Unavailable);
-                            }
+                            send_reply(send, &reply)?;
                         }
                     }
                     Ok(())
@@ -7481,10 +6893,7 @@ fn loopback_pause_before_clipboard_upload_reply_holds_chunks_until_resume() {
             .respond(|srv, req_raw, send| -> Result<(), WireError> {
                 let verified = srv.receive(&token, generation, req_raw)?;
                 let (_req, _ch, reply) = verified.file([0x7E; 16], expected_file, false)?;
-                if !send(&reply) {
-                    return Err(WireError::Unavailable);
-                }
-                Ok(())
+                send_reply(send, &reply)
             })
             .expect("accept clipboard upload");
         let chunk = transport.receive().expect("clipboard upload chunk");
@@ -7512,11 +6921,7 @@ fn loopback_pause_before_clipboard_upload_reply_holds_chunks_until_resume() {
         files_write: true,
     };
     rt.sync_clipboard_grant(access);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && !rt.clipboard_file_upload_ready() {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| !rt.clipboard_file_upload_ready());
     assert!(rt.clipboard_file_upload_ready());
 
     let path = std::env::temp_dir().join(format!(
@@ -7534,11 +6939,7 @@ fn loopback_pause_before_clipboard_upload_reply_holds_chunks_until_resume() {
     assert!(rt.pending_file.is_some());
     assert!(rt.pause_file_transfer(upload_id));
     release_tx.send(()).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && rt.pending_file.is_some() {
-        let _ = rt.poll_channels_or_teardown(&mut sink);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut rt, &mut sink, |rt| rt.pending_file.is_some());
     assert!(rt.pending_file.is_none());
     assert!(rt.file_transfers[&upload_id].transfer.is_some());
     assert_eq!(
@@ -7567,7 +6968,7 @@ fn loopback_pause_before_clipboard_upload_reply_holds_chunks_until_resume() {
 
 #[test]
 fn pending_file_cancels_overflow_fails_closed_without_evicting_oldest() {
-    let id = test_identity();
+    let id = test_client_identity();
     let record = test_record(id.certificate_pem());
     let mut rt = WorkSessionRuntime::open_from_ticket(
         1,

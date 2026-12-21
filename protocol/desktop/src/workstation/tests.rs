@@ -42,27 +42,34 @@ fn work_status(phase: WorkPhase, ready: bool) -> Status {
     }
 }
 
-fn setup_host(with_work_control: bool) -> (Hosts, u64, Arc<ClientIdentity>) {
-    let identity = Arc::new(ClientIdentity::generate().unwrap());
-    let record = HostRecord {
-        unique_id: "work-pc-1".into(),
-        name: "WorkPC".into(),
-        address: "127.0.0.1".into(),
-        http_port: 47989,
-        https_port: 47984,
-        server_certificate: Some(identity.certificate_pem().to_owned()),
-        ..Default::default()
-    };
-    let mut hosts = Hosts::without_discovery(vec![record], Arc::new(|| {}));
-    hosts.set_identity(Arc::clone(&identity));
-    let id = hosts.list[0].id;
+/// Static RSA-2048 host identity fixture (avoids per-test key generation).
+fn test_host_identity() -> Arc<ClientIdentity> {
+    static IDENTITY: std::sync::OnceLock<Arc<ClientIdentity>> = std::sync::OnceLock::new();
+    Arc::clone(IDENTITY.get_or_init(|| {
+        Arc::new(
+            ClientIdentity::from_pem(
+                "fedcba9876543210",
+                include_str!("../../../client/tests/fixtures/tls/host.pem"),
+                include_str!("../../../client/tests/fixtures/tls/host.key"),
+            )
+            .expect("static host TLS fixture"),
+        )
+    }))
+}
+
+fn populate_online_host(
+    host: &mut crate::hosts::Host,
+    uid: &str,
+    name: &str,
+    with_work_control: bool,
+) {
     let features = if with_work_control {
         r#"["workstation.control.v1"]"#
     } else {
         r#"[]"#
     };
     let native_caps: NativeCapabilities = serde_json::from_str(&format!(
-        r#"{{"api_version":1,"host":{{"name":"WorkPC","version":"8","unique_id":"work-pc-1"}},"features":{features},"permissions":{{"list":true,"view":true,"launch":true,"host_control":true}}}}"#
+        r#"{{"api_version":1,"host":{{"name":"{name}","version":"8","unique_id":"{uid}"}},"features":{features},"permissions":{{"list":true,"view":true,"launch":true,"host_control":true}}}}"#
     ))
     .unwrap();
     let mut info = ServerInfo::parse(
@@ -71,18 +78,116 @@ fn setup_host(with_work_control: bool) -> (Hosts, u64, Arc<ClientIdentity>) {
     )
     .unwrap();
     info.paired = true;
-    info.unique_id = "work-pc-1".into();
-    info.hostname = "WorkPC".into();
+    info.unique_id = uid.into();
+    info.hostname = name.into();
     info.capabilities = HostCapabilities::from_server_info_xml(include_str!(
         "../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml"
     ))
     .unwrap()
     .with_native(&native_caps);
-    hosts.list[0].reach = Reach::Online;
-    hosts.list[0].info = Some(info);
-    hosts.list[0].native.work_offered = with_work_control;
-    hosts.list[0].native.capabilities = Some(native_caps);
+    host.reach = Reach::Online;
+    host.info = Some(info);
+    host.native.work_offered = with_work_control;
+    host.native.capabilities = Some(native_caps);
+}
+
+fn host_record(uid: &str, name: &str, identity: &ClientIdentity) -> HostRecord {
+    HostRecord {
+        unique_id: uid.into(),
+        name: name.into(),
+        address: "127.0.0.1".into(),
+        http_port: 47989,
+        https_port: 47984,
+        server_certificate: Some(identity.certificate_pem().to_owned()),
+        ..Default::default()
+    }
+}
+
+fn setup_host(with_work_control: bool) -> (Hosts, u64, Arc<ClientIdentity>) {
+    let identity = test_host_identity();
+    let record = host_record("work-pc-1", "WorkPC", &identity);
+    let mut hosts = Hosts::without_discovery(vec![record], Arc::new(|| {}));
+    hosts.set_identity(Arc::clone(&identity));
+    let id = hosts.list[0].id;
+    populate_online_host(&mut hosts.list[0], "work-pc-1", "WorkPC", with_work_control);
     (hosts, id, identity)
+}
+
+fn setup_host_pair(specs: [(&str, &str); 2]) -> (Hosts, u64, u64, Arc<ClientIdentity>) {
+    let identity = test_host_identity();
+    let records = specs
+        .iter()
+        .map(|(uid, name)| host_record(uid, name, &identity))
+        .collect();
+    let mut hosts = Hosts::without_discovery(records, Arc::new(|| {}));
+    hosts.set_identity(Arc::clone(&identity));
+    let id_a = hosts.list[0].id;
+    let id_b = hosts.list[1].id;
+    for (idx, (uid, name)) in specs.into_iter().enumerate() {
+        populate_online_host(&mut hosts.list[idx], uid, name, true);
+    }
+    (hosts, id_a, id_b, identity)
+}
+
+fn bind_loopback(
+    identity: &ClientIdentity,
+) -> nightjar_core::work_connection::loopback::LoopbackWorkServer {
+    nightjar_core::work_connection::loopback::LoopbackWorkServer::bind(
+        identity,
+        identity.certificate_der().to_vec(),
+        vec![nightjar_core::work_connection::ALPN.to_vec()],
+    )
+    .unwrap()
+}
+
+fn control_ticket(token: &str, generation: u64, scope: &str, work_port: u16) -> AttachmentTicket {
+    AttachmentTicket {
+        resume_binding: None,
+        attachment_token: token.into(),
+        generation,
+        role: WireRole::Control,
+        scope: scope.into(),
+        work_alpn: WORK_ALPN.into(),
+        work_port,
+    }
+}
+
+fn push_status(
+    coord: &mut WorkCoordinator,
+    launcher: &mut Launcher,
+    hosts: &mut Hosts,
+    id: u64,
+    phase: WorkPhase,
+    ready: bool,
+) {
+    coord.handle_event(
+        id,
+        WorkstationEvent::Status(Ok(work_status(phase, ready))),
+        launcher,
+        hosts,
+    );
+}
+
+fn deliver_ticket(
+    coord: &mut WorkCoordinator,
+    launcher: &mut Launcher,
+    hosts: &mut Hosts,
+    id: u64,
+    request_id: u64,
+    action: SessionAction,
+    ticket: AttachmentTicket,
+) {
+    coord.register_pending_session_request_for_test(id, request_id, action.clone());
+    coord.handle_event(
+        id,
+        WorkstationEvent::Session {
+            request_id,
+            action,
+            result: Ok(SessionReply::Ticket { request_id, ticket }),
+        },
+        launcher,
+        hosts,
+    );
 }
 
 fn test_launcher() -> Launcher {
@@ -112,13 +217,7 @@ struct PassiveLoopbackServer {
 
 impl PassiveLoopbackServer {
     fn spawn(identity: &ClientIdentity, token: &'static str, generation: u64) -> Self {
-        use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
-        let srv = LoopbackWorkServer::bind(
-            identity,
-            identity.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
+        let srv = bind_loopback(identity);
         let port = srv.port();
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let (done_tx, done_rx) = std::sync::mpsc::channel();
@@ -176,22 +275,26 @@ fn offers_workstation_control_and_status_gate_preserve_truthful_placeholder() {
     let mut launcher = test_launcher();
 
     // Even if a status event arrives, without Feature::WorkstationControl host.native.work stays None.
-    coord.handle_event(
-        id_no_cap,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Ended, true))),
+    push_status(
+        &mut coord,
         &mut launcher,
         &mut hosts_no_cap,
+        id_no_cap,
+        WorkPhase::Ended,
+        true,
     );
     assert!(hosts_no_cap.get(id_no_cap).unwrap().native.work.is_none());
 
     // With Feature::WorkstationControl + successful status, host.native.work is populated.
     let (mut hosts, id, _) = setup_host(true);
     assert!(hosts.offers_workstation_control(id));
-    coord.handle_event(
-        id,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+    push_status(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        WorkPhase::Active,
+        true,
     );
     let work = hosts
         .get(id)
@@ -210,11 +313,13 @@ fn coordinator_handles_refusal_error_ticket_and_disconnect_truthfully() {
     let mut coord = WorkCoordinator::new();
     let mut launcher = test_launcher();
 
-    coord.handle_event(
-        id,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Ended, true))),
+    push_status(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        WorkPhase::Ended,
+        true,
     );
 
     // Structured refusal surfaces truthfully without opening a runtime.
@@ -279,28 +384,15 @@ fn coordinator_handles_refusal_error_ticket_and_disconnect_truthfully() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.local_addr().unwrap().port()
     };
-    let unreachable_ticket = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "unreachable_work_token".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "1".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: closed_port,
-    };
-    coord.register_pending_session_request_for_test(id, 2, SessionAction::Start {});
-    coord.handle_event(
-        id,
-        WorkstationEvent::Session {
-            request_id: 2,
-            action: SessionAction::Start {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 2,
-                ticket: unreachable_ticket,
-            }),
-        },
+    let unreachable_ticket = control_ticket("unreachable_work_token", 7, "1", closed_port);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        2,
+        SessionAction::Start {},
+        unreachable_ticket,
     );
     assert!(!coord.has_active_session());
     let notice = hosts
@@ -321,28 +413,15 @@ fn coordinator_handles_refusal_error_ticket_and_disconnect_truthfully() {
     let mut server = PassiveLoopbackServer::spawn(&identity, "live_work_token_1", 7);
     let live_port = server.port();
 
-    let ticket = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "live_work_token_1".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "desktop".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: live_port,
-    };
-    coord.register_pending_session_request_for_test(id, 3, SessionAction::Start {});
-    coord.handle_event(
-        id,
-        WorkstationEvent::Session {
-            request_id: 3,
-            action: SessionAction::Start {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 3,
-                ticket: ticket.clone(),
-            }),
-        },
+    let ticket = control_ticket("live_work_token_1", 7, "desktop", live_port);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        3,
+        SessionAction::Start {},
+        ticket.clone(),
     );
     server.wait_accepted();
     assert!(coord.has_active_session());
@@ -409,19 +488,14 @@ fn coordinator_handles_refusal_error_ticket_and_disconnect_truthfully() {
     );
 
     // Disconnect tears down the runtime cleanly.
-    coord.register_pending_session_request_for_test(id, 4, SessionAction::Disconnect {});
-    coord.handle_event(
-        id,
-        WorkstationEvent::Session {
-            request_id: 4,
-            action: SessionAction::Disconnect {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 4,
-                ticket,
-            }),
-        },
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        4,
+        SessionAction::Disconnect {},
+        ticket,
     );
     assert!(!coord.has_active_session());
     server.close();
@@ -433,66 +507,42 @@ fn coordinator_handoff_tears_down_runtime_without_dialing_released_ticket() {
     let mut coord = WorkCoordinator::new();
     let mut launcher = test_launcher();
 
-    coord.handle_event(
-        id,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+    push_status(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        WorkPhase::Active,
+        true,
     );
 
     let mut server = PassiveLoopbackServer::spawn(&identity, "handoff_live_tok", 7);
     let live_port = server.port();
 
-    let ticket = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "handoff_live_tok".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "1".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: live_port,
-    };
-    coord.register_pending_session_request_for_test(id, 1, SessionAction::Start {});
-    coord.handle_event(
-        id,
-        WorkstationEvent::Session {
-            request_id: 1,
-            action: SessionAction::Start {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 1,
-                ticket,
-            }),
-        },
+    let ticket = control_ticket("handoff_live_tok", 7, "1", live_port);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        1,
+        SessionAction::Start {},
+        ticket,
     );
     server.wait_accepted();
     assert!(coord.has_active_session());
 
     // Host answers Handoff with the retired visit as a 'released' ticket ack;
     // coordinator must tear down locally and NEVER attempt to dial it.
-    let released_ack = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "released".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "1".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: 0,
-    };
-    coord.register_pending_session_request_for_test(id, 2, SessionAction::Handoff {});
-    coord.handle_event(
-        id,
-        WorkstationEvent::Session {
-            request_id: 2,
-            action: SessionAction::Handoff {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 2,
-                ticket: released_ack,
-            }),
-        },
+    let released_ack = control_ticket("released", 7, "1", 0);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        2,
+        SessionAction::Handoff {},
+        released_ack,
     );
     assert!(!coord.has_active_session());
     assert!(coord.hosts.get(&id).is_some_and(|h| h.ticket.is_none()));
@@ -518,38 +568,27 @@ fn coordinator_incoming_handoff_ticket_attaches_fresh_controller() {
     let mut coord = WorkCoordinator::new();
     let mut launcher = test_launcher();
 
-    coord.handle_event(
-        id,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+    push_status(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        WorkPhase::Active,
+        true,
     );
 
     let mut server = PassiveLoopbackServer::spawn(&identity, "incoming_handoff_tok", 7);
     let live_port = server.port();
 
-    let ticket = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "incoming_handoff_tok".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "apps".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: live_port,
-    };
-    coord.register_pending_session_request_for_test(id, 1, SessionAction::Handoff {});
-    coord.handle_event(
-        id,
-        WorkstationEvent::Session {
-            request_id: 1,
-            action: SessionAction::Handoff {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 1,
-                ticket,
-            }),
-        },
+    let ticket = control_ticket("incoming_handoff_tok", 7, "apps", live_port);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        1,
+        SessionAction::Handoff {},
+        ticket,
     );
     server.wait_accepted();
 
@@ -649,19 +688,16 @@ fn coordinator_persistent_sinks_decode_drain_audio_sync_clipboard_and_wipe_on_re
     );
     let mut launcher = test_launcher();
 
-    coord.handle_event(
-        id,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+    push_status(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        WorkPhase::Active,
+        true,
     );
 
-    let server = nightjar_core::work_connection::loopback::LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![nightjar_core::work_connection::ALPN.to_vec()],
-    )
-    .unwrap();
+    let server = bind_loopback(&identity);
     let live_port = server.port();
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     let server_thread = std::thread::spawn(move || {
@@ -672,28 +708,15 @@ fn coordinator_persistent_sinks_decode_drain_audio_sync_clipboard_and_wipe_on_re
         transport.close();
     });
 
-    let ticket = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "persistent_sink_tok".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "1".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: live_port,
-    };
-    coord.register_pending_session_request_for_test(id, 1, SessionAction::Start {});
-    coord.handle_event(
-        id,
-        WorkstationEvent::Session {
-            request_id: 1,
-            action: SessionAction::Start {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 1,
-                ticket,
-            }),
-        },
+    let ticket = control_ticket("persistent_sink_tok", 7, "1", live_port);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        1,
+        SessionAction::Start {},
+        ticket,
     );
     assert!(coord.has_active_session());
 
@@ -819,7 +842,7 @@ fn coordinator_webauthn_banner_sync_and_actions_end_to_end() {
         AuthenticatorRequest, BackendOutcome, CTAP2_CMD_GET_ASSERTION, CancelHandle, CborValue,
         WorkWebAuthnBackend, encode_cbor, encode_ctap2_get_assertion_response,
     };
-    use nightjar_core::work_connection::{ALPN, Error as WireError, loopback::LoopbackWorkServer};
+    use nightjar_core::work_connection::Error as WireError;
     use nightjar_core::work_webauthn::Record;
     use std::time::Duration;
 
@@ -857,12 +880,7 @@ fn coordinator_webauthn_banner_sync_and_actions_end_to_end() {
         &mut hosts,
     );
 
-    let server = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let server = bind_loopback(&identity);
     let live_port = server.port();
     let cid = [0xC1; 16];
     let ctap2_req_srv = ctap2_req.clone();
@@ -912,28 +930,15 @@ fn coordinator_webauthn_banner_sync_and_actions_end_to_end() {
         transport.close();
     });
 
-    let ticket = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "coord_webauthn_tok".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "1".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: live_port,
-    };
-    coord.register_pending_session_request_for_test(id, 1, SessionAction::Start {});
-    coord.handle_event(
-        id,
-        WorkstationEvent::Session {
-            request_id: 1,
-            action: SessionAction::Start {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 1,
-                ticket,
-            }),
-        },
+    let ticket = control_ticket("coord_webauthn_tok", 7, "1", live_port);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        1,
+        SessionAction::Start {},
+        ticket,
     );
     assert!(coord.has_active_session());
 
@@ -1025,68 +1030,26 @@ fn b2_b3_session_replacement_isolates_delayed_disconnect_stale_drops_and_empty_s
         TransferDirection, TransferStatus, WorkFileOffer, WorkFileTransfer,
     };
 
-    let identity = Arc::new(ClientIdentity::generate().unwrap());
-    let rec_a = HostRecord {
-        unique_id: "work-pc-a".into(),
-        name: "HostA".into(),
-        address: "127.0.0.1".into(),
-        http_port: 47989,
-        https_port: 47984,
-        server_certificate: Some(identity.certificate_pem().to_owned()),
-        ..Default::default()
-    };
-    let rec_b = HostRecord {
-        unique_id: "work-pc-b".into(),
-        name: "HostB".into(),
-        address: "127.0.0.1".into(),
-        http_port: 47989,
-        https_port: 47984,
-        server_certificate: Some(identity.certificate_pem().to_owned()),
-        ..Default::default()
-    };
-    let mut hosts = Hosts::without_discovery(vec![rec_a, rec_b], Arc::new(|| {}));
-    hosts.set_identity(Arc::clone(&identity));
-    let id_a = hosts.list[0].id;
-    let id_b = hosts.list[1].id;
-    for idx in [0usize, 1usize] {
-        let uid = if idx == 0 { "work-pc-a" } else { "work-pc-b" };
-        let name = if idx == 0 { "HostA" } else { "HostB" };
-        let native_caps: NativeCapabilities = serde_json::from_str(&format!(
-            r#"{{"api_version":1,"host":{{"name":"{name}","version":"8","unique_id":"{uid}"}},"features":["workstation.control.v1"],"permissions":{{"list":true,"view":true,"launch":true,"host_control":true}}}}"#
-        ))
-        .unwrap();
-        let mut info = ServerInfo::parse(
-            include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml"),
-            47989,
-        )
-        .unwrap();
-        info.paired = true;
-        info.unique_id = uid.into();
-        info.hostname = name.into();
-        info.capabilities = HostCapabilities::from_server_info_xml(include_str!(
-            "../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml"
-        ))
-        .unwrap()
-        .with_native(&native_caps);
-        hosts.list[idx].reach = Reach::Online;
-        hosts.list[idx].info = Some(info);
-        hosts.list[idx].native.work_offered = true;
-        hosts.list[idx].native.capabilities = Some(native_caps);
-    }
+    let (mut hosts, id_a, id_b, identity) =
+        setup_host_pair([("work-pc-a", "HostA"), ("work-pc-b", "HostB")]);
 
     let mut coord = WorkCoordinator::new();
     let mut launcher = test_launcher();
-    coord.handle_event(
+    push_status(
+        &mut coord,
+        &mut launcher,
+        &mut hosts,
         id_a,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
-        &mut launcher,
-        &mut hosts,
+        WorkPhase::Active,
+        true,
     );
-    coord.handle_event(
-        id_b,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+    push_status(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id_b,
+        WorkPhase::Active,
+        true,
     );
 
     let mut srv_a = PassiveLoopbackServer::spawn(&identity, "tok_host_a", 7);
@@ -1095,28 +1058,15 @@ fn b2_b3_session_replacement_isolates_delayed_disconnect_stale_drops_and_empty_s
     let port_b = srv_b.port();
 
     // Attach Host A and record its immutable identity + a queued toolbar intent & drop.
-    let ticket_a = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "tok_host_a".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "1".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: port_a,
-    };
-    coord.register_pending_session_request_for_test(id_a, 1, SessionAction::Start {});
-    coord.handle_event(
-        id_a,
-        WorkstationEvent::Session {
-            request_id: 1,
-            action: SessionAction::Start {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 1,
-                ticket: ticket_a.clone(),
-            }),
-        },
+    let ticket_a = control_ticket("tok_host_a", 7, "1", port_a);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id_a,
+        1,
+        SessionAction::Start {},
+        ticket_a.clone(),
     );
     srv_a.wait_accepted();
     let identity_a = coord.active_identity().cloned().expect("host A identity");
@@ -1152,28 +1102,15 @@ fn b2_b3_session_replacement_isolates_delayed_disconnect_stale_drops_and_empty_s
     }
 
     // Replace active session with Host B.
-    let ticket_b = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "tok_host_b".into(),
-        generation: 9,
-        role: WireRole::Control,
-        scope: "1".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: port_b,
-    };
-    coord.register_pending_session_request_for_test(id_b, 2, SessionAction::Start {});
-    coord.handle_event(
-        id_b,
-        WorkstationEvent::Session {
-            request_id: 2,
-            action: SessionAction::Start {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 2,
-                ticket: ticket_b,
-            }),
-        },
+    let ticket_b = control_ticket("tok_host_b", 9, "1", port_b);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id_b,
+        2,
+        SessionAction::Start {},
+        ticket_b,
     );
     srv_b.wait_accepted();
     assert!(coord.has_active_session());
@@ -1231,28 +1168,15 @@ fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() 
     let mut server = PassiveLoopbackServer::spawn(&identity, "b5_tok", 7);
     let port = server.port();
     // B5: Attach with a real `"apps"` ticket — NO manual `work.presentation = AppWindows` override!
-    let ticket = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "b5_tok".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "apps".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: port,
-    };
-    coord.register_pending_session_request_for_test(id, 1, SessionAction::Start {});
-    coord.handle_event(
-        id,
-        WorkstationEvent::Session {
-            request_id: 1,
-            action: SessionAction::Start {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 1,
-                ticket,
-            }),
-        },
+    let ticket = control_ticket("b5_tok", 7, "apps", port);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        1,
+        SessionAction::Start {},
+        ticket,
     );
     server.wait_accepted();
     // Verify BOTH `work.presentation` AND `runtime.windows().presentation_mode()` initialized
@@ -1824,15 +1748,7 @@ fn h7_read_only_active_share_refuses_drop_without_redirecting() {
         work.file_browser.active_share_name = "ReadOnlyDocs".into();
         work.file_browser.active_share_read_only = true;
     }
-    let dummy_ticket = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "h7_tok".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "1".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: 47991,
-    };
+    let dummy_ticket = control_ticket("h7_tok", 7, "1", 47991);
     let identity = AttachmentIdentity::from_ticket(id, 1, &dummy_ticket);
     coord.enqueue_dropped_upload(
         identity,
@@ -1851,66 +1767,26 @@ fn b2_b3_attachment_replacement_resets_confirmations_blocks_stale_dialog_and_dis
  {
     use nightjar_desktop_ui::ui::work::WorkDialog;
 
-    let identity = Arc::new(ClientIdentity::generate().unwrap());
-    let make_rec = |uid: &str, name: &str| HostRecord {
-        unique_id: uid.into(),
-        name: name.into(),
-        address: "127.0.0.1".into(),
-        http_port: 47989,
-        https_port: 47984,
-        server_certificate: Some(identity.certificate_pem().to_owned()),
-        ..Default::default()
-    };
-    let mut hosts = Hosts::without_discovery(
-        vec![
-            make_rec("b2-host-a", "HostA"),
-            make_rec("b2-host-b", "HostB"),
-        ],
-        Arc::new(|| {}),
-    );
-    hosts.set_identity(Arc::clone(&identity));
-    let id_a = hosts.list[0].id;
-    let id_b = hosts.list[1].id;
-    for (idx, (uid, name)) in [("b2-host-a", "HostA"), ("b2-host-b", "HostB")]
-        .into_iter()
-        .enumerate()
-    {
-        let native_caps: NativeCapabilities = serde_json::from_str(&format!(
-            r#"{{"api_version":1,"host":{{"name":"{name}","version":"8","unique_id":"{uid}"}},"features":["workstation.control.v1"],"permissions":{{"list":true,"view":true,"launch":true,"host_control":true}}}}"#
-        ))
-        .unwrap();
-        let mut info = ServerInfo::parse(
-            include_str!("../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml"),
-            47989,
-        )
-        .unwrap();
-        info.paired = true;
-        info.unique_id = uid.into();
-        info.hostname = name.into();
-        info.capabilities = HostCapabilities::from_server_info_xml(include_str!(
-            "../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml"
-        ))
-        .unwrap()
-        .with_native(&native_caps);
-        hosts.list[idx].reach = Reach::Online;
-        hosts.list[idx].info = Some(info);
-        hosts.list[idx].native.work_offered = true;
-        hosts.list[idx].native.capabilities = Some(native_caps);
-    }
+    let (mut hosts, id_a, id_b, identity) =
+        setup_host_pair([("b2-host-a", "HostA"), ("b2-host-b", "HostB")]);
 
     let mut coord = WorkCoordinator::new();
     let mut launcher = test_launcher();
-    coord.handle_event(
+    push_status(
+        &mut coord,
+        &mut launcher,
+        &mut hosts,
         id_a,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
-        &mut launcher,
-        &mut hosts,
+        WorkPhase::Active,
+        true,
     );
-    coord.handle_event(
-        id_b,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+    push_status(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id_b,
+        WorkPhase::Active,
+        true,
     );
 
     let mut srv_a = PassiveLoopbackServer::spawn(&identity, "b2_tok_a", 7);
@@ -1919,28 +1795,15 @@ fn b2_b3_attachment_replacement_resets_confirmations_blocks_stale_dialog_and_dis
     let port_b = srv_b.port();
 
     // 1. Attach Host A (generation 7, revision 3).
-    let ticket_a = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "b2_tok_a".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "desktop".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: port_a,
-    };
-    coord.register_pending_session_request_for_test(id_a, 1, SessionAction::Start {});
-    coord.handle_event(
-        id_a,
-        WorkstationEvent::Session {
-            request_id: 1,
-            action: SessionAction::Start {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 1,
-                ticket: ticket_a.clone(),
-            }),
-        },
+    let ticket_a = control_ticket("b2_tok_a", 7, "desktop", port_a);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id_a,
+        1,
+        SessionAction::Start {},
+        ticket_a.clone(),
     );
     srv_a.wait_accepted();
     let id_old = coord.active_identity().cloned().expect("host A attached");
@@ -2002,19 +1865,14 @@ fn b2_b3_attachment_replacement_resets_confirmations_blocks_stale_dialog_and_dis
 
     // 3. Register a pending Resume on Host A (`req 50`), then supersede with Host B Start (`req 51`)!
     coord.register_pending_session_request_for_test(id_a, 50, SessionAction::Resume {});
-    coord.register_pending_session_request_for_test(id_b, 51, SessionAction::Start {});
-    coord.handle_event(
-        id_b,
-        WorkstationEvent::Session {
-            request_id: 51,
-            action: SessionAction::Start {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 51,
-                ticket: ticket_b,
-            }),
-        },
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id_b,
+        51,
+        SessionAction::Start {},
+        ticket_b,
     );
     srv_b.wait_accepted();
     let id_new = coord.active_identity().cloned().expect("host B attached");
@@ -2093,7 +1951,6 @@ fn b2_b3_attachment_replacement_resets_confirmations_blocks_stale_dialog_and_dis
 #[test]
 fn b5_overlapping_switches_empty_or_unresolved_drift_and_authoritative_runtime_viewer_sync() {
     use nightjar_core::http::native_api::workstation::{ViewerEntry, Viewers};
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use nightjar_desktop_ui::ui::work::WorkMember;
     use std::time::Duration;
 
@@ -2110,12 +1967,7 @@ fn b5_overlapping_switches_empty_or_unresolved_drift_and_authoritative_runtime_v
         &mut hosts,
     );
 
-    let server = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let server = bind_loopback(&identity);
     let port = server.port();
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     let server_thread = std::thread::spawn(move || {
@@ -2127,28 +1979,15 @@ fn b5_overlapping_switches_empty_or_unresolved_drift_and_authoritative_runtime_v
     });
 
     // Initial `"apps"` attachment initializes BOTH WorkHostState and Runtime windows to AppWindows!
-    let ticket = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "b5_sync_tok".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "apps".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: port,
-    };
-    coord.register_pending_session_request_for_test(id, 1, SessionAction::Start {});
-    coord.handle_event(
-        id,
-        WorkstationEvent::Session {
-            request_id: 1,
-            action: SessionAction::Start {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 1,
-                ticket,
-            }),
-        },
+    let ticket = control_ticket("b5_sync_tok", 7, "apps", port);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        1,
+        SessionAction::Start {},
+        ticket,
     );
     assert_eq!(
         hosts
@@ -2333,7 +2172,7 @@ fn b5_overlapping_switches_empty_or_unresolved_drift_and_authoritative_runtime_v
 #[test]
 fn b1_display_geometry_change_renegotiates_video_and_rejected_video_preserves_desired_state() {
     use nightjar_core::http::native_api::workstation::WorkDisplay;
-    use nightjar_core::work_connection::{ALPN, Error as WireError, loopback::LoopbackWorkServer};
+    use nightjar_core::work_connection::Error as WireError;
     use nightjar_core::work_video::{Error as VideoError, Track};
     use std::sync::atomic::AtomicUsize;
     use std::time::Duration;
@@ -2341,19 +2180,16 @@ fn b1_display_geometry_change_renegotiates_video_and_rejected_video_preserves_de
     let (mut hosts, id, identity) = setup_host(true);
     let mut coord = WorkCoordinator::new();
     let mut launcher = test_launcher();
-    coord.handle_event(
-        id,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+    push_status(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        WorkPhase::Active,
+        true,
     );
 
-    let server = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let server = bind_loopback(&identity);
     let port = server.port();
     let video_attempts = Arc::new(AtomicUsize::new(0));
     let attempts_srv = Arc::clone(&video_attempts);
@@ -2417,28 +2253,15 @@ fn b1_display_geometry_change_renegotiates_video_and_rejected_video_preserves_de
         transport.close();
     });
 
-    let ticket = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "b1_geom_tok".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "desktop".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: port,
-    };
-    coord.register_pending_session_request_for_test(id, 1, SessionAction::Start {});
-    coord.handle_event(
-        id,
-        WorkstationEvent::Session {
-            request_id: 1,
-            action: SessionAction::Start {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 1,
-                ticket,
-            }),
-        },
+    let ticket = control_ticket("b1_geom_tok", 7, "desktop", port);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        1,
+        SessionAction::Start {},
+        ticket,
     );
 
     // Wait for initial video tracks (attempt #1) to become live.
@@ -2585,7 +2408,7 @@ fn h3_synthetic_pen_mouse_ignored_by_toolbar_gui_and_native_pen_routed_as_pointe
 #[test]
 fn h4_h8_pending_cancel_bound_cancel_auto_reset_queue_advance_and_offer_rejection_retry() {
     use nightjar_core::work_clipboard::{Access as ClipboardAccess, FileEntry, Item};
-    use nightjar_core::work_connection::{ALPN, Error as WireError, loopback::LoopbackWorkServer};
+    use nightjar_core::work_connection::Error as WireError;
     use std::time::Duration;
 
     fn offer_files(
@@ -2667,19 +2490,9 @@ fn h4_h8_pending_cancel_bound_cancel_auto_reset_queue_advance_and_offer_rejectio
     //     keeps slot reserved until reply, then advances queue immediately without reset!
     //  #3 (offer 103): Accept (Ok) -> client cancels bound transfer while offer 104 is queued ->
     //     triggers automatic Disconnect -> Resume onto Server #2!
-    let srv1 = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let srv1 = bind_loopback(&identity);
     let port1 = srv1.port();
-    let srv2 = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let srv2 = bind_loopback(&identity);
     let port2 = srv2.port();
 
     let (hold_tx, hold_rx) = std::sync::mpsc::channel::<()>();
@@ -2821,19 +2634,14 @@ fn h4_h8_pending_cancel_bound_cancel_auto_reset_queue_advance_and_offer_rejectio
         work_alpn: WORK_ALPN.into(),
         work_port: port1,
     };
-    coord.register_pending_session_request_for_test(id, 1, SessionAction::Start {});
-    coord.handle_event(
-        id,
-        WorkstationEvent::Session {
-            request_id: 1,
-            action: SessionAction::Start {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 1,
-                ticket: ticket1,
-            }),
-        },
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        1,
+        SessionAction::Start {},
+        ticket1,
     );
 
     let present_test_frame = |rt: &mut WorkSessionRuntime<SdlWindowBackend>| {
@@ -3163,15 +2971,7 @@ fn h4_h8_pending_cancel_bound_cancel_auto_reset_queue_advance_and_offer_rejectio
             action: SessionAction::Disconnect {},
             result: Ok(SessionReply::Ticket {
                 request_id: disconnect_req_id,
-                ticket: AttachmentTicket {
-                    resume_binding: None,
-                    attachment_token: "released".into(),
-                    generation: 7,
-                    role: WireRole::Control,
-                    scope: "desktop".into(),
-                    work_alpn: WORK_ALPN.into(),
-                    work_port: 0,
-                },
+                ticket: control_ticket("released", 7, "desktop", 0),
             }),
         },
         &mut launcher,
@@ -3367,28 +3167,15 @@ fn h7_out_of_order_share_a_pagination_discarded_after_switching_to_share_b_same_
 
     let mut srv = PassiveLoopbackServer::spawn(&identity, "h7_page_tok", 7);
     let port = srv.port();
-    let ticket = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "h7_page_tok".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "desktop".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: port,
-    };
-    coord.register_pending_session_request_for_test(id, 1, SessionAction::Start {});
-    coord.handle_event(
-        id,
-        WorkstationEvent::Session {
-            request_id: 1,
-            action: SessionAction::Start {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 1,
-                ticket,
-            }),
-        },
+    let ticket = control_ticket("h7_page_tok", 7, "desktop", port);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        1,
+        SessionAction::Start {},
+        ticket,
     );
     srv.wait_accepted();
     let active_id = coord.active_identity().cloned().unwrap();
@@ -3531,37 +3318,26 @@ fn m3_publish_queue_saturation_cleans_up_staging_file_and_budget_zero_orphans() 
     let mut coord = WorkCoordinator::new();
     coord.files_worker = WorkFilesWorker::disconnected_for_test();
     let mut launcher = test_launcher();
-    coord.handle_event(
-        id,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+    push_status(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        WorkPhase::Active,
+        true,
     );
 
     let mut srv = PassiveLoopbackServer::spawn(&identity, "m3_sat_tok", 7);
     let port = srv.port();
-    let ticket = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "m3_sat_tok".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "desktop".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: port,
-    };
-    coord.register_pending_session_request_for_test(id, 1, SessionAction::Start {});
-    coord.handle_event(
-        id,
-        WorkstationEvent::Session {
-            request_id: 1,
-            action: SessionAction::Start {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 1,
-                ticket,
-            }),
-        },
+    let ticket = control_ticket("m3_sat_tok", 7, "desktop", port);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        1,
+        SessionAction::Start {},
+        ticket,
     );
     srv.wait_accepted();
 
@@ -3616,7 +3392,7 @@ fn m3_publish_queue_saturation_cleans_up_staging_file_and_budget_zero_orphans() 
 #[test]
 fn b1_displays_single_renegotiation_preserves_retries_and_no_app_only_perpetual_diff() {
     use nightjar_core::http::native_api::workstation::WorkDisplay;
-    use nightjar_core::work_connection::{ALPN, Error as WireError, loopback::LoopbackWorkServer};
+    use nightjar_core::work_connection::Error as WireError;
     use nightjar_core::work_video::Track;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
@@ -3647,19 +3423,16 @@ fn b1_displays_single_renegotiation_preserves_retries_and_no_app_only_perpetual_
     let (mut hosts, id, identity) = setup_host(true);
     let mut coord = WorkCoordinator::new();
     let mut launcher = test_launcher();
-    coord.handle_event(
-        id,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+    push_status(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        WorkPhase::Active,
+        true,
     );
 
-    let srv = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let srv = bind_loopback(&identity);
     let port = srv.port();
     let video_binds = Arc::new(AtomicUsize::new(0));
     let video_binds_srv = Arc::clone(&video_binds);
@@ -3734,28 +3507,15 @@ fn b1_displays_single_renegotiation_preserves_retries_and_no_app_only_perpetual_
         tr.close();
     });
 
-    let ticket = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "b1_desk_tok".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "desktop".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: port,
-    };
-    coord.register_pending_session_request_for_test(id, 1, SessionAction::Start {});
-    coord.handle_event(
-        id,
-        WorkstationEvent::Session {
-            request_id: 1,
-            action: SessionAction::Start {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 1,
-                ticket,
-            }),
-        },
+    let ticket = control_ticket("b1_desk_tok", 7, "desktop", port);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        1,
+        SessionAction::Start {},
+        ticket,
     );
 
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -3887,18 +3647,15 @@ fn b1_displays_single_renegotiation_preserves_retries_and_no_app_only_perpetual_
     let (mut hosts_b, id_b, id_cert_b) = setup_host(true);
     let mut coord_b = WorkCoordinator::new();
     let mut launcher_b = test_launcher();
-    coord_b.handle_event(
-        id_b,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+    push_status(
+        &mut coord_b,
         &mut launcher_b,
         &mut hosts_b,
+        id_b,
+        WorkPhase::Active,
+        true,
     );
-    let srv_b = LoopbackWorkServer::bind(
-        &id_cert_b,
-        id_cert_b.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let srv_b = bind_loopback(&id_cert_b);
     let port_b = srv_b.port();
     let app_video_binds = Arc::new(AtomicUsize::new(0));
     let app_video_binds_srv = Arc::clone(&app_video_binds);
@@ -3927,15 +3684,7 @@ fn b1_displays_single_renegotiation_preserves_retries_and_no_app_only_perpetual_
         tr.close();
     });
 
-    let ticket_b = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "b1_apps_tok".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "apps".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: port_b,
-    };
+    let ticket_b = control_ticket("b1_apps_tok", 7, "apps", port_b);
     coord_b.register_pending_session_request_for_test(id_b, 1, SessionAction::Start {});
     coord_b.handle_event(
         id_b,
@@ -4024,11 +3773,13 @@ fn b2_transport_loss_closes_launcher_confirmation_dialog_and_blocks_stale_attach
         refresh_millihz: 60_000,
         hdr: false,
     };
-    coord.handle_event(
-        id,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+    push_status(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        WorkPhase::Active,
+        true,
     );
 
     // Attachment #1: open EndConfirm dialog on launcher, then kill transport ->
@@ -4043,15 +3794,7 @@ fn b2_transport_loss_closes_launcher_confirmation_dialog_and_blocks_stale_attach
             action: SessionAction::Start {},
             result: Ok(SessionReply::Ticket {
                 request_id: 1,
-                ticket: AttachmentTicket {
-                    resume_binding: None,
-                    attachment_token: "b2_tok_1".into(),
-                    generation: 7,
-                    role: WireRole::Control,
-                    scope: "desktop".into(),
-                    work_alpn: WORK_ALPN.into(),
-                    work_port: port1,
-                },
+                ticket: control_ticket("b2_tok_1", 7, "desktop", port1),
             }),
         },
         &mut launcher,
@@ -4094,15 +3837,7 @@ fn b2_transport_loss_closes_launcher_confirmation_dialog_and_blocks_stale_attach
             action: SessionAction::Resume {},
             result: Ok(SessionReply::Ticket {
                 request_id: 2,
-                ticket: AttachmentTicket {
-                    resume_binding: None,
-                    attachment_token: "b2_tok_2".into(),
-                    generation: 7,
-                    role: WireRole::Control,
-                    scope: "desktop".into(),
-                    work_alpn: WORK_ALPN.into(),
-                    work_port: port2,
-                },
+                ticket: control_ticket("b2_tok_2", 7, "desktop", port2),
             }),
         },
         &mut launcher,
@@ -4168,15 +3903,7 @@ fn b2_transport_loss_closes_launcher_confirmation_dialog_and_blocks_stale_attach
             action: SessionAction::Resume {},
             result: Ok(SessionReply::Ticket {
                 request_id: 3,
-                ticket: AttachmentTicket {
-                    resume_binding: None,
-                    attachment_token: "b2_tok_3".into(),
-                    generation: 7,
-                    role: WireRole::Control,
-                    scope: "desktop".into(),
-                    work_alpn: WORK_ALPN.into(),
-                    work_port: port3,
-                },
+                ticket: control_ticket("b2_tok_3", 7, "desktop", port3),
             }),
         },
         &mut launcher,
@@ -4210,25 +3937,21 @@ fn b2_transport_loss_closes_launcher_confirmation_dialog_and_blocks_stale_attach
 
 #[test]
 fn b3_invalidation_clears_pending_attach_and_superseded_refusals_cannot_block_live_session() {
-    use nightjar_core::work_connection::{ALPN, loopback::LoopbackWorkServer};
     use std::time::Duration;
 
     let (mut hosts, id, identity) = setup_host(true);
     let mut coord = WorkCoordinator::new();
     let mut launcher = test_launcher();
-    coord.handle_event(
-        id,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+    push_status(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        WorkPhase::Active,
+        true,
     );
 
-    let srv1 = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let srv1 = bind_loopback(&identity);
     let port1 = srv1.port();
     let (drop1_tx, drop1_rx) = std::sync::mpsc::channel::<()>();
     let th1 = std::thread::spawn(move || {
@@ -4250,15 +3973,7 @@ fn b3_invalidation_clears_pending_attach_and_superseded_refusals_cannot_block_li
             action: SessionAction::Start {},
             result: Ok(SessionReply::Ticket {
                 request_id: 10,
-                ticket: AttachmentTicket {
-                    resume_binding: None,
-                    attachment_token: "b3_tok_1".into(),
-                    generation: 7,
-                    role: WireRole::Control,
-                    scope: "desktop".into(),
-                    work_alpn: WORK_ALPN.into(),
-                    work_port: port1,
-                },
+                ticket: control_ticket("b3_tok_1", 7, "desktop", port1),
             }),
         },
         &mut launcher,
@@ -4343,15 +4058,7 @@ fn b3_invalidation_clears_pending_attach_and_superseded_refusals_cannot_block_li
             action: SessionAction::Resume {},
             result: Ok(SessionReply::Ticket {
                 request_id: 11,
-                ticket: AttachmentTicket {
-                    resume_binding: None,
-                    attachment_token: "b3_stale_tok".into(),
-                    generation: 7,
-                    role: WireRole::Control,
-                    scope: "desktop".into(),
-                    work_alpn: WORK_ALPN.into(),
-                    work_port: port1,
-                },
+                ticket: control_ticket("b3_stale_tok", 7, "desktop", port1),
             }),
         },
         &mut launcher,
@@ -4377,15 +4084,7 @@ fn b3_invalidation_clears_pending_attach_and_superseded_refusals_cannot_block_li
             action: SessionAction::Start {},
             result: Ok(SessionReply::Ticket {
                 request_id: 21,
-                ticket: AttachmentTicket {
-                    resume_binding: None,
-                    attachment_token: "b3_tok_2".into(),
-                    generation: 7,
-                    role: WireRole::Control,
-                    scope: "desktop".into(),
-                    work_alpn: WORK_ALPN.into(),
-                    work_port: port2,
-                },
+                ticket: control_ticket("b3_tok_2", 7, "desktop", port2),
             }),
         },
         &mut launcher,
@@ -4463,11 +4162,13 @@ fn b4_coordinator_cancel_aborts_mid_copy_worker_publish_leaving_zero_files() {
         refresh_millihz: 60_000,
         hdr: false,
     };
-    coord.handle_event(
-        id,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+    push_status(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        WorkPhase::Active,
+        true,
     );
 
     let mut srv = PassiveLoopbackServer::spawn(&identity, "b4_cancel_tok", 7);
@@ -4480,15 +4181,7 @@ fn b4_coordinator_cancel_aborts_mid_copy_worker_publish_leaving_zero_files() {
             action: SessionAction::Start {},
             result: Ok(SessionReply::Ticket {
                 request_id: 1,
-                ticket: AttachmentTicket {
-                    resume_binding: None,
-                    attachment_token: "b4_cancel_tok".into(),
-                    generation: 7,
-                    role: WireRole::Control,
-                    scope: "desktop".into(),
-                    work_alpn: WORK_ALPN.into(),
-                    work_port: port,
-                },
+                ticket: control_ticket("b4_cancel_tok", 7, "desktop", port),
             }),
         },
         &mut launcher,
@@ -4825,11 +4518,13 @@ fn h1_fallback_drop_releases_toolbar_gui_before_destroying_runtime_windows() {
     let mut coord = WorkCoordinator::new();
     coord.drop_trace = Some(Arc::clone(&trace));
     let mut launcher = test_launcher();
-    coord.handle_event(
-        id,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+    push_status(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        WorkPhase::Active,
+        true,
     );
 
     let mut srv = PassiveLoopbackServer::spawn(&identity, "h1_drop_tok", 7);
@@ -4843,15 +4538,7 @@ fn h1_fallback_drop_releases_toolbar_gui_before_destroying_runtime_windows() {
             action: SessionAction::Start {},
             result: Ok(SessionReply::Ticket {
                 request_id: 1,
-                ticket: AttachmentTicket {
-                    resume_binding: None,
-                    attachment_token: "h1_drop_tok".into(),
-                    generation: 7,
-                    role: WireRole::Control,
-                    scope: "desktop".into(),
-                    work_alpn: WORK_ALPN.into(),
-                    work_port: port,
-                },
+                ticket: control_ticket("h1_drop_tok", 7, "desktop", port),
             }),
         },
         &mut launcher,
@@ -4885,7 +4572,7 @@ fn h1_fallback_drop_releases_toolbar_gui_before_destroying_runtime_windows() {
 #[test]
 fn h3_native_pen_contact_locked_to_scaled_expanded_toolbar_and_remote_surface() {
     use nightjar_core::http::native_api::workstation::WorkstationCapabilities;
-    use nightjar_core::work_connection::{ALPN, Error as WireError, loopback::LoopbackWorkServer};
+    use nightjar_core::work_connection::Error as WireError;
     use nightjar_core::work_video::Track;
     use nightjar_policy::workstation::windows::{
         Incarnation, Rect, Surface, SurfaceFrame, SurfaceKey, SurfaceKind, SurfaceSnapshot,
@@ -4897,19 +4584,16 @@ fn h3_native_pen_contact_locked_to_scaled_expanded_toolbar_and_remote_surface() 
     let (mut hosts, id, identity) = setup_host(true);
     let mut coord = WorkCoordinator::new();
     let mut launcher = test_launcher();
-    coord.handle_event(
-        id,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+    push_status(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        WorkPhase::Active,
+        true,
     );
 
-    let srv = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let srv = bind_loopback(&identity);
     let port = srv.port();
     let remote_pen_packets = Arc::new(AtomicUsize::new(0));
     let remote_pen_srv = Arc::clone(&remote_pen_packets);
@@ -4984,15 +4668,7 @@ fn h3_native_pen_contact_locked_to_scaled_expanded_toolbar_and_remote_surface() 
             action: SessionAction::Start {},
             result: Ok(SessionReply::Ticket {
                 request_id: 1,
-                ticket: AttachmentTicket {
-                    resume_binding: None,
-                    attachment_token: "h3_pen_tok".into(),
-                    generation: 7,
-                    role: WireRole::Control,
-                    scope: "desktop".into(),
-                    work_alpn: WORK_ALPN.into(),
-                    work_port: port,
-                },
+                ticket: control_ticket("h3_pen_tok", 7, "desktop", port),
             }),
         },
         &mut launcher,
@@ -5376,15 +5052,7 @@ fn h4_reset_aborts_on_generation_mismatch_and_fresh_offer_ids_match_by_wire_tupl
         coord.hosts.get_mut(&id).unwrap().latest_status = Some((7, 10));
         let mut rt = WorkSessionRuntime::open_from_ticket(
             id,
-            AttachmentTicket {
-                resume_binding: None,
-                attachment_token: "before_reset".into(),
-                generation: 7,
-                role: WireRole::Control,
-                scope: "desktop".into(),
-                work_alpn: WORK_ALPN.into(),
-                work_port: 47991,
-            },
+            control_ticket("before_reset", 7, "desktop", 47991),
             &hosts.get(id).unwrap().connect_record(),
             &identity,
             SdlWindowBackend::new(),
@@ -5430,28 +5098,15 @@ fn h4_reset_aborts_on_generation_mismatch_and_fresh_offer_ids_match_by_wire_tupl
     );
     let mut srv = PassiveLoopbackServer::spawn(&identity, "h4_reuse_tok", 7);
     let port = srv.port();
-    let ticket = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "h4_reuse_tok".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "desktop".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: port,
-    };
-    coord.register_pending_session_request_for_test(id, 90, SessionAction::Resume {});
-    coord.handle_event(
-        id,
-        WorkstationEvent::Session {
-            request_id: 90,
-            action: SessionAction::Resume {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 90,
-                ticket,
-            }),
-        },
+    let ticket = control_ticket("h4_reuse_tok", 7, "desktop", port);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        90,
+        SessionAction::Resume {},
+        ticket,
     );
     srv.wait_accepted();
     let new_identity = coord.active_identity.clone().unwrap();
@@ -5753,7 +5408,7 @@ fn non_session_reply_revisions_advance_monotonically_and_authorize_next_session_
 #[test]
 fn clipboard_files_picked_queue_until_route_ready_and_honor_revocation_and_refusal() {
     use nightjar_core::work_clipboard::Access as ClipboardAccess;
-    use nightjar_core::work_connection::{ALPN, Error as WireError, loopback::LoopbackWorkServer};
+    use nightjar_core::work_connection::Error as WireError;
     use nightjar_core::work_video::Track;
     use std::time::Duration;
 
@@ -5782,12 +5437,7 @@ fn clipboard_files_picked_queue_until_route_ready_and_honor_revocation_and_refus
         &mut launcher,
         &mut hosts,
     );
-    let server = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let server = bind_loopback(&identity);
     let port = server.port();
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     let server_thread = std::thread::spawn(move || {
@@ -5826,28 +5476,15 @@ fn clipboard_files_picked_queue_until_route_ready_and_honor_revocation_and_refus
         let _ = done_rx.recv_timeout(Duration::from_secs(3));
         transport.close();
     });
-    let ticket = AttachmentTicket {
-        resume_binding: None,
-        attachment_token: "clip_queue_tok".into(),
-        generation: 7,
-        role: WireRole::Control,
-        scope: "desktop".into(),
-        work_alpn: WORK_ALPN.into(),
-        work_port: port,
-    };
-    coord.register_pending_session_request_for_test(id, 1, SessionAction::Start {});
-    coord.handle_event(
-        id,
-        WorkstationEvent::Session {
-            request_id: 1,
-            action: SessionAction::Start {},
-            result: Ok(SessionReply::Ticket {
-                request_id: 1,
-                ticket,
-            }),
-        },
+    let ticket = control_ticket("clip_queue_tok", 7, "desktop", port);
+    deliver_ticket(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        1,
+        SessionAction::Start {},
+        ticket,
     );
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline
@@ -6191,7 +5828,7 @@ fn work_panic_chord_ctrl_alt_esc_triggers_local_kill_switch_and_is_not_forwarded
         AgentControlAction, AgentGuardConfig, AgentState, IPC_PROTOCOL_VERSION, McpIpcRequest,
         McpOp, McpProfile,
     };
-    use nightjar_core::work_connection::{ALPN, Error as WireError, loopback::LoopbackWorkServer};
+    use nightjar_core::work_connection::Error as WireError;
     use nightjar_core::work_video::Track;
     use nightjar_desktop_ui::ui::stream_hud::AgentBannerAction;
     use nightjar_policy::workstation::windows::{
@@ -6204,19 +5841,16 @@ fn work_panic_chord_ctrl_alt_esc_triggers_local_kill_switch_and_is_not_forwarded
     let (mut hosts, id, identity) = setup_host(true);
     let mut coord = WorkCoordinator::new();
     let mut launcher = test_launcher();
-    coord.handle_event(
-        id,
-        WorkstationEvent::Status(Ok(work_status(WorkPhase::Active, true))),
+    push_status(
+        &mut coord,
         &mut launcher,
         &mut hosts,
+        id,
+        WorkPhase::Active,
+        true,
     );
 
-    let srv = LoopbackWorkServer::bind(
-        &identity,
-        identity.certificate_der().to_vec(),
-        vec![ALPN.to_vec()],
-    )
-    .unwrap();
+    let srv = bind_loopback(&identity);
     let port = srv.port();
     let remote_input_packets = Arc::new(AtomicUsize::new(0));
     let remote_input_srv = Arc::clone(&remote_input_packets);
@@ -6291,15 +5925,7 @@ fn work_panic_chord_ctrl_alt_esc_triggers_local_kill_switch_and_is_not_forwarded
             action: SessionAction::Start {},
             result: Ok(SessionReply::Ticket {
                 request_id: 1,
-                ticket: AttachmentTicket {
-                    resume_binding: None,
-                    attachment_token: "work_panic_tok".into(),
-                    generation: 9,
-                    role: WireRole::Control,
-                    scope: "desktop".into(),
-                    work_alpn: WORK_ALPN.into(),
-                    work_port: port,
-                },
+                ticket: control_ticket("work_panic_tok", 9, "desktop", port),
             }),
         },
         &mut launcher,

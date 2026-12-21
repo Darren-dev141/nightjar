@@ -11,8 +11,6 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
-import android.app.Application;
-
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.jni.Json;
 
@@ -21,15 +19,10 @@ import org.junit.After;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
-import org.junit.runner.RunWith;
-import org.robolectric.RobolectricTestRunner;
-import org.robolectric.annotation.Config;
 
 import java.util.Arrays;
 import java.util.Collections;
 
-@RunWith(RobolectricTestRunner.class)
-@Config(sdk = 29, application = Application.class)
 public class NativeApiClientTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
     private final NativeApiFixtures.FakeTransport transport = new NativeApiFixtures.FakeTransport();
@@ -41,26 +34,7 @@ public class NativeApiClientTest {
 
     private NativeApiClient client() {
         ComputerDetails host = NativeApiFixtures.nativeHost("pc", "PC", true);
-        return new NativeApiClient(transport, HostEndpoint.of(host, "unique", NativeApiFixtures.crypto()));
-    }
-
-    @Test
-    public void theEndpointCarriesTheHostTheIdentityAndAPemCertificate() {
-        ComputerDetails host = NativeApiFixtures.nativeHost("pc", "PC", true);
-        HostEndpoint endpoint = HostEndpoint.of(host, "unique", NativeApiFixtures.crypto());
-        assertEquals(host.activeAddress.address, endpoint.address);
-        assertEquals(47989, endpoint.httpPort);
-        assertEquals(47984, endpoint.httpsPort);
-        assertEquals("unique", endpoint.uniqueId);
-        assertTrue(endpoint.serverCertificatePem.startsWith("-----BEGIN CERTIFICATE-----\n"));
-        assertTrue(endpoint.serverCertificatePem.endsWith("\n-----END CERTIFICATE-----\n"));
-        for (String line : endpoint.serverCertificatePem.split("\n")) {
-            assertTrue(line, line.length() <= 64 || line.startsWith("-----"));
-        }
-        assertTrue(endpoint.clientCertificateDer.length > 0);
-        assertTrue(endpoint.clientPrivateKeyPkcs8.length > 0);
-        host.serverCert = null;
-        assertNull(HostEndpoint.of(host, "unique", NativeApiFixtures.crypto()));
+        return new NativeApiClient(transport, NativeApiFixtures.endpoint(host, "unique", NativeApiFixtures.crypto()));
     }
 
     @Test
@@ -75,7 +49,7 @@ public class NativeApiClientTest {
         java.io.File dir = temporary.newFolder();
         ComputerDetails host = NativeApiFixtures.nativeHost("pc", "PC", true);
         ConsoleRepository repo = new ConsoleRepository(dir, transport,
-                c -> HostEndpoint.of(c, "unique", NativeApiFixtures.crypto()), c -> null, () -> 5000L, null);
+                c -> NativeApiFixtures.endpoint(c, "unique", NativeApiFixtures.crypto()), c -> null, () -> 5000L, null);
         ConsoleSnapshot live = repo.refresh(Collections.singletonList(host));
         ConsoleRepository.evictCacheForTests(dir);
         ConsoleSnapshot cached = repo.cached(Collections.singletonList(host));

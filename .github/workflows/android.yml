@@ -85,18 +85,21 @@ jobs:
       - name: Clippy for the pinned toolchain
         run: rustup component add clippy
       - name: Test and lint the desktop client
+        env:
+          NIGHTJAR_REQUIRE_GLSLANG: '1'
         run: |
           cd protocol
           cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo nextest run -p nightjar-desktop -p nightjar-desktop-config -p nightjar-desktop-ui -p nightjar-desktop-media -p nightjar-desktop-usb --locked
-      # The PQ pass: its SPIR-V against glslang 15 (a missing or other glslang fails here), and the
-      # ignored GPU test on Mesa's software Vulkan (lavapipe, the runner has no GPU).
+          cargo nextest run -p nightjar-desktop -p nightjar-desktop-config -p nightjar-desktop-ui -p nightjar-desktop-media -p nightjar-desktop-usb -p nightjar-webos --locked
+      # The non-ignored glslang 15 check runs in the step above with NIGHTJAR_REQUIRE_GLSLANG=1.
+      # Keep the exact same -p package set so Cargo reuses the feature-unified test binary without
+      # recompiling nightjar-desktop-media for the ignored GPU tests on Mesa's lavapipe.
       - name: Test the PQ present pass
         env:
           NIGHTJAR_REQUIRE_GLSLANG: '1'
         run: |
           cd protocol
-          cargo nextest run -p nightjar-desktop-media --locked --run-ignored all -E 'test(pq_present)'
+          cargo nextest run -p nightjar-desktop -p nightjar-desktop-config -p nightjar-desktop-ui -p nightjar-desktop-media -p nightjar-desktop-usb -p nightjar-webos --locked --run-ignored ignored-only -E 'package(nightjar-desktop-media) & test(pq_present)'
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.ref == 'refs/heads/main' && steps.apt-cache.outputs.cache-hit != 'true'
         with:
@@ -112,7 +115,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          submodules: recursive
           persist-credentials: false
       # Rebuild both SPIR-V headers with glslc and diff: a shader edit that forgot
       # to regenerate fails here instead of shipping stale code. The committed
@@ -286,7 +288,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          submodules: recursive
           persist-credentials: false
       - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6
         with:
@@ -340,7 +341,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          submodules: recursive
           persist-credentials: false
       - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6
         with:
@@ -384,7 +384,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          submodules: recursive
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:

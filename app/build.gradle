@@ -74,12 +74,72 @@ def watchForHungTests(Test task) {
 // Deterministic LPT weight-balanced test sharding so Robolectric/Activity-heavy suites
 // distribute evenly across -PtestShard=k/n workers instead of skewing alphabetically.
 class TestShardPlanner {
+    static final java.util.regex.Pattern ROBOLECTRIC_TEST = java.util.regex.Pattern.compile(
+            /(?m)^\s*(?:@RunWith\s*\(\s*(?:org\.robolectric\.)?(?:Parameterized)?RobolectricTestRunner\.class\s*\)|@Config\s*\(|import\s+(?:static\s+)?org\.robolectric\.)/)
+    static final java.util.regex.Pattern ACTIVITY_LAUNCH = java.util.regex.Pattern.compile(
+            /(Robolectric\.buildActivity|Robolectric\.setupActivity|ActivityScenario)/)
     private static final java.util.regex.Pattern TEST_ANNOTATION =
             java.util.regex.Pattern.compile(/@Test\b/)
-    private static final java.util.regex.Pattern CONFIG_SDK =
-            java.util.regex.Pattern.compile(/@Config\s*\([^)]*sdk\s*=\s*\{([^}]+)\}/)
+    private static final java.util.regex.Pattern CONFIG_ANNOTATION =
+            java.util.regex.Pattern.compile(/@Config\s*\([^)]*\)/, java.util.regex.Pattern.DOTALL)
+    private static final java.util.regex.Pattern CONFIG_SDK_ATTR =
+            java.util.regex.Pattern.compile(/\bsdk\s*=\s*(?:\{([^}]+)\}|([^,)\s]+))/)
+    private static final java.util.regex.Pattern VERSION_CODE_REF =
+            java.util.regex.Pattern.compile(/^(?:android\.os\.)?Build\.VERSION_CODES\.([A-Z0-9_]+)$/)
+    private static final Map<String, Integer> VERSION_CODES = [
+            'N': 24, 'N_MR1': 25, 'O': 26, 'O_MR1': 27, 'P': 28,
+            'Q': 29, 'R': 30, 'S': 31, 'S_V2': 32,
+            'TIRAMISU': 33, 'UPSIDE_DOWN_CAKE': 34,
+            'VANILLA_ICE_CREAM': 35, 'BAKLAVA': 36,
+    ]
     private static final java.util.regex.Pattern HEAVY_UI_NAME =
             java.util.regex.Pattern.compile(/(Activity|Game|AppView|PcView|Settings|Overlay|Menu|Shell|Dialog|Navigation|Controller|Recovery)/)
+
+    static String classifyTier(String text) {
+        if (!ROBOLECTRIC_TEST.matcher(text).find()) {
+            return 'pure'
+        }
+        return ACTIVITY_LAUNCH.matcher(text).find() ? 'robo-activity' : 'robo-lite'
+    }
+
+    static Set<Integer> extractConfigSdks(String text) {
+        Set<Integer> sdks = new TreeSet<>()
+        def cfgMatcher = CONFIG_ANNOTATION.matcher(text)
+        while (cfgMatcher.find()) {
+            def attrMatcher = CONFIG_SDK_ATTR.matcher(cfgMatcher.group(0))
+            while (attrMatcher.find()) {
+                String raw = attrMatcher.group(1) != null ? attrMatcher.group(1) : attrMatcher.group(2)
+                raw.split(',').each { String token ->
+                    String t = token.trim()
+                    if (!t) return
+                    if (t ==~ /\d+/) {
+                        sdks.add(Integer.parseInt(t))
+                    } else {
+                        def vcMatcher = VERSION_CODE_REF.matcher(t)
+                        if (vcMatcher.matches()) {
+                            Integer api = VERSION_CODES[vcMatcher.group(1)]
+                            if (api != null) sdks.add(api)
+                        }
+                    }
+                }
+            }
+        }
+        return sdks
+    }
+
+    static Map<String, List<String>> partitionByTier(Map<String, File> testFiles, List<String> selected) {
+        Map<String, List<String>> tiers = [
+                'pure'         : new ArrayList<String>(),
+                'robo-lite'    : new ArrayList<String>(),
+                'robo-activity': new ArrayList<String>(),
+        ]
+        selected.each { String rel ->
+            String text = testFiles[rel].getText('UTF-8')
+            tiers[classifyTier(text)].add(rel)
+        }
+        tiers.values().each { Collections.sort(it) }
+        return tiers
+    }
 
     static Map<String, Long> loadTimingMap(File timingFile) {
         Map<String, Long> timings = new LinkedHashMap<>()
@@ -117,20 +177,20 @@ class TestShardPlanner {
             testCount++
         }
         testCount = Math.max(1, testCount)
-        boolean isRobolectric = text.contains('RobolectricTestRunner') ||
-                text.contains('ParameterizedRobolectricTestRunner') ||
-                text.contains('Robolectric.') ||
-                text.contains('@Config(')
-        if (isRobolectric) {
-            boolean launchesActivity = text.contains('Robolectric.buildActivity') ||
-                    text.contains('Robolectric.setupActivity') ||
-                    text.contains('ActivityScenario')
+        String tier = classifyTier(text)
+        if (tier != 'pure') {
+            boolean launchesActivity = (tier == 'robo-activity')
             boolean isParameterized = text.contains('Parameterized')
             int sdkMult = 1
-            def sdkMatcher = CONFIG_SDK.matcher(text)
-            while (sdkMatcher.find()) {
-                int entries = sdkMatcher.group(1).split(',').count { it.trim().length() > 0 }
-                if (entries > sdkMult) sdkMult = entries
+            def cfgMatcher = CONFIG_ANNOTATION.matcher(text)
+            while (cfgMatcher.find()) {
+                def attrMatcher = CONFIG_SDK_ATTR.matcher(cfgMatcher.group(0))
+                while (attrMatcher.find()) {
+                    if (attrMatcher.group(1) != null) {
+                        int entries = attrMatcher.group(1).split(',').count { it.trim().length() > 0 }
+                        if (entries > sdkMult) sdkMult = entries
+                    }
+                }
             }
             long weight = launchesActivity ? 2200L : 1200L
             if (isParameterized) weight += 800L
@@ -151,8 +211,15 @@ class TestShardPlanner {
             Map<String, Long> timingMap
     ) {
         List<Map<String, Object>> weighted = new ArrayList<>(testFiles.size())
+        Map<Integer, List<Map<String, Object>>> sdkCandidates = new TreeMap<>()
         testFiles.each { String rel, File file ->
-            weighted.add([rel: rel, weight: estimateWeight(rel, file, timingMap)])
+            String text = file.getText('UTF-8')
+            Set<Integer> sdks = extractConfigSdks(text)
+            Map<String, Object> entry = [rel: rel, weight: estimateWeight(rel, file, timingMap), sdks: sdks]
+            weighted.add(entry)
+            sdks.each { Integer sdk ->
+                sdkCandidates.computeIfAbsent(sdk) { new ArrayList<Map<String, Object>>() }.add(entry)
+            }
         }
         weighted.sort { Map<String, Object> a, Map<String, Object> b ->
             int cmp = Long.compare((long) b.weight, (long) a.weight)
@@ -161,7 +228,42 @@ class TestShardPlanner {
         long[] shardLoads = new long[shardTotal]
         int[] shardCounts = new int[shardTotal]
         List<List<String>> buckets = (0..<shardTotal).collect { new ArrayList<String>() }
+
+        // CI only saves Robolectric's instrumented SDK cache from shard 1, so pin a minimal
+        // deterministic cover of every distinct @Config(sdk = ...) version into shard 1 before LPT.
+        Set<String> pinned = new LinkedHashSet<>()
+        if (shardTotal > 1 && !sdkCandidates.isEmpty()) {
+            Set<Integer> covered = new LinkedHashSet<>()
+            List<Integer> allSdks = new ArrayList<>(sdkCandidates.keySet())
+            while (covered.size() < allSdks.size()) {
+                List<Integer> missing = allSdks.findAll { !covered.contains(it) }
+                missing.sort { Integer a, Integer b ->
+                    int cmp = Integer.compare(sdkCandidates[a].size(), sdkCandidates[b].size())
+                    cmp != 0 ? cmp : Integer.compare(a, b)
+                }
+                int targetSdk = missing[0]
+                List<Map<String, Object>> candidates = new ArrayList<>(sdkCandidates[targetSdk])
+                candidates.sort { Map<String, Object> a, Map<String, Object> b ->
+                    int gainA = ((Set<Integer>) a.sdks).count { !covered.contains(it) }
+                    int gainB = ((Set<Integer>) b.sdks).count { !covered.contains(it) }
+                    int cmp = Integer.compare(gainB, gainA)
+                    if (cmp != 0) return cmp
+                    cmp = Long.compare((long) a.weight, (long) b.weight)
+                    return cmp != 0 ? cmp : ((String) a.rel) <=> ((String) b.rel)
+                }
+                Map<String, Object> bestEntry = candidates[0]
+                String rel = (String) bestEntry.rel
+                if (pinned.add(rel)) {
+                    buckets[0].add(rel)
+                    shardLoads[0] += (long) bestEntry.weight
+                    shardCounts[0]++
+                }
+                covered.addAll((Set<Integer>) bestEntry.sdks)
+            }
+        }
+
         weighted.each { Map<String, Object> entry ->
+            if (pinned.contains((String) entry.rel)) return
             int best = 0
             for (int s = 1; s < shardTotal; s++) {
                 if (shardLoads[s] < shardLoads[best] ||
@@ -183,6 +285,98 @@ class TestShardPlanner {
                 .digest(selected.join('\n').getBytes(java.nio.charset.StandardCharsets.UTF_8))
         return java.util.HexFormat.of().formatHex(digest).substring(0, 16)
     }
+}
+
+def unitTestFastTests = project.findProperty('fastTests')?.toString()?.equalsIgnoreCase('true') ?: false
+def unitTestRubylightList = project.findProperty('rubylightTestList')
+def unitTestShardProp = project.findProperty('testShard')
+def unitTestHasCliFilter = gradle.startParameter.taskRequests.any { req ->
+    req.args.any { arg -> arg == '--tests' || arg.startsWith('--tests=') }
+}
+if (unitTestFastTests && (unitTestRubylightList != null || unitTestShardProp != null)) {
+    throw new GradleException('fastTests=true cannot be combined with rubylightTestList or testShard')
+}
+def parseNonNegativeForkEvery = { String propName, int defaultValue ->
+    def rawVal = project.findProperty(propName)
+    if (rawVal == null) return defaultValue
+    def valStr = rawVal.toString().trim()
+    int parsed
+    try {
+        parsed = Integer.parseInt(valStr)
+    } catch (NumberFormatException e) {
+        throw new GradleException("${propName} must be a non-negative integer, got '${valStr}'")
+    }
+    if (parsed < 0) {
+        throw new GradleException("${propName} must be a non-negative integer, got '${valStr}'")
+    }
+    return parsed
+}
+def unitTestConfiguredForks = (project.findProperty('unitTestForks') ?: '2') as int
+def unitTestActivityForkEvery = parseNonNegativeForkEvery('unitTestForkEvery', 16)
+// Non-Activity Robolectric suites peak at ~779 MB live / 1292 MB committed heap under -Xmx2g
+// with forkEvery=32 (zero full GCs), halving lite workers per shard (2 vs 4 at 24; 49 s vs 70 s).
+def unitTestRoboLiteForkEvery = parseNonNegativeForkEvery('unitTestRoboLiteForkEvery', 32)
+def discoverUnitTestFiles = {
+    Map<String, File> found = new LinkedHashMap<>()
+    fileTree('src/test/java') { include '**/*Test.java', '**/*Test.kt' }.visit { d ->
+        if (!d.directory) {
+            found[d.relativePath.pathString.replaceAll(/\.(java|kt)$/, '')] = d.file
+        }
+    }
+    return found
+}
+def resolveUnitTestShard = { Map<String, File> testFiles ->
+    def rawShard = unitTestShardProp.toString().trim()
+    def m = (rawShard =~ /^(\d+)\/(\d+)$/)
+    if (!m.matches()) {
+        throw new GradleException("testShard must be <index>/<total> (e.g. 1/2), got '${rawShard}'")
+    }
+    int shardIdx = m.group(1) as int
+    int shardTotal = m.group(2) as int
+    if (shardTotal < 1 || shardIdx < 1 || shardIdx > shardTotal) {
+        throw new GradleException("testShard out of range: '${rawShard}'")
+    }
+    File timingFile = null
+    def rawTimings = project.findProperty('testShardTimings')
+    if (rawTimings != null) {
+        def timingPath = rawTimings.toString().trim()
+        if (!timingPath) {
+            throw new GradleException('testShardTimings property must not be blank')
+        }
+        def candidate = new File(timingPath)
+        timingFile = candidate.isAbsolute() ? candidate : rootProject.file(timingPath)
+        if (!timingFile.isFile()) {
+            throw new GradleException("testShardTimings file does not exist: ${timingFile}")
+        }
+    } else {
+        def defaultTimingFile = project.file('test-shard-timings.properties')
+        if (defaultTimingFile.isFile()) {
+            timingFile = defaultTimingFile
+        }
+    }
+    def timingMap = TestShardPlanner.loadTimingMap(timingFile)
+    def selected = TestShardPlanner.selectShard(testFiles, shardIdx, shardTotal, timingMap)
+    return [label: "${shardIdx}/${shardTotal}".toString(), selected: selected]
+}
+def unitTestSplitActive = unitTestRubylightList == null && !unitTestFastTests && !unitTestHasCliFilter
+def unitTestSplitState = [
+        shardLabel  : 'all',
+        tiers       : ['pure': [], 'robo-lite': [], 'robo-activity': []],
+        baseDeps    : [],
+        libraryPath : '',
+]
+if (unitTestSplitActive) {
+    Map<String, File> allTestFiles = discoverUnitTestFiles()
+    List<String> selected
+    if (unitTestShardProp != null) {
+        def resolved = resolveUnitTestShard(allTestFiles)
+        unitTestSplitState.shardLabel = resolved.label
+        selected = resolved.selected
+    } else {
+        selected = new ArrayList<>(allTestFiles.keySet())
+        Collections.sort(selected)
+    }
+    unitTestSplitState.tiers = TestShardPlanner.partitionByTier(allTestFiles, selected)
 }
 
 android {
@@ -256,14 +450,19 @@ android {
             if (devAppBuildDir && System.getProperty('os.name') == 'Linux') {
                 systemProperty 'java.io.tmpdir', testTask.temporaryDir.absolutePath
             }
-            def fastTests = project.findProperty('fastTests')?.toString()?.equalsIgnoreCase('true') ?: false
-            def rubylightTestList = project.findProperty('rubylightTestList')
-            def testShardProp = project.findProperty('testShard')
-            if (fastTests && (rubylightTestList != null || testShardProp != null)) {
-                throw new GradleException('fastTests=true cannot be combined with rubylightTestList or testShard')
-            }
-            if (rubylightTestList != null) {
-                def rawPath = rubylightTestList.toString().trim()
+            def hostNativeLibsPath = layout.buildDirectory.dir('hostNativeLibs').get().asFile.absolutePath
+            def existingLibraryPath = System.getProperty('java.library.path')
+            def effectiveLibraryPath = existingLibraryPath ?
+                    "${hostNativeLibsPath}${File.pathSeparator}${existingLibraryPath}" : hostNativeLibsPath
+            // The suite takes about 5 minutes; a test that hangs fails the task here instead of
+            // running into CI's 60-minute job limit.
+            timeout = java.time.Duration.ofMinutes(20)
+            systemProperty 'java.library.path', effectiveLibraryPath
+            it.dependsOn('buildHostNightjarCore')
+            watchForHungTests(it)
+
+            if (unitTestRubylightList != null) {
+                def rawPath = unitTestRubylightList.toString().trim()
                 if (!rawPath) {
                     throw new GradleException('rubylightTestList property must not be blank')
                 }
@@ -282,15 +481,13 @@ android {
                 patterns.each { pattern ->
                     testTask.filter.includeTestsMatching(pattern)
                 }
-            } else if (fastTests) {
-                def roboPattern = ~/(?m)^\s*(?:@RunWith\s*\(\s*(?:org\.robolectric\.)?(?:Parameterized)?RobolectricTestRunner\.class\s*\)|@Config\s*\(|import\s+(?:static\s+)?org\.robolectric\.)/
+                forkEvery = unitTestActivityForkEvery
+                maxHeapSize = '2g'
+            } else if (unitTestFastTests) {
                 def pureTests = []
-                fileTree('src/test/java') { include '**/*Test.java', '**/*Test.kt' }.visit { d ->
-                    if (!d.directory) {
-                        def text = d.file.getText('UTF-8')
-                        if (!roboPattern.matcher(text).find()) {
-                            pureTests.add(d.relativePath.pathString.replaceAll(/\.(java|kt)$/, ''))
-                        }
+                discoverUnitTestFiles().each { rel, file ->
+                    if (TestShardPlanner.classifyTier(file.getText('UTF-8')) == 'pure') {
+                        pureTests.add(rel)
                     }
                 }
                 Collections.sort(pureTests)
@@ -301,82 +498,46 @@ android {
                 pureTests.each { rel ->
                     testTask.include("${rel}.class", "${rel}\$*.class")
                 }
-            } else if (project.findProperty('testShard') != null) {
-                def rawShard = project.findProperty('testShard').toString().trim()
-                def m = (rawShard =~ /^(\d+)\/(\d+)$/)
-                if (!m.matches()) {
-                    throw new GradleException("testShard must be <index>/<total> (e.g. 1/2), got '${rawShard}'")
-                }
-                int shardIdx = m.group(1) as int
-                int shardTotal = m.group(2) as int
-                if (shardTotal < 1 || shardIdx < 1 || shardIdx > shardTotal) {
-                    throw new GradleException("testShard out of range: '${rawShard}'")
-                }
-                File timingFile = null
-                def rawTimings = project.findProperty('testShardTimings')
-                if (rawTimings != null) {
-                    def timingPath = rawTimings.toString().trim()
-                    if (!timingPath) {
-                        throw new GradleException('testShardTimings property must not be blank')
-                    }
-                    def candidate = new File(timingPath)
-                    timingFile = candidate.isAbsolute() ? candidate : rootProject.file(timingPath)
-                    if (!timingFile.isFile()) {
-                        throw new GradleException("testShardTimings file does not exist: ${timingFile}")
-                    }
-                } else {
-                    def defaultTimingFile = project.file('test-shard-timings.properties')
-                    if (defaultTimingFile.isFile()) {
-                        timingFile = defaultTimingFile
-                    }
-                }
-                def timingMap = TestShardPlanner.loadTimingMap(timingFile)
-                Map<String, File> testFiles = new LinkedHashMap<>()
-                fileTree('src/test/java') { include '**/*Test.java', '**/*Test.kt' }.visit { d ->
-                    if (!d.directory) {
-                        testFiles[d.relativePath.pathString.replaceAll(/\.(java|kt)$/, '')] = d.file
-                    }
-                }
-                def selected = TestShardPlanner.selectShard(testFiles, shardIdx, shardTotal, timingMap)
-                def digest = TestShardPlanner.digestSelected(selected)
-                testTask.inputs.property('testShard', "${shardIdx}/${shardTotal}:${selected.size()}:${digest}")
-                selected.each { rel ->
-                    testTask.include("${rel}.class", "${rel}\$*.class")
-                }
-            }
-            // Robolectric retains resources across classes. A batch of 32
-            // activity tests can exhaust the 2 GB worker in the full suite.
-            // Pure JUnit runs (-PfastTests=true) retain no Robolectric state and stay in one JVM.
-            if (fastTests) {
+                // Pure JUnit runs (-PfastTests=true) retain no Robolectric state and stay in one JVM.
                 maxParallelForks = 1
                 forkEvery = 0
                 maxHeapSize = '1g'
-            } else {
-                def rawForkEvery = project.findProperty('unitTestForkEvery')
-                int parsedForkEvery = 16
-                if (rawForkEvery != null) {
-                    def forkEveryStr = rawForkEvery.toString().trim()
-                    try {
-                        parsedForkEvery = Integer.parseInt(forkEveryStr)
-                    } catch (NumberFormatException e) {
-                        throw new GradleException("unitTestForkEvery must be a non-negative integer, got '${forkEveryStr}'")
-                    }
-                    if (parsedForkEvery < 0) {
-                        throw new GradleException("unitTestForkEvery must be a non-negative integer, got '${forkEveryStr}'")
+            } else if (unitTestSplitActive && testTask.name == 'testDebugUnitTest') {
+                String shardLabel = unitTestSplitState.shardLabel
+                List<String> pureClasses = unitTestSplitState.tiers['pure']
+                List<String> roboLiteClasses = unitTestSplitState.tiers['robo-lite']
+                List<String> roboActivityClasses = unitTestSplitState.tiers['robo-activity']
+                unitTestSplitState.baseDeps = new ArrayList<>(testTask.dependsOn)
+                unitTestSplitState.libraryPath = effectiveLibraryPath
+                // Robolectric retains resources across classes. Activity-launching classes stay at
+                // forkEvery = 16 inside testDebugUnitTest so batches never exhaust the 2 GB heap.
+                testTask.inputs.property('testTier', "${shardLabel}:robo-activity:${roboActivityClasses.size()}:${TestShardPlanner.digestSelected(roboActivityClasses)}")
+                if (roboActivityClasses.isEmpty()) {
+                    testTask.exclude('**/*')
+                    testTask.filter.failOnNoMatchingTests = false
+                    testTask.enabled = false
+                } else {
+                    roboActivityClasses.each { rel ->
+                        testTask.include("${rel}.class", "${rel}\$*.class")
                     }
                 }
-                forkEvery = parsedForkEvery
+                forkEvery = unitTestActivityForkEvery
+                maxHeapSize = '2g'
+                testTask.logger.info("Unit test split (${shardLabel}): pure=${pureClasses.size()} (1 JVM, forkEvery=0, 1g), robo-lite=${roboLiteClasses.size()} (${unitTestConfiguredForks} JVMs, forkEvery=${unitTestRoboLiteForkEvery}, 2g), robo-activity=${roboActivityClasses.size()} (${unitTestConfiguredForks} JVMs, forkEvery=${unitTestActivityForkEvery}, 2g)")
+            } else {
+                if (unitTestShardProp != null) {
+                    def resolved = resolveUnitTestShard(discoverUnitTestFiles())
+                    def digest = TestShardPlanner.digestSelected(resolved.selected)
+                    testTask.inputs.property('testShard', "${resolved.label}:${resolved.selected.size()}:${digest}")
+                    resolved.selected.each { rel ->
+                        testTask.include("${rel}.class", "${rel}\$*.class")
+                    }
+                }
+                // Robolectric retains resources across classes. A batch of 32
+                // activity tests can exhaust the 2 GB worker in the full suite.
+                forkEvery = unitTestActivityForkEvery
                 maxHeapSize = '2g'
             }
-            // The suite takes about 5 minutes; a test that hangs fails the task here instead of
-            // running into CI's 60-minute job limit.
-            timeout = java.time.Duration.ofMinutes(20)
-            def hostNativeLibsPath = layout.buildDirectory.dir('hostNativeLibs').get().asFile.absolutePath
-            def existingLibraryPath = System.getProperty('java.library.path')
-            systemProperty 'java.library.path',
-                    existingLibraryPath ? "${hostNativeLibsPath}${File.pathSeparator}${existingLibraryPath}" : hostNativeLibsPath
-            it.dependsOn('buildHostNightjarCore')
-            watchForHungTests(it)
         }
     }
 
@@ -450,6 +611,66 @@ android {
 
 // Resolved here: the configuration cache allows no Project access while tasks run.
 def releaseStoreFile = hasReleaseSigning ? rootProject.file(releaseSigning.storeFile) : null
+
+if (unitTestSplitActive) {
+    def registerDebugTierTask = { String taskName, String tierName, List<String> classes,
+                                  int forks, int tierForkEvery, String heapSize ->
+        return tasks.register(taskName, Test) { Test tierTask ->
+            tierTask.group = 'verification'
+            tierTask.description = "Runs the ${tierName} tier of debug unit tests."
+            Test baseTask = (Test) tasks.named('testDebugUnitTest').get()
+            tierTask.testClassesDirs = baseTask.testClassesDirs
+            tierTask.classpath = baseTask.classpath
+            tierTask.workingDir = baseTask.workingDir
+            tierTask.jvmArgs = new ArrayList<>(baseTask.jvmArgs)
+            baseTask.jvmArgumentProviders.each { tierTask.jvmArgumentProviders.add(it) }
+            tierTask.environment.putAll(baseTask.environment)
+            tierTask.systemProperties.putAll(baseTask.systemProperties)
+            if (devAppBuildDir && System.getProperty('os.name') == 'Linux') {
+                tierTask.systemProperty 'java.io.tmpdir', tierTask.temporaryDir.absolutePath
+            }
+            if (unitTestSplitState.libraryPath) {
+                tierTask.systemProperty 'java.library.path', unitTestSplitState.libraryPath
+            }
+            tierTask.maxParallelForks = forks
+            tierTask.forkEvery = tierForkEvery
+            tierTask.maxHeapSize = heapSize
+            tierTask.timeout = java.time.Duration.ofMinutes(20)
+            tierTask.inputs.property('testTier',
+                    "${unitTestSplitState.shardLabel}:${tierName}:${classes.size()}:${TestShardPlanner.digestSelected(classes)}")
+            classes.each { rel ->
+                tierTask.include("${rel}.class", "${rel}\$*.class")
+            }
+            unitTestSplitState.baseDeps.each { dep ->
+                if (dep instanceof org.gradle.api.Task && dep.name in ['testDebugPureUnitTest', 'testDebugRobolectricLiteUnitTest', 'testDebugUnitTest']) return
+                if (dep instanceof org.gradle.api.tasks.TaskProvider && dep.name in ['testDebugPureUnitTest', 'testDebugRobolectricLiteUnitTest', 'testDebugUnitTest']) return
+                tierTask.dependsOn(dep)
+            }
+            tierTask.dependsOn('buildHostNightjarCore')
+            watchForHungTests(tierTask)
+        }
+    }
+    List<String> pureClasses = unitTestSplitState.tiers['pure']
+    List<String> roboLiteClasses = unitTestSplitState.tiers['robo-lite']
+    def pureTaskProvider = pureClasses.isEmpty() ? null :
+            registerDebugTierTask('testDebugPureUnitTest', 'pure', pureClasses, 1, 0, '1g')
+    def liteTaskProvider = roboLiteClasses.isEmpty() ? null :
+            registerDebugTierTask('testDebugRobolectricLiteUnitTest', 'robo-lite',
+                    roboLiteClasses, unitTestConfiguredForks, unitTestRoboLiteForkEvery, '2g')
+    if (pureTaskProvider != null && liteTaskProvider != null) {
+        liteTaskProvider.configure { mustRunAfter(pureTaskProvider) }
+    }
+    tasks.matching { it.name == 'testDebugUnitTest' }.configureEach { Task base ->
+        if (pureTaskProvider != null) {
+            base.dependsOn(pureTaskProvider)
+            base.mustRunAfter(pureTaskProvider)
+        }
+        if (liteTaskProvider != null) {
+            base.dependsOn(liteTaskProvider)
+            base.mustRunAfter(liteTaskProvider)
+        }
+    }
+}
 def verifyReleaseSigning = tasks.register('verifyReleaseSigning') {
     doLast {
         if (!hasReleaseSigning) {

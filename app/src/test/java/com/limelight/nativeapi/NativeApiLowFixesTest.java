@@ -71,6 +71,34 @@ public class NativeApiLowFixesTest {
     }
 
     @Test
+    public void theEndpointCarriesTheHostTheIdentityAndAPemCertificate() {
+        ComputerDetails host = NativeApiFixtures.nativeHost("pc", "PC", true);
+        LimelightCryptoProvider crypto = NativeApiFixtures.crypto();
+        HostEndpoint endpoint = HostEndpoint.of(host, "unique", crypto);
+        assertNotNull(endpoint);
+        assertEquals(host.activeAddress.address, endpoint.address);
+        assertEquals(47989, endpoint.httpPort);
+        assertEquals(47984, endpoint.httpsPort);
+        assertEquals("unique", endpoint.uniqueId);
+        assertTrue(endpoint.serverCertificatePem.startsWith("-----BEGIN CERTIFICATE-----\n"));
+        assertTrue(endpoint.serverCertificatePem.endsWith("\n-----END CERTIFICATE-----\n"));
+        for (String line : endpoint.serverCertificatePem.split("\n")) {
+            assertTrue(line, line.length() <= 64 || line.startsWith("-----"));
+        }
+        assertTrue(endpoint.clientCertificateDer.length > 0);
+        assertTrue(endpoint.clientPrivateKeyPkcs8.length > 0);
+        HostEndpoint fixture = NativeApiFixtures.endpoint(host, "unique", crypto);
+        assertNotNull(fixture);
+        assertEquals("pure-JVM fixture PEM must match Android Base64 output exactly",
+                endpoint.serverCertificatePem, fixture.serverCertificatePem);
+        assertArrayEquals(endpoint.clientCertificateDer, fixture.clientCertificateDer);
+        assertArrayEquals(endpoint.clientPrivateKeyPkcs8, fixture.clientPrivateKeyPkcs8);
+        host.serverCert = null;
+        assertNull(HostEndpoint.of(host, "unique", crypto));
+        assertNull(NativeApiFixtures.endpoint(host, "unique", crypto));
+    }
+
+    @Test
     public void aau53_hiddenStoreCachesLegacyCheckAndInvalidatesOnLegacyWrite() {
         Application app = RuntimeEnvironment.getApplication();
         AtomicInteger getAllCalls = new AtomicInteger();

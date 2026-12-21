@@ -18,17 +18,17 @@ out="$here/../app/src/main/jni/protocol/prebuilt"
 ar="${LLVM_AR:-llvm-ar}"
 strip="${LLVM_STRIP:-llvm-strip}"
 
-# The desktop crates (desktop, desktop-media, desktop-ui, desktop-config) have their own CI job.
+# The desktop and webOS crates (desktop, desktop-media, desktop-ui, desktop-config, desktop-usb, webos) run in the desktop CI job.
 if [ "${NIGHTJAR_SKIP_PROTOCOL_TESTS:-0}" != "1" ] && [ "${BUILD_ANDROID_SKIP_TESTS:-0}" != "1" ]; then
     if [ "${RUBYLIGHT_NO_NEXTEST:-0}" != "1" ] && command -v cargo-nextest >/dev/null 2>&1; then
         nextest_cfg=()
         if [ -f "$here/../../.config/nextest.toml" ]; then
             nextest_cfg=(--config-file "$here/../../.config/nextest.toml" --profile ci)
         fi
-        cargo nextest run "${nextest_cfg[@]}" --manifest-path "$here/Cargo.toml" --workspace --exclude nightjar-desktop --exclude nightjar-desktop-media --exclude nightjar-desktop-ui --exclude nightjar-desktop-config --locked
-        cargo test --doc --manifest-path "$here/Cargo.toml" --workspace --exclude nightjar-desktop --exclude nightjar-desktop-media --exclude nightjar-desktop-ui --exclude nightjar-desktop-config --exclude nightjar-android --locked --quiet
+        cargo nextest run "${nextest_cfg[@]}" --manifest-path "$here/Cargo.toml" --workspace --exclude nightjar-desktop --exclude nightjar-desktop-media --exclude nightjar-desktop-ui --exclude nightjar-desktop-config --exclude nightjar-webos --exclude nightjar-desktop-usb --locked
+        cargo test --doc --manifest-path "$here/Cargo.toml" --workspace --exclude nightjar-desktop --exclude nightjar-desktop-media --exclude nightjar-desktop-ui --exclude nightjar-desktop-config --exclude nightjar-webos --exclude nightjar-desktop-usb --exclude nightjar-android --locked --quiet
     else
-        cargo test --manifest-path "$here/Cargo.toml" --workspace --exclude nightjar-desktop --exclude nightjar-desktop-media --exclude nightjar-desktop-ui --exclude nightjar-desktop-config --locked --quiet
+        cargo test --manifest-path "$here/Cargo.toml" --workspace --exclude nightjar-desktop --exclude nightjar-desktop-media --exclude nightjar-desktop-ui --exclude nightjar-desktop-config --exclude nightjar-webos --exclude nightjar-desktop-usb --locked --quiet
     fi
 fi
 
