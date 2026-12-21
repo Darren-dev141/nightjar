@@ -65,6 +65,7 @@ public class MicOnlyService extends Service {
     private static final String EXTRA_UNIQUE_ID = "uniqueId";
     private static final String EXTRA_PC_NAME = "pcName";
     private static final String EXTRA_PC_UUID = "pcUuid";
+    private static final String EXTRA_SERVER_ID = "serverId";
     private static final String EXTRA_SERVER_CERT = "serverCert";
     private static final String CHANNEL = "mic_only";
     private static final int NOTIFICATION = 0x4d49;
@@ -117,6 +118,7 @@ public class MicOnlyService extends Service {
         intent.putExtra(EXTRA_UNIQUE_ID, uniqueId);
         intent.putExtra(EXTRA_PC_NAME, computer.displayName());
         intent.putExtra(EXTRA_PC_UUID, computer.uuid);
+        intent.putExtra(EXTRA_SERVER_ID, computer.serverId());
         try {
             if (computer.serverCert != null) intent.putExtra(EXTRA_SERVER_CERT, computer.serverCert.getEncoded());
         } catch (CertificateEncodingException e) {
@@ -186,6 +188,7 @@ public class MicOnlyService extends Service {
             }
         }
         StreamConfiguration config = new StreamConfiguration.Builder()
+                .setHostIdentity(intent.getStringExtra(EXTRA_PC_UUID), intent.getStringExtra(EXTRA_SERVER_ID))
                 .setApp(NvApp.micOnly(getString(R.string.mic_only_action)))
                 // The host negotiates a stream it never sends; these are the input-only defaults.
                 .setResolution(1280, 720)

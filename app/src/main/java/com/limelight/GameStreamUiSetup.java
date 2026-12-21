@@ -470,6 +470,8 @@ final class GameStreamUiSetup {
                 .setVirtualDisplayDpi(game.prefConfig.virtualDisplayDpi)
                 .setImageEnhancements(game.prefConfig.rtxHdr, game.prefConfig.rtxVideo)
                 .setVrr(!smallStream && game.prefConfig.vrr).setClipboardSync(game.prefConfig.clipboardSync)
+                .setHostIdentity(game.getIntent().getStringExtra(Game.EXTRA_PC_UUID),
+                        game.getIntent().getStringExtra(Game.EXTRA_SERVER_ID))
                 .setHostDisplay(game.prefConfig.hostDisplay)
                 .setAudioConfiguration(smallStream ? MoonBridge.AUDIO_CONFIGURATION_STEREO : game.prefConfig.audioConfiguration)
                 .setColorSpace(game.decoderRenderer.getPreferredColorSpace())

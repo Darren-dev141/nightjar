@@ -77,7 +77,15 @@ public class ComputerDetails {
     }
 
     // Persistent attributes
+    /** Local registry key, including any port the host manager assigned. */
     public String uuid;
+    /** Exact serverinfo uniqueid supplied by the registry. Never derive it from a key's spelling. */
+    public String serverId;
+
+    public String serverId() {
+        return serverId != null ? serverId : uuid;
+    }
+
     public String name;
     /**
      * The name this device shows instead of {@link #name}, set by the user and kept in HostNames. It is
@@ -247,6 +255,7 @@ public class ComputerDetails {
         this.anotherCertificate = details.anotherCertificate;
         this.name = details.name;
         this.uuid = details.uuid;
+        this.serverId = details.serverId;
         if (details.activeAddress != null) {
             this.activeAddress = details.activeAddress;
         }
@@ -316,7 +325,7 @@ public class ComputerDetails {
      */
     public Object[] fields() {
         return new Object[] {
-                uuid, name, alias, localAddress, remoteAddress, manualAddress, ipv6Address, pinnedAddress,
+                uuid, serverId, name, alias, localAddress, remoteAddress, manualAddress, ipv6Address, pinnedAddress,
                 macAddress, serverCert, state, activeAddress, httpsPort, externalPort, pairState, runningGameId,
                 sessionIdle, runningGameUuid, rawAppList, nvidiaServer, permission, caps, encoderBitrateSupported,
                 encoderBitrateKbps, initialEncoderBitrateKbps, new ArrayList<>(serverCommands), frameLimiterEnabled,

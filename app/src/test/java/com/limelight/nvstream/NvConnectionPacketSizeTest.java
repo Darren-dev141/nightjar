@@ -21,6 +21,7 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.nvstream.jni.NightjarSessionJni;
+import com.limelight.preferences.HostDisplayChoice;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -216,6 +217,19 @@ public class NvConnectionPacketSizeTest {
             + "<PyroWaveUdpHandshakeVersion>1</PyroWaveUdpHandshakeVersion>"
             + "<PyroWaveUdpProbeBurstVersion>1</PyroWaveUdpProbeBurstVersion>"
             + "<PyroWaveWireBudgetVersion>1</PyroWaveWireBudgetVersion></root>";
+
+    @Test
+    public void preflightUsesTheSelectedSiblingsDisplayChoice() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        String key = "test-host#48989";
+        HostDisplayChoice.save(context, "test-host", HostDisplayChoice.EXCLUSIVE);
+        HostDisplayChoice.save(context, key, HostDisplayChoice.PHYSICAL);
+        NvConnection connection = startStream("192.0.2.1", StreamConfiguration.STREAM_CFG_LOCAL, 1392,
+                RUNNING_JUMBO_HOST_XML, config -> config.setHostIdentity(key, "test-host"));
+        assertEquals(key, connection.getHostDetails().uuid);
+        assertEquals("test-host", connection.getHostDetails().serverId());
+        assertEquals(HostDisplayChoice.PHYSICAL, connection.context.hostDisplay);
+    }
 
     /** Makes a network of {@code type} the default one, on a LAN; the type is its netId here. */
     private static Network useNetwork(int type) {

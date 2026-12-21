@@ -183,6 +183,7 @@ public class ServerHelper {
         intent.putExtra(Game.EXTRA_MONITOR_RESUME, app.getRole() == NvApp.Role.REMOTE_MONITOR);
         intent.putExtra(Game.EXTRA_UNIQUEID, managerBinder.getUniqueId());
         intent.putExtra(Game.EXTRA_PC_UUID, computer.uuid);
+        intent.putExtra(Game.EXTRA_SERVER_ID, computer.serverId());
         intent.putExtra(Game.EXTRA_PC_NAME, computer.displayName());
         String replaced = replacedAppName(computer, app, appList(parent, computer));
         if (replaced != null) {

@@ -9,9 +9,9 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-use nightjar_core::hosts::HostEntry;
 use nightjar_core::hosts::manager::{HostManager, HostSnapshot};
 use nightjar_core::hosts::pairing::{PairSecret, execute_pair_checked};
+use nightjar_core::hosts::{EndpointSlot, HostEntry};
 use nightjar_core::http::HostClient;
 use nightjar_policy::hosts::DEFAULT_HTTP_PORT;
 use nightjar_policy::hosts::pairing::PairFailureKind;
@@ -39,7 +39,7 @@ pub struct Hosts {
     manager: HostManager,
     events: Sender<Event>,
     _mdns: Option<mdns_sd::ServiceDaemon>,
-    adding: Arc<Mutex<HashSet<String>>>,
+    adding: Arc<Mutex<HashSet<EndpointSlot>>>,
     /// The PCs being read again on a worker, and whether another read was asked for meanwhile.
     refreshing: Arc<Mutex<HashMap<String, bool>>>,
     covers: Sender<CoverJob>,
@@ -195,15 +195,7 @@ impl Hosts {
                     let Some(address) = addresses.first().map(ToString::to_string) else {
                         continue;
                     };
-                    let known = manager.snapshots().iter().any(|s| {
-                        s.entry.shared.address == address
-                            || s.entry.shared.other_addresses.contains(&address)
-                    });
-                    if known {
-                        continue;
-                    }
-                    let port = service.port;
-                    add_in_background(&manager, &adding, &events, address, port, false);
+                    add_in_background(&manager, &adding, &events, address, service.port, false);
                 }
             })
             .ok()?;
@@ -424,34 +416,80 @@ impl Hosts {
     }
 }
 
+fn known_endpoint(entry: &HostEntry, endpoint: &EndpointSlot) -> bool {
+    // A typed slot can have its own port. Only use the primary port for flat addresses.
+    let mut typed = false;
+    for slot in [
+        &entry.local_endpoint,
+        &entry.manual_endpoint,
+        &entry.ipv6_endpoint,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if slot.address == endpoint.address {
+            if slot.port == endpoint.port {
+                return true;
+            }
+            typed = true;
+        }
+    }
+    let host = &entry.shared;
+    !typed
+        && host.http_port == endpoint.port
+        && (host.address == endpoint.address || host.other_addresses.contains(&endpoint.address))
+}
+
+fn reserve_add<'a>(
+    adding: &Mutex<HashSet<EndpointSlot>>,
+    address: String,
+    port: u16,
+    mut known: impl Iterator<Item = &'a HostEntry>,
+) -> Option<EndpointSlot> {
+    let endpoint = EndpointSlot {
+        address,
+        port: if port == 0 { DEFAULT_HTTP_PORT } else { port },
+    };
+    if known.any(|entry| known_endpoint(entry, &endpoint)) {
+        return None;
+    }
+    adding
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(endpoint.clone())
+        .then_some(endpoint)
+}
+
 fn add_in_background(
     manager: &HostManager,
-    adding: &Arc<Mutex<HashSet<String>>>,
+    adding: &Arc<Mutex<HashSet<EndpointSlot>>>,
     events: &Sender<Event>,
     address: String,
     port: u16,
     manual: bool,
 ) {
-    if !adding
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .insert(address.clone())
-    {
+    let known = if manual {
+        Vec::new()
+    } else {
+        manager.snapshots()
+    };
+    let Some(endpoint) = reserve_add(adding, address, port, known.iter().map(|s| &s.entry)) else {
         return;
-    }
+    };
     let manager = manager.clone();
     let adding = adding.clone();
     let events = events.clone();
     std::thread::spawn(move || {
         let mut entry = HostEntry::default();
+        let address = &endpoint.address;
         entry.shared.address = address.clone();
-        entry.shared.http_port = if port == 0 { DEFAULT_HTTP_PORT } else { port };
+        entry.shared.http_port = endpoint.port;
         entry.shared.manual = manual;
         let added = manager.add_computer_blocking(entry);
         adding
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .remove(&address);
+            .remove(&endpoint);
         logf!(
             "add {address}: {}",
             if added.is_some() {
@@ -753,6 +791,30 @@ fn local_broadcasts() -> std::collections::BTreeSet<Ipv4Addr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discovery_distinguishes_ports_for_known_and_pending_hosts() {
+        let address = "192.0.2.1";
+        let mut entry = HostEntry {
+            local_endpoint: EndpointSlot::new(address, DEFAULT_HTTP_PORT),
+            manual_endpoint: EndpointSlot::new("192.0.2.2", 48989),
+            ..Default::default()
+        };
+        entry.sync_shared_from_slots();
+        let pending = Mutex::new(HashSet::new());
+        let discover =
+            |addr: &str, port| reserve_add(&pending, addr.into(), port, std::iter::once(&entry));
+        assert!(discover(address, 0).is_none());
+        assert!(discover("192.0.2.2", 48989).is_none());
+        assert!(discover("192.0.2.2", DEFAULT_HTTP_PORT).is_some());
+
+        let first = discover(address, 48989).unwrap();
+        assert!(discover(address, 48989).is_none());
+        assert!(discover(address, 49989).is_some());
+        pending.lock().unwrap().remove(&first);
+        assert!(discover(address, 49989).is_none());
+        assert!(discover(address, 48989).is_some());
+    }
 
     #[test]
     fn remove_stale_cover_versions_keeps_current_and_other_apps() {

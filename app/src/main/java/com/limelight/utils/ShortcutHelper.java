@@ -2,12 +2,14 @@ package com.limelight.utils;
 
 import android.annotation.TargetApi;
 import android.app.Activity;
+import android.content.Intent;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Icon;
 import android.os.Build;
 
+import com.limelight.AppView;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
@@ -18,6 +20,7 @@ import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -116,8 +119,7 @@ public class ShortcutHelper {
     }
 
     /**
-     * Long-pressing the app icon offers the last game first. Its id starts with the PC's, so removing the PC takes
-     * it along ({@link #disableComputerShortcut}); there is one, so the previous PC's goes when another PC plays.
+     * Long-pressing the app icon offers the last game first. There is one Continue shortcut across all PCs.
      */
     void reportContinue(ComputerDetails computer, NvApp app, String artKey) {
         if (sm == null) return;
@@ -222,9 +224,24 @@ public class ShortcutHelper {
         return sm.requestPinShortcut(info, null);
     }
 
+    /** Validate the shortcut's key syntax only. All lookups use the full, unchanged key. */
+    public static boolean validHostKey(String key) {
+        if (key == null) return false;
+        int separator = key.indexOf('#');
+        try {
+            UUID.fromString(separator < 0 ? key : key.substring(0, separator));
+            if (separator < 0) return true;
+            String port = key.substring(separator + 1);
+            return port.matches("[1-9][0-9]{0,4}") && Integer.parseInt(port) <= 65535;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
     static String getShortcutIdForGame(ComputerDetails computer, NvApp app) {
-        return app.getAppUuid().isEmpty() ? computer.uuid + app.getAppId() :
-                computer.uuid + ":app:" + app.getAppUuid();
+        if (!app.getAppUuid().isEmpty()) return computer.uuid + ":app:" + app.getAppUuid();
+        // Keep legacy IDs for plain keys. A numeric app ID must not extend a port.
+        return computer.uuid + (computer.uuid.contains("#") ? ":id:" : "") + app.getAppId();
     }
 
     @TargetApi(Build.VERSION_CODES.O)
@@ -265,7 +282,8 @@ public class ShortcutHelper {
         List<ShortcutInfo> shortcuts = getAllShortcuts();
         LinkedList<String> appShortcutIds = new LinkedList<>();
         for (ShortcutInfo info : shortcuts) {
-            if (info.getId().startsWith(computer.uuid)) {
+            Intent intent = info.getIntent();
+            if (intent != null && computer.uuid.equals(intent.getStringExtra(AppView.UUID_EXTRA))) {
                 appShortcutIds.add(info.getId());
             }
         }

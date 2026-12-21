@@ -50,7 +50,6 @@ import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /**
  * Trampoline activity resolving home-screen and frontend game shortcuts, waking offline hosts
@@ -133,7 +132,7 @@ public class ShortcutTrampoline extends Activity {
                                 return;
                             }
                             // Don't care about other computers
-                            if (!details.uuid.equalsIgnoreCase(uuidString)) {
+                            if (!uuidString.equals(details.uuid)) {
                                 return;
                             }
 
@@ -425,9 +424,7 @@ public class ShortcutTrampoline extends Activity {
         }
 
         if (uuidString != null && !uuidString.isEmpty()) {
-            try {
-                UUID.fromString(uuidString);
-            } catch (IllegalArgumentException ex) {
+            if (!ShortcutHelper.validHostKey(uuidString)) {
                 showUnreadable();
                 return false;
             }

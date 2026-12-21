@@ -987,7 +987,10 @@ public class ComputerManagerService extends Service {
 
     private void applySnapshot(ComputerDetails target, Json.Obj snap, boolean applyReachState) {
         String uid = optNull(snap, "uuid");
-        if (uid != null && !uid.isEmpty()) target.uuid = uid;
+        if (uid != null && !uid.isEmpty()) {
+            target.uuid = uid;
+            target.serverId = optNull(snap, "server_id");
+        }
         String name = optNull(snap, "name");
         if (name != null && !name.isEmpty()) target.name = name;
         target.alias = optNull(snap, "alias");

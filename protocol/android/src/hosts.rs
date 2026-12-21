@@ -32,6 +32,9 @@ pub(crate) fn jstr(env: &mut JNIEnv, value: &JString) -> Option<String> {
 #[serde(default)]
 pub(crate) struct JniHostDto {
     pub(crate) uuid: String,
+    // Only the registry may supply an identity distinct from its local key.
+    #[serde(skip_deserializing)]
+    server_id: String,
     pub(crate) name: String,
     pub(crate) local: Option<EndpointSlot>,
     pub(crate) remote: Option<EndpointSlot>,
@@ -139,6 +142,7 @@ pub(crate) fn entry_to_dto(entry: &HostEntry) -> JniHostDto {
         .map(|der| base64_encode(&der));
     JniHostDto {
         uuid: entry.shared.unique_id.clone(),
+        server_id: entry.server_id().to_owned(),
         name: entry.shared.name.clone(),
         local,
         remote,
@@ -331,6 +335,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_marked_registry_entry_exposes_a_distinct_server_id() {
+        let mut entry = HostEntry::default();
+        entry.shared.unique_id = "pc#48989".into();
+        assert_eq!(entry_to_dto(&entry).server_id, "pc#48989");
+        entry
+            .extra
+            .insert("nightjar_sibling_of".into(), "pc".into());
+        let dto = entry_to_dto(&entry);
+        assert_eq!(dto.uuid, "pc#48989");
+        assert_eq!(dto.server_id, "pc");
+        let input =
+            serde_json::from_str::<JniHostDto>(r#"{"uuid":"pc#48989","server_id":"pc"}"#).unwrap();
+        assert_eq!(dto_to_entry(input).server_id(), "pc#48989");
+    }
+
+    #[test]
     fn base64_and_dto_roundtrip() {
         let raw = b"\x30\x82\x01\x0a\x00\xff";
         let b64 = base64_encode(raw);
@@ -338,6 +358,7 @@ mod tests {
 
         let dto = JniHostDto {
             uuid: "host-1".into(),
+            server_id: String::new(),
             name: "Rig".into(),
             local: EndpointSlot::new("192.168.1.5", 47989),
             remote: None,

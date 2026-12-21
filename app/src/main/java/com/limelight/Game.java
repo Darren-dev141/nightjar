@@ -426,6 +426,7 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     public static final String EXTRA_JOIN_RUNNING = "rubylight.joinRunning";
     public static final String EXTRA_UNIQUEID = "UniqueId";
     public static final String EXTRA_PC_UUID = "UUID";
+    public static final String EXTRA_SERVER_ID = "ServerId";
     public static final String EXTRA_PC_NAME = "PcName";
     /** The running game this start replaces, named in the host's confirmation prompt. */
     public static final String EXTRA_REPLACED_APP_NAME = "ReplacedAppName";

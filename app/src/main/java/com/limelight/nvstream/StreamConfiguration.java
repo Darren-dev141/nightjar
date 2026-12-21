@@ -48,6 +48,8 @@ public class StreamConfiguration {
     private boolean clipboardSync;
     // The PC's display choice as saved for the PC the stream was started from; null: look it up.
     private HostDisplayChoice hostDisplay;
+    String hostKey;
+    String serverId;
     // The video FEC to ask a PC that lets the client choose; null sends nothing.
     private FecChoice fecChoice;
     private boolean hdrStaticOnly;
@@ -274,6 +276,12 @@ public class StreamConfiguration {
 
         public StreamConfiguration.Builder setClipboardSync(boolean enabled) {
             config.clipboardSync = enabled;
+            return this;
+        }
+
+        public StreamConfiguration.Builder setHostIdentity(String hostKey, String serverId) {
+            config.hostKey = hostKey;
+            config.serverId = serverId;
             return this;
         }
 

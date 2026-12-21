@@ -243,7 +243,8 @@ public class RemoteSetupActivity extends NightjarActivity {
     }
 
     static int verificationProblem(ComputerDetails expected, ComputerDetails candidate) {
-        if (expected.uuid == null || !expected.uuid.equals(candidate.uuid)) return R.string.remote_failed;
+        String serverId = expected.serverId();
+        if (serverId == null || serverId.isEmpty() || !serverId.equals(candidate.uuid)) return R.string.remote_failed;
         if (candidate.pairState != PairingManager.PairState.PAIRED) return R.string.remote_pair_revoked;
         if (!candidate.hasPermission(ComputerDetails.PERMISSION_VIEW | ComputerDetails.PERMISSION_LAUNCH)) {
             return R.string.remote_permission_denied;

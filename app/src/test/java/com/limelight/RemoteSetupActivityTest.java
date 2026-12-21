@@ -5,6 +5,8 @@ import android.content.ServiceConnection;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.TextView;
+import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.http.PairingManager;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -18,6 +20,19 @@ import static org.junit.Assert.*;
         shadows = PcViewLifecycleTest.NoNativeMoonBridge.class,
         instrumentedPackages = "com.limelight.nvstream.jni")
 public class RemoteSetupActivityTest {
+    @Test public void onlyMarkedSiblingsUseAnotherIdForRemoteVerification() {
+        ComputerDetails saved = new ComputerDetails();
+        saved.uuid = "pc#48989";
+        ComputerDetails candidate = new ComputerDetails();
+        candidate.uuid = "pc";
+        candidate.pairState = PairingManager.PairState.PAIRED;
+        assertEquals(R.string.remote_failed, RemoteSetupActivity.verificationProblem(saved, candidate));
+        saved.serverId = "pc";
+        assertEquals(0, RemoteSetupActivity.verificationProblem(new ComputerDetails(saved), candidate));
+        candidate.uuid = saved.uuid;
+        assertEquals(R.string.remote_failed, RemoteSetupActivity.verificationProblem(saved, candidate));
+    }
+
     @Test public void sameCertificateAndUuidDoNotBypassRevokedPairingOrViewingRights() {
         com.limelight.nvstream.http.ComputerDetails expected = new com.limelight.nvstream.http.ComputerDetails();
         expected.uuid = "paired-pc";

@@ -260,6 +260,32 @@ public class ComputerManagerLifecycleTest {
     }
 
     @Test
+    public void persistedSiblingHasTheSameIdentityInTheDatabaseAndLiveManager() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        Files.writeString(context.getFilesDir().toPath().resolve("hosts.json"),
+                "[{\"unique_id\":\"pc#48989\",\"name\":\"PC\",\"nightjar_sibling_of\":\"pc\","
+                        + "\"address\":\"192.0.2.1\",\"http_port\":48989}]");
+        ComputerDatabaseManager db = new ComputerDatabaseManager(context);
+        try {
+            ComputerDetails stored = db.getComputerByUUID("pc#48989");
+            assertEquals("pc", stored.serverId());
+            db.updateComputer(stored);
+        } finally {
+            db.close();
+        }
+        ServiceController<Manager> controller = Robolectric.buildService(Manager.class).create();
+        try {
+            ComputerManagerService.ComputerManagerBinder binder =
+                    (ComputerManagerService.ComputerManagerBinder) controller.get().onBind(null);
+            ComputerDetails live = binder.getComputer("pc#48989");
+            assertEquals("pc#48989", live.uuid);
+            assertEquals("pc", live.serverId());
+        } finally {
+            controller.destroy();
+        }
+    }
+
+    @Test
     public void cachedCapabilitiesSurviveRestartBeforeTheFirstPoll() {
         Context context = RuntimeEnvironment.getApplication();
         ComputerDetails computer = new ComputerDetails();

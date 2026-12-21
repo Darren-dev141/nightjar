@@ -365,6 +365,7 @@ final class NvConnectionPreflight {
         ConnectionContext context = conn.context;
         NvHTTP h = new NvHTTP(context.serverAddress, context.httpsPort, conn.uniqueId,
                 context.serverCert, conn.cryptoProvider);
+        h.expectPairedHost(context.streamConfig.hostKey, context.streamConfig.serverId);
         synchronized (conn) {
             conn.http = h;
             if (conn.stopRequested) h.cancelPendingRequests();

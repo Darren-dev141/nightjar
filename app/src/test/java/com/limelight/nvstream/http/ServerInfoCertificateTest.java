@@ -5,6 +5,7 @@ import com.limelight.nativeapi.NativeApiFixtures;
 import org.junit.Test;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -19,6 +20,8 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLServerSocket;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -31,6 +34,23 @@ public class ServerInfoCertificateTest {
     private static final String SERVERINFO = "<?xml version=\"1.0\" encoding=\"utf-8\"?><root status_code=\"200\">"
             + "<hostname>Other</hostname><uniqueid>other</uniqueid><HttpsPort>47984</HttpsPort>"
             + "<PairStatus>0</PairStatus><currentgame>0</currentgame><state>SUNSHINE_SERVER_FREE</state></root>";
+
+    @Test
+    public void streamAndRefreshUseTheFullKeyOnlyAfterAnExactIdentityMatch() throws Exception {
+        try (TestHttpServer server = new TestHttpServer(req -> TestHttpServer.Response.xml(200, SERVERINFO));
+             NvHTTP stream = server.newClient()) {
+            stream.expectPairedHost("other#48989", "other");
+            ComputerDetails initial = stream.getComputerDetails(stream.getServerInfo(true));
+            assertEquals("other#48989", initial.uuid);
+            assertEquals("other", initial.serverId());
+            assertEquals("other#48989", stream.getComputerDetails(true).uuid);
+            assertThrows(IOException.class, () -> stream.getComputerDetails(
+                    SERVERINFO.replace(">other<", ">other#48989<")));
+            stream.expectPairedHost("other#48989", null);
+            assertThrows(IOException.class, () -> stream.getServerInfo(true));
+            assertThrows(IOException.class, () -> stream.getComputerDetails(true));
+        }
+    }
 
     @Test
     public void anotherCertificateIsReportedAndPlainHttpIsNot() throws Exception {
@@ -74,6 +94,10 @@ public class ServerInfoCertificateTest {
             String reply = pinned.getServerInfo(true);
             assertTrue(reply.contains("<uniqueid>other</uniqueid>"));
             assertTrue("another certificate is reported", pinned.serverInfoFromAnotherCertificate());
+
+            pinned.expectPairedHost("other#48989", "other");
+            assertThrows(IOException.class, () -> pinned.getServerInfo(true));
+            assertThrows(IOException.class, () -> pinned.getComputerDetails(true));
 
             // Nothing pinned: plain HTTP, as for a PC not paired yet.
             NvHTTP plain = new NvHTTP(address, tls.getLocalPort(), "1234567890abcdef", null, NativeApiFixtures.crypto());
