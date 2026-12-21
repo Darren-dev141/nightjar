@@ -258,6 +258,24 @@ pub fn path_of(address: IpAddr, lan: &[IpAddr], info: Option<&InternetPlay>) -> 
     }
 }
 
+/// The attempt ends on the worker, before its result is queued. A stale
+/// completion therefore cannot replace or stop a newer device tunnel.
+pub(crate) fn with_invite_slot<T>(device: &str, redeem: impl FnOnce(&str) -> T) -> T {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    // ':' is not legal in a serverinfo ID.
+    // The local address is derived from only two bytes of the name.
+    // Skip a slot that would bind the device's own ports.
+    let slot = loop {
+        let slot = format!(":invite:{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        if ClientConfig::loopback_for(&slot) != ClientConfig::loopback_for(device) {
+            break slot;
+        }
+    };
+    let result = redeem(&slot);
+    stop(&slot);
+    result
+}
+
 /// Tries the paths to a host in order. `probe` asks the host at an address (its HTTP port) and
 /// says whether it answered; the punched path starts or reuses the tunnel and probes its
 /// loopback end. Returns the path and the address that answered, or the words for every path
@@ -269,29 +287,25 @@ pub fn reach(
     punch: bool,
     probe: impl FnMut(SocketAddr) -> bool,
 ) -> Result<(Path, SocketAddr), String> {
-    reach_in_slot(host_id, host_id, lan, info, punch, probe)
+    reach_with(
+        host_id,
+        lan,
+        info,
+        punch,
+        probe,
+        ClientTunnel::start,
+        PUNCH_WAIT,
+    )
 }
 
-/// The attempt ends on the worker, before its result is queued. A stale
-/// completion therefore cannot replace or stop a newer device tunnel.
-pub(crate) fn with_invite_slot<T>(redeem: impl FnOnce(&str) -> T) -> T {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    // ':' is not legal in a serverinfo ID.
-    let slot = format!(":invite:{}", NEXT.fetch_add(1, Ordering::Relaxed));
-    let result = redeem(&slot);
-    stop(&slot);
-    result
-}
-
-/// A pending invite has its own registry slot. The rendezvous still needs
-/// the exact wire ID, even when two attempts name the same PC.
-pub(crate) fn reach_in_slot(
+fn reach_with(
     slot: &str,
-    host_id: &str,
     lan: &[IpAddr],
     info: Option<&InternetPlay>,
     punch: bool,
     mut probe: impl FnMut(SocketAddr) -> bool,
+    mut start: impl FnMut(ClientConfig) -> ClientTunnel,
+    timeout: Duration,
 ) -> Result<(Path, SocketAddr), String> {
     let known = match info {
         Some(info) => info.known(lan, punch),
@@ -304,12 +318,8 @@ pub(crate) fn reach_in_slot(
     path::first_working(&known, |path, address| match (path, address) {
         (Path::Punched, _) => {
             let info = info.ok_or(Outcome::Unknown)?;
-            let tunnel = tunnel_with(slot, info, |mut cfg| {
-                cfg.host_id = host_id.to_owned();
-                ClientTunnel::start(cfg)
-            })
-            .map_err(Outcome::Failed)?;
-            let ip = wait(&tunnel, PUNCH_WAIT).map_err(Outcome::Failed)?;
+            let tunnel = tunnel_with(slot, info, &mut start).map_err(Outcome::Failed)?;
+            let ip = wait(&tunnel, timeout).map_err(Outcome::Failed)?;
             let at = SocketAddr::new(ip, info.ports.http);
             if probe(at) {
                 Ok(at)
@@ -705,17 +715,58 @@ mod tests {
     #[test]
     fn pending_invite_cleanup_leaves_the_readded_device_tunnel_alone() {
         let _restore = test_lock_enabled(true);
-        let mut info = InternetPlay::parse(REPLY).unwrap();
-        info.secret = Some([0x77; 32]);
+        let id = "pending-readded";
+        let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let http = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let https = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut info = InternetPlay {
+            enabled: true,
+            secret: Some([0x77; 32]),
+            ..Default::default()
+        };
+        info.ports.http = http.local_addr().unwrap().port();
+        info.ports.https = https.local_addr().unwrap().port();
         let start = |mut cfg: ClientConfig| {
             cfg.stun_servers.clear();
             cfg.bootstrap.clear();
             ClientTunnel::start(cfg)
         };
-        let id = "pending-readded";
-        let (attempt, replacement) = with_invite_slot(|slot| {
-            let attempt = tunnel_with(slot, &info, start).unwrap();
+        let (attempt, replacement) = with_invite_slot(id, |slot| {
+            let device = ClientConfig::loopback_for(id);
+            let pending = ClientConfig::loopback_for(slot);
+            assert_ne!(device, pending);
+            // Platforms restricted to 127.0.0.1 can only test registry cleanup.
+            let can_bind_both = [device, pending]
+                .into_iter()
+                .all(|ip| rubylight_traverse::tunnel::bindable_loopback(ip) == ip);
+            if can_bind_both {
+                info.session = Some([1; 16]);
+                info.endpoints.push(peer.local_addr().unwrap());
+            }
+            // Run the pending invite's punched path without waiting for a peer.
+            reach_with(
+                slot,
+                &[],
+                Some(&info),
+                true,
+                |_| false,
+                start,
+                Duration::ZERO,
+            )
+            .unwrap_err();
+            let attempt = tunnel_with(slot, &info, |_| panic!("missing pending tunnel")).unwrap();
             let replacement = tunnel_with(id, &info, start).unwrap();
+            if can_bind_both {
+                // Both paths publish Punching only after binding the same TCP
+                // ports. A registry-only test would miss a local bind collision.
+                let deadline = Instant::now() + Duration::from_secs(3);
+                for tunnel in [&attempt, &replacement] {
+                    while tunnel.status() == Status::LookingUp && Instant::now() < deadline {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    assert_eq!(tunnel.status(), Status::Punching);
+                }
+            }
             (attempt, replacement)
         });
         assert!(!attempt.is_active());
