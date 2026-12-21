@@ -116,6 +116,11 @@ pub(super) struct Service {
 }
 
 impl Service {
+    /// An unpaired service has no pin yet and could share the same certificate.
+    fn may_share_pin(&self, other: &Self) -> bool {
+        other.cert.is_none() || other.cert == self.cert
+    }
+
     fn established_route(&self, probe: &ProbeCandidate) -> bool {
         if is_wan_candidate(probe) || is_tunnel_address(&probe.address) {
             self.known_route
@@ -144,7 +149,7 @@ impl Service {
             .any(|s| s != self && (s.cert == self.cert || (s.cert.is_none() && !same_pc)));
         let mut matches = services
             .iter()
-            .filter(|s| s.cert.is_none() || s.cert == self.cert)
+            .filter(|s| self.may_share_pin(s))
             .filter(|s| s.established_route(probe));
         match (matches.next(), matches.next()) {
             (Some(only), None) => Ok(only),
@@ -318,9 +323,14 @@ impl HostManager {
                         split = true;
                         continue;
                     }
-                    // A port match alone cannot authorize revocation. Another
-                    // installation may have moved onto that port after DHCP.
-                    if owner.is_none() && services.len() > 1 && !win.paired() {
+                    // A port match alone cannot authorize revocation. A
+                    // unique pin still identifies its owner after DHCP.
+                    if owner.is_none()
+                        && !win.paired()
+                        && services
+                            .iter()
+                            .any(|s| s != service && service.may_share_pin(s))
+                    {
                         return Err(LinkAddOutcome::CertificateMismatch);
                     }
                     // A client refused by its pinned host may start re-pairing

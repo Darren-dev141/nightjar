@@ -693,12 +693,34 @@ fn pinning_a_different_route_discards_the_previous_https_port() {
 
 #[test]
 fn matching_link_after_pinned_401_can_pair_again_without_trusting_http() {
-    let dir = temp_dir("sibling-revoked");
+    re_pair_after_refusal(false);
+}
+
+#[test]
+fn matching_link_after_dhcp_and_revocation_identifies_a_distinct_pin() {
+    re_pair_after_refusal(true);
+}
+
+fn re_pair_after_refusal(moved: bool) {
+    let dir = temp_dir(if moved {
+        "sibling-moved-revoked"
+    } else {
+        "sibling-revoked"
+    });
     let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
     let (a, candidate) = service();
     let mut saved = candidate.clone();
     saved.shared.unique_id = "pc".into();
     saved.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+    let (_b, mut other) = service();
+    let other_key = format!("pc#{}", other.shared.http_port);
+    if moved {
+        saved.local_endpoint = EndpointSlot::new("192.0.2.1", candidate.shared.http_port);
+        saved.sync_shared_from_slots();
+        other.set_host_key(other_key.clone(), "pc");
+        other.shared.server_certificate = Some(fixture().certificate_pem().into());
+        mgr.upsert_tuple(other);
+    }
     mgr.upsert_tuple(saved);
     let pin = crate::http::certificate_sha256_der(fixture_other().certificate_der());
     let (port, tls) = tls_replies(fixture_other(), [Some("pc")], "401 Unauthorized");
@@ -709,6 +731,18 @@ fn matching_link_after_pinned_401_can_pair_again_without_trusting_http() {
     let found = snap.unwrap();
     assert_eq!(found.entry.shared.unique_id, "pc");
     assert!(!found.paired && found.entry.shared.server_certificate.is_none());
+    if moved {
+        let all = mgr.snapshots();
+        assert_eq!(all.len(), 2);
+        let sibling = all
+            .iter()
+            .find(|s| s.entry.shared.unique_id == other_key)
+            .unwrap();
+        assert_eq!(
+            sibling.entry.server_certificate_der().as_deref(),
+            Some(fixture().certificate_der())
+        );
+    }
     for thread in [discovery, fallback, tls] {
         thread.join().unwrap();
     }
