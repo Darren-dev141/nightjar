@@ -19,6 +19,12 @@ Start with the recommended settings. If the picture stutters, try 1080p at 60 fp
 
 The pairing guide shown on first launch can be skipped and reopened from **Pairing help** on the empty PC list. The **?** button opens the built-in help, which works offline.
 
+## Use a lower bitrate on Wi-Fi
+
+Keep the wired bitrate in your main settings or active profile. Under **Settings → Profiles**, create a profile with just a lower **Bitrate**. Turn on **Choose by network** on Android or **Choose automatically** on desktop and assign it to **Other Wi-Fi**. If you have saved home networks, assign it to **Home Wi-Fi** too.
+
+Nightjar picks a profile when you start a stream. Unmetered Ethernet uses the active profile or main settings. Metered connections follow the mobile rule. If the bitrate stays the same, check for a [display, PC or game override](settings.md#which-value-a-stream-uses).
+
 ## Your PC library
 
 Select a PC to open its library, pair it or wake it. Use the options button or long-press for **PC settings…**. [Home](console.md#home) gathers games from paired PCs. A running game appears first in its PC's library. See [app navigation](controls.md#app-navigation) for shortcuts.

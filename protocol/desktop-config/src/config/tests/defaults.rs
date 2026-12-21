@@ -911,10 +911,16 @@ fn network_choices_fall_back_and_deleted_rules_do_not_select_reused_ids() {
     use crate::network_types::{Kind, Network};
     let mut profiles = Profiles::default();
     let active = profiles
-        .create("Default", serde_json::from_str(r#"{"fps":60}"#).unwrap())
+        .create(
+            "Default",
+            serde_json::from_str(r#"{"fps":60,"bitrate_kbps":100000}"#).unwrap(),
+        )
         .unwrap();
     let travel = profiles
-        .create("Travel", serde_json::from_str(r#"{"fps":30}"#).unwrap())
+        .create(
+            "Travel",
+            serde_json::from_str(r#"{"fps":30,"bitrate_kbps":25000}"#).unwrap(),
+        )
         .unwrap();
     profiles.active = Some(active);
     profiles.mobile = Some(travel);
@@ -942,6 +948,10 @@ fn network_choices_fall_back_and_deleted_rules_do_not_select_reused_ids() {
     network.metered = false;
     network.ssid = None;
     assert_eq!(network.kind(&profiles.home_wifi), Kind::Wifi);
+    let main = Settings::default();
+    assert_eq!(profiles.settings(&main, Kind::Wifi).bitrate_kbps, 25_000);
+    assert_eq!(profiles.settings(&main, Kind::Other).bitrate_kbps, 100_000);
+    assert_eq!(profiles.active, Some(active));
     profiles.delete(travel);
     assert_eq!((profiles.mobile, profiles.wifi), (None, None));
     assert_eq!(profiles.selected(Kind::Mobile), Some(active));

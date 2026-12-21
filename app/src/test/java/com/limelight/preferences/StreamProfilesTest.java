@@ -212,6 +212,21 @@ public class StreamProfilesTest {
     }
 
     @Test
+    public void wifiBitrateOnlyAppliesToStreamsStartedOnWifi() {
+        String wired = StreamProfiles.create(app, "Wired", values("v2;bitrate=100000"));
+        String wifi = StreamProfiles.create(app, "Wi-Fi", values("v2;bitrate=25000"));
+        StreamProfiles.setActive(app, wired);
+        StreamProfiles.setRule(app, StreamLayers.Network.WIFI, wifi);
+        StreamProfiles.setAuto(app, true);
+
+        assertEquals(25000, PreferenceConfiguration.readPreferences(app, "pc",
+                com.limelight.nvstream.http.HostCapabilities.UNKNOWN, "game", 3, StreamLayers.Network.WIFI).bitrate);
+        assertEquals(100000, PreferenceConfiguration.readPreferences(app, "pc",
+                com.limelight.nvstream.http.HostCapabilities.UNKNOWN, "game", 3, StreamLayers.Network.OTHER).bitrate);
+        assertEquals(wired, StreamProfiles.load(app).activeId);
+    }
+
+    @Test
     public void aStreamGetsTheProfileTheGameAndTheMobileLimit() {
         PreferenceConfiguration.readPreferences(app);
         PreferenceManager.getDefaultSharedPreferences(app).edit().putInt("seekbar_bitrate_kbps", 40000)
