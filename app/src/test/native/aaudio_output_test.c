@@ -4,7 +4,7 @@
 #include <stdio.h>
 
 static int hardwareFrames = 384;
-static jint stats[13];
+static jint stats[14];
 static int concealCalls, concealResult = -1;
 
 static int32_t burst(AAudioStream* stream) { (void)stream; return 192; }
@@ -19,7 +19,7 @@ static int32_t setSize(AAudioStream* stream, int32_t frames) {
 }
 static jintArray newStats(JNIEnv* env, jsize length) {
     (void)env;
-    assert(length <= 13);
+    assert(length == 14);
     return stats;
 }
 // Opus concealment stand-in: 2.5 ms units, each sample 1000, or concealResult frames when that is set.
@@ -144,7 +144,33 @@ static uint32_t gap(AudioOutput* output, int16_t* pcm, const int16_t* input, int
     return dry;
 }
 
-// Retroid: 192-frame callbacks, a 672-frame reserve that grows up to 1536. A gap counts as jitter, which
+// With 2 ms callbacks, 12 ms of queued audio leave 18 ms of a 30 ms delivery gap uncovered.
+// The measured target must cover the same gap once the ring has refilled.
+static void smallBurstsCoverRepeatedGaps(void) {
+    AudioOutput output = {0};
+    int16_t ring[4096 * 2], input[1440 * 2] = {0}, pcm[96 * 2];
+    output.rate = 48000;
+    audioQueueInit(&output.queue, ring, 4096, 576);
+    atomic_store(&output.limitFrames, 1920);
+    assert(audioQueueWrite(&output.queue, input, 576) == 576);
+    for (int i = 0; i < 15; i++) audioFill(&output, pcm, 96);
+    assert(output.dryRun == 864 && atomic_load(&output.queue.underruns) == 1);
+    // The first packet is back. Waiting for the other two must not count towards the gap.
+    assert(audioQueueWrite(&output.queue, input, 240) == 240);
+    audioFill(&output, pcm, 96);
+    assert(audioQueueWrite(&output.queue, input, 480) == 480);
+    audioFill(&output, pcm, 96);
+    assert(atomic_load(&output.jitterGaps) == 1 && atomic_load(&output.stallGaps) == 0);
+    uint32_t target = atomic_load(&output.jitterTargetFrames);
+    assert(target == 1440);
+    atomic_store(&output.queue.targetFrames, target);
+    uint32_t refill = target - (720 - 96);
+    assert(audioQueueWrite(&output.queue, input, refill) == refill);
+    for (int i = 0; i < 15; i++) audioFill(&output, pcm, 96);
+    assert(!output.concealing && atomic_load(&output.queue.underruns) == 1);
+}
+
+// 192-frame callbacks, a 672-frame reserve with a test limit of 1536. A gap counts as jitter, which
 // grows the reserve, while the reserve can still grow to cover it: the ring dry for at most the limit less
 // the reserve. A longer one is a stall, concealed. The wait for the reserve to fill again once audio is
 // back is not part of the gap.
@@ -168,6 +194,7 @@ static void gapsAreJitterOrStalls(void) {
     audioFill(&output, pcm, 192);
     assert(!output.concealing);
     assert(atomic_load(&output.jitterGaps) == 1 && atomic_load(&output.stallGaps) == 0);
+    assert(atomic_load(&output.jitterTargetFrames) == 672 + 96);
 
     // Wi-Fi quiet for 44 ms: the reserve lasts 10 ms of it, then the ring is dry for 34 ms.
     for (int i = 0; i < 11; i++) audioFill(&output, pcm, 192);
@@ -175,11 +202,13 @@ static void gapsAreJitterOrStalls(void) {
     assert(audioQueueWrite(&output.queue, input, 672) == 672);
     audioFill(&output, pcm, 192);
     assert(atomic_load(&output.jitterGaps) == 1 && atomic_load(&output.stallGaps) == 1);
+    assert(atomic_load(&output.jitterTargetFrames) == 768);
     assert(atomic_load(&output.queue.underruns) == 2);
 
     // The boundary at a 672-frame reserve: 864 frames of room. Dry for 18 ms is jitter, a burst more a stall.
     assert(gap(&output, pcm, input, 4) == 96 + 4 * 192);
     assert(atomic_load(&output.jitterGaps) == 2 && atomic_load(&output.stallGaps) == 1);
+    assert(atomic_load(&output.jitterTargetFrames) == 1536);
     assert(gap(&output, pcm, input, 5) == 96 + 5 * 192);
     assert(atomic_load(&output.jitterGaps) == 2 && atomic_load(&output.stallGaps) == 2);
     // Grown to 1344, one burst of room is left: an empty callback is jitter, two are a stall.
@@ -1230,6 +1259,8 @@ int main(void) {
     assert(stats[8] == 384);
     assert(stats[9] == 0 && stats[10] == 0);
     assert(stats[11] == 0 && stats[12] == 0);
+    assert(stats[13] == 0);
+    atomic_store(&output.jitterTargetFrames, 1440);
     // The device buffer and the jitter reserve are sized apart: a larger device buffer only adds latency.
     hardwareFrames = 192;
     assert(Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioBuffer(NULL, NULL, handle, 768) == 384);
@@ -1245,6 +1276,7 @@ int main(void) {
     Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioStats(&env, NULL, handle);
     assert(stats[2] == 768);
     assert(stats[4] == 384);
+    assert(stats[13] == 1440);
     assert(Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioQueued(NULL, NULL, handle) == 0);
     assert(audioQueueWrite(&output.queue, input, 500) == 500);
     assert(Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeAudioQueued(NULL, NULL, handle) == 500);
@@ -1273,6 +1305,7 @@ int main(void) {
     assert(atomic_load(&output.queue.underruns) == 0);
     stallsAreConcealedAndTheirPacketsSkipped();
     gapsAreJitterOrStalls();
+    smallBurstsCoverRepeatedGaps();
     writesComeOverInPieces();
     surroundWritesAndFadesKeepEveryChannel();
     stallsAreToldApartFromStoppedStreams();

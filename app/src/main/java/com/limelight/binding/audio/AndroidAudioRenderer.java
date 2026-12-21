@@ -715,7 +715,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
         if (nativeAudio != 0) {
             int[] stats = nativeAudioStats(nativeAudio);
             output = "AAudio, underruns " + stats[6] + " (stalls " + stats[STAT_STALLS] + "), xruns " + stats[5] +
-                    ", device buffer " + stats[4] +
+                    ", jitter gaps " + stats[STAT_JITTER_GAPS] + ", device buffer " + stats[4] +
                     ", concealed " + framesToMs(stats[9]) + " ms, skipped late " + framesToMs(stats[10]) + " ms";
         } else {
             output = audioTrack.summary();
@@ -859,7 +859,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
     }
 
     // nativeAudioStats: gaps the reserve could still grow to cover (aaudio_output.c), and longer ones.
-    static final int STAT_JITTER_GAPS = 11, STAT_STALLS = 12;
+    static final int STAT_JITTER_GAPS = 11, STAT_STALLS = 12, STAT_JITTER_TARGET = 13;
 
     /**
      * What starves the AAudio reserve for its growth: the jitter gaps only. A stall it could not grow
@@ -933,7 +933,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
             // and gives the growth back after 30 s clean. Device xruns grow only the device buffer,
             // the callback keeps that one full of whatever it has. Only jitter grows the reserve
             // (reserveStarvations).
-            int reserve = reservePolicy.sample(reserveStarvations(stats), now);
+            int reserve = reservePolicy.sample(reserveStarvations(stats), now, stats[STAT_JITTER_TARGET]);
             int device = bufferPolicy.sample(stats[5], now);
             boolean resized = reserve != stats[2] || device != stats[4];
             if (resized) {
@@ -948,13 +948,15 @@ public class AndroidAudioRenderer implements AudioRenderer {
             if (resized || stats[6] != loggedUnderruns) {
                 loggedUnderruns = stats[6];
                 LimeLog.info("AAudio reserve " + stats[2] + " frames, device buffer " + stats[4] + ", underruns " +
-                        stats[6] + ", stalls " + stats[STAT_STALLS] + ", xruns " + stats[5]);
+                        stats[6] + ", stalls " + stats[STAT_STALLS] + ", xruns " + stats[5] +
+                        ", jitter gaps " + stats[STAT_JITTER_GAPS] + ", last jitter target " +
+                        framesToMs(stats[STAT_JITTER_TARGET]) + " ms");
             }
             if (stallWatch.repeating(stats[STAT_STALLS], now) && !reserveStarvationShown) {
                 // Loud, but no switch: AudioTrack would starve on the same late audio.
                 reserveStarvationShown = true;
-                LimeLog.warning("AAudio reserve starves at its " + framesToMs(reservePolicy.limit()) +
-                        " ms limit: audio arrives too late from the network (" +
+                LimeLog.warning("Audio gaps exceed the " + framesToMs(reservePolicy.limit()) +
+                        " ms AAudio reserve limit (" +
                         AudioBufferPolicy.StallWatch.STALL_WARN_COUNT + " stalls within a minute), its gaps are concealed");
             }
             reportNativeAudio(stats);
