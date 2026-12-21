@@ -132,7 +132,12 @@ impl App {
             outcome.host_packed444_modes,
         );
         if let Some(host) = self.hosts.get_mut(connecting.host_id)
-            && full_chroma::started(&mut host.record, packed, describe_modes)
+            && full_chroma::started(
+                &mut host.record,
+                packed,
+                describe_modes,
+                self.packed_note.is_some(),
+            )
         {
             self.save_hosts();
         }
