@@ -1244,6 +1244,46 @@ fn encrypted_gf16_trailing_parity_pre_drops_without_feedback_and_tallies_with_fe
         "trailing GF(2^16) parity should pre-drop before AEAD when feedback is disabled"
     );
 
+    // A socket slot is consumed synchronously, including authentication failures.
+    // A future frame held in lookahead must survive immediate slot reuse.
+    let mut slot_rx = VideoReceiver::new(cfg.clone());
+    slot_rx.enable_gf16();
+    slot_rx.enable_transport_feedback();
+    let mut slot_events = Vec::new();
+    let mut feed = |rx: &mut VideoReceiver, mut bytes: Vec<u8>, at: u64| {
+        let header = bytes[..ENC_VIDEO_HEADER_SIZE].to_vec();
+        let mut packet = Some(ReceiveDatagram::Slot(&mut bytes));
+        while rx.receive_step(packet.take(), at, true, false, &mut slot_events) {}
+        assert_eq!(header, bytes[..ENC_VIDEO_HEADER_SIZE]);
+        bytes.fill(0xcc);
+    };
+    let mut invalid = encrypt(pkts[0].clone(), 0, 1);
+    invalid[16] ^= 1;
+    feed(&mut slot_rx, invalid, 999);
+    assert_eq!(slot_rx.stats().decrypt_failures, 1);
+    assert!(
+        slot_rx
+            .gf16
+            .as_ref()
+            .unwrap()
+            .assembler
+            .current_frame()
+            .is_none()
+    );
+    feed(&mut slot_rx, encrypt(pkts[0].clone(), 1, 1), 1_000);
+    assert!(slot_rx.pools.packets.is_empty());
+    let future = build_gf16_frame(2, &payload);
+    feed(&mut slot_rx, encrypt(future[0].clone(), 2, 2), 1_050);
+    assert_eq!(slot_rx.lookahead.len(), 1);
+    feed(&mut slot_rx, encrypt(pkts[1].clone(), 3, 1), 1_100);
+    feed(&mut slot_rx, encrypt(future[1].clone(), 4, 2), 1_150);
+    assert_eq!(frames(&slot_events).len(), 2);
+    assert!(
+        frames(&slot_events)
+            .iter()
+            .all(|frame| frame.data() == payload)
+    );
+
     // 2. With TransportFeedback: trailing parity is authenticated and tallied with zero 0xFFFF.
     let mut rx_fb = VideoReceiver::new(cfg);
     rx_fb.enable_gf16();

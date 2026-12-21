@@ -75,6 +75,7 @@ public class WorkSessionControllerMediaTest {
         final List<String> queued = new ArrayList<>();
         final Deque<Long> readyPts = new ArrayDeque<>();
         boolean queueResult = true;
+        boolean holdOutput;
 
         @Override
         public void configure(@NonNull String mime, int width, int height,
@@ -98,6 +99,7 @@ public class WorkSessionControllerMediaTest {
 
         @Override
         public boolean drainOutput(@NonNull java.util.function.LongConsumer onRenderedPtsUs) {
+            if (holdOutput) return true;
             while (!readyPts.isEmpty()) {
                 onRenderedPtsUs.accept(readyPts.removeFirst());
             }
@@ -238,6 +240,15 @@ public class WorkSessionControllerMediaTest {
         String copiedText;
         String pollEvent;
         String pollService;
+        WorkVideoDecoder.Frame nextTransportFrame;
+
+        @Override
+        public String pollTransportEvent() {
+            if (nextTransportFrame == null) return super.pollTransportEvent();
+            frames.add(nextTransportFrame);
+            nextTransportFrame = null;
+            return "video";
+        }
 
         @Override
         @Nullable
@@ -304,7 +315,7 @@ public class WorkSessionControllerMediaTest {
 
         @Override
         public String lastPollService() {
-            return pollService;
+            return pollService != null ? pollService : super.lastPollService();
         }
     }
 
@@ -425,6 +436,134 @@ public class WorkSessionControllerMediaTest {
                 beginAudioBefore, countContaining(bridge.controlOps, "begin_audio"));
         assertEquals(beginClipboardBefore,
                 countContaining(bridge.controlOps, "begin_clipboard"));
+    }
+
+    @Test
+    public void backgroundPollDecodesFrameCompletedByLaterTransportRecordInSameTick() {
+        Fixture fixture = createController();
+        attach(fixture);
+        fixture.decoder.setSurface(7, surface());
+        bridge.nextTransportFrame = frame(true, 1, "late-idr");
+        fixture.controller.pollTickOffMainForTest();
+        assertEquals(1, videoFactory.sinks.size());
+        assertEquals(Collections.singletonList("late-idr"), videoFactory.sinks.get(0).queued);
+    }
+
+    private Fixture attachWithQueuedMain(Deque<Runnable> main) {
+        Fixture fixture = createController(main::add);
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(STATUS_ACTIVE));
+        fixture.controller.refresh(true);
+        while (!main.isEmpty()) main.removeFirst().run();
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        fixture.controller.start();
+        while (!main.isEmpty()) main.removeFirst().run();
+        assertTrue(fixture.controller.isConnected());
+        return fixture;
+    }
+
+    @Test
+    public void backgroundVideoRefusalDiscardsPendingOutputBeforeDelayedUiAndFreshBind() {
+        Deque<Runnable> main = new ArrayDeque<>();
+        Fixture fixture = attachWithQueuedMain(main);
+        fixture.decoder.setSurface(7, surface());
+        bridge.frames.add(frame(true, 1, "idr"));
+        fixture.controller.pollTickOffMainForTest();
+        while (!main.isEmpty()) main.removeFirst().run();
+        FakeSink old = videoFactory.sinks.get(0);
+        old.holdOutput = true;
+        bridge.frames.add(frame(false, 2, "pending"));
+        fixture.controller.pollTickOffMainForTest();
+        assertEquals(1, old.readyPts.size());
+        old.holdOutput = false;
+        bridge.transportEvents.add(new String[]{"refused", "video"});
+        fixture.controller.pollTickOffMainForTest();
+        assertFalse(main.isEmpty());
+        assertTrue(fixture.controller.isConnected());
+        assertEquals(1, old.releaseCalls);
+        assertTrue(fixture.decoder.isBlanked());
+        assertEquals(1, bridge.videoPresentedCalls.size());
+        WorkVideoDecoder.Frame stale = frame(true, 3, "stale");
+        bridge.frames.add(stale);
+        fixture.controller.pollTickOffMainForTest();
+        assertArrayEquals(new byte[5], stale.copyBytes());
+        assertEquals(1, videoFactory.sinks.size());
+
+        bridge.transportEvents.add(new String[]{"video_bound", "video"});
+        bridge.frames.add(frame(true, 4, "fresh"));
+        fixture.controller.pollTickOffMainForTest();
+        while (!main.isEmpty()) main.removeFirst().run();
+        assertEquals(2, bridge.videoPresentedCalls.size());
+        assertFalse(fixture.decoder.isBlanked());
+        assertEquals(Collections.singletonList("fresh"), videoFactory.sinks.get(1).queued);
+        assertEquals(0, videoFactory.sinks.get(1).releaseCalls);
+    }
+
+    @Test
+    public void backgroundPlaybackStopDiscardsPartialPcmBeforeDelayedUiAndReenable() {
+        Deque<Runnable> main = new ArrayDeque<>();
+        Fixture fixture = attachWithQueuedMain(main);
+        bridge.audio.add(new short[]{1, 2});
+        fixture.controller.pollTickOffMainForTest();
+        FakeAudioSink old = audioFactory.sinks.get(0);
+        old.capacity = 2;
+        bridge.audio.add(new short[]{3, 4, 5, 6});
+        bridge.audioDeadlines.add(System.nanoTime() + 30_000_000_000L);
+        fixture.controller.pollTickOffMainForTest();
+        assertArrayEquals(new short[]{3, 4}, old.writes.get(1));
+        old.capacity = Integer.MAX_VALUE;
+        bridge.transportEvents.add(new String[]{"stopped", "playback"});
+        fixture.controller.pollTickOffMainForTest();
+        assertFalse(main.isEmpty());
+        assertTrue(fixture.controller.isConnected());
+        assertTrue(old.events.contains("pause+flush"));
+        assertTrue(old.events.contains("release"));
+        assertFalse(fixture.audioPlayer.isEnabled());
+        short[] stale = {7, 8};
+        bridge.audio.add(stale);
+        fixture.controller.pollTickOffMainForTest();
+        assertArrayEquals(new short[]{0, 0}, stale);
+        assertEquals(2, old.writes.size());
+        assertEquals(1, audioFactory.sinks.size());
+
+        fixture.controller.takeInput();
+        int begins = countContaining(bridge.controlOps, "begin_audio");
+        bridge.audio.add(new short[]{9, 10});
+        fixture.controller.pollTickOffMainForTest();
+        while (!main.isEmpty()) main.removeFirst().run();
+        assertEquals(begins, countContaining(bridge.controlOps, "begin_audio"));
+        assertTrue(fixture.audioPlayer.isEnabled());
+        assertEquals(2, audioFactory.sinks.size());
+        FakeAudioSink fresh = audioFactory.sinks.get(1);
+        assertArrayEquals(new short[]{9, 10}, fresh.writes.get(0));
+        assertFalse(fresh.events.contains("release"));
+    }
+
+    @Test
+    public void freshAttachmentAfterHostStopsCanDecodeAndPlayAgain() {
+        Fixture fixture = createController();
+        bridge.reconnectSupported = true;
+        bridge.reconnectResult = true;
+        attach(fixture);
+        bridge.transportEvents.add(new String[]{"stopped", "video"});
+        bridge.transportEvents.add(new String[]{"refused", "playback"});
+        fixture.controller.pollTickOffMainForTest();
+        assertFalse(fixture.audioPlayer.isEnabled());
+        bridge.connected = false;
+        fixture.controller.pollLive();
+        assertFalse(fixture.controller.isConnected());
+
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON
+                .replace("opaque-attachment", "reconnected-token")
+                .replace("\"request_id\":1", "\"request_id\":2")));
+        fixture.controller.resume();
+        assertTrue(fixture.controller.isConnected());
+        assertEquals("reconnected-token", fixture.controller.attachedTicketToken());
+        fixture.decoder.setSurface(7, surface());
+        bridge.frames.add(frame(true, 5, "new"));
+        bridge.audio.add(new short[]{11, 12});
+        fixture.controller.pollTickOffMainForTest();
+        assertEquals(Collections.singletonList("new"), videoFactory.sinks.get(0).queued);
+        assertArrayEquals(new short[]{11, 12}, audioFactory.sinks.get(0).writes.get(0));
     }
 
     @Test

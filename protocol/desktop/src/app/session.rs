@@ -854,7 +854,7 @@ impl App {
             };
             #[cfg(target_os = "ios")]
             if streaming.settings.hdr {
-                startup::follow_headroom(window);
+                startup::follow_headroom(window, info.edr_current);
             }
             // iPhone Duo half open with the fold lying across the window (a stream in portrait):
             // the picture stands above the fold and the on-screen controls below it. With the
@@ -1140,7 +1140,6 @@ impl App {
         } else {
             streaming.wait()
         };
-        let pointer_dragging = self.gui.ctx.dragged_id().is_some();
         let wait = match wait {
             stream::Wait::For(d) => {
                 let mut d = d;
@@ -1164,10 +1163,11 @@ impl App {
                 if self.pads.has_sc26() && (pad_active || menu_visible) {
                     d = d.min(Duration::from_millis(16));
                 }
-                if let Some(flush_in) = self
-                    .overlay
-                    .disk_io
-                    .next_flush_in(Instant::now(), pointer_dragging)
+                if self.overlay.disk_io.has_pending_saves()
+                    && let Some(flush_in) = self
+                        .overlay
+                        .disk_io
+                        .next_flush_in(Instant::now(), self.gui.ctx.dragged_id().is_some())
                 {
                     d = d.min(flush_in);
                 }
@@ -1321,13 +1321,12 @@ impl App {
                 streaming.note_overlay_updated();
             }
         }
-        let pointer_dragging = self.gui.ctx.dragged_id().is_some();
         save_stream_settings(
             &mut self.launcher.settings,
             &self.store,
             &mut self.overlay.disk_io,
             streaming,
-            pointer_dragging,
+            || self.gui.ctx.dragged_id().is_some(),
             self.overlay.osc_editor.active,
             &self.waker,
         );
@@ -1382,8 +1381,9 @@ impl App {
         // controllers local so nothing leaks to the game.
         let radial_idle =
             self.overlay.radial_wheel.phase() == nightjar_policy::radial_wheel::Phase::Idle;
-        let lent_pads = (!self.overlay.pc_keyboard.visible && radial_idle)
-            .then(|| streaming.direct_motion.lend(std::mem::take(&mut self.pads)));
+        let lent_pads =
+            (!self.overlay.pc_keyboard.visible && radial_idle && self.pads.connected_count() != 0)
+                .then(|| streaming.direct_motion.lend(std::mem::take(&mut self.pads)));
         let local_pads = &mut self.pads;
         let shortcuts = &mut self.launcher.shortcuts;
         self.overlay.ui_zoom = self.launcher.settings.ui_zoom;
@@ -1556,25 +1556,27 @@ impl App {
         if shortcuts_changed && let Err(e) = self.store.save_shortcuts(&self.launcher.shortcuts) {
             streaming.show_toast(trf("Could not save shortcuts: {}", &[&e]));
         }
-        if std::mem::take(&mut self.overlay.osc_layout_dirty) {
+        let dirty = std::mem::take(&mut self.overlay.osc_layout_dirty);
+        if dirty || self.overlay.disk_io.has_pending_saves() {
             let pointer_dragging = self.gui.ctx.dragged_id().is_some();
-            self.overlay.disk_io.schedule_osc(
+            if dirty {
+                self.overlay.disk_io.schedule_osc(
+                    Instant::now(),
+                    !self.overlay.osc_editor.active,
+                    pointer_dragging,
+                );
+            }
+            self.overlay.disk_io.flush_ready(
                 Instant::now(),
-                !self.overlay.osc_editor.active,
                 pointer_dragging,
+                streaming.menu_visible,
+                self.overlay.osc_editor.active,
+                &self.launcher.settings,
+                &self.store,
+                streaming,
+                &self.waker,
             );
         }
-        let pointer_dragging = self.gui.ctx.dragged_id().is_some();
-        self.overlay.disk_io.flush_ready(
-            Instant::now(),
-            pointer_dragging,
-            streaming.menu_visible,
-            self.overlay.osc_editor.active,
-            &self.launcher.settings,
-            &self.store,
-            streaming,
-            &self.waker,
-        );
         // No picture for 12 s after the start means the stream never came up.
         if streaming.facts.role != nightjar_core::http::AppRole::InputOnly
             && !streaming.has_picture()

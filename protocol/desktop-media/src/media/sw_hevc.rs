@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use super::decoder::Received;
 use super::ffi::*;
-use super::frame::{Frame, FramePool};
+use super::frame::{Frame, FramePool, PlanarFrames};
 
 /// libde265's `de265_error`: 0 is `DE265_OK`, 1..=21 are errors, 1000 and up are warnings
 /// `de265_isOK` accepts.
@@ -94,9 +94,8 @@ fn is_ok(code: De265Error) -> bool {
 pub(crate) struct SwHevc {
     /// The libde265 decoder context (`de265_new_decoder`'s); null once closed.
     context: *mut c_void,
-    /// The empty frame structures pictures are made from, shared with the `VideoDecoder` this
-    /// floor stands inside (its own pool for a standalone decoder).
-    frames: Arc<FramePool>,
+    /// Reusable frame headers and planar pixel storage.
+    frames: PlanarFrames,
     /// Pts of frames sent whose picture has not come out, in order: a picture's own timestamp
     /// (the pts given at push) is preferred, this is the fallback.
     pending_pts: VecDeque<i64>,
@@ -128,7 +127,7 @@ impl SwHevc {
         }
         Ok(Self {
             context,
-            frames,
+            frames: PlanarFrames::new(frames),
             pending_pts: VecDeque::new(),
         })
     }
@@ -221,6 +220,7 @@ impl SwHevc {
     /// Drops everything libde265 still holds (queued input and reference pictures), for a
     /// stream that starts over or a decoder reopened after a failure.
     pub(crate) fn flush(&mut self) {
+        self.frames.clear();
         if !self.context.is_null() {
             // SAFETY: `context` is this decoder's, not freed.
             unsafe { de265_reset(self.context) };
@@ -251,27 +251,32 @@ impl SwHevc {
             _ => return None,
         };
         let ten_bit = luma_bits == 10;
-        let frame = Frame::pooled(&self.frames)?;
-        let raw = frame.raw_ptr()?;
-        // SAFETY: `raw` is a live, empty pooled frame; libde265's planes are read only (copied
-        // out here, before any further decoder call), and the strides are libde265's byte
-        // strides, checked against the row sizes in `copy_plane`.
-        unsafe {
-            let target = &mut *raw;
-            target.width = de265_get_image_width(image, 0);
-            target.height = de265_get_image_height(image, 0);
-            if target.width <= 0 || target.height <= 0 {
-                return None;
-            }
-            target.format = format;
-            if av_frame_get_buffer(raw, 32) < 0 {
-                return None;
-            }
+        // SAFETY: the same live image as the format getters above.
+        let (width, height) = unsafe {
+            (
+                de265_get_image_width(image, 0),
+                de265_get_image_height(image, 0),
+            )
+        };
+        // SAFETY: libde265's planes are live until the next decoder call.
+        // The destination is exclusively writable for the requested shape.
+        self.frames.picture(width, height, format, |target| unsafe {
             for plane in 0..3usize {
                 let channel = plane as c_int;
                 let cols = de265_get_image_width(image, channel);
                 let rows = de265_get_image_height(image, channel);
-                if cols <= 0 || rows <= 0 {
+                let subsampled = plane != 0 && chroma == CHROMA_420;
+                let expected_cols = if subsampled {
+                    width / 2 + width % 2
+                } else {
+                    width
+                };
+                let expected_rows = if subsampled {
+                    height / 2 + height % 2
+                } else {
+                    height
+                };
+                if cols != expected_cols || rows != expected_rows {
                     return None;
                 }
                 let mut stride = 0;
@@ -306,8 +311,8 @@ impl SwHevc {
             };
             // No chroma-location getter in this API: the unspecified 0 `FrameInfo` reads as
             // left-sited chroma, as HEVC's default (chroma_sample_loc_type 0) is.
-        }
-        Some(frame)
+            Some(())
+        })
     }
 }
 

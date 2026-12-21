@@ -696,7 +696,8 @@ impl<'a> App<'a> {
         let waiting =
             stats.decode_queue_len as f32 + tv_buffer.map_or(0.0, |(_, most)| most as f32);
         // Each stage a frame passes that Nightjar can see, this second.
-        let summary = running.media.take_timing().summary();
+        running.media.take_timing(&mut self.overlay.timing);
+        let summary = self.overlay.timing.summary();
         let rtt_ms = stats.rtt.map(|(rtt, _)| rtt.as_secs_f32() * 1000.0);
         let sample = nightjar_policy::stats::Stats {
             now_ms: self.overlay.started.elapsed().as_millis() as u64,

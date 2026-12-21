@@ -755,7 +755,7 @@ fn the_clip_vps_ptl_is_mirrored_from_cros() {
     let clip = crate::mp4::read(HEVC_CLIP).unwrap();
     let mut parser = HevcParser::new();
     let info = parser.parse_access_unit(&clip.samples[0]).unwrap();
-    let vps = info.params.vps.expect("clip AU0 carries a VPS");
+    let vps = info.params.vps.as_ref().expect("clip AU0 carries a VPS");
     // cros parses the VPS PTL itself; the clip signals the same values in
     // VPS and SPS, and both mirrors must carry them.
     assert_eq!(vps.profile_tier_level.general_profile_idc, 1);
@@ -1008,4 +1008,19 @@ fn hevc_rps_delta_idx_overflow_returns_none() {
     ];
     let mut r = RbspBits::new(&payload);
     assert_eq!(walk_slice_st_ref_pic_set(&mut r, &sps, 1), None);
+}
+
+#[test]
+fn active_parameter_sets_are_shared_until_replaced() {
+    let clip = crate::mp4::read(HEVC_CLIP).unwrap();
+    let mut parser = HevcParser::new();
+    let first = parser.parse_access_unit(&clip.samples[0]).unwrap().params;
+    let mut next = parser.parse_access_unit(&clip.samples[1]).unwrap().params;
+    assert!(std::ptr::eq(&*first, &*next));
+    next.coded_width += 1;
+    assert_ne!(first, next);
+    assert_eq!(parser.parse_access_unit(&clip.samples[2]).unwrap().params, first);
+    let reopened = parser.parse_access_unit(&clip.samples[0]).unwrap().params;
+    assert_eq!(first, reopened);
+    assert!(!std::ptr::eq(&*first, &*reopened));
 }

@@ -253,7 +253,7 @@ fn decoder_classification_matches_the_ffmpeg_probe_caps() {
 
 #[test]
 fn session_params_validate_codec_chroma_depth_and_size() {
-    let mut params = CodecParams {
+    let mut params = CodecParams::new(crate::native_decode::types::CodecParamSet {
         codec: Codec::Hevc,
         profile_idc: 1,
         level_idc: 120,
@@ -266,7 +266,7 @@ fn session_params_validate_codec_chroma_depth_and_size() {
         display_height: 1080,
         max_num_ref_frames: 4,
         h264: None,
-    };
+    });
     assert!(params_ok(&params).is_ok());
     params.codec = Codec::Av1;
     assert!(params_ok(&params).is_err());

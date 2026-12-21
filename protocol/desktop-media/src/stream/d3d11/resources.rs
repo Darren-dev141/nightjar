@@ -248,14 +248,12 @@ impl FramePlanes {
     }
 }
 
-/// Gives the plane set back as `value` on the reuse fence. The set goes back also when the signal
-/// fails: the draw is queued and the error ends the stream, so the set must not stay held.
+/// A queued draw still reads the set if its signal fails. Retire the pool
+/// before propagating that error so no decoder can reuse an unsignalled set.
 pub(crate) fn hand_back(
     lease: &Lease,
     value: u64,
     signal: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
-    let signalled = signal();
-    lease.release_after(value);
-    signalled
+    lease.finish_draw(signal().map(|()| value))
 }

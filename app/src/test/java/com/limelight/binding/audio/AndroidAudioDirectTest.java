@@ -46,6 +46,7 @@ public class AndroidAudioDirectTest {
         int nativeGainCalls;
         long lastNativeGainHandle;
         float lastNativeGain = -1.0f;
+        float lastSubmitGain = -1.0f;
         final java.util.List<Float> nativeGainHistory = new java.util.ArrayList<>();
         String reopenReason;
         String fallbackReason;
@@ -116,8 +117,9 @@ public class AndroidAudioDirectTest {
 
         @Override long submitDirectNativeAudio(long handle, long pcmPtr, int frames, int pendingMs,
                                                int reserveFrames, int lateBoundMs, int trimAfterMs,
-                                               boolean wantEchoMs, boolean needsFallback) {
+                                               boolean wantEchoMs, boolean needsFallback, float gain) {
             submitCalls++;
+            lastSubmitGain = gain;
             lastHandle = handle;
             lastPcmPtr = pcmPtr;
             lastFrames = frames;
@@ -271,7 +273,7 @@ public class AndroidAudioDirectTest {
     }
 
     @Test
-    public void localVolumeAndMuteBypassDirectOnlyWhenAttenuatedAndScaleCleanly() {
+    public void localVolumeAndMuteUseDirectAtSteadyGainAndRampOnChanges() {
         DirectHarness renderer = new DirectHarness();
         renderer.configureAAudioStereo();
 
@@ -296,6 +298,8 @@ public class AndroidAudioDirectTest {
         assertEquals(10000, renderer.lastArraySamples[479]);
         // Caller's input PCM buffer stays unmutated.
         assertEquals(20000, pcm[479]);
+        assertEquals(1, renderer.playDecodedAudioDirect(0x1234L, 480, 2));
+        assertEquals(0.5f, renderer.lastSubmitGain, 0.0f);
 
         // Muting ramps to silence (0), then sustained mute writes all zeros.
         renderer.setLocalMuted(true);
@@ -309,6 +313,9 @@ public class AndroidAudioDirectTest {
             assertEquals("Sustained mute must output silence", 0, renderer.lastArraySamples[i]);
         }
 
+        assertEquals(1, renderer.playDecodedAudioDirect(0x1234L, 480, 2));
+        assertEquals(0.0f, renderer.lastSubmitGain, 0.0f);
+
         // Restoring 100% unmuted ramps up over one packet, then returns immediately to direct AAudio.
         renderer.setLocalMuted(false);
         renderer.setLocalVolume(1.0f);
@@ -318,7 +325,8 @@ public class AndroidAudioDirectTest {
         assertEquals(20000, renderer.lastArraySamples[479]);
         assertEquals("Direct AAudio resumes once ramp reaches unity",
                 1, renderer.playDecodedAudioDirect(0x1234L, 480, 2));
-        assertEquals(2, renderer.submitCalls);
+        assertEquals(1.0f, renderer.lastSubmitGain, 0.0f);
+        assertEquals(4, renderer.submitCalls);
         ReflectionHelpers.setField(renderer, "nativeAudio", 0L);
     }
 

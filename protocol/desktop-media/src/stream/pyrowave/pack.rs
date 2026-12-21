@@ -49,7 +49,7 @@ pub(super) fn pack_luma_row(row: &mut [[u16; 4]], luma: &[f32], fast_x86: bool) 
     }
 }
 
-/// Vectorized 4-pixel-per-iteration F16C/AVX row packer (`Y, Cb, Cr, 1.0` -> RGBA16F).
+/// Vectorized 8-pixel-per-iteration F16C/AVX row packer (`Y, Cb, Cr, 1.0` -> RGBA16F).
 ///
 /// # Safety
 /// Caller must guarantee the CPU supports `f16c` (which implies `avx` on x86_64).
@@ -63,31 +63,25 @@ pub(super) unsafe fn pack_half_row(row: &mut [[u16; 4]], planes: [&[f32]; 3]) {
         .min(planes[1].len())
         .min(planes[2].len());
     let mut x = 0;
-    let alpha = _mm_set1_ps(1.0);
-    // SAFETY: Caller guarantees F16C/AVX; `x + 4 <= len` keeps every load and store in bounds.
+    let alpha = _mm_set1_epi16(0x3c00);
+    // Convert whole planes before interleaving their halves. An eight-pixel group
+    // needs just three F16C conversions and the constant alpha needs none.
+    // SAFETY: F16C/AVX checked by the caller. All loads and stores stay within len.
     unsafe {
-        while x + 4 <= len {
-            let vy = _mm_loadu_ps(planes[0].as_ptr().add(x));
-            let vcb = _mm_loadu_ps(planes[1].as_ptr().add(x));
-            let vcr = _mm_loadu_ps(planes[2].as_ptr().add(x));
-            let t0 = _mm_unpacklo_ps(vy, vcb);
-            let t1 = _mm_unpackhi_ps(vy, vcb);
-            let t2 = _mm_unpacklo_ps(vcr, alpha);
-            let t3 = _mm_unpackhi_ps(vcr, alpha);
-            let p01 = _mm256_insertf128_ps::<1>(
-                _mm256_castps128_ps256(_mm_movelh_ps(t0, t2)),
-                _mm_movehl_ps(t2, t0),
-            );
-            let p23 = _mm256_insertf128_ps::<1>(
-                _mm256_castps128_ps256(_mm_movelh_ps(t1, t3)),
-                _mm_movehl_ps(t3, t1),
-            );
-            _mm_storeu_si128(row.as_mut_ptr().add(x).cast(), _mm256_cvtps_ph::<0>(p01));
-            _mm_storeu_si128(
-                row.as_mut_ptr().add(x + 2).cast(),
-                _mm256_cvtps_ph::<0>(p23),
-            );
-            x += 4;
+        while x + 8 <= len {
+            let y = _mm256_cvtps_ph::<0>(_mm256_loadu_ps(planes[0].as_ptr().add(x)));
+            let cb = _mm256_cvtps_ph::<0>(_mm256_loadu_ps(planes[1].as_ptr().add(x)));
+            let cr = _mm256_cvtps_ph::<0>(_mm256_loadu_ps(planes[2].as_ptr().add(x)));
+            let lo = _mm_unpacklo_epi16(y, cb);
+            let hi = _mm_unpackhi_epi16(y, cb);
+            let lo_a = _mm_unpacklo_epi16(cr, alpha);
+            let hi_a = _mm_unpackhi_epi16(cr, alpha);
+            let out = row.as_mut_ptr().add(x).cast::<__m128i>();
+            _mm_storeu_si128(out, _mm_unpacklo_epi32(lo, lo_a));
+            _mm_storeu_si128(out.add(1), _mm_unpackhi_epi32(lo, lo_a));
+            _mm_storeu_si128(out.add(2), _mm_unpacklo_epi32(hi, hi_a));
+            _mm_storeu_si128(out.add(3), _mm_unpackhi_epi32(hi, hi_a));
+            x += 8;
         }
         while x < len {
             let values = _mm_set_ps(1.0, planes[2][x], planes[1][x], planes[0][x]);

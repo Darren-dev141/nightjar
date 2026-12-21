@@ -4,8 +4,6 @@
 
 use ring::aead::{AES_128_GCM, Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, Tag, UnboundKey};
 
-use super::ENC_VIDEO_HEADER_SIZE;
-
 pub(super) struct Decryptor {
     cipher: LessSafeKey,
 }
@@ -25,14 +23,10 @@ impl Decryptor {
         }
     }
 
-    /// Decrypts `datagram` into `out` and returns the plaintext length, or `None` if it does
-    /// not authenticate or does not fit.
-    pub(super) fn open(&self, datagram: &[u8], out: &mut [u8]) -> Option<usize> {
-        let ciphertext = &datagram[ENC_VIDEO_HEADER_SIZE..];
-        let plain = out.get_mut(..ciphertext.len())?;
-        plain.copy_from_slice(ciphertext);
-        let iv: [u8; 12] = datagram[..12].try_into().ok()?;
-        let tag: [u8; 16] = datagram[16..32].try_into().ok()?;
+    /// Authenticates and decrypts one RTP payload in its original slot or an owned copy.
+    pub(super) fn open(&self, header: &[u8], plain: &mut [u8]) -> Option<()> {
+        let iv: [u8; 12] = header[..12].try_into().ok()?;
+        let tag: [u8; 16] = header[16..32].try_into().ok()?;
         self.cipher
             .open_in_place_separate_tag(
                 Nonce::assume_unique_for_key(iv),
@@ -42,6 +36,6 @@ impl Decryptor {
                 0..,
             )
             .ok()?;
-        Some(ciphertext.len())
+        Some(())
     }
 }

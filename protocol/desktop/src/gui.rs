@@ -47,8 +47,7 @@ pub struct Gui {
     events: Vec<Event>,
     modifiers: Modifiers,
     start: Instant,
-    xy: Vec<f32>,
-    colors: Vec<SDL_FColor>,
+    mesh_scratch: stage::MeshGeometry,
     cursor: Option<egui::CursorIcon>,
     cursors: HashMap<i32, *mut SDL_Cursor>,
     focused: bool,
@@ -118,6 +117,7 @@ const REST_SLOP: f32 = 10.0;
 struct OverlayShown {
     digest: Option<u64>,
     primitives: Vec<egui::epaint::ClippedPrimitive>,
+    geometry: stage::OverlayGeometry,
     ppp: f32,
     bounds: Option<[i32; 4]>,
     /// `live_glass::frame_print` of the shapes, kept only by [`Gui::overlay_paint_unchanged`].
@@ -429,8 +429,7 @@ impl Gui {
             events: Vec::new(),
             modifiers: Modifiers::NONE,
             start: Instant::now(),
-            xy: Vec::new(),
-            colors: Vec::new(),
+            mesh_scratch: stage::MeshGeometry::default(),
             cursor: None,
             cursors: HashMap::new(),
             focused: true,
@@ -537,6 +536,7 @@ impl Gui {
     pub fn release_renderer(&mut self) {
         self.chain.release();
         self.overlay.digest = None;
+        self.overlay.geometry = stage::OverlayGeometry::default();
         for (_, texture) in self.textures.drain() {
             // SAFETY: textures we created, on the renderer still alive.
             unsafe { SDL_DestroyTexture(texture) };
@@ -548,6 +548,7 @@ impl Gui {
     pub fn renderer_changed(&mut self) {
         self.max_texture_side = None;
         self.overlay.digest = None;
+        self.overlay.geometry = stage::OverlayGeometry::default();
         resend_fonts(&self.ctx);
         self.glass.renderer_changed();
         self.on_screen = None;
@@ -1279,10 +1280,22 @@ impl Gui {
         let (mut w, mut h) = (0, 0);
         // SAFETY: a live renderer and two live integers.
         unsafe { SDL_GetCurrentRenderOutputSize(renderer, &mut w, &mut h) };
-        (
-            (w, h),
-            Scale::of(window).for_output(w) * self.ctx.zoom_factor(),
-        )
+        // Only tvOS needs the current logical window size to compute the
+        // drawable scale. On other platforms density is only a fallback.
+        #[cfg(target_os = "tvos")]
+        let scale = Scale::of(window).for_output(w);
+        #[cfg(not(target_os = "tvos"))]
+        // SAFETY: the live SDL window being rendered on the main thread.
+        let scale = unsafe {
+            let display = SDL_GetWindowDisplayScale(window);
+            if display > 0.0 {
+                display
+            } else {
+                let density = SDL_GetWindowPixelDensity(window);
+                if density > 0.0 { density } else { 1.0 }
+            }
+        };
+        ((w, h), scale * self.ctx.zoom_factor())
     }
 
     /// The digest of the overlay pass that drew last, if any.
@@ -1313,9 +1326,14 @@ impl Gui {
         self.window_state = state;
     }
 
-    fn paint_stored_overlay(&mut self, renderer: *mut SDL_Renderer, output: egui::FullOutput) {
+    fn paint_stored_overlay(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        output: egui::FullOutput,
+        repaint: bool,
+    ) {
         let primitives = std::mem::take(&mut self.overlay.primitives);
-        self.paint_tessellated(renderer, output, &primitives);
+        self.paint_tessellated(renderer, output, &primitives, repaint);
         self.overlay.primitives = primitives;
     }
 
@@ -1327,7 +1345,7 @@ impl Gui {
             pixels_per_point: self.overlay.ppp,
             ..Default::default()
         };
-        self.paint_stored_overlay(renderer, output);
+        self.paint_stored_overlay(renderer, output, true);
     }
 
     /// Draws a stream overlay pass that ran egui for `digest`, and keeps its shapes for
@@ -1345,11 +1363,12 @@ impl Gui {
         self.overlay = OverlayShown {
             digest: Some(digest),
             primitives,
+            geometry: stage::OverlayGeometry::default(),
             ppp,
             bounds,
             print: None,
         };
-        self.paint_stored_overlay(renderer, output);
+        self.paint_stored_overlay(renderer, output, false);
     }
 
     /// Like [`Self::overlay_paint`] for the KMS software canvas, where a repaint costs a full
@@ -1384,6 +1403,7 @@ impl Gui {
         self.overlay = OverlayShown {
             digest: Some(digest),
             primitives,
+            geometry: stage::OverlayGeometry::default(),
             ppp,
             bounds,
             print: Some(print),
@@ -1393,9 +1413,7 @@ impl Gui {
         }
         self.on_screen = None;
         clear();
-        let primitives = std::mem::take(&mut self.overlay.primitives);
-        self.paint_tessellated(renderer, output, &primitives);
-        self.overlay.primitives = primitives;
+        self.paint_stored_overlay(renderer, output, false);
         true
     }
 
@@ -1418,7 +1436,7 @@ impl Gui {
         }
         self.on_screen = Some(print);
         clear();
-        self.paint_tessellated(renderer, output, &primitives);
+        self.paint_tessellated(renderer, output, &primitives, false);
         true
     }
 
@@ -1428,6 +1446,7 @@ impl Gui {
         self.a11y = None;
         self.chain.release();
         self.overlay.digest = None;
+        self.overlay.geometry = stage::OverlayGeometry::default();
         for (_, texture) in self.textures.drain() {
             // SAFETY: textures we created.
             unsafe { SDL_DestroyTexture(texture) };

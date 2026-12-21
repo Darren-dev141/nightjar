@@ -884,7 +884,7 @@ impl PlanesPass {
                     crate::sdl::error()
                 ));
             }
-            lease.release_after(images.signal_reuse()?);
+            lease.finish_draw(images.signal_reuse())?;
             stages.add(super::pyrowave_gpu::UPLOAD, step);
             self.convert(renderer, target, parameters, Some(stages))
         }

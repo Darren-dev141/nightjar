@@ -6,6 +6,8 @@
 use std::fmt;
 use std::ops::Range;
 
+use smallvec::SmallVec;
+
 /// The coded picture's codec. Mirrors `mp4::Codec` (the bench-clip reader) without depending
 /// on it: this layer consumes whatever access units the pipeline hands it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -36,9 +38,41 @@ pub enum SliceKind {
     Si,
 }
 
+/// Shared snapshot of one active parameter set. Pictures and the hardware
+/// session usually refer to the same snapshot. A redefined SPS/PPS creates
+/// a new snapshot even when its id did not change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Params<T>(std::sync::Arc<T>);
+
+impl<T> Params<T> {
+    pub fn new(value: T) -> Self {
+        Self(std::sync::Arc::new(value))
+    }
+}
+
+impl<T> std::ops::Deref for Params<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T: Clone> std::ops::DerefMut for Params<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        std::sync::Arc::make_mut(&mut self.0)
+    }
+}
+
+/// The active H.264 sequence and picture parameters.
+pub type CodecParams = Params<CodecParamSet>;
+
+/// The active HEVC video, sequence and picture parameters.
+pub type HevcParams = Params<HevcParamSet>;
+
 /// Parameters a hardware decoder session is created from, derived from the active SPS/PPS.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CodecParams {
+pub struct CodecParamSet {
     pub codec: Codec,
     /// `profile_idc` from the SPS.
     pub profile_idc: u32,
@@ -426,8 +460,8 @@ pub struct HevcPpsSccExtension {
 /// (sub-layer ordering arrays keep the parser's slots: when
 /// `sub_layer_ordering_info_present_flag` is unset only the highest slot was
 /// signalled, and the picture info resolves the current sub-layer for you).
-#[derive(Clone, Debug, PartialEq)]
-pub struct HevcParams {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HevcParamSet {
     /// The VPS the SPS referenced, when it was parsed before the SPS.
     pub vps: Option<HevcVpsParams>,
     pub video_parameter_set_id: u8,
@@ -822,7 +856,7 @@ pub struct Av1SeqParams {
     pub film_grain_params_present: bool,
     pub operating_points_cnt_minus_1: u32,
     /// The `operating_points_cnt_minus_1 + 1` signalled operating points.
-    pub operating_points: Vec<Av1OperatingPoint>,
+    pub operating_points: std::sync::Arc<[Av1OperatingPoint]>,
     pub timing_info_present_flag: bool,
     pub timing_info: Option<Av1TimingInfo>,
     pub decoder_model_info_present_flag: bool,
@@ -945,10 +979,10 @@ pub struct Av1FilmGrainInfo {
 }
 
 /// AV1 `tile_info( )` for one frame (`StdVideoDecodeAV1TileInfo` mirror):
-/// per-tile superblock extents and MI starts, trimmed to the signalled tile
-/// grid (`mi_*_starts` keep the parser's sentinel entry at index
+/// per-tile superblock extents and MI starts. Only the signalled grid is
+/// active (`mi_*_starts` keep the parser's sentinel entry at index
 /// `tile_cols`/`tile_rows`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Av1TileInfo {
     pub uniform_tile_spacing_flag: bool,
     pub tile_cols: u32,
@@ -957,10 +991,10 @@ pub struct Av1TileInfo {
     pub tile_rows_log2: u32,
     pub tile_size_bytes: u32,
     pub context_update_tile_id: u32,
-    pub width_in_sbs_minus_1: Vec<u32>,
-    pub height_in_sbs_minus_1: Vec<u32>,
-    pub mi_col_starts: Vec<u32>,
-    pub mi_row_starts: Vec<u32>,
+    pub width_in_sbs_minus_1: [u32; 64],
+    pub height_in_sbs_minus_1: [u32; 64],
+    pub mi_col_starts: [u32; 65],
+    pub mi_row_starts: [u32; 65],
 }
 
 /// One AV1 tile's byte range and MI extent inside its access unit (the range
@@ -989,7 +1023,7 @@ pub struct Av1TileGroupInfo {
     pub tile_start_and_end_present_flag: bool,
     pub tg_start: u32,
     pub tg_end: u32,
-    pub tiles: Vec<Av1TileRange>,
+    pub tiles: SmallVec<[Av1TileRange; 1]>,
 }
 
 /// The per-picture AV1 frame-header fields a hardware session mirrors
@@ -1114,6 +1148,16 @@ pub struct Av1FrameInfo {
     pub film_grain: Av1FilmGrainInfo,
 }
 
+impl Av1FrameInfo {
+    /// Only a coded keyframe replacing the entire DPB can recover after a
+    /// dropped reference. Hidden keyframes can refresh a subset of slots.
+    pub fn is_recovery_point(&self) -> bool {
+        !self.show_existing_frame
+            && self.frame_type == Av1FrameType::KeyFrame
+            && self.refresh_frame_flags == 0xff
+    }
+}
+
 /// Everything parsed from one AV1 coded picture: the sequence parameters in
 /// force, the frame-header fields, every tile group with per-tile ranges,
 /// and `slice_ranges` — the tile-group OBU byte ranges in the access unit a
@@ -1125,12 +1169,13 @@ pub struct Av1PictureInfo {
     /// Active sequence parameters (cloned from the parser's cache).
     pub params: Av1SeqParams,
     pub frame: Av1FrameInfo,
-    pub tile_groups: Vec<Av1TileGroupInfo>,
+    /// One group with one tile is common. Larger grids and split groups
+    /// spill independently, without a second limit on legal tile counts.
+    pub tile_groups: SmallVec<[Av1TileGroupInfo; 1]>,
     /// Tile-group OBU byte ranges in the AU, in order (mirrors
     /// `tile_groups[i].obu_range` for submit-buffer slicing).
-    pub slice_ranges: Vec<Range<usize>>,
-    /// Dynamic HDR metadata. AV1 metadata-OBU extraction has not landed
-    /// (see `av1.rs` header); always the default for now, never guessed.
+    pub slice_ranges: SmallVec<[Range<usize>; 1]>,
+    /// Dynamic HDR metadata from the AV1 metadata OBUs preceding this picture.
     pub sei: crate::native_decode::SeiMetadata,
 }
 

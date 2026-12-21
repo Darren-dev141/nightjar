@@ -505,8 +505,8 @@ fn h264_surface_reuse_obeys_both_dpb_marking_and_presenter_leases() {
     for sample in &clip.samples[1..] {
         let info = parser.parse_access_unit(Codec::H264, sample).unwrap();
         let next = dpb.prepare(&pool, &surfaces, &info).unwrap();
-        assert_eq!(next.refs, [previous]);
-        assert_eq!(next.list0, [previous]);
+        assert_eq!(next.refs.as_slice(), [previous]);
+        assert_eq!(next.list0.as_slice(), [previous]);
         assert_ne!(next.target, idr.target);
         assert_ne!(next.curr.surface, previous.surface);
         assert_eq!(next.curr.frame_idx, info.frame_num);

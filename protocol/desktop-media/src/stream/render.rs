@@ -1108,8 +1108,8 @@ impl Streaming {
             }
             // Only a picture on the screen counts as the stream's video (`has_picture`, the
             // no-video watchdog, `video_started`). A refused `skipped_picture` was already
-            // uploaded into `self.texture` / `direct_planes` / `held`, so retrying it must not
-            // re-consume its `GpuPlanes` `Lease` or `Picture::Taken` unless the texture was destroyed.
+            // uploaded into `self.texture` / `direct_planes` / `held`. After a texture reset,
+            // only a picture that still owns its source can be uploaded again.
             if p.uploaded && self.uploaded_epoch != self.texture.destroy_epoch() {
                 p.uploaded = false;
             }

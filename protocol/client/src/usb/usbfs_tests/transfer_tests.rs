@@ -372,8 +372,17 @@ fn composite_controller_resolves_endpoint_type_by_active_config_and_alt_setting(
         m.drivers.clear();
     }
     let device = Arc::new(UsbfsDevice::open(kernel.clone(), PATH).unwrap());
-    assert_eq!(device.kind_of(0x81), URB_BULK);
-    assert_eq!(device.kind_of(0x82), URB_INTERRUPT);
+    let kind_of = |address| {
+        device
+            .inner
+            .state()
+            .kind_of(&device.inner.descriptors, address)
+    };
+    assert_eq!(kind_of(0x81), URB_BULK);
+    assert_eq!(kind_of(0x82), URB_INTERRUPT);
+    assert_eq!(kind_of(0x02), URB_BULK);
+    assert_eq!(kind_of(0x92), URB_BULK);
+    assert_eq!(kind_of(0x82), URB_INTERRUPT);
 
     let (tunnel, mut driver) = pipe();
     let serving = device.clone();
@@ -390,7 +399,7 @@ fn composite_controller_resolves_endpoint_type_by_active_config_and_alt_setting(
         &[],
     );
     assert_eq!(status_of(&driver.reply(false).0), (set_alt, 0));
-    assert_eq!(device.kind_of(0x82), URB_BULK);
+    assert_eq!(kind_of(0x82), URB_BULK);
 
     // Port reset clears active alternate settings back to alt 0.
     let reset = driver.submit(
@@ -402,13 +411,50 @@ fn composite_controller_resolves_endpoint_type_by_active_config_and_alt_setting(
         &[],
     );
     assert_eq!(status_of(&driver.reply(false).0), (reset, 0));
-    assert_eq!(device.kind_of(0x82), URB_INTERRUPT);
+    assert_eq!(kind_of(0x82), URB_INTERRUPT);
 
     // Switching to config 2 updates active configuration so 0x81 resolves as Interrupt.
     let set_cfg = driver.submit(0, wire::DIR_OUT, 0, setup(0x00, 9, 2, 0), &[], &[]);
     assert_eq!(status_of(&driver.reply(false).0), (set_cfg, 0));
-    assert_eq!(device.kind_of(0x81), URB_INTERRUPT);
+    assert_eq!(kind_of(0x81), URB_INTERRUPT);
 
     drop(driver);
     served.join().unwrap().unwrap();
+}
+
+#[test]
+fn only_reaped_plain_urbs_are_reused_and_their_headers_are_cleared() {
+    let kernel = FakeKernel::new();
+    let device = Arc::new(UsbfsDevice::open(kernel.clone(), PATH).unwrap());
+    let (tunnel, mut driver) = pipe();
+    let serving = device.clone();
+    let served = std::thread::spawn(move || serve(tunnel, serving));
+    driver.import("1-5").unwrap();
+
+    let first = driver.submit(2, wire::DIR_IN, 8, [0; 8], &[], &[]);
+    kernel.wait_parked(1);
+    let address = kernel.machine().parked[0];
+    assert!(device.inner.state().spare_urbs.is_empty());
+    kernel.push_report(&[1, 2]);
+    assert_eq!(status_of(&driver.reply(true).0), (first, 0));
+    {
+        let state = device.inner.state();
+        assert_eq!(state.spare_urbs.len(), 1);
+        let spare = &state.spare_urbs[0];
+        assert_eq!(spare.as_ptr() as usize, address);
+        assert!(spare.urb().buffer.is_null());
+        assert_eq!(spare.urb().actual_length, 0);
+        assert_eq!(spare.urb().usercontext, 0);
+    }
+    let second = driver.submit(1, wire::DIR_IN, 2, [0; 8], &[], &[]);
+    kernel.wait_parked(1);
+    assert_eq!(kernel.machine().parked, [address]);
+    assert!(device.inner.state().spare_urbs.is_empty());
+    let out = driver.submit(1, wire::DIR_OUT, 2, [0; 8], &[3, 4], &[]);
+    assert_eq!(status_of(&driver.reply(false).0), (out, 0));
+    let (header, bytes, _) = driver.reply(true);
+    assert_eq!((status_of(&header), bytes), ((second, 0), vec![3, 4]));
+    drop(driver);
+    served.join().unwrap().unwrap();
+    assert!(device.inner.state().spare_urbs.is_empty());
 }

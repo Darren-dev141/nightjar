@@ -15,7 +15,7 @@ use nightjar_core::video::FrameType;
 use super::{Shared, lock};
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
 use crate::native_decode::{
-    Av1FrameType, Av1Parser, Av1PictureInfo, HevcPictureInfo, ParseError, PictureInfo, SeiMetadata,
+    Av1Parser, Av1PictureInfo, HevcPictureInfo, ParseError, PictureInfo, SeiMetadata,
 };
 use crate::native_decode::{Codec, HevcParser, Parser};
 
@@ -301,7 +301,6 @@ unsafe impl Send for SendAv1Parser {}
 /// One parsed access unit, codec-shaped as its parser produced it. Variants are boxed because
 /// the info types are multi-kilobyte and only one codec is live per stream.
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
-#[derive(Clone)]
 pub(super) enum Parsed {
     H264(Box<PictureInfo>),
     Hevc(Box<HevcPictureInfo>),
@@ -341,18 +340,18 @@ impl AllCodecParsers {
         &mut self,
         codec: Codec,
         data: &[u8],
-    ) -> Result<Vec<Parsed>, ParseError> {
+    ) -> Result<smallvec::SmallVec<[Parsed; 1]>, ParseError> {
         match codec {
             Codec::H264 => self
                 .h264
                 .0
                 .parse_access_unit(Codec::H264, data)
-                .map(|info| vec![Parsed::H264(Box::new(info))]),
+                .map(|info| smallvec::smallvec![Parsed::H264(Box::new(info))]),
             Codec::Hevc => self
                 .hevc
                 .0
                 .parse_access_unit(data)
-                .map(|info| vec![Parsed::Hevc(Box::new(info))]),
+                .map(|info| smallvec::smallvec![Parsed::Hevc(Box::new(info))]),
             Codec::Av1 => self.av1.0.parse_access_unit_multi(data).map(|infos| {
                 infos
                     .into_iter()
@@ -517,23 +516,24 @@ pub(super) fn parsed_centred_chroma(parsed: &Parsed) -> bool {
     }
 }
 
-/// Whether this access unit may open a fresh session: the parsed picture is an independently
-/// decodable keyframe for its codec (H.264/HEVC `is_idr`, coded AV1 `KeyFrame` — never a
-/// `show_existing_frame` keyframe that depends on prior DPB state), or the host signalled
-/// `FrameType::Idr` on a non-show-existing picture.
+/// H.264 and HEVC accept the host's IDR indication. AV1 may pack
+/// dependent pictures in the same access unit, so check the picture itself.
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
 pub(super) fn parsed_is_keyframe(parsed: &Parsed, frame_type: FrameType) -> bool {
-    if let Parsed::Av1(info) = parsed
-        && info.frame.show_existing_frame
-    {
-        return false;
+    match parsed {
+        Parsed::H264(info) => info.is_idr || frame_type == FrameType::Idr,
+        Parsed::Hevc(info) => info.is_idr || frame_type == FrameType::Idr,
+        Parsed::Av1(info) => info.frame.is_recovery_point(),
     }
-    frame_type == FrameType::Idr
-        || match parsed {
-            Parsed::H264(info) => info.is_idr,
-            Parsed::Hevc(info) => info.is_idr,
-            Parsed::Av1(info) => info.frame.frame_type == Av1FrameType::KeyFrame,
-        }
+}
+
+/// A later keyframe cannot repair leading pictures that would be submitted
+/// against stale reference slots while recovering from a dropped access unit.
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
+pub(super) fn starts_with_keyframe(pictures: &[Parsed], frame_type: FrameType) -> bool {
+    pictures
+        .first()
+        .is_some_and(|parsed| parsed_is_keyframe(parsed, frame_type))
 }
 
 /// Dynamic HDR SEI/RPU metadata carried by a parsed access unit.
@@ -1041,7 +1041,14 @@ mod tests {
         let key = av1_parser
             .parse_access_unit(&av1[0])
             .expect("first AV1 AU parses");
-        assert_eq!(key.frame.frame_type, Av1FrameType::KeyFrame);
+        assert!(key.frame.is_recovery_point());
+        let mut partial = key.clone();
+        partial.frame.show_frame = false;
+        partial.frame.refresh_frame_flags = 4;
+        assert!(!parsed_is_keyframe(
+            &Parsed::Av1(Box::new(partial)),
+            FrameType::Idr
+        ));
         let parsed = Parsed::Av1(Box::new(key));
         assert!(
             parsed_is_keyframe(&parsed, FrameType::P),
@@ -1050,10 +1057,10 @@ mod tests {
         let inter = av1_parser
             .parse_access_unit(&av1[1])
             .expect("second AV1 AU parses");
-        assert!(
-            !parsed_is_keyframe(&Parsed::Av1(Box::new(inter)), FrameType::P),
-            "an AV1 inter frame is no keyframe (host marking still counts above)"
-        );
+        let mut mixed = [Parsed::Av1(Box::new(inter)), parsed];
+        assert!(!starts_with_keyframe(&mixed, FrameType::Idr));
+        mixed.reverse();
+        assert!(starts_with_keyframe(&mixed, FrameType::P));
     }
 
     #[test]

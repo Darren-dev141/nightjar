@@ -320,15 +320,26 @@ impl Sc26Worker {
             return;
         }
         let mut outbox = self.shared.outbox.lock().unwrap_or_else(|p| p.into_inner());
-        while let Some(ev) = outbox.events.pop_front() {
-            if matches!(ev, WorkerEvent::Input { .. }) {
-                outbox.input_count = outbox.input_count.saturating_sub(1);
-            }
-            if ev.epoch() == epoch {
-                into.push_back(ev);
-            }
+        let swap = into.is_empty();
+        if swap {
+            // In the steady state hand off the whole batch and return the
+            // consumer's empty buffer. Filter stale epochs after unlocking.
+            std::mem::swap(into, &mut outbox.events);
+        } else {
+            // A scan can defer a prefix. Preserve it and append in FIFO order.
+            into.extend(
+                outbox
+                    .events
+                    .drain(..)
+                    .filter(|event| event.epoch() == epoch),
+            );
         }
+        outbox.input_count = 0;
         self.shared.has_events.store(false, Ordering::Release);
+        drop(outbox);
+        if swap {
+            into.retain(|event| event.epoch() == epoch);
+        }
     }
 
     pub(super) fn shutdown(&mut self) {
@@ -1123,5 +1134,44 @@ fn run_sc26_worker(
                 drop(shared.inbox_wake.wait_timeout(inbox, wait));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod outbox_tests {
+    use super::*;
+
+    #[test]
+    fn batch_handoff_preserves_staged_prefix_and_filters_only_new_epochs() {
+        let worker = Sc26Worker {
+            shared: Arc::new(WorkerShared::default()),
+            thread: None,
+        };
+        let input = |epoch, path: &str| WorkerEvent::Input {
+            epoch,
+            path: Arc::from(path),
+            decoded: InputReport::default(),
+            at: Instant::now(),
+        };
+        let mut staged = VecDeque::new();
+        push_worker_event(&worker.shared, input(1, "old"));
+        push_worker_event(&worker.shared, input(2, "first"));
+        worker.drain_events(2, &mut staged);
+        assert_eq!(staged.len(), 1);
+        assert!(!worker.has_events());
+        assert_eq!(worker.shared.outbox.lock().unwrap().input_count, 0);
+
+        push_worker_event(&worker.shared, input(2, "stale"));
+        push_worker_event(&worker.shared, input(3, "next"));
+        worker.drain_events(3, &mut staged);
+        let paths: Vec<_> = staged
+            .iter()
+            .map(|event| match event {
+                WorkerEvent::Input { path, .. } => &**path,
+                _ => panic!("unexpected event"),
+            })
+            .collect();
+        assert_eq!(paths, ["first", "next"]);
+        assert!(!worker.has_events());
     }
 }

@@ -33,7 +33,7 @@ public class EchoDirectAudioTest {
 
         @Override long submitDirectNativeAudio(long handle, long pcmPtr, int frames, int pendingMs,
                                                int reserveFrames, int lateBoundMs, int trimAfterMs,
-                                               boolean wantEchoMs, boolean needsFallback) {
+                                               boolean wantEchoMs, boolean needsFallback, float gain) {
             submitCalls++;
             lastWantEchoMs = wantEchoMs;
             if (pendingMs >= 100) {

@@ -57,7 +57,7 @@ float3 bt2020SdrToLinear709(float3 v) {
                   dot(lin, float3(-0.018151, -0.100579, 1.118730)));
 }
 
-float3 linearRgb(float3 yuv) {
+float3 rgbCode(float3 yuv) {
     float maximum = tenBit != 0 ? 1023 : 255;
     float factor = tenBit != 0 ? 4 : 1;
     float y = (yuv.x - (fullRange != 0 ? 0 : 16 * factor)) / (fullRange != 0 ? maximum : 219 * factor);
@@ -66,20 +66,23 @@ float3 linearRgb(float3 yuv) {
                colorMatrix == 0 ? float3(0.299, 0.587, 0.114) : float3(0.2126, 0.7152, 0.0722);
     float r = y + 2 * (1 - k.r) * uv.y;
     float b = y + 2 * (1 - k.b) * uv.x;
-    float3 rgb = float3(r, (y - k.r * r - k.b * b) / k.g, b);
+    return saturate(float3(r, (y - k.r * r - k.b * b) / k.g, b));
+}
+
+float3 linearRgb(float3 yuv) {
+    float3 rgb = rgbCode(yuv);
     if (hdr == 0) {
-        rgb = saturate(rgb);
         if (colorMatrix == 2) return bt2020SdrToLinear709(rgb);
         return lerp(pow((rgb + 0.055) / 1.055, 2.4), rgb / 12.92, step(rgb, 0.04045));
     }
-    float3 p = pow(saturate(rgb), 32.0 / 2523.0);
+    float3 p = pow(rgb, 32.0 / 2523.0);
     rgb = pow(max(p - 3424.0 / 4096.0, 0) / max(2413.0 / 128.0 - 2392.0 / 128.0 * p, 0.000001), 16384.0 / 2610.0) * (125 / sdrWhite);
     return float3(dot(rgb, float3(1.660491, -0.587641, -0.072850)),
                   dot(rgb, float3(-0.124550, 1.132900, -0.008349)),
                   dot(rgb, float3(-0.018151, -0.100579, 1.118730)));
 }
 
-float3 reconstruct(uint2 p) {
+float3 unpackYuv(uint2 p) {
     float2 uv;
     if (packing == 2) {
         float2 base = readUV(p / 2);
@@ -88,13 +91,17 @@ float3 reconstruct(uint2 p) {
                          readY(uint2(paddedWidth / 2 + p.x / 2, paddedHeight + p.y)));
         } else if ((p.y & 1) != 0) {
             uv = readUV(uint2(p.x / 2, paddedHeight / 2 + p.y / 2));
-        } else return linearRgb(float3(readY(p), base));
+        } else return float3(readY(p), base);
         uv = clamp(base + 2 * (uv - (tenBit != 0 ? 512 : 128)), 0, tenBit != 0 ? 1023 : 255);
     }
     else if ((p.x & 1) == 0) uv = readUV(uint2(p.x / 2, p.y));
     else uv = float2(readY(uint2(p.x / 2, paddedHeight + p.y)),
                      readY(uint2(paddedWidth / 2 + p.x / 2, paddedHeight + p.y)));
-    return linearRgb(float3(readY(p), uv));
+    return float3(readY(p), uv);
+}
+
+float3 reconstruct(uint2 p) {
+    return linearRgb(unpackYuv(p));
 }
 
 float4 fragment(float4 position : SV_Position) : SV_Target {
@@ -146,16 +153,22 @@ float4 present(float4 position : SV_Position) : SV_Target {
     }
     float2 at = clamp(q - 0.5, 0, float2(width - 1, height - 1));
     uint2 p = uint2(at);
+    bool scaled = destination.z != width || destination.w != height || (warped && !frameWarpFlat());
     float3 rgb;
-    if (destination.z != width || destination.w != height || (warped && !frameWarpFlat())) {
-        float2 weight = frac(at);
-        rgb = lerp(reconstructRow(p, weight.x),
-                   reconstructRow(uint2(p.x, min(p.y + 1, height - 1)), weight.x), weight.y);
-    } else rgb = reconstruct(p);
-    rgb *= colorScale;
-    if (linearOutput == 0) {
-        rgb = saturate(lerp(1.055 * pow(abs(rgb), 1.0 / 2.4) - 0.055,
-                            rgb * 12.92, step(rgb, 0.0031308)));
+    // The four samples of a scaled picture must still be mixed in linear light.
+    [branch] if (!scaled && linearOutput == 0 && colorScale == 1 && hdr == 0 && colorMatrix != 2) {
+        rgb = rgbCode(unpackYuv(p));
+    } else {
+        if (scaled) {
+            float2 weight = frac(at);
+            rgb = lerp(reconstructRow(p, weight.x),
+                       reconstructRow(uint2(p.x, min(p.y + 1, height - 1)), weight.x), weight.y);
+        } else rgb = reconstruct(p);
+        rgb *= colorScale;
+        if (linearOutput == 0) {
+            rgb = saturate(lerp(1.055 * pow(abs(rgb), 1.0 / 2.4) - 0.055,
+                                rgb * 12.92, step(rgb, 0.0031308)));
+        }
     }
     rgb *= fade;
     if (linearOutput == 0 && tenBit != 0) {

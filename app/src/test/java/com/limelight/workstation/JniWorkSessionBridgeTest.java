@@ -1590,6 +1590,62 @@ public class JniWorkSessionBridgeTest {
         assertEquals(0, nativeBridge.closeCount);
     }
 
+    @Test public void identicalPollReusesSurfacesUntilTheProjectionOrAttachmentChanges() throws Exception {
+        RecordingNative nativeBridge = new RecordingNative();
+        nativeBridge.surfacesReply = "{\"ok\":" + SNAPSHOT_WITH_SURFACES + "}";
+        JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge);
+        assertTrue(bridge.attach(ticket(), new byte[]{1}));
+        List<WorkSessionBridge.Surface> original = bridge.pollSurfaces();
+        assertEquals(2, original.size());
+        nativeBridge.surfacesReply = new String(nativeBridge.surfacesReply);
+        assertTrue(original == bridge.pollSurfaces());
+        nativeBridge.surfacesReply = nativeBridge.surfacesReply.replace("\"focused\":true", "\"focused\":false");
+        assertFalse(bridge.pollSurfaces().get(0).focused);
+        List<WorkSessionBridge.Surface> changed = bridge.pollSurfaces();
+        assertFalse(original == changed);
+        bridge.detach();
+        assertTrue(bridge.attach(ticket(), new byte[]{1}));
+        assertFalse(changed == bridge.pollSurfaces());
+    }
+
+    @Test public void teardownDuringMediaDrainDiscardsAudioAndClearsBorrowedVideo() throws Exception {
+        RecordingNative nativeBridge = new RecordingNative();
+        JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge);
+        assertTrue(bridge.attach(ticket(), new byte[]{1}));
+        nativeBridge.drainVideoStatus = JniWorkSessionBridge.VIDEO_DRAIN_OK;
+        nativeBridge.drainVideoMeta = new long[]{7, 9, 1, 1280, 720, 1, 1, 1, 1, 5};
+        assertNotNull(bridge.pollVideoFrame());
+        byte[] video = nativeBridge.drainedVideo;
+        nativeBridge.drainAudioReply = (1_000_000L << 16) | 4L;
+        nativeBridge.onDrainAudio = bridge::detach;
+        assertNull(bridge.pollAudioBlockWithDeadline());
+        assertArrayEquals(new byte[5], video);
+        for (short sample : nativeBridge.drainedAudio) assertEquals(0, sample);
+    }
+
+    @Test public void emptyDrainClearsTheWholePendingRangeEvenAfterAShorterFrame() throws Exception {
+        RecordingNative nativeBridge = new RecordingNative();
+        JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge);
+        assertTrue(bridge.attach(ticket(), new byte[]{1}));
+        nativeBridge.drainVideoStatus = JniWorkSessionBridge.VIDEO_DRAIN_OK;
+        nativeBridge.drainVideoMeta = new long[]{7, 9, 1, 1280, 720, 1, 1, 1, 1, 5};
+        nativeBridge.drainVideoPayload = new byte[]{1, 2, 3, 4, 5};
+        assertNotNull(bridge.pollVideoFrame());
+        byte[] buffer = nativeBridge.drainedVideo;
+        nativeBridge.drainVideoPayload = new byte[]{6, 7};
+        nativeBridge.drainVideoMeta[JniWorkSessionBridge.VIDEO_META_LENGTH] = 2;
+        assertNotNull(bridge.pollVideoFrame());
+        nativeBridge.drainVideoStatus = JniWorkSessionBridge.VIDEO_DRAIN_EMPTY;
+        assertNull(bridge.pollVideoFrame());
+        assertTrue(Arrays.equals(new byte[5], buffer));
+        assertNull(bridge.pollVideoFrame());
+        // A failed native write has no trustworthy length, even after an empty poll.
+        Arrays.fill(buffer, (byte) 99);
+        nativeBridge.drainVideoStatus = JniWorkSessionBridge.VIDEO_DRAIN_ERROR;
+        assertNull(bridge.pollVideoFrame());
+        assertTrue(Arrays.equals(new byte[5], buffer));
+    }
+
     @Test public void videoBufferIsZeroedOnNeedBufferNonOkAndDetachAndRefusedInputIsRateLimited()
             throws Exception {
         RecordingNative nativeBridge = new RecordingNative();

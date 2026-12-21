@@ -3,6 +3,7 @@
 //! can join the row with the host's own record. A column is empty where its source is missing.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::fmt::Write as _;
 
 use crate::session;
 use rubylight_protocol::control::{HostTiming, HostTimingExtra};
@@ -25,10 +26,6 @@ pub fn rtp_host_us(rtp_timestamp: u32) -> u64 {
     u64::from(rtp_timestamp) * 1000 / 90
 }
 
-fn field(value: Option<u64>) -> String {
-    value.map_or_else(String::new, |v| v.to_string())
-}
-
 /// The nine fields (no leading comma). The stamps come from the frame's extended report:
 /// acquired is the capture present plus `capture_us`, submitted that plus the record's
 /// `queue_us`, encoded `encode_us` later, last sent the capture present plus `host_us` and first
@@ -38,6 +35,17 @@ pub fn columns(
     report: Option<&(HostTiming, Option<HostTimingExtra>)>,
     clock: Option<(i64, i64)>,
 ) -> String {
+    let mut out = String::with_capacity(128);
+    write_columns(&mut out, rtp_timestamp, report, clock);
+    out
+}
+
+fn write_columns(
+    out: &mut String,
+    rtp_timestamp: u32,
+    report: Option<&(HostTiming, Option<HostTimingExtra>)>,
+    clock: Option<(i64, i64)>,
+) {
     let mut stamps = [None; 6];
     if let Some((timing, Some(extra))) = report {
         let present = extra.presented_at_us;
@@ -52,16 +60,17 @@ pub fn columns(
             last_sent,
         ];
     }
-    let mut out = field(Some(rtp_host_us(rtp_timestamp)));
+    write!(out, "{}", rtp_host_us(rtp_timestamp)).unwrap();
     for stamp in stamps {
         out.push(',');
-        out.push_str(&field(stamp));
+        if let Some(value) = stamp {
+            write!(out, "{value}").unwrap();
+        }
     }
     match clock {
-        Some((offset, rtt)) => out.push_str(&format!(",{offset},{rtt}")),
+        Some((offset, rtt)) => write!(out, ",{offset},{rtt}").unwrap(),
         None => out.push_str(",,"),
     }
-    out
 }
 
 /// A row waiting for its report.
@@ -105,18 +114,28 @@ impl Record {
         self.pending.push_back(row);
     }
 
+    /// Append the host columns for one due row and consume its report. Callers
+    /// retaining typed rows can reuse a single output buffer across frames.
+    pub fn write_host_columns(
+        &mut self,
+        out: &mut String,
+        number: u32,
+        rtp: u32,
+        clock: Option<(i64, i64)>,
+    ) {
+        let report = self.reports.remove(&number);
+        write_columns(out, rtp, report.as_ref(), clock);
+    }
+
     /// Complete rows (with their host columns) whose wait is over at `now_us`; all of them when
     /// `now_us` is `u64::MAX`.
     pub fn take_due(&mut self, now_us: u64) -> Vec<String> {
         let mut rows = Vec::new();
         while self.pending.front().is_some_and(|row| row.due_us <= now_us) {
-            let row = self.pending.pop_front().expect("front row");
-            let report = self.reports.remove(&row.number);
-            rows.push(format!(
-                "{},{}",
-                row.line,
-                columns(row.rtp_timestamp, report.as_ref(), row.clock)
-            ));
+            let mut row = self.pending.pop_front().expect("front row");
+            row.line.push(',');
+            self.write_host_columns(&mut row.line, row.number, row.rtp_timestamp, row.clock);
+            rows.push(row.line);
         }
         rows
     }

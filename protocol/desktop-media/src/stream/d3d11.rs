@@ -649,6 +649,15 @@ impl PlanesPass {
         }
     }
 
+    /// Simulate an overdue submission in the CPU watchdog only.
+    #[cfg(test)]
+    pub(super) fn age_decode_watchdog(&mut self, deadline: std::time::Duration) {
+        let past = std::time::Instant::now() - deadline - std::time::Duration::from_secs(1);
+        self.decode_watchdog.clear();
+        self.decode_watchdog
+            .check_and_track(0, u64::MAX - 1, deadline, past);
+    }
+
     fn views(
         &mut self,
         planes: &std::sync::Arc<Planes>,

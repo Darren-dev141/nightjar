@@ -249,14 +249,20 @@ pub fn av1_metadata_obu_sei(payload: &[u8]) -> SeiMetadata {
         // Only METADATA_TYPE_ITUT_T35 carries HDR10+ or Dolby Vision RPUs.
         return SeiMetadata::default();
     }
-    let mut found = SeiMetadata::default();
-    if let Some(peak) = hdr10_plus_peak_from_t35(&mut RbspReader::raw(rest), rest.len() * 8) {
-        found.hdr10_plus_peak = Some(peak);
+    match rest {
+        [0xB5, 0, 0x3C, ..] => SeiMetadata {
+            hdr10_plus_peak: hdr10_plus_peak_from_t35(
+                &mut RbspReader::raw(rest),
+                rest.len().saturating_mul(8),
+            ),
+            dolby_vision: None,
+        },
+        [0xB5, 0, 0x3B, ..] => SeiMetadata {
+            hdr10_plus_peak: None,
+            dolby_vision: dolby_vision_from_av1_t35(rest),
+        },
+        _ => SeiMetadata::default(),
     }
-    if let Some(dovi) = dolby_vision_from_av1_t35(rest) {
-        found.dolby_vision = Some(dovi);
-    }
-    found
 }
 
 fn read_leb128(data: &[u8]) -> Option<(u64, &[u8])> {
@@ -323,11 +329,15 @@ pub fn dolby_vision_from_av1_t35(t35: &[u8]) -> Option<DolbyVisionRaw> {
             return None;
         }
         if payload_id == 256 {
-            let mut rpu_bytes = Vec::with_capacity(payload_size);
-            for _ in 0..payload_size {
-                rpu_bytes.push(reader.bits(8)? as u8);
-            }
-            return dolby_vision_from_rpu_body(&mut RbspReader::raw(&rpu_bytes));
+            // The RPU starts at the current *bit*, not necessarily a byte boundary.
+            // Keep the remaining bits of cur and only the bytes the RPU spans.
+            // Its alignment is relative to that start, and the last physical byte
+            // can include up to seven bits belonging to the next EMDF record.
+            reader.data = reader.data.get(reader.pos..)?.get(..payload_size)?;
+            reader.pos = 0;
+            reader.consumed = 0;
+            let rpu = dolby_vision_from_rpu_body(&mut reader)?;
+            return (reader.consumed <= payload_size * 8).then_some(rpu);
         }
         reader.skip(payload_size.checked_mul(8)?)?;
     }
@@ -477,7 +487,7 @@ fn dolby_vision_from_rpu_body(reader: &mut RbspReader<'_>) -> Option<DolbyVision
         if num_ext_blocks > 64 {
             return None; // bounded walk
         }
-        reader.align();
+        reader.skip((8 - reader.consumed % 8) % 8)?;
         for _ in 0..num_ext_blocks {
             let block_len = reader.ue()? as usize;
             let level = reader.bits(8)?;
@@ -630,10 +640,17 @@ impl<'a> RbspReader<'a> {
             remaining -= take as usize;
             self.consumed += take as usize;
         }
-        while remaining >= 8 {
-            self.fetch_byte()?;
-            remaining -= 8;
-            self.consumed += 8;
+        if self.unescape {
+            while remaining >= 8 {
+                self.fetch_byte()?;
+                remaining -= 8;
+                self.consumed += 8;
+            }
+        } else {
+            // Raw OBU data cannot contain Annex B emulation-prevention bytes.
+            self.pos += remaining / 8;
+            self.consumed += remaining & !7;
+            remaining %= 8;
         }
         if remaining > 0 {
             self.cur = self.fetch_byte()?;
@@ -641,11 +658,6 @@ impl<'a> RbspReader<'a> {
             self.consumed += remaining;
         }
         Some(())
-    }
-
-    pub(crate) fn align(&mut self) {
-        self.consumed += self.left as usize;
-        self.left = 0;
     }
 
     pub(crate) fn ue(&mut self) -> Option<u32> {
@@ -991,6 +1003,23 @@ mod tests {
         w.write_bits(3500, 12); // L1 max_pq
         w.align();
         w.bytes
+    }
+
+    #[test]
+    fn unaligned_emdf_does_not_consume_the_following_record() {
+        let obu = include_bytes!("../../tests/fixtures/dovi-101-rpu.bin");
+        let mut t35 = obu[4..].to_vec();
+        assert_eq!(
+            dolby_vision_from_av1_t35(&t35).unwrap().l1_max_pq,
+            Some(3079)
+        );
+        // The size in this EMDF fixture occupies body bits 27..35. The RPU starts
+        // four bits into the next byte. Keep all physical bytes after the size field.
+        for declared in [0u8, 1, 12, 144, 255] {
+            t35[10] = (t35[10] & 0xe0) | (declared >> 3);
+            t35[11] = (t35[11] & 0x1f) | (declared << 5);
+            assert_eq!(dolby_vision_from_av1_t35(&t35), None, "size {declared}");
+        }
     }
 
     #[test]

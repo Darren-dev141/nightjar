@@ -1,4 +1,4 @@
-//! Fast GF(2^16) Leopard-RS decoder and [`Engine`] implementation for [`super::Gf16Decoder`].
+//! GF(2^16) Leopard-RS engine for [`super::Gf16Encoder`] and [`super::Gf16Decoder`].
 //!
 //! Eliminates the dominant bottlenecks of `reed_solomon_simd::ReedSolomonDecoder`:
 //! 1. **Folded truncated `eval_poly`**: uses Kronecker factorization of the 65,536-point
@@ -21,7 +21,7 @@ use reed_solomon_simd::engine::{
 };
 use reed_solomon_simd::rate::{DefaultRateDecoder, RateDecoder};
 
-use crate::fec::FecError;
+use super::FecError;
 
 #[inline(always)]
 fn add_mod(x: GfElement, y: GfElement) -> GfElement {
@@ -2461,7 +2461,7 @@ mod x86 {
     }
 }
 
-/// Fast runtime-dispatched [`Engine`] used for fallback / LowRate paths.
+/// Runtime-dispatched [`Engine`] for encoding and the general decoder.
 pub(super) struct FastGf16Engine(Backend);
 
 enum Backend {
@@ -2481,20 +2481,19 @@ enum Backend {
 }
 
 impl FastGf16Engine {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(allow_gfni: bool) -> Self {
+        #[cfg(not(target_arch = "x86_64"))]
+        let _ = allow_gfni;
         #[cfg(target_arch = "x86_64")]
-        {
-            if is_x86_feature_detected!("avx512f")
-                && is_x86_feature_detected!("avx512vl")
-                && is_x86_feature_detected!("gfni")
-            {
+        if allow_gfni && is_x86_feature_detected!("gfni") {
+            if is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512vl") {
                 return Self(Backend::Avx512VlGfni {
                     tables: x86::gfni_tables(),
                     exp: &tables::get_exp_log().exp,
                     skew: tables::get_skew(),
                 });
             }
-            if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("gfni") {
+            if is_x86_feature_detected!("avx2") {
                 return Self(Backend::Avx2Gfni {
                     tables: x86::gfni_tables(),
                     exp: &tables::get_exp_log().exp,
@@ -2741,7 +2740,7 @@ impl FastGf16DecoderState {
                     data.len(),
                     parity_count,
                     shard_bytes,
-                    FastGf16Engine::new(),
+                    FastGf16Engine::new(true),
                     None,
                 )
                 .map_err(failed)?,
@@ -2859,7 +2858,7 @@ impl FastGf16DecoderState {
                     data_shards,
                     parity_shards,
                     shard_bytes,
-                    FastGf16Engine::new(),
+                    FastGf16Engine::new(true),
                     None,
                 )
                 .map_err(failed)?,
@@ -2895,6 +2894,11 @@ mod tests {
     use reed_solomon_simd::ReedSolomonEncoder;
     use reed_solomon_simd::engine::GF_MODULUS;
 
+    #[test]
+    fn disabled_gfni_always_selects_the_standard_engine() {
+        assert!(matches!(FastGf16Engine::new(false).0, Backend::Fallback(_)));
+    }
+
     fn mod_65535(v: GfElement) -> GfElement {
         if v == GF_MODULUS { 0 } else { v }
     }
@@ -2929,7 +2933,7 @@ mod tests {
 
     #[test]
     fn engine_mul_fft_ifft_bit_exact_with_default_engine() {
-        let fast = FastGf16Engine::new();
+        let fast = FastGf16Engine::new(true);
         let reference = DefaultEngine::new();
 
         for &log_m in &[0u16, 1, 2, 7, 255, 1024, 12345, 32768, 65534, GF_MODULUS] {

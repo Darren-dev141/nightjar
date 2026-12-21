@@ -83,6 +83,94 @@ pub(super) fn frame_kind(
     }
 }
 
+/// Software H.264 and HEVC copy the picture before the next decoder call.
+/// Keep a bounded set of pixel buffers. Each private header becomes writable
+/// again once the presenter releases all references to the same planes.
+pub(super) struct PlanarFrames {
+    frames: std::sync::Arc<FramePool>,
+    pixels: Vec<Frame>,
+    limit: usize,
+    shape: (c_int, c_int, c_int),
+}
+
+impl PlanarFrames {
+    pub(super) fn new(frames: std::sync::Arc<FramePool>) -> Self {
+        Self { frames, pixels: Vec::new(), limit: 0, shape: (0, 0, 0) }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.pixels.clear();
+    }
+
+    /// Cap the private cache at both the header pool depth and 128 MiB of
+    /// backing buffers. A large picture still decodes when it exceeds this
+    /// budget, and presenter references keep their own lifetimes.
+    fn limit_for(bytes: usize) -> usize {
+        (128usize * 1024 * 1024).checked_div(bytes).unwrap_or(0).min(POOLED_FRAMES)
+    }
+
+    /// The caller fills every visible row and supplies the current metadata.
+    /// A failed copy releases its storage without publishing a partial picture.
+    pub(super) fn picture(
+        &mut self,
+        width: c_int,
+        height: c_int,
+        format: c_int,
+        fill: impl FnOnce(&mut AVFrame) -> Option<()>,
+    ) -> Option<Frame> {
+        if width <= 0 || height <= 0 || !matches!(format, AV_PIX_FMT_YUV420P | AV_PIX_FMT_YUV420P10LE | AV_PIX_FMT_YUV444P | AV_PIX_FMT_YUV444P10LE) {
+            return None;
+        }
+        let shape = (width, height, format);
+        if shape != self.shape {
+            self.pixels.clear();
+            self.shape = shape;
+        }
+        let free = self.pixels.iter().rposition(|picture| {
+            // SAFETY: the decoder alone owns this header. Other threads can
+            // release their references but cannot acquire one from this cache.
+            picture.raw_ptr().is_some_and(|p| unsafe { av_frame_is_writable(p) != 0 })
+        });
+        let frame = if let Some(i) = free {
+            self.pixels.swap_remove(i)
+        } else {
+            let frame = Frame::pooled(&self.frames)?;
+            // SAFETY: a pooled header is empty and exclusively owned.
+            unsafe {
+                let raw = &mut *frame.raw_ptr()?;
+                (raw.width, raw.height, raw.format) = shape;
+                if av_frame_get_buffer(raw, 32) < 0 {
+                    return None;
+                }
+                // FFmpeg allocates the same layout for this shape and alignment.
+                // These video formats have at most three planes, all backed
+                // by live buffer references in buf, including stride padding.
+                if self.pixels.is_empty() {
+                    let bytes = raw.buf.iter().take_while(|p| !p.is_null())
+                        .fold(0usize, |total, &p| total.saturating_add((*p).size));
+                    self.limit = Self::limit_for(bytes);
+                }
+            }
+            frame
+        };
+        // SAFETY: both paths give us exclusive access until the copy completes.
+        fill(unsafe { &mut *frame.raw_ptr()? })?;
+        if self.pixels.len() < self.limit && let Some(spare) = frame.reference() {
+            self.pixels.push(spare);
+        }
+        Some(frame)
+    }
+}
+
+#[test]
+fn planar_cache_budget_counts_padded_storage_and_permits_uncached_pictures() {
+    assert_eq!(PlanarFrames::limit_for(1), POOLED_FRAMES);
+    assert_eq!(PlanarFrames::limit_for(3840 * 2160 * 6), 2);
+    assert_eq!(PlanarFrames::limit_for(64 * 1024 * 1024 + 1), 1);
+    assert_eq!(PlanarFrames::limit_for(7680 * 4320 * 6), 0);
+    assert_eq!(PlanarFrames::limit_for(usize::MAX), 0);
+}
+
 /// The empty `AVFrame` structures a decoder and its presenter pass back and forth: the decoder
 /// makes its pictures from them, and the presenter gives each back when it lets the picture go
 /// instead of freeing it. Bounded, so a presenter that stops taking pictures cannot keep more
@@ -100,7 +188,8 @@ pub(super) struct FramePool {
 
 /// The empty frame structures a decoder keeps for its stream's pictures: the one being decoded,
 /// the presenter's queue (8 pictures at most, host times keeps every one) and the pacer's share,
-/// with room for a stray one. Each structure is a few hundred bytes, none of them a surface.
+/// with room for a stray one. Each structure is a few hundred bytes. `PlanarFrames`
+/// separately caps the pixels it retains at this count and a byte budget.
 pub(super) const POOLED_FRAMES: usize = 16;
 
 // SAFETY: An `AVFrame` structure is allocated and freed by whichever thread FFmpeg's frame API is
@@ -1041,7 +1130,13 @@ impl Picture {
     }
 
     pub fn is_taken(&self) -> bool {
-        matches!(self, Self::Taken)
+        // A refused present may be retried after a texture reset. A plane
+        // set handed to the pass or released after a copy is no longer ours.
+        match self {
+            Self::Taken => true,
+            Self::GpuPlanes { lease, .. } => lease.is_taken(),
+            _ => false,
+        }
     }
 
     pub fn format_name(&self) -> String {

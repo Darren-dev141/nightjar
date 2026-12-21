@@ -201,8 +201,7 @@ final class ControllerUsbRouter {
      * a flag: Guide stays out of them while held back, and a short press goes out as a tap. Not while
      * the stream menu or a capture has the pad: there Guide does what it always did.
      */
-    private int guideHoldButtons(ControllerHandler.UsbDeviceContext context, int buttonFlags) {
-        int chordButtons = chordButtonMask(context, buttonFlags);
+    private int guideHoldButtonsLocked(ControllerHandler.UsbDeviceContext context, int buttonFlags, int chordButtons) {
         int touchOnlyButtons = buttonFlags & ~chordButtons;
         int outButtons = chordButtons | touchOnlyButtons;
         int actionBits = 0;
@@ -210,17 +209,15 @@ final class ControllerUsbRouter {
                 || context.guideDown
                 || context.guideHold.stateBits() != 0
                 || context.guideTapping) {
-            synchronized (context) {
-                NightjarInputJni.usbGuideHoldStep(
-                        context.guideDown, context.guideHold.stateBits(), context.guideTapping,
-                        chordButtons, handler.prefConfig.guideMenuHoldMs, handler.inputEnabled && handler.padCapture == null,
-                        context.guideHoldOut);
-                context.guideDown = context.guideHoldOut[0] != 0;
-                context.guideHold.setStateBits(context.guideHoldOut[1]);
-                context.guideTapping = context.guideHoldOut[2] != 0;
-                outButtons = context.guideHoldOut[3] | touchOnlyButtons;
-                actionBits = context.guideHoldOut[4];
-            }
+            NightjarInputJni.usbGuideHoldStep(
+                    context.guideDown, context.guideHold.stateBits(), context.guideTapping,
+                    chordButtons, handler.prefConfig.guideMenuHoldMs, handler.inputEnabled && handler.padCapture == null,
+                    context.guideHoldOut);
+            context.guideDown = context.guideHoldOut[0] != 0;
+            context.guideHold.setStateBits(context.guideHoldOut[1]);
+            context.guideTapping = context.guideHoldOut[2] != 0;
+            outButtons = context.guideHoldOut[3] | touchOnlyButtons;
+            actionBits = context.guideHoldOut[4];
         }
         if ((actionBits & 2) != 0) {
             handler.mainThreadHandler.removeCallbacks(context.guideHoldRunnable);
@@ -240,25 +237,29 @@ final class ControllerUsbRouter {
         if (context == null) {
             return;
         }
-        int chordButtons = chordButtonMask(context, buttonFlags);
         synchronized (context.usbSendLock) {
             boolean sendCancelPreviousTap = false;
             boolean sendChordGuide = false;
             int chordQuitButtons = 0;
             Runnable canceledTapEnd = null;
             boolean cancelHoldRunnable = false;
-            synchronized (context) {
-                if (context.guideTapping && (buttonFlags & ControllerPacket.SPECIAL_BUTTON_FLAG) != 0) {
-                    canceledTapEnd = context.guideTapEnd;
-                    context.guideTapEnd = null;
-                    context.guideTapping = false;
-                    sendCancelPreviousTap = true;
-                }
-                if (context.guideDown && (buttonFlags & ControllerPacket.SPECIAL_BUTTON_FLAG) != 0 &&
-                        (chordButtons & ~ControllerPacket.SPECIAL_BUTTON_FLAG) != 0 && context.guideHold.chord()) {
-                    cancelHoldRunnable = true;
-                    sendChordGuide = true;
-                    chordQuitButtons = context.quitButtons;
+            // Only a new Guide press or Guide chord can need an extra report
+            // before this one. Ordinary stick reports skip the extra monitor.
+            if ((buttonFlags & ControllerPacket.SPECIAL_BUTTON_FLAG) != 0) {
+                synchronized (context) {
+                    if (context.guideTapping) {
+                        canceledTapEnd = context.guideTapEnd;
+                        context.guideTapEnd = null;
+                        context.guideTapping = false;
+                        sendCancelPreviousTap = true;
+                    }
+                    if (context.guideDown &&
+                            (chordButtonMask(context, buttonFlags) & ~ControllerPacket.SPECIAL_BUTTON_FLAG) != 0 &&
+                            context.guideHold.chord()) {
+                        cancelHoldRunnable = true;
+                        sendChordGuide = true;
+                        chordQuitButtons = context.quitButtons;
+                    }
                 }
             }
             if (canceledTapEnd != null) {
@@ -343,8 +344,8 @@ final class ControllerUsbRouter {
             context.lastRawRightTrigger = rightTrigger;
             quitChanged = chordQuitFlags != context.quitButtons;
             context.quitButtons = chordQuitFlags;
-            buttonFlags = guideHoldButtons(context, buttonFlags);
-            chordQuitFlags = chordButtonMask(context, buttonFlags);
+            buttonFlags = guideHoldButtonsLocked(context, buttonFlags, chordQuitFlags);
+            if (buttonFlags != context.lastRawButtons) chordQuitFlags = chordButtonMask(context, buttonFlags);
             int buttons = context.buttonMap.mapButtonFlags(buttonFlags, handler.prefConfig.flipFaceButtons);
             ControllerHandler.RadialWheelHost wheel = handler.radialWheelHost;
             if (wheel != null && handler.inputEnabled && handler.padCapture == null) {

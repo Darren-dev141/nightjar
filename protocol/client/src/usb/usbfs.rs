@@ -44,6 +44,8 @@ const POLL: Duration = Duration::from_millis(100);
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
 /// Cap per-device failed-URB diagnostic log lines so a misbehaving endpoint cannot spam logs.
 const MAX_ERROR_LOGS: u8 = 16;
+/// Keep at most one header per possible endpoint address, never its transfer buffer.
+const MAX_SPARE_URBS: usize = 32;
 
 fn format_ifaces(ifaces: &[u8]) -> String {
     let mut out = String::new();
@@ -117,7 +119,7 @@ impl Flight {
         }
     }
 
-    fn into_reply(mut self) -> (Completion, Reply) {
+    fn into_reply(mut self) -> (Completion, Reply, UrbBox) {
         let urb = self.urb.urb();
         let actual = usize::try_from(urb.actual_length).unwrap_or(0);
         let mut reply = Reply {
@@ -173,7 +175,7 @@ impl Flight {
                 reply.error_count = u32::try_from(urb.error_count).unwrap_or(0);
             }
         }
-        (self.done, reply)
+        (self.done, reply, self.urb)
     }
 }
 
@@ -189,6 +191,10 @@ struct State {
     disconnected: Vec<u8>,
     /// Active alternate setting per interface (`SET_INTERFACE`, default 0).
     active_alts: HashMap<u8, u8>,
+    /// Resolved on first submit after a configuration, alternate setting or reset.
+    endpoint_kinds: [Option<u8>; 32],
+    /// Reaped bulk and interrupt headers only. Outstanding URBs stay in `flights`.
+    spare_urbs: Vec<UrbBox>,
     /// USB 2.0 EP0 is strictly half-duplex; serialize control URBs so concurrent
     /// composite-interface descriptor fetches never collide in HCDs (nightjar#242).
     ep0_in_flight: bool,
@@ -201,6 +207,35 @@ struct State {
     /// `state`. `UsbfsDevice::close()` waits until this drops to 0 before releasing interfaces,
     /// reconnecting kernel drivers, or closing the fd.
     intercepting: usize,
+}
+
+impl State {
+    fn kind_of(&mut self, descriptors: &Descriptors, address: u8) -> u8 {
+        // Put the direction bit next to the endpoint number. Addresses with
+        // reserved bits set fall outside the table and cannot alias a valid one.
+        let index = usize::from(address.rotate_left(1));
+        if let Some(Some(kind)) = self.endpoint_kinds.get(index) {
+            return *kind;
+        }
+        let found = descriptors
+            .configuration(self.device.configuration)
+            .and_then(|c| c.endpoint_type(address, &self.active_alts))
+            .or_else(|| {
+                descriptors
+                    .configurations
+                    .iter()
+                    .find_map(|c| c.endpoint_type(address, &self.active_alts))
+            });
+        let kind = match found {
+            Some(1) => URB_ISO,
+            Some(3) => URB_INTERRUPT,
+            _ => URB_BULK,
+        };
+        if let Some(slot) = self.endpoint_kinds.get_mut(index) {
+            *slot = Some(kind);
+        }
+        kind
+    }
 }
 
 struct InterceptGuard<'a, K>(&'a Inner<K>);
@@ -254,6 +289,8 @@ impl<K: Kernel> UsbfsDevice<K> {
                         claimed: Vec::new(),
                         disconnected: Vec::new(),
                         active_alts: HashMap::new(),
+                        endpoint_kinds: [None; 32],
+                        spare_urbs: Vec::new(),
                         ep0_in_flight: false,
                         ep0_queue: VecDeque::new(),
                         error_logs: 0,
@@ -368,35 +405,25 @@ impl<K: Kernel> UsbfsDevice<K> {
         Ok((descriptors, device))
     }
 
-    /// The endpoint's transfer type from the active configuration and active interface alternate
-    /// settings; bulk when the descriptors don't say.
-    fn kind_of(&self, address: u8) -> u8 {
-        let state = self.inner.state();
-        let active_cfg = self
-            .inner
-            .descriptors
-            .configuration(state.device.configuration);
-        let found = active_cfg
-            .and_then(|c| c.endpoint_type(address, &state.active_alts))
-            .or_else(|| {
-                self.inner
-                    .descriptors
-                    .configurations
-                    .iter()
-                    .find_map(|c| c.endpoint_type(address, &state.active_alts))
-            });
-        match found {
-            Some(1) => URB_ISO,
-            Some(3) => URB_INTERRUPT,
-            _ => URB_BULK,
-        }
-    }
-
     /// The URB and buffer for `transfer`, moving `transfer`'s OUT payload/iso list when used.
     fn build(&self, transfer: &mut Transfer) -> Result<(UrbBox, Vec<u8>, Shape), i32> {
         if transfer.is_control() {
             return build_control(transfer);
         }
+        let spare = {
+            let mut state = self.inner.state();
+            if state.closed {
+                return Err(wire::ESHUTDOWN);
+            }
+            if state.gone {
+                return Err(wire::ENODEV);
+            }
+            if transfer.is_isochronous() {
+                None
+            } else {
+                state.spare_urbs.pop()
+            }
+        };
         let address = transfer.endpoint
             | if transfer.direction == Direction::In {
                 0x80
@@ -440,12 +467,8 @@ impl<K: Kernel> UsbfsDevice<K> {
                 Direction::Out => std::mem::take(&mut transfer.data),
                 Direction::In => vec![0; length],
             };
-            let mut urb = UrbBox::new(0);
+            let mut urb = spare.unwrap_or_else(|| UrbBox::new(0));
             let raw = urb.urb_mut();
-            raw.kind = match self.kind_of(address) {
-                URB_INTERRUPT => URB_INTERRUPT,
-                _ => URB_BULK,
-            };
             raw.flags = match transfer.direction {
                 Direction::In => transfer.flags & URB_SHORT_NOT_OK,
                 Direction::Out => transfer.flags & URB_ZERO_PACKET,
@@ -551,7 +574,9 @@ impl<K: Kernel> Inner<K> {
             return Ok(());
         }
         self.kernel.set_interface(interface, alternate)?;
-        self.state().active_alts.insert(interface, alternate);
+        let mut state = self.state();
+        state.active_alts.insert(interface, alternate);
+        state.endpoint_kinds.fill(None);
         Ok(())
     }
 
@@ -573,6 +598,7 @@ impl<K: Kernel> Inner<K> {
             state.device.configuration = value;
             state.device.interfaces = interface_count(&self.descriptors, value);
             state.active_alts.clear();
+            state.endpoint_kinds.fill(None);
         }
         claim_all(self, value).map_err(|_| EBUSY)
     }
@@ -584,6 +610,7 @@ impl<K: Kernel> Inner<K> {
             let mut state = self.state();
             state.claimed.clear();
             state.active_alts.clear();
+            state.endpoint_kinds.fill(None);
             state.device.configuration
         };
         claim_all(self, configuration).map_err(|_| EBUSY)
@@ -639,6 +666,14 @@ fn submit_built<K: Kernel>(
     let setup = flight.setup();
     {
         let urb = flight.urb.urb_mut();
+        if matches!(flight.shape, Shape::Plain) {
+            // Resolve under the submit lock so settings cannot change between
+            // this lookup and submission. Only requests with packets use ISO.
+            urb.kind = match state.kind_of(&inner.descriptors, endpoint) {
+                URB_INTERRUPT => URB_INTERRUPT,
+                _ => URB_BULK,
+            };
+        }
         urb.buffer = flight.buffer.as_mut_ptr();
         urb.usercontext = id;
     }
@@ -806,7 +841,7 @@ fn drain<K: Kernel>(inner: &Inner<K>) -> bool {
 }
 
 fn complete<K: Kernel>(inner: &Inner<K>, urb: *mut Urb) {
-    let (flight, was_control) = {
+    let (flight, was_control, recycle) = {
         let mut state = inner.state();
         // The id the URB was submitted with; the kernel leaves it alone.
         let id = unsafe { (*urb).usercontext };
@@ -830,9 +865,20 @@ fn complete<K: Kernel>(inner: &Inner<K>, urb: *mut Urb) {
                 status,
             );
         }
-        (flight, was_control)
+        // Keep the lock only for the plain path (a length check and a
+        // truncate). Control and ISO payloads can require much larger copies.
+        let recycle = (matches!(flight.shape, Shape::Plain)
+            && !state.closed
+            && !state.gone
+            && state.spare_urbs.len() < MAX_SPARE_URBS)
+            .then_some(state);
+        (flight, was_control, recycle)
     };
-    let (done, reply) = flight.into_reply();
+    let (done, reply, mut urb) = flight.into_reply();
+    if let Some(mut state) = recycle {
+        *urb.urb_mut() = Urb::default();
+        state.spare_urbs.push(urb);
+    }
     done.complete(reply);
     if was_control {
         pump_ep0_queue(inner);
@@ -845,6 +891,7 @@ fn unplugged<K: Kernel>(inner: &Inner<K>) {
     let dones: Vec<Completion> = {
         let mut state = inner.state();
         state.gone = true;
+        state.spare_urbs.clear();
         state.ep0_in_flight = false;
         state.seqnums.clear();
         let flights: Vec<Flight> = state.flights.drain().map(|(_, f)| f).collect();
@@ -936,17 +983,6 @@ impl<K: Kernel> UsbDevice for UsbfsDevice<K> {
             }
             return;
         }
-        {
-            let state = self.inner.state();
-            if state.closed {
-                drop(state);
-                return done.complete(Reply::failed(wire::ESHUTDOWN));
-            }
-            if state.gone {
-                drop(state);
-                return done.complete(Reply::failed(wire::ENODEV));
-            }
-        }
         let (urb, buffer, shape) = match self.build(&mut transfer) {
             Ok(built) => built,
             Err(status) => return done.complete(Reply::failed(status)),
@@ -998,6 +1034,7 @@ impl<K: Kernel> UsbDevice for UsbfsDevice<K> {
                 return;
             }
             state.closed = true;
+            state.spare_urbs.clear();
             state.ep0_in_flight = false;
             // Keep `state` held while calling discard() so reap_loop cannot concurrently reap
             // and free an URB out from under the raw pointer.
