@@ -17,6 +17,10 @@ Keep the host running and the PC awake on the same network. Select the PC Nightj
 
 Nightjar keeps a PC's pairing when the PC comes back at a new address after a reboot, an update or a wake, and when another program or device answers at the PC's old address: the PC shows as unavailable with the reason instead of asking to pair again.
 
+If you run two streaming hosts on one PC, start both before adding them. Give each its own HTTP and HTTPS ports. In **Add PC**, enter the PC's address with each host's HTTP port in turn. Nightjar can list both services even when they report the same PC ID. Pair each entry separately. If two ports lead to the same HTTPS service, Nightjar treats them as routes to one host.
+
+If you move a host, keep its existing pairing and let Nightjar find it again. When two hosts share an ID and a certificate, changing both the address and port at once can make them impossible to tell apart. Try their previous ports first. Older Nightjar builds cannot distinguish these entries in a shared PC list.
+
 Discovery does not cross guest networks, VLANs or VPNs. Add the PC by its address there; manual entry works over any route that reaches the PC through its firewall.
 
 ## PIN flow
@@ -66,7 +70,7 @@ Android, and the Windows installer and the Linux packages (including the Flatpak
 
 Any web page can open a link, so a link opened from outside Nightjar never pairs on its own. Nightjar first asks, naming the PC and its address, with **Pair** and **Cancel**; focus starts on **Cancel**, and a controller reaches both. **Pair** stays off for a second after the question appears or changes, so a click meant for something else cannot land on it. Nothing is added or paired before **Pair**, and the certificate check above still applies. A name in a link is the link's claim, so check the address. A link that is not valid, including one of another version or a very long one, is refused like a pasted one.
 
-A link cannot move a PC Nightjar knows. If a PC paired here has a certificate other than the one the link names, a link to its address is refused, and so is an address that answers with its identity. A PC's own link still finds it at a new address.
+A link cannot replace a saved pairing with a different certificate. A PC's own link can still find it at a new address. A separate service running alongside it on the same PC gets its own entry and pairing.
 
 On Android, the question opens in its own window, and it leaves no entry in Recents. A link that arrives during a stream or a pairing waits for it to end, and only the newest link waits.
 
