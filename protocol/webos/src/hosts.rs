@@ -29,10 +29,38 @@ const MDNS_SERVICE: &str = "_nvstream._tcp.local.";
 
 /// Where and how to reach a PC for one request.
 struct Reach {
+    server_id: String,
     address: String,
     http_port: u16,
     https_port: u16,
     cert_der: Option<Vec<u8>>,
+}
+
+/// Keep the expected server ID and TLS pin from one registry snapshot.
+pub struct SelectedClient {
+    client: HostClient,
+    server_id: String,
+}
+
+impl SelectedClient {
+    pub fn verify(self) -> Result<(HostClient, ServerInfo), String> {
+        let info = self
+            .client
+            .server_info_https()
+            .map_err(|e| format!("The PC could not be reached: {e}"))?;
+        verify_identity(&self.server_id, &info)?;
+        Ok((self.client, info))
+    }
+}
+
+fn verify_identity(server_id: &str, info: &ServerInfo) -> Result<(), String> {
+    if server_id.is_empty() || info.unique_id != server_id {
+        return Err("The PC's identity changed.".into());
+    }
+    if !info.paired {
+        return Err("This TV is no longer paired with the PC. Pair it again.".into());
+    }
+    Ok(())
 }
 
 pub struct Hosts {
@@ -101,6 +129,7 @@ impl Hosts {
             .as_ref()
             .map_or(shared.https_port, |i| i.https_port);
         Some(Reach {
+            server_id: s.entry.server_id().to_owned(),
             address,
             http_port: if http_port == 0 {
                 DEFAULT_HTTP_PORT
@@ -114,6 +143,10 @@ impl Hosts {
 
     /// A client for one request to `uuid`, pinned to its certificate once paired.
     pub fn client(&self, uuid: &str) -> Result<HostClient, String> {
+        self.selected_client(uuid).map(|selected| selected.client)
+    }
+
+    pub fn selected_client(&self, uuid: &str) -> Result<SelectedClient, String> {
         let reach = self.reach(uuid).ok_or("This PC is no longer known.")?;
         let (client, _) = self
             .manager
@@ -125,7 +158,10 @@ impl Hosts {
                 reach.cert_der.as_deref(),
             )
             .map_err(|e| e.to_string())?;
-        Ok(client)
+        Ok(SelectedClient {
+            client,
+            server_id: reach.server_id,
+        })
     }
 
     pub fn address(&self, uuid: &str) -> Option<String> {
@@ -255,14 +291,10 @@ impl Hosts {
     pub fn load_apps(&self, uuid: &str) {
         let events = self.events.clone();
         let uuid = uuid.to_owned();
-        let client = self.client(&uuid);
+        let client = self.selected_client(&uuid);
         std::thread::spawn(move || {
             let result = (|| -> Result<(Vec<App>, Box<ServerInfo>), String> {
-                let client = client?;
-                let info = client.server_info_https().map_err(|e| e.to_string())?;
-                if !info.paired {
-                    return Err("This TV is no longer paired with the PC. Pair it again.".into());
-                }
+                let (client, info) = client?.verify()?;
                 let mut apps = client
                     .app_list(&info.capabilities)
                     .map_err(|e| e.to_string())?;
@@ -791,6 +823,19 @@ fn local_broadcasts() -> std::collections::BTreeSet<Ipv4Addr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn apps_and_launch_require_the_exact_server_id_and_pair_status() {
+        let mut info = ServerInfo::parse(
+            r#"<root status_code="200"><uniqueid>pc</uniqueid><PairStatus>1</PairStatus><state>SUNSHINE_SERVER_FREE</state></root>"#,
+            DEFAULT_HTTP_PORT,
+        ).unwrap();
+        assert!(verify_identity("pc", &info).is_ok());
+        assert!(verify_identity("pc#48989", &info).is_err());
+        assert!(verify_identity("PC", &info).is_err());
+        info.paired = false;
+        assert!(verify_identity("pc", &info).is_err());
+    }
 
     #[test]
     fn discovery_distinguishes_ports_for_known_and_pending_hosts() {

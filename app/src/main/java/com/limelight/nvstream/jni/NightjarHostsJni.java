@@ -120,6 +120,7 @@ public final class NightjarHostsJni {
     public static native String hostFlowPair(
             long httpHandle,
             long managerHandle,
+            String hostKey,
             int pairingType,
             String pin,
             String passphrase,

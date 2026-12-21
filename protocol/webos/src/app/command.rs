@@ -563,7 +563,7 @@ impl<'a> App<'a> {
             intent,
         };
         stream::start(
-            self.hosts.client(&uuid),
+            self.hosts.selected_client(&uuid),
             request,
             self.tx.clone(),
             interrupt,

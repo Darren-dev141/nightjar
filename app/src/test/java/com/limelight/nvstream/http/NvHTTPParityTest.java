@@ -581,7 +581,7 @@ public class NvHTTPParityTest {
             for (String passphrase : new String[] {null, "one-time secret"}) {
                 NvHTTP http = server.newClient("test-device", false, NativeApiFixtures.crypto());
                 String res = com.limelight.nvstream.jni.NightjarHostsJni.hostFlowPair(
-                        http.httpHandle(), 0, passphrase == null ? 0 : 1, "0042",
+                        http.httpHandle(), 0, null, passphrase == null ? 0 : 1, "0042",
                         passphrase == null ? "" : passphrase, "", false, false);
                 assertFalse(new org.json.JSONObject(res).optBoolean("ok"));
                 TestHttpServer.RecordedRequest req = server.requests().get(server.requests().size() - 1);

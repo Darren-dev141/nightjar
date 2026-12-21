@@ -16,9 +16,10 @@ use nightjar_core::sdp::*;
 use nightjar_core::session::{
     HostInfo, Interrupt, Listener, Location, Session, SessionConfig, Stage,
 };
-use nightjar_policy::http::{App, AppControl, AppRole, Feature, ServerInfo};
+use nightjar_policy::http::{App, AppControl, AppRole, Feature};
 
 use crate::app::{Event, send_event};
+use crate::hosts::SelectedClient;
 use crate::logf;
 use crate::media::{self, MediaShared};
 use crate::settings::{Codec, StreamOptions};
@@ -385,7 +386,7 @@ fn offered_formats(codec: Codec, hdr: bool) -> u32 {
 /// Starts `request` on a worker thread; the result arrives as `Event::StreamStarted`,
 /// `Event::ConfirmReplace`, or `Event::StreamFailed`.
 pub fn start(
-    client: Result<HostClient, String>,
+    client: Result<SelectedClient, String>,
     request: Request,
     events: Sender<Event>,
     interrupt: Interrupt,
@@ -446,7 +447,7 @@ pub fn start(
 }
 
 fn connect(
-    client: Result<HostClient, String>,
+    client: Result<SelectedClient, String>,
     request: Request,
     events: &Sender<Event>,
     interrupt: &Interrupt,
@@ -479,14 +480,7 @@ fn connect(
             stage: "Contacting the PC…".into(),
         },
     );
-    let info: ServerInfo = client
-        .server_info_https()
-        .map_err(|e| format!("The PC could not be reached: {e}"))?;
-    if !info.paired {
-        return Err("This TV is no longer paired with the PC. Pair it again."
-            .to_owned()
-            .into());
-    }
+    let (client, info) = client.verify()?;
     if request.intent.continue_here {
         send_event(
             events,

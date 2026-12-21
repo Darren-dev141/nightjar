@@ -571,13 +571,14 @@ final class HostFlowRoutes {
                 } else {
                     int mode = link != null ? 2 : (oneTimePin ? 1 : 0);
                     JSONObject res = new JSONObject(NightjarHostsJni.hostFlowPair(
-                            httpHandle, binder.hostManagerHandle(), mode, pin,
+                            httpHandle, binder.hostManagerHandle(), computer.uuid, mode, pin,
                             passphrase == null ? "" : passphrase, link == null ? "" : link.text,
                             computer.serverCert != null, computer.runningGameId != 0));
                     if (res.optBoolean("ok")) {
                         byte[] der = Base64.decode(res.optString("cert_b64", ""), Base64.DEFAULT);
                         ComputerDetails stored = binder.getComputer(computer.uuid);
-                        if (stored != null && der.length > 0) {
+                        if (stored != null && der.length > 0 && computer.serverId().equals(stored.serverId())
+                                && (link == null || java.util.Objects.equals(stored.serverCert, computer.serverCert))) {
                             X509Certificate certificate = (X509Certificate) CertificateFactory.getInstance("X.509")
                                     .generateCertificate(new ByteArrayInputStream(der));
                             // The HTTP call can return while a cancellation or a replacement request is in flight.
