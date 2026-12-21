@@ -1238,6 +1238,7 @@ fn dock_vrr_recovery_does_not_force_vrr_pacing_and_refresh_recomputes_plan_vrr()
             monitor_resume: false,
         },
         resume: false,
+        reconnecting: false,
         negotiated_packet_size: 0,
         join: false,
         small_stream_input_only: false,

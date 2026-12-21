@@ -481,6 +481,7 @@ pub(super) fn keep_roam_watch(shared: &Shared, watch: Option<crate::network::Roa
 pub(super) fn rejoin(mut plan: LaunchPlan, role: AppRole) -> Option<LaunchPlan> {
     plan.confirm_replace = false;
     plan.join = false;
+    plan.reconnecting = true;
     plan.resume = role == AppRole::Stream;
     if plan.resume && plan.app.control != nightjar_core::http::AppControl::None {
         if plan.info.current_game == 0 {

@@ -109,7 +109,7 @@ pub(crate) fn connect(
         return Err("Cancelled.".into());
     }
     // Input-only and monitor recovery can reconnect without resuming an app.
-    if plan.resume || plan.recovery.is_some() {
+    if plan.resume || plan.reconnecting {
         let info = client.server_info_https().map_err(|e| ConnectError {
             retryable: recovery::transient_http(&e),
             cause: http_cause(&e),
