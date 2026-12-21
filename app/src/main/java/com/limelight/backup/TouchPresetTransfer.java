@@ -35,7 +35,7 @@ import static com.limelight.binding.input.pad.PadNamedPresets.metaKey;
 final class TouchPresetTransfer {
     static final String FILENAME = "nightjar-touch.njpresets";
     static final String MIME_TYPE = "application/vnd.nightjar.touch-presets";
-    private static final String SCHEMA = "touchPresetsV1";
+    static final String SCHEMA = "touchPresetsV1";
     static final int MAX_PRESETS = 128;
     static final int MAX_LAYOUT = 128 * 1024;
 
@@ -58,7 +58,8 @@ final class TouchPresetTransfer {
         require(!entries.isEmpty() && entries.size() <= MAX_PRESETS);
         Map<String, String> ids = new HashMap<>();
         for (PadNamedPresets.Entry entry : entries) {
-            require(ids.put(entry.id, entry.id) == null);
+            // Local IDs can retain an earlier name after rename. Only share row references.
+            require(ids.put(entry.id, "_" + ids.size()) == null);
         }
         JSONArray rows = new JSONArray();
         int remaining = MAX_BACKUP_FILE_BYTES;
@@ -71,7 +72,7 @@ final class TouchPresetTransfer {
             require(land != null || port != null);
             remaining -= (land == null ? 0 : land.length()) + (port == null ? 0 : port.length());
             require(remaining >= 0);
-            rows.put(new JSONArray().put(entry.id).put(entry.name).put(entry.updatedAtMs)
+            rows.put(new JSONArray().put(ids.get(entry.id)).put(entry.name).put(entry.updatedAtMs)
                     .put(checkedLayout(land, ids)).put(checkedLayout(port, ids)));
         }
         byte[] raw = new JSONObject().put(SCHEMA, rows).toString().getBytes(StandardCharsets.UTF_8);
@@ -167,7 +168,8 @@ final class TouchPresetTransfer {
         // The normal parser skips bad tokens and clamps values. Only accept lossless round trips,
         // including the short-lived v2 prefix, which uses the same body as v1.
         String canonical = layout.serialize();
-        require(canonical.length() == wire.length() && canonical.regionMatches(2, wire, 2, wire.length() - 2));
+        String v1 = wire.startsWith("v2") ? "v1" + wire.substring(2) : wire;
+        require(canonical.equals(v1) || matchesRoundedControls(layout, v1));
         for (PadCustomButton button : layout.customButtons()) {
             if (button.bindingKind == SWITCH_LAYOUT) {
                 button.switchPresetId = target(ids, button.switchPresetId);
@@ -179,6 +181,32 @@ final class TouchPresetTransfer {
         String result = layout.customButtons().isEmpty() ? canonical : layout.serialize();
         require(result.length() <= MAX_LAYOUT);
         return result;
+    }
+
+    // The writer chooses optional fields before rounding. Reproduce that choice on a copy
+    // using adjacent floats that print identically, then still require an exact serialization.
+    private static boolean matchesRoundedControls(PadLayout layout, String wire) {
+        PadLayout copy = layout.copy();
+        for (String token : wire.split("\\|")) {
+            if (token.indexOf(',') < 0 || token.indexOf('=') >= 0) continue;
+            String[] fields = token.split(",", -1);
+            PadLayout.Control control;
+            try {
+                control = PadLayout.Control.valueOf(fields[0]);
+            } catch (IllegalArgumentException e) {
+                return false;
+            }
+            PadLayout.Spec spec = copy.spec(control);
+            if (fields.length == 8 && spec.widthScale == spec.heightScale) {
+                spec.widthScale = Math.nextAfter(spec.widthScale,
+                        spec.widthScale == PadLayout.MAX_SCALE ? 0 : PadLayout.MAX_SCALE);
+            } else if (fields.length == 6 && spec.scale() == 1) {
+                spec.widthScale = spec.heightScale = Math.nextUp(1f);
+            } else if (fields.length == 9 && spec.reach == PadLayout.MIN_REACH) {
+                spec.reach = Math.nextUp(spec.reach);
+            }
+        }
+        return copy.serialize().equals(wire);
     }
 
     private static String target(Map<String, String> ids, String id) throws IOException {
@@ -200,6 +228,8 @@ final class TouchPresetTransfer {
     private static Set<String> existingNames(SharedPreferences store) {
         Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         for (PadNamedPresets.Entry entry : PadNamedPresets.list(store)) names.add(entry.name);
+        PadNamedPresets.DeletedEntry trash = PadNamedPresets.lastDeleted(store);
+        if (trash != null) names.add(trash.name);
         return names;
     }
 

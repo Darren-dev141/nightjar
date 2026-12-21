@@ -2,7 +2,7 @@
  * Password-encrypted full-client configuration backup, pre-apply diff preview, restore, and
  * Storage Access Framework (SAF) folder sync manager for Nightjar Android.
  *
- * 2026-12-21: Share the SAF document writer with manual preset export.
+ * 2026-12-21: Share the SAF writer, bound full exports and reject incomplete or mixed restores.
  * Adapted in design from Moonlight V+ (https://github.com/qiin2333/moonlight-vplus,
  * BACKUP_AND_MIGRATION_EN.md, GPL-3.0).
  */
@@ -343,7 +343,12 @@ public final class ClientBackupManager {
         JSONObject payload = buildPayload(includePairingIdentity);
         byte[] plaintext = payload.toString().getBytes(StandardCharsets.UTF_8);
         try {
-            return BackupCrypto.encrypt(plaintext, password, iterations);
+            // The envelope is ASCII. Check it before either writer can replace a restorable backup.
+            String encrypted = BackupCrypto.encrypt(plaintext, password, iterations);
+            if (encrypted.length() > MAX_BACKUP_FILE_BYTES) {
+                throw new JSONException(context.getString(R.string.backup_file_too_large));
+            }
+            return encrypted;
         } finally {
             Arrays.fill(plaintext, (byte) 0);
         }
@@ -516,7 +521,7 @@ public final class ClientBackupManager {
         } catch (SecurityException e) {
             recordSyncError("Folder permission revoked");
             throw new FolderPermissionRevokedException("Backup folder access denied: " + e.getMessage());
-        } catch (IOException e) {
+        } catch (IOException | JSONException e) {
             recordSyncError(e.getMessage());
             throw e;
         }
@@ -690,10 +695,15 @@ public final class ClientBackupManager {
         try {
             String raw = new String(plaintext, StandardCharsets.UTF_8);
             JSONObject root = new JSONObject(raw);
-            int schema = root.optInt("schemaVersion", -1);
-            if (schema != PAYLOAD_SCHEMA_VERSION || !root.has("sections")) {
-                throw new BackupCrypto.InvalidBackupFormatException("Unsupported backup payload schema: " + schema);
+            if (!Integer.valueOf(PAYLOAD_SCHEMA_VERSION).equals(root.opt("schemaVersion"))
+                    || root.has(TouchPresetTransfer.SCHEMA)) {
+                throw new BackupCrypto.InvalidBackupFormatException("Unsupported backup payload schema");
             }
+            // Every v1 export includes these objects, even when empty. Absence would clear a store.
+            JSONObject sections = root.getJSONObject("sections");
+            sections.getJSONObject("defaultPreferences");
+            sections.getJSONObject("profileStores");
+            sections.getJSONObject("touchLayoutStores");
             return root;
         } catch (JSONException e) {
             throw new BackupCrypto.InvalidBackupFormatException("Decrypted backup payload is malformed", e);

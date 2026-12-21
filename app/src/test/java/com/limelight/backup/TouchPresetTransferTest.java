@@ -9,6 +9,7 @@ import android.preference.PreferenceManager;
 import com.limelight.binding.input.pad.PadButtonAction;
 import com.limelight.binding.input.pad.PadCustomButton;
 import com.limelight.binding.input.pad.PadLayout;
+import com.limelight.binding.input.pad.PadLayoutKeys;
 import com.limelight.binding.input.pad.PadNamedPresets;
 
 import org.json.JSONArray;
@@ -71,11 +72,11 @@ public class TouchPresetTransferTest {
         Files.write(identity.toPath(), "secret".getBytes(StandardCharsets.UTF_8));
         PadNamedPresets.Entry deleted = PadNamedPresets.create(store, "secret-trash", true, new PadLayout());
         PadNamedPresets.delete(store, deleted.id);
-        PadNamedPresets.Entry a = PadNamedPresets.create(store, "Alpha", false, new PadLayout());
-        PadNamedPresets.Entry b = PadNamedPresets.create(store, "Beta", true, new PadLayout(), new PadLayout());
+        PadNamedPresets.Entry a = PadNamedPresets.create(store, "secret-first", false, new PadLayout());
+        PadNamedPresets.Entry b = PadNamedPresets.create(store, "secret-second", true, new PadLayout(), new PadLayout());
         PadNamedPresets.bindToGame(store, "secret-game", a.id);
         PadNamedPresets.bindToGameController(store, "secret-game", "secret-device", b.id);
-        store.edit().putString("landscape", "secret-active")
+        store.edit().putString(PadLayoutKeys.key(true, null), "secret-active")
                 .putString("preset:portrait:orphan", "secret-orphan")
                 .putString(PadNamedPresets.versionKey(a.id, 0), "secret-history").commit();
 
@@ -84,6 +85,8 @@ public class TouchPresetTransferTest {
         button.secondary = PadButtonAction.switchLayout(a.id, true);
         layout.addCustomButton(button);
         PadNamedPresets.save(store, a.id, a.name, false, layout);
+        assertTrue(PadNamedPresets.rename(store, a.id, "Alpha"));
+        assertTrue(PadNamedPresets.rename(store, b.id, "Beta"));
         Map<String, ?> before = store.getAll();
         String encrypted = TouchPresetTransfer.export(store, password);
         String payload = new String(BackupCrypto.decrypt(encrypted, password), StandardCharsets.UTF_8);
@@ -94,7 +97,9 @@ public class TouchPresetTransferTest {
         JSONArray rows = root.getJSONArray("touchPresetsV1");
         assertEquals(2, rows.length());
         assertTrue(rows.getJSONArray(0).isNull(3));
-        assertEquals(layout.serialize(), rows.getJSONArray(0).getString(4));
+        PadCustomButton exported = PadLayout.parse(rows.getJSONArray(0).getString(4)).customButton("swap");
+        assertEquals(rows.getJSONArray(1).getString(0), exported.switchPresetId);
+        assertEquals(rows.getJSONArray(0).getString(0), exported.secondary.targetPresetId);
 
         TouchPresetTransfer.Preview preview = TouchPresetTransfer.prepare(store, encrypted, password);
         assertEquals(before, store.getAll());
@@ -135,6 +140,60 @@ public class TouchPresetTransferTest {
         store.edit().clear().commit();
         manager.restoreEncrypted(full, password, false);
         assertEquals(before, store.getAll());
+    }
+
+    @Test
+    public void mixedDocumentsRejectBothRestorePathsBeforeReplacingSettings() throws Exception {
+        ClientBackupManager manager = new ClientBackupManager(context);
+        String full = manager.exportEncrypted(password, false, BackupCrypto.MIN_ITERATIONS);
+        JSONObject root = new JSONObject(new String(BackupCrypto.decrypt(full, password), StandardCharsets.UTF_8));
+        root.put("touchPresetsV1", new JSONArray().put(new JSONArray(row("good", "v1"))));
+        PadNamedPresets.create(store, "Local", true, new PadLayout());
+        Map<String, ?> before = store.getAll();
+        for (JSONObject sections : new JSONObject[]{root.getJSONObject("sections"), new JSONObject()}) {
+            String mixed = encrypt(root.put("sections", sections).toString());
+            assertThrows(BackupCrypto.InvalidBackupFormatException.class, () -> manager.prepareRestore(mixed, password));
+            assertThrows(BackupCrypto.InvalidBackupFormatException.class,
+                    () -> manager.restoreEncrypted(mixed, password, false));
+            assertThrows(IOException.class, () -> TouchPresetTransfer.prepare(store, mixed, password));
+            assertEquals(before, store.getAll());
+        }
+    }
+
+    @Test
+    public void roundedControlSizesSurviveTransferWithoutAcceptingMalformedTokens() throws Exception {
+        PadLayout layout = new PadLayout();
+        layout.setSize(PadLayout.Control.LB, 1.2001f, 1.2002f);
+        layout.setSize(PadLayout.Control.RB, 1.0001f, 1.0001f);
+        layout.setReach(PadLayout.Control.LT, 1.001f);
+        String wire = layout.serialize();
+        assertTrue(wire.contains("LB,-,-,1.200,100,0,1.200,1.200"));
+        PadNamedPresets.create(store, "Rounded", true, layout);
+        String exported = TouchPresetTransfer.export(store, password);
+        TouchPresetTransfer.prepare(store, exported, password).apply(store);
+        PadNamedPresets.Entry copy = PadNamedPresets.findByName(store, "Rounded (2)");
+        assertEquals(PadLayout.parse(wire).serialize(), PadNamedPresets.read(store, copy.id, true));
+        TouchPresetTransfer.prepare(store, document(row("raw", wire)), password);
+        for (String invalid : new String[]{wire.replace("v1", "v3"), wire + "|bogus",
+                wire.replace("1.200,100", "1.300,100"), wire.replace("1.200,1.200", "bad,1.200")}) {
+            assertThrows(IOException.class, () -> TouchPresetTransfer.prepare(store,
+                    document(row("bad", invalid)), password));
+        }
+    }
+
+    @Test
+    public void collisionsReserveLiveAndUndoNamesWithoutChangingEitherLayout() throws Exception {
+        PadNamedPresets.Entry live = PadNamedPresets.create(store, "NAME", true, new PadLayout());
+        PadNamedPresets.Entry trash = PadNamedPresets.create(store, "Name (2)", false, new PadLayout());
+        PadNamedPresets.delete(store, trash.id);
+        Map<String, ?> before = store.getAll();
+        String file = document(row(live.id, "v1") + "," + row(trash.id, "v1"));
+        TouchPresetTransfer.Preview preview = TouchPresetTransfer.prepare(store, file, password);
+        assertEquals("Name → Name (3)\nName → Name (4)", preview.summary());
+        preview.apply(store);
+        assertTrue(store.getAll().entrySet().containsAll(before.entrySet()));
+        assertEquals(trash.id, PadNamedPresets.restoreLastDeleted(store).id);
+        assertEquals(4, PadNamedPresets.list(store).size());
     }
 
     @Test
