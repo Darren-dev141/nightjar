@@ -8,6 +8,7 @@ import android.view.View;
 import android.widget.FrameLayout;
 
 import com.limelight.binding.input.HeldInputState;
+import com.limelight.binding.input.TouchArrivalWatch;
 import com.limelight.binding.input.TouchLayout;
 import com.limelight.binding.input.touch.TouchMode;
 import com.limelight.binding.input.touch.TrackpadPointer;
@@ -25,8 +26,10 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.util.ReflectionHelpers;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -45,6 +48,47 @@ import static org.junit.Assert.*;
         shadows = PcViewLifecycleTest.NoNativeMoonBridge.class,
         instrumentedPackages = "com.limelight.nvstream.jni")
 public class GameTouchInputTest {
+    @Test
+    public void aPressIsNotedOnceAndTouchTimingIncludesSendingTheMove() {
+        RecordingConnection connection = new RecordingConnection() {
+            @Override public void sendMouseMove(short x, short y) {
+                super.sendMouseMove(x, y);
+                ShadowSystemClock.advanceBy(Duration.ofMillis(29));
+            }
+        };
+        Game game = game(connection);
+        int[] presses = {0};
+        StreamView stream = new StreamView(game) {
+            @Override public void onStreamPress(MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) presses[0]++;
+            }
+        };
+        stream.layout(0, 0, 800, 400);
+        ReflectionHelpers.setField(game, "streamView", stream);
+        touchConfig(game, TouchMode.TRACKPAD);
+        ReflectionHelpers.callInstanceMethod(game.touchInput, "initializeTouchContexts");
+        long start = android.os.SystemClock.uptimeMillis();
+        touchAt(game, stream, MotionEvent.ACTION_DOWN, 200, 200, start);
+        touchAt(game, stream, MotionEvent.ACTION_MOVE, 240, 200, start);
+        assertEquals(1, presses[0]);
+        assertEquals(1, connection.moves.size());
+        TouchArrivalWatch watch = ReflectionHelpers.getField(game.touchInput, "touchArrivals");
+        long end = start + TouchArrivalWatch.PERIOD_MS;
+        watch.sample(end);
+        String line = watch.delivered(end, 0);
+        assertNotNull(line);
+        assertTrue(line, line.contains("max handling 29 ms"));
+    }
+
+    @Test
+    @Config(sdk = 30)
+    public void touchesBesideOnScreenControlsRequestUnbufferedPointerInput() {
+        GameTouchControls controls = touchControls(game(new RecordingConnection()));
+        View passthrough = ReflectionHelpers.getField(controls, "passthrough");
+        int sources = ReflectionHelpers.getField(passthrough, "mUnbufferedInputSource");
+        assertTrue((sources & InputDevice.SOURCE_CLASS_POINTER) != 0);
+    }
+
     @Test
     public void directPointingAccountsForCutoutAndFoldPaneOrigins() {
         for (int[] origin : new int[][] {{0, 0}, {48, 24}, {1050, 0}, {0, 600}}) {

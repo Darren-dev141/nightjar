@@ -36,6 +36,7 @@ import com.limelight.binding.input.LayoutGamepad;
 import com.limelight.binding.input.LayoutStick;
 import com.limelight.binding.input.TouchLayout;
 import com.limelight.binding.input.TouchLayoutImport;
+import com.limelight.binding.input.UnbufferedInputDispatch;
 import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -107,6 +108,7 @@ public final class GameTouchControls extends FrameLayout {
         setMotionEventSplittingEnabled(true);
         setVisibility(enabled ? VISIBLE : GONE);
         passthrough = new View(activity);
+        UnbufferedInputDispatch.enable(passthrough);
         passthrough.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         passthrough.setOnTouchListener((v, event) -> streamTouch != null && streamTouch.onTouch(v, event));
         addView(passthrough, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));

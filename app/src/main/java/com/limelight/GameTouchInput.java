@@ -1,6 +1,7 @@
 package com.limelight;
 
 import android.annotation.SuppressLint;
+import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
@@ -587,6 +588,10 @@ final class GameTouchInput {
         if (game.streamView != null && game.prefConfig != null) {
             game.keyboardInput.noteStreamPress(view, event);
         }
+        return routeMotionEvent(view, event);
+    }
+
+    private boolean routeMotionEvent(View view, MotionEvent event) {
         if (game.gameTouchControls != null && game.gameTouchControls.isEditing() &&
                 (event.getSource() & InputDevice.SOURCE_CLASS_POINTER) != 0) return true;
         if (game.streamView != null && game.desktopGestures != null && game.prefConfig != null &&
@@ -610,7 +615,8 @@ final class GameTouchInput {
         }
 
         int eventSource = event.getSource();
-        int deviceSources = event.getDevice() != null ? event.getDevice().getSources() : 0;
+        InputDevice device = event.getDevice();
+        int deviceSources = device != null ? device.getSources() : 0;
         if ((eventSource & InputDevice.SOURCE_CLASS_JOYSTICK) != 0) {
             if (game.keyboardInput.isPcKeyboardVisible()) {
                 game.keyboardInput.handlePcKeyboardMotion(event);
@@ -684,11 +690,25 @@ final class GameTouchInput {
     @SuppressLint("ClickableViewAccessibility")
     boolean onTouch(View view, MotionEvent event) {
         if (event == null || view == null || game.prefConfig == null) return false;
-        noteTouchArrivals(event);
-        if (game.streamView != null && game.prefConfig != null) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            // Request this gesture before any recognizer can consume it. The view-level flags
+            // alone do not keep Android from batching subsequent moves on every version.
+            view.requestUnbufferedDispatch(event);
+        }
+        if (event.getActionMasked() != MotionEvent.ACTION_MOVE) return routeTouch(view, event);
+
+        // Timestamp receipt, then send the move before collecting history or formatting a log.
+        long received = SystemClock.uptimeMillis();
+        boolean handled = routeTouch(view, event);
+        noteTouchArrivals(event, received, SystemClock.uptimeMillis() - received);
+        return handled;
+    }
+
+    private boolean routeTouch(View view, MotionEvent event) {
+        if (game.streamView != null) {
             game.keyboardInput.noteStreamPress(view, event);
         }
-        if (game.desktopGestures != null && game.prefConfig != null && game.foreground && game.connected && game.streamMenu == null
+        if (game.desktopGestures != null && game.foreground && game.connected && game.streamMenu == null
                 && (game.desktopGestures.enabled()
                 || (game.prefConfig.pinchToZoom && !game.nativeTouchEnabled && touchMode() != TouchMode.OFF))) {
             boolean allowRightClick = game.grabbedInput &&
@@ -702,27 +722,17 @@ final class GameTouchInput {
                 return true;
             }
         }
-        if (event.getAction() == MotionEvent.ACTION_DOWN) {
-            // Tell the OS not to buffer input events for us
-            //
-            // NB: This is still needed even when we call the newer requestUnbufferedDispatch()!
-            view.requestUnbufferedDispatch(event);
-        }
-
-        return handleMotionEvent(view, event);
+        return routeMotionEvent(view, event);
     }
 
-    private void noteTouchArrivals(MotionEvent event) {
-        if (event.getActionMasked() != MotionEvent.ACTION_MOVE) return;
+    private void noteTouchArrivals(MotionEvent event, long received, long processingMs) {
         for (int i = 0; i < event.getHistorySize(); i++) touchArrivals.sample(event.getHistoricalEventTime(i));
         touchArrivals.sample(event.getEventTime());
-        String line = touchArrivals.delivered(android.os.SystemClock.uptimeMillis());
+        String line = touchArrivals.delivered(received, processingMs);
         if (line != null) {
             android.view.Display display = game.videoOutput != null ? game.videoOutput.getVideoDisplay() : null;
-            if (display != null) {
-                LimeLog.info(line + ", display at " + display.getRefreshRate() + " Hz" +
-                        (" of " + display.getMode().getRefreshRate() + " Hz"));
-            }
+            LimeLog.info(display == null ? line : line + ", display at " + display.getRefreshRate() +
+                    " Hz of " + display.getMode().getRefreshRate() + " Hz");
         }
     }
 
