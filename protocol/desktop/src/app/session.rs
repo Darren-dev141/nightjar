@@ -804,8 +804,11 @@ impl App {
                 }
             }
         }
-        // egui forgets held modifiers from before the stream.
-        self.gui.push(egui::Event::WindowFocused(true));
+        // Gameplay can consume focus changes without sending them to egui.
+        // SAFETY: the launcher owns the same live SDL window on the main thread.
+        let flags = unsafe { SDL_GetWindowFlags(self.window) };
+        self.gui
+            .set_launcher_focus(launcher::window_input_focused(flags));
         self.launcher.refocus();
     }
 
@@ -3314,11 +3317,6 @@ fn synth_sc26_stream_mouse_button(x: f32, y: f32, primary: bool, down: bool) -> 
     ev
 }
 
-/// Far off-screen egui point used to invalidate click eligibility (`has_moved_too_much_for_a_click`)
-/// before releasing forcibly cancelled SC26 pointer buttons so focus loss, overlay exit, or
-/// controller removal never activates a hovered button (including MCP Approve, `nightjar#418`).
-const SC26_CANCEL_POINTER_POS: egui::Pos2 = egui::Pos2::new(-1.0e5, -1.0e5);
-
 /// Inputs deciding whether drained SC26 trackpad pointer events may drive local in-stream menus
 /// (`nightjar#418`). Requires actual SDL window input focus — never `background_controllers`.
 #[derive(Clone, Copy, Debug)]
@@ -3366,41 +3364,12 @@ pub(crate) fn cancel_sc26_stream_pointer_buttons_in_gui(
     if !held.any_held() {
         return false;
     }
-    // Preserve the real pointer position only when an active drag (e.g. a slider) is already in
-    // progress so `drag_stopped` does not jump its value to the off-screen cancel coordinate;
-    // otherwise release off-screen so hover clears immediately on the same pass too.
-    let release_pos = if gui.ctx.dragged_id().is_some() {
-        gui.ctx
-            .input(|i| i.pointer.latest_pos())
-            .unwrap_or_else(|| {
-                let zoom = gui.ctx.zoom_factor().max(0.01);
-                let p = scale.point(held.last_pos.0, held.last_pos.1);
-                egui::Pos2::new(p.x / zoom, p.y / zoom)
-            })
-    } else {
-        SC26_CANCEL_POINTER_POS
-    };
-    gui.push(egui::Event::PointerMoved(SC26_CANCEL_POINTER_POS));
-    if held.primary {
-        gui.push(egui::Event::PointerButton {
-            pos: release_pos,
-            button: egui::PointerButton::Primary,
-            pressed: false,
-            modifiers: egui::Modifiers::NONE,
-        });
-        held.primary = false;
-    }
-    if held.secondary {
-        gui.push(egui::Event::PointerButton {
-            pos: release_pos,
-            button: egui::PointerButton::Secondary,
-            pressed: false,
-            modifiers: egui::Modifiers::NONE,
-        });
-        held.secondary = false;
-    }
+    let p = scale.point(held.last_pos.0, held.last_pos.1);
+    let zoom = gui.ctx.zoom_factor().max(0.01);
+    gui.cancel_pointer_buttons([held.primary, held.secondary, false], Some(p / zoom));
+    held.primary = false;
+    held.secondary = false;
     held.held_pad_count = 0;
-    gui.pointer_gone();
     true
 }
 

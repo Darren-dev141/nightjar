@@ -6,6 +6,8 @@ use std::cell::Cell;
 use super::*;
 use nightjar_desktop_media::shortcuts_runtime::ButtonSdlExt;
 
+#[cfg(test)]
+mod focus_tests;
 mod helpers;
 pub(crate) use helpers::{
     FolderPick, StickNav, TriggerNav, animations_seen, effective_launcher_window_mode,
@@ -15,14 +17,11 @@ pub(crate) use helpers::{
 use helpers::{decodes_on_device, synth_sc26_mouse_button, synth_sc26_mouse_motion};
 
 /// Dispatch focus before launcher shortcuts and the normal egui fallback.
-fn dispatch_launcher_focus(gui: &mut gui::Gui, event: &SDL_Event, scale: Scale) -> bool {
+fn dispatch_launcher_focus(gui: &mut gui::Gui, event: &SDL_Event) -> bool {
     // SAFETY: the type is the common SDL event discriminant.
     match SDL_EventType(unsafe { event.r#type }) {
         kind @ (SDL_EVENT_WINDOW_FOCUS_LOST | SDL_EVENT_WINDOW_FOCUS_GAINED) => {
-            if kind == SDL_EVENT_WINDOW_FOCUS_LOST {
-                gui.cancel_pending_keys();
-            }
-            gui.handle(event, scale);
+            gui.set_launcher_focus(kind == SDL_EVENT_WINDOW_FOCUS_GAINED);
             true
         }
         SDL_EVENT_KEY_DOWN | SDL_EVENT_KEY_UP => !gui.window_focused(),
@@ -759,7 +758,7 @@ impl App {
             self.nav_repeat.clear();
             self.cancel_sc26_launcher_pointer_buttons();
         }
-        if dispatch_launcher_focus(&mut self.gui, event, scale) {
+        if dispatch_launcher_focus(&mut self.gui, event) {
             return;
         }
         // SAFETY: union members read by event type.
@@ -1869,6 +1868,7 @@ impl App {
         }
         ui::safe_area::set_mobile_context(&self.gui.ctx, mobile);
         ui::feedback_hook::set_sounds_enabled(&self.gui.ctx, launcher.settings.ui_sounds);
+        self.gui.apply_launcher_nav(launcher);
         let output = self.gui.run(self.window, ui_renderer, |ui| {
             #[cfg(feature = "demo-library")]
             if demo_scrolling {
@@ -2379,61 +2379,6 @@ mod idle_gate_tests {
             }),
             0
         );
-    }
-
-    #[test]
-    fn launcher_focus_cancels_queued_keys_until_gain() {
-        use crate::gui::{self, Gui, Scale};
-        use sdl3_sys::everything::*;
-
-        let mut gui = Gui::new();
-        let scale = Scale {
-            pixels_per_point: 1.0,
-            density: 1.0,
-            size: egui::vec2(800.0, 600.0),
-        };
-        let dispatch = |gui: &mut Gui, kind: SDL_EventType| {
-            // SAFETY: zero is valid for this SDL union and the keyboard payload.
-            let mut event: SDL_Event = unsafe { std::mem::zeroed() };
-            event.r#type = kind.0;
-            if kind == SDL_EVENT_KEY_DOWN {
-                event.key.key = SDLK_RETURN;
-                event.key.down = true;
-            }
-            if !super::dispatch_launcher_focus(gui, &event, scale) {
-                gui.handle(&event, scale);
-            }
-        };
-        for _ in 0..2 {
-            dispatch(&mut gui, SDL_EVENT_KEY_DOWN);
-            for event in gui::tap(egui::Key::ArrowDown) {
-                gui.push(event);
-            }
-            dispatch(&mut gui, SDL_EVENT_WINDOW_FOCUS_LOST);
-            assert!(!gui.window_focused());
-            dispatch(&mut gui, SDL_EVENT_KEY_DOWN);
-            dispatch(&mut gui, SDL_EVENT_WINDOW_FOCUS_GAINED);
-            assert!(gui.window_focused());
-        }
-        let events = gui.take_events();
-        assert!(!events.iter().any(|e| matches!(e, egui::Event::Key { .. })));
-        let focus: Vec<_> = events
-            .iter()
-            .filter_map(|e| match e {
-                egui::Event::WindowFocused(focused) => Some(*focused),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(focus, [false, true, false, true]);
-        dispatch(&mut gui, SDL_EVENT_KEY_DOWN);
-        assert!(gui.take_events().iter().any(|e| matches!(
-            e,
-            egui::Event::Key {
-                key: egui::Key::Enter,
-                pressed: true,
-                ..
-            }
-        )));
     }
 
     #[test]
