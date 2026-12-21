@@ -51,11 +51,17 @@ With the local build cache on (`org.gradle.caching=true` in `~/.gradle/gradle.pr
 
 The JVM suite includes Robolectric tests. Reports go to `app/build/reports/tests/testDebugUnitTest/index.html` and `app/build/reports/lint-results-debug.html`. A failed lint/test task is a failed check even when assembly succeeds.
 
+CI distributes the suite across four workers using [measured class times](../app/test-shard-timings.properties). Add `-PtestShard=1/4` to run the first shard locally. New classes get an estimated weight until the next refresh. To refresh the weights, run `bash gradlew :app:testDebugUnitTest --rerun-tasks` without a shard or test filter, then `python3 scripts/update_test_shard_timings.py`. If you use a custom build directory, pass its `test-results` directory to the script.
+
+The full CI validation build uses `-PrustProfile=android-ci` for the JNI libraries and runs `:app:lintRelease` in a separate job. Prerelease APKs and published builds keep the release profile.
+
 CI rebuilds the Rust protocol libraries from source and runs all native regression tests on Linux, including ASan/UBSan and the production Rust parser:
 
 ```sh
 bash scripts/test-native.sh
 ```
+
+Independent native cases and differential seeds run in parallel. Set `TEST_NATIVE_JOBS=1` for serial output or choose a positive worker count to limit CPU use.
 
 This requires a C/C++ compiler, OpenSSL development headers and Rust. Gradle and the native runner apply the checked-in native fixes before compiling and fail if the patches do not apply. [The Android workflow](../.github/workflows/android.yml) runs in parallel jobs: the documentation checks below; the desktop client's tests and Clippy on Linux; a build of the debug and release APKs, uploading the debug APK as the `nightjar-debug` artifact; lint of debug and release; unit tests; and `scripts/test-native.sh`. Run by hand with a `prerelease_tag`, it also runs the emulator smoke test below and publishes a debug-signed arm64 APK as that prerelease. [The macOS workflow](../.github/workflows/macos.yml) builds, tests and packages the desktop client on Apple Silicon and Intel. [The iOS workflow](../.github/workflows/ios.yml) builds and verifies the release `.ipa` and simulator `.app` and launches Nightjar in the iOS Simulator. The optional [emulator smoke script](../scripts/emulator-smoke.py) requires an already configured Android SDK, Python and its expected AVD.
 

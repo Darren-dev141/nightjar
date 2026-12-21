@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Select (or create) an iOS Simulator and start booting it so boot overlaps with compilation.
+# Select or create an iOS Simulator and start it for the smoke test.
 # Appends SIM_UDID=<udid> to $GITHUB_ENV; invokes xcrun simctl boot on the chosen device.
 set -euo pipefail
 

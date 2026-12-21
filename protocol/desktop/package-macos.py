@@ -133,6 +133,27 @@ def minimum_version(binary):
     return max(tuple(int(n) for n in version.split(".")) for version in minimums)
 
 
+def macos_cargo_command(*, debug, triple, target_root):
+    """Remap panic paths only for distribution so debug builds can reuse test dependencies."""
+    command = ["cargo"]
+    if not debug:
+        # Cargo's target config keeps the workspace's ARM feature flags active.
+        cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
+        sysroot = Path(output("rustc", "--print", "sysroot"))
+        roots = [(ROOT, "/nightjar"), (cargo_home, "/cargo"), (sysroot, "/rust"), (target_root, "/target")]
+        flags = [f"--remap-path-prefix={source}={public}" for source, public in roots]
+        config = """target.'cfg(target_os = "macos")'.rustflags = """ + json.dumps(flags)
+        command += ["--config", config]
+    # nightjar-desktop-usb is the USB helper, which an administrator installs to run as root.
+    command += ["build", "--locked", "-p", "nightjar-desktop", "-p", "nightjar-desktop-usb",
+                "--message-format=json-render-diagnostics"]
+    if triple:
+        command += ["--target", triple]
+    if not debug:
+        command.append("--release")
+    return command
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--debug", action="store_true", help="bundle a debug build")
@@ -186,22 +207,12 @@ def main():
     env.update(NIGHTJAR_FFMPEG_DIR=str(prefix), PKG_CONFIG_PATH=pkgconfig, PKG_CONFIG_LIBDIR=pkgconfig)
     if arch != host:
         env["PKG_CONFIG_ALLOW_CROSS"] = "1"
-    # These paths otherwise survive in Rust panic locations in the distributed binary.
-    # Add macOS target flags so Cargo still applies the workspace's ARM crypto flags.
-    cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
-    roots = [(ROOT, "/nightjar"), (cargo_home, "/cargo"), (Path(output("rustc", "--print", "sysroot")), "/rust"),
-             (target_root, "/target")]
-    flags = [f"--remap-path-prefix={source}={public}" for source, public in roots]
-    config = """target.'cfg(target_os = "macos")'.rustflags = """ + json.dumps(flags)
-    # nightjar-desktop-usb is the USB helper, which an administrator installs to run as root.
-    command = ["cargo", "--config", config, "build", "--locked", "-p", "nightjar-desktop", "-p", "nightjar-desktop-usb",
-               "--message-format=json-render-diagnostics"]
-    target = target_root
-    if args.arch:
-        command += ["--target", triple]
-        target = target / triple
-    if not args.debug:
-        command.append("--release")
+    command = macos_cargo_command(
+        debug=args.debug,
+        triple=triple if args.arch else None,
+        target_root=target_root,
+    )
+    target = target_root / triple if args.arch else target_root
     build = subprocess.run(command, env=env, cwd=WORKSPACE, check=True, stdout=subprocess.PIPE, text=True)
     # build.rs emits the same version that it embeds in the executable. Cross builds
     # can read it without running an Intel executable on the build machine.

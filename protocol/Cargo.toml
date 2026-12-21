@@ -40,6 +40,12 @@ inherits = "release"
 lto = "fat"
 strip = "symbols"
 
+# CI assembles the four JNI libraries in parallel. Make this a separate profile
+# so Gradle's cargoProfile input also keeps validation and shipping outputs apart.
+[profile.android-ci]
+inherits = "release"
+codegen-units = 16
+
 # Fast local debug APK profile (-PrustProfile=android-dev): optimized enough for smooth streaming
 # without thin-LTO / single-CGU link times. Release APKs stay on [profile.release].
 [profile.android-dev]
@@ -119,6 +125,10 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.sonora-simd]
 opt-level = 2
+
+# Keep the bundled AV1 clip tests fast on runners using the software decoder.
+[profile.dev.package.rav1d]
+opt-level = 3
 
 # Optimize the desktop UI crate in dev/test (while keeping debug assertions) so regular
 # builds, unit tests, and ignored CPU screenshot tests share one compiled profile.

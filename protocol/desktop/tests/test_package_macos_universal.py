@@ -11,6 +11,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 TESTS_DIR = Path(__file__).resolve().parent
 DESKTOP_DIR = TESTS_DIR.parent
@@ -286,6 +287,20 @@ class PackageMacosUniversalTest(unittest.TestCase):
         enabled_gc_flag = dict(info, GCSupportsGameMode=True)
         with self.assertRaisesRegex(ValueError, "GCSupportsGameMode=False"):
             verify_mod.validate_info_plist(enabled_gc_flag)
+
+    def test_only_distributed_bundles_remap_cargo_paths(self):
+        target = Path("target")
+        with mock.patch.object(pkg_macos, "output", return_value="sysroot") as output:
+            debug = pkg_macos.macos_cargo_command(debug=True, triple=None, target_root=target)
+            output.assert_not_called()
+            self.assertNotIn("--config", debug)
+            self.assertNotIn("--target", debug)
+            self.assertNotIn("--release", debug)
+            triple = "x86_64-apple-darwin"
+            release = pkg_macos.macos_cargo_command(debug=False, triple=triple, target_root=target)
+            self.assertEqual(release[release.index("--target") + 1], triple)
+            self.assertIn("--release", release)
+            self.assertIn("--remap-path-prefix=sysroot=/rust", release[release.index("--config") + 1])
 
 
 if __name__ == "__main__":

@@ -41,6 +41,7 @@ jobs:
           python3 scripts/test_play_upload.py
           python3 scripts/test_ci_gradle.py
           python3 scripts/test_gradle_shards.py
+          python3 scripts/test_prune_gradle_buildcache.py
           node --test scripts/check-doc-links.test.mjs scripts/build-release.test.mjs scripts/add-device-results.test.mjs scripts/device-docs.test.mjs scripts/device-results-issue.test.mjs
           node scripts/check-doc-links.mjs
           node scripts/device-docs.mjs --check
@@ -90,7 +91,8 @@ jobs:
         run: |
           cd protocol
           cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo nextest run -p nightjar-desktop -p nightjar-desktop-config -p nightjar-desktop-ui -p nightjar-desktop-media -p nightjar-desktop-usb -p nightjar-webos --locked
+          # Linux skips the CPU screenshot suite. Level 1 speeds up the large UI test build.
+          cargo nextest run --config profile.dev.package.nightjar-desktop-ui.opt-level=1 -p nightjar-desktop -p nightjar-desktop-config -p nightjar-desktop-ui -p nightjar-desktop-media -p nightjar-desktop-usb -p nightjar-webos --locked
       # The non-ignored glslang 15 check runs in the step above with NIGHTJAR_REQUIRE_GLSLANG=1.
       # Keep the exact same -p package set so Cargo reuses the feature-unified test binary without
       # recompiling nightjar-desktop-media for the ignored GPU tests on Mesa's lavapipe.
@@ -99,7 +101,7 @@ jobs:
           NIGHTJAR_REQUIRE_GLSLANG: '1'
         run: |
           cd protocol
-          cargo nextest run -p nightjar-desktop -p nightjar-desktop-config -p nightjar-desktop-ui -p nightjar-desktop-media -p nightjar-desktop-usb -p nightjar-webos --locked --run-ignored ignored-only -E 'package(nightjar-desktop-media) & test(pq_present)'
+          cargo nextest run --config profile.dev.package.nightjar-desktop-ui.opt-level=1 -p nightjar-desktop -p nightjar-desktop-config -p nightjar-desktop-ui -p nightjar-desktop-media -p nightjar-desktop-usb -p nightjar-webos --locked --run-ignored ignored-only -E 'package(nightjar-desktop-media) & test(pq_present)'
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.ref == 'refs/heads/main' && steps.apt-cache.outputs.cache-hit != 'true'
         with:
@@ -112,6 +114,8 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write # only the pre-release step uses the token
+    outputs:
+      build-cache-key: ${{ steps.gradle-buildcache.outputs.cache-primary-key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -169,10 +173,10 @@ jobs:
         id: gradle-buildcache
         with:
           path: &gradle-buildcache-path ~/.gradle/caches/build-cache-1
-          key: gradle-buildcache-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-${{ github.sha }}
+          key: gradle-buildcache-v2-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-${{ github.sha }}
           restore-keys: |
-            gradle-buildcache-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-
-            gradle-buildcache-
+            gradle-buildcache-v2-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-
+            gradle-buildcache-v2-
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           workspaces: 'protocol -> target'
@@ -212,6 +216,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: >-
           bash scripts/ci-gradle.sh --no-daemon --build-cache --max-workers=4
+          ${{ !inputs.prerelease_tag && '-PrustProfile=android-ci -x lintVitalRelease -x lintVitalAnalyzeRelease' || '' }}
           :app:assembleDebug :app:assembleRelease
       - name: Build single-ABI debug APK
         if: github.event_name != 'workflow_dispatch'
@@ -272,6 +277,9 @@ jobs:
             docs/screenshots/
             app/build/emulator-smoke/
           if-no-files-found: warn
+      - name: Limit the Gradle cache before upload
+        if: github.ref == 'refs/heads/main' && steps.gradle-buildcache.outputs.cache-hit != 'true'
+        run: python3 scripts/prune_gradle_buildcache.py
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: success() && github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'
         with: &save-gradle-dependencies
@@ -282,6 +290,30 @@ jobs:
         with:
           path: *gradle-buildcache-path
           key: ${{ steps.gradle-buildcache.outputs.cache-primary-key }}
+  # Only this job may delete caches. It runs no checkout or build code and waits
+  # for a visible replacement before deleting older main snapshots by numeric ID.
+  trim-cache:
+    needs: build
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.build-cache-key != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Drop superseded Gradle snapshots
+        continue-on-error: true
+        working-directory: .
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SAVED_KEY: ${{ needs.build.outputs.build-cache-key }}
+        run: |
+          gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key gradle-buildcache- \
+            --sort created_at --order desc --limit 100 --json id,key,ref,createdAt |
+            jq -r 'map(select(.ref == env.GITHUB_REF and (.key | startswith("gradle-buildcache-"))))
+              | .[0] as $newest | select($newest.key == env.SAVED_KEY)
+              | .[] | select(.createdAt and .createdAt < $newest.createdAt and .key != env.SAVED_KEY) | .id | numbers' |
+            while read -r id; do gh cache delete "$id" --repo "$GITHUB_REPOSITORY"; done
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 45

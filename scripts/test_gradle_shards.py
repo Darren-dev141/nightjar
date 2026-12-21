@@ -1,10 +1,19 @@
 """Verify Android CI workflow caches/concurrency, CargoAndroidBuild cacheability, and unit-test sharding."""
 
+import json
 import math
+import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
+
+if __package__:
+    from .update_test_shard_timings import measure
+else:
+    from update_test_shard_timings import measure
 
 try:
     import yaml
@@ -365,7 +374,7 @@ class WorkflowPhase2Tests(unittest.TestCase):
 
         bc_restore = _find_step(build_job, "gradle-buildcache")
         self.assertEqual(bc_restore["with"]["path"].strip(), "~/.gradle/caches/build-cache-1", label)
-        self.assertIn("gradle-buildcache-", bc_restore["with"]["key"], label)
+        self.assertTrue(bc_restore["with"]["key"].startswith("gradle-buildcache-v2-"), label)
         self.assertIn("${{ github.sha }}", bc_restore["with"]["key"], label)
         self.assertIn("gradle-buildcache-", bc_restore["with"]["restore-keys"], label)
 
@@ -378,12 +387,22 @@ class WorkflowPhase2Tests(unittest.TestCase):
         self.assertIn("github.ref == 'refs/heads/main'", bc_save["if"], label)
         self.assertIn("steps.gradle-buildcache.outputs.cache-primary-key", bc_save["with"]["key"], label)
 
+        prune = next(s for s in build_job["steps"] if "scripts/prune_gradle_buildcache.py" in s.get("run", ""))
+        self.assertLess(build_job["steps"].index(prune), build_job["steps"].index(bc_save))
+        self.assertIn("github.ref == 'refs/heads/main'", prune["if"])
+        self.assertNotEqual(build_job.get("permissions", {}).get("actions"), "write")
+        cleanup = jobs["trim-cache"]
+        self.assertEqual(cleanup["permissions"], {"actions": "write"})
+        self.assertEqual(cleanup["needs"], "build")
+        self.assertIn("github.ref == 'refs/heads/main'", cleanup["if"])
+        self.assertFalse(any("uses" in step for step in cleanup["steps"]))
+
         for job_name in ("lint", "unit-tests"):
             job = jobs[job_name]
             job_dep = _find_step(job, "gradle-cache")
             self.assertNotIn("build-cache-1", job_dep["with"]["path"], f"{label}:{job_name}")
             job_bc = _find_step(job, "gradle-buildcache")
-            self.assertEqual(job_bc["with"]["path"].strip(), "~/.gradle/caches/build-cache-1", f"{label}:{job_name}")
+            self.assertEqual(job_bc["with"], bc_restore["with"], f"{label}:{job_name}")
 
         for job_name in ("build", "lint", "unit-tests"):
             runs = "\n".join(s.get("run", "") for s in jobs[job_name]["steps"] if isinstance(s, dict))
@@ -413,9 +432,45 @@ class WorkflowPhase2Tests(unittest.TestCase):
         lint_steps = jobs["lint"]["steps"]
         full_lint = next(s for s in lint_steps if isinstance(s, dict) and s.get("name") == "Lint debug and release")
         self.assertIn(":app:lintRelease", full_lint["run"], label)
+        self.assertEqual(full_lint["if"], full_build["if"], label)
+        self.assertIn("-PrustProfile=android-ci", full_build["run"], label)
+        self.assertIn("-x lintVitalRelease -x lintVitalAnalyzeRelease", full_build["run"], label)
+        if "prerelease_tag" in (_workflow_on(data).get("workflow_dispatch") or {}).get("inputs", {}):
+            self.assertIn("!inputs.prerelease_tag && '-PrustProfile=android-ci", full_build["run"], label)
         pr_lint = next(s for s in lint_steps if isinstance(s, dict) and s.get("name") == "Lint debug")
         self.assertIn(":app:lintDebug", pr_lint["run"], label)
         self.assertNotIn("lintRelease", pr_lint["run"], label)
+
+    @unittest.skipUnless(yaml and os.name != "nt" and shutil.which("jq"), "requires PyYAML, bash and jq")
+    def test_cache_cleanup_only_deletes_older_main_snapshots_after_upload(self):
+        main = "refs/heads/main"
+        entries = [
+            dict(id=1, ref=main, key="gradle-buildcache-v2-saved", createdAt="2026-03-01"),
+            dict(id=2, ref=main, key="gradle-buildcache-old", createdAt="2026-01-01"),
+            dict(id=3, ref=main, key="gradle-build-deps", createdAt="2026-01-01"),
+            dict(id=4, ref="refs/pull/42/merge", key="gradle-buildcache-pr", createdAt="2026-01-01"),
+        ]
+        # Mock both API operations, including cases where the upload failed or a newer run won.
+        stub = """gh() {
+          case "$1 $2" in
+            "cache list") echo "$ENTRIES" ;;
+            "cache delete") echo "$3" ;;
+            *) exit 1 ;;
+          esac
+        }
+        """
+        for path in (MIRROR_WORKFLOW, ROOT_WORKFLOW):
+            if not path.exists():
+                continue
+            job = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]["trim-cache"]
+            for key, deleted in ((entries[0]["key"], "2"), ("missing", ""), (entries[1]["key"], "")):
+                result = subprocess.run(
+                    ["bash", "-eo", "pipefail", "-c", stub + job["steps"][0]["run"]],
+                    env=dict(os.environ, GITHUB_REF=main, GITHUB_REPOSITORY="test/repo",
+                             SAVED_KEY=key, ENTRIES=json.dumps(entries)),
+                    text=True, capture_output=True, check=True,
+                )
+                self.assertEqual(result.stdout.strip(), deleted, (path, key))
 
     @unittest.skipUnless(yaml is not None, "PyYAML is required to parse workflow YAML")
     def test_mirror_android_workflow_removes_push_trigger_and_splits_caches(self):
@@ -538,8 +593,10 @@ class TestShardPlannerTests(unittest.TestCase):
             "pure",
         )
 
+        timings = load_timing_map(CLIENT_ROOT / "app/test-shard-timings.properties")
+        self.assertTrue(timings.keys() & test_files.keys())
         for total in (1, 2, 3, 4):
-            shards = [select_shard(test_files, idx, total, {}, indirect_activity) for idx in range(1, total + 1)]
+            shards = [select_shard(test_files, idx, total, timings, indirect_activity) for idx in range(1, total + 1)]
             combined = [item for shard in shards for item in shard]
             self.assertEqual(len(combined), len(test_files), f"shard total={total}")
             self.assertEqual(set(combined), set(test_files.keys()), f"shard total={total}")
@@ -633,43 +690,30 @@ class TestShardPlannerTests(unittest.TestCase):
             self.assertIn(rel, indirect_activity, f"{rel} should be detected as indirect Activity test")
             self.assertIn(rel, all_tiers["robo-activity"], f"{rel} should run in robo-activity")
 
-        # Determinism independent of input dict order.
-        reversed_files = dict(reversed(list(test_files.items())))
-        self.assertEqual(
-            select_shard(test_files, 1, 2, {}, indirect_activity),
-            select_shard(reversed_files, 1, 2, {}, indirect_activity),
-        )
-        self.assertEqual(
-            select_shard(test_files, 1, 4, {}, indirect_activity),
-            select_shard(reversed_files, 1, 4, {}, indirect_activity),
-        )
-
         # Shard 1 always covers every distinct @Config(sdk = ...) version (including 26 and 32).
         all_sdks: set[int] = set()
         for path in test_files.values():
             all_sdks.update(extract_config_sdks(path.read_text(encoding="utf-8")))
         self.assertIn(26, all_sdks)
         self.assertIn(32, all_sdks)
-        for total in (2, 3, 4):
-            shard1 = select_shard(test_files, 1, total, {}, indirect_activity)
-            shard1_sdks: set[int] = set()
-            for rel in shard1:
-                shard1_sdks.update(extract_config_sdks(test_files[rel].read_text(encoding="utf-8")))
-            self.assertEqual(
-                shard1_sdks,
-                all_sdks,
-                f"shard 1/{total} missing SDKs: {sorted(all_sdks - shard1_sdks)}",
-            )
+        reversed_files = dict(reversed(list(test_files.items())))
+        for timing_map in (timings, {}):
+            for total in (2, 3, 4):
+                shards = [select_shard(test_files, idx, total, timing_map, indirect_activity)
+                          for idx in range(1, total + 1)]
+                self.assertEqual(shards[0], select_shard(reversed_files, 1, total, timing_map, indirect_activity))
+                shard1_sdks: set[int] = set()
+                for rel in shards[0]:
+                    shard1_sdks.update(extract_config_sdks(test_files[rel].read_text(encoding="utf-8")))
+                self.assertEqual(shard1_sdks, all_sdks, f"shard 1/{total} missing SDKs: {all_sdks - shard1_sdks}")
+                weights = [sum(estimate_weight(r, test_files[r], timing_map, indirect_activity) for r in shard)
+                           for shard in shards]
+                self.assertLess((max(weights) - min(weights)) / max(weights), 0.02,
+                                f"skewed weights for {total} shards: {weights}")
 
-        # Balance on 2 and 4 shards: weights within 2% (tightly under 1% in practice) and Robolectric count closely balanced.
+        # Without measured runtimes, the heuristics also balance the number of Robolectric suites.
         for total in (2, 4):
             shards = [select_shard(test_files, idx, total, {}, indirect_activity) for idx in range(1, total + 1)]
-            weights = [sum(estimate_weight(r, test_files[r], {}, indirect_activity) for r in s) for s in shards]
-            self.assertLess(
-                (max(weights) - min(weights)) / max(weights),
-                0.02,
-                f"skewed weights for {total} shards: {weights}",
-            )
             robo_counts = [
                 sum(1 for r in s if classify_tier(test_files[r].read_text(encoding="utf-8"), r, indirect_activity) != "pure")
                 for s in shards
@@ -785,6 +829,21 @@ class TestShardPlannerTests(unittest.TestCase):
             all_shards = [select_shard(files, idx, 4, {}) for idx in range(1, 5)]
             self.assertEqual(set().union(*all_shards), set(files.keys()))
             self.assertEqual(sum(len(s) for s in all_shards), len(files))
+
+    def test_timing_refresh_requires_a_complete_passing_run(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            tier = root / "testDebugPureUnitTest"
+            tier.mkdir()
+            report = tier / "TEST-com.example.SmallTest.xml"
+            suite = '<testsuite name="com.example.SmallTest" time="0.123" failures="0" errors="0"/>'
+            report.write_text(suite, encoding="utf-8")
+            self.assertEqual(measure(root, {"com/example/SmallTest"}), {"com/example/SmallTest": 123})
+            with self.assertRaisesRegex(ValueError, "missing"):
+                measure(root, {"com/example/SmallTest", "com/example/MissingTest"})
+            report.write_text(suite.replace('failures="0"', 'failures="1"'), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Failed tests"):
+                measure(root, {"com/example/SmallTest"})
 
     def test_timing_map_overrides_heuristics_and_separates_heavy_adjacent_classes(self):
         with tempfile.TemporaryDirectory() as td:
