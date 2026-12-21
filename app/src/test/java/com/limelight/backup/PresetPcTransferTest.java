@@ -58,6 +58,7 @@ public class PresetPcTransferTest {
     private boolean upload;
     private boolean download;
     private int checks;
+    private String serverId = "pc";
 
     /** Only the queued row is simulated. The test delivers the bytes and terminal snapshots independently. */
     private static class Files implements FileTransferEngine {
@@ -118,7 +119,7 @@ public class PresetPcTransferTest {
             assertEquals("files.capabilities", op);
             checks++;
             return NativeApiFixtures.ok("{\"api_version\":1,\"host\":{\"name\":\"PC\",\"version\":\"3.0.0\","
-                    + "\"unique_id\":\"pc\"},\"features\":[\"files.upload\",\"files.download\"],"
+                    + "\"unique_id\":\"" + serverId + "\"},\"features\":[\"files.upload\",\"files.download\"],"
                     + "\"permissions\":{\"list\":true,\"view\":true,\"launch\":true,\"host_control\":false,"
                     + "\"file_upload\":" + upload + ",\"file_download\":" + download + "}}");
         }, document, bytes);
@@ -175,6 +176,24 @@ public class PresetPcTransferTest {
         assertEquals(activity.getString(R.string.files_sent_as, "nightjar-touch (1).njpresets"),
                 ShadowToast.getTextOfLatestToast());
         assertThrows(IOException.class, () -> document.consume(0));
+    }
+
+    @Test public void grantsFromAnotherServerNeverAuthorizeListingOrTransfers() throws Exception {
+        upload = download = true;
+        serverId = "other";
+        select(document.write("bytes"));
+        message(R.string.files_offline);
+        select(0);
+        message(R.string.files_offline);
+        assertEquals(0, files.lists);
+        assertNull(files.name);
+        serverId = "pc";
+        choose();
+        serverId = "other";
+        confirm();
+        message(R.string.files_offline);
+        assertEquals(1, files.lists);
+        assertNull(files.name);
     }
 
     @Test public void oversizedAndUnsafeFilesNeverQueue() {
@@ -258,6 +277,30 @@ public class PresetPcTransferTest {
         }
     }
 
+    @Test public void attachedShareStartingBeforeOrAfterSelectionBlocksTransfer() throws Exception {
+        var keeper = new FileTransferActivity.Keeper();
+        var work = new FileTransferActivity.TransferWork(activity.getApplication());
+        ReflectionHelpers.setField(keeper, "work", work);
+        try {
+            ReflectionHelpers.setField(work, "pendingDescribes", 1);
+            attempt = new PresetPcTransfer(activity, Runnable::run, files, null, document, document.write("bytes"));
+            attempt.start();
+            message(R.string.files_problem_busy);
+            assertNull(RunningTransfers.pcUuid());
+            ReflectionHelpers.setField(work, "pendingDescribes", 0);
+            assertFalse(RunningTransfers.busy());
+            choose();
+            ReflectionHelpers.setField(work, "pendingDescribes", 1);
+            confirm();
+            message(R.string.files_problem_busy);
+            assertNull(files.name);
+        } finally {
+            ReflectionHelpers.setField(work, "pendingDescribes", 0);
+            ReflectionHelpers.callInstanceMethod(keeper, "onCleared");
+        }
+        assertFalse(RunningTransfers.busy());
+    }
+
     @Test public void savedTokenSurvivesRecreationAndPickerConsumesOrDiscardsIt() throws Exception {
         assertNull(PresetDocument.restore(activity, "../identity.json"));
         assertThrows(IOException.class, () -> document.write("x".repeat(ClientBackupManager.MAX_BACKUP_FILE_BYTES + 1)));
@@ -275,13 +318,42 @@ public class PresetPcTransferTest {
             int request = ReflectionHelpers.getStaticField(BackupSyncActivity.class, "REQ_EXPORT_PRESETS");
             activity.onActivityResult(request, save ? Activity.RESULT_OK : Activity.RESULT_CANCELED,
                     new Intent().setData(Uri.fromFile(destination)));
-            java.util.concurrent.ExecutorService worker = ReflectionHelpers.getField(activity, "ioExecutor");
-            worker.submit(() -> {}).get(5, java.util.concurrent.TimeUnit.SECONDS);
-            idle();
+            drainIo();
             assertEquals(save ? encrypted : "", java.nio.file.Files.readString(destination.toPath()));
             assertThrows(IOException.class, () -> document.consume(0));
             assertTrue(destination.delete());
         }
+    }
+
+    private void drainIo() throws Exception {
+        java.util.concurrent.ExecutorService worker = ReflectionHelpers.getField(activity, "ioExecutor");
+        worker.submit(() -> {}).get(10, java.util.concurrent.TimeUnit.SECONDS);
+        idle();
+    }
+
+    private void stopAndReplayPositive() throws Exception {
+        AlertDialog stale = dialog();
+        var positive = stale.getButton(DialogInterface.BUTTON_POSITIVE);
+        screen.pause().stop();
+        assertFalse(stale.isShowing());
+        screen.restart().start().resume();
+        positive.performClick();
+        idle();
+        drainIo();
+        assertSame(stale, dialog());
+    }
+
+    @Test public void stopInvalidatesUnlockAndPreviewEvenIfAnOldClickArrivesOnResume() throws Exception {
+        var store = PadNamedPresets.store(activity);
+        PadNamedPresets.create(store, "Alpha", true, new PadLayout());
+        String encrypted = TouchPresetTransfer.export(store, "password".toCharArray());
+        store.edit().clear().commit();
+        activity.unlockPresets(encrypted);
+        password(dialog().getWindow().getDecorView()).setText("password");
+        stopAndReplayPositive();
+        activity.showPresetPreview(TouchPresetTransfer.prepare(store, encrypted, "password".toCharArray()));
+        stopAndReplayPositive();
+        assertTrue(store.getAll().isEmpty());
     }
 
     private static EditText password(View view) {
@@ -320,11 +392,7 @@ public class PresetPcTransferTest {
         AlertDialog unlock = dialog();
         password(unlock.getWindow().getDecorView()).setText("password");
         confirm();
-        long limit = System.nanoTime() + 10_000_000_000L;
-        while (unlock == dialog() && System.nanoTime() < limit) {
-            Thread.sleep(10);
-            idle();
-        }
+        drainIo();
         assertTrue(((TextView) dialog().findViewById(android.R.id.message)).getText().toString().contains("Alpha"));
         dialog().cancel();
         idle();

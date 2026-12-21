@@ -22,6 +22,7 @@ import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeApiTransport;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
+import com.limelight.nvstream.jni.Json;
 import com.limelight.ui.NavigationDialogBuilder;
 import com.limelight.utils.UiHelper;
 
@@ -68,7 +69,7 @@ final class PresetPcTransfer implements FileTransferController.Ui {
     void start() {
         if (engine == null) {
             fail(R.string.files_no_library);
-        } else if (RunningTransfers.pcUuid() != null) {
+        } else if (RunningTransfers.busy()) {
             fail(R.string.files_problem_busy);
         } else {
             picker.show(upload ? R.string.touch_presets_send_pc : R.string.touch_presets_from_pc,
@@ -99,7 +100,7 @@ final class PresetPcTransfer implements FileTransferController.Ui {
             fail(R.string.files_offline);
             return false;
         }
-        if (RunningTransfers.pcUuid() != null) {
+        if (controller == null && RunningTransfers.busy()) {
             fail(R.string.files_problem_busy);
             return false;
         }
@@ -121,9 +122,13 @@ final class PresetPcTransfer implements FileTransferController.Ui {
         worker.execute(() -> {
             if (closed) return;
             try {
-                HostCapabilities caps = pc.caps.withNativeCapabilities(
-                        new NativeApiClient(transport, host).fileCapabilities());
+                String reply = new NativeApiClient(transport, host).fileCapabilities();
                 if (closed) return;
+                if (!sameServer(pc, reply)) {
+                    main.post(() -> fail(R.string.files_offline));
+                    return;
+                }
+                HostCapabilities caps = pc.caps.withNativeCapabilities(reply);
                 int denial = FileProblems.accessText(FileProblems.access(caps, upload), upload);
                 RemoteFiles list = denial == 0 && !upload ? RemoteFiles.parse(engine.list(host)) : null;
                 main.post(() -> checked(pc, selected, denial, list));
@@ -131,6 +136,11 @@ final class PresetPcTransfer implements FileTransferController.Ui {
                 main.post(() -> fail(R.string.files_problem_network));
             }
         });
+    }
+
+    private static boolean sameServer(ComputerDetails pc, String reply) {
+        Object serverId = Json.parseObject(reply).getObject("host").raw("unique_id");
+        return serverId instanceof String && !((String) serverId).isEmpty() && serverId.equals(pc.uuid);
     }
 
     private void checked(ComputerDetails pc, RemoteFiles.Entry selected, int denial, RemoteFiles list) {

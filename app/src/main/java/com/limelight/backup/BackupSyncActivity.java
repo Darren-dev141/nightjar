@@ -9,6 +9,7 @@
 package com.limelight.backup;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
@@ -63,6 +64,7 @@ public class BackupSyncActivity extends NightjarActivity {
     private PresetDocument pendingPresetExport;
     private PresetPcTransfer transfer;
     private int presetGeneration;
+    private Dialog presetDialog;
     private ClientBackupManager.PreparedRestore pendingRestore;
     private boolean applyingPendingRestore;
     private TextView folderStatusText;
@@ -208,6 +210,8 @@ public class BackupSyncActivity extends NightjarActivity {
     @Override
     protected void onStop() {
         presetGeneration++;
+        if (presetDialog != null) presetDialog.dismiss();
+        presetDialog = null;
         if (transfer != null) transfer.close();
         super.onStop();
     }
@@ -325,7 +329,7 @@ public class BackupSyncActivity extends NightjarActivity {
         } else if (requestCode == REQ_RESTORE_FILE) {
             promptRestorePasswordForFile(uri);
         } else if (requestCode == REQ_IMPORT_PRESETS) {
-            promptUnlockPasswordDialog(password -> importPresets(() -> manager.readEncryptedFromUri(uri), password));
+            promptPresetUnlock(() -> manager.readEncryptedFromUri(uri));
         } else if (requestCode == REQ_PICK_FOLDER) {
             manager.saveBackupFolder(uri);
             refreshFolderUi();
@@ -338,9 +342,13 @@ public class BackupSyncActivity extends NightjarActivity {
             showError(getString(R.string.pad_preset_empty));
             return;
         }
-        promptSavePasswordDialog(toPc ? R.string.touch_presets_send_pc : R.string.touch_presets_export,
+        int generation = ++presetGeneration;
+        presetDialog = promptSavePasswordDialog(toPc ? R.string.touch_presets_send_pc : R.string.touch_presets_export,
                 false, (password, ignored) -> {
-            int generation = ++presetGeneration;
+            if (generation != presetGeneration) {
+                Arrays.fill(password, '\0');
+                return;
+            }
             button.setEnabled(false);
             runIo(() -> {
                 try {
@@ -400,11 +408,19 @@ public class BackupSyncActivity extends NightjarActivity {
     }
 
     void unlockPresets(String encrypted) {
-        promptUnlockPasswordDialog(password -> importPresets(() -> encrypted, password));
+        promptPresetUnlock(() -> encrypted);
     }
 
-    private void importPresets(Callable<String> source, char[] password) {
+    private void promptPresetUnlock(Callable<String> source) {
         int generation = ++presetGeneration;
+        presetDialog = promptUnlockPasswordDialog(password -> importPresets(source, password, generation));
+    }
+
+    private void importPresets(Callable<String> source, char[] password, int generation) {
+        if (generation != presetGeneration) {
+            Arrays.fill(password, '\0');
+            return;
+        }
         runIo(() -> {
             try {
                 TouchPresetTransfer.Preview preview = TouchPresetTransfer.prepare(
@@ -434,18 +450,23 @@ public class BackupSyncActivity extends NightjarActivity {
 
     void showPresetPreview(TouchPresetTransfer.Preview preview) {
         if (isFinishing() || isDestroyed()) return;
-        UiHelper.showDialog(this, new NavigationDialogBuilder(this).startOnCancel()
+        int generation = ++presetGeneration;
+        presetDialog = showBackupDialog(new NavigationDialogBuilder(this).startOnCancel()
                 .setTitle(R.string.touch_presets_import)
                 .setMessage(getString(R.string.touch_presets_preview, preview.count()) + "\n\n" + preview.summary())
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.addpc_button, (dialog, which) -> runIo(() -> {
-                    try {
-                        preview.apply(PadNamedPresets.store(this));
-                        runOnUiThread(() -> Toast.makeText(this, R.string.touch_presets_added, Toast.LENGTH_LONG).show());
-                    } catch (Exception e) {
-                        runOnUiThread(() -> showError(getString(R.string.touch_presets_failed)));
-                    }
-                }, null))
+                .setPositiveButton(R.string.addpc_button, (dialog, which) -> {
+                    if (generation != presetGeneration || dialog != presetDialog) return;
+                    presetGeneration++;
+                    runIo(() -> {
+                        try {
+                            preview.apply(PadNamedPresets.store(this));
+                            runOnUiThread(() -> Toast.makeText(this, R.string.touch_presets_added, Toast.LENGTH_LONG).show());
+                        } catch (Exception e) {
+                            runOnUiThread(() -> showError(getString(R.string.touch_presets_failed)));
+                        }
+                    }, null);
+                })
                 .create());
     }
 
@@ -670,7 +691,14 @@ public class BackupSyncActivity extends NightjarActivity {
         void onPassword(char[] password);
     }
 
-    private void promptSavePasswordDialog(int titleRes, boolean allowIncludeKeys, SavePasswordCallback callback) {
+    private Dialog showBackupDialog(Dialog dialog) {
+        UiHelper.showDialog(this, dialog, dismissed -> {
+            if (presetDialog == dismissed) presetDialog = null;
+        });
+        return dialog;
+    }
+
+    private Dialog promptSavePasswordDialog(int titleRes, boolean allowIncludeKeys, SavePasswordCallback callback) {
         int pad = Math.round(20 * getResources().getDisplayMetrics().density);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -702,7 +730,7 @@ public class BackupSyncActivity extends NightjarActivity {
             includeKeys = null;
         }
 
-        UiHelper.showDialog(this, new NavigationDialogBuilder(this)
+        return showBackupDialog(new NavigationDialogBuilder(this)
                 .setTitle(titleRes)
                 .setView(box)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -722,7 +750,7 @@ public class BackupSyncActivity extends NightjarActivity {
                 .create());
     }
 
-    private void promptUnlockPasswordDialog(UnlockPasswordCallback callback) {
+    private Dialog promptUnlockPasswordDialog(UnlockPasswordCallback callback) {
         int pad = Math.round(20 * getResources().getDisplayMetrics().density);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -733,7 +761,7 @@ public class BackupSyncActivity extends NightjarActivity {
         pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         box.addView(pass);
 
-        UiHelper.showDialog(this, new NavigationDialogBuilder(this)
+        return showBackupDialog(new NavigationDialogBuilder(this)
                 .setTitle(R.string.backup_unlock_title)
                 .setView(box)
                 .setNegativeButton(android.R.string.cancel, null)
