@@ -10,7 +10,7 @@
 use crate::http::{ClientIdentity, Error, HostClient, InternetPlay, PairResult};
 use crate::internet::{self, InternetPath};
 use rubylight_protocol::{invite_uri::InviteUri, pairing_uri::PairingUri};
-use rubylight_traverse::invite::{pairing_pin, rendezvous_secret, PASSPHRASE};
+use rubylight_traverse::invite::{PASSPHRASE, pairing_pin, rendezvous_secret};
 use serde_json::json;
 use std::{
     net::{IpAddr, SocketAddr},
@@ -147,6 +147,31 @@ pub fn redeem_with_lan(
     device_name: &str,
     now: u64,
 ) -> Result<Redeemed, String> {
+    redeem_in_slot(link, extra_lan, identity, device_name, now, &link.unique_id)
+}
+
+/// Redeem on a worker without publishing any tunnel to the host registry.
+/// The caller starts its own path only after committing the verified reply.
+pub fn redeem_pending(
+    link: &InviteUri,
+    extra_lan: &[IpAddr],
+    identity: Arc<ClientIdentity>,
+    device_name: &str,
+    now: u64,
+) -> Result<Redeemed, String> {
+    internet::with_invite_slot(|slot| {
+        redeem_in_slot(link, extra_lan, identity, device_name, now, slot)
+    })
+}
+
+fn redeem_in_slot(
+    link: &InviteUri,
+    extra_lan: &[IpAddr],
+    identity: Arc<ClientIdentity>,
+    device_name: &str,
+    now: u64,
+    slot: &str,
+) -> Result<Redeemed, String> {
     if link.expired(now) {
         return Err(EXPIRED.to_owned());
     }
@@ -159,10 +184,10 @@ pub fn redeem_with_lan(
     // starts is made from the link's details, which anyone can write, and is kept under the ID
     // the link names: unless the invite works, it must not stay there, where a PC of the list
     // with that ID would be looked for through it until Nightjar restarts.
-    let own_tunnel = internet::active(&link.unique_id);
-    let redeemed = redeem_over(link, &lan, allow_internet, identity, device_name);
+    let own_tunnel = internet::active(slot);
+    let redeemed = redeem_over(link, &lan, allow_internet, identity, device_name, slot);
     if redeemed.is_err() && !own_tunnel {
-        internet::stop(&link.unique_id);
+        internet::stop(slot);
     }
     redeemed
 }
@@ -205,10 +230,12 @@ fn redeem_over(
     allow_internet: bool,
     identity: Arc<ClientIdentity>,
     device_name: &str,
+    slot: &str,
 ) -> Result<Redeemed, String> {
     let info = reach_info(link, allow_internet)?;
     let mut answered = None;
-    let (path, address) = internet::reach(
+    let (path, address) = internet::reach_in_slot(
+        slot,
         &link.unique_id,
         lan,
         Some(&info),
@@ -246,7 +273,7 @@ fn redeem_over(
             return Err(
                 "Another device is pairing with this PC. Try the invite again in a minute."
                     .to_owned(),
-            )
+            );
         }
         Ok(PairResult::Failed(failure)) => return Err(format!("Pairing failed: {failure:?}")),
         Err(error) => return Err(pair_error(&error)),
@@ -292,7 +319,7 @@ fn redeem_over(
         return Err(ANOTHER_PC.to_owned());
     }
     // The link's rendezvous ends soon after it is spent: carry on with this device's own.
-    if path == InternetPath::Punched {
+    if path == InternetPath::Punched && slot == link.unique_id {
         internet::stop(&link.unique_id);
         let _ = internet::tunnel(&link.unique_id, &own);
     }
