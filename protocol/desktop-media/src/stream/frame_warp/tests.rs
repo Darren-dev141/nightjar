@@ -54,7 +54,7 @@ fn sample_at(draw: &WarpDraw, uv: [f32; 2]) -> ([f32; 2], f32) {
 }
 
 /// Evaluates one triangle's barycentric interpolation at `at`, matching the GPU draw rule.
-fn sample_triangle(mesh: &Mesh, triangle: &[u32; 3], at: [f32; 2]) -> Option<([f32; 2], f32)> {
+fn sample_triangle(mesh: &Mesh, triangle: &[i32; 3], at: [f32; 2]) -> Option<([f32; 2], f32)> {
     let [a, b, c] = triangle.map(|i| mesh.corners[i as usize]);
     let area =
         (b.at[1] - c.at[1]) * (a.at[0] - c.at[0]) + (c.at[0] - b.at[0]) * (a.at[1] - c.at[1]);
@@ -87,7 +87,7 @@ fn mesh_sample(mesh: &Mesh, at: [f32; 2]) -> Option<([f32; 2], f32)> {
 /// repeated sampling matches [`mesh_sample`] bit-for-bit without scanning the whole mesh.
 struct MeshSampler<'a> {
     mesh: &'a Mesh,
-    triangles: &'a [[u32; 3]],
+    triangles: &'a [[i32; 3]],
     min: [f32; 2],
     inv_cell: [f32; 2],
     grid: [usize; 2],
@@ -520,42 +520,40 @@ fn mesh_sampler_matches_linear_reverse_scan_bit_for_bit() {
         }
     }
     // Check explicit overlapping triangles where draw order matters, including near-edge tolerance.
-    let overlap = Mesh {
-        corners: vec![
-            Corner {
-                at: [0.0, 0.0],
-                uv: [0.1, 0.2],
-                fade: 0.4,
-            },
-            Corner {
-                at: [1.0, 0.0],
-                uv: [0.3, 0.2],
-                fade: 0.5,
-            },
-            Corner {
-                at: [0.0, 1.0],
-                uv: [0.1, 0.4],
-                fade: 0.6,
-            },
-            Corner {
-                at: [0.2, 0.2],
-                uv: [0.7, 0.8],
-                fade: 0.9,
-            },
-            Corner {
-                at: [0.8, 0.2],
-                uv: [0.9, 0.8],
-                fade: 0.8,
-            },
-            Corner {
-                at: [0.5, 0.7],
-                uv: [0.6, 0.5],
-                fade: 0.7,
-            },
-        ],
-        indices: vec![0, 1, 2, 3, 4, 5],
-        vertices: Vec::new(),
-    };
+    let mut overlap = Mesh::default();
+    overlap.corners = vec![
+        Corner {
+            at: [0.0, 0.0],
+            uv: [0.1, 0.2],
+            fade: 0.4,
+        },
+        Corner {
+            at: [1.0, 0.0],
+            uv: [0.3, 0.2],
+            fade: 0.5,
+        },
+        Corner {
+            at: [0.0, 1.0],
+            uv: [0.1, 0.4],
+            fade: 0.6,
+        },
+        Corner {
+            at: [0.2, 0.2],
+            uv: [0.7, 0.8],
+            fade: 0.9,
+        },
+        Corner {
+            at: [0.8, 0.2],
+            uv: [0.9, 0.8],
+            fade: 0.8,
+        },
+        Corner {
+            at: [0.5, 0.7],
+            uv: [0.6, 0.5],
+            fade: 0.7,
+        },
+    ];
+    overlap.indices = vec![0, 1, 2, 3, 4, 5];
     let overlap_sampler = MeshSampler::new(&overlap);
     for at in [
         [0.1, 0.1],

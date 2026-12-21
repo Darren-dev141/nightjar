@@ -76,10 +76,10 @@ fn send_reply(send: &mut dyn FnMut(&[u8]) -> bool, reply: &[u8]) -> Result<(), W
     Ok(())
 }
 
-fn poll_while(
-    runtime: &mut WorkSessionRuntime<FakeWindowBackend>,
-    sink: &mut NoopVideoSink,
-    mut keep_polling: impl FnMut(&WorkSessionRuntime<FakeWindowBackend>) -> bool,
+fn poll_while<B: NativeWindowBackend, S: WindowedWorkVideoSink>(
+    runtime: &mut WorkSessionRuntime<B>,
+    sink: &mut S,
+    mut keep_polling: impl FnMut(&WorkSessionRuntime<B>) -> bool,
 ) {
     let deadline = Instant::now() + std::time::Duration::from_secs(3);
     while Instant::now() < deadline && keep_polling(runtime) {
