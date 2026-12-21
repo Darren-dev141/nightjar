@@ -76,7 +76,7 @@ public class GameRemoteControlTest {
     }
 
     private KeyEvent event(int action, int key, int deviceId, int source) {
-        KeyEvent event = new KeyEvent(100, 150, action, key, 0, 0, deviceId, 0, 0, source);
+        KeyEvent event = new KeyEvent(100, 100, action, key, 0, 0, deviceId, 0, 0, source);
         Shadows.shadowOf(event).setDevice(attached != null && attached.getId() == deviceId ? attached : null);
         return event;
     }

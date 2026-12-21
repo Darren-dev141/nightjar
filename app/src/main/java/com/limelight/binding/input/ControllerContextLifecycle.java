@@ -154,6 +154,7 @@ final class ControllerContextLifecycle {
     void stopHandler() {
         if (handler.stopped) return;
         handler.stopped = true;
+        handler.heldRemoteKeys.clear();
         handler.presenceListener = null;
         handler.inputManager.unregisterInputDeviceListener(handler);
         for (ControllerHandler.InputDeviceContext deviceContext : handler.inputDeviceContexts.values()) {
@@ -558,7 +559,6 @@ final class ControllerContextLifecycle {
             handler.mainThreadHandler.removeCallbacks(r);
             r.run();
         }
-        target.firstGamepadPress = oldContext.firstGamepadPress;
         target.reportedType = oldContext.reportedType;
         target.reportedCapabilities = oldContext.reportedCapabilities;
         target.supportedButtonFlags = oldContext.supportedButtonFlags;

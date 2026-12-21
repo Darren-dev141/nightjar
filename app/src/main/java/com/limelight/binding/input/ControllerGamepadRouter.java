@@ -186,13 +186,12 @@ final class ControllerGamepadRouter {
         ControllerHandler.InputDeviceContext existing = handler.inputDeviceContexts.getInt(event.getDeviceId());
         if (existing != null) return existing;
         boolean pending = handler.classifier.awaitingGamepadButton(device);
-        if (pending && (!(event instanceof KeyEvent key) || key.getAction() != KeyEvent.ACTION_DOWN
+        if (pending && (!(event instanceof KeyEvent key) || key.getAction() != KeyEvent.ACTION_DOWN || key.getRepeatCount() != 0
                 || (key.getFlags() & KeyEvent.FLAG_FALLBACK) != 0 || !KeyEvent.isGamepadButton(key.getKeyCode()))) {
             return null;
         }
         ControllerHandler.InputDeviceContext context = handler.slots.getOrCreateInputDeviceContext(event.getDeviceId(), device);
         if (pending) {
-            context.firstGamepadPress = event.getEventTime();
             LimeLog.info("Stream summary: Android input confirmed by gamepad button");
             handler.slots.announcePresence();
         }

@@ -314,9 +314,9 @@ final class GameKeyboardInput {
     // The keyboard options can turn a physical Back or Right Alt into the Windows key, and sending
     // system keys turns a keyboard's Back (the Esc key of many keyboards made for Android) into Esc.
     // Physical Back opens stream menu is an explicit choice, so it keeps keyboard Back.
-    private int physicalKeyCode(KeyEvent event) {
+    private int physicalKeyCode(KeyEvent event, boolean remote) {
         int keyCode = event.getKeyCode();
-        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER && isRemoteControlEvent(event)) {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER && remote) {
             return KeyEvent.KEYCODE_ENTER;
         }
         if (game.prefConfig == null) {
@@ -338,17 +338,17 @@ final class GameKeyboardInput {
                 game.prefConfig.rightAltAsMeta);
     }
 
-    private boolean isRemoteControlEvent(KeyEvent event) {
+    private boolean routeAsRemoteKey(KeyEvent event) {
         return game.controllerHandler == null ? ControllerHandler.isRemoteControlEvent(event)
-                : game.controllerHandler.isStreamRemoteControlEvent(event);
+                : game.controllerHandler.routeAsRemoteKey(event);
     }
 
-    private boolean handleRemoteMenuKey(KeyEvent event) {
+    private boolean handleRemoteMenuKey(KeyEvent event, boolean remote) {
         int key = event.getKeyCode();
         if (key != KeyEvent.KEYCODE_BACK && key != KeyEvent.KEYCODE_MENU) return false;
         // A composite mouse can advertise the same D-pad as a remote. The source of
         // this particular event distinguishes its side button from a remote Back (#343).
-        if (isMouseNavigationKeyEvent(event) || !isRemoteControlEvent(event)) return false;
+        if (isMouseNavigationKeyEvent(event) || !remote) return false;
         // These are local navigation on a TV remote, even while PC input is captured.
         if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
             if (key == KeyEvent.KEYCODE_BACK) game.onBack(true);
@@ -361,7 +361,7 @@ final class GameKeyboardInput {
         if (!game.connected || game.prefConfig == null || !game.prefConfig.backOpensMenu || event.getKeyCode() != KeyEvent.KEYCODE_BACK) return false;
         // A handheld's dedicated Back can share its gamepad device. Reserve that physical key
         // before controller remapping, while keeping Select/Start and keyboard Windows-key mode.
-        if (physicalKeyCode(event) != KeyEvent.KEYCODE_BACK) return false;
+        if (physicalKeyCode(event, false) != KeyEvent.KEYCODE_BACK) return false;
         // A mouse side button also arrives as KEYCODE_BACK (MotionEvent BUTTON_BACK plus a
         // synthetic or consumer-interface key). It is a host mouse button, never the stream
         // menu: when navigation handling above did not claim it (alphabetic composite mice
@@ -681,7 +681,8 @@ final class GameKeyboardInput {
 
     boolean handleKeyDown(KeyEvent event) {
         if (game.isSteamControllerLizardEvent(event.getDevice())) return true;
-        if (handleRemoteMenuKey(event)) return true;
+        boolean remote = routeAsRemoteKey(event);
+        if (handleRemoteMenuKey(event, remote)) return true;
         // A key the keyboard took keeps being the keyboard's after it closed, so its repeats stay away from the game.
         if ((isPcKeyboardVisible() || pcKeyboardKeys.get(event.getKeyCode())) && handlePcKeyboardKey(event)) return true;
         if (handleStylusButtonKey(event, true)) return true;
@@ -701,7 +702,7 @@ final class GameKeyboardInput {
 
         boolean handled = false;
 
-        if (game.controllerHandler != null && !isRemoteControlEvent(event) && ControllerHandler.isGameControllerDevice(event.getDevice())) {
+        if (game.controllerHandler != null && !remote && ControllerHandler.isGameControllerDevice(event.getDevice())) {
             // Always try the controller handler first, unless it's an alphanumeric keyboard device.
             // Otherwise, controller handler will eat keyboard d-pad events.
             handled = game.controllerHandler.handleButtonDown(event);
@@ -709,7 +710,7 @@ final class GameKeyboardInput {
 
         // Try the keyboard handler if it wasn't handled as a game controller
         if (!handled) {
-            int keyCode = physicalKeyCode(event);
+            int keyCode = physicalKeyCode(event, remote);
 
             // Let this method take duplicate key down events
             if (handleSpecialKeys(keyCode, true)) {
@@ -780,7 +781,8 @@ final class GameKeyboardInput {
 
     boolean handleKeyUp(KeyEvent event) {
         if (game.isSteamControllerLizardEvent(event.getDevice())) return true;
-        if (handleRemoteMenuKey(event)) return true;
+        boolean remote = routeAsRemoteKey(event);
+        if (handleRemoteMenuKey(event, remote)) return true;
         if ((pcKeyboardKeys.size() > 0 || isPcKeyboardVisible()) && handlePcKeyboardKey(event)) return true;
         if (handleStylusButtonKey(event, false)) return true;
         // Pass-through virtual navigation keys
@@ -798,7 +800,7 @@ final class GameKeyboardInput {
         if (game.connected && game.controllerHandler != null && game.controllerHandler.handleHandheldBackAsGuide(event)) return true;
 
         boolean handled = false;
-        if (game.controllerHandler != null && !isRemoteControlEvent(event) && ControllerHandler.isGameControllerDevice(event.getDevice())) {
+        if (game.controllerHandler != null && !remote && ControllerHandler.isGameControllerDevice(event.getDevice())) {
             // Always try the controller handler first, unless it's an alphanumeric keyboard device.
             // Otherwise, controller handler will eat keyboard d-pad events.
             handled = game.controllerHandler.handleButtonUp(event);
@@ -806,7 +808,7 @@ final class GameKeyboardInput {
 
         // Try the keyboard handler if it wasn't handled as a game controller
         if (!handled) {
-            int keyCode = physicalKeyCode(event);
+            int keyCode = physicalKeyCode(event, remote);
             if (handleSpecialKeys(keyCode, false)) {
                 return true;
             }

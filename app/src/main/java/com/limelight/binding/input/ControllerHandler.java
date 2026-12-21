@@ -121,6 +121,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     final ControllerSnapshotMaps.IntMap<InputDeviceContext> inputDeviceContexts =
             new ControllerSnapshotMaps.IntMap<>(InputDeviceContext[]::new);
+    final android.util.SparseArray<android.util.SparseBooleanArray> heldRemoteKeys = new android.util.SparseArray<>();
     final ControllerSnapshotMaps.IntMap<UsbDeviceContext> usbDeviceContexts =
             new ControllerSnapshotMaps.IntMap<>(UsbDeviceContext[]::new);
     final ControllerSnapshotMaps.SlotMap<AbstractController> waveformControllers =
@@ -309,7 +310,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     }
 
     @Override public synchronized void onInputDeviceAdded(int deviceId) { slots.onInputDeviceAdded(deviceId); }
-    @Override public synchronized void onInputDeviceRemoved(int deviceId) { slots.onInputDeviceRemoved(deviceId); }
+    @Override public synchronized void onInputDeviceRemoved(int deviceId) {
+        heldRemoteKeys.remove(deviceId);
+        slots.onInputDeviceRemoved(deviceId);
+    }
     @Override public synchronized void onInputDeviceChanged(int deviceId) { slots.onInputDeviceChanged(deviceId); }
 
     public synchronized void setPresenceListener(PresenceListener listener) {
@@ -649,13 +653,31 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     static boolean isController(InputDevice device) { return ControllerDeviceClassifier.isController(device); }
     public static boolean isRemoteControlDevice(InputDevice device) { return ControllerDeviceClassifier.isRemoteControlDevice(device); }
     public static boolean isRemoteControlEvent(KeyEvent event) { return ControllerDeviceClassifier.isRemoteControlEvent(event); }
-    public boolean isStreamRemoteControlEvent(KeyEvent event) {
+    public synchronized boolean routeAsRemoteKey(KeyEvent event) {
         if (isRemoteControlEvent(event)) return true;
         if (KeyEvent.isGamepadButton(event.getKeyCode())) return false;
-        InputDeviceContext context = inputDeviceContexts.getInt(event.getDeviceId());
-        // A D-pad key held across confirmation still needs its matching keyboard release.
-        return context == null ? classifier.awaitingGamepadButton(event.getDevice())
-                : event.getDownTime() < context.firstGamepadPress;
+        // A D-pad press and the gamepad button confirming this device can share a timestamp.
+        // Keep each held key on its original route until its own release.
+        int device = event.getDeviceId(), key = event.getKeyCode();
+        android.util.SparseBooleanArray held = heldRemoteKeys.get(device);
+        if (held != null && held.get(key)) {
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                held.delete(key);
+                if (held.size() == 0) heldRemoteKeys.remove(device);
+            }
+            return true;
+        }
+        if (inputDeviceContexts.containsKeyInt(device) || !classifier.awaitingGamepadButton(event.getDevice())) {
+            return false;
+        }
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            if (held == null) {
+                held = new android.util.SparseBooleanArray();
+                heldRemoteKeys.put(device, held);
+            }
+            held.put(key, true);
+        }
+        return true;
     }
     public static boolean isGameControllerDevice(InputDevice device) { return ControllerDeviceClassifier.isGameControllerDevice(device); }
     public static short getAttachedControllerMask(Context context) { return ControllerDeviceClassifier.getAttachedControllerMask(context); }
@@ -978,7 +1000,6 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     class InputDeviceContext extends GenericControllerContext {
         public String name;
-        long firstGamepadPress;
         byte reportedType;
         short reportedCapabilities;
         int supportedButtonFlags;

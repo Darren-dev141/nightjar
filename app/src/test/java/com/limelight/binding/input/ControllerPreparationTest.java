@@ -338,12 +338,20 @@ public class ControllerPreparationTest {
                 org.robolectric.Shadows.shadowOf(fallback).setDevice(InputDevice.getDevice(3));
                 handler.handleButtonDown(fallback);
                 assertFalse(contexts(handler).containsKey(3));
+                KeyEvent repeat = KeyEvent.changeTimeRepeat(button, 150, 1);
+                org.robolectric.Shadows.shadowOf(repeat).setDevice(InputDevice.getDevice(3));
+                handler.handleButtonDown(repeat);
+                KeyEvent release = KeyEvent.changeAction(button, KeyEvent.ACTION_UP);
+                org.robolectric.Shadows.shadowOf(release).setDevice(InputDevice.getDevice(3));
+                handler.handleButtonUp(release);
+                assertFalse(contexts(handler).containsKey(3));
                 assertTrue(handler.handleButtonDown(button));
                 assertEquals(2, contexts(handler).get(3).controllerNumber);
                 assertEquals(7, connection.activeMask);
                 assertTrue(connection.events.contains("input 2 " + ControllerPacket.A_FLAG));
                 handler.onInputDeviceRemoved(3);
                 handler.onInputDeviceAdded(3);
+                handler.handleButtonDown(repeat);
                 assertFalse(contexts(handler).containsKey(3));
                 assertEquals(3, connection.activeMask);
             } finally { handler.destroy(); }
