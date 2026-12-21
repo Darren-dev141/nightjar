@@ -95,6 +95,23 @@ pub fn current_windows_pipe_scope() -> Option<String> {
     None
 }
 
+/// Returns the sanitized Windows `COMPUTERNAME` scope used by the Rubylight
+/// Host Windows service (`ApolloService` running as `LocalSystem`, where
+/// `USERNAME` is `<COMPUTERNAME>$`).
+// Windows machine scoping via environment variable (no extra crate deps).
+#[cfg(windows)]
+pub fn current_windows_computer_pipe_scope() -> Option<String> {
+    std::env::var("COMPUTERNAME")
+        .ok()
+        .and_then(|val| sanitize_windows_pipe_scope(&val))
+}
+
+/// Non-Windows fallback returning `None` for Windows computer pipe scoping.
+#[cfg(not(windows))]
+pub fn current_windows_computer_pipe_scope() -> Option<String> {
+    None
+}
+
 /// Returns the canonical default IPC endpoint for Nightjar Desktop.
 pub fn default_desktop_endpoint() -> String {
     #[cfg(windows)]

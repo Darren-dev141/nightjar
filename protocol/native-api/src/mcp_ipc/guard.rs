@@ -503,7 +503,7 @@ impl AgentGuard {
             self.push_audit(now_ms, tool, audit_summary, AgentActionOutcome::Denied);
             return Err(McpIpcError::new(
                 McpErrorCode::AwaitingApproval,
-                "agent control lease is not active",
+                "agent control lease is not active (state is idle); call agent_control with action \"request_control\" first",
             ));
         }
 
