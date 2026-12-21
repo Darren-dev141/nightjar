@@ -14,6 +14,7 @@ import com.limelight.R;
 import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.grid.assets.PlaceholderArt;
 import com.limelight.nvstream.http.NvApp;
+import com.limelight.ui.PcScreen;
 
 import java.io.File;
 import java.util.HashMap;
@@ -26,9 +27,8 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
- * The running game's cover on a PC: cropped once on a worker to the monitor's face (or whole, for a phone's running row), and
- * shown when it arrives. A PC with nothing to show, or one whose cover is not on disk yet, shows what lies under the view: its
- * own gradient and disc. A refresh of the grid costs a cache lookup.
+ * The running game's cover, decoded on a worker. A handheld crops to the monitor face.
+ * TV and phone use the whole image. A refresh of the grid costs a cache lookup.
  */
 final class TileBackdrops {
     /** What the cover is cut to. */
@@ -92,8 +92,7 @@ final class TileBackdrops {
         String key = state == PcGridAdapter.RowState.RUNNING ? key(hostUuid, running, cut) : null;
         Object shown = view.getTag(R.id.grid_backdrop);
         if (key == null) {
-            view.setTag(R.id.grid_backdrop, null);
-            view.setImageDrawable(null);
+            cover(view, null, null);
             return;
         }
         Bitmap cached = CACHE.get(key);
@@ -104,22 +103,19 @@ final class TileBackdrops {
             return;
         }
         if (settledNoArt.contains(key)) {
-            view.setTag(R.id.grid_backdrop, key);
-            view.setImageDrawable(null);
+            cover(view, key, null);
             return;
         }
         Miss missedEntry = missing.get(key);
         boolean retry = missedEntry != null && SystemClock.uptimeMillis() - missedEntry.at >= RETRY_MS;
         if (!retry && (key.equals(shown) || missedEntry != null)) {
             // Already on its way to this view, or not on disk a moment ago.
-            if (!key.equals(shown)) view.setImageDrawable(null);
-            view.setTag(R.id.grid_backdrop, key);
+            if (!key.equals(shown)) cover(view, key, null);
             return;
         }
         final boolean wasRetry = retry;
         missing.remove(key);
-        view.setTag(R.id.grid_backdrop, key);
-        view.setImageDrawable(null);
+        cover(view, key, null);
         File file = new DiskAssetLoader(context).getFile(hostUuid, running.getAssetCacheKey());
         executor.execute(() -> {
             boolean isPlaceholder = file.isFile() && PlaceholderArt.matches(file);
@@ -156,7 +152,13 @@ final class TileBackdrops {
 
     private static void cover(ImageView view, String key, Bitmap tile) {
         view.setTag(R.id.grid_backdrop, key);
-        view.setImageBitmap(tile);
+        boolean hadArt = view.getDrawable() != null;
+        if (tile == null) view.setImageDrawable(null);
+        else view.setImageBitmap(tile);
+        // The TV's monitor is drawn by the parent. Its hardware display list must change with the image.
+        if (hadArt != (tile != null) && view.getParent() instanceof PcScreen) {
+            ((PcScreen) view.getParent()).invalidate();
+        }
     }
 
     private static Bitmap decode(File file, Cut cut) {

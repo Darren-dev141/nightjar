@@ -94,7 +94,7 @@ Home and the PC list have dedicated TV layouts, chosen by Android's television m
 - **Library rows.** Recently played, one row per store, Other apps (games no store owns), and On your PCs, not added (games the host found in a store but has not added). A row shows up to 20 games; a longer row ends in an **All N games** tile that opens All games with that row's filter.
 - **Cards.** Each card shows a store chip. A game that is not installed is dimmed and says so. Selecting a game marked Not added asks the host to add it, when this device may launch games and the host supports it; otherwise the card says **Add it on the PC**.
 - **All games.** Every game of the paired PCs in a poster grid, filtered by All, Installed, Not installed, each store in the library, Other apps or Not added. Focus stays on the same card when the library refreshes.
-- **PCs.** Large tiles, three to a row, inside the TV's safe area. A PC with a running game shows that game's cover behind its name. Each state has a word and a symbol as well as a color. **Add PC** sits below the tiles.
+- **PCs.** The cards share the row according to how many PCs you have and how large you set the text. Select a PC with a running app to see its title above the cards. The card shows the full cover when one is available. Remote button hints appear below the cards, and **Add PC** is at the top right.
 - **Settings.** The sections form a rail on the left. Right moves into a section, Left returns to the rail, and Back returns to the rail before leaving Settings.
 
 <p align="center">

@@ -90,6 +90,7 @@ public class AdaptiveGridView extends GridView {
         if (policySet && this.computers == computers && this.smallIcons == smallIcons) return;
         policySet = true;
         this.computers = computers;
+        if (computers && isTelevision()) setStretchMode(STRETCH_COLUMN_WIDTH);
         setChildrenDrawingOrderEnabled(!computers);
         this.smallIcons = smallIcons;
         requestLayout();
@@ -328,6 +329,7 @@ public class AdaptiveGridView extends GridView {
      * what can spill out of the grid, so the room is derived from the card's height; its glow is inside its own padding.
      */
     private int focusMarginPx(View card) {
+        if (computers && isTelevision()) return 0; // TV PC cards already reserve the ring inside their cell.
         int base = Math.round(FOCUS_MARGIN_DP * getResources().getDisplayMetrics().density);
         if (computers || !isTelevision()) return base;
         float scale = smallIcons ? POSTER_SCALE_SMALL : POSTER_SCALE;
@@ -465,7 +467,7 @@ public class AdaptiveGridView extends GridView {
 
     /** Every card but the selected one at rest; one on its way in a glide may be up under the chrome. */
     boolean clipsAtTop(View child) {
-        return !computers && (child != getSelectedView() || glideOffset != 0);
+        return (!computers || isTelevision()) && (child != getSelectedView() || glideOffset != 0);
     }
 
     /** The overflow button of the selected card, if it shows one. */
@@ -553,10 +555,20 @@ public class AdaptiveGridView extends GridView {
             float fontScale = Math.max(1, configuration.fontScale);
             boolean television = (configuration.uiMode & Configuration.UI_MODE_TYPE_MASK)
                     == Configuration.UI_MODE_TYPE_TELEVISION;
-            int width = Math.max(0, MeasureSpec.getSize(widthMeasureSpec) - getPaddingLeft() - getPaddingRight());
+            int measured = MeasureSpec.getSize(widthMeasureSpec);
+            int width = Math.max(0, measured - getPaddingLeft() - getPaddingRight());
+            int selected = computers && television ? getSelectedItemPosition() : INVALID_POSITION;
             int columns = AdaptiveLayout.gridColumns(width / density / fontScale,
                     MeasureSpec.getSize(heightMeasureSpec) / density, computers, smallIcons, television);
-            if (computers && GlassForm.of(getContext()) != GlassForm.PHONE) {
+            if (computers && television) {
+                int cell = getRequestedColumnWidth();
+                int capacity = cell > 0 ? Math.max(1, (int) (measured / (cell * fontScale))) : columns;
+                if (widePcCard(configuration)) capacity = 1;
+                columns = Math.min(Math.max(1, getCount()), capacity);
+                // A single PC sits in the middle, as wide as one of a pair.
+                int side = getCount() == 1 && capacity >= 2 ? measured / 4 : 0;
+                if (side != getPaddingLeft()) setPadding(side, getPaddingTop(), side, getPaddingBottom());
+            } else if (computers && GlassForm.of(getContext()) != GlassForm.PHONE) {
                 int cell = getRequestedColumnWidth();
                 columns = cell <= 0 ? columns : Math.max(1, width / cell);
             } else if (computers) {
@@ -574,7 +586,14 @@ public class AdaptiveGridView extends GridView {
             }
             // A no-op when unchanged; otherwise the children are rebuilt by the layout that follows.
             setNumColumns(columns);
+            // Changing the number of columns during discovery can reset GridView's selection.
+            if (selected >= 0 && selected < getCount() && getSelectedItemPosition() != selected) setSelection(selected);
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+    }
+
+    /** A short TV window with large type has room beside the PC name for artwork. */
+    public static boolean widePcCard(Configuration config) {
+        return config.screenHeightDp < 440 && config.fontScale >= 1.3f;
     }
 }

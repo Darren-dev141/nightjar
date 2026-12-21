@@ -179,7 +179,7 @@ All have default, hover, focus, pressed and disabled, on `solid` too. Touch targ
 - **Top capsule**: `chrome`, `size.topCapsuleHeight`. Status dot, PC name, chevron.
 - **Cover card**: 2:3 fixed (`cover.aspect`), `radius.cover`, rim and top sheen, shadow. Status dot on a dark disc at the bottom right for the running game. Label below on phone, only on focus on TV.
 - **No-art tile**: see below. Same slot, rim, sheen and shadow as a cover.
-- **PC card**: a small screen on a stand, then name, status and one action. Flat `tint.groupOnSky`, never glass.
+- **PC card** shows a small screen on a stand, the PC name and its status on a flat `tint.groupOnSky` panel. On Android TV, the running app’s full cover replaces the screen. The selected app’s title sits above the cards and button hints sit below them. At large text sizes on a short TV screen, the artwork sits beside the labels.
 - **Button hint**: a key cap plus the word, following the input device. See "Button hints".
 - **Play button**: solid `play.*` gradient, lit rim, soft glow, dark text. One per screen. Says Play, or Resume when running.
 - **Sheet**: `panel`, `radius.sheet`, grabber, drag between detents, flick to close. Scroll hands over to drag at the top edge.
