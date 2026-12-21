@@ -664,3 +664,91 @@ fn matching_link_after_pinned_401_can_pair_again_without_trusting_http() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn copied_pin_after_dhcp_change_does_not_pair_the_unpaired_sibling() {
+    let dir = temp_dir("sibling-unpaired-dhcp");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (_a, mut first) = service();
+    let (b, moved) = service();
+    first.shared.unique_id = "pc".into();
+    first.local_endpoint = EndpointSlot::new("192.0.2.1", first.shared.http_port);
+    first.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+    let original = mgr.upsert_tuple(first);
+    let key = format!("pc#{}", moved.shared.http_port);
+    let mut second = moved.clone();
+    second.set_host_key(key.clone(), "pc");
+    second.local_endpoint = EndpointSlot::new("192.0.2.1", moved.shared.http_port);
+    mgr.upsert_tuple(second);
+    mgr.rename_computer(&key, Some("Unpaired")).unwrap();
+
+    let (port, tls) = tls_service(fixture_other(), [Some("pc")]);
+    let server = serve(&b, xml("pc", "Moved", port));
+    let found = mgr.add_computer_blocking(moved).unwrap();
+    assert_eq!(found.entry.shared.unique_id, key);
+    assert_eq!(found.alias.as_deref(), Some("Unpaired"));
+    assert!(!found.paired && found.entry.shared.server_certificate.is_none());
+    assert_eq!(mgr.get_snapshot("pc").unwrap(), original);
+    server.join().unwrap();
+    tls.join().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_moved_siblings_old_port_can_be_reused_without_rekeying_or_stealing_literal_ids() {
+    let dir = temp_dir("sibling-reused-key");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (a, mut first) = service();
+    first.shared.unique_id = "pc".into();
+    let original = mgr.upsert_tuple(first);
+    let (b, old) = service();
+    let key = format!("pc#{}", old.shared.http_port);
+    let mut second = old.clone();
+    second.set_host_key(key.clone(), "pc");
+    second.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+    mgr.upsert_tuple(second);
+    mgr.rename_computer(&key, Some("Moved")).unwrap();
+
+    let (new, moved) = service();
+    let (port, tls) = tls_service(fixture_other(), [Some("pc")]);
+    let server = serve(&new, xml("pc", "Moved", port));
+    // Keep the old port reserved while simulating an unavailable service.
+    let old_socket = b.try_clone().unwrap();
+    let unavailable = std::thread::spawn(move || drop(old_socket.accept().unwrap()));
+    let migrated = mgr.add_computer_blocking(moved).unwrap();
+    assert_eq!(migrated.entry.shared.unique_id, key);
+    assert!(migrated.paired);
+    for thread in [server, tls, unavailable] {
+        thread.join().unwrap();
+    }
+
+    let mut literal = HostEntry::default();
+    literal.shared.unique_id = "pc#1".into();
+    mgr.store().upsert(literal.clone()).unwrap();
+    let (port, tls) = tls_service(fixture(), [None]);
+    let server = serve(&b, xml("pc", "New", port));
+    let proof = answer(&a, "pc", "Original");
+    let added = mgr.add_computer_blocking(old.clone()).unwrap();
+    assert_eq!(added.entry.server_id(), "pc");
+    assert_ne!(added.entry.shared.unique_id, key);
+    assert_ne!(added.entry.shared.unique_id, "pc#1");
+    assert!(!added.paired);
+    assert_eq!(mgr.get_snapshot("pc").unwrap(), original);
+    assert_eq!(mgr.get_snapshot(&key).unwrap(), migrated);
+    assert_eq!(mgr.store().get_by_uuid("pc#1"), Some(literal));
+    for thread in [server, tls, proof] {
+        thread.join().unwrap();
+    }
+
+    drop(mgr);
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let server = answer(&b, "pc", "New");
+    let found = mgr.add_computer_blocking(old).unwrap();
+    assert_eq!(found.entry.shared.unique_id, added.entry.shared.unique_id);
+    assert_eq!(
+        mgr.get_snapshot(&key).unwrap().alias.as_deref(),
+        Some("Moved")
+    );
+    server.join().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -123,19 +123,22 @@ impl Service {
         services: &'a [Self],
         probe: &ProbeCandidate,
     ) -> Result<&'a Self, LinkAddOutcome> {
-        let same_pin = services.iter().filter(|s| s.cert == self.cert);
-        if same_pin.clone().nth(1).is_none() {
-            return Ok(self);
-        }
-        let mut matches = same_pin.filter(|s| {
-            if is_wan_candidate(probe) || is_tunnel_address(&probe.address) {
-                s.known_route
-            } else {
-                s.primary.as_ref().is_some_and(|ep| ep.port == probe.port)
-            }
-        });
+        // An unpaired sibling may have copied the same certificate. Its
+        // established endpoint still belongs to it, without inheriting a pin.
+        let mut same_pin = services.iter().filter(|s| s.cert == self.cert);
+        let mut matches = services
+            .iter()
+            .filter(|s| s.cert.is_none() || s.cert == self.cert)
+            .filter(|s| {
+                if is_wan_candidate(probe) || is_tunnel_address(&probe.address) {
+                    s.known_route
+                } else {
+                    s.primary.as_ref().is_some_and(|ep| ep.port == probe.port)
+                }
+            });
         match (matches.next(), matches.next()) {
             (Some(only), None) => Ok(only),
+            (None, _) if same_pin.nth(1).is_none() => Ok(self),
             _ => Err(LinkAddOutcome::CertificateMismatch),
         }
     }
@@ -144,10 +147,10 @@ impl Service {
 impl HostManager {
     /// Called once under removal_lock. Include legacy entries written after open
     /// and fail closed on conflicting disk and live identities.
-    pub(super) fn load_services(&self, id: &str, sibling: &str) -> Result<(), LinkAddOutcome> {
+    pub(super) fn load_services(&self, id: &str, _sibling: &str) -> Result<(), LinkAddOutcome> {
         for mut entry in self.inner.store.all() {
             let key = &entry.shared.unique_id;
-            if entry.server_id() != id && key != id && key != sibling {
+            if !possible_key(key, id) {
                 continue;
             }
             if let Some(arc) = self.get_tuple(key) {
@@ -300,6 +303,9 @@ impl HostManager {
                         Some(owner) => owner,
                         None => service.verified_target(services, probe)?,
                     };
+                    if service.cert.is_none() {
+                        return Ok((service.key.clone(), discovery.clone()));
+                    }
                     // Two installations may share both ID and certificate. Keep
                     // the original pairing on its still-live HTTPS endpoint.
                     if distinct(service) {
@@ -345,10 +351,18 @@ impl HostManager {
         } else {
             return Err(LinkAddOutcome::CertificateMismatch);
         };
-        if split && services.iter().any(|s| s.key == key) {
-            return Err(LinkAddOutcome::CertificateMismatch);
-        }
-        Ok((key.to_owned(), discovery.clone()))
+        // A moved sibling keeps its key. If that port is reused, allocate a
+        // vacant numeric suffix. Neither the suffix nor a literal ID is a route.
+        let key = if split && self.get_tuple(key).is_some() {
+            let tuples = self.inner.tuples.lock().unwrap_or_else(|e| e.into_inner());
+            (1..=u16::MAX)
+                .map(|n| format!("{id}#{n}"))
+                .find(|key| !tuples.contains_key(key))
+                .ok_or(LinkAddOutcome::CertificateMismatch)?
+        } else {
+            key.to_owned()
+        };
+        Ok((key, discovery.clone()))
     }
 
     /// A sibling's primary address and port outrank stale alternate slots. The
