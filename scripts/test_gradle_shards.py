@@ -16,6 +16,7 @@ CLIENT_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = CLIENT_ROOT.parent
 APP_BUILD_GRADLE = CLIENT_ROOT / "app/build.gradle"
 TEST_SRC_ROOT = CLIENT_ROOT / "app/src/test/java"
+TEST_DEBUG_SRC_ROOT = CLIENT_ROOT / "app/src/testDebug/java"
 MIRROR_WORKFLOW = CLIENT_ROOT / ".github/workflows/android.yml"
 ROOT_WORKFLOW = REPO_ROOT / ".github/workflows/nightjar-android.yml"
 
@@ -342,6 +343,7 @@ class GradleScriptContractTests(unittest.TestCase):
         self.assertIn("} else if (unitTestSplitActive && testTask.name == 'testDebugUnitTest') {", self.text)
         self.assertIn("} else if (unitTestFastTests) {", self.text)
         self.assertIn("if (unitTestRubylightList != null) {", self.text)
+        self.assertIn("src/testDebug/java", self.text)
         self.assertIn("extractConfigSdks(", self.text)
         self.assertIn("VERSION_CODES", self.text)
 
@@ -373,15 +375,29 @@ class GradleScriptContractTests(unittest.TestCase):
 class TestShardPlannerTests(unittest.TestCase):
     def _discover_repo_tests(self) -> dict[str, Path]:
         result: dict[str, Path] = {}
-        for path in sorted(TEST_SRC_ROOT.rglob("*")):
-            if path.is_file() and (path.name.endswith("Test.java") or path.name.endswith("Test.kt")):
-                rel = re.sub(r"\.(java|kt)$", "", path.relative_to(TEST_SRC_ROOT).as_posix())
-                result[rel] = path
+        for root in (TEST_SRC_ROOT, TEST_DEBUG_SRC_ROOT):
+            if not root.is_dir():
+                continue
+            for path in sorted(root.rglob("*")):
+                if path.is_file() and (path.name.endswith("Test.java") or path.name.endswith("Test.kt")):
+                    rel = re.sub(r"\.(java|kt)$", "", path.relative_to(root).as_posix())
+                    result[rel] = path
         return result
 
     def test_real_suite_partition_is_complete_disjoint_deterministic_and_balanced(self):
         test_files = self._discover_repo_tests()
         self.assertGreater(len(test_files), 100)
+        # Debug-only tests under src/testDebug/java must never be dropped by the 3-tier split or sharding.
+        self.assertIn("com/limelight/demo/DemoModeTest", test_files)
+        self.assertIn("com/limelight/demo/DemoSampleTest", test_files)
+        self.assertEqual(
+            classify_tier(test_files["com/limelight/demo/DemoModeTest"].read_text(encoding="utf-8")),
+            "robo-activity",
+        )
+        self.assertEqual(
+            classify_tier(test_files["com/limelight/demo/DemoSampleTest"].read_text(encoding="utf-8")),
+            "pure",
+        )
 
         for total in (1, 2, 3, 4):
             shards = [select_shard(test_files, idx, total, {}) for idx in range(1, total + 1)]

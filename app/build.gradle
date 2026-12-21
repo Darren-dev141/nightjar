@@ -316,11 +316,17 @@ def unitTestActivityForkEvery = parseNonNegativeForkEvery('unitTestForkEvery', 1
 // Non-Activity Robolectric suites peak at ~779 MB live / 1292 MB committed heap under -Xmx2g
 // with forkEvery=32 (zero full GCs), halving lite workers per shard (2 vs 4 at 24; 49 s vs 70 s).
 def unitTestRoboLiteForkEvery = parseNonNegativeForkEvery('unitTestRoboLiteForkEvery', 32)
-def discoverUnitTestFiles = {
+def discoverUnitTestFiles = { boolean includeDebugSources = true ->
     Map<String, File> found = new LinkedHashMap<>()
-    fileTree('src/test/java') { include '**/*Test.java', '**/*Test.kt' }.visit { d ->
-        if (!d.directory) {
-            found[d.relativePath.pathString.replaceAll(/\.(java|kt)$/, '')] = d.file
+    List<String> sourceRoots = includeDebugSources ? ['src/test/java', 'src/testDebug/java'] : ['src/test/java']
+    sourceRoots.each { String rootRel ->
+        File rootDir = file(rootRel)
+        if (rootDir.isDirectory()) {
+            fileTree(rootDir) { include '**/*Test.java', '**/*Test.kt' }.visit { d ->
+                if (!d.directory) {
+                    found[d.relativePath.pathString.replaceAll(/\.(java|kt)$/, '')] = d.file
+                }
+            }
         }
     }
     return found
@@ -484,15 +490,16 @@ android {
                 forkEvery = unitTestActivityForkEvery
                 maxHeapSize = '2g'
             } else if (unitTestFastTests) {
+                boolean isDebugTask = testTask.name.toLowerCase(java.util.Locale.ROOT).contains('debug')
                 def pureTests = []
-                discoverUnitTestFiles().each { rel, file ->
+                discoverUnitTestFiles(isDebugTask).each { rel, file ->
                     if (TestShardPlanner.classifyTier(file.getText('UTF-8')) == 'pure') {
                         pureTests.add(rel)
                     }
                 }
                 Collections.sort(pureTests)
                 if (pureTests.isEmpty()) {
-                    throw new GradleException('fastTests matched no pure-JVM test classes under src/test/java')
+                    throw new GradleException('fastTests matched no pure-JVM test classes under src/test/java or src/testDebug/java')
                 }
                 testTask.inputs.property('fastTests', "${pureTests.size()}:${TestShardPlanner.digestSelected(pureTests)}")
                 pureTests.each { rel ->
@@ -526,7 +533,8 @@ android {
                 testTask.logger.info("Unit test split (${shardLabel}): pure=${pureClasses.size()} (1 JVM, forkEvery=0, 1g), robo-lite=${roboLiteClasses.size()} (${unitTestConfiguredForks} JVMs, forkEvery=${unitTestRoboLiteForkEvery}, 2g), robo-activity=${roboActivityClasses.size()} (${unitTestConfiguredForks} JVMs, forkEvery=${unitTestActivityForkEvery}, 2g)")
             } else {
                 if (unitTestShardProp != null) {
-                    def resolved = resolveUnitTestShard(discoverUnitTestFiles())
+                    boolean isDebugTask = testTask.name.toLowerCase(java.util.Locale.ROOT).contains('debug')
+                    def resolved = resolveUnitTestShard(discoverUnitTestFiles(isDebugTask))
                     def digest = TestShardPlanner.digestSelected(resolved.selected)
                     testTask.inputs.property('testShard', "${resolved.label}:${resolved.selected.size()}:${digest}")
                     resolved.selected.each { rel ->
