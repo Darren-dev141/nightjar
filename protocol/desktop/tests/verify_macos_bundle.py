@@ -30,6 +30,25 @@ TCC_USAGE_KEYS = frozenset(
 )
 
 
+def validate_info_plist(info):
+    """Validates TCC usage descriptions and ensures macOS Game Mode is disabled (`nightjar#420`)."""
+    missing_tcc = sorted(key for key in TCC_USAGE_KEYS if not str(info.get(key, "")).strip())
+    if missing_tcc:
+        raise ValueError(
+            f"Info.plist is missing TCC usage descriptions the packager sets: {', '.join(missing_tcc)}"
+        )
+    category = info.get("LSApplicationCategoryType")
+    if category == "public.app-category.games" or (isinstance(category, str) and category.endswith(".games")):
+        raise ValueError(
+            f"Info.plist must not declare a games LSApplicationCategoryType ({category!r}); "
+            "macOS Game Mode throttles background audio and disrupts Bluetooth input in fullscreen"
+        )
+    if info.get("LSSupportsGameMode") is not False:
+        raise ValueError("Info.plist must set LSSupportsGameMode=False so macOS Game Mode stays off")
+    if info.get("GCSupportsGameMode") is not False:
+        raise ValueError("Info.plist must set GCSupportsGameMode=False so macOS Game Mode stays off")
+
+
 def expected_slices(item_name, arch, *, executable):
     """Returns the expected Mach-O slice set for `item_name` inside an `arch` bundle."""
     if arch == "universal":
@@ -96,11 +115,7 @@ def verify_app(app_source, *, arch, kosmickrisp, pyrowave_metal, inspect_only):
         subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
         contents = app / "Contents"
         info = plistlib.loads((contents / "Info.plist").read_bytes())
-        missing_tcc = sorted(key for key in TCC_USAGE_KEYS if not str(info.get(key, "")).strip())
-        if missing_tcc:
-            raise ValueError(
-                f"Info.plist is missing TCC usage descriptions the packager sets: {', '.join(missing_tcc)}"
-            )
+        validate_info_plist(info)
         icns_path = contents / "Resources" / info["CFBundleIconFile"]
         icns = icns_path.read_bytes()
         if not icns.startswith(b"icns") or b"ic10" not in icns:

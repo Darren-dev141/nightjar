@@ -26,6 +26,39 @@ USB_HELPER = "nightjar-usb-helper"
 USB_HELPER_ID = "io.github.ramazankara.nightjar.usb-helper"
 
 
+def build_info_plist(version, minimum):
+    """Builds Contents/Info.plist for Nightjar.app.
+
+    Nightjar is a remote streaming client, not a local 3D game: declaring
+    `public.app-category.games` (or leaving Game Mode enabled) causes macOS
+    `gamepolicyd` to activate Game Mode automatically on fullscreen on Apple
+    Silicon, starving background apps/audio and disrupting Bluetooth input
+    (`nightjar#420`).
+    """
+    return {
+        "CFBundleExecutable": "nightjar",
+        "CFBundleName": "Nightjar",
+        "CFBundleDisplayName": "Nightjar",
+        "CFBundleIdentifier": "io.github.ramazankara.nightjar.macos",
+        "CFBundlePackageType": "APPL",
+        "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleIconFile": "Nightjar.icns",
+        "CFBundleShortVersionString": version,
+        "CFBundleVersion": version.split("-")[0],
+        "LSApplicationCategoryType": "public.app-category.utilities",
+        "LSSupportsGameMode": False,
+        "GCSupportsGameMode": False,
+        "LSMinimumSystemVersion": ".".join(map(str, minimum)),
+        "NSHighResolutionCapable": True,
+        "NSLocalNetworkUsageDescription": "Discover and stream from the gaming PCs you pair with Nightjar.",
+        "NSBonjourServices": ["_nvstream._tcp"],
+        "CFBundleURLTypes": [{"CFBundleURLName": "Rubylight pairing", "CFBundleURLSchemes": ["rubylight"]}],
+        "NSMicrophoneUsageDescription": "Send microphone audio to your paired PC when you enable microphone forwarding.",
+        "NSBluetoothAlwaysUsageDescription": "Connect to Bluetooth game controllers such as the Steam Controller.",
+        "NSInputMonitoringUsageDescription": "Read raw Bluetooth game controller input such as the Steam Controller.",
+    }
+
+
 def output(*args):
     return subprocess.check_output(args, text=True, cwd=WORKSPACE).strip()
 
@@ -246,20 +279,7 @@ def main():
         minimum = max(minimum_version(item) for item in [binary, helper, *libs] if item not in newer_allowed)
         if minimum > tuple(map(int, deploy.split("."))) + (0,):
             raise RuntimeError(f"A bundled binary requires macOS {minimum}, newer than the requested {deploy}")
-        info = {
-            "CFBundleExecutable": "nightjar", "CFBundleName": "Nightjar", "CFBundleDisplayName": "Nightjar",
-            "CFBundleIdentifier": "io.github.ramazankara.nightjar.macos", "CFBundlePackageType": "APPL",
-            "CFBundleInfoDictionaryVersion": "6.0", "CFBundleIconFile": "Nightjar.icns",
-            "CFBundleShortVersionString": version, "CFBundleVersion": version.split("-")[0],
-            "LSApplicationCategoryType": "public.app-category.games",
-            "LSMinimumSystemVersion": ".".join(map(str, minimum)), "NSHighResolutionCapable": True,
-            "NSLocalNetworkUsageDescription": "Discover and stream from the gaming PCs you pair with Nightjar.",
-            "NSBonjourServices": ["_nvstream._tcp"],
-            "CFBundleURLTypes": [{"CFBundleURLName": "Rubylight pairing", "CFBundleURLSchemes": ["rubylight"]}],
-            "NSMicrophoneUsageDescription": "Send microphone audio to your paired PC when you enable microphone forwarding.",
-            "NSBluetoothAlwaysUsageDescription": "Connect to Bluetooth game controllers such as the Steam Controller.",
-            "NSInputMonitoringUsageDescription": "Read raw Bluetooth game controller input such as the Steam Controller.",
-        }
+        info = build_info_plist(version, minimum)
         with (contents / "Info.plist").open("wb") as plist:
             plistlib.dump(info, plist)
         for lib in libs:

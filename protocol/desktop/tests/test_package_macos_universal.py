@@ -26,6 +26,7 @@ def _load_module(name: str, path: Path):
 
 
 _load_module("macos_dmg", DESKTOP_DIR / "macos_dmg.py")
+pkg_macos = _load_module("package_macos", DESKTOP_DIR / "package-macos.py")
 pkg_univ = _load_module("package_macos_universal", DESKTOP_DIR / "package-macos-universal.py")
 verify_mod = _load_module("verify_macos_bundle", TESTS_DIR / "verify_macos_bundle.py")
 
@@ -265,6 +266,26 @@ class PackageMacosUniversalTest(unittest.TestCase):
             verify_mod.expected_slices("libSDL3.0.dylib", "x86_64", executable=False),
             {"x86_64"},
         )
+
+    def test_macos_info_plist_disables_game_mode_and_passes_bundle_validation(self):
+        info = pkg_macos.build_info_plist("8.0.1", (13, 0, 0))
+        self.assertEqual(info["LSApplicationCategoryType"], "public.app-category.utilities")
+        self.assertIs(info["LSSupportsGameMode"], False)
+        self.assertIs(info["GCSupportsGameMode"], False)
+        verify_mod.validate_info_plist(info)
+
+        bad_category = dict(info, LSApplicationCategoryType="public.app-category.games")
+        with self.assertRaisesRegex(ValueError, "games LSApplicationCategoryType"):
+            verify_mod.validate_info_plist(bad_category)
+
+        missing_ls_flag = dict(info)
+        missing_ls_flag.pop("LSSupportsGameMode")
+        with self.assertRaisesRegex(ValueError, "LSSupportsGameMode=False"):
+            verify_mod.validate_info_plist(missing_ls_flag)
+
+        enabled_gc_flag = dict(info, GCSupportsGameMode=True)
+        with self.assertRaisesRegex(ValueError, "GCSupportsGameMode=False"):
+            verify_mod.validate_info_plist(enabled_gc_flag)
 
 
 if __name__ == "__main__":
