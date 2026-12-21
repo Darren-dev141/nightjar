@@ -200,13 +200,14 @@ public class RecentStreamRowTest {
         renderer.cleanup();
         String section = RecentStreams.section();
         for (String part : new String[] {"out 10 rendered 4", "| pacing balanced (release passes as outputs came out 2700, " +
-                "outputs queued for vsync 3), PC frame times off, timed to your screen on, report batches 2650, ARR screen on, " +
+                "outputs queued for vsync 3), PC frame times off, client phase reporting on (host steering unconfirmed), report batches 2650, ARR screen on, " +
                 "VRR off, vsync ",
                 "| dropped catch_up 2, replaced 1, other 3 |"}) {
             assertTrue(part + " in " + section, section.contains(part));
         }
         String log = com.limelight.LimeLog.getRedactedLog();
         assertTrue(log, log.contains("Stream summary: "));
+        assertTrue(log, log.contains("client phase reporting on (host steering unconfirmed), report batches 2650"));
         assertTrue(log, log.contains("| dropped catch_up 2, replaced 1, other 3 |"));
     }
 
@@ -220,7 +221,7 @@ public class RecentStreamRowTest {
         renderer.phaseReports = 42;
         renderer.cleanup();
         String section = RecentStreams.section();
-        assertTrue(section, section.contains("timed to your screen off (adaptive screen), report batches 42"));
+        assertTrue(section, section.contains("client phase reporting off (adaptive screen), report batches 42"));
     }
 
     @Test
@@ -231,7 +232,7 @@ public class RecentStreamRowTest {
         ReflectionHelpers.setField(renderer, "hostPhaseLock", false);
         renderer.cleanup();
         String section = RecentStreams.section();
-        assertTrue(section, section.contains("timed to your screen off (off in settings), report batches 0"));
+        assertTrue(section, section.contains("client phase reporting off (off in settings), report batches 0"));
     }
 
     @Test
@@ -256,7 +257,7 @@ public class RecentStreamRowTest {
         ReflectionHelpers.setField(renderer, "numFramesOut", 0);
         renderer.cleanup();
         String section = RecentStreams.section();
-        assertTrue(section, section.contains("| pacing lowest latency, PC frame times off, timed to your screen off (other PC), report batches 0"));
+        assertTrue(section, section.contains("| pacing lowest latency, PC frame times off, client phase reporting off (other PC), report batches 0"));
         assertFalse("no Vulkan renderer", section.contains("Vulkan renderer"));
         assertTrue(section, section.contains("| dropped none |"));
     }

@@ -111,7 +111,7 @@ final class MediaCodecOverlayReport {
                 (r.heldAnchorRefreshes > 1 ? ", each frame held " + r.heldAnchorRefreshes + " refreshes" : "") +
                 describeLowLatencyReleaseMode(r) +
                 ", PC frame times " + describeHostFrameTimes(r) +
-                ", " + timedToScreen(r) +
+                ", " + describePhaseReporting(r) +
                 ", ARR screen " + onOff(r.outputHasArrSupport) +
                 ", VRR " + onOff(r.prefs.vrr) +
                 ", vsync " + (refreshNs > 0 ? String.format(Locale.ROOT, "%.2f ms", refreshNs / 1e6) : "unknown");
@@ -127,12 +127,12 @@ final class MediaCodecOverlayReport {
         return summary != null ? "on (" + summary + ")" : "on";
     }
 
-    private static String timedToScreen(MediaCodecDecoderRenderer r) {
+    private static String describePhaseReporting(MediaCodecDecoderRenderer r) {
         String off = !r.prefs.phaseLock ? "off in settings" : !r.hostPhaseLock ? "other PC" :
                 r.vsyncPacer.adaptiveInUse() ? "adaptive screen" : r.phaseReports > 0 ? null :
                 r.telemetry.phaseLockOff != null ? r.telemetry.phaseLockOff :
                 r.vulkanOutputs > 0 ? "Vulkan" : r.balancedOnVsync > 0 ? "Balanced queue" : "no reports";
-        return "timed to your screen " + (off == null ? "on" : "off (" + off + ")") + ", report batches " + r.phaseReports;
+        return "client phase reporting " + (off == null ? "on (host steering unconfirmed)" : "off (" + off + ")") + ", report batches " + r.phaseReports;
     }
 
     private static String thermalName(int level) {
