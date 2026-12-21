@@ -2556,6 +2556,95 @@ fn sc26_puck_trackpads_emit_local_menu_pointer_and_suppress_during_live_stream()
 }
 
 #[test]
+fn sc26_menu_click_filters_jitter_but_preserves_small_swipes_and_slow_drags() {
+    use Sc26PointerEvent::{Button, Move};
+    use nightjar_policy::sc26_hid::{InputReport, TrackpadState};
+    use rubylight_protocol::steam_controller::{LEFT_PAD_CLICK_FLAG, RIGHT_PAD_CLICK_FLAG};
+
+    let state = MockState {
+        devices: vec![sc26_info(SC26_USB_PRODUCT_ID, "1-5")],
+        ..Default::default()
+    };
+    let mut mgr = Sc26Manager::with_backend(Arc::new(MockBackend(Arc::new(Mutex::new(state)))));
+    mgr.scan(&Registry::new(), &[], false, 16, true);
+    let touch = |x| TrackpadState {
+        touched: true,
+        x,
+        y: 0.5,
+        ..Default::default()
+    };
+    let mut report = |buttons, left: Option<f32>, right: Option<f32>, local| {
+        let input = InputReport {
+            buttons,
+            left_pad: left.map(touch).unwrap_or_default(),
+            right_pad: right.map(touch).unwrap_or_default(),
+            ..Default::default()
+        };
+        let mut drained = Sc26Drained::default();
+        mgr.controllers_mut()[0].apply_input_report(
+            input,
+            false,
+            local,
+            Instant::now(),
+            &mut drained,
+        );
+        drained.local_pointer
+    };
+    let step = 1.0 / 256.0;
+    let motion = |dx| Move { dx, dy: 0.0 };
+    let button = |primary, down| Button { primary, down };
+    let right = RIGHT_PAD_CLICK_FLAG;
+    let left = LEFT_PAD_CLICK_FLAG;
+    assert!(report(0, None, Some(0.5), true).is_empty());
+    assert_eq!(
+        report(right, None, Some(0.5 + step), true),
+        [button(true, true)]
+    );
+    assert!(report(right, None, Some(0.5 - step), true).is_empty());
+    assert_eq!(
+        report(0, None, Some(0.5 + step), true),
+        [button(true, false)]
+    );
+    // The release sample becomes the next baseline. The other pad can move independently.
+    assert_eq!(
+        report(left, Some(0.5), Some(0.5 + 2.0 * step), true),
+        [motion(step), button(false, true)]
+    );
+    assert!(report(left, Some(0.5 + step), None, true).is_empty());
+    assert!(report(left, Some(0.5 + 2.0 * step), None, true).is_empty());
+    assert_eq!(
+        report(left, Some(0.5 + 3.0 * step), None, true),
+        [motion(3.0 * step)]
+    );
+    assert_eq!(
+        report(left, Some(0.5 + 4.0 * step), None, true),
+        [motion(step)]
+    );
+    // A small release shift is ignored even after a drag. A large swipe still reaches
+    // the cursor before a simultaneous press, preserving the original event order.
+    assert_eq!(
+        report(0, Some(0.5 + 3.0 * step), None, true),
+        [button(false, false)]
+    );
+    assert_eq!(
+        report(left, Some(0.75 + 3.0 * step), None, true),
+        [motion(0.25), button(false, true)]
+    );
+    assert!(report(left, Some(0.75 + 4.0 * step), None, true).is_empty());
+    assert_eq!(
+        report(left, Some(0.5 + 3.0 * step), None, true),
+        [motion(-0.25)]
+    );
+    // Lift, then touch again while still pressed. Neither the old delta nor drag state survives.
+    assert!(report(left, None, None, true).is_empty());
+    assert!(report(left, Some(0.25), None, true).is_empty());
+    assert!(report(left, Some(0.25 + step), None, true).is_empty());
+    assert_eq!(report(0, Some(0.75), None, false), [button(false, false)]);
+    assert!(report(0, Some(0.5), None, true).is_empty());
+    assert_eq!(report(0, Some(0.5 + step), None, true), [motion(step)]);
+}
+
+#[test]
 fn sc26_menu_cursor_scales_clamps_and_syncs_with_physical_mouse_without_warp_echo() {
     let mut cursor = Sc26MenuCursor::default();
     let tv_4k = (3840.0, 2160.0);

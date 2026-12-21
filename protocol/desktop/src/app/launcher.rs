@@ -365,6 +365,22 @@ impl App {
                                 | egui::Key::ArrowLeft
                                 | egui::Key::ArrowRight
                         ) {
+                            // Gamescope's sidebar may leave SDL focus with the launcher (#429).
+                            // Capture the first accepted direction only, without identifying the pad.
+                            #[cfg(target_os = "linux")]
+                            if self.streaming.is_none() && handheld::gamescope() {
+                                static FIRST: std::sync::Once = std::sync::Once::new();
+                                FIRST.call_once(|| {
+                                    let source = self.pads.launcher_pad_source(event.gbutton.which);
+                                    let flags = SDL_GetWindowFlags(self.window);
+                                    eprintln!(
+                                        "nightjar: Gamescope launcher D-pad: source={source}, input_focus={}, keyboard_focus={}, occluded={}",
+                                        window_input_focused(flags),
+                                        SDL_GetKeyboardFocus() == self.window,
+                                        flags & SDL_WINDOW_OCCLUDED != 0,
+                                    );
+                                });
+                            }
                             self.nav_repeat.hold(
                                 event.gbutton.which.0,
                                 nav_repeat::Input::Button(event.gbutton.button),

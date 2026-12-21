@@ -1181,6 +1181,11 @@ fn sc26_suppresses_steam_virtual_gamepad_and_reports_connected_names() {
         pads.added(steam_vpad).unwrap();
         assert_eq!(pads.pads.len(), 1, "idle puck must not suppress 28de:11ff");
         assert_eq!(pads.connected_count(), 1);
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            pads.launcher_pad_source(steam_vpad),
+            "Steam virtual gamepad"
+        );
         pads.close_all();
 
         // 2. With a linked SC26 BLE controller, connected_names includes it, 28de:11ff is
@@ -1217,6 +1222,14 @@ fn sc26_suppresses_steam_virtual_gamepad_and_reports_connected_names() {
         let names = pads.connected_names();
         assert!(names.contains(&"Steam Controller (Bluetooth)"));
         assert!(names.contains(&"Nightjar arbitration pad"));
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(pads.launcher_pad_source(xbox), "SDL gamepad");
+            assert_eq!(
+                pads.launcher_pad_source(crate::steam_controller_2026::sc26_joystick_id(0)),
+                "direct HID"
+            );
+        }
         pads.close_all();
 
         // 3. If 28de:11ff arrived BEFORE SC26 opened, prepare_sc26_announce evicts the duplicate

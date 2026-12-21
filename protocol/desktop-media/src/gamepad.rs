@@ -863,6 +863,19 @@ impl Gamepads {
         }
     }
 
+    /// Input path only, for the Gamescope launcher focus diagnostic.
+    #[cfg(target_os = "linux")]
+    pub fn launcher_pad_source(&self, id: SDL_JoystickID) -> &'static str {
+        if self.sc26.has_synthetic_id(id) {
+            return "direct HID";
+        }
+        match self.pads.iter().find(|p| p.id == id) {
+            Some(pad) if pad.is_steam_virtual() => "Steam virtual gamepad",
+            Some(_) => "SDL gamepad",
+            None => "unknown",
+        }
+    }
+
     /// The type of this gamepad if it is a real pad, with a stick: SDL also calls some other devices
     /// gamepads.
     pub fn real_pad_type(&self, id: SDL_JoystickID) -> Option<SDL_GamepadType> {

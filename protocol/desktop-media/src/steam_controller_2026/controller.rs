@@ -46,7 +46,7 @@ pub(crate) struct Sc26Controller {
     pub(super) imu_enabled: bool,
     pub(super) prev_local_buttons: u32,
     pub(super) prev_local_axes: [i16; 4],
-    pub(super) prev_local_pad_pos: [Option<(f32, f32)>; 2],
+    pub(super) local_pad_contacts: [Option<LocalPadContact>; 2],
     pub(super) prev_local_pad_clicks: u32,
     /// Locally initiated trackpad click bits latched when leaving local menu mode for live
     /// gameplay; masked out of forwarded gameplay reports until physically released (`nightjar#418`).
@@ -61,6 +61,51 @@ impl Drop for Sc26Controller {
         {
             restore_lizard_mode(device);
         }
+    }
+}
+
+/// Last position used for menu motion, or the stationary anchor while a click settles.
+#[derive(Clone, Copy)]
+pub(super) struct LocalPadContact {
+    x: f32,
+    y: f32,
+    dragging: bool,
+}
+
+impl LocalPadContact {
+    fn motion(
+        contact: &mut Option<Self>,
+        pad: sc26_hid::TrackpadState,
+        down: bool,
+        was_down: bool,
+    ) -> Option<(f32, f32)> {
+        if !pad.touched {
+            *contact = None;
+            return None;
+        }
+        let anchor = contact.get_or_insert(Self {
+            x: pad.x,
+            y: pad.y,
+            dragging: false,
+        });
+        let dx = pad.x - anchor.x;
+        let dy = pad.y - anchor.y;
+        // A click can shift the thumb's contact center. Measure from a fixed point so slow
+        // drags cross the 1% radius too, then pass even the smallest steps until release.
+        const CLICK_SLOP: f32 = 0.01;
+        let small = dx * dx + dy * dy <= CLICK_SLOP * CLICK_SLOP;
+        if down && !anchor.dragging && small {
+            return None;
+        }
+        anchor.x = pad.x;
+        anchor.y = pad.y;
+        // A large move in the press report happens before button-down.
+        anchor.dragging = was_down && down;
+        // Rebase on release so its jitter never leaks into the next free swipe.
+        if was_down && !down && small {
+            return None;
+        }
+        (dx != 0.0 || dy != 0.0).then_some((dx, dy))
     }
 }
 
@@ -359,7 +404,7 @@ impl Sc26Controller {
     /// emitting [`Sc26PointerEvent::Cancel`] if a pad click was held so overlays never synthesize
     /// an accidental button activation (`nightjar#418`).
     pub(super) fn release_local_pointer(&mut self, local_pointer: &mut Vec<Sc26PointerEvent>) {
-        self.prev_local_pad_pos = [None; 2];
+        self.local_pad_contacts = [None; 2];
         self.suppressed_pad_clicks = 0;
         if self.prev_local_pad_clicks != 0 {
             self.prev_local_pad_clicks = 0;
@@ -376,7 +421,7 @@ impl Sc26Controller {
         &mut self,
         local_pointer: &mut Vec<Sc26PointerEvent>,
     ) {
-        self.prev_local_pad_pos = [None; 2];
+        self.local_pad_contacts = [None; 2];
         if self.prev_local_pad_clicks == 0 {
             return;
         }
@@ -449,38 +494,34 @@ impl Sc26Controller {
         const PAD_CLICK_MASK: u32 = RIGHT_PAD_CLICK_FLAG | LEFT_PAD_CLICK_FLAG;
         if emit_local_pointer && has_local_id {
             self.suppressed_pad_clicks &= decoded.buttons & PAD_CLICK_MASK;
-            for (pad_idx, pad) in [decoded.left_pad, decoded.right_pad]
-                .into_iter()
-                .enumerate()
-            {
-                if pad.touched {
-                    if let Some((px, py)) = self.prev_local_pad_pos[pad_idx] {
-                        let dx = pad.x - px;
-                        let dy = pad.y - py;
-                        if dx != 0.0 || dy != 0.0 {
-                            if let Some(Sc26PointerEvent::Move {
-                                dx: prev_dx,
-                                dy: prev_dy,
-                            }) = drained.local_pointer.last_mut()
-                            {
-                                *prev_dx += dx;
-                                *prev_dy += dy;
-                            } else {
-                                drained
-                                    .local_pointer
-                                    .push(Sc26PointerEvent::Move { dx, dy });
-                            }
-                        }
+            let pad_clicks = (decoded.buttons & PAD_CLICK_MASK) & !self.suppressed_pad_clicks;
+            let click_changed = pad_clicks ^ self.prev_local_pad_clicks;
+            for (contact, (pad, flag)) in self.local_pad_contacts.iter_mut().zip([
+                (decoded.left_pad, LEFT_PAD_CLICK_FLAG),
+                (decoded.right_pad, RIGHT_PAD_CLICK_FLAG),
+            ]) {
+                if let Some((dx, dy)) = LocalPadContact::motion(
+                    contact,
+                    pad,
+                    pad_clicks & flag != 0,
+                    self.prev_local_pad_clicks & flag != 0,
+                ) {
+                    if let Some(Sc26PointerEvent::Move {
+                        dx: prev_dx,
+                        dy: prev_dy,
+                    }) = drained.local_pointer.last_mut()
+                    {
+                        *prev_dx += dx;
+                        *prev_dy += dy;
+                    } else {
+                        drained
+                            .local_pointer
+                            .push(Sc26PointerEvent::Move { dx, dy });
                     }
-                    self.prev_local_pad_pos[pad_idx] = Some((pad.x, pad.y));
-                } else {
-                    self.prev_local_pad_pos[pad_idx] = None;
                 }
             }
             const LOCAL_PAD_CLICKS: [(u32, bool); 2] =
                 [(RIGHT_PAD_CLICK_FLAG, true), (LEFT_PAD_CLICK_FLAG, false)];
-            let pad_clicks = (decoded.buttons & PAD_CLICK_MASK) & !self.suppressed_pad_clicks;
-            let click_changed = pad_clicks ^ self.prev_local_pad_clicks;
             if click_changed != 0 {
                 for (flag, primary) in LOCAL_PAD_CLICKS {
                     if click_changed & flag != 0 {

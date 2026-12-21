@@ -297,7 +297,7 @@ impl Sc26Manager {
         c.imu_enabled = false;
         c.prev_local_buttons = 0;
         c.prev_local_axes = [0; 4];
-        c.prev_local_pad_pos = [None; 2];
+        c.local_pad_contacts = [None; 2];
         c.prev_local_pad_clicks = 0;
         c.suppressed_pad_clicks = 0;
         c.chord = Sc26ChordState::default();
@@ -340,7 +340,7 @@ impl Sc26Manager {
         c.imu_enabled = false;
         c.prev_local_buttons = 0;
         c.prev_local_axes = [0; 4];
-        c.prev_local_pad_pos = [None; 2];
+        c.local_pad_contacts = [None; 2];
         c.prev_local_pad_clicks = 0;
         c.chord = Sc26ChordState::default();
     }
@@ -644,6 +644,7 @@ impl Sc26Manager {
             c.last_accel_at = None;
             c.last_gyro_at = None;
             let _ = c.sync_imu(false);
+            c.local_pad_contacts = [None; 2];
             c.trackpads = TrackpadTracker::default();
         }
         if let Sc26Driver::Async {
