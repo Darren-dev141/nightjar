@@ -19,6 +19,9 @@ typedef struct {
     uint32_t capacity, capacityMask, channels;
     atomic_uint readFrames, writtenFrames, targetFrames, underruns;
     atomic_uint waiters, wakeSeq;
+    // Consumer only. Zero restart limit waits for the full target, as at startup.
+    // After an early restart remember how much actually built up, until the target is reached.
+    uint32_t restartLimitFrames, shortFillFrames;
     bool primed;
 } AudioQueue;
 
@@ -32,6 +35,7 @@ static inline void audioQueueInitChannels(AudioQueue* queue, int16_t* samples, u
     queue->capacity = capacity;
     queue->capacityMask = (capacity > 1 && (capacity & (capacity - 1)) == 0) ? (capacity - 1) : 0;
     queue->channels = channels;
+    queue->restartLimitFrames = queue->shortFillFrames = 0;
     queue->primed = false;
     atomic_init(&queue->readFrames, 0);
     atomic_init(&queue->writtenFrames, 0);
@@ -97,11 +101,21 @@ static inline uint32_t audioQueueRead(AudioQueue* queue, int16_t* samples, uint3
         // The target must be a reserve, not just a limit on the writer. Consuming
         // the first packet immediately leaves burst/packet timing differences as
         // recurring gaps, even after the underrun policy increases the target.
-        if (available < atomic_load_explicit(&queue->targetFrames, memory_order_relaxed)) {
+        uint32_t target = atomic_load_explicit(&queue->targetFrames, memory_order_relaxed);
+        // If a short refill ran dry again, rebuild the full reserve. Never take the shortcut
+        // with less than one complete callback, including on variable-size drivers.
+        bool earlyRestart = queue->restartLimitFrames && !queue->shortFillFrames &&
+                available >= queue->restartLimitFrames && available >= frames;
+        if (available < target && !earlyRestart) {
             memset(samples, 0, (size_t)frames * channels * sizeof(int16_t));
             return 0;
         }
+        queue->shortFillFrames = available < target ? available : 0;
         queue->primed = true;
+    } else if (queue->shortFillFrames) {
+        uint32_t target = atomic_load_explicit(&queue->targetFrames, memory_order_relaxed);
+        if (available >= target) queue->shortFillFrames = 0;
+        else if (available > queue->shortFillFrames) queue->shortFillFrames = available;
     }
     uint32_t count = available < frames ? available : frames;
     uint32_t offset = audioQueueWrap(queue, read);

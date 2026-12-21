@@ -203,7 +203,11 @@ final class AudioBufferPolicy {
             if (frames >= maximum) limitUnderruns++;
             int next = frames + burst;
             boolean repeated = underruns - lastUnderruns > 1 || nowMs - lastStarvationMs < CLEAN_MS;
-            if (repeated && jitterTargetFrames > next) {
+            if (jitterTargetFrames > 0 && jitterTargetFrames <= frames) {
+                // A short refill ran dry before reaching the target. Native playback now waits
+                // for the full reserve, which already covers this measured gap.
+                next = frames;
+            } else if (repeated && jitterTargetFrames > next) {
                 next = (Math.min(jitterTargetFrames, maximum) + burst - 1) / burst * burst;
             }
             frames = Math.min(maximum, next);

@@ -273,6 +273,7 @@ static uint32_t audioConceal(AudioOutput* output, int16_t* pcm, uint32_t frames,
 static void audioFill(AudioOutput* output, int16_t* pcm, uint32_t frames) {
     uint32_t channels = output->queue.channels;
     uint32_t gainQ15 = audioLocalGainQ15(output);
+    uint32_t previousFill = output->queue.shortFillFrames;
     uint32_t played = audioQueueRead(&output->queue, pcm, frames);
     if (gainQ15 == 0u) {
         // Silence consumed pre-mute ring samples immediately while preserving queue, gap,
@@ -352,6 +353,9 @@ static void audioFill(AudioOutput* output, int16_t* pcm, uint32_t frames) {
             output->concealRun = output->concealStart = output->concealCount = 0;
             uint32_t most = atomic_load_explicit(&output->limitFrames, memory_order_relaxed);
             uint32_t target = atomic_load_explicit(&output->queue.targetFrames, memory_order_relaxed);
+            // A second gap may have drained a partial reserve. Do not count unfilled frames
+            // a second time as part of the deficit or misclassify the gap as a long stall.
+            if (previousFill && previousFill < target) target = previousFill;
             if (most > target && output->dryRun <= most - target) {
                 atomic_store_explicit(&output->jitterTargetFrames, target + output->dryRun, memory_order_relaxed);
                 atomic_fetch_add_explicit(&output->jitterGaps, 1, memory_order_release);
@@ -367,7 +371,12 @@ static void audioFill(AudioOutput* output, int16_t* pcm, uint32_t frames) {
             } while (!atomic_compare_exchange_weak_explicit(
                     &output->lateFrames, &late, nextLate, memory_order_relaxed, memory_order_relaxed));
         }
-        output->played = true;
+        if (!output->played) {
+            // Once packets return, the decoder cannot also conceal the wait for more. Resume with
+            // the startup reserve if it is ready, keeping any extra audio up to the adaptive target.
+            output->queue.restartLimitFrames = atomic_load_explicit(&output->queue.targetFrames, memory_order_relaxed);
+            output->played = true;
+        }
     }
     if (played == frames || !output->played) {
         if (played > 0 && channels <= AUDIO_MAX_CHANNELS) {

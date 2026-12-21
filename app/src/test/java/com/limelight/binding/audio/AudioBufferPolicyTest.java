@@ -399,6 +399,14 @@ public class AudioBufferPolicyTest {
         assertEquals(1632, phone.sample(1, 37000, 1920));
     }
 
+    @Test public void aShortRefillDoesNotInflateAnAlreadySufficientTarget() {
+        AudioBufferPolicy phone = AudioBufferPolicy.forReserve(96, 8192, 576, 0, 0, 48000);
+        assertEquals(1440, phone.sample(2, 1000, 1440));
+        assertEquals(1440, phone.sample(3, 2000, 1440));
+        assertEquals(1440, phone.sample(4, 3000, 1200));
+        assertEquals(1536, phone.sample(5, 4000, 1536));
+    }
+
     @Test public void jitterBetweenSamplesCanGrowOnceButNeverBeyondCapacity() {
         AudioBufferPolicy phone = AudioBufferPolicy.forReserve(96, 1650, 576, 0, 0, 48000);
         assertEquals(576, phone.sample(2, 900, 1440));

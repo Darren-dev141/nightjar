@@ -148,7 +148,7 @@ static uint32_t gap(AudioOutput* output, int16_t* pcm, const int16_t* input, int
 // The measured target must cover the same gap once the ring has refilled.
 static void smallBurstsCoverRepeatedGaps(void) {
     AudioOutput output = {0};
-    int16_t ring[4096 * 2], input[1440 * 2] = {0}, pcm[96 * 2];
+    int16_t ring[4096 * 2], input[1440 * 2] = {0}, pcm[768 * 2];
     output.rate = 48000;
     audioQueueInit(&output.queue, ring, 4096, 576);
     atomic_store(&output.limitFrames, 1920);
@@ -168,6 +168,42 @@ static void smallBurstsCoverRepeatedGaps(void) {
     assert(audioQueueWrite(&output.queue, input, refill) == refill);
     for (int i = 0; i < 15; i++) audioFill(&output, pcm, 96);
     assert(!output.concealing && atomic_load(&output.queue.underruns) == 1);
+    // A longer outage may end with only part of the target ready. Do not extend the silence
+    // to 30 ms when the same 12 ms that started clean playback is ready again.
+    audioFill(&output, pcm, 96);
+    assert(output.concealing);
+    assert(audioQueueWrite(&output.queue, input, 480) == 480);
+    audioFill(&output, pcm, 96);
+    assert(output.concealing);
+    assert(audioQueueWrite(&output.queue, input, 96) == 96);
+    // A variable-size callback larger than the 576 available must not restart with a partial read.
+    audioFill(&output, pcm, 768);
+    assert(output.concealing && atomic_load(&output.queue.underruns) == 2);
+    audioFill(&output, pcm, 96);
+    assert(!output.concealing && atomic_load(&output.queue.targetFrames) == target);
+    assert(atomic_load(&output.queue.writtenFrames) - atomic_load(&output.queue.readFrames) == 480);
+    // Steady delivery keeps just 12 ms queued. A further 30 ms gap should be classified from
+    // that actual depth, and force a full refill so the next equal gap is covered.
+    for (int i = 0; i < 10; i++) {
+        assert(audioQueueWrite(&output.queue, input, 96) == 96);
+        audioFill(&output, pcm, 96);
+    }
+    for (int i = 0; i < 14; i++) audioFill(&output, pcm, 96);
+    assert(output.concealing && output.dryRun == 864);
+    assert(audioQueueWrite(&output.queue, input, 576) == 576);
+    audioFill(&output, pcm, 96);
+    assert(output.concealing);
+    assert(audioQueueWrite(&output.queue, input, 864) == 864);
+    for (int i = 0; i < 15; i++) audioFill(&output, pcm, 96);
+    assert(!output.concealing && atomic_load(&output.queue.underruns) == 3);
+    assert(atomic_load(&output.stallGaps) == 0 && atomic_load(&output.jitterTargetFrames) == 1440);
+    // A clean spell can still shrink the target below the startup reserve.
+    atomic_store(&output.queue.targetFrames, 192);
+    audioFill(&output, pcm, 96);
+    assert(output.concealing);
+    assert(audioQueueWrite(&output.queue, input, 192) == 192);
+    audioFill(&output, pcm, 96);
+    assert(!output.concealing);
 }
 
 // 192-frame callbacks, a 672-frame reserve with a test limit of 1536. A gap counts as jitter, which
