@@ -446,3 +446,57 @@ impl Host {
         }
     }
 }
+
+/// Snapshot only the fields that decide where a worker may read or save a pin.
+/// The runtime ID distinguishes forgetting and re-adding the same registry key.
+#[derive(PartialEq, Eq)]
+pub struct Target {
+    pub(super) id: u64,
+    pub(super) server: String,
+    pub(super) entry: nightjar_core::hosts::HostEntry,
+    via_remote: Option<String>,
+    epoch: u64,
+}
+
+impl Host {
+    pub(super) fn target(&self) -> Target {
+        let r = &self.record;
+        let mut entry = nightjar_core::hosts::HostEntry {
+            shared: nightjar_policy::hosts::SharedHostFields {
+                unique_id: r.unique_id.clone(),
+                address: r.address.clone(),
+                http_port: super::http_port(r.http_port),
+                https_port: r.https_port,
+                pinned_address: r.pinned_address.clone(),
+                server_certificate: r.server_certificate.clone(),
+                other_http_ports: r.other_http_ports.clone(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        entry.set_slots(&r.slots());
+        Target {
+            id: self.id,
+            server: r.server_id().to_owned(),
+            entry,
+            via_remote: self.via_remote.clone(),
+            epoch: self.native_epoch,
+        }
+    }
+}
+
+impl Target {
+    pub(super) fn primary(&self) -> Option<nightjar_core::hosts::EndpointSlot> {
+        let r = &self.entry.shared;
+        nightjar_core::hosts::EndpointSlot::new(
+            r.pinned_address.as_deref().unwrap_or(&r.address),
+            r.http_port,
+        )
+    }
+
+    pub(super) fn owns(&self, address: &str, port: u16) -> bool {
+        self.primary().is_some_and(|ep| {
+            ep.port == port && nightjar_core::hosts::siblings::same_address(&ep.address, address)
+        })
+    }
+}

@@ -5,6 +5,7 @@ use super::*;
 mod classic_and_links;
 mod covers;
 mod power_and_invites;
+mod services;
 
 #[test]
 fn the_read_for_a_selected_game_gives_up_at_its_deadline_and_says_why() {
@@ -1352,6 +1353,7 @@ fn the_bandwidth_test_is_offered_only_where_the_pc_has_one() {
         &mut hosts,
         Event::FoundationProbe {
             id,
+            epoch: 0,
             unique_id: "uid".into(),
             found: Some(false),
         },
@@ -1362,6 +1364,7 @@ fn the_bandwidth_test_is_offered_only_where_the_pc_has_one() {
         &mut hosts,
         Event::FoundationProbe {
             id,
+            epoch: 0,
             unique_id: "other".into(),
             found: Some(true),
         },
@@ -1371,6 +1374,7 @@ fn the_bandwidth_test_is_offered_only_where_the_pc_has_one() {
         &mut hosts,
         Event::FoundationProbe {
             id,
+            epoch: 0,
             unique_id: "uid".into(),
             found: Some(true),
         },
