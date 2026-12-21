@@ -1028,7 +1028,7 @@ pub(crate) fn parse_ctap2_request(bytes: &[u8], fallback_rp_id: &str) -> Option<
 
 /// Encodes a CTAP2 `authenticatorMakeCredential` response (`0x00` status byte
 /// followed by the CTAP2 CBOR map `{1: fmt, 2: authData, 3: attStmt}`).
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 pub(crate) fn encode_ctap2_make_credential_response(
     fmt_name: &str,
     auth_data: &[u8],
