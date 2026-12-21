@@ -96,6 +96,16 @@ public interface NvConnectionListener {
     default void textInput(int kind, int inputType, int flags, int element) {}
 
     /**
+     * The host's text field notice (0x553B) with optional normalized bounding rectangle on the
+     * streamed monitor ({@code 0..=65535}, or {@code -1} when absent on lowers, older hosts, or
+     * non-monitor captures). Defaults to {@link #textInput(int, int, int, int)}.
+     */
+    default void textInput(int kind, int inputType, int flags, int element,
+                           int left, int top, int right, int bottom) {
+        textInput(kind, inputType, flags, element);
+    }
+
+    /**
      * Clipboard sync (0x5508): text the host copied, for this device's clipboard. On the receive
      * thread.
      */

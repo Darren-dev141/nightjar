@@ -57,7 +57,12 @@ final class GameKeyboardInput {
     }
 
     void onHostTextField(int kind, int inputType, int flags, int element) {
-        hostTextInput.onHostTextField(kind, inputType, flags, element);
+        hostTextInput.onHostTextField(kind, inputType, flags, element, -1, -1, -1, -1);
+    }
+
+    void onHostTextField(int kind, int inputType, int flags, int element,
+                         int left, int top, int right, int bottom) {
+        hostTextInput.onHostTextField(kind, inputType, flags, element, left, top, right, bottom);
     }
 
     void noteStreamPress(View view, MotionEvent event) {

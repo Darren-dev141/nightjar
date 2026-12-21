@@ -414,8 +414,13 @@ public class MoonBridge implements MoonBridgeConstants {
     }
 
     public static void bridgeClTextInput(int kind, int inputType, int flags, int element) {
+        bridgeClTextInput(kind, inputType, flags, element, -1, -1, -1, -1);
+    }
+
+    public static void bridgeClTextInput(int kind, int inputType, int flags, int element,
+                                         int left, int top, int right, int bottom) {
         NvConnectionListener listener = connectionListener;
-        if (listener != null) listener.textInput(kind, inputType, flags, element);
+        if (listener != null) listener.textInput(kind, inputType, flags, element, left, top, right, bottom);
     }
 
     public static void bridgeClClipboardSync(String text) {

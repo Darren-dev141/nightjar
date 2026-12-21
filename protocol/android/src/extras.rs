@@ -262,13 +262,15 @@ pub fn controller_audio_message_owned(kind: i32, payload: Vec<u8>) -> Option<Cli
 }
 
 /// `sendTextInputRequest`: raise and lower notices (0x553B) on or off, with the focused
-/// element's id from a host that sends it (`TextInputVersion` 2; an older one ignores the ask),
-/// never the surrounding text, which Nightjar does not show.
+/// element's id (`TextInputVersion` 2) and normalized field bounding rectangle
+/// (`TextInputVersion` 3; older hosts ignore unknown flags), never the surrounding text, which
+/// Nightjar does not show.
 pub fn text_input_request(enabled: bool) -> ClientMessage {
     ClientMessage::TextInputRequest(TextInputRequest {
         notices: enabled,
         surrounding_text: false,
         element_ids: enabled,
+        field_rect: enabled,
         max_text: 0,
     })
 }

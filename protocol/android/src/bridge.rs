@@ -143,7 +143,7 @@ pub fn init(env: &mut JNIEnv, class: &JClass) -> jni::errors::Result<()> {
         cursor_state: id("bridgeClCursorState", "(IIIIIIII)V")?,
         steam_haptic: id("bridgeClSteamHaptic", "(S[B)V")?,
         steam_settings: id("bridgeClSteamSettings", "(SB[B)V")?,
-        text_input: id("bridgeClTextInput", "(IIII)V")?,
+        text_input: id("bridgeClTextInput", "(IIIIIIII)V")?,
         usb_changed: id("bridgeClUsbChanged", "()V")?,
         clipboard_sync: id("bridgeClClipboardSync", "(Ljava/lang/String;)V")?,
         clipboard_sync_image: id("bridgeClClipboardSyncImage", "([BLjava/lang/String;)V")?,

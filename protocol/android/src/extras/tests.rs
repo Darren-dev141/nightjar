@@ -71,6 +71,7 @@ fn text_input_and_layout_messages_reach_the_wire() {
             notices: true,
             surrounding_text: false,
             element_ids: true,
+            field_rect: true,
             max_text: 0,
         })
     );

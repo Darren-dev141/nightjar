@@ -336,6 +336,7 @@ fn text_input_is_requested_and_heard_and_the_layout_reported() {
         notices: true,
         surrounding_text: false,
         element_ids: false,
+        field_rect: false,
         max_text: 0,
     };
     let layout = KeyboardLayout {
@@ -374,6 +375,7 @@ fn text_input_is_requested_and_heard_and_the_layout_reported() {
         selection_end: 0,
         text: String::new(),
         element: 0,
+        rect: None,
     };
     let lower = TextInputNotice {
         kind: NoticeKind::Lower,

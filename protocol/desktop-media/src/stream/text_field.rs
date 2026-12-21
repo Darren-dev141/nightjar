@@ -64,6 +64,7 @@ pub fn request() -> TextInputRequest {
         notices: true,
         surrounding_text: false,
         element_ids: false,
+        field_rect: false,
         max_text: 0,
     }
 }
@@ -686,6 +687,7 @@ mod tests {
             selection_end: rubylight_protocol::text_input::SELECTION_UNKNOWN,
             text: String::new(),
             element: 0,
+            rect: None,
         }
     }
 
@@ -867,6 +869,7 @@ mod tests {
                 notices: true,
                 surrounding_text: false,
                 element_ids: false,
+                field_rect: false,
                 max_text: 0
             })
         );
