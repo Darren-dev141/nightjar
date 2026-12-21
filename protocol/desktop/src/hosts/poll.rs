@@ -63,7 +63,10 @@ impl Selection {
     pub(super) fn current(&mut self, hosts: &Hosts, event: &Event) -> bool {
         let source = self.source.as_ref().and_then(|s| hosts.get(s.id));
         let mut current = hosts.selection(source, &self.server);
-        if matches!(event, Event::Paired { .. } | Event::Unpaired { .. }) {
+        if matches!(
+            event,
+            Event::Paired { .. } | Event::Unpaired { .. } | Event::Invited { .. }
+        ) {
             for snapshot in [&mut *self, &mut current] {
                 for target in snapshot.source.iter_mut().chain(&mut snapshot.peers) {
                     target.pairing_route();

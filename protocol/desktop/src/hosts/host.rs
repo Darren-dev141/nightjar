@@ -102,8 +102,8 @@ pub struct Host {
     /// starts once it answers instead of queueing behind it.
     pub(super) asked_poll: Option<u64>,
     pub(super) asked_again: bool,
-    /// Latest matching mDNS announcement. Its addresses are only hints until
-    /// serverinfo confirms this PC, and are never saved as a group.
+    /// Latest mDNS hints, accumulated across partial replies until the first
+    /// serverinfo identifies this PC. Never saved as a group.
     pub(super) announced: Vec<String>,
     /// Until then the PC is polled every second (see `RECHECK_WINDOW`).
     pub(super) recheck_until: Option<Instant>,
@@ -476,7 +476,13 @@ impl Host {
         };
         entry.set_slots(&r.slots());
         if r.unique_id.is_empty() {
+            // New hints invalidate a worker that could have missed a
+            // common address. Repeated announcements leave this list alone.
             entry.shared.other_addresses.clone_from(&r.other_addresses);
+            entry
+                .shared
+                .other_addresses
+                .extend_from_slice(&self.announced);
         }
         Target {
             id: self.id,
