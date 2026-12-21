@@ -204,8 +204,7 @@ impl HostManager {
         let probe = &discovery.candidate;
         let owner = services
             .iter()
-            .find(|s| s.primary.as_ref().is_some_and(|ep| matches(ep, probe)))
-            .or_else(|| services.iter().find(|s| s.known_route));
+            .find(|s| s.primary.as_ref().is_some_and(|ep| matches(ep, probe)));
         let check = |candidate: &ProbeCandidate, cert: Option<&[u8]>| {
             try_poll_ip_cancellable(
                 &self.inner.pool,
@@ -218,6 +217,26 @@ impl HostManager {
         };
         let mut tls = probe.clone();
         tls.https_port = discovery.info.https_port;
+        let distinct = |s: &Service| {
+            if is_wan_candidate(probe) || is_tunnel_address(&probe.address) {
+                return false;
+            }
+            let Some(old) = &s.primary else { return false };
+            if old.port == probe.port || !same_address(&old.address, &probe.address) {
+                return false;
+            }
+            let previous = ProbeCandidate {
+                slot: CandidateSlot::Local,
+                address: old.address.clone(),
+                port: old.port,
+                https_port: 0,
+            };
+            check(&previous, s.cert.as_deref()).is_ok_and(|win| {
+                (s.cert.is_none() || win.path == InfoPath::Pinned)
+                    && win.info.https_port != tls.https_port
+            })
+        };
+        let mut split = false;
         for service in services {
             if owner.is_some_and(|s| s != service) {
                 continue;
@@ -237,6 +256,12 @@ impl HostManager {
                     if win.path != InfoPath::Pinned || conflicts {
                         return Err(LinkAddOutcome::CertificateMismatch);
                     }
+                    // Two installations may share both ID and certificate. Keep
+                    // the original pairing on its still-live HTTPS endpoint.
+                    if distinct(service) {
+                        split = true;
+                        continue;
+                    }
                     return Ok((service.key.clone(), win));
                 }
                 Err(err) if err.kind == PollErrorKind::CertificateMismatch && owner.is_none() => {}
@@ -250,24 +275,14 @@ impl HostManager {
             }
         }
 
-        let split = !is_wan_candidate(probe)
-            && !is_tunnel_address(&probe.address)
-            && services.iter().any(|s| {
-                let Some(old) = &s.primary else { return false };
-                if old.port == probe.port || !same_address(&old.address, &probe.address) {
-                    return false;
-                }
-                let previous = ProbeCandidate {
-                    slot: CandidateSlot::Local,
-                    address: old.address.clone(),
-                    port: old.port,
-                    https_port: 0,
-                };
-                check(&previous, s.cert.as_deref()).is_ok_and(|win| {
-                    (s.cert.is_none() || win.path == InfoPath::Pinned)
-                        && win.info.https_port != tls.https_port
-                })
-            });
+        // A stale alternate on one host cannot overrule another host's pin.
+        if !split && let Some(known) = services.iter().find(|s| s.known_route) {
+            if known.cert.is_some() {
+                return Err(LinkAddOutcome::CertificateMismatch);
+            }
+            return Ok((known.key.clone(), discovery.clone()));
+        }
+        let split = split || services.iter().any(distinct);
         let key = if services.is_empty() || split {
             if services.iter().any(|s| s.key == *id) {
                 sibling

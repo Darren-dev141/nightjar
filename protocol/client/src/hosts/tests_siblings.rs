@@ -471,3 +471,76 @@ fn malformed_saved_pin_blocks_plaintext_polls() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn copied_pin_splits_only_when_both_https_services_are_live_and_distinct() {
+    for separate in [false, true] {
+        let dir = temp_dir(if separate { "copied-pin" } else { "shared-pin" });
+        let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+        let (a, mut first) = service();
+        let (b, second) = service();
+        first.shared.unique_id = "pc".into();
+        first.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+        mgr.upsert_tuple(first.clone());
+
+        let (new_port, new_tls) = if separate {
+            tls_service(fixture_other(), [Some("pc")])
+        } else {
+            tls_service(fixture_other(), [Some("pc"); 2])
+        };
+        let old_tls = separate.then(|| tls_service(fixture_other(), [Some("pc")]));
+        let old_port = old_tls.as_ref().map_or(new_port, |(port, _)| *port);
+        let old = serve(&a, xml("pc", "Original", old_port));
+        let new = serve(&b, xml("pc", "Discovery", new_port));
+        let found = mgr.add_computer_blocking(second.clone()).unwrap();
+        if separate {
+            assert_eq!(
+                found.entry.shared.unique_id,
+                format!("pc#{}", second.shared.http_port)
+            );
+            assert_eq!(mgr.get_snapshot("pc").unwrap().entry, first);
+            assert!(!found.paired && found.entry.shared.server_certificate.is_none());
+        } else {
+            assert_eq!(found.entry.shared.unique_id, "pc");
+            assert!(found.paired);
+            assert_eq!(mgr.snapshots().len(), 1);
+        }
+        old.join().unwrap();
+        new.join().unwrap();
+        new_tls.join().unwrap();
+        if let Some((_, tls)) = old_tls {
+            tls.join().unwrap();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn stale_manual_alternate_does_not_hide_a_moving_paired_sibling() {
+    let dir = temp_dir("sibling-stale-alternate");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (_a, mut first) = service();
+    let (b, mut second) = service();
+    let (new, moved) = service();
+    first.shared.unique_id = "pc".into();
+    first.shared.server_certificate = Some(fixture().certificate_pem().into());
+    first.manual_endpoint = moved.local_endpoint.clone();
+    let original = mgr.upsert_tuple(first);
+    let key = format!("pc#{}", second.shared.http_port);
+    second.set_host_key(key.clone(), "pc");
+    second.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+    mgr.upsert_tuple(second);
+    drop(b);
+
+    let (port, tls) = tls_service(fixture_other(), [None, Some("pc")]);
+    let server = serve(&new, xml("pc", "Moved", port));
+    let found = mgr.add_computer_blocking(moved.clone()).unwrap();
+    assert_eq!(found.entry.shared.unique_id, key);
+    assert_eq!(found.entry.local_endpoint, moved.local_endpoint);
+    assert!(found.paired);
+    assert_eq!(mgr.get_snapshot("pc").unwrap(), original);
+    assert_eq!(mgr.snapshots().len(), 2);
+    server.join().unwrap();
+    tls.join().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
