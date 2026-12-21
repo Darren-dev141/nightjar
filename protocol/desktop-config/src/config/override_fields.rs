@@ -263,6 +263,7 @@ settings_fields!(
     plain network_grace_ms,
     plain usb_auto,
     plain usb_ignored,
+    plain settings_more_sections,
     plain second_screen_width,
     plain second_screen_height,
     plain host_display,

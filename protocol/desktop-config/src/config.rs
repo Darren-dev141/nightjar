@@ -337,6 +337,10 @@ pub struct Settings {
     /// setting, so no row, reset, profile or per-PC or per-game value has it. A search or a link
     /// that opens the fold for a section behind it does not change it.
     pub settings_more_open: bool,
+    /// Per-section "More … settings" folds the user left expanded (English section names), kept
+    /// across restarts as Android's `SettingsScreenState` remembers them (`nightjar#422`). No
+    /// setting, so no row, reset, profile or per-PC or per-game override carries it.
+    pub settings_more_sections: Vec<String>,
     /// The PC Home's "Set up for this device and …" card is about, offered once after the first
     /// pairing and cleared when dismissed. No setting, as `settings_more_open`.
     pub setup_card_host: Option<u64>,

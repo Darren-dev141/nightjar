@@ -785,7 +785,9 @@ impl Rows<'_> {
     }
 
     /// Whether the row `id` is drawn; draws the fold and the headings waiting for it. An `idle`
-    /// row (`applies`) shows only in search.
+    /// row (`applies`) shows only in search. A `pinned` row (customized away from default or set
+    /// in the active override layer) stays visible outside a closed "More … settings" fold so
+    /// customized settings are never hidden (`nightjar#422`).
     pub(super) fn shows(
         &mut self,
         ui: &mut Ui,
@@ -793,20 +795,25 @@ impl Rows<'_> {
         label: &str,
         description: &str,
         idle: bool,
+        pinned: bool,
     ) -> bool {
         if !self.accepts(id) || (idle && !self.searching()) {
             return false;
         }
         let at = section_index(self.section);
         // An Apple TV lists every row: a fold is one more stop for the remote (as its section list
-        // has none).
-        let folded = !main_row(id) && !cfg!(target_os = "tvos");
-        // A section without main rows here (Advanced on most computers) lists its rows straight away.
+        // has none). Customized rows stay outside the fold so they remain easy to see and reset,
+        // without masquerading as structural main rows (otherwise a section with no main rows
+        // could hide later default rows after a customized row with no fold button to open them).
+        let structural_main = main_row(id);
+        let folded = !structural_main && !cfg!(target_os = "tvos") && !pinned;
+        // A section without structural main rows here (Advanced on most computers) lists its rows
+        // straight away.
         let behind = folded && self.mains > 0;
-        if folded {
-            self.folded += 1
-        } else {
+        if structural_main {
             self.mains += 1
+        } else if folded {
+            self.folded += 1
         }
         let browsing = !self.searching() && (self.section == self.open || self.open == ESSENTIALS);
         if behind && !self.past_fold && browsing {
@@ -1125,5 +1132,106 @@ pub(in crate::ui) fn vibration_name(choice: Vibration) -> &'static str {
     match choice {
         Vibration::Off => tr("Off"),
         Vibration::Feel(feel) => tr(crate::config::rumble_feel_label(feel)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Regression test (`nightjar#422`): in a section with zero structural main rows (such as
+    /// Advanced on macOS or single-GPU Windows), a customized middle row (`pinned = true`) must
+    /// never increment `mains` and hide subsequent default rows without a fold button.
+    #[test]
+    fn pinned_rows_in_mainless_section_never_hide_later_defaults() {
+        let ctx = egui::Context::default();
+        let defaults: &'static Settings = Box::leak(Box::new(Settings::default()));
+        let mut open_previews = Vec::new();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut rows = Rows {
+                open: "Advanced",
+                words: Vec::new(),
+                found: [0; SECTION_COUNT],
+                layer: None,
+                layer_id: Id::unique("test"),
+                display_modes: true,
+                sources: &[],
+                own: "",
+                tv: false,
+                ios: false,
+                section: "Advanced",
+                group: "",
+                heading: None,
+                shown: true,
+                more: [false; SECTION_COUNT],
+                mains: 0,
+                folded: 0,
+                past_fold: false,
+                fold: None,
+                fold_at: None,
+                toggled: None,
+                focus_first: false,
+                reset_drawn: Vec::new(),
+                defaults,
+                display: Display {
+                    width: 1920,
+                    height: 1080,
+                    refresh_hz: 60.0,
+                    refresh_reported: true,
+                },
+                style: crate::glyphs::Style::Xbox,
+                drawn: Vec::new(),
+                action: None,
+                note: None,
+                room: 0.0,
+                idle: None,
+                held: false,
+                defer_reset: false,
+                reset_clicked: false,
+                custom_reset: None,
+                preview: None,
+                preview_override: None,
+                preview_matched: false,
+                open_previews: &mut open_previews,
+            };
+            // Three non-main rows: default, then customized (pinned), then default.
+            assert!(!main_row("mcp_computer_use_enabled"));
+            assert!(!main_row("mcp_require_session_approval"));
+            assert!(!main_row("mcp_human_takeover_cooldown_ms"));
+
+            assert!(rows.shows(
+                ui,
+                "mcp_computer_use_enabled",
+                "Enable MCP computer use",
+                "",
+                false,
+                false,
+            ));
+            assert!(rows.shows(
+                ui,
+                "mcp_require_session_approval",
+                "Require session approval",
+                "",
+                false,
+                true,
+            ));
+            assert_eq!(
+                rows.mains, 0,
+                "pinned row must not masquerade as a main row"
+            );
+            assert!(
+                rows.shows(
+                    ui,
+                    "mcp_human_takeover_cooldown_ms",
+                    "Human takeover cooldown",
+                    "",
+                    false,
+                    false,
+                ),
+                "later default row must stay visible when no structural main rows exist"
+            );
+            assert!(rows.fold_at.is_none(), "no fold button should be created");
+        });
+        out.textures_delta.clear();
     }
 }

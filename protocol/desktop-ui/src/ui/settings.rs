@@ -1499,16 +1499,22 @@ impl Launcher {
             self.profiles.mobile_limit_kbps = mobile_limit;
             commands.push(Command::SaveProfiles);
         }
-        if searching && rows.found != self.settings_view.found {
+        let toggled = rows.toggled;
+        let found = rows.found;
+        let drawn = rows.drawn;
+        let focus_first = rows.focus_first;
+        if searching && found != self.settings_view.found {
             ui.ctx().request_repaint();
         }
-        if let Some(at) = rows.toggled {
-            self.settings_view.more[at] = !self.settings_view.more[at];
-        }
-        self.settings_view.found = rows.found;
-        self.settings_view.drawn = rows.drawn;
+        self.settings_view.found = found;
+        self.settings_view.drawn = drawn;
         // Still waiting when no row was drawn to take it.
-        self.settings_view.focus_rows &= rows.focus_first;
+        self.settings_view.focus_rows &= focus_first;
+        if let Some(at) = toggled {
+            self.settings_view.more[at] = !self.settings_view.more[at];
+            self.settings.settings_more_sections = self.settings_view.remembered_sections();
+            commands.push(Command::SaveSettings);
+        }
         for (key, response) in links {
             self.focus_item(&response, key, false);
         }

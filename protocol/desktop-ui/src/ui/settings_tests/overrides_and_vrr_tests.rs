@@ -642,17 +642,16 @@ fn bitrate_on_mobile_data_is_the_profiles_cap() {
     f.l.profiles.mobile_limit_kbps = 5_000;
     f.settle();
     assert!(
-        !shows(&f, "Mobile data bitrate cap"),
-        "folded behind More Video settings: {:?}",
+        shows(&f, "Mobile data bitrate cap"),
+        "a configured mobile bitrate cap surfaces outside the closed fold: {:?}",
         f.drawn
     );
-    open_folds(&mut f);
     assert_eq!(
         row_words(&f, "Mobile data bitrate cap"),
         ["5 Mbps"],
-        "a folded row with its value"
+        "surfaced customized row shows its value"
     );
-    assert!(f.l.settings_view.drawn.contains(&("mobile_bitrate", true)));
+    assert!(f.l.settings_view.drawn.contains(&("mobile_bitrate", false)));
     click_value(&mut f, "Mobile data bitrate cap", "5 Mbps");
     let commands = click_last(&mut f, "10 Mbps");
     assert_eq!(f.l.profiles.mobile_limit_kbps, 10_000);
@@ -662,6 +661,17 @@ fn bitrate_on_mobile_data_is_the_profiles_cap() {
         commands.len()
     );
     assert_eq!(f.l.settings, Settings::default(), "a cap, not a setting");
+    // Resetting the cap back to Off while on metered data folds it behind More Video settings.
+    f.l.profiles.mobile_limit_kbps = 0;
+    f.l.network.metered = true;
+    f.settle();
+    assert!(
+        !shows(&f, "Mobile data bitrate cap"),
+        "default Off stays folded behind More Video settings: {:?}",
+        f.drawn
+    );
+    open_folds(&mut f);
+    assert!(f.l.settings_view.drawn.contains(&("mobile_bitrate", true)));
     let id = f.hosts.list[0].id;
     f.l.open_host_settings(id, &f.hosts.list[0]);
     f.settle();

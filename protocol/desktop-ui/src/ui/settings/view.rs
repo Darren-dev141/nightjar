@@ -19,7 +19,9 @@ pub(in crate::ui) struct SettingsView {
     pub(super) shown_query: String,
     /// The rows the search found last frame, per section.
     pub(in crate::ui) found: [usize; SECTION_COUNT],
-    /// Each section's fold is open (its "More … settings" chosen), until Nightjar closes.
+    /// Each section's fold is open (its "More … settings" chosen), persisted in
+    /// `settings.json` (`settings_more_sections`, `nightjar#422`) just like Android remembers each
+    /// section's fold across visits.
     pub(in crate::ui) more: [bool; SECTION_COUNT],
     /// The list's own fold is open ("More settings" chosen): Profiles and the sections of detail
     /// show under the simple ones. Only the user's own choice sets it, and it is kept in
@@ -61,12 +63,30 @@ pub(in crate::ui) struct SettingsView {
 }
 
 impl SettingsView {
-    /// The page's state at start: the fold as the user last left it.
-    pub(in crate::ui) fn remembered(rail_more: bool) -> Self {
+    /// The page's state at start: the rail and per-section folds as the user last left them.
+    pub(in crate::ui) fn remembered(rail_more: bool, more_sections: &[String]) -> Self {
+        let mut more = [false; SECTION_COUNT];
+        for name in more_sections {
+            if let Some(idx) = SETTINGS_SECTIONS.iter().position(|s| *s == name.as_str()) {
+                more[idx] = true;
+            }
+        }
         Self {
             rail_more,
+            more,
             ..Self::default()
         }
+    }
+
+    /// Names of sections whose "More … settings" fold is currently open, for persistence in
+    /// `settings.json` (`settings_more_sections`).
+    pub(super) fn remembered_sections(&self) -> Vec<String> {
+        SETTINGS_SECTIONS
+            .iter()
+            .enumerate()
+            .filter(|&(idx, _)| self.more[idx])
+            .map(|(_, &name)| name.to_owned())
+            .collect()
     }
 
     pub(super) fn searching(&self) -> bool {

@@ -579,6 +579,7 @@ pub(super) fn draw_video_sections(
         );
     } else if mobile_shown {
         rows.action("mobile_bitrate");
+        rows.held = mobile_limit != 0;
         setting_row(
             ui,
             s,

@@ -219,8 +219,10 @@ fn more_settings_is_remembered_but_a_link_or_search_unfold_is_not() {
     again.size = vec2(1280.0, 4000.0);
     again.l = launcher(false, false);
     again.l.settings = serde_json::from_str(&saved).unwrap();
-    again.l.settings_view =
-        crate::ui::settings::SettingsView::remembered(again.l.settings.settings_more_open);
+    again.l.settings_view = crate::ui::settings::SettingsView::remembered(
+        again.l.settings.settings_more_open,
+        &again.l.settings.settings_more_sections,
+    );
     again.l.go(Screen::Settings);
     again.settle();
     assert_eq!(
@@ -264,6 +266,7 @@ fn more_settings_is_remembered_but_a_link_or_search_unfold_is_not() {
     // Reset all leaves it as it is: it is no setting.
     let kept = Settings {
         settings_more_open: true,
+        settings_more_sections: vec!["Video".into()],
         setup_card_host: Some(7),
         setup_card_seen: true,
         fps: 120,
@@ -274,11 +277,113 @@ fn more_settings_is_remembered_but_a_link_or_search_unfold_is_not() {
         (
             reset.fps,
             reset.settings_more_open,
+            reset.settings_more_sections,
             reset.setup_card_host,
             reset.setup_card_seen
         ),
-        (Settings::default().fps, true, Some(7), true)
+        (
+            Settings::default().fps,
+            true,
+            vec!["Video".into()],
+            Some(7),
+            true
+        )
     );
+}
+
+#[test]
+fn per_section_more_fold_is_remembered_and_customized_folded_rows_stay_visible() {
+    let mut f = fresh_settings(1280.0);
+    f.l.settings_view.section = "Video";
+    f.settle();
+    // With default settings, folded Video rows sit behind "More Video settings".
+    assert!(
+        !shows(&f, "Frame Warp"),
+        "default folded row starts hidden behind More Video settings"
+    );
+    let more_label = fold_words(&f).expect("More Video settings fold row");
+    assert!(
+        more_label.starts_with("More Video settings"),
+        "{more_label}"
+    );
+    let commands = click_text(&mut f, &more_label);
+    assert!(
+        f.l.settings
+            .settings_more_sections
+            .iter()
+            .any(|s| s == "Video"),
+        "expanded section fold is recorded in settings_more_sections"
+    );
+    assert!(
+        commands.iter().any(|c| matches!(c, Command::SaveSettings)),
+        "toggling a section fold saves settings"
+    );
+    assert!(shows(&f, "Frame Warp"));
+
+    // A fresh launcher restored from saved settings opens Video with its fold already expanded.
+    let saved = serde_json::to_string(&f.l.settings).unwrap();
+    let restored: Settings = serde_json::from_str(&saved).unwrap();
+    let mut again = Frames::new(record("PC", true, false), Reach::Online);
+    again.size = vec2(1280.0, 4000.0);
+    again.l = Launcher::new(
+        restored,
+        Profiles::default(),
+        crate::shortcuts::Shortcuts::default(),
+        again.l.display,
+    );
+    again.l.go(Screen::Settings);
+    again.l.settings_view.section = "Video";
+    again.settle();
+    assert!(
+        shows(&again, "Frame Warp"),
+        "remembered section fold stays open across restarts"
+    );
+
+    // Even with the section fold closed, a customized folded setting stays surfaced (#422).
+    let mut custom = fresh_settings(1280.0);
+    custom.l.settings.frame_warp = true;
+    custom.l.settings_view.section = "Video";
+    custom.settle();
+    assert!(
+        !custom.l.settings_view.more[1],
+        "Video section fold remains closed"
+    );
+    assert!(
+        shows(&custom, "Frame Warp"),
+        "customized folded row stays surfaced outside More Video settings"
+    );
+    assert!(
+        !shows(&custom, "Native hardware decoders"),
+        "uncustomized folded rows remain behind More Video settings"
+    );
+
+    // Customized MCP rows in Advanced stay surfaced above the fold while uncustomized MCP rows
+    // remain behind "More Advanced settings" when Advanced has structural main rows (#422).
+    let mut adv = fresh_settings(1280.0);
+    adv.l.settings.mcp_computer_use_enabled = true;
+    adv.l.settings.mcp_require_session_approval = false;
+    adv.l.settings_view.section = "Advanced";
+    adv.settle();
+    assert!(
+        shows(&adv, "Enable MCP computer use") && shows(&adv, "Require session approval"),
+        "customized rows in Advanced stay surfaced: {:?}",
+        adv.drawn
+    );
+    if let Some(more_adv) = fold_words(&adv) {
+        assert!(more_adv.starts_with("More Advanced settings"), "{more_adv}");
+        click_text(&mut adv, &more_adv);
+        assert!(
+            shows(&adv, "Human takeover cooldown") && shows(&adv, "Max agent actions per second"),
+            "expanding More Advanced settings reveals the remaining default rows: {:?}",
+            adv.drawn
+        );
+    } else {
+        assert!(
+            shows(&adv, "Human takeover cooldown") && shows(&adv, "Max agent actions per second"),
+            "when Advanced has no structural main rows, later defaults remain visible: {:?}",
+            adv.drawn
+        );
+    }
 }
 
 /// Nothing is out of reach behind the fold: a section opened from elsewhere shows with its entry,

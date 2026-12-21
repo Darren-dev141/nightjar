@@ -104,12 +104,20 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
                     SimpleProfile.forgetCapabilities();
                 }
                 StreamSettings screen = (StreamSettings) getActivity();
-                // A row set back to its default while it does nothing stays for this visit, so the edit
-                // does not lose its row and focus.
-                if (screen != null && SettingRules.WHEN_ROWS.contains(key) && !idle.contains(key) &&
-                        !SettingRules.whenApplies(screen, key, prefs, screen.devices()) &&
-                        !SettingRules.changed(screen, key, prefs)) {
-                    screen.revealed.add(key);
+                // A row set back to its default while it does nothing or sits behind a closed
+                // More fold stays for this visit, so the edit does not lose its row and focus.
+                String rowKey = SettingRules.rowKeyFor(key);
+                if (screen != null && !idle.contains(rowKey) && !folded.contains(rowKey) &&
+                        !SettingRules.changed(screen, rowKey, prefs)) {
+                    boolean idleRow = SettingRules.WHEN_ROWS.contains(rowKey) &&
+                            !SettingRules.whenApplies(screen, rowKey, prefs, screen.devices());
+                    String rowSection = StreamSettings.sectionOfKey(screen, rowKey);
+                    boolean foldedRow = rowSection != null &&
+                            StreamSettings.foldsInSection(screen, rowSection, rowKey) &&
+                            !screen.moreOpen.contains(rowSection);
+                    if (idleRow || foldedRow) {
+                        screen.revealed.add(rowKey);
+                    }
                 }
                 searchSummariesStale = true;
                 refreshState();
@@ -320,6 +328,9 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
     void placeRows(boolean attachGroups) {
         StreamSettings activity = (StreamSettings) getActivity();
         if (activity == null) return;
+        SharedPreferences prefs = getPreferenceManager() != null
+                ? getPreferenceManager().getSharedPreferences() : null;
+        Map<String, ?> snapshot = null;
         folded.clear();
         Map<String, Integer> foldedCount = new HashMap<>();
         for (Map.Entry<PreferenceCategory, List<Preference>> entry : searchCategories.entrySet()) {
@@ -331,8 +342,18 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
                 String key = pref.getKey();
                 boolean behindMore = rowSection != null && !key.equals(StreamSettings.MORE_PREFIX + rowSection) &&
                         !mainKeys.get(rowSection).contains(key);
-                if (behindMore && !hidden.contains(key) && !idle.contains(key)) foldedCount.merge(rowSection, 1, Integer::sum);
-                if (behindMore && !activity.moreOpen.contains(rowSection)) {
+                // Customized (non-default) settings stay surfaced outside the closed "More settings" fold (#422).
+                boolean customized = false;
+                if (behindMore && prefs != null) {
+                    if (snapshot == null && !activity.revealed.contains(key)
+                            && !SettingRules.IGDB_SECRET.equals(key) && prefs.contains(key)) {
+                        snapshot = prefs.getAll();
+                    }
+                    customized = surfacedOutsideFold(activity, key, prefs, snapshot);
+                }
+                boolean inFold = behindMore && !customized;
+                if (inFold && !hidden.contains(key) && !idle.contains(key)) foldedCount.merge(rowSection, 1, Integer::sum);
+                if (inFold && !activity.moreOpen.contains(rowSection)) {
                     folded.add(key);
                 }
             }
@@ -633,13 +654,34 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
         });
     }
 
-    /** The first row, in list order, that the section's More row holds and that applies now; null when none. */
+    private static boolean surfacedOutsideFold(StreamSettings activity, String key,
+                                               SharedPreferences prefs, Map<String, ?> snapshot) {
+        return activity.revealed.contains(key) || SettingRules.changed(activity, key, prefs, snapshot);
+    }
+
+    /**
+     * The first row, in list order, that the section's More row actually hides (excluding rows
+     * already surfaced outside the fold because they are customized) and that applies now; null when none.
+     */
     String firstUnfolded(String section) {
+        StreamSettings activity = (StreamSettings) getActivity();
+        if (activity == null) return null;
+        SharedPreferences prefs = getPreferenceManager() != null
+                ? getPreferenceManager().getSharedPreferences() : null;
+        Map<String, ?> snapshot = null;
         for (Map.Entry<PreferenceCategory, List<Preference>> entry : searchCategories.entrySet()) {
             if (!section.equals(StreamSettings.sectionOf(entry.getKey().getKey()))) continue;
             for (Preference pref : entry.getValue()) {
                 String key = pref.getKey();
-                if (!hidden.contains(key) && !idle.contains(key) && StreamSettings.foldsInSection(getActivity(), section, key)) {
+                if (!hidden.contains(key) && !idle.contains(key)
+                        && StreamSettings.foldsInSection(activity, section, key)) {
+                    if (prefs != null) {
+                        if (snapshot == null && !activity.revealed.contains(key)
+                                && !SettingRules.IGDB_SECRET.equals(key) && prefs.contains(key)) {
+                            snapshot = prefs.getAll();
+                        }
+                        if (surfacedOutsideFold(activity, key, prefs, snapshot)) continue;
+                    }
                     return key;
                 }
             }

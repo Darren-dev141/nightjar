@@ -518,10 +518,59 @@ final class SettingRules {
             return !com.limelight.console.GameInfo.keyPrefs(context)
                     .getString(com.limelight.console.GameInfo.KEY_IGDB_SECRET, "").trim().isEmpty();
         }
+        if (LowerRefreshChoice.REDUCE_REFRESH_RATE.equals(key)) {
+            return LowerRefreshChoice.read(prefs) != LowerRefreshChoice.OFF;
+        }
+        if (PreferenceConfiguration.HEVC_LOW_LATENCY_MODE_PREF_STRING.equals(key)) {
+            return PreferenceConfiguration.readHevcLowLatencyMode(prefs)
+                    != PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO;
+        }
+        if (StreamSettings.SHARP_COLOR_KEY.equals(key)) {
+            return PreferenceConfiguration.sharpColor(prefs);
+        }
+        if (OverlayChoice.ENABLED_KEY.equals(key)) {
+            return OverlayChoice.read(prefs) != 0;
+        }
+        if (StreamSettings.HOST_DISPLAY_KEY.equals(key)) {
+            return DisplayArrangementChoice.readMain(prefs) != 0;
+        }
+        if (PreferenceConfiguration.SMALL_ICONS_PREF_STRING.equals(key)) {
+            boolean standard = PreferenceConfiguration.getDefaultSmallMode(context);
+            return prefs.getBoolean(key, standard) != standard;
+        }
+        SwitchPairChoice pair = SwitchPairChoice.forKey(key);
+        if (pair != null) {
+            return pair.read(prefs) != pair.choice(pair.firstDefault, pair.secondDefault);
+        }
         String standard = xml(context).defaults.get(key);
         if (standard == null || !prefs.contains(key)) return false;
         Object stored = snapshot != null ? snapshot.get(key) : prefs.getAll().get(key);
         return stored != null && !standard.equals(String.valueOf(stored));
+    }
+
+    /** Maps a backing preference key of a compound row back to the row's own key in preferences.xml. */
+    static String rowKeyFor(String storedKey) {
+        if (LowerRefreshChoice.CONTENT_RATE.equals(storedKey)) {
+            return LowerRefreshChoice.REDUCE_REFRESH_RATE;
+        }
+        if (PreferenceConfiguration.DISABLE_HEVC_LOW_LATENCY_PREF_STRING.equals(storedKey)) {
+            return PreferenceConfiguration.HEVC_LOW_LATENCY_MODE_PREF_STRING;
+        }
+        if (PreferenceConfiguration.YUV444_PREF_STRING.equals(storedKey)) {
+            return StreamSettings.SHARP_COLOR_KEY;
+        }
+        if (DisplayArrangementChoice.VIRTUAL_DISPLAY_PREF.equals(storedKey)) {
+            return StreamSettings.HOST_DISPLAY_KEY;
+        }
+        if (OverlayChoice.MODE_KEY.equals(storedKey)) {
+            return OverlayChoice.ENABLED_KEY;
+        }
+        for (SwitchPairChoice pair : SwitchPairChoice.values()) {
+            if (pair.firstKey.equals(storedKey) || pair.secondKey.equals(storedKey)) {
+                return pair.key;
+            }
+        }
+        return storedKey;
     }
 
     /** What preferences.xml says: each setting's default and the keys of the Debug section's rows. */

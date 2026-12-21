@@ -5111,6 +5111,13 @@ scope = "ui_state"
 override_allowed = false
 
 [[desktop_setting]]
+key = "settings_more_sections"
+rust_type = "Vec<String>"
+default_expr = "Vec::new()"
+scope = "ui_state"
+override_allowed = false
+
+[[desktop_setting]]
 key = "setup_card_host"
 rust_type = "Option<u64>"
 default_expr = "None"

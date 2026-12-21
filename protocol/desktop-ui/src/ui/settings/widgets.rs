@@ -494,16 +494,21 @@ pub(in crate::ui) fn setting_row(
         let _ = rows.preview.take();
         let _ = rows.preview_override.take();
         rows.preview_matched = false;
-        if has_reason && ui.ctx().data(|d| d.get_temp::<egui::Id>(kept_id)).is_some() {
+        if (has_reason || !super::rows::main_row(id))
+            && ui.ctx().data(|d| d.get_temp::<egui::Id>(kept_id)).is_some()
+        {
             ui.ctx().data_mut(|d| d.remove::<egui::Id>(kept_id));
         }
         return None;
     }
     // A row that does nothing now still shows while it holds another value than its default, or
     // the PC's, game's or profile's layer sets it, so the value can be seen and set back.
-    // Worked out only for a row in the open section (not while searching) that does nothing now.
+    // Customized rows behind "More … settings" are also surfaced outside the closed fold so
+    // non-default settings are never hidden (`nightjar#422`).
     let need_idle = has_reason && !rows.searching();
-    let changed = need_idle
+    let foldable = !super::rows::main_row(id) && !cfg!(target_os = "tvos") && !rows.searching();
+    let check_changed = need_idle || foldable;
+    let changed = check_changed
         && (held
             || custom_reset.is_some_and(|(_, differs)| differs)
             || (custom_reset.is_none()
@@ -517,16 +522,17 @@ pub(in crate::ui) fn setting_row(
                 .is_some_and(|(_, overrides)| !keys.is_empty() && overrides.has(keys)));
     // A row whose own control had focus or was dragged when last drawn stays while that control still
     // has it, so setting it back to its default does not take the row from under the slider or the focus.
-    let in_use_id = has_reason
+    let in_use_id = check_changed
         .then(|| ui.ctx().data(|d| d.get_temp::<egui::Id>(kept_id)))
         .flatten();
-    let kept = need_idle
+    let kept = check_changed
         && !changed
         && in_use_id.is_some_and(|c| {
             ui.ctx().dragged_id() == Some(c) || ui.ctx().memory(|m| m.focused() == Some(c))
         });
     let idle = need_idle && !changed && !kept;
-    let shows = rows.shows(ui, id, label, description, idle);
+    let pinned = foldable && (changed || kept);
+    let shows = rows.shows(ui, id, label, description, idle, pinned);
     // Contextual preview: stays tucked away behind "Show details" until the user opens it,
     // changes this setting, or searches for words inside its diagram legend.
     let preview = rows.preview.take();
@@ -804,7 +810,7 @@ pub(in crate::ui) fn setting_row(
     if std::mem::take(&mut rows.focus_first) {
         response.request_focus();
     }
-    if has_reason {
+    if check_changed {
         // The control that has the focus or the drag, if it is this row's: a slider's rail or its number
         // field, which have ids of their own.
         let ctx = ui.ctx().clone();

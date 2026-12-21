@@ -401,4 +401,57 @@ public class SettingsTiersTest {
             assertNotNull(results.getPreferenceScreen().findPreference("search_result_checkbox_enable_sdr_10bit"));
         }
     }
+
+    /** nightjar#422: a customized (non-default) setting stays visible outside its closed More fold. */
+    @Test
+    public void aCustomizedFoldedRowStaysSurfacedOutsideClosedMoreFold() {
+        String key = "checkbox_mute_audio";
+        assertTrue(StreamSettings.foldsInSection(context(), "audio", key));
+        android.content.SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context());
+        prefs.edit().putBoolean(key, true).commit();
+
+        try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
+            StreamSettings screen = controller.get();
+            StreamSettings.SettingsFragment fragment = openFolded(screen, "audio");
+            assertFalse("Audio fold remains closed", screen.moreOpen.contains("audio"));
+            assertTrue("customized folded row stays visible", visible(fragment).contains(key));
+            assertNotEquals("firstUnfolded skips an already-surfaced customized row",
+                    key, fragment.firstUnfolded("audio"));
+
+            // Resetting it back to default keeps it for this visit so focus is not yanked away.
+            prefs.edit().putBoolean(key, false).commit();
+            settle(screen);
+            assertTrue("row remains visible for the current visit after reset", visible(fragment).contains(key));
+        }
+
+        // On the next visit, the default-valued row folds back behind More settings.
+        try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
+            StreamSettings screen = controller.get();
+            StreamSettings.SettingsFragment fragment = openFolded(screen, "audio");
+            assertFalse("default row folds away again on the next visit", visible(fragment).contains(key));
+        }
+
+        // Dynamic-default preference (checkbox_small_icon_mode) is detected as customized too.
+        boolean smallDefault = PreferenceConfiguration.getDefaultSmallMode(context());
+        prefs.edit().putBoolean(PreferenceConfiguration.SMALL_ICONS_PREF_STRING, !smallDefault).commit();
+        try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
+            StreamSettings screen = controller.get();
+            StreamSettings.SettingsFragment fragment = openFolded(screen, "app");
+            assertTrue("customized dynamic-default row stays visible",
+                    visible(fragment).contains(PreferenceConfiguration.SMALL_ICONS_PREF_STRING));
+        }
+
+        // Compound backing key reset (checkbox_yuv444 -> sharp_color) stays visible for the visit.
+        prefs.edit().putBoolean(PreferenceConfiguration.YUV444_PREF_STRING, true).commit();
+        try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
+            StreamSettings screen = controller.get();
+            StreamSettings.SettingsFragment fragment = openFolded(screen, "video");
+            assertTrue("customized sharp_color stays visible",
+                    visible(fragment).contains(StreamSettings.SHARP_COLOR_KEY));
+            prefs.edit().putBoolean(PreferenceConfiguration.YUV444_PREF_STRING, false).commit();
+            settle(screen);
+            assertTrue("reset sharp_color stays visible for the current visit",
+                    visible(fragment).contains(StreamSettings.SHARP_COLOR_KEY));
+        }
+    }
 }

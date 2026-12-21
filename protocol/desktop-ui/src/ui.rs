@@ -373,6 +373,7 @@ impl Launcher {
         display: Display,
     ) -> Self {
         let more_settings = settings.settings_more_open;
+        let more_sections = settings.settings_more_sections.clone();
         Self {
             screen: Screen::Hosts,
             dialog: Dialog::None,
@@ -389,7 +390,7 @@ impl Launcher {
             editing_app: None,
             edit_name: String::new(),
             settings_dirty: false,
-            settings_view: settings::SettingsView::remembered(more_settings),
+            settings_view: settings::SettingsView::remembered(more_settings, &more_sections),
             custom_size: None,
             custom_fps: None,
             controller_key: String::new(),
