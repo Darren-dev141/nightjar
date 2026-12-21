@@ -712,6 +712,7 @@ final class ControllerUsbRouter {
             handler.slots.releaseControllerNumber(context);
             handler.lifecycle.clearUsbContextCache(context);
             context.destroy();
+            handler.motion.resumeOnscreenMotion();
             if (context.assignedControllerNumber) handler.slots.announceBuiltInControls(context.controllerNumber);
         } else {
             handler.lifecycle.clearPendingUsbBattery(controller.getControllerId());

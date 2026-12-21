@@ -111,6 +111,7 @@ final class ControllerSlotRouter {
             invalidateActiveMask();
             releaseControllerNumber(context);
             context.destroy();
+            handler.motion.resumeOnscreenMotion();
             if (joyConPeer != null && joyConPeer.assignedControllerNumber && !handler.stopped &&
                     handler.inputDeviceContexts.containsKey(joyConPeer.id)) {
                 // Refresh arrival identity/capabilities BEFORE sending the surviving half's live
@@ -354,7 +355,7 @@ final class ControllerSlotRouter {
                                     handler.takesDeviceMotionFor(handler.prefConfig.gamepadMotionSensorsFallbackToDevice,
                                             (short) (context.controllerNumber - handler.deviceFallbackSlot),
                                             usbContext.device.getCapabilities(), usbContext.buttonMap)) {
-                                handler.motion.retireOnscreenMotion();
+                                handler.motion.handOffOnscreenMotion(context.controllerNumber);
                                 usbContext.deviceSensors = handler.deviceSensorManager;
                                 notifyTypeChanged = handler.motionOverridesTypeFor(usbContext.device.getType(), true, usbContext.buttonMap);
                             }
@@ -512,7 +513,7 @@ final class ControllerSlotRouter {
         // has its own gyro. A separate player may also have claimed the phone sensors.
         if ((context.controllerNumber == 0 && handler.prefConfig.sendControllers)
                 || handler.motion.deviceSensorsInUse()) {
-            handler.motion.retireOnscreenMotion();
+            handler.motion.handOffOnscreenMotion(context.controllerNumber);
         }
         LimeLog.info("Assigned as controller " + context.controllerNumber);
         context.assignedControllerNumber = true;

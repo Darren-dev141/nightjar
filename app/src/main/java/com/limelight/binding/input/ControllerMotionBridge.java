@@ -188,6 +188,15 @@ public final class ControllerMotionBridge {
         stopOnscreenSensors();
     }
 
+    // A pad in another slot can borrow the phone sensors without replacing player one.
+    void handOffOnscreenMotion(short slot) {
+        if (slot == 0) {
+            retireOnscreenMotion();
+        } else if (stopOnscreenSensors()) {
+            sendGyroAtRest((short) 0);
+        }
+    }
+
     private boolean stopOnscreenSensors() {
         boolean gyroStopped = onscreenGyroListener != null;
         SensorManager sm = handler.deviceSensorManager;
@@ -217,17 +226,30 @@ public final class ControllerMotionBridge {
             registerUsbDeviceMotion(context, MoonBridge.LI_MOTION_TYPE_ACCEL);
             registerUsbDeviceMotion(context, MoonBridge.LI_MOTION_TYPE_GYRO);
         }
+        resumeOnscreenMotion();
+    }
+
+    void resumeOnscreenMotion() {
         synchronized (handler) {
-            if (onscreenAccelReportRateHz != 0) {
+            if (handler.stopped || !handler.sensorsEnabled ||
+                    (onscreenAccelReportRateHz == 0 && onscreenGyroReportRateHz == 0) ||
+                    deviceSensorsInUse()) return;
+            if (onscreenAccelReportRateHz != 0 && onscreenAccelListener == null) {
                 updateOnscreenMotion(MoonBridge.LI_MOTION_TYPE_ACCEL, onscreenAccelReportRateHz);
             }
-            if (onscreenGyroReportRateHz != 0) {
+            if (onscreenGyroReportRateHz != 0 && onscreenGyroListener == null) {
                 updateOnscreenMotion(MoonBridge.LI_MOTION_TYPE_GYRO, onscreenGyroReportRateHz);
             }
         }
     }
 
     private void updateOnscreenMotion(byte motionType, short reportRateHz) {
+        if (!handler.stopped && handler.onscreenOwnPlayerSession && deviceSensorsInUse()) {
+            // Host demand can change, including dropping to zero, during the loan.
+            if (motionType == MoonBridge.LI_MOTION_TYPE_ACCEL) onscreenAccelReportRateHz = reportRateHz;
+            if (motionType == MoonBridge.LI_MOTION_TYPE_GYRO) onscreenGyroReportRateHz = reportRateHz;
+            return;
+        }
         if (handler.stopped || !handler.slots.announcesOnscreenPad() || handler.slots.onscreenDeviceMotionCapabilities() == 0) {
             retireOnscreenMotion();
             return;
@@ -291,13 +313,15 @@ public final class ControllerMotionBridge {
     // A controller gyroscope that reports only zeros hands both motion sensors to the device's own.
     // The new context keeps the device sensors through a reconfiguration, like the plain fallback.
     void fallBackToDeviceSensors(ControllerHandler.InputDeviceContext context) {
-        if (handler.stopped || context.destroyed || gyroSensorManagerFor(context) == handler.deviceSensorManager) {
-            return;
+        synchronized (handler) {
+            if (handler.stopped || context.destroyed || handler.deviceSensorManager == null
+                    || deviceSensorsInUse()) return;
+            LimeLog.warning("Gyroscope of " + context.name + " reports only zeros; using the device's motion sensors");
+            context.disableSensors();
+            handOffOnscreenMotion(context.controllerNumber);
+            context.sensorManager = handler.deviceSensorManager;
+            context.gyroSensorManager = null;
         }
-        LimeLog.warning("Gyroscope of " + context.name + " reports only zeros; using the device's motion sensors");
-        context.disableSensors();
-        context.sensorManager = handler.deviceSensorManager;
-        context.gyroSensorManager = null;
         recordMotionDiagnostics(context);
         context.enableSensorRunnable.run();
     }
