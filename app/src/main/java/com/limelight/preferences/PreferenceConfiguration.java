@@ -239,6 +239,8 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public boolean dualScreen;
     public String secondScreenResolution = SECOND_SCREEN_NATIVE;
     public boolean audioPassthrough;
+    /** One Dolby codec bit, or zero for Automatic. */
+    public int audioPassthroughCodec;
     public boolean reduceRefreshRate;
     public boolean fullRange;
     public boolean gamepadMotionSensors;

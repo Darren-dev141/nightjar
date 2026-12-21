@@ -952,6 +952,13 @@
             android:title="@string/title_checkbox_audio_passthrough"
             android:dialogMessage="@string/summary_checkbox_audio_passthrough"
             android:defaultValue="false" />
+        <com.limelight.preferences.MaterialListPreference
+            android:key="list_audio_passthrough_format"
+            android:title="@string/title_list_audio_passthrough_format"
+            android:dialogMessage="@string/summary_list_audio_passthrough_format"
+            android:entries="@array/audio_passthrough_format_names"
+            android:entryValues="@array/audio_passthrough_format_values"
+            android:defaultValue="auto" />
         <com.limelight.preferences.MaterialSwitchPreference
             android:key="checkbox_audio_haptics"
             android:title="@string/title_checkbox_audio_haptics"

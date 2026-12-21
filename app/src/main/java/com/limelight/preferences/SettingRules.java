@@ -94,7 +94,7 @@ final class SettingRules {
                 // GameConnection.renderers: muted audio plays nothing to silence.
                 return prefs.getBoolean("checkbox_mute_audio", false) ? unusedWith(context, R.string.title_checkbox_mute_audio) : null;
             case "checkbox_audio_passthrough":
-                // NvConnection.audioPassthroughCodecs: muted audio asks for nothing to pass through.
+                // NvConnectionAudio.passthrough: muted audio asks for nothing to pass through.
                 return prefs.getBoolean("checkbox_mute_audio", false) ? unusedWith(context, R.string.title_checkbox_mute_audio) : null;
             case PreferenceConfiguration.VULKAN_FRONT_BUFFER_PREF_STRING:
                 if (android.os.Build.VERSION.SDK_INT < VideoRendererChoice.MIN_SDK) {

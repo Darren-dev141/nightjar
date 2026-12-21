@@ -394,6 +394,7 @@ public class SettingsKeysTest {
         reads.put("seekbar_osc_stick_deadzone", new Read(8, 15, c -> c.oscStickDeadzone));
         reads.put("checkbox_enable_audiofx", new Read(false, true, c -> c.enableAudioFx));
         reads.put("checkbox_audio_passthrough", new Read(false, true, c -> c.audioPassthrough));
+        reads.put("list_audio_passthrough_format", new Read("auto", "ac3", c -> c.audioPassthroughCodec));
         reads.put("checkbox_audio_haptics", new Read(false, true, c -> c.audioHaptics));
         reads.put("list_audio_haptics_scene", new Read("auto", "music", c -> c.audioHapticsScene));
         reads.put("list_audio_haptics_target", new Read("device", "both", c -> c.audioHapticsTarget));

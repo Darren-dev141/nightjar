@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.os.Build;
 import android.preference.PreferenceManager;
 
+import com.limelight.binding.audio.AudioPassthrough;
 import com.limelight.binding.audio.MicGain;
 import com.limelight.binding.audio.MicProcessing;
 import com.limelight.binding.audio.Surround714;
@@ -458,6 +459,8 @@ final class PreferenceReader {
         config.absoluteMouseMode = config.mouseMode == MouseModeChoice.DESKTOP;
         config.enableAudioFx = prefs.getBoolean(ENABLE_AUDIO_FX_PREF_STRING, DEFAULT_ENABLE_AUDIO_FX);
         config.audioPassthrough = prefs.getBoolean(AUDIO_PASSTHROUGH_PREF_STRING, false);
+        config.audioPassthroughCodec = AudioPassthrough.selectedCodec(
+                prefs.getString(AUDIO_PASSTHROUGH_FORMAT_PREF_STRING, "auto"));
         config.muteAudio = prefs.getBoolean(MUTE_AUDIO_PREF_STRING, false);
         config.muteOnFocusLoss = prefs.getBoolean(MUTE_ON_FOCUS_LOSS_PREF_STRING, false);
         config.dualScreen = prefs.getBoolean(DUAL_SCREEN_PREF_STRING, false);

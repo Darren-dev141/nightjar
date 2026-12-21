@@ -573,9 +573,6 @@ public class NvConnection {
     boolean controllerMicrophoneOwnsRoute() { return NvConnectionAudio.controllerMicrophoneOwnsRoute(this); }
     synchronized boolean microphoneCapturePermitted() { return NvConnectionAudio.microphoneCapturePermitted(this); }
     void startMicrophone() { NvConnectionAudio.startMicrophone(this, false); }
-    static int audioPassthroughCodecs(boolean enabled, boolean muted, int channels) {
-        return NvConnectionAudio.audioPassthroughCodecs(enabled, muted, channels);
-    }
 
     public boolean controllerMicrophonePermitted() {
         return canSendControllerInput() && microphoneCapturePermitted();

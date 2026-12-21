@@ -1427,6 +1427,12 @@ type = "String"
 value = "checkbox_audio_passthrough"
 
 [[android_const]]
+name = "AUDIO_PASSTHROUGH_FORMAT_PREF_STRING"
+vis = "package"
+type = "String"
+value = "list_audio_passthrough_format"
+
+[[android_const]]
 name = "MUTE_AUDIO_PREF_STRING"
 vis = "package"
 type = "String"
@@ -3557,6 +3563,17 @@ xml_default = "false"
 scope = "global"
 desktop_key = "audio_passthrough"
 advice = "Enable for a receiver, soundbar or TV that decodes Dolby Digital or Dolby Digital Plus, or takes multichannel PCM as is. Asks the PC for a format the audio output reports it plays, and keeps Opus otherwise. Dolby comes in 32 ms frames, so sound arrives later than Opus. Android 10 and later; hidden elsewhere."
+
+[[android_setting]]
+key = "list_audio_passthrough_format"
+category = "category_audio_settings"
+tier = "more"
+kind = "list"
+xml_default = "auto"
+scope = "global"
+shown_while = { parent = "checkbox_audio_passthrough", on = true }
+picker = { array = "@array/audio_passthrough_format_names", default_index = 0 }
+advice = "Automatic prefers PCM, then E-AC3, then AC3. Choose one Dolby format for stereo or 5.1 on the next stream. If the output or PC cannot use it, Nightjar keeps Opus."
 
 [[android_setting]]
 key = "checkbox_audio_haptics"

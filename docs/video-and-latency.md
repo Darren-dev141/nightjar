@@ -221,6 +221,8 @@ Nightjar plays stereo, 5.1 and 7.1 Opus, and 7.1.4 from a Rubylight 3.0 PC on a 
 
 **Audio passthrough** (**Settings → Audio**, off by default) is for a receiver, soundbar or TV that decodes Dolby Digital or Dolby Digital Plus, or takes multichannel PCM as is. Nightjar asks a Rubylight PC for a format the audio output reports it plays and keeps Opus otherwise, with a message. On Android it needs Android 10 or later. Nightjar for Windows and Linux asks for PCM. Dolby audio comes in frames of 32 ms where Opus uses 5 ms, so a sound reaches the network up to 27 ms later; with the codec delay that is about 30 ms at worst before the client, plus the receiver's own buffering ([measured 2026-10-27](https://github.com/RamazanKara/Rubylight/blob/main/rust/PERFORMANCE.md#october-27-audio-passthrough-encode-cost)). Opus stays the default for that reason.
 
+On Android 10 or later, open **Settings → Audio → More** and enable **Audio passthrough** to see **Passthrough format**. **Automatic** prefers PCM, then E-AC3, then AC3. If your Fire TV picks PCM and your receiver needs AC3, choose **Dolby Digital (AC3) only**. For a receiver that needs E-AC3, choose **Dolby Digital Plus (E-AC3) only**. Use stereo or 5.1 and reconnect. If the output or speaker layout is incompatible, or the PC does not confirm the requested format, Nightjar uses Opus and explains why in the stream status. Changing the setting or connecting a different receiver takes effect on the next connection.
+
 The microphone and its effects are under [controls](controls.md#microphone).
 
 ## Performance overlay

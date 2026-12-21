@@ -42,6 +42,20 @@ public class SettingsMigrationsAndChoicesTest {
     }
 
     @Test
+    public void passthroughDefaultsToOffAndUnknownFormatsKeepAutomatic() {
+        Application app = RuntimeEnvironment.getApplication();
+        PreferenceConfiguration defaults = PreferenceConfiguration.readPreferences(app);
+        assertFalse(defaults.audioPassthrough);
+        assertEquals(0, defaults.audioPassthroughCodec);
+        prefs().edit().putBoolean("checkbox_audio_passthrough", true)
+                .putString("list_audio_passthrough_format", "future").commit();
+        assertEquals(0, PreferenceConfiguration.readPreferences(app).audioPassthroughCodec);
+        prefs().edit().putString("list_audio_passthrough_format", "eac3").commit();
+        assertEquals(com.limelight.binding.audio.AudioPassthrough.CODEC_EAC3,
+                PreferenceConfiguration.readPreferences(app).audioPassthroughCodec);
+    }
+
+    @Test
     public void renamedSettingsKeepTheirStoredValueUnderTheNewName() {
         for (String[] rename : PreferenceConfiguration.RENAMED_PREFS) {
             assertTrue(rename[0], RETIRED.contains(rename[0]));

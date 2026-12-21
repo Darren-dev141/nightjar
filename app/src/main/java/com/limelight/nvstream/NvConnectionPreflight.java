@@ -16,6 +16,7 @@ import android.os.Build;
 import com.limelight.BuildConfig;
 import com.limelight.LimeLog;
 import com.limelight.R;
+import com.limelight.binding.audio.AudioPassthrough;
 import com.limelight.binding.audio.Surround714;
 import com.limelight.binding.video.PyroWaveDecoderRenderer;
 import com.limelight.computers.HostNotices;
@@ -644,9 +645,10 @@ final class NvConnectionPreflight {
                     MoonBridge.requestReceiveCoalescing(true);
                     MoonBridge.setDecodeQueueBound(15);
                     MoonBridge.requestRoaming(hintPrefs.clientRoaming, hintPrefs.roamingMetered);
-                    MoonBridge.requestAudioPassthrough(NvConnectionAudio.audioPassthroughCodecs(
-                            hintPrefs.audioPassthrough, hintPrefs.muteAudio,
-                            context.streamConfig.getAudioConfiguration().channelCount));
+                    NvConnectionAudio.Passthrough passthrough = NvConnectionAudio.passthrough(
+                            hintPrefs, context.streamConfig.getApp(), audioRenderer,
+                            context.streamConfig.getAudioConfiguration().channelCount, AudioPassthrough::playableCodecs);
+                    MoonBridge.requestAudioPassthrough(passthrough.codecs());
                     MoonBridge.requestFrameWarp(hintPrefs.frameWarp, frameWarp.isSupported(), frameWarpHostTooOld);
                     boolean wifiRoute = linkHints != null && linkHints.wifi;
                     MoonBridge.requestWifiKeepAwake(hintPrefs.wifiKeepAwake && wifiRoute
@@ -688,7 +690,8 @@ final class NvConnectionPreflight {
                                 context.negotiatedHdr, conn.packedHdrDropAtLaunch, videoDecoderRenderer.packedHdrDropReason());
                     }
                     conn.nativeConnected = true;
-        started = true;
+                    started = true;
+                    if (!conn.stopRequested) passthrough.afterStart(appContext, context.connListener);
                     if (context.jumboFallback) {
                         context.connListener.displayTransientMessage(appContext.getString(R.string.jumbo_frames_fallback));
                     }
@@ -696,7 +699,6 @@ final class NvConnectionPreflight {
                             () -> conn.networkMoved = true);
                     conn.startInputPolling(true);
                     NvConnectionAudio.startMicrophone(conn, false);
-                    started = true;
                 }
             }
         } catch (InterruptedException e) {

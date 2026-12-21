@@ -15,17 +15,21 @@ import android.os.Process;
 import android.os.SystemClock;
 
 import com.limelight.LimeLog;
+import com.limelight.R;
 import com.limelight.binding.audio.AudioPassthrough;
 import com.limelight.binding.audio.MicProcessing;
 import com.limelight.binding.audio.MicRoute;
 import com.limelight.binding.audio.MicrophoneCapture;
 import com.limelight.binding.audio.MicrophoneStatus;
+import com.limelight.binding.audio.SilentAudioRenderer;
+import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.nvstream.jni.NightjarSessionJni;
 import com.limelight.preferences.PreferenceConfiguration;
 
 import java.util.Collection;
+import java.util.function.IntUnaryOperator;
 
 final class NvConnectionAudio {
     private static final int RECORD_AUDIO_CHECK = 0;
@@ -293,9 +297,33 @@ final class NvConnectionAudio {
         }
     }
 
-    static int audioPassthroughCodecs(boolean enabled, boolean muted, int channels) {
-        if (!enabled || muted) return 0;
-        int codecs = AudioPassthrough.playableCodecs(channels);
+    /** Local to one start, including a resume. A zero mask must also replace the last bridge request. */
+    record Passthrough(int selected, int codecs) {
+        int fallbackMessage(long activeCodec) {
+            if (selected == 0 || activeCodec != MoonBridge.AUDIO_CODEC_OPUS) return 0;
+            return codecs == 0 ? R.string.audio_passthrough_output_fallback : R.string.audio_passthrough_host_fallback;
+        }
+
+        void afterStart(Context context, NvConnectionListener listener) {
+            if (selected == 0) return;
+            long[] stats = new long[MoonBridge.AUDIO_STATS_FIELDS];
+            if (!MoonBridge.getAudioStreamStats(stats)) return;
+            int message = fallbackMessage(stats[MoonBridge.AUDIO_STAT_CODEC]);
+            if (message != 0) {
+                listener.audioPassthroughFallback(context.getString(message, AudioPassthrough.names(selected)));
+            }
+        }
+    }
+
+    static Passthrough passthrough(PreferenceConfiguration prefs, NvApp app, AudioRenderer renderer,
+            int channels, IntUnaryOperator playableCodecs) {
+        // GameConnection selected this renderer after applying PC and game mute overrides.
+        if (!prefs.audioPassthrough || app.getRole() == NvApp.Role.INPUT_ONLY || renderer instanceof SilentAudioRenderer) {
+            return new Passthrough(0, 0);
+        }
+        int selected = prefs.audioPassthroughCodec;
+        int codecs = AudioPassthrough.requestedCodecs(playableCodecs.applyAsInt(channels), selected, channels);
+        if (selected != 0) return new Passthrough(selected, codecs);
         if (codecs != 0) {
             LimeLog.info(
                     "Audio passthrough: the audio output plays "
@@ -315,6 +343,6 @@ final class NvConnectionAudio {
             MoonBridge.bridgeClDisplayMessage(
                     "This audio output plays no passthrough format. This stream plays Opus.");
         }
-        return codecs;
+        return new Passthrough(0, codecs);
     }
 }

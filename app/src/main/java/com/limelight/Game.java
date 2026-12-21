@@ -773,6 +773,11 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     @Override public void connectionStarted() { streamConnection.connectionStarted(); }
     @Override public void automaticStartStopped() { streamConnection.automaticStartStopped(); }
     @Override public void displayMessage(final String message) { streamConnection.displayMessage(message); }
+    @Override public void audioPassthroughFallback(String message) {
+        runOnUiThread(() -> {
+            if (connected && !isFinishing() && !isDestroyed()) messages.follow(message);
+        });
+    }
     @Override public void streamMoved(String device) { streamConnection.streamMoved(device); }
     @Override public void launchConfirmationRequired(LaunchConfirmation confirmation) { streamConnection.launchConfirmationRequired(confirmation); }
     @Override public void launchConfirmationFinished() { streamConnection.launchConfirmationFinished(); }
