@@ -247,15 +247,29 @@ fn former_ports_are_rechecked_for_both_manual_and_mdns_adds() {
 
 #[test]
 fn ipv6_winning_mdns_checks_the_common_ipv4_for_copied_and_distinct_pins() {
-    for copied in [false, true] {
+    for (copied, incremental) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut hosts = Hosts::without_discovery(vec![saved("pc", FIRST)], Arc::new(|| {}));
         let v6 = "fd00::7";
+        let both = vec![v6.parse().unwrap(), OLD.parse().unwrap()];
         hosts.apply_discovery(
             "B".into(),
-            vec![v6.parse().unwrap(), OLD.parse().unwrap()],
+            if incremental {
+                vec![both[0]]
+            } else {
+                both.clone()
+            },
             SECOND,
         );
         let id = hosts.list[1].id;
+        if incremental {
+            hosts.list[1].asked_poll = Some(1);
+            let stale = answer(&hosts, id, None);
+            hosts.apply_discovery("B".into(), both.clone(), SECOND);
+            send(&mut hosts, stale);
+            assert_eq!(hosts.list[0].record, saved("pc", FIRST));
+            assert!(hosts.get(id).unwrap().record.unique_id.is_empty());
+            assert!(hosts.get(id).unwrap().asked_poll.is_none());
+        }
         let event = Event::Info {
             id,
             seq: 1,
@@ -289,6 +303,10 @@ fn ipv6_winning_mdns_checks_the_common_ipv4_for_copied_and_distinct_pins() {
                         should_clear_cert: false,
                     })
                 });
+        // A partial repeat and a reordered announcement must not
+        // invalidate the worker which already has both candidates.
+        hosts.apply_discovery("B".into(), vec![both[0]], SECOND);
+        hosts.apply_discovery("B".into(), vec![both[1], both[0]], SECOND);
         send(&mut hosts, checked);
         assert_eq!(hosts.list[0].record, saved("pc", FIRST));
         let sibling = hosts.get(id).unwrap();
@@ -350,4 +368,29 @@ fn a_stale_punched_invite_does_not_replace_a_readded_pc() {
         [Event::Invited { result: Err(_), .. }]
     ));
     assert_eq!(hosts.list[0].record, record);
+}
+
+#[test]
+fn a_lan_invite_survives_a_background_wan_lookup() {
+    let mut hosts = Hosts::without_discovery(vec![saved("pc", FIRST)], Arc::new(|| {}));
+    let event = hosts.selection(None, "pc").checked(Event::Invited {
+        id: None,
+        result: Ok(Box::new(nightjar_core::invite::Redeemed {
+            unique_id: "pc".into(),
+            name: "PC".into(),
+            address: (OLD.parse::<std::net::IpAddr>().unwrap(), FIRST).into(),
+            path: nightjar_core::internet::InternetPath::Lan,
+            https_port: 47984,
+            server_certificate_pem: PEM.into(),
+            reply: "renewed".into(),
+        })),
+    });
+    hosts.list[0]
+        .record
+        .set_remote_endpoint("203.0.113.1".into(), FIRST);
+    send(&mut hosts, event);
+    let record = &hosts.list[0].record;
+    assert_eq!(record.internet_play.as_deref(), Some("renewed"));
+    assert_eq!(record.address, OLD);
+    assert_eq!(record.remote_address.as_deref(), Some("203.0.113.1"));
 }

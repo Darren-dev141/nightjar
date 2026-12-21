@@ -1296,6 +1296,7 @@ impl Hosts {
         let at_address = |h: &Host| {
             texts.contains(&h.record.address)
                 || h.record.other_addresses.iter().any(|a| texts.contains(a))
+                || (h.record.unique_id.is_empty() && h.announced.iter().any(|a| texts.contains(a)))
         };
         let listed = self
             .list
@@ -1333,8 +1334,24 @@ impl Hosts {
                 for address in &texts {
                     nightjar_core::report::redact::add_secret(address);
                 }
-                let fresh = host.announced != texts;
-                host.announced = texts;
+                let fresh = if record.unique_id.is_empty() {
+                    // Hold the union until identification so partial answers
+                    // cannot repeatedly displace each other and restart probes.
+                    let before = host.announced.len();
+                    for address in texts {
+                        if address != record.address
+                            && !record.other_addresses.contains(&address)
+                            && !host.announced.contains(&address)
+                        {
+                            host.announced.push(address);
+                        }
+                    }
+                    before != host.announced.len()
+                } else {
+                    let fresh = host.announced != texts;
+                    host.announced = texts;
+                    fresh
+                };
                 let id = host.id;
                 if host.asked_poll.is_none()
                     && (fresh || host.last_poll.is_none_or(|t| t.elapsed() >= POLL_INTERVAL))
