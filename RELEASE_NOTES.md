@@ -39,7 +39,7 @@ Thanks to **Karan Misra** (@kidoman, https://github.com/RamazanKara/Rubylight/pu
 
 #### macOS
 - **No forced macOS Game Mode throttling in fullscreen (#420):** Opts the macOS app bundle out of automatic Game Mode so entering fullscreen on Apple Silicon no longer throttles background audio or disrupts Bluetooth peripherals.
-- **No VideoToolbox render-loop stalls or stale HDR state (#420):** Applies the SDL3 event-wakeup-race and display-HDR-state fixes in the bundled macOS SDL3 build so incoming frames wake immediately and display HDR changes reflect right away.
+- **SDL3 event-wakeup race & HDR display state updates (#420):** Applies the SDL3 event-wakeup-race and display-HDR-state patches in the bundled macOS SDL3 build so VideoToolbox frame-ready notifications wake the render loop reliably and macOS display HDR state changes propagate cleanly.
 
 <details>
 <summary>Under the hood</summary>
