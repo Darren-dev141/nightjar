@@ -6,10 +6,9 @@
 //! 4-byte sentinel keeps the downlink active without stretching real video frames or
 //! adding latency to the default path.
 //!
-//! The sentinel is shorter than RTP's 12-byte header (and far shorter than an encrypted
-//! video header), so receivers discard it before decryption, FEC, or arrival feedback,
-//! and hosts emit it only when a client explicitly opts in via RTSP ANNOUNCE or live
-//! through Stream Doctor.
+//! The host sends only the short sentinel. The client sends a padded return packet on
+//! the same socket. Both are discarded before processing media or learning a peer.
+//! Keep-awake requires RTSP opt-in or live activation through Stream Doctor.
 
 /// Serverinfo element advertising Wi-Fi keep-awake support, in decimal version.
 pub const SERVERINFO_FIELD: &str = "WifiKeepAwakeVersion";
@@ -21,26 +20,35 @@ pub const DESCRIBE_ATTRIBUTE: &str = "x-rl-video.wifiKeepAwake";
 /// (`a=x-rl-video[0].wifiKeepAwake:2`). `0` or absent disables it.
 pub const ANNOUNCE_ATTRIBUTE: &str = "x-rl-video[0].wifiKeepAwake";
 
-/// Fixed 4-byte UDP sentinel emitted on the video socket during idle gaps.
+/// Host-to-client sentinel during idle gaps. Older clients also send it on the uplink.
 /// Distinct from Moonlight's 4-byte `"PING"` and shorter than the 12-byte RTP header.
 pub const DATAGRAM: [u8; 4] = *b"RLKA";
+
+/// Client-to-host sentinel. Zero padding keeps it distinct from the host's printable
+/// 16-byte session ping payload, including on hosts that only recognize the short form.
+pub const UPLINK_DATAGRAM: [u8; 96] = {
+    let mut packet = [0; 96];
+    let (tag, _) = packet.split_at_mut(DATAGRAM.len());
+    tag.copy_from_slice(&DATAGRAM);
+    packet
+};
 
 /// Default gap-fill interval in milliseconds (500 pps ceiling during complete silence,
 /// 0 pps whenever real video packets arrive more often than every 2 ms).
 pub const DEFAULT_INTERVAL_MS: u16 = 2;
-/// Client-to-host uplink keep-awake interval in milliseconds while Wi-Fi keep-awake is active
-/// (250 pps, ~64 kbps UDP/IPv4 — short enough to stay inside mobile Wi-Fi Scheduled PM / TWT
-/// wake windows when downlink-only packets would otherwise be buffered by the AP).
-pub const UPLINK_INTERVAL_MS: u16 = 4;
+/// Uplink interval in milliseconds (about 83 packets/s, 83 kbit/s including UDP/IPv4).
+/// On a quiet stream, frequent 4-byte returns can trigger 41 ms radio sleep cycles
+/// even with downlink gap filling. Use fewer, control-sized packets instead.
+pub const UPLINK_INTERVAL_MS: u16 = 12;
 /// Shortest interval a host will honour (bounds packet rate at 500 pps).
 pub const MIN_INTERVAL_MS: u16 = 2;
 /// Longest interval a host will honour before clamping.
 pub const MAX_INTERVAL_MS: u16 = 10;
 
-/// Whether `datagram` is a Wi-Fi keep-awake sentinel.
+/// Accept only the two exact wire images. An `RLKA` prefix alone is insufficient.
 #[inline]
 pub fn is_datagram(datagram: &[u8]) -> bool {
-    datagram == DATAGRAM
+    datagram == DATAGRAM || datagram == UPLINK_DATAGRAM
 }
 
 /// Normalises a client-requested interval in milliseconds: `0` keeps keep-awake off, while
@@ -80,6 +88,21 @@ mod tests {
         assert!(!is_datagram(b"RLKA!"));
         assert!(!is_datagram(b"RLK"));
         assert!(!is_datagram(b""));
+    }
+
+    #[test]
+    fn padded_uplink_is_exact_and_legacy_uplinks_still_match() {
+        assert_eq!(UPLINK_INTERVAL_MS, 12);
+        assert_eq!(UPLINK_DATAGRAM.len(), 96);
+        assert_eq!(&UPLINK_DATAGRAM[..4], b"RLKA");
+        assert_eq!(&UPLINK_DATAGRAM[4..], &[0; 92]);
+        assert!(is_datagram(&UPLINK_DATAGRAM));
+        assert!(is_datagram(b"RLKA"));
+        assert!(!is_datagram(&UPLINK_DATAGRAM[..20]));
+        assert!(!is_datagram(&UPLINK_DATAGRAM[..95]));
+        let mut other = UPLINK_DATAGRAM;
+        other[95] = 1;
+        assert!(!is_datagram(&other));
     }
 
     #[test]

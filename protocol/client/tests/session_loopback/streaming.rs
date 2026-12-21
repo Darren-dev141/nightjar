@@ -177,6 +177,8 @@ fn run_session(direct_submit: bool, packed_format: Option<u32>) {
     assert!(stats.rtt.is_some());
     assert_eq!(stats.frames_submitted, 4);
     assert_eq!(stats.frames_need_idr, 1);
+    // Advertising support alone must leave both media sockets quiet between pings.
+    assert_eq!(host.media.lock().unwrap().keepawake, [0; 2]);
 
     // The host ends the stream: the listener hears it once, then the app stops.
     host.terminate.store(true, Ordering::SeqCst);
@@ -215,6 +217,24 @@ fn run_session(direct_submit: bool, packed_format: Option<u32>) {
     assert!(messages.contains(&ptype::START_B));
     assert!(messages.contains(&ptype::PERIODIC_PING));
     assert!(messages.contains(&ptype::INPUT_DATA));
+}
+
+#[test]
+fn wifi_keepawake_sends_padded_returns_only_on_video_without_mic() {
+    let host = start_host(None);
+    let mut config = roaming_config();
+    config.stream.wifi_keepawake = true;
+    config.stream.microphone = false;
+    let record = Arc::new(Mutex::new(Record::default()));
+    let session = start_session(&host, config, &record);
+    assert_eq!(session.outcome().wifi_keepawake_ms, 2);
+    until("Wi-Fi returns between ordinary video pings", || {
+        let media = host.media.lock().unwrap();
+        let video_pings = media.pings.iter().filter(|(m, ..)| *m == Media::Video);
+        media.keepawake[Media::Video as usize] >= 3 && video_pings.count() >= 2
+    });
+    assert_eq!(host.media.lock().unwrap().keepawake[Media::Audio as usize], 0);
+    session.stop();
 }
 
 #[test]

@@ -5,6 +5,8 @@
 //! `PlatformSockets.c` (resolveHostName, getLocalAddressByUdpConnect, bindUdpSocket,
 //! recvUdpSocket, isPrivateNetworkAddress with Nightjar's `android_sockets.h` prefix fix,
 //! isNat64SynthesizedAddress) and the ping threads of `VideoStream.c` and `AudioStream.c`.
+//! Modified 2026-12-21 for [Rubylight](https://github.com/RamazanKara/Rubylight) by
+//! RamazanKara and contributors: use the padded Wi-Fi sentinel between video pings.
 
 mod batch;
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -657,7 +659,7 @@ struct PingState {
     next: Option<UdpSocket>,
     /// Ping without waiting out the interval ([`PingHandle::ping_now`]).
     now: bool,
-    /// Optional client-to-host Wi-Fi keep-awake interval (`b"RLKA"` on the video UDP socket).
+    /// Optional interval for padded `RLKA` returns on the video UDP socket.
     keepawake: Option<Duration>,
 }
 
@@ -667,7 +669,7 @@ struct PingControl {
     wake: Condvar,
 }
 
-/// Pings `target` from `socket` every 500 ms until stopped (and optionally emits tiny 4-byte
+/// Pings `target` from `socket` every 500 ms until stopped (and optionally emits padded
 /// `RLKA` Wi-Fi keep-awake datagrams in between). Send errors are ignored: the receive side
 /// handles socket failures.
 pub struct Pinger {
@@ -757,7 +759,7 @@ impl Pinger {
                         send(
                             &socket,
                             connected,
-                            &rubylight_protocol::wifi_keepawake::DATAGRAM,
+                            &rubylight_protocol::wifi_keepawake::UPLINK_DATAGRAM,
                         );
                         (now + iv).min(next_ping)
                     } else {

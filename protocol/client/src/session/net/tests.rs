@@ -171,32 +171,63 @@ fn ping_now_sends_immediately_without_waiting_out_the_interval() {
 
 #[test]
 fn uplink_keepawake_emits_rlka_between_pings_and_stops_cleanly() {
+    use rubylight_protocol::wifi_keepawake::{UPLINK_DATAGRAM, UPLINK_INTERVAL_MS};
+
     let host = UdpSocket::bind("127.0.0.1:0").unwrap();
     host.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     let client = UdpSocket::bind("127.0.0.1:0").unwrap();
     let payload = Some(*b"0123456789abcdef");
+    let interval = Duration::from_millis(u64::from(UPLINK_INTERVAL_MS));
     let mut pinger = Pinger::start_with_keepawake(
         "TestKeepAwake",
         &client,
         host.local_addr().unwrap(),
         payload,
-        Some(Duration::from_millis(4)),
+        Some(interval),
     )
     .unwrap();
-    let mut buffer = [0u8; 64];
-    let (n, _) = host.recv_from(&mut buffer).unwrap();
-    assert_eq!(&buffer[..n], ping_datagram(payload, 1));
-    let mut rlka_count = 0usize;
-    let started = Instant::now();
-    while rlka_count < 3 && started.elapsed() < Duration::from_secs(1) {
-        let (n, _) = host.recv_from(&mut buffer).unwrap();
-        if rubylight_protocol::wifi_keepawake::is_datagram(&buffer[..n]) {
-            rlka_count += 1;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut sequence = 0;
+    let mut receive = || {
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for ping or Wi-Fi return"
+        );
+        let mut buffer = [0u8; 128];
+        let (n, from) = host.recv_from(&mut buffer).unwrap();
+        let keepawake = buffer[..n] == UPLINK_DATAGRAM;
+        if !keepawake {
+            sequence += 1;
+            assert_eq!(buffer[..n], ping_datagram(payload, sequence));
         }
+        (from, keepawake)
+    };
+    let original = client.local_addr().unwrap();
+    assert_eq!(receive(), (original, false));
+    let mut packet = receive();
+    while packet == (original, false) {
+        packet = receive();
     }
-    assert!(rlka_count >= 3, "expected uplink RLKA datagrams, got {rlka_count}");
-    // Turning keepawake off live via handle stops further RLKA packets.
-    pinger.handle().set_keepawake(None);
+    assert_eq!(packet, (original, true));
+    // A new port distinguishes packets sent after disabling keep-awake from any
+    // already queued. Ordinary pings must continue with the same sequence.
+    let handle = pinger.handle();
+    handle.set_keepawake(None);
+    let rebound = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let current = rebound.local_addr().unwrap();
+    handle.rebind(rebound);
+    packet = receive();
+    while packet.0 == original {
+        packet = receive();
+    }
+    assert_eq!(packet, (current, false));
+    assert_eq!(receive(), (current, false));
+    handle.set_keepawake(Some(interval));
+    packet = receive();
+    while packet == (current, false) {
+        packet = receive();
+    }
+    assert_eq!(packet, (current, true));
     let stopping = Instant::now();
     pinger.stop();
     assert!(stopping.elapsed() < PING_INTERVAL);

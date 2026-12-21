@@ -4,6 +4,8 @@
 //!
 //! Ported from moonlight-common-c's `VideoStream.c` and the queue handling of
 //! `VideoDepacketizer.c` (GPL-3.0, Cameron Gutman and contributors).
+//! Modified 2026-12-21 by RamazanKara and contributors for [Rubylight](https://github.com/RamazanKara/Rubylight)
+//! to document the padded Wi-Fi return packet.
 
 mod queue;
 mod refresh;
@@ -320,7 +322,7 @@ pub struct VideoStart {
     pub next_socket: Arc<NextSocket>,
     /// The stream's frame rate, which paces a failing decoder's key frame requests.
     pub fps: i32,
-    /// Optional client-to-host Wi-Fi keep-awake interval (`b"RLKA"` on the video UDP socket).
+    /// Optional interval for padded `RLKA` returns on the video UDP socket.
     pub uplink_keepawake: Option<Duration>,
 }
 
