@@ -656,18 +656,20 @@ public class RustEngineJniParityTest {
         // Not initialized: MoonBridge's static initializer loads the C library.
         Class<?> moonBridge = Class.forName("com.limelight.nvstream.jni.MoonBridge", false,
                 RustEngineJniParityTest.class.getClassLoader());
-        Map<String, String> callbacks = new TreeMap<>();
+        // JNI selects by name and descriptor. Reflection can list the bridgeClTextInput
+        // overloads in either order, so keep both signatures.
+        TreeSet<String> callbacks = new TreeSet<>();
         for (Method method : moonBridge.getDeclaredMethods()) {
-            if (method.getName().startsWith("bridge")) {
-                callbacks.put(method.getName(), descriptor(method));
+            if (method.getName().startsWith("bridge") && Modifier.isStatic(method.getModifiers())) {
+                callbacks.add(method.getName() + descriptor(method));
             }
         }
         Matcher lookup = Pattern.compile("id\\(\"(bridge\\w+)\",\\s*\"([^\"]+)\"\\)").matcher(read("bridge.rs"));
         int found = 0;
         while (lookup.find()) {
             found++;
-            assertEquals("signature of MoonBridge." + lookup.group(1), lookup.group(2),
-                    callbacks.get(lookup.group(1)));
+            String signature = lookup.group(1) + lookup.group(2);
+            assertTrue("missing static callback MoonBridge." + signature, callbacks.contains(signature));
         }
         assertTrue("expected the Rust bridge to look up its callbacks, found " + found, found >= 28);
     }
