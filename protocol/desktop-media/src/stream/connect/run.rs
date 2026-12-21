@@ -21,6 +21,11 @@ pub(crate) fn connect(
     shared: Arc<Shared>,
     interrupt: &Interrupt,
 ) -> Result<(Session, Facts), ConnectError> {
+    plan.record.check_server_id(&plan.info.unique_id)?;
+    if let Some(native) = &plan.native {
+        plan.record
+            .check_server_id(&native.capabilities.host.unique_id)?;
+    }
     let settings = &plan.settings;
     let role = if plan.mic_only {
         AppRole::InputOnly
@@ -103,8 +108,9 @@ pub(crate) fn connect(
         client.cancel_pending_requests();
         return Err("Cancelled.".into());
     }
-    if plan.resume {
-        plan.info = client.server_info_https().map_err(|e| ConnectError {
+    // Input-only and monitor recovery can reconnect without resuming an app.
+    if plan.resume || plan.recovery.is_some() {
+        let info = client.server_info_https().map_err(|e| ConnectError {
             retryable: recovery::transient_http(&e),
             cause: http_cause(&e),
             message: format!("Checking the running app failed: {e}"),
@@ -112,7 +118,11 @@ pub(crate) fn connect(
             moved_to: None,
             packed_refused: false,
         })?;
+        plan.record.check_server_id(&info.unique_id)?;
+        plan.info = info;
         crate::hosts_types::merge_native(&mut plan.info, plan.native.as_ref());
+    }
+    if plan.resume {
         let running = plan.app.matches_running_app(
             plan.info.current_game,
             plan.info.current_game_uuid.as_deref(),
@@ -480,6 +490,7 @@ pub(crate) fn connect(
             client
                 .server_info(false)
                 .ok()
+                .filter(|info| info.unique_id == plan.record.server_id())
                 .and_then(|info| info.last_failure)
         })
         .flatten();

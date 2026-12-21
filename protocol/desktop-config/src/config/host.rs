@@ -106,6 +106,19 @@ impl PaceCalibration {
     }
 }
 
+/// Check a response against a previously resolved server ID, including on worker threads.
+pub fn verify_server_id(
+    expected: &str,
+    reported: &str,
+) -> Result<(), nightjar_policy::http::Error> {
+    if reported.is_empty() || reported != expected {
+        return Err(nightjar_policy::http::Error::Malformed(
+            crate::strings::tr("A different PC answered at this address.").to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 impl HostRecord {
     pub fn server_id(&self) -> &str {
         nightjar_policy::hosts::server_id(&self.unique_id, &self.extra)
@@ -113,10 +126,7 @@ impl HostRecord {
 
     /// Require the saved service's exact wire identity before using a paired response.
     pub fn check_server_id(&self, id: &str) -> Result<(), String> {
-        if id.is_empty() || self.server_id() != id {
-            return Err(crate::strings::tr("A different PC answered at this address.").to_owned());
-        }
-        Ok(())
+        verify_server_id(self.server_id(), id).map_err(|e| e.to_string())
     }
 
     pub fn set_host_key(&mut self, key: String, id: &str) {
