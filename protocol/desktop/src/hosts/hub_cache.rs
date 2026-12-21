@@ -56,12 +56,13 @@ pub(super) fn migrate_host_caches<'a>(
         if !meta.is_dir() {
             continue;
         }
-        // Case variants can be separate folders even on the same platform.
+        // Unix filesystems can fold case. Compare the actual device and inode.
         #[cfg(unix)]
         let identity = {
             use std::os::unix::fs::MetadataExt;
             (meta.dev(), meta.ino())
         };
+        // Without Unix inode numbers, use the final path Windows returns for the opened folder.
         #[cfg(not(unix))]
         let Ok(identity) = old.canonicalize() else {
             continue;
