@@ -422,6 +422,8 @@ fn paired_sibling_polls_a_mapped_port_used_by_another_address() {
     mgr.upsert_tuple(first);
 
     let (old, mut second) = service();
+    // Both LAN services use .2. The mapped address must differ from the LAN IP.
+    second.local_endpoint = EndpointSlot::new("127.0.0.2", second.shared.http_port);
     let key = format!("pc#{}", second.shared.http_port);
     second.set_host_key(key.clone(), "pc");
     second.shared.server_certificate = Some(fixture_other().certificate_pem().into());
