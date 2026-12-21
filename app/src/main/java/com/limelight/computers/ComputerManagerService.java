@@ -304,8 +304,8 @@ public class ComputerManagerService extends Service {
             ComputerManagerService.this.renameComputer(uuid, alias);
         }
 
-        public void pinAddress(String uuid, ComputerDetails.AddressTuple address) {
-            ComputerManagerService.this.pinAddress(uuid, address);
+        public boolean pinAddress(String uuid, ComputerDetails.AddressTuple address) {
+            return ComputerManagerService.this.pinAddress(uuid, address);
         }
 
         public void forgetCertificate(String uuid) {
@@ -493,13 +493,10 @@ public class ComputerManagerService extends Service {
         }
     }
 
-    public void pinAddress(String uuid, ComputerDetails.AddressTuple address) {
-        if (getBaseContext() != null) PinnedAddresses.set(this, uuid, address);
+    public boolean pinAddress(String uuid, ComputerDetails.AddressTuple address) {
         long handle = awaitHostManagerHandle();
-        if (handle != 0 && uuid != null) {
-            NightjarHostsJni.hostManagerPinAddress(
-                    handle, uuid, address != null ? address.address : "", address != null ? address.port : 0);
-        }
+        return handle != 0 && uuid != null && NightjarHostsJni.hostManagerPinAddress(
+                handle, uuid, address != null ? address.address : "", address != null ? address.port : 0);
     }
 
     public void forgetCertificate(String uuid) {

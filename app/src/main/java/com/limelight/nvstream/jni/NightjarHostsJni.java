@@ -93,7 +93,7 @@ public final class NightjarHostsJni {
     public static native boolean hostManagerInviteClaimsKnownPc(
             long handle, String uuid, byte[] linkFpSha256);
     public static native void hostManagerRemoveComputer(long handle, String uuid);
-    public static native void hostManagerPinAddress(
+    public static native boolean hostManagerPinAddress(
             long handle, String uuid, String address, int port);
     public static native void hostManagerForgetCertificate(long handle, String uuid);
     public static native boolean hostManagerSavePairing(

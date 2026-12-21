@@ -729,9 +729,17 @@ public final class HostActions {
     void pinAddress(ComputerDetails computer, ComputerDetails.AddressTuple address) {
         ComputerManagerService.ComputerManagerBinder binder = requireBinder(R.string.host_menu_connection_address);
         if (binder == null) return;
-        binder.pinAddress(computer.uuid, address);
+        if (!binder.pinAddress(computer.uuid, address)) {
+            showError(R.string.host_menu_connection_address,
+                    activity.getString(R.string.host_address_unavailable), null);
+            return;
+        }
         computer.pinnedAddress = address;
-        if (address != null) computer.activeAddress = address;
+        if (address != null && !address.equals(computer.activeAddress)) {
+            computer.activeAddress = address;
+            computer.httpsPort = 0;
+            computer.state = ComputerDetails.State.UNKNOWN;
+        }
     }
 
     @VisibleForTesting

@@ -396,6 +396,10 @@ impl HostManager {
     /// A sibling's primary address and port outrank stale alternate slots. The
     /// local key's suffix alone says nothing about a WAN remap or tunnel port.
     pub(super) fn owns_endpoint(&self, entry: &HostEntry, probe: &ProbeCandidate) -> bool {
+        self.owns_route(entry, &probe.address, probe.port)
+    }
+
+    pub(super) fn owns_route(&self, entry: &HostEntry, address: &str, port: u16) -> bool {
         if !self.inner.has_siblings.load(Ordering::Acquire) {
             return true;
         }
@@ -410,7 +414,10 @@ impl HostManager {
             }
             let t = arc.lock().unwrap_or_else(|e| e.into_inner());
             let other = &t.snapshot.entry;
-            other.server_id() == id && other.primary().is_some_and(|ep| matches(ep, probe))
+            other.server_id() == id
+                && other
+                    .primary()
+                    .is_some_and(|ep| ep.port == port && same_address(&ep.address, address))
         })
     }
 }

@@ -348,18 +348,61 @@ impl HostManager {
         Ok(())
     }
 
-    pub fn pin_address(&self, uuid: &str, endpoint: Option<EndpointSlot>) -> io::Result<()> {
-        self.mutate_live_tuple(uuid, |t| {
-            let _ = self.inner.meta.set_pinned(uuid, endpoint.clone())?;
-            t.snapshot.pinned_endpoint = endpoint.clone();
-            t.snapshot.entry.pinned_endpoint = endpoint.clone();
-            t.snapshot.entry.shared.pinned_address = endpoint.as_ref().map(|e| e.address.clone());
-            if let Some(ref ep) = endpoint {
-                t.snapshot.active_endpoint = Some(ep.clone());
+    /// A remembered alternate may now be a sibling's primary service.
+    pub fn pin_address(&self, uuid: &str, endpoint: Option<EndpointSlot>) -> io::Result<bool> {
+        let guard = self
+            .inner
+            .removal_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let Some(arc) = self.get_tuple(uuid) else {
+            return Ok(false);
+        };
+        // Check other tuples before locking the target for the write.
+        if let Some(ep) = &endpoint {
+            let entry = arc
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .snapshot
+                .entry
+                .clone();
+            if !self.owns_route(&entry, &ep.address, ep.port) {
+                return Ok(false);
             }
-            let _ = self.inner.store.replace_entry(t.snapshot.entry.clone());
-            Ok(())
-        })
+        }
+        let (snapshot, superseded) = {
+            let mut t = arc.lock().unwrap_or_else(|e| e.into_inner());
+            if t.removal_tombstone {
+                return Ok(false);
+            }
+            let mut next = t.snapshot.clone();
+            next.pinned_endpoint = endpoint.clone();
+            next.entry.pinned_endpoint = endpoint.clone();
+            next.entry.shared.pinned_address = endpoint.as_ref().map(|e| e.address.clone());
+            if endpoint.is_some() && endpoint != next.active_endpoint {
+                next.active_endpoint = endpoint.clone();
+                next.entry.shared.https_port = 0;
+                next.server_info = None;
+                next.state = HostReachState::Unknown;
+            }
+            let changed = self.inner.meta.set_pinned(uuid, endpoint)?;
+            if let Err(error) = self.inner.store.replace_entry(next.entry.clone()) {
+                if changed {
+                    self.inner
+                        .meta
+                        .set_pinned(uuid, t.snapshot.pinned_endpoint.clone())?;
+                }
+                return Err(error);
+            }
+            t.snapshot = next.clone();
+            (next, t.active_cancel.take())
+        };
+        drop(guard);
+        if let Some(poll) = superseded {
+            poll.cancel();
+        }
+        self.emit(&snapshot);
+        Ok(true)
     }
 
     pub fn forget_certificate(&self, uuid: &str) -> io::Result<()> {

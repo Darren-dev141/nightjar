@@ -473,17 +473,17 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHostsJni_hostMana
     uuid: JString,
     address: JString,
     port: jint,
-) {
+) -> jboolean {
     let Some(bridge) = HOST_MANAGERS.get(handle) else {
-        return;
+        return JNI_FALSE;
     };
     let Some(uuid) = jstr(&mut env, &uuid) else {
-        return;
+        return JNI_FALSE;
     };
     let slot = jstr(&mut env, &address)
         .filter(|a| !a.is_empty() && port > 0)
         .and_then(|a| EndpointSlot::new(&a, port.min(u16::MAX as i32) as u16));
-    let _ = bridge.manager.pin_address(&uuid, slot);
+    jb(bridge.manager.pin_address(&uuid, slot).unwrap_or(false))
 }
 
 #[unsafe(no_mangle)]

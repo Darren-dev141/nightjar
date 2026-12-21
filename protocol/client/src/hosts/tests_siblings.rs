@@ -653,9 +653,41 @@ fn a_new_service_can_claim_a_migrated_hosts_stale_manual_route() {
     );
     assert!(!found.paired);
     assert_eq!(mgr.get_snapshot("pc").unwrap(), saved);
+    // The old manual choice remains in A's address list. It must not be
+    // allowed to steal B's new service endpoint or invalidate either poll.
+    assert!(
+        !mgr.pin_address("pc", second.local_endpoint.clone())
+            .unwrap()
+    );
+    assert_eq!(mgr.get_snapshot("pc").unwrap(), saved);
+    assert_eq!(mgr.meta().get_pinned("pc"), None);
+    assert_eq!(
+        mgr.get_snapshot(&found.entry.shared.unique_id).unwrap(),
+        found
+    );
     for thread in [old, new, old_tls, new_tls] {
         thread.join().unwrap();
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn pinning_a_different_route_discards_the_previous_https_port() {
+    let dir = temp_dir("sibling-pin-route");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (a, first) = service();
+    let server = serve(&a, xml("pc", "PC", 47984));
+    let saved = mgr.add_computer_blocking(first).unwrap();
+    server.join().unwrap();
+    assert_eq!(saved.request_https_port(), 47984);
+    let target = EndpointSlot::new("192.0.2.1", 49989);
+    assert!(mgr.pin_address("pc", target.clone()).unwrap());
+    let changed = mgr.get_snapshot("pc").unwrap();
+    assert_eq!(changed.active_endpoint, target);
+    assert!(changed.server_info.is_none());
+    assert_eq!(changed.request_https_port(), 0);
+    assert_eq!(changed.state, HostReachState::Unknown);
+    assert_eq!(mgr.store().get_by_uuid("pc").unwrap().shared.https_port, 0);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

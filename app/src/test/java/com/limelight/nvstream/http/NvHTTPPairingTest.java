@@ -68,9 +68,9 @@ public class NvHTTPPairingTest {
         long manager = NightjarHostsJni.hostManagerOpen(dir.toString(), "", "", "");
         assertTrue(manager > 0);
         try {
-            NightjarHostsJni.hostManagerPinAddress(manager, "pc", "192.0.2.1", 47989);
+            assertTrue(NightjarHostsJni.hostManagerPinAddress(manager, "pc", "192.0.2.1", 47989));
             String before = NightjarHostsJni.hostManagerGetSnapshot(manager, "pc");
-            NightjarHostsJni.hostManagerPinAddress(manager, "pc", "192.0.2.2", 47989);
+            assertTrue(NightjarHostsJni.hostManagerPinAddress(manager, "pc", "192.0.2.2", 47989));
             String after = NightjarHostsJni.hostManagerGetSnapshot(manager, "pc");
             byte[] der = TestHttpServer.otherCert().getEncoded();
             assertFalse(NightjarHostsJni.hostManagerSavePairing(manager, before, der));
@@ -100,6 +100,10 @@ public class NvHTTPPairingTest {
                 String uri = "rubylight://pair?v=1&host=127.0.0.1&port=" + server.httpPort() + "&otp=4821&fp=";
                 MessageDigest sha = MessageDigest.getInstance("SHA-256");
                 String link = uri + HexFormat.of().formatHex(sha.digest(second));
+                String original = NightjarHostsJni.hostManagerGetSnapshot(manager, "host-1");
+                assertFalse(NightjarHostsJni.hostManagerPinAddress(manager, "host-1", "127.0.0.1",
+                        server.httpPort()));
+                assertEquals(original, NightjarHostsJni.hostManagerGetSnapshot(manager, "host-1"));
                 assertTrue(NightjarHostsJni.hostManagerSavePairing(manager,
                         NightjarHostsJni.hostManagerGetSnapshot(manager, "host-1"), first));
 
