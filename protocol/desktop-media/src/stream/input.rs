@@ -278,6 +278,13 @@ impl Streaming {
         self.motion_after_click(event);
     }
 
+    #[cfg(target_os = "ios")]
+    fn follows_pointer(&self) -> bool {
+        self.facts.text_input
+            && self.settings.keyboard_follows_text_fields
+            && text_field::request(true, &self.plan.info.capabilities).field_rect
+    }
+
     fn handle_event(
         &mut self,
         event: &SDL_Event,
@@ -421,7 +428,12 @@ impl Streaming {
                             self.switch_on_motion(window, (m.xrel, m.yrel));
                             return;
                         }
-                        self.absolute_position(m.x, m.y, window, renderer);
+                        let map = self.pointer_map(window, renderer);
+                        #[cfg(target_os = "ios")]
+                        if self.follows_pointer() {
+                            self.text_field.mouse(kind, m.which, m.x, m.y, &map);
+                        }
+                        self.send_absolute_position(map.reference(m.x, m.y));
                     } else {
                         self.direct_motion.note_human_input();
                         self.direct_motion
@@ -488,6 +500,15 @@ impl Streaming {
                         self.mouse_down.contains(&button),
                     ) {
                         return;
+                    }
+                    #[cfg(target_os = "ios")]
+                    if self.absolute && button == mouse_button::LEFT && self.follows_pointer() {
+                        let map = self.pointer_map(window, renderer);
+                        self.text_field.mouse(kind, b.which, b.x, b.y, &map);
+                        if b.down {
+                            // The picture can pan under a stationary pointer.
+                            self.send_absolute_position(map.reference(b.x, b.y));
+                        }
                     }
                     if b.down {
                         self.mouse_down.insert(button);
@@ -632,7 +653,13 @@ impl Streaming {
                         }
                         let (fx, fy) = flipped_touch.unwrap_or((f.x, f.y));
                         #[cfg(target_os = "ios")]
-                        if self.facts.text_input && self.settings.keyboard_follows_text_fields {
+                        // SDL synthesizes fingers for both native pointing devices.
+                        if self.facts.text_input
+                            && self.settings.keyboard_follows_text_fields
+                            && !((f.touchID == SDL_MOUSE_TOUCHID
+                                || (f.touchID == SDL_PEN_TOUCHID && self.facts.touch))
+                                && self.follows_pointer())
+                        {
                             self.text_field.finger(
                                 kind,
                                 f.fingerID.0,
@@ -750,6 +777,15 @@ impl Streaming {
                         let mut area = (0, 0);
                         SDL_GetCurrentRenderOutputSize(renderer, &mut area.0, &mut area.1);
                         let picture = self.picture_size(area);
+                        #[cfg(target_os = "ios")]
+                        let rect = self.mobile.video_rect(
+                            picture,
+                            area,
+                            density.clamp(1.0, 4.0),
+                            self.mobile.safe_insets_for(window),
+                            &self.settings,
+                        );
+                        #[cfg(not(target_os = "ios"))]
                         let rect = viewport(
                             picture,
                             area,
@@ -758,7 +794,8 @@ impl Streaming {
                         );
                         (rect, area)
                     });
-                    if self.settings.flip_screen
+                    let mut flipped;
+                    let event = if self.settings.flip_screen
                         && cfg!(target_os = "ios")
                         && kind != SDL_EVENT_PEN_PROXIMITY_OUT
                     {
@@ -768,7 +805,7 @@ impl Streaming {
                             (2.0 * rect.x + rect.w) * win_w.max(1) as f32 / area.0.max(1) as f32;
                         let hf =
                             (2.0 * rect.y + rect.h) * win_h.max(1) as f32 / area.1.max(1) as f32;
-                        let mut flipped = *event;
+                        flipped = *event;
                         match kind {
                             SDL_EVENT_PEN_MOTION => {
                                 flipped.pmotion.x = wf - flipped.pmotion.x;
@@ -788,12 +825,31 @@ impl Streaming {
                             }
                             _ => {}
                         }
-                        self.session
-                            .input(|q| self.touch.handle(&flipped, rect, area, density, q));
+                        &flipped
                     } else {
-                        self.session
-                            .input(|q| self.touch.handle(event, rect, area, density, q));
+                        event
+                    };
+                    #[cfg(target_os = "ios")]
+                    if self.follows_pointer() {
+                        let pen = match kind {
+                            SDL_EVENT_PEN_DOWN | SDL_EVENT_PEN_UP => {
+                                let p = event.ptouch;
+                                Some((p.which, p.x, p.y))
+                            }
+                            SDL_EVENT_PEN_MOTION => {
+                                let p = event.pmotion;
+                                Some((p.which, p.x, p.y))
+                            }
+                            SDL_EVENT_PEN_PROXIMITY_OUT => Some((event.pproximity.which, 0.0, 0.0)),
+                            _ => None,
+                        };
+                        if let Some((id, x, y)) = pen {
+                            self.text_field
+                                .pen(kind, id, (x * density, y * density), rect, area);
+                        }
                     }
+                    self.session
+                        .input(|q| self.touch.handle(event, rect, area, density, q));
                 }
                 SDL_EVENT_GAMEPAD_ADDED => {
                     if let Err(why) = pads.added(event.gdevice.which) {
@@ -977,7 +1033,11 @@ impl Streaming {
         window: *mut SDL_Window,
         renderer: *mut SDL_Renderer,
     ) {
-        let sent @ (rx, ry, sw, sh) = self.pointer_map(window, renderer).reference(x, y);
+        self.send_absolute_position(self.pointer_map(window, renderer).reference(x, y));
+    }
+
+    fn send_absolute_position(&mut self, sent: (i16, i16, i16, i16)) {
+        let (rx, ry, sw, sh) = sent;
         let queued = self
             .session
             .input(|q| q.send_mouse_position(rx, ry, sw, sh).is_ok());

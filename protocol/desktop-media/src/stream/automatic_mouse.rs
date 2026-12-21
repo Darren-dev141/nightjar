@@ -63,6 +63,18 @@ impl Streaming {
             (SDL_GetWindowPixelDensity(window), area, size)
         };
         let picture = self.picture_size(area);
+        #[cfg(target_os = "ios")]
+        let rect = self
+            .mobile
+            .last_video_rect
+            .map(|(rect, _)| rect)
+            .unwrap_or_else(|| {
+                // SAFETY: the live stream window, on the main thread.
+                let safe = unsafe { self.mobile.safe_insets_for(window) };
+                self.mobile
+                    .video_rect(picture, area, density.clamp(1.0, 4.0), safe, &self.settings)
+            });
+        #[cfg(not(target_os = "ios"))]
         let rect = viewport(
             picture,
             area,
@@ -71,6 +83,8 @@ impl Streaming {
         );
         PointerMap {
             rect: (rect.x, rect.y, rect.w, rect.h),
+            #[cfg(any(target_os = "ios", test))]
+            flipped: cfg!(target_os = "ios") && self.settings.flip_screen,
             density: density.max(0.01),
             window: (size.0 as f32, size.1 as f32),
             picture: (

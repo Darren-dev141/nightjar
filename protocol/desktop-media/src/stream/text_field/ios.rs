@@ -1,6 +1,7 @@
 //! iOS keeps the PC's focus separate from the user's choice to show the keyboard.
 
 use super::*;
+use crate::stream::mouse_mode::PointerMap;
 use nightjar_policy::touch_modes::{TouchMode, VideoViewport};
 use rubylight_protocol::text_input::{FieldRect, is_newer};
 
@@ -18,17 +19,24 @@ const TAP: (Duration, f32) = (Duration::from_millis(400), 0.02);
 #[derive(Default)]
 pub(super) struct IosFocus {
     serial: Option<u32>,
-    host: Option<Props>,
+    pub(super) host: Option<Props>,
     search: bool,
     rect: Option<FieldRect>,
     /// A tap inside the current editor, retained while typing even after ASKED expires.
     caret: Option<f32>,
-    finger: Option<Finger>,
+    press: Option<Press>,
     tap: Option<(Instant, Target)>,
 }
 
-struct Finger {
-    id: u64,
+#[derive(PartialEq)]
+enum Source {
+    Finger(u64),
+    Pen(SDL_PenID),
+    Mouse(SDL_MouseID),
+}
+
+struct Press {
+    source: Source,
     start: (f32, f32),
     since: Instant,
     target: Target,
@@ -135,42 +143,97 @@ impl TextField {
         mode: TouchMode,
     ) {
         let (x, y) = point;
-        if kind == SDL_EVENT_FINGER_DOWN {
-            self.ios.tap = None;
-            if self.ios.finger.take().is_some() || mode == TouchMode::Off {
-                return;
-            }
-            let target = match mode {
-                TouchMode::Direct | TouchMode::MultiTouch => {
-                    if x < vp.x || x > vp.x + vp.w || y < vp.y || y > vp.y + vp.h {
-                        Target::Letterbox
-                    } else {
-                        let (u, v) = vp.to_video_norm(x, y);
-                        Target::Picture(u, v)
-                    }
+        if mode == TouchMode::Off {
+            return self.cancel_tap();
+        }
+        self.contact(kind, Source::Finger(id), point, || match mode {
+            TouchMode::Direct | TouchMode::MultiTouch => {
+                if x < vp.x || x > vp.x + vp.w || y < vp.y || y > vp.y + vp.h {
+                    Target::Letterbox
+                } else {
+                    let (u, v) = vp.to_video_norm(x, y);
+                    Target::Picture(u, v)
                 }
-                _ => Target::Relative,
+            }
+            _ => Target::Relative,
+        });
+    }
+
+    pub(in crate::stream) fn mouse(
+        &mut self,
+        kind: SDL_EventType,
+        id: SDL_MouseID,
+        x: f32,
+        y: f32,
+        map: &PointerMap,
+    ) {
+        let point = (x / map.window.0.max(1.0), y / map.window.1.max(1.0));
+        self.contact(kind, Source::Mouse(id), point, || {
+            let Some((x, y)) = map.local(x, y) else {
+                return Target::Letterbox;
             };
-            self.ios.finger = Some(Finger {
-                id,
-                start: point,
-                since: Instant::now(),
-                target,
-            });
+            let unit = f32::from(u16::MAX);
+            Target::Picture(f32::from(x) / unit, f32::from(y) / unit)
+        });
+    }
+
+    /// Already unflipped, in the same render pixels as the native pen packet.
+    pub fn pen(
+        &mut self,
+        kind: SDL_EventType,
+        id: SDL_PenID,
+        (x, y): (f32, f32),
+        rect: SDL_FRect,
+        area: (i32, i32),
+    ) {
+        let point = (x / area.0.max(1) as f32, y / area.1.max(1) as f32);
+        self.contact(kind, Source::Pen(id), point, || {
+            crate::stream::touch::position(x, y, rect, false)
+                .map_or(Target::Letterbox, |(x, y)| Target::Picture(x, y))
+        });
+    }
+
+    fn contact(
+        &mut self,
+        kind: SDL_EventType,
+        source: Source,
+        point: (f32, f32),
+        target: impl FnOnce() -> Target,
+    ) {
+        if matches!(
+            kind,
+            SDL_EVENT_FINGER_DOWN | SDL_EVENT_PEN_DOWN | SDL_EVENT_MOUSE_BUTTON_DOWN
+        ) {
+            self.ios.tap = None;
+            if self.ios.press.take().is_none() {
+                self.ios.press = Some(Press {
+                    source,
+                    start: point,
+                    since: Instant::now(),
+                    target: target(),
+                });
+            }
             return;
         }
-        let Some(finger) = &self.ios.finger else {
+        let Some(press) = self.ios.press.as_ref().filter(|p| p.source == source) else {
             return;
         };
-        if finger.id != id
-            || kind == SDL_EVENT_FINGER_CANCELED
-            || finger.since.elapsed() >= TAP.0
-            || (x - finger.start.0).abs().max((y - finger.start.1).abs()) >= TAP.1
+        if matches!(
+            kind,
+            SDL_EVENT_FINGER_CANCELED | SDL_EVENT_PEN_PROXIMITY_OUT
+        ) || press.since.elapsed() >= TAP.0
+            || (point.0 - press.start.0)
+                .abs()
+                .max((point.1 - press.start.1).abs())
+                >= TAP.1
         {
-            self.ios.finger = None;
-        } else if kind == SDL_EVENT_FINGER_UP {
-            let target = finger.target;
-            self.ios.finger = None;
+            self.ios.press = None;
+        } else if matches!(
+            kind,
+            SDL_EVENT_FINGER_UP | SDL_EVENT_PEN_UP | SDL_EVENT_MOUSE_BUTTON_UP
+        ) {
+            let target = press.target;
+            self.ios.press = None;
             self.ios.tap = Some((Instant::now(), target));
             if self.ios.rect.is_some() && !matches!(target, Target::Relative) {
                 self.ask_for(target);
@@ -180,20 +243,23 @@ impl TextField {
 
     /// Without a location, give the PC time to lower an already focused field.
     fn settle(&mut self) {
-        if self.focused.is_none()
-            && let Some((at, target)) = self.ios.tap
-            && at.elapsed() >= SETTLED
+        let Some((at, target)) = self.ios.tap else {
+            return;
+        };
+        let age = at.elapsed();
+        if age >= ASKED {
+            self.ios.tap = None;
+        } else if self.focused.is_none()
+            && self.ios.host.is_some()
+            && age >= SETTLED
             && (self.ios.rect.is_none() || matches!(target, Target::Relative))
         {
-            self.ios.tap = None;
-            if at.elapsed() < ASKED && self.ios.host.is_some() {
-                self.ask_for(target);
-            }
+            self.ask_for(target);
         }
     }
 
     pub fn cancel_tap(&mut self) {
-        self.ios.finger = None;
+        self.ios.press = None;
         self.ios.tap = None;
     }
 
@@ -205,16 +271,19 @@ impl TextField {
         }
     }
 
-    pub(super) fn sync_ios(&mut self, active: bool, hardware: bool) {
+    pub(super) fn sync_ios(&mut self, active: bool, shown: bool, hardware: bool) {
         if self.lowered.is_some() && self.held(false).is_none() {
             self.lowered = None;
             self.ios.rect = None;
             self.ios.caret = None;
         }
-        // Return calls SDL_StopTextInput inside UIKit. Forget SDL ownership before
-        // comparing props or retrying a failed open, even if the PC keeps focus.
-        if self.active() && !active {
-            self.started = None;
+        // Return stops input. iPad's hide button only clears SDL_ScreenKeyboardShown
+        // at keyboardDidHide, so leave ownership intact for apply to stop the session.
+        // Our own secure-keyboard switch has already cleared started.
+        if self.active() && (!active || !shown) {
+            if !active {
+                self.started = None;
+            }
             self.put_away();
         } else if hardware && self.ios.host.is_some() {
             self.put_away();

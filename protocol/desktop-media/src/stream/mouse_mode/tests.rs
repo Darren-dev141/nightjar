@@ -171,6 +171,7 @@ fn automatic_mode_asks_for_its_state_in_both_modes_while_it_can_run() {
 /// of bars each side.
 fn pillarboxed() -> PointerMap {
     PointerMap {
+        flipped: false,
         rect: (320.0, 0.0, 1920.0, 1080.0),
         density: 1.0,
         window: (2560.0, 1080.0),
@@ -181,6 +182,7 @@ fn pillarboxed() -> PointerMap {
 /// The same picture letterboxed on a 2x display: 1920x1200 window units, 3840x2400 render pixels.
 fn letterboxed_hidpi() -> PointerMap {
     PointerMap {
+        flipped: false,
         rect: (0.0, 120.0, 3840.0, 2160.0),
         density: 2.0,
         window: (1920.0, 1200.0),
@@ -230,6 +232,7 @@ fn the_local_pointer_counts_only_over_the_picture() {
     assert_eq!(hidpi.local(960.0, 1250.0), None, "past the window");
     // Fill crops the picture: the part past the window is not under the pointer.
     let filled = PointerMap {
+        flipped: false,
         rect: (-240.0, 0.0, 2400.0, 1350.0),
         density: 1.0,
         window: (1920.0, 1080.0),
@@ -853,4 +856,15 @@ fn pointer_region_lock_confines_to_video_rect_and_releases_when_inactive() {
         Some((800, 270, 960, 540))
     );
     assert_eq!(map.effective_confinement(false, Some(sub_clip), true), None);
+}
+
+#[test]
+fn flipped_pointer_inverts_both_warps_and_clips_inside_the_picture() {
+    let map = PointerMap {
+        flipped: true,
+        ..pillarboxed()
+    };
+    assert_eq!(map.local(320.0, 0.0), Some((65535, 65535)));
+    assert_eq!(map.window_point((65535, 65535)), (320.0, 0.0));
+    assert_eq!(map.confinement([0, 0, 65535, 65535]), (320, 0, 1920, 1080));
 }

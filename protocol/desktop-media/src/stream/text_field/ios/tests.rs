@@ -57,7 +57,7 @@ fn autofocus_elsewhere_waits_for_a_real_tap_and_dismissal_keeps_host_focus() {
     assert!(f.is_focused());
     f.started = f.focused;
     f.opened = Some((Instant::now(), 0));
-    f.sync_ios(false, false);
+    f.sync_ios(false, false, false);
     assert!(
         !f.active() && !f.is_focused() && f.opened.is_none(),
         "Return stops SDL"
@@ -81,7 +81,7 @@ fn autofocus_elsewhere_waits_for_a_real_tap_and_dismissal_keeps_host_focus() {
     n.rect = field(0, 12000, 24000).rect;
     f.notice_ios(&n, true, true);
     assert!(f.is_focused(), "same tap focused another field");
-    f.sync_ios(true, true);
+    f.sync_ios(true, true, true);
     assert!(!f.is_focused(), "physical keyboard");
 }
 
@@ -283,5 +283,114 @@ fn rotated_zoomed_picture_maps_the_same_point_for_direct_and_native_touch() {
             nx: native.0,
             ny: native.1
         }
+    );
+}
+
+#[test]
+fn manual_reopen_keeps_password_properties_until_the_host_lowers() {
+    let mut f = TextField::default();
+    let mut n = field(1, 12000, 24000);
+    n.input_type = InputType::Password;
+    n.sensitive = true;
+    f.notice_ios(&n, false, true);
+    tap(&mut f, (0.5, 0.3));
+    f.put_away();
+    f.focus_manual();
+    assert_eq!(f.focused, Some(props(&n)));
+    assert!(secure(f.focused.unwrap()));
+    n.kind = NoticeKind::Lower;
+    n.serial += 1;
+    f.notice_ios(&n, false, true);
+    f.focus_manual();
+    assert!(!secure(f.focused.unwrap()));
+}
+
+#[test]
+fn ipad_hide_stops_owned_input_but_keeps_the_same_field_available() {
+    let mut f = TextField::default();
+    let mut n = field(1, 12000, 24000);
+    f.notice_ios(&n, false, true);
+    tap(&mut f, (0.5, 0.3));
+    f.started = f.focused;
+    f.sync_ios(true, true, false);
+    assert!(f.is_focused() && f.pan_target(0.0).is_none(), "floating");
+    f.sync_ios(true, false, false);
+    assert!(
+        f.active() && f.wanted(false, true).is_none(),
+        "apply must stop SDL"
+    );
+    f.started = None;
+    n.serial += 1;
+    n.kind = NoticeKind::Update;
+    f.notice_ios(&n, false, true);
+    assert!(!f.is_focused());
+    tap(&mut f, (0.5, 0.3));
+    assert!(f.is_focused());
+
+    n.serial += 1;
+    n.input_type = InputType::Password;
+    f.notice_ios(&n, true, true);
+    f.closing = Some(Closing::new(Instant::now()));
+    f.sync_ios(false, false, false);
+    assert!(f.closing.is_some() && secure(f.focused.unwrap()));
+}
+
+#[test]
+fn settling_without_a_field_leaves_the_full_window_for_a_first_raise() {
+    for age in [400, 500] {
+        let mut f = TextField::default();
+        tap(&mut f, (0.5, 0.3));
+        f.ios.tap.as_mut().unwrap().0 -= Duration::from_millis(age);
+        f.settle();
+        f.notice_ios(&field(1, 12000, 24000), false, true);
+        assert_eq!(f.is_focused(), age == 400);
+    }
+}
+
+#[test]
+fn pencil_and_absolute_clicks_use_the_panned_picture_and_reject_drags() {
+    let rect = SDL_FRect {
+        x: 100.0,
+        y: -300.0,
+        w: 1000.0,
+        h: 1000.0,
+    };
+    let map = PointerMap {
+        rect: (rect.x, rect.y, rect.w, rect.h),
+        window: (600.0, 500.0),
+        density: 2.0,
+        picture: (1000, 1000),
+        flipped: false,
+    };
+    let mut f = TextField::default();
+    let pen = SDL_PenID(1);
+    let mouse = SDL_MouseID(1);
+    f.pen(SDL_EVENT_PEN_DOWN, pen, (600.0, 500.0), rect, (1200, 1000));
+    f.pen(SDL_EVENT_PEN_UP, pen, (600.0, 500.0), rect, (1200, 1000));
+    f.notice_ios(&field(1, 48000, 56000), false, true);
+    assert!(f.is_focused());
+    f.put_away();
+    f.pen(SDL_EVENT_PEN_DOWN, pen, (600.0, 500.0), rect, (1200, 1000));
+    f.pen(
+        SDL_EVENT_PEN_MOTION,
+        pen,
+        (600.0, 650.0),
+        rect,
+        (1200, 1000),
+    );
+    f.pen(SDL_EVENT_PEN_UP, pen, (600.0, 500.0), rect, (1200, 1000));
+    assert!(!f.is_focused());
+    f.mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, mouse, 300.0, 250.0, &map);
+    f.mouse(SDL_EVENT_MOUSE_MOTION, mouse, 300.0, 180.0, &map);
+    f.mouse(SDL_EVENT_MOUSE_BUTTON_UP, mouse, 300.0, 250.0, &map);
+    assert!(!f.is_focused());
+    for kind in [SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP] {
+        f.mouse(kind, mouse, 300.0, 250.0, &map);
+    }
+    assert!(f.is_focused());
+    assert_eq!(map.reference(300.0, 250.0), (500, 800, 1000, 1000));
+    assert_eq!(
+        map.window_point(map.local(300.0, 250.0).unwrap()),
+        (300.0, 250.0)
     );
 }

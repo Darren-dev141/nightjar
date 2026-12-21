@@ -208,7 +208,13 @@ impl TextField {
         #[cfg(target_os = "ios")]
         {
             // SAFETY: the live stream window belongs to the calling thread.
-            unsafe { self.sync_ios(SDL_TextInputActive(window), SDL_HasKeyboard()) };
+            unsafe {
+                self.sync_ios(
+                    SDL_TextInputActive(window),
+                    SDL_ScreenKeyboardShown(window),
+                    SDL_HasKeyboard(),
+                )
+            };
         }
         self.look(window);
         if self.focused.is_none() && self.started.is_none() {
@@ -300,15 +306,25 @@ impl TextField {
 
     /// Manually opens the system on-screen keyboard (e.g. from mobile Control Center or gesture).
     pub fn open_manual(&mut self, window: *mut SDL_Window) {
+        self.focus_manual();
+        self.apply(window, false);
+    }
+
+    fn focus_manual(&mut self) {
         #[cfg(any(target_os = "ios", test))]
-        self.dismiss_ios();
+        {
+            self.dismiss_ios();
+            if let Some(password) = self.ios.host.filter(|p| secure(*p)) {
+                self.focused = Some(password);
+                return;
+            }
+        }
         self.focused = Some(Props {
             kind: SDL_TEXTINPUT_TYPE_TEXT,
             capitalization: SDL_CAPITALIZE_NONE,
             autocorrect: false,
             multiline: false,
         });
-        self.apply(window, false);
     }
 
     /// Toggles the manual system on-screen keyboard open or closed.

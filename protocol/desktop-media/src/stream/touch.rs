@@ -112,7 +112,7 @@ fn tilt(tilt: [Option<f32>; 2]) -> (u16, u8) {
     )
 }
 
-fn position(x: f32, y: f32, rect: SDL_FRect, clamp: bool) -> Option<(f32, f32)> {
+pub(super) fn position(x: f32, y: f32, rect: SDL_FRect, clamp: bool) -> Option<(f32, f32)> {
     if !x.is_finite() || !y.is_finite() || rect.w <= 0.0 || rect.h <= 0.0 {
         return None;
     }
