@@ -7,7 +7,7 @@
 <a id="download"></a>
 <p align="center">
   <strong>Your PC games — and your Windows workspace — on every screen in your hands.</strong><br>
-  A console-grade, ultra-low-latency Moonlight client for Android, Windows, Linux, SteamOS, macOS, iOS, Apple TV and LG webOS.<br>
+  A console-grade, ultra-low-latency Moonlight client with native hardware decoding, a zero-latency local cursor, automatic mouse mode, Real VRR, Frame Warp 2 and true HDR — across Android, Windows, Linux, SteamOS, macOS, iOS, Apple TV and LG webOS.<br>
   100% free, open-source GPL-3.0. No Nightjar account, no ads, no tracking.
 </p>
 <p align="center">
@@ -53,6 +53,7 @@ One shared Rust streaming engine. Zero stream-time blur. Nightjar 8.0 turns any 
   <sub><b>DEMO</b> · <a href="docs/assets/readme/nightjar-tour.mp4">Watch full 1280×800 MP4 tour</a> · Real Nightjar 8.0 frames over the sample library and simulated telemetry</sub>
 </p>
 
+- **Zero-latency local cursor &amp; automatic mouse mode:** Renders your PC’s real cursor locally at native display refresh on desktop (including Captured mode and Wayland HiDPI) and Android — and flips instantly between captured FPS mouse-look and desktop pointer with zero timers.
 - **Zero stream-time blur:** While you play, overlays add zero backdrop blur, zero extra compositor layers and zero GPU frame overhead.
 - **Native to your input:** Dynamic Xbox, PlayStation, Nintendo, Keyboard and TV Remote glyphs follow the last device you touched — with zero cluttered hints for touch or mouse.
 - **Host-neutral by design:** Works out of the box with **Rubylight**, **Apollo**, **Vibepollo**, **Sunshine** and any Moonlight-compatible PC. Extras are strictly capability-gated — never locked to one host.
@@ -84,9 +85,9 @@ Whether you pick up a phone on the couch, dock a Steam Deck to an OLED TV, unfol
   <sub><b>DEMO</b> · Multi-PC unified library, ruby running bookmarks, Wake-on-LAN, IGDB metadata rings and Blanket defaults with per-PC / per-game overrides</sub>
 </p>
 
-- **One library across every PC &amp; store.** Resume a running game with one tap, wake a sleeping PC from **PCs** (or from away through a wake relay), and sync covers and per-game profiles across devices with **Host Hub Sync**.
-- **Phone, Handheld, TV &amp; Foldable ready.** Dedicated layouts adapt to upright phones, camera cutouts (**Safe fit** &amp; manual centering), landscape handhelds, 4K living-room TVs (including Android TV, Apple TV 4K and LG webOS), wide tablets and **iPhone Duo** fold-aware screens.
-- **No desktop required on Linux.** Run straight to the display through **DRM/KMS** with HDR10, VRR and `evdev` input — or install the Steam Deck Flatpak for seamless Game Mode + Gamescope HDR.
+- **One library across every PC &amp; store.** Resume or launch recent games straight from Home, wake a sleeping PC from **PCs** (or from away through a wake relay), launch from Android home-screen PC widgets, and sync covers and per-game profiles across devices with **Host Hub Sync** (plus encrypted SAF backup and TLS-pinned host WebUI on Android).
+- **Phone, Handheld, TV, Desktop &amp; Foldable ready.** Dedicated layouts adapt to upright phones, camera cutouts (**Safe fit** &amp; manual centering), landscape handhelds, 4K living-room TVs (Android TV, Apple TV 4K, LG webOS), wide tablets, **iPhone Duo** fold-aware screens, and desktop **macOS Own Space**, **system tray**, and **Windows IME guard**.
+- **Steam Deck &amp; desktop-free Linux.** Install from the GPG-signed Flatpak repository for automatic Discover updates, host Gamescope WSI HDR/VRR, raw Deck gyro/trackpads/back-grips via `hidraw`, opt-in BenQ GR10 dock VRR recovery, and Nightjar’s native **Decky Loader** Quick Access plugin — or run straight to Linux **DRM/KMS** with HDR10, VRR and `evdev` input with no desktop session required.
 
 <p align="center">
   <img src="docs/assets/readme/phone-home.webp" width="30%" alt="Nightjar 8.0 Phone Home with Redline ready to resume and Games/Work switcher.">
@@ -160,9 +161,10 @@ Stop guessing what a slider does. Nightjar 8.0 turns video and controller tuning
   <sub><b>DEMO</b> · Live stick telemetry, inner/outer deadzone curve, trigger deadzone and hardware Rumble Test across Desktop and Android</sub>
 </p>
 
-- **Every modern controller, first-class:** Live interactive diagram &amp; deadzone curve for **Xbox**, **PlayStation DualSense**, **Nintendo Switch / Switch 2 Pro** and **Steam Deck**, plus native direct-HID/BLE support for **Steam Controller (2026)** (dual capacitive trackpads, back grips, stick touch, gyro &amp; haptics) and Nintendo **Joy-Con L+R** pairing.
+- **Zero-latency local cursor &amp; automatic mouse mode:** **Local cursor** draws your PC’s real cursor shape locally at your display’s native refresh rate across Android and desktop Nightjar — including a synced cursor sprite overlay in desktop **Captured** mouse mode and HiDPI-scaled Wayland OS cursors — eliminating video-round-trip pointer lag. With **Automatic mouse mode** on supporting hosts, Nightjar switches instantly between captured FPS mouse-look in games and a desktop pointer in menus and on Windows with zero timers (plus desktop **pointer lock**, native precision touchpad gestures, and a smooth **250 Hz** desktop controller-emulated mouse).
+- **Every modern controller, first-class:** Live interactive diagram, **stick calibration wizard**, per-game emulated controller overrides, and deadzone curve for **Xbox**, **PlayStation DualSense**, **Nintendo Switch / Switch 2 Pro** and **Steam Deck**, plus native direct-HID/BLE support for **Steam Controller (2026)** (dual capacitive trackpads, back grips, stick touch, gyro &amp; haptics) and Nintendo **Joy-Con L+R** pairing.
 - **DualSense haptics, speaker &amp; Audio-to-Haptics:** Adaptive triggers, lightbar, Edge paddles, waveform haptics and controller speaker over USB (and Bluetooth DualSense speaker/haptics on Windows, Linux &amp; macOS), plus client-side **Audio-to-Haptics** and Razer Kishi Sensa HD support on Android.
-- **Sculpted Android touch &amp; FPS studio:** Drag, resize, split and mirror-lock on-screen controls with grid snapping, floating WASD/camera **FPS touch zones**, custom keyboard/mouse buttons, stylus/pen input and JSON layout import/export.
+- **Sculpted Android touch &amp; FPS studio:** Drag, resize, split and mirror-lock on-screen controls with grid snapping, named presets, floating WASD/camera **FPS touch zones**, aim-while-holding touch buttons, custom keyboard/mouse buttons, **stylus handwriting isolation** (with pressure and tilt), **Android 16.1+ physical keyboard capture**, and JSON layout import/export.
 
 [Controls &amp; Controller Studio guide](docs/controls.md) · [Settings precedence &amp; profiles](docs/settings.md#which-value-a-stream-uses)
 
@@ -205,10 +207,10 @@ Press **Back** on Android, **Start+Back** on handhelds or **Ctrl+Alt+Shift+Tab**
   <sub><b>DEMO</b> · All four Control Center 8.0 tabs (Quick, Picture/Monitors, Audio/Volume, Controls &amp; Privacy Curtain) alongside Android Control Center &amp; DVR Clips Browser</sub>
 </p>
 
-- **Local Stream Volume &amp; Mute + Couch Party Audio:** Adjust local stream volume or mute instantaneously on the **Audio** tab — and balance game sound against individual guest voices with voice ducking on multi-player hosts.
-- **Live Monitor Switcher (`Ctrl+Alt+Shift+F1`–`F12`):** Jump between physical and virtual PC monitors mid-stream without disconnecting (joined guests follow automatically).
+- **Local Stream Volume, Mute, Mic Switcher &amp; Couch Party Audio:** Adjust local stream volume, toggle **Mute in background** or per-game **Play audio on the PC too**, switch microphone inputs live on Android, and balance game sound against individual guest voices with voice ducking on multi-player hosts.
+- **Live Monitor Switcher (`Ctrl+Alt+Shift+F1`–`F12`) &amp; 3D LUT A/B:** Jump between physical and virtual PC monitors mid-stream without disconnecting (joined guests follow automatically), and toggle per-display **`.cube` 3D LUT** color calibration live on the **Picture** tab.
 - **Live Privacy Curtain &amp; Instant Screenshots:** Blank your PC monitors while streaming in a shared room, capture clean zero-HUD local screenshots, save **Instant Replay** clips or browse, download with live progress/cancel, and share clips from the built-in **DVR Clips Browser**.
-- **Continue here &amp; Quick Suspend:** Move a running stream from your TV straight to your phone in one press, or suspend/resume a PC game from **Controls &amp; PC**.
+- **Continue here, Quick Suspend, Power &amp; Sharing:** Move a running stream from your TV straight to your phone in one press, suspend/resume PC games manually or automatically on device sleep (**Auto Quick Suspend**), remotely **Sleep / Hibernate / Restart / Shut down** or trigger one-tap host updates, sync text/image/file clipboard bidirectionally, and auto-forward USB devices cleanly (passwordless on Windows `usbipd-win`, Linux polkit, and macOS install-once USB helper).
 
 [Control Center guide](docs/controls.md#the-control-center) · [Clipboard, files &amp; USB device forwarding](docs/sharing.md)
 
@@ -220,11 +222,13 @@ Built from the ground up in Rust for minimal decode-to-photon latency across eve
 
 | Capability | What you get in Nightjar 8.0 |
 | --- | --- |
+| **Native Decoders &amp; Vulkan Front Buffer** | Desktop defaults to zero-copy native hardware decoders — **D3D12VA** (Windows), **Vulkan Video / VA-API** (Linux Vulkan Auto), and **VideoToolbox + Metal** (macOS/iOS with ProMotion `CADisplayLink`) — skipping FFmpeg overhead on the hot path. Android adds per-chip low-latency tuning, opt-in **Vulkan front buffer** (MediaCodec &amp; PyroWave), **Android 16+ ARR pacing**, and opt-in **Decoder CPU warm-up**. |
+| **Local Cursor &amp; Direct-UDP Input** | Hardware-synced **local cursor** at native display refresh plus **Automatic mouse mode** (instant FPS capture ↔ desktop pointer with zero timers), backed by a **Direct-UDP input fast path** so sticks, gyro, mouse, and touchpad never wait behind reliable-queue retransmits. |
 | **Frame Warp v2** | Exact **3×3 rotational homography** projects mouse, right-stick and gyro camera turns onto the very next display refresh with scanout-lead prediction, central crosshair lock and HDR-safe edges ([Frame Warp](docs/protocol/frame-warp.md)). |
-| **True 10-bit HDR &amp; 4:4:4** | Hardware **H.264**, **HEVC** and **AV1** with **HDR10**, **HDR10+**, **HLG**, **Dolby Vision**, **10-bit SDR** (*Less color banding*) and **YUV 4:4:4** (*Sharper colored text*) — plus per-display **`.cube` 3D LUT** color calibration ([Video &amp; latency](docs/video-and-latency.md)). |
-| **PyroWave GPU Decoding** | Ultra-low-latency wavelet streaming including **4:4:4 HDR**, GPU-decoded via **Vulkan** on Windows, Linux &amp; Android (with custom **Adreno** and **Mali/MediaTek PanVK** Vulkan driver import) and native **Metal** on Apple Silicon ([PyroWave decode](docs/pyrowave-decode.md)). |
-| **Real VRR, Phase Lock &amp; Direct Scanout** | **[Real VRR](docs/real-vrr.md)** follows the game's true frame rhythm on VRR, ProMotion and Android 16 ARR screens; **Display Phase Lock** aligns host capture to vblank; **Fractional V-Sync** locks 60 fps smoothly on 120/180/240 Hz panels; Linux runs direct **Wayland DMA-BUF explicit sync** or **DRM/KMS**. |
-| **Stream Doctor &amp; Wi-Fi Resilience** | Pinpoints whether stutter comes from capture, encode, network, decode or display with one-tap fixes + undo. **Keep Wi-Fi awake** syncs bidirectionally with the host, **4-style performance HUD** (*Mini / Standard / Detailed / Classic*), automatic stream recovery and **7.1.4 / Dolby passthrough** audio ([Stream health](docs/stream-health.md)). |
+| **True 10-bit HDR &amp; 4:4:4** | Hardware **H.264**, **HEVC** and **AV1** with **HDR10**, **HDR10+**, **HLG**, **Dolby Vision**, **10-bit SDR** (*Less color banding*) and **YUV 4:4:4** (*Sharper colored text*) — plus 3-step HDR calibration and per-display **`.cube` 3D LUT** color calibration ([Video &amp; latency](docs/video-and-latency.md)). |
+| **PyroWave GPU Decoding** | Ultra-low-latency wavelet streaming up to **8 Gbps** (with early decode) including **4:4:4 HDR**, GPU-decoded via **Vulkan** on Windows, Linux &amp; Android (with custom **Adreno** and **Mali/MediaTek PanVK** Vulkan driver import) and native **Metal** on Apple Silicon ([PyroWave decode](docs/pyrowave-decode.md)). |
+| **Real VRR, Phase Lock &amp; Direct Scanout** | **[Real VRR](docs/real-vrr.md)** follows the game’s true frame rhythm on VRR, ProMotion and Android 16 ARR screens; **Display Phase Lock** aligns host capture to vblank; **Fractional V-Sync** locks 60 fps smoothly on 120/180/240 Hz panels; Linux runs direct **Wayland DMA-BUF explicit sync** or **DRM/KMS**. |
+| **Stream Doctor &amp; Wi-Fi Resilience** | **GF(2<sup>16</sup>) SIMD error correction**, **Keep Wi-Fi awake** synced bidirectionally with the host, **4-style draggable HUD** (*Micro / Compact / Statistics / Debug*), automatic recovery &amp; IPv4/IPv6 roaming, **7.1.4 / Hi-Res PCM / Dolby passthrough**, and **Stream Doctor** with one-tap fixes + undo ([Stream health](docs/stream-health.md)). |
 
 [Performance measurements](docs/measurements.md) · [Android Rust vs C engine comparison](docs/PARITY-MATRIX.md#october-23-rust-engine-against-the-c-engine-on-android-b8) · [Automatic recovery](docs/recovery-and-quality.md)
 
@@ -334,9 +338,9 @@ Grab the package for your screen from the [latest release](https://github.com/Ra
 | Android phones, tablets &amp; handhelds | Install from [Google Play](https://play.google.com/store/apps/details?id=com.butterpollo.client) or download [nightjar.apk](https://github.com/RamazanKara/nightjar/releases/latest/download/nightjar.apk). |
 | Android TV &amp; Fire TV | Install via Google Play where available, or enter **3815143** in AFTVnews' [Downloader](https://www.aftvnews.com/downloader/). |
 | Windows (`x86_64` &amp; `arm64`) | Run the per-user setup executable (no admin required) or extract the portable ZIP. |
-| macOS (Apple Silicon &amp; Intel) | Open the universal DMG, drag **Nightjar** to Applications and [allow on first launch](protocol/desktop/README.md#install). |
-| Linux (`x86_64` &amp; `aarch64`) | Install the `.deb`, `.rpm`, Flatpak or run the AppImage / `.tar.gz`. |
-| Steam Deck &amp; SteamOS | Follow the [Flatpak &amp; Game Mode guide](docs/steam-deck.md). |
+| macOS (Apple Silicon &amp; Intel) | Run `brew install --cask --no-quarantine ramazankara/tap/nightjar`, or open the universal DMG, drag **Nightjar** to Applications and [allow on first launch](protocol/desktop/README.md#install). |
+| Linux (`x86_64` &amp; `aarch64`) | Install from the Flatpak repo (`flatpak install --user --from https://ramazankara.github.io/nightjar/flatpak/nightjar.flatpakref`), `.deb`, `.rpm`, AppImage or `.tar.gz`. |
+| Steam Deck &amp; SteamOS | Follow the [Flatpak, Game Mode &amp; Decky Loader guide](docs/steam-deck.md). |
 | iPhone &amp; iPad | [Sideload the iOS IPA](docs/ios.md) (`Nightjar-<version>-ios-arm64.ipa`) with AltStore, SideStore, Sideloadly or Xcode. |
 | Apple TV 4K | [Re-sign and install the tvOS build](docs/tvos.md) with an Apple TV provisioning profile. |
 | LG TV (webOS 5+) | Follow the [LG webOS guide](docs/webos.md) for Homebrew Channel or Developer Mode. |
@@ -376,7 +380,7 @@ Nightjar speaks standard Moonlight discovery, PIN pairing, Wake-on-LAN, app list
 | Virtual displays &amp; permissions | [Apollo](https://github.com/ClassicOldSong/Apollo), [Vibepollo](https://github.com/Nonary/Vibepollo), Rubylight | One-time PIN pairing, per-device permissions, virtual display at client resolution &amp; fractional refresh, clipboard transfer and server commands |
 | Rubylight Native API (3.0+) | [Rubylight](https://ramazankara.github.io/Rubylight/) 3.0+ | Unified multi-store Home library, Session &amp; graphics page, QR pairing, clipboard sync, file transfers, shared folders &amp; USB forwarding, co-op sessions, HDR10+, HLG &amp; Dolby Vision, 7.1.4 &amp; audio passthrough, live bitrate/FPS changes, host telemetry |
 | Rubylight 6.5+ extensions | Rubylight 6.5+ | Frame Warp 2, Quick Suspend, Instant Replay (Stream DVR) &amp; DVR Clips Browser, Launch Curtain, host-side Stream Doctor, away wake relay, video encoder load |
-| Rubylight 7.0 / 7.0.1 extensions | Rubylight 7.0+ | Couch Party Audio (`0x554C`), Host Hub Sync (per-game profiles, ETag covers, override summaries), zero-latency local cursor sync (`0x5542`), Frame Warp 2 3D rotational homography &amp; crosshair lock, per-game PC speaker routing, live monitor switching (`Ctrl+Alt+Shift+F1`–`F12`), one-tap host updates |
+| Rubylight 7.0 / 7.0.1 extensions | Rubylight 7.0+ | **Local cursor &amp; automatic mouse mode** (`0x5542`), **Direct-UDP input**, **GF(2<sup>16</sup>) FEC**, Couch Party Audio (`0x554C`), Host Hub Sync (per-game profiles, ETag covers, override summaries), Frame Warp 2 3D rotational homography &amp; crosshair lock, per-game PC speaker routing &amp; emulated controller overrides, live monitor switching (`Ctrl+Alt+Shift+F1`–`F12`), Hibernate PC, one-tap host updates |
 | Rubylight 8.0 extensions | Rubylight 8.0+ | **Workstation Mode** (isolated Windows sessions over `rubylight-work/1` mutual TLS 1.3 on Windows Pro/Enterprise, per-device Work grants, detach/resume, emergency disconnect, `/work/` web client), **Live Privacy Curtain**, `Workstation` stream preset, bidirectional **Keep Wi-Fi awake**, and opt-in **MCP Remote Computer Use** via standalone `rubylight-mcp` |
 
 Error correction, host-side automatic bitrate, PyroWave and Dolby passthrough also work with any non-Rubylight host that advertises them. When a host lacks a capability, Nightjar hides the option or explains the required host setting/permission. See the full [host feature support matrix](docs/PARITY-MATRIX.md).
@@ -457,7 +461,14 @@ Nightjar is licensed under the [GNU General Public License v3.0](LICENSE.txt). E
 - Thanks to [@chakib-belgaid](https://github.com/chakib-belgaid) for macOS support.
 - Also thank you to [@umbertomarotta](https://github.com/umbertomarotta), [@griff12](https://github.com/griff12), [@justin-delano](https://github.com/justin-delano), [@madesho](https://github.com/madesho), [@kobimx](https://github.com/kobimx), [@fpanizza1](https://github.com/fpanizza1), [@MarcAlmirallBertran](https://github.com/MarcAlmirallBertran), and [@Sapd](https://github.com/Sapd) for their merged pull requests.
 
-Nightjar is a fork of [Moonlight Android](https://github.com/moonlight-stream/moonlight-android) by Cameron Gutman, Diego Waxemberg, Aaron Neyer, Andrew Hennessy and contributors, and was previously published as Butterpollo and as Rubylight Android ([rename history](docs/RENAME.md)). It incorporates work from these GPL-3.0 projects:
+Nightjar is a fork of [Moonlight Android](https://github.com/moonlight-stream/moonlight-android) by Cameron Gutman, Diego Waxemberg, Aaron Neyer, Andrew Hennessy and contributors, and was previously published as Butterpollo and as Rubylight Android ([rename history](docs/RENAME.md)).
+
+[License](LICENSE.txt) · [License and credits](docs/index.md#license-and-credits) · [Decoder notices](protocol/desktop/assets/NOTICE-DECODERS.txt) · [Privacy](docs/PRIVACY.md)
+
+<details>
+<summary><strong>Upstream ports &amp; third-party credits</strong></summary>
+
+Nightjar incorporates work from these projects:
 
 - [moonlight-common-c](https://github.com/moonlight-stream/moonlight-common-c), the protocol library Nightjar's Rust engine was ported from and the project Nightjar began as, and [moonlight-qt](https://github.com/moonlight-stream/moonlight-qt) by Cameron Gutman and contributors, for the desktop client's keyboard and controller tables, decoder setup, default bitrate curve, drawing straight to the display through DRM/KMS on Linux and the display's native resolution on macOS, and Moonlight's FFmpeg patch for HEVC 4:4:4 hardware decoding on Windows ([moonlight-qt-deps](https://github.com/moonlight-stream/moonlight-qt-deps))
 - [Artemis Android](https://github.com/ClassicOldSong/moonlight-android) by ClassicOldSong, for Apollo extension behavior, decoder setup and the touchpad gestures (tap to click, two-finger scroll, tap-and-drag), which Umberto Marotta ported
@@ -475,5 +486,7 @@ Nightjar is a fork of [Moonlight Android](https://github.com/moonlight-stream/mo
 The desktop and iOS builds include [cros-codecs](https://github.com/chromeos/cros-codecs), [OpenH264](https://github.com/ralfbiedert/openh264-rust) and [rav1d](https://github.com/memorysafety/rav1d). Their [decoder notices](protocol/desktop/assets/NOTICE-DECODERS.txt) ship with each build, alongside the license for [libde265](https://github.com/strukturag/libde265).
 
 The bundled third-party components (PyroWave, Granite, volk, KosmicKrisp from Mesa, the Khronos Vulkan loader, SPIRV-Tools, SPIRV-Headers, libadrenotools, AMD FSR 1, Qualcomm SGSR 1, SDL, FFmpeg, the Figtree font and others) keep their own licenses. [License and credits](docs/index.md#license-and-credits) names each contribution and the notices to retain when redistributing.
+
+</details>
 
 <sub>Thank you to everyone who opened pull requests, reported bugs, requested features and tested builds; you are all in [CONTRIBUTORS.md](CONTRIBUTORS.md).</sub>
