@@ -318,13 +318,9 @@ impl HostManager {
                         split = true;
                         continue;
                     }
-                    // With no matching endpoint, an unpaired response under a
-                    // copied certificate cannot revoke a sibling's pairing.
-                    if owner.is_none()
-                        && !service.established_route(probe)
-                        && !win.paired()
-                        && services.iter().any(|s| s.cert.is_none())
-                    {
+                    // A port match alone cannot authorize revocation. Another
+                    // installation may have moved onto that port after DHCP.
+                    if owner.is_none() && services.len() > 1 && !win.paired() {
                         return Err(LinkAddOutcome::CertificateMismatch);
                     }
                     // A client refused by its pinned host may start re-pairing

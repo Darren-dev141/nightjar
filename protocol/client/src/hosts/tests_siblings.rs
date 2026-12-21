@@ -738,7 +738,8 @@ fn rediscover_unpaired_sibling(
 ) {
     let dir = temp_dir(&format!("sibling-unpaired-dhcp-{case}"));
     let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
-    let (_a, mut first) = service();
+    let (a, mut first) = service();
+    let reused_port = first.clone();
     let (b, moved) = service();
     first.shared.unique_id = "pc".into();
     if reply.is_some() {
@@ -753,12 +754,11 @@ fn rediscover_unpaired_sibling(
     mgr.upsert_tuple(second);
     mgr.rename_computer(&key, Some("Unpaired")).unwrap();
 
-    let assert_ambiguous_move_refused = || {
+    let assert_ambiguous_move_refused = |listener: &TcpListener, ambiguous: HostEntry| {
         // Address and port both changed. An unpaired response under a copied
         // certificate cannot revoke the saved PC or replace its routes.
-        let (unknown, ambiguous) = service();
         let (port, tls) = tls_pair_status(fixture_other(), [Some("pc")], "200 OK", false);
-        let server = serve(&unknown, xml("pc", "Ambiguous", port));
+        let server = serve(listener, xml("pc", "Ambiguous", port));
         let before = mgr.snapshots();
         assert!(mgr.add_computer_blocking(ambiguous).is_none());
         assert_eq!(mgr.snapshots(), before);
@@ -766,7 +766,8 @@ fn rediscover_unpaired_sibling(
         tls.join().unwrap();
     };
     if status == "200 OK" && reply.is_some() {
-        assert_ambiguous_move_refused();
+        let (unknown, ambiguous) = service();
+        assert_ambiguous_move_refused(&unknown, ambiguous);
     }
 
     let (port, tls) = tls_replies(identity, [reply], status);
@@ -779,8 +780,11 @@ fn rediscover_unpaired_sibling(
     assert_eq!(mgr.get_snapshot("pc").unwrap(), original);
     assert_eq!(mgr.snapshots().len(), 2);
     if status == "200 OK" && reply.is_some() {
-        // B is now at its new address. A has yet to move.
-        assert_ambiguous_move_refused();
+        // B is now at its new address. A has yet to move. Neither an unused
+        // port nor A's old port proves which installation just answered.
+        let (unknown, ambiguous) = service();
+        assert_ambiguous_move_refused(&unknown, ambiguous);
+        assert_ambiguous_move_refused(&a, reused_port);
     }
     if let Some(thread) = fallback {
         thread.join().unwrap();
