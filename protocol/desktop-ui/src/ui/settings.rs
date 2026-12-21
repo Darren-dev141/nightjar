@@ -1,4 +1,4 @@
-//! Settings opens on Essentials, a view over the main controls from Video, Controller and Audio.
+//! Settings opens on Essentials, a view over the main controls from Video, Display, Controller and Audio.
 //! The list of sections sits beside the rows or above them on a narrow window. Each section shows its main rows first, as
 //! Android's `settings_tiers.xml` lists them, then a "More settings" fold over the
 //! rest in their groups. A row shows its value; its one-line hint shows while the pointer is over

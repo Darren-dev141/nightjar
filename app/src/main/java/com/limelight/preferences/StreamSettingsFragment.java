@@ -383,7 +383,8 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
                 if (SettingsPreviews.HDR.equals(key)) {
                     pref.setLayoutResource(essentials ? R.layout.settings_preference : R.layout.settings_preference_preview);
                 }
-                place(key, (!compact || SettingsEssentials.KEYS.contains(key)) && !hidden.contains(key) && !idle.contains(key) && !folded.contains(key));
+                boolean included = compact ? SettingsEssentials.KEYS.contains(key) : !folded.contains(key);
+                place(key, included && !hidden.contains(key) && !idle.contains(key));
             }
         }
         if (attachGroups) {

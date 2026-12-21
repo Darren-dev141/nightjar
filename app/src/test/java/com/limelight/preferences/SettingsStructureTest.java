@@ -129,7 +129,11 @@ public class SettingsStructureTest {
             assertNotNull(page.findPreference("automatic_bitrate"));
             assertNotNull(page.findPreference("controllers"));
             assertNotNull(page.findPreference("list_audio_config"));
-            assertNull(page.findPreference("video_format"));
+            assertNotNull(page.findPreference("video_format"));
+            assertNotNull(page.findPreference("lower_bitrate"));
+            assertNotNull(page.findPreference("frame_pacing"));
+            assertNull(page.findPreference("list_mobile_bitrate_kbps"));
+            assertNull(page.findPreference("checkbox_vrr"));
             assertNull(page.findPreference("stream_profiles"));
             FoldPreference customize = (FoldPreference) page.findPreference("customize");
             for (int i = 0; i < 2; i++) {
@@ -465,6 +469,9 @@ public class SettingsStructureTest {
             vrr.setChecked(true);
             assertNull(display.findPreference("frame_pacing"));
             assertNull(display.findPreference("checkbox_reduce_refresh_rate"));
+            assertNull(open(controller.get(), "essentials").getPreferenceScreen().findPreference("frame_pacing"));
+            display = open(controller.get(), "display").getPreferenceScreen();
+            vrr = (SwitchPreference) display.findPreference("checkbox_vrr");
             vrr.setChecked(false);
             assertNotNull(display.findPreference("frame_pacing"));
             assertNotNull(display.findPreference("checkbox_reduce_refresh_rate"));

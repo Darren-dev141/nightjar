@@ -805,7 +805,7 @@ impl Rows<'_> {
         // has none). Customized rows stay outside the fold so they remain easy to see and reset,
         // without masquerading as structural main rows (otherwise a section with no main rows
         // could hide later default rows after a customized row with no fold button to open them).
-        let structural_main = main_row(id);
+        let structural_main = main_row(id) || (self.open == ESSENTIALS && !self.searching());
         let folded = !structural_main && !cfg!(target_os = "tvos") && !pinned;
         // A section without structural main rows here (Advanced on most computers) lists its rows
         // straight away.

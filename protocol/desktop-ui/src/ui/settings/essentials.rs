@@ -8,12 +8,20 @@ pub(super) const ESSENTIALS: &str = en("Essentials");
 pub(super) fn includes(key: &str) -> bool {
     matches!(
         key,
-        "width" | "fps" | "bitrate_kbps" | "hdr" | "controllers" | "audio"
+        "width"
+            | "fps"
+            | "bitrate_kbps"
+            | "hdr"
+            | "lower_bitrate"
+            | "codec"
+            | "frame_pacing"
+            | "controllers"
+            | "audio"
     )
 }
 
 /// Keep the full description available to screen readers, keyboard users and pointers without
-/// reserving space for six paragraphs. A narrow or enlarged layout stacks the control.
+/// reserving space for a paragraph per row. A narrow or enlarged layout stacks the control.
 pub(super) fn row(
     ui: &mut Ui,
     label: &str,

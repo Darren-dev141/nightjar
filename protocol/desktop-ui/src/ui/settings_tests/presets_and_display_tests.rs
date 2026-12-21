@@ -340,6 +340,12 @@ fn frame_pacing_is_one_row_when_vrr_is_off() {
             ..Settings::default()
         });
         f.l.tearing_supported = true;
+        f.l.settings_view.section = "Essentials";
+        f.settle();
+        assert_eq!(
+            setting_keys(&f).contains(&"frame_pacing"),
+            frame_pacing_shown
+        );
         open_folds(&mut f);
         f.l.settings_view.section = "Display & image";
         f.settle();

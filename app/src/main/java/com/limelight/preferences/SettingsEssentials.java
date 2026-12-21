@@ -1,4 +1,4 @@
-/** The landing page reuses the actual Video, Controller and Audio preferences and their listeners. */
+/** The landing page reuses the actual Video, Display, Controller and Audio preferences and their listeners. */
 package com.limelight.preferences;
 
 import android.content.Context;
@@ -21,7 +21,8 @@ import java.util.List;
 
 final class SettingsEssentials {
     static final String SECTION = "essentials";
-    static final String[] GROUPS = {"category_video_main", "category_controller_main", "category_audio_main"};
+    static final String[] GROUPS = {"category_video_main", "category_basic_settings",
+            "category_display_main", "category_controller_main", "category_audio_main"};
     static boolean includesGroup(String category) {
         for (String key : GROUPS) if (key.equals(category)) return true;
         return false;
@@ -29,6 +30,7 @@ final class SettingsEssentials {
     static final List<String> KEYS = Arrays.asList(PreferenceConfiguration.RESOLUTION_PREF_STRING,
             PreferenceConfiguration.FPS_PREF_STRING, StreamSettings.AUTOMATIC_BITRATE_KEY,
             PreferenceConfiguration.BITRATE_PREF_STRING, SettingsPreviews.HDR,
+            AutoBitrateChoice.SETTINGS_KEY, PreferenceConfiguration.VIDEO_FORMAT_PREF_STRING, SettingRules.FRAME_PACING,
             StreamSettings.CONTROLLERS_KEY, PreferenceConfiguration.AUDIO_CONFIG_PREF_STRING);
 
     private SettingsEssentials() { }

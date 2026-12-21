@@ -107,6 +107,9 @@ fn the_list_is_simple_first_and_more_settings_unfolds_the_rest() {
                 "fps",
                 "bitrate_kbps",
                 "hdr",
+                "lower_bitrate",
+                "codec",
+                "frame_pacing",
                 "controllers",
                 "audio"
             ]
