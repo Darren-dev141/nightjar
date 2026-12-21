@@ -12,8 +12,6 @@ use std::fs::File as FsFile;
 use std::path::PathBuf;
 #[cfg(test)]
 use std::sync::Arc;
-#[cfg(test)]
-use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use nightjar_core::http::native_api::workstation::{
@@ -69,8 +67,6 @@ use sdl3_sys::everything::{SDL_Event, SDL_Keymod, SDL_Scancode};
 
 use crate::config::HostRecord;
 
-#[cfg(test)]
-use super::files::publish_verified_download;
 use super::files::{
     ManagedFileTransfer, PendingFileNegotiation, StagingReservation, StreamingSha256,
     TransferOrigin, cleanup_verified_staging_handle, clipboard_download_file,
@@ -3394,26 +3390,6 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 managed.status = TransferStatus::FailedIntegrity;
                 managed.detail = Some(err);
             }
-        }
-    }
-
-    /// Synchronous helper for standalone unit tests without a coordinator worker pool:
-    /// executes any queued verified download publishes via `publish_verified_download`.
-    #[cfg(test)]
-    pub fn flush_pending_download_publishes_sync(&mut self) {
-        let cancel = AtomicBool::new(false);
-        for job in self.take_pending_download_publishes() {
-            let res = publish_verified_download(
-                job.handle,
-                Some(job.staging_path.as_path()),
-                job.expected_sha256,
-                job.expected_size,
-                &job.display_name,
-                job.dest_dir.as_deref(),
-                &cancel,
-            );
-            drop(job.staging_reservation);
-            self.complete_download_publish(job.transfer_id, res);
         }
     }
 

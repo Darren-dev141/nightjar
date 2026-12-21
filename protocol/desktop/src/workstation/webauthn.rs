@@ -351,6 +351,7 @@ impl WorkWebAuthnBridge {
         self.ceremony.state()
     }
 
+    #[cfg(test)]
     pub fn set_backend(&mut self, backend: Arc<dyn WorkWebAuthnBackend>) {
         self.backend = backend;
     }

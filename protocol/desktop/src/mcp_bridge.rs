@@ -923,7 +923,8 @@ impl McpBridge {
 
     /// Starts the localhost IPC listener with an explicit [`AgentGuardConfig`] and optional path
     /// (Profile B `dev_*` operations stay disabled unless enabled via [`Self::start_with_options`]).
-    #[cfg(test)]
+    // Linux and macOS (unix): used only by the Unix domain socket bridge tests.
+    #[cfg(all(test, unix))]
     pub fn start_with_config(
         guard_cfg: AgentGuardConfig,
         socket_override: Option<&Path>,
