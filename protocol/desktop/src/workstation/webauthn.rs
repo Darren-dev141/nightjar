@@ -1289,13 +1289,21 @@ pub(crate) fn encode_cbor(val: &CborValue, out: &mut Vec<u8>) {
 // Pure CTAPHID (FIDO2 USB HID, Usage Page 0xF1D0) framing & descriptor parser
 // ===========================================================================
 
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 const CTAPHID_PACKET_LEN: usize = 64;
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 const CTAPHID_BROADCAST_CID: u32 = 0xFFFF_FFFF;
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 const CTAPHID_CMD_INIT: u8 = 0x86;
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 const CTAPHID_CMD_CBOR: u8 = 0x90;
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 const CTAPHID_CMD_CANCEL: u8 = 0x91;
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 const CTAPHID_CMD_KEEPALIVE: u8 = 0xBB;
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 const CTAPHID_CMD_ERROR: u8 = 0xBF;
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 const CTAPHID_POLL_SLICE_MS: i32 = 50;
 
 /// Inspects a raw USB HID report descriptor and returns `true` iff it declares
@@ -1338,6 +1346,7 @@ pub fn is_fido_hid_report_descriptor(desc: &[u8]) -> bool {
 
 /// Abstract 64-byte HID report transport implemented by Linux `hidraw`, macOS
 /// `SDL_hid_*`, and deterministic mocks in unit tests.
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub(crate) trait CtapHidDevice {
     /// Writes a 64-byte CTAPHID packet (prefixed with report ID `0x00` inside
     /// the implementation as required by hidraw/hidapi).
@@ -1347,6 +1356,7 @@ pub(crate) trait CtapHidDevice {
     fn read_packet(&mut self, timeout_ms: i32) -> Result<Option<[u8; CTAPHID_PACKET_LEN]>, String>;
 }
 
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn check_hid_write_len(written: isize, expected: usize) -> Result<(), String> {
     if written < 0 {
         Err("FIDO HID write failed".to_owned())
@@ -1359,6 +1369,7 @@ fn check_hid_write_len(written: isize, expected: usize) -> Result<(), String> {
     }
 }
 
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn send_ctaphid_message(
     dev: &mut dyn CtapHidDevice,
     cid: u32,
@@ -1395,12 +1406,14 @@ fn send_ctaphid_message(
     Ok(())
 }
 
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 enum RecvStatus {
     Complete { cmd: u8, payload: Vec<u8> },
     Cancelled(WireCancelReason),
     TimedOut,
 }
 
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn recv_ctaphid_message(
     dev: &mut dyn CtapHidDevice,
     expected_cid: u32,
@@ -1497,6 +1510,7 @@ fn recv_ctaphid_message(
 /// Maps a raw CTAP2 CBOR response payload (leading status byte + CBOR map)
 /// into a [`BackendOutcome`], ensuring only `CTAP2_STATUS_OK` (`0x00`) with a
 /// non-empty CBOR body returns [`BackendOutcome::Signed`].
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub(crate) fn classify_ctap2_cbor_response(payload: Vec<u8>) -> BackendOutcome {
     match payload.first().copied() {
         Some(CTAP2_STATUS_OK) if payload.len() > 1 => BackendOutcome::Signed(payload),
@@ -1505,6 +1519,7 @@ pub(crate) fn classify_ctap2_cbor_response(payload: Vec<u8>) -> BackendOutcome {
     }
 }
 
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn map_ctap2_error_status(status: u8) -> BackendOutcome {
     match status {
         // CTAP2_ERR_OPERATION_DENIED (0x27), CTAP2_ERR_KEEPALIVE_CANCEL (0x2D)
@@ -1523,6 +1538,7 @@ fn map_ctap2_error_status(status: u8) -> BackendOutcome {
 /// Runs a complete CTAPHID_INIT + CTAPHID_CBOR exchange against one FIDO2 HID
 /// device, honoring `cancel` and `timeout` at every 50 ms polling slice and
 /// sending `CTAPHID_CANCEL` on abort so a YubiKey stops blinking immediately.
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub(crate) fn ctaphid_exchange(
     dev: &mut dyn CtapHidDevice,
     ceremony_id: [u8; 16],

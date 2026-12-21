@@ -294,6 +294,9 @@ android {
                     }
                 }
                 Collections.sort(pureTests)
+                if (pureTests.isEmpty()) {
+                    throw new GradleException('fastTests matched no pure-JVM test classes under src/test/java')
+                }
                 testTask.inputs.property('fastTests', "${pureTests.size()}:${TestShardPlanner.digestSelected(pureTests)}")
                 pureTests.each { rel ->
                     testTask.include("${rel}.class", "${rel}\$*.class")

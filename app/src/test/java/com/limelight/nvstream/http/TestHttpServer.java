@@ -206,6 +206,11 @@ public final class TestHttpServer implements AutoCloseable {
         return primaryCert;
     }
 
+    public static KeyPair hostKeyPair() {
+        ensureIdentities();
+        return primaryKeys;
+    }
+
     public static PrivateKey hostKey() {
         ensureIdentities();
         return primaryKeys.getPrivate();

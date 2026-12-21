@@ -28,7 +28,7 @@ if [ "${NIGHTJAR_SKIP_PROTOCOL_TESTS:-0}" != "1" ] && [ "${BUILD_ANDROID_SKIP_TE
         cargo nextest run "${nextest_cfg[@]}" --manifest-path "$here/Cargo.toml" --workspace --exclude nightjar-desktop --exclude nightjar-desktop-media --exclude nightjar-desktop-ui --exclude nightjar-desktop-config --locked
         cargo test --doc --manifest-path "$here/Cargo.toml" --workspace --exclude nightjar-desktop --exclude nightjar-desktop-media --exclude nightjar-desktop-ui --exclude nightjar-desktop-config --exclude nightjar-android --locked --quiet
     else
-        cargo test --manifest-path "$here/Cargo.toml" --workspace --exclude nightjar-desktop --exclude nightjar-desktop-media --exclude nightjar-desktop-ui --exclude nightjar-desktop-config --quiet
+        cargo test --manifest-path "$here/Cargo.toml" --workspace --exclude nightjar-desktop --exclude nightjar-desktop-media --exclude nightjar-desktop-ui --exclude nightjar-desktop-config --locked --quiet
     fi
 fi
 
@@ -53,7 +53,7 @@ for abi in "${abi_list[@]}"; do
     esac
     # Fat LTO keeps rubylight-protocol-ffi + rubylight-protocol in one self-contained .o archive
     # member even while the workspace [profile.release] uses thin LTO for faster full-app builds.
-    cargo build --manifest-path "$here/Cargo.toml" -p rubylight-protocol-ffi --release --config 'profile.release.lto="fat"' --target "$target" --quiet
+    cargo build --manifest-path "$here/Cargo.toml" -p rubylight-protocol-ffi --release --locked --config 'profile.release.lto="fat"' --target "$target" --quiet
     archive="$here/target/$target/release/librubylight_protocol.a"
     work="$(mktemp -d)"
     (cd "$work" && "$ar" x "$archive")
