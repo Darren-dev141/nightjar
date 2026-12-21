@@ -120,6 +120,7 @@ final class ControllerContextLifecycle {
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice dev = InputDevice.getDevice(id);
             if (dev == null) continue;
+            handler.classifier.logControllerCandidate(dev);
             if ((dev.getSources() & InputDevice.SOURCE_JOYSTICK) != 0 ||
                     (dev.getSources() & InputDevice.SOURCE_GAMEPAD) != 0) {
                 if (ControllerDeviceClassifier.getMotionRangeForJoystickAxis(dev, MotionEvent.AXIS_X) != null &&
@@ -557,6 +558,7 @@ final class ControllerContextLifecycle {
             handler.mainThreadHandler.removeCallbacks(r);
             r.run();
         }
+        target.firstGamepadPress = oldContext.firstGamepadPress;
         target.reportedType = oldContext.reportedType;
         target.reportedCapabilities = oldContext.reportedCapabilities;
         target.supportedButtonFlags = oldContext.supportedButtonFlags;

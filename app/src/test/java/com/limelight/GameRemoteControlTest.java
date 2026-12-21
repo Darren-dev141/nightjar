@@ -188,6 +188,39 @@ public class GameRemoteControlTest {
         assertEquals(10, connection.keys.size());
     }
 
+    @Test public void remoteWithGamepadKeysKeepsMenuAndDpadUntilAGamepadPress() {
+        InputDevice remote = gamepadDevice(InputDevice.SOURCE_DPAD | InputDevice.SOURCE_GAMEPAD);
+        ReflectionHelpers.setField(remote, "mIsExternal", true);
+        InputManager im = (InputManager) RuntimeEnvironment.getApplication().getSystemService(Context.INPUT_SERVICE);
+        Shadows.shadowOf(im).addInputDeviceKeys(remote.getId(), new int[] {
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN});
+        RecordingConnection connection = new RecordingConnection();
+        RemoteGame game = game(connection);
+        PreferenceConfiguration prefs = ReflectionHelpers.getField(game, "prefConfig");
+        prefs.multiController = true;
+        ControllerHandler controller = new ControllerHandler(game, connection, null, prefs);
+        ReflectionHelpers.setField(game, "controllerHandler", controller);
+        try {
+            for (int key : new int[] {KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_MENU}) {
+                assertTrue(game.handleKeyDown(event(KeyEvent.ACTION_DOWN, key, remote.getId(), InputDevice.SOURCE_DPAD)));
+                assertTrue(game.handleKeyUp(event(KeyEvent.ACTION_UP, key, remote.getId(), InputDevice.SOURCE_DPAD)));
+            }
+            assertEquals(1, game.backs);
+            assertEquals(1, game.menus);
+            assertTrue(game.handleKeyDown(event(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER,
+                    remote.getId(), InputDevice.SOURCE_DPAD)));
+            assertFalse(controller.hasControllers());
+            assertTrue(game.handleKeyDown(event(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_A,
+                    remote.getId(), InputDevice.SOURCE_GAMEPAD)));
+            assertTrue(controller.hasExternalControllers());
+            assertTrue(game.handleKeyUp(event(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER,
+                    remote.getId(), InputDevice.SOURCE_DPAD)));
+            assertEquals(java.util.Arrays.asList("13:" + KeyboardPacket.KEY_DOWN, "13:" + KeyboardPacket.KEY_UP),
+                    connection.keys);
+        } finally { controller.destroy(); }
+    }
+
     @Test public void missingDeviceStillUsesRemoteSourceForLocalMenus() {
         RemoteGame game = game(new RecordingConnection());
         assertTrue(game.handleKeyDown(event(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MENU, -123, InputDevice.SOURCE_DPAD)));

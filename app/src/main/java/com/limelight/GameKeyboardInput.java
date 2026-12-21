@@ -316,7 +316,7 @@ final class GameKeyboardInput {
     // Physical Back opens stream menu is an explicit choice, so it keeps keyboard Back.
     private int physicalKeyCode(KeyEvent event) {
         int keyCode = event.getKeyCode();
-        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER && ControllerHandler.isRemoteControlEvent(event)) {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER && isRemoteControlEvent(event)) {
             return KeyEvent.KEYCODE_ENTER;
         }
         if (game.prefConfig == null) {
@@ -338,12 +338,17 @@ final class GameKeyboardInput {
                 game.prefConfig.rightAltAsMeta);
     }
 
+    private boolean isRemoteControlEvent(KeyEvent event) {
+        return game.controllerHandler == null ? ControllerHandler.isRemoteControlEvent(event)
+                : game.controllerHandler.isStreamRemoteControlEvent(event);
+    }
+
     private boolean handleRemoteMenuKey(KeyEvent event) {
         int key = event.getKeyCode();
         if (key != KeyEvent.KEYCODE_BACK && key != KeyEvent.KEYCODE_MENU) return false;
         // A composite mouse can advertise the same D-pad as a remote. The source of
         // this particular event distinguishes its side button from a remote Back (#343).
-        if (isMouseNavigationKeyEvent(event) || !ControllerHandler.isRemoteControlEvent(event)) return false;
+        if (isMouseNavigationKeyEvent(event) || !isRemoteControlEvent(event)) return false;
         // These are local navigation on a TV remote, even while PC input is captured.
         if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
             if (key == KeyEvent.KEYCODE_BACK) game.onBack(true);
@@ -696,7 +701,7 @@ final class GameKeyboardInput {
 
         boolean handled = false;
 
-        if (game.controllerHandler != null && !ControllerHandler.isRemoteControlEvent(event) && ControllerHandler.isGameControllerDevice(event.getDevice())) {
+        if (game.controllerHandler != null && !isRemoteControlEvent(event) && ControllerHandler.isGameControllerDevice(event.getDevice())) {
             // Always try the controller handler first, unless it's an alphanumeric keyboard device.
             // Otherwise, controller handler will eat keyboard d-pad events.
             handled = game.controllerHandler.handleButtonDown(event);
@@ -793,7 +798,7 @@ final class GameKeyboardInput {
         if (game.connected && game.controllerHandler != null && game.controllerHandler.handleHandheldBackAsGuide(event)) return true;
 
         boolean handled = false;
-        if (game.controllerHandler != null && !ControllerHandler.isRemoteControlEvent(event) && ControllerHandler.isGameControllerDevice(event.getDevice())) {
+        if (game.controllerHandler != null && !isRemoteControlEvent(event) && ControllerHandler.isGameControllerDevice(event.getDevice())) {
             // Always try the controller handler first, unless it's an alphanumeric keyboard device.
             // Otherwise, controller handler will eat keyboard d-pad events.
             handled = game.controllerHandler.handleButtonUp(event);

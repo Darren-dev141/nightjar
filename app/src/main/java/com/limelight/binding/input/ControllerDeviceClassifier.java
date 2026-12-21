@@ -409,13 +409,57 @@ final class ControllerDeviceClassifier {
         return vibratorIds != null && vibratorIds.length >= 4;
     }
 
+    // A TV remote can advertise even a face button (#436). In separate-player mode wait
+    // for a gamepad press if a button-only device also has a remote's OK and TV controls.
+    // Once assigned, the same device's D-pad and presence belong to its controller.
+    boolean awaitingGamepadButton(InputDevice device) {
+        return handler.prefConfig.multiController && device != null && isRemoteCandidate(device)
+                && hasGamepadFaceButtons(device) && hasRemoteLayout(probeRemoteKeys(device));
+    }
+
+    private boolean isRemoteCandidate(InputDevice device) {
+        return hasGamepadButtons(device) && device.supportsSource(InputDevice.SOURCE_DPAD)
+                && !hasJoystickAxes(device) && device.getKeyboardType() != InputDevice.KEYBOARD_TYPE_ALPHABETIC
+                && !handler.inputDeviceContexts.containsKeyInt(device.getId()) && isExternal(device);
+    }
+
+    private static boolean[] probeRemoteKeys(InputDevice device) {
+        return device.hasKeys(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_TV_INPUT,
+                KeyEvent.KEYCODE_TV_POWER, KeyEvent.KEYCODE_VOICE_ASSIST,
+                KeyEvent.KEYCODE_ASSIST, KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN);
+    }
+
+    private static boolean hasRemoteLayout(boolean[] keys) {
+        return keys[0] && (keys[1] || keys[2] || keys[3] || keys[4] || (keys[5] && keys[6]));
+    }
+
+    // Only capability flags go into the exported stream summary. A host screenshot shows
+    // emulated controllers, so it cannot tell which Android capabilities led to a slot.
+    void logControllerCandidate(InputDevice device) {
+        if (!handler.prefConfig.multiController || device == null || (!hasGamepadButtons(device)
+                && !device.supportsSource(InputDevice.SOURCE_JOYSTICK))) return;
+        boolean face = hasGamepadFaceButtons(device);
+        boolean[] keys = probeRemoteKeys(device);
+        LimeLog.info("Stream summary: Android input external=" + isExternal(device)
+                + " dpad=" + device.supportsSource(InputDevice.SOURCE_DPAD)
+                + " gamepad=" + hasGamepadButtons(device) + " sticks=" + hasJoystickAxes(device)
+                + " face=" + face + " center=" + keys[0] + " tv=" + (keys[1] || keys[2])
+                + " assist=" + (keys[3] || keys[4]) + " volume=" + (keys[5] && keys[6])
+                + " deferred=" + (isRemoteCandidate(device) && face && hasRemoteLayout(keys)));
+    }
+
+    private boolean countsAsExternalController(InputDevice device, boolean external) {
+        return !awaitingGamepadButton(device) && ControllerHandler.countsAsExternalController(external,
+                isGamepadDevice(device), isRemoteControlDevice(device), isAlphabeticKeyboard(device),
+                isHandheldControls(device));
+    }
+
     boolean hasExternalControllers() {
         for (ControllerHandler.InputDeviceContext context : handler.inputDeviceContexts.values()) {
             // A handheld's own pad is always there; counting it would keep the touch controls off for good. A remote
             // or an ordinary keyboard is not a controller either.
             InputDevice device = context.inputDevice;
-            if (device != null && ControllerHandler.countsAsExternalController(context.external, isGamepadDevice(device),
-                    isRemoteControlDevice(device), isAlphabeticKeyboard(device), isHandheldControls(device))) {
+            if (device != null && countsAsExternalController(device, context.external)) {
                 return true;
             }
         }
@@ -424,8 +468,7 @@ final class ControllerDeviceClassifier {
         if (handler.inputManager == null) return false;
         for (int id : handler.inputManager.getInputDeviceIds()) {
             InputDevice device = handler.inputManager.getInputDevice(id);
-            if (device != null && ControllerHandler.countsAsExternalController(isExternal(device), isGamepadDevice(device),
-                    isRemoteControlDevice(device), isAlphabeticKeyboard(device), isHandheldControls(device))) {
+            if (device != null && countsAsExternalController(device, isExternal(device))) {
                 return true;
             }
         }
@@ -447,8 +490,7 @@ final class ControllerDeviceClassifier {
                 if (device == null) continue;
                 ControllerHandler.InputDeviceContext context = handler.inputDeviceContexts.get(id);
                 boolean external = context != null ? context.external : isExternal(device);
-                if (!ControllerHandler.countsAsExternalController(external, isGamepadDevice(device),
-                        isRemoteControlDevice(device), isAlphabeticKeyboard(device), isHandheldControls(device))) continue;
+                if (!countsAsExternalController(device, external)) continue;
                 addModel(out, ControllerButtonMap.deviceKey(device.getVendorId(), device.getProductId(), device.getName()),
                         device.getName());
             }

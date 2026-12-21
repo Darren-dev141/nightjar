@@ -649,6 +649,14 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     static boolean isController(InputDevice device) { return ControllerDeviceClassifier.isController(device); }
     public static boolean isRemoteControlDevice(InputDevice device) { return ControllerDeviceClassifier.isRemoteControlDevice(device); }
     public static boolean isRemoteControlEvent(KeyEvent event) { return ControllerDeviceClassifier.isRemoteControlEvent(event); }
+    public boolean isStreamRemoteControlEvent(KeyEvent event) {
+        if (isRemoteControlEvent(event)) return true;
+        if (KeyEvent.isGamepadButton(event.getKeyCode())) return false;
+        InputDeviceContext context = inputDeviceContexts.getInt(event.getDeviceId());
+        // A D-pad key held across confirmation still needs its matching keyboard release.
+        return context == null ? classifier.awaitingGamepadButton(event.getDevice())
+                : event.getDownTime() < context.firstGamepadPress;
+    }
     public static boolean isGameControllerDevice(InputDevice device) { return ControllerDeviceClassifier.isGameControllerDevice(device); }
     public static short getAttachedControllerMask(Context context) { return ControllerDeviceClassifier.getAttachedControllerMask(context); }
     public static short getAttachedPlayStationMask(Context context) { return ControllerDeviceClassifier.getAttachedPlayStationMask(context); }
@@ -970,6 +978,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     class InputDeviceContext extends GenericControllerContext {
         public String name;
+        long firstGamepadPress;
         byte reportedType;
         short reportedCapabilities;
         int supportedButtonFlags;

@@ -80,12 +80,14 @@ final class ControllerSlotRouter {
     }
 
     void onInputDeviceAdded(int deviceId) {
+        InputDevice device = handler.inputManager.getInputDevice(deviceId);
+        if (!handler.stopped) handler.classifier.logControllerCandidate(device);
         if (handler.connectionStarted && !handler.stopped && handler.conn.canSendControllerInput()) {
             ControllerHandler.InputDeviceContext context = prepareInputDevice(deviceId);
             if (context != null) handler.sendControllerInputPacket(context);
         }
         announcePresence();
-        if (!handler.stopped && ControllerHandler.isController(handler.inputManager.getInputDevice(deviceId))) {
+        if (!handler.stopped && ControllerHandler.isController(device)) {
             controllerAdded();
         }
     }
@@ -810,7 +812,7 @@ final class ControllerSlotRouter {
 
     ControllerHandler.InputDeviceContext prepareInputDevice(int deviceId) {
         InputDevice device = InputDevice.getDevice(deviceId);
-        if (device == null || !ControllerDeviceClassifier.isGamepadDevice(device)) return null;
+        if (!ControllerDeviceClassifier.isGamepadDevice(device) || handler.classifier.awaitingGamepadButton(device)) return null;
         // Built-in or virtual devices that merely advertise gamepad keys (#29, #30) get a
         // number when they first send gamepad input, never ahead of the real pads.
         if (!ControllerDeviceClassifier.hasJoystickAxes(device) && !ControllerDeviceClassifier.isExternal(device)) return null;
