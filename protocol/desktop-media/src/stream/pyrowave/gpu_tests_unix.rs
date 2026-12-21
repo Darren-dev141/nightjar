@@ -7,37 +7,24 @@
 //! stream::pyrowave::gpu_tests_unix`.
 
 use std::path::PathBuf;
-use std::ptr;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 use std::time::Instant;
 
-use nightjar_core::sdp::{
-    VIDEO_FORMAT_PYROWAVE, VIDEO_FORMAT_PYROWAVE_444, VIDEO_FORMAT_PYROWAVE_MAIN10,
-    VIDEO_FORMAT_PYROWAVE_MAIN10_444,
-};
 use nightjar_core::session::VideoSetup;
 use sdl3_sys::everything::*;
 
+use super::tests::gpu_common::{self, Case, bounds, cases, compare, decoded, gpu_lock, setup};
 use super::*;
 use crate::stream::pipeline::Decoded;
 use crate::stream::present::VideoTexture;
+use crate::stream::pyrowave_sdk::Api;
 use crate::stream::pyrowave_sdk::zero_copy::PlaneHandoff;
-use crate::stream::pyrowave_sdk::{Api, DLL_NAME};
-
-static GPU: Mutex<()> = Mutex::new(());
-
-fn gpu_lock() -> MutexGuard<'static, ()> {
-    GPU.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 fn sdk() -> Arc<Api> {
-    let dir = std::env::var_os("NIGHTJAR_PYROWAVE_SDK")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("nj-pyrowave-sdk")
-        });
-    Api::load_from(&dir.join(DLL_NAME))
-        .unwrap_or_else(|e| panic!("{e}\nbuild it with scripts/build-pyrowave-sdk.sh"))
+    gpu_common::load_sdk(
+        PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("nj-pyrowave-sdk"),
+        "scripts/build-pyrowave-sdk.sh",
+    )
 }
 
 /// A hidden window with the "gpu" renderer on SDL's offscreen video driver, the presenter's own
@@ -88,92 +75,6 @@ impl Drop for Rig {
     }
 }
 
-struct Case {
-    bin: &'static [u8],
-    width: usize,
-    height: usize,
-    full: bool,
-    ten: bool,
-}
-
-fn cases() -> [Case; 4] {
-    let c = |bin, width, height, full, ten| Case {
-        bin,
-        width,
-        height,
-        full,
-        ten,
-    };
-    [
-        c(
-            &include_bytes!("../../../tests/fixtures/pyrowave-420-8.bin")[..],
-            132,
-            98,
-            false,
-            false,
-        ),
-        c(
-            &include_bytes!("../../../tests/fixtures/pyrowave-420-10.bin")[..],
-            132,
-            98,
-            false,
-            true,
-        ),
-        c(
-            &include_bytes!("../../../tests/fixtures/pyrowave-444-8.bin")[..],
-            131,
-            97,
-            true,
-            false,
-        ),
-        c(
-            &include_bytes!("../../../tests/fixtures/pyrowave-444-10.bin")[..],
-            131,
-            97,
-            true,
-            true,
-        ),
-    ]
-}
-
-fn setup(width: usize, height: usize, full: bool, ten: bool, range: i32) -> VideoSetup {
-    let format = match (full, ten) {
-        (false, false) => VIDEO_FORMAT_PYROWAVE,
-        (true, false) => VIDEO_FORMAT_PYROWAVE_444,
-        (false, true) => VIDEO_FORMAT_PYROWAVE_MAIN10,
-        (true, true) => VIDEO_FORMAT_PYROWAVE_MAIN10_444,
-    };
-    VideoSetup {
-        format,
-        width: width as i32,
-        height: height as i32,
-        fps: 60,
-        chroma_packing: 0,
-        logical_width: width as i32,
-        logical_height: height as i32,
-        color_space: 1,
-        color_range: range,
-    }
-}
-
-fn decoded(output: Output, setup: VideoSetup) -> Decoded {
-    Decoded {
-        picture: output.picture,
-        setup,
-        rtp: 0,
-        number: 0,
-        receive_us: 0,
-        enqueue_us: 0,
-        input_us: 0,
-        ready_us: 0,
-        host_latency: 0,
-        capture_start_host_us: 0,
-        early: 0,
-        first_block_us: 0,
-        visible: None,
-    }
-}
-
 fn gpu_decoder(case: &Case, slots: usize) -> Pyrowave {
     let config = GpuConfig {
         width: case.width as u32,
@@ -218,91 +119,14 @@ fn shared_decoder_with(rig: &Rig, case: &Case, slots: usize, handoff: PlaneHando
 
 /// Uploads `decoded` the way the presenter does and reads the texture back as RGBA32F.
 fn present(rig: &Rig, texture: &mut VideoTexture, decoded: &Decoded) -> Vec<f32> {
-    assert!(
-        texture.upload(rig.renderer, decoded),
-        "upload failed: {:?} {}",
-        texture.failure,
-        crate::sdl::error()
-    );
-    // Planes left for the back buffer (`draw_direct`) are drawn into the texture, as for SDL.
-    let drawn = texture.sdl_texture(rig.renderer);
-    assert_eq!(drawn, texture.texture, "{:?}", texture.failure);
-    // SAFETY: The texture belongs to the live renderer; the surfaces are destroyed here.
-    unsafe {
-        assert!(
-            SDL_SetRenderTarget(rig.renderer, texture.texture),
-            "{}",
-            crate::sdl::error()
-        );
-        let readback = SDL_RenderReadPixels(rig.renderer, ptr::null());
-        assert!(!readback.is_null(), "{}", crate::sdl::error());
-        let pixels = SDL_ConvertSurface(readback, SDL_PIXELFORMAT_RGBA128_FLOAT);
-        SDL_DestroySurface(readback);
-        assert!(!pixels.is_null());
-        let mut out = Vec::new();
-        for y in 0..(*pixels).h as usize {
-            let row = std::slice::from_raw_parts(
-                ((*pixels).pixels as *const u8)
-                    .add(y * (*pixels).pitch as usize)
-                    .cast::<f32>(),
-                (*pixels).w as usize * 4,
-            );
-            out.extend_from_slice(row);
-        }
-        SDL_DestroySurface(pixels);
-        SDL_SetRenderTarget(rig.renderer, ptr::null_mut());
-        out
-    }
-}
-
-/// The sRGB encoding of a linear value: what an 8-bit display code is made of.
-fn encode(linear: f32) -> f32 {
-    let v = linear.clamp(0.0, 1.0);
-    if v <= 0.003_130_8 {
-        v * 12.92
-    } else {
-        1.055 * v.powf(1.0 / 2.4) - 0.055
-    }
-}
-
-/// The most the GPU picture may differ from the CPU one, as (largest, root-mean-square) of encoded
-/// RGB: the Windows path's bounds (`gpu_tests.rs`), since the SDK writes the same planes.
-fn bounds(ten: bool) -> (f32, f64) {
-    if ten {
-        (1.0 / 255.0, 0.001)
-    } else {
-        (2.5 / 255.0, 0.0025)
-    }
+    gpu_common::upload_and_readback(rig.renderer, texture, decoded, true)
 }
 
 /// The most the GPU picture may be brighter or darker than the CPU one on average (encoded RGB).
 const MEAN_LIMIT: f64 = 0.25 / 255.0;
 
-/// Largest, root-mean-square and signed mean (GPU minus CPU) difference of the colour channels, as
-/// encoded 0..1 values.
-fn compare(cpu: &[f32], gpu: &[f32]) -> (f32, f64, f64) {
-    assert_eq!(cpu.len(), gpu.len());
-    let (mut max, mut squares, mut sum, mut n) = (0.0f32, 0.0f64, 0.0f64, 0usize);
-    for (c, g) in cpu.chunks(4).zip(gpu.chunks(4)) {
-        for k in 0..3 {
-            let signed = encode(g[k]) - encode(c[k]);
-            max = max.max(signed.abs());
-            squares += f64::from(signed).powi(2);
-            sum += f64::from(signed);
-            n += 1;
-        }
-    }
-    (max, (squares / n as f64).sqrt(), sum / n as f64)
-}
-
 fn cpu_picture(rig: &Rig, case: &Case, setup: VideoSetup, hdr: bool) -> Vec<f32> {
-    let mut cpu = Pyrowave::cpu(case.width, case.height, case.full).unwrap();
-    let output = cpu
-        .frame(case.bin, &mut || false)
-        .unwrap_or_else(|e| panic!("CPU decode: {e:?}"));
-    let mut texture = VideoTexture::default();
-    texture.set_hdr_mode(hdr, None);
-    present(rig, &mut texture, &decoded(output, setup))
+    gpu_common::cpu_picture(rig.renderer, case, case.bin, setup, hdr, true)
 }
 
 fn gpu_picture(
@@ -312,16 +136,7 @@ fn gpu_picture(
     setup: VideoSetup,
     hdr: bool,
 ) -> Vec<f32> {
-    let output = gpu
-        .frame(case.bin, &mut || false)
-        .unwrap_or_else(|e| panic!("GPU decode: {e:?}"));
-    assert!(
-        matches!(output.picture, Picture::GpuPlanes { .. }),
-        "the GPU decoder makes plane pictures"
-    );
-    let mut texture = VideoTexture::default();
-    texture.set_hdr_mode(hdr, None);
-    present(rig, &mut texture, &decoded(output, setup))
+    gpu_common::gpu_picture(rig.renderer, gpu, case.bin, setup, hdr, true)
 }
 
 #[test]

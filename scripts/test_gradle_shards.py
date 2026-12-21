@@ -25,6 +25,13 @@ ROBOLECTRIC_TEST_RE = re.compile(
     r"|@Config\s*\(|import\s+(?:static\s+)?org\.robolectric\.)"
 )
 ACTIVITY_LAUNCH_RE = re.compile(r"(Robolectric\.buildActivity|Robolectric\.setupActivity|ActivityScenario)")
+COMMENTS_OR_STRINGS_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|//[^\n]*|/\*.*?\*/',
+    re.S,
+)
+PACKAGE_DECL_RE = re.compile(r"(?m)^\s*package\s+([A-Za-z0-9_.]+)\s*;?")
+IMPORT_STMT_RE = re.compile(r"(?m)^\s*import\s+(static\s+)?([A-Za-z0-9_.*]+)\s*;?")
+IMPLEMENTS_CLASS_RE = re.compile(r"@Implements\b[^{}]*?\bclass\s+([A-Za-z0-9_]+)\b", re.S)
 TEST_ANNOTATION_RE = re.compile(r"@Test\b")
 CONFIG_ANNOTATION_RE = re.compile(r"@Config\s*\([^)]*\)", re.S)
 CONFIG_SDK_ATTR_RE = re.compile(r"\bsdk\s*=\s*(?:\{([^}]+)\}|([^,)\s]+))")
@@ -49,11 +56,126 @@ HEAVY_UI_NAME_RE = re.compile(
 )
 
 
-def classify_tier(text: str) -> str:
+def strip_comments(text: str) -> str:
+    """Mirror TestShardPlanner.stripComments in client/app/build.gradle."""
+    return COMMENTS_OR_STRINGS_RE.sub(lambda m: " " if m.group(0).startswith("/") else m.group(0), text)
+
+
+def _extract_package(stripped: str) -> str:
+    match = PACKAGE_DECL_RE.search(stripped)
+    return match.group(1) if match else ""
+
+
+def _extract_shadow_classes(stripped: str) -> set[str]:
+    return {m.group(1) for m in IMPLEMENTS_CLASS_RE.finditer(stripped)}
+
+
+def _references_helper(
+    stripped: str,
+    caller_pkg: str,
+    helper_key: str,
+    word_patterns: dict[str, re.Pattern[str]],
+) -> bool:
+    simple_name = helper_key.rsplit("/", 1)[-1]
+    if simple_name not in stripped:
+        return False
+    pattern = word_patterns.get(simple_name)
+    if pattern is None:
+        pattern = re.compile(rf"\b{re.escape(simple_name)}\b")
+        word_patterns[simple_name] = pattern
+    if not pattern.search(stripped):
+        return False
+    helper_pkg = helper_key.rsplit("/", 1)[0].replace("/", ".") if "/" in helper_key else ""
+    helper_fqn = helper_key.replace("/", ".")
+    if caller_pkg == helper_pkg or helper_fqn in stripped:
+        return True
+    for imp in IMPORT_STMT_RE.finditer(stripped):
+        target = imp.group(2)
+        if target == helper_fqn or target.startswith(helper_fqn + ".") or (helper_pkg and target == helper_pkg + ".*"):
+            return True
+    return False
+
+
+def _imports_test_launcher(
+    caller_key: str,
+    stripped: str,
+    test_launchers: set[str],
+    shadow_classes_by_test: dict[str, set[str]],
+) -> bool:
+    for imp in IMPORT_STMT_RE.finditer(stripped):
+        is_static = imp.group(1) is not None
+        parts = imp.group(2).split(".")
+        for i, part in enumerate(parts):
+            if not part.endswith("Test"):
+                continue
+            cls_key = "/".join(parts[: i + 1])
+            if cls_key == caller_key or cls_key not in test_launchers:
+                continue
+            member = parts[i + 1] if i + 1 < len(parts) else ""
+            if is_static or (member and member not in shadow_classes_by_test.get(cls_key, set())):
+                return True
+    return False
+
+
+def find_indirect_activity_tests(all_source_files: dict[str, Path]) -> set[str]:
+    """Mirror TestShardPlanner.findIndirectActivityTests in client/app/build.gradle."""
+    if not all_source_files:
+        return set()
+    stripped: dict[str, str] = {}
+    pkgs: dict[str, str] = {}
+    activity_helpers: set[str] = set()
+    test_launchers: set[str] = set()
+    shadow_classes_by_test: dict[str, set[str]] = {}
+    for key, path in all_source_files.items():
+        clean = strip_comments(path.read_text(encoding="utf-8"))
+        stripped[key] = clean
+        pkgs[key] = _extract_package(clean)
+        if ACTIVITY_LAUNCH_RE.search(clean):
+            if key.endswith("Test"):
+                test_launchers.add(key)
+                shadow_classes_by_test[key] = _extract_shadow_classes(clean)
+            else:
+                activity_helpers.add(key)
+
+    word_patterns: dict[str, re.Pattern[str]] = {}
+    changed = True
+    while changed:
+        changed = False
+        for key, clean in stripped.items():
+            if key.endswith("Test") or key in activity_helpers:
+                continue
+            pkg = pkgs[key]
+            if _imports_test_launcher(key, clean, test_launchers, shadow_classes_by_test) or any(
+                _references_helper(clean, pkg, helper, word_patterns) for helper in activity_helpers
+            ):
+                activity_helpers.add(key)
+                changed = True
+
+    indirect: set[str] = set()
+    for key, clean in stripped.items():
+        if not key.endswith("Test") or key in test_launchers:
+            continue
+        pkg = pkgs[key]
+        if _imports_test_launcher(key, clean, test_launchers, shadow_classes_by_test) or any(
+            _references_helper(clean, pkg, helper, word_patterns) for helper in activity_helpers
+        ):
+            indirect.add(key)
+    return indirect
+
+
+def classify_tier(
+    text: str,
+    rel_path: str | None = None,
+    indirect_activity_tests: set[str] | None = None,
+) -> str:
     """Mirror TestShardPlanner.classifyTier in client/app/build.gradle."""
     if not ROBOLECTRIC_TEST_RE.search(text):
         return "pure"
-    return "robo-activity" if ACTIVITY_LAUNCH_RE.search(text) else "robo-lite"
+    if ACTIVITY_LAUNCH_RE.search(strip_comments(text)):
+        return "robo-activity"
+    if rel_path is not None and indirect_activity_tests and rel_path in indirect_activity_tests:
+        return "robo-activity"
+    return "robo-lite"
 
 
 def extract_config_sdks(text: str) -> set[int]:
@@ -75,11 +197,15 @@ def extract_config_sdks(text: str) -> set[int]:
     return sdks
 
 
-def partition_by_tier(test_files: dict[str, Path], selected: list[str]) -> dict[str, list[str]]:
+def partition_by_tier(
+    test_files: dict[str, Path],
+    selected: list[str],
+    indirect_activity_tests: set[str] | None = None,
+) -> dict[str, list[str]]:
     """Mirror TestShardPlanner.partitionByTier in client/app/build.gradle."""
     tiers: dict[str, list[str]] = {"pure": [], "robo-lite": [], "robo-activity": []}
     for rel in selected:
-        tiers[classify_tier(test_files[rel].read_text(encoding="utf-8"))].append(rel)
+        tiers[classify_tier(test_files[rel].read_text(encoding="utf-8"), rel, indirect_activity_tests)].append(rel)
     for items in tiers.values():
         items.sort()
     return tiers
@@ -110,7 +236,12 @@ def load_timing_map(timing_file: Path | None) -> dict[str, int]:
     return timings
 
 
-def estimate_weight(rel_path: str, file_path: Path, timing_map: dict[str, int]) -> int:
+def estimate_weight(
+    rel_path: str,
+    file_path: Path,
+    timing_map: dict[str, int],
+    indirect_activity_tests: set[str] | None = None,
+) -> int:
     """Mirror TestShardPlanner.estimateWeight in client/app/build.gradle."""
     timed = timing_map.get(rel_path)
     if timed is not None and timed > 0:
@@ -118,7 +249,7 @@ def estimate_weight(rel_path: str, file_path: Path, timing_map: dict[str, int]) 
     text = file_path.read_text(encoding="utf-8")
     size = file_path.stat().st_size
     test_count = max(1, len(TEST_ANNOTATION_RE.findall(text)))
-    tier = classify_tier(text)
+    tier = classify_tier(text, rel_path, indirect_activity_tests)
     if tier != "pure":
         launches_activity = tier == "robo-activity"
         is_parameterized = "Parameterized" in text
@@ -148,13 +279,14 @@ def select_shard(
     shard_idx: int,
     shard_total: int,
     timing_map: dict[str, int],
+    indirect_activity_tests: set[str] | None = None,
 ) -> list[str]:
     """Mirror TestShardPlanner.selectShard in client/app/build.gradle."""
     weighted: list[tuple[str, int, set[int]]] = []
     sdk_candidates: dict[int, list[tuple[str, int, set[int]]]] = {}
     for rel, path in test_files.items():
         text = path.read_text(encoding="utf-8")
-        entry = (rel, estimate_weight(rel, path, timing_map), extract_config_sdks(text))
+        entry = (rel, estimate_weight(rel, path, timing_map, indirect_activity_tests), extract_config_sdks(text))
         weighted.append(entry)
         for sdk in entry[2]:
             sdk_candidates.setdefault(sdk, []).append(entry)
@@ -344,6 +476,8 @@ class GradleScriptContractTests(unittest.TestCase):
         self.assertIn("} else if (unitTestFastTests) {", self.text)
         self.assertIn("if (unitTestRubylightList != null) {", self.text)
         self.assertIn("src/testDebug/java", self.text)
+        self.assertIn("findIndirectActivityTests(", self.text)
+        self.assertIn("protocol/client/tests/fixtures/tls", self.text)
         self.assertIn("extractConfigSdks(", self.text)
         self.assertIn("VERSION_CODES", self.text)
 
@@ -373,19 +507,24 @@ class GradleScriptContractTests(unittest.TestCase):
 
 
 class TestShardPlannerTests(unittest.TestCase):
-    def _discover_repo_tests(self) -> dict[str, Path]:
+    def _discover_repo_sources(self) -> dict[str, Path]:
         result: dict[str, Path] = {}
         for root in (TEST_SRC_ROOT, TEST_DEBUG_SRC_ROOT):
             if not root.is_dir():
                 continue
             for path in sorted(root.rglob("*")):
-                if path.is_file() and (path.name.endswith("Test.java") or path.name.endswith("Test.kt")):
+                if path.is_file() and (path.name.endswith(".java") or path.name.endswith(".kt")):
                     rel = re.sub(r"\.(java|kt)$", "", path.relative_to(root).as_posix())
                     result[rel] = path
         return result
 
+    def _discover_repo_tests(self) -> dict[str, Path]:
+        return {rel: path for rel, path in self._discover_repo_sources().items() if rel.endswith("Test")}
+
     def test_real_suite_partition_is_complete_disjoint_deterministic_and_balanced(self):
-        test_files = self._discover_repo_tests()
+        all_sources = self._discover_repo_sources()
+        test_files = {rel: path for rel, path in all_sources.items() if rel.endswith("Test")}
+        indirect_activity = find_indirect_activity_tests(all_sources)
         self.assertGreater(len(test_files), 100)
         # Debug-only tests under src/testDebug/java must never be dropped by the 3-tier split or sharding.
         self.assertIn("com/limelight/demo/DemoModeTest", test_files)
@@ -400,7 +539,7 @@ class TestShardPlannerTests(unittest.TestCase):
         )
 
         for total in (1, 2, 3, 4):
-            shards = [select_shard(test_files, idx, total, {}) for idx in range(1, total + 1)]
+            shards = [select_shard(test_files, idx, total, {}, indirect_activity) for idx in range(1, total + 1)]
             combined = [item for shard in shards for item in shard]
             self.assertEqual(len(combined), len(test_files), f"shard total={total}")
             self.assertEqual(set(combined), set(test_files.keys()), f"shard total={total}")
@@ -410,7 +549,7 @@ class TestShardPlannerTests(unittest.TestCase):
                 for other_idx, other in enumerate(shards, 1):
                     if idx != other_idx:
                         self.assertEqual(set(shard) & set(other), set(), f"overlap {idx}/{other_idx} of {total}")
-                tiers = partition_by_tier(test_files, shard)
+                tiers = partition_by_tier(test_files, shard, indirect_activity)
                 shard_tiers = [item for items in tiers.values() for item in items]
                 self.assertEqual(len(shard_tiers), len(shard), f"tier total mismatch shard {idx}/{total}")
                 self.assertEqual(set(shard_tiers), set(shard), f"tier union mismatch shard {idx}/{total}")
@@ -418,7 +557,7 @@ class TestShardPlannerTests(unittest.TestCase):
             self.assertEqual(set(tier_union), set(test_files.keys()), f"full tier union total={total}")
 
         # Full-suite tier partition is also exact and pairwise disjoint.
-        all_tiers = partition_by_tier(test_files, sorted(test_files.keys()))
+        all_tiers = partition_by_tier(test_files, sorted(test_files.keys()), indirect_activity)
         tier_names = ("pure", "robo-lite", "robo-activity")
         for i, name in enumerate(tier_names):
             for other in tier_names[i + 1 :]:
@@ -427,32 +566,82 @@ class TestShardPlannerTests(unittest.TestCase):
             set(all_tiers["pure"]) | set(all_tiers["robo-lite"]) | set(all_tiers["robo-activity"]),
             set(test_files.keys()),
         )
+        # No pure JUnit suite may reference an Activity-launching helper.
+        self.assertEqual(set(all_tiers["pure"]) & indirect_activity, set())
 
-        # Converted native API suites and comment-only Robolectric mentions stay pure JUnit.
+        # Converted native API / console / audio suites and comment-only Robolectric mentions stay pure JUnit.
         for rel in (
+            "com/limelight/console/HomeModelTest",
+            "com/limelight/console/NativeMenuControllerTest",
+            "com/limelight/console/PlayPlanTest",
+            "com/limelight/demo/DemoSampleTest",
+            "com/limelight/nativeapi/ConsoleRepositoryTest",
             "com/limelight/nativeapi/NativeApiClientTest",
             "com/limelight/nativeapi/NativeCoopTest",
             "com/limelight/nativeapi/NativeLibraryFieldsTest",
             "com/limelight/nativeapi/NativeWorkstationAgentTest",
             "com/limelight/nativeapi/NativeWorkstationWorkspacesTest",
+            "com/limelight/nvstream/NvConnectionMuteAudioTest",
             "com/limelight/policy/PolicyTraceTest",
             "com/limelight/utils/RedactedLogContractTest",
         ):
             self.assertIn(rel, all_tiers["pure"], f"{rel} should run as pure JUnit")
+        self.assertIn("com/limelight/nativeapi/ConsoleRepositoryWakeTest", all_tiers["robo-lite"])
         self.assertIn("com/limelight/nativeapi/NativeApiLowFixesTest", all_tiers["robo-lite"])
+        self.assertIn("com/limelight/binding/video/MediaCodecSetupSizeTest", all_tiers["robo-activity"])
+        self.assertNotIn("com/limelight/binding/video/HealthSampleSkipTest", test_files)
         pem_test_src = test_files["com/limelight/nativeapi/NativeApiLowFixesTest"].read_text(encoding="utf-8")
         self.assertIn("HostEndpoint.of(", pem_test_src)
         self.assertIn("theEndpointCarriesTheHostTheIdentityAndAPemCertificate", pem_test_src)
 
+        # Tests that launch Activities indirectly via shared helpers or cross-test imports stay in robo-activity.
+        for rel in (
+            "com/limelight/AutoQuickSuspendTest",
+            "com/limelight/AppViewRecoveryPreviewTest",
+            "com/limelight/GameActionRefreshTest",
+            "com/limelight/GameDialogLifecycleTest",
+            "com/limelight/GamePadKeyboardNavigationTest",
+            "com/limelight/GamePcKeyboardOverlayTest",
+            "com/limelight/GameRateChangeBitratePolicyTest",
+            "com/limelight/GameRecoveryChromaTest",
+            "com/limelight/GameRecoveryMoveTest",
+            "com/limelight/GameSafeFitTouchTest",
+            "com/limelight/GameTerminationFlowTest",
+            "com/limelight/GameTouchGesturesTest",
+            "com/limelight/PcViewFirstRunTest",
+            "com/limelight/PcViewFocusAndTvTest",
+            "com/limelight/PcViewHostActionsTest",
+            "com/limelight/binding/input/pad/ClassicLayoutMigrationGeometryTest",
+            "com/limelight/binding/input/pad/ClassicLayoutMigrationTest",
+            "com/limelight/binding/input/pad/ModernControllerEditorTest",
+            "com/limelight/binding/input/pad/ModernControllerLayoutAndVisualsTest",
+            "com/limelight/binding/input/pad/ModernControllerPointerPadTest",
+            "com/limelight/binding/input/pad/ModernControllerTest",
+            "com/limelight/binding/input/pad/PadControlViewRedrawTest",
+            "com/limelight/binding/input/pad/PadControllerLayoutsTest",
+            "com/limelight/binding/input/pad/PadDualActionAndSwitchTest",
+            "com/limelight/binding/input/pad/PadEditorStudioTest",
+            "com/limelight/binding/input/pad/PadNamedPresetsTest",
+            "com/limelight/binding/input/pad/PadReachTest",
+            "com/limelight/binding/input/pad/PadStudioInspectorTest",
+            "com/limelight/console/GameDetailOpenPlayRecoveryTest",
+            "com/limelight/console/HomeShellNavigationTest",
+            "com/limelight/console/HomeShellOfflineWakeTest",
+            "com/limelight/console/HomeShellTest",
+            "com/limelight/console/LibraryRecoveryPreviewTest",
+        ):
+            self.assertIn(rel, indirect_activity, f"{rel} should be detected as indirect Activity test")
+            self.assertIn(rel, all_tiers["robo-activity"], f"{rel} should run in robo-activity")
+
         # Determinism independent of input dict order.
         reversed_files = dict(reversed(list(test_files.items())))
         self.assertEqual(
-            select_shard(test_files, 1, 2, {}),
-            select_shard(reversed_files, 1, 2, {}),
+            select_shard(test_files, 1, 2, {}, indirect_activity),
+            select_shard(reversed_files, 1, 2, {}, indirect_activity),
         )
         self.assertEqual(
-            select_shard(test_files, 1, 4, {}),
-            select_shard(reversed_files, 1, 4, {}),
+            select_shard(test_files, 1, 4, {}, indirect_activity),
+            select_shard(reversed_files, 1, 4, {}, indirect_activity),
         )
 
         # Shard 1 always covers every distinct @Config(sdk = ...) version (including 26 and 32).
@@ -462,7 +651,7 @@ class TestShardPlannerTests(unittest.TestCase):
         self.assertIn(26, all_sdks)
         self.assertIn(32, all_sdks)
         for total in (2, 3, 4):
-            shard1 = select_shard(test_files, 1, total, {})
+            shard1 = select_shard(test_files, 1, total, {}, indirect_activity)
             shard1_sdks: set[int] = set()
             for rel in shard1:
                 shard1_sdks.update(extract_config_sdks(test_files[rel].read_text(encoding="utf-8")))
@@ -474,15 +663,15 @@ class TestShardPlannerTests(unittest.TestCase):
 
         # Balance on 2 and 4 shards: weights within 2% (tightly under 1% in practice) and Robolectric count closely balanced.
         for total in (2, 4):
-            shards = [select_shard(test_files, idx, total, {}) for idx in range(1, total + 1)]
-            weights = [sum(estimate_weight(r, test_files[r], {}) for r in s) for s in shards]
+            shards = [select_shard(test_files, idx, total, {}, indirect_activity) for idx in range(1, total + 1)]
+            weights = [sum(estimate_weight(r, test_files[r], {}, indirect_activity) for r in s) for s in shards]
             self.assertLess(
                 (max(weights) - min(weights)) / max(weights),
                 0.02,
                 f"skewed weights for {total} shards: {weights}",
             )
             robo_counts = [
-                sum(1 for r in s if classify_tier(test_files[r].read_text(encoding="utf-8")) != "pure")
+                sum(1 for r in s if classify_tier(test_files[r].read_text(encoding="utf-8"), r, indirect_activity) != "pure")
                 for s in shards
             ]
             max_robo_skew = max(12, sum(robo_counts) // (12 * total))
@@ -491,6 +680,88 @@ class TestShardPlannerTests(unittest.TestCase):
                 max_robo_skew,
                 f"skewed Robolectric suites for {total} shards: {robo_counts} (limit {max_robo_skew})",
             )
+
+    def test_indirect_activity_helper_classification_and_shadow_exclusion(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            files: dict[str, Path] = {}
+            specs = {
+                "com/example/BaseHarness": (
+                    "package com.example;\n"
+                    "class BaseHarness { void open() { Robolectric.buildActivity(Object.class).setup(); } }\n"
+                ),
+                "com/example/WrapperHarness": (
+                    "package com.example;\n"
+                    "class WrapperHarness { BaseHarness b = new BaseHarness(); }\n"
+                ),
+                "com/other/UsesTransitiveTest": (
+                    "package com.other;\n"
+                    "import com.example.WrapperHarness;\n"
+                    "import org.robolectric.RobolectricTestRunner;\n"
+                    "@RunWith(RobolectricTestRunner.class)\n"
+                    "class UsesTransitiveTest { WrapperHarness h; @Test void t() {} }\n"
+                ),
+                "com/other/LauncherTest": (
+                    "package com.other;\n"
+                    "import org.robolectric.RobolectricTestRunner;\n"
+                    "@RunWith(RobolectricTestRunner.class)\n"
+                    "class LauncherTest {\n"
+                    "  @Implements(Object.class) public static class FakeShadow {}\n"
+                    "  static class Harness {}\n"
+                    "  static void launch() { Robolectric.buildActivity(Object.class); }\n"
+                    "  @Test void t() {}\n"
+                    "}\n"
+                ),
+                "com/other/UsesStaticHelperTest": (
+                    "package com.other;\n"
+                    "import static com.other.LauncherTest.launch;\n"
+                    "import org.robolectric.RobolectricTestRunner;\n"
+                    "@RunWith(RobolectricTestRunner.class)\n"
+                    "class UsesStaticHelperTest { @Test void t() { launch(); } }\n"
+                ),
+                "com/other/UsesShadowOnlyTest": (
+                    "package com.other;\n"
+                    "import com.other.LauncherTest.FakeShadow;\n"
+                    "import org.robolectric.RobolectricTestRunner;\n"
+                    "@RunWith(RobolectricTestRunner.class)\n"
+                    "@Config(shadows = FakeShadow.class)\n"
+                    "class UsesShadowOnlyTest { @Test void t() {} }\n"
+                ),
+                "com/other/CommentOnlyTest": (
+                    "package com.other;\n"
+                    "import org.robolectric.RobolectricTestRunner;\n"
+                    "@RunWith(RobolectricTestRunner.class)\n"
+                    "// Robolectric.buildActivity(Object.class) and BaseHarness\n"
+                    "class CommentOnlyTest { @Test void t() {} }\n"
+                ),
+                "com/other/PureMentionTest": (
+                    "package com.other;\n"
+                    "class PureMentionTest { @Test void t() {} }\n"
+                ),
+            }
+            for rel, body in specs.items():
+                p = root / (Path(rel).name + ".java")
+                p.write_text(body, encoding="utf-8")
+                files[rel] = p
+            indirect = find_indirect_activity_tests(files)
+            self.assertEqual(
+                indirect,
+                {"com/other/UsesTransitiveTest", "com/other/UsesStaticHelperTest"},
+            )
+            tiers = partition_by_tier(files, [k for k in files if k.endswith("Test")], indirect)
+            self.assertEqual(
+                tiers["robo-activity"],
+                [
+                    "com/other/LauncherTest",
+                    "com/other/UsesStaticHelperTest",
+                    "com/other/UsesTransitiveTest",
+                ],
+            )
+            self.assertEqual(
+                tiers["robo-lite"],
+                ["com/other/CommentOnlyTest", "com/other/UsesShadowOnlyTest"],
+            )
+            self.assertEqual(tiers["pure"], ["com/other/PureMentionTest"])
 
     def test_shard1_pins_rare_numeric_and_version_code_sdks(self):
         with tempfile.TemporaryDirectory() as td:

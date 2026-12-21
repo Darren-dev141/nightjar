@@ -1513,6 +1513,8 @@ impl Streaming {
 }
 
 #[cfg(test)]
+mod hevc_test_support;
+#[cfg(test)]
 mod macos_vt_tests;
 #[cfg(test)]
 mod tests;

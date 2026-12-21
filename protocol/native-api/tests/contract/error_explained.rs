@@ -34,15 +34,7 @@ fn explained() -> ErrorBody {
 /// The example of `docs/native-api.md`, "Errors", parsed and written back unchanged.
 #[test]
 fn the_documented_example_round_trips() {
-    let path = format!(
-        "{}/tests/fixtures/error_explained.json",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    let text = std::fs::read_to_string(&path).unwrap();
-    assert!(!text.contains('\r'), "{path} must use LF");
-    let expected: Value = serde_json::from_str(&text).unwrap();
-    let body: ErrorBody = serde_json::from_str(&text).unwrap();
-    assert_eq!(serde_json::to_value(&body).unwrap(), expected);
+    let body: ErrorBody = super::round_trip("error_explained");
     assert_eq!(
         body.error.title.as_deref(),
         Some("The graphics driver refused the change")

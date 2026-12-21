@@ -1,13 +1,13 @@
 //! Video receive against the classic engine's recorded output (golden/mod.rs).
 
-mod golden;
+use super::golden;
 
-use nightjar_core::video::VideoConfig;
 use golden::host::{
-    bitstream, VideoFrame, VideoHost, FRAME_AFTER_INVALIDATION, FRAME_IDR, FRAME_P,
+    FRAME_AFTER_INVALIDATION, FRAME_IDR, FRAME_P, VideoFrame, VideoHost, bitstream,
 };
 use golden::net::{Impairment, Rng};
-use golden::{run_video, run_video_events, Step};
+use golden::{Step, run_video, run_video_events};
+use nightjar_core::video::VideoConfig;
 
 const H264: u32 = 0x0001;
 const HEVC: u32 = 0x0100;
@@ -192,9 +192,11 @@ fn shard_loss_within_and_beyond_parity() {
                 .collect();
             assert!(blocks.len() >= 14, "{blocks:?}");
             assert!(blocks.iter().any(|e| e.ends_with("unrecovered 1")));
-            assert!(blocks
-                .iter()
-                .any(|e| e.ends_with("unrecovered 0") && !e.contains("missing 0 ")));
+            assert!(
+                blocks
+                    .iter()
+                    .any(|e| e.ends_with("unrecovered 0") && !e.contains("missing 0 "))
+            );
         }
     }
 }

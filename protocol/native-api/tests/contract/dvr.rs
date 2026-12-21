@@ -1,32 +1,13 @@
 //! The Stream DVR examples of `docs/native-api.md` (`GET /dvr`, `GET /dvr/clips`,
 //! `POST /dvr/record`), one fixture each. Nightjar's tests read the same files.
+use super::round_trip;
 use rubylight_native_api::dvr::{
     ClipKind, ClipList, ClipRequest, DvrReason, DvrState, DvrStatus, RecordAction, RecordRequest,
     RecordResult,
 };
 use rubylight_native_api::error::ErrorCode;
 use rubylight_native_api::feature;
-use serde::Serialize;
-use serde::de::DeserializeOwned;
-use serde_json::{Value as Json, json};
-
-fn fixture(name: &str) -> String {
-    let path = format!("{}/tests/fixtures/{name}.json", env!("CARGO_MANIFEST_DIR"));
-    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
-}
-
-/// Parses the fixture, writes it back and compares the JSON values, so a
-/// field the types drop, rename or add fails here.
-fn round_trip<T: DeserializeOwned + Serialize + PartialEq + std::fmt::Debug>(name: &str) -> T {
-    let text = fixture(name);
-    assert!(!text.contains('\r'), "{name}.json must use LF");
-    let expected: Json = serde_json::from_str(&text).unwrap();
-    let typed: T = serde_json::from_str(&text).unwrap_or_else(|error| panic!("{name}: {error}"));
-    assert_eq!(serde_json::to_value(&typed).unwrap(), expected, "{name}");
-    let again: T = serde_json::from_value(serde_json::to_value(&typed).unwrap()).unwrap();
-    assert_eq!(again, typed, "{name}");
-    typed
-}
+use serde_json::json;
 
 #[test]
 fn status_round_trips() {

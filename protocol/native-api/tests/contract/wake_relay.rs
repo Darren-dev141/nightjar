@@ -1,19 +1,8 @@
 //! The `wake/relay` examples of `docs/native-api.md`. Nightjar's tests read the same files.
+use super::round_trip;
 use rubylight_native_api::feature;
 use rubylight_native_api::wake_relay::{RelayEnroll, RelayEnrolled, WakeRelayInfo};
-use serde::de::DeserializeOwned;
-use serde::Serialize;
-use serde_json::{json, Value as Json};
-
-fn round_trip<T: DeserializeOwned + Serialize + PartialEq + std::fmt::Debug>(name: &str) -> T {
-    let path = format!("{}/tests/fixtures/{name}.json", env!("CARGO_MANIFEST_DIR"));
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
-    assert!(!text.contains('\r'), "{name}.json must use LF");
-    let expected: Json = serde_json::from_str(&text).unwrap();
-    let typed: T = serde_json::from_str(&text).unwrap_or_else(|error| panic!("{name}: {error}"));
-    assert_eq!(serde_json::to_value(&typed).unwrap(), expected, "{name}");
-    typed
-}
+use serde_json::json;
 
 #[test]
 fn the_feature_name_matches_the_reservation() {
@@ -65,10 +54,7 @@ fn enroll_requests_are_strict() {
         RelayEnroll::Refresh
     );
     assert_eq!(
-        serde_json::to_value(RelayEnroll::Revoke {
-            relay: "ab".into()
-        })
-        .unwrap(),
+        serde_json::to_value(RelayEnroll::Revoke { relay: "ab".into() }).unwrap(),
         json!({"action": "revoke", "relay": "ab"})
     );
     // A typo, an unknown action, or a MAC smuggled in fails loudly.
@@ -78,6 +64,9 @@ fn enroll_requests_are_strict() {
         r#"{"action":"revoke"}"#,
         r#"{}"#,
     ] {
-        assert!(serde_json::from_str::<RelayEnroll>(wrong).is_err(), "{wrong}");
+        assert!(
+            serde_json::from_str::<RelayEnroll>(wrong).is_err(),
+            "{wrong}"
+        );
     }
 }

@@ -4,57 +4,16 @@
 //! covered in `http/hardware_metrics.rs`, `http/network_path.rs`, `http/power.rs` and
 //! `http/remote_check.rs`.
 
-use nightjar_core::http::{
-    ClientIdentity, Error, HostApiError, HostClient, MAX_HARDWARE_METRICS_BYTES,
-    MAX_NETWORK_PATH_BYTES, NetworkPath, PowerError, Refusal, RemoteOutcome, ServerInfo,
+use super::{
+    MockHost, Reply, ServerOptions, host_identity, other_host_identity, paired_client, serve_tls,
 };
-use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use std::io::{Read, Write};
-use std::net::TcpListener;
-use std::sync::{Arc, Mutex, OnceLock};
+use nightjar_core::http::{
+    ClientIdentity, Error, HostApiError, MAX_HARDWARE_METRICS_BYTES, MAX_NETWORK_PATH_BYTES,
+    NetworkPath, PowerError, Refusal, RemoteOutcome, ServerInfo,
+};
 
 const HOST_ID: &str = "0123-ABCD";
 const METRICS: &str = r#"{"version":1,"sampled_at_unix_ms":1791712800000,"interval_ms":1000,"cpu":{"cpu_usage_percent":12.5},"gpus":[]}"#;
-
-fn client_identity() -> Arc<ClientIdentity> {
-    static ID: OnceLock<Arc<ClientIdentity>> = OnceLock::new();
-    ID.get_or_init(|| {
-        Arc::new(
-            ClientIdentity::from_pem(
-                "0123456789abcdef",
-                include_str!("fixtures/tls/client.pem"),
-                include_str!("fixtures/tls/client.key"),
-            )
-            .unwrap(),
-        )
-    })
-    .clone()
-}
-
-fn host_identity() -> &'static ClientIdentity {
-    static ID: OnceLock<ClientIdentity> = OnceLock::new();
-    ID.get_or_init(|| {
-        ClientIdentity::from_pem(
-            "fedcba9876543210",
-            include_str!("fixtures/tls/host.pem"),
-            include_str!("fixtures/tls/host.key"),
-        )
-        .unwrap()
-    })
-}
-
-fn other_host_identity() -> &'static ClientIdentity {
-    static ID: OnceLock<ClientIdentity> = OnceLock::new();
-    ID.get_or_init(|| {
-        ClientIdentity::from_pem(
-            "1122334455667788",
-            include_str!("fixtures/tls/other.pem"),
-            include_str!("fixtures/tls/other.key"),
-        )
-        .unwrap()
-    })
-}
 
 /// A paired Rubylight serverinfo that offers both APIs.
 fn server_info_xml(unique_id: &str) -> String {
@@ -73,86 +32,13 @@ fn capabilities() -> nightjar_core::http::HostCapabilities {
         .capabilities
 }
 
-/// A reply: status, content type, the Content-Length to announce and the body.
-struct Reply {
-    status: u16,
-    content_type: &'static str,
-    body: Vec<u8>,
-}
-
 fn reply(status: u16, content_type: &'static str, body: impl Into<Vec<u8>>) -> Reply {
     Reply {
         status,
         content_type,
+        cache_control: None,
         body: body.into(),
     }
-}
-
-#[derive(Debug)]
-struct ClientCertificate(Arc<rustls::crypto::CryptoProvider>);
-
-impl rustls::server::danger::ClientCertVerifier for ClientCertificate {
-    fn root_hint_subjects(&self) -> &[rustls::DistinguishedName] {
-        &[]
-    }
-    fn verify_client_cert(
-        &self,
-        _end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _now: rustls::pki_types::UnixTime,
-    ) -> Result<rustls::server::danger::ClientCertVerified, rustls::Error> {
-        Ok(rustls::server::danger::ClientCertVerified::assertion())
-    }
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(
-            message,
-            cert,
-            dss,
-            &self.0.signature_verification_algorithms,
-        )
-    }
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(
-            message,
-            cert,
-            dss,
-            &self.0.signature_verification_algorithms,
-        )
-    }
-    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        self.0.signature_verification_algorithms.supported_schemes()
-    }
-}
-
-/// The request head, once it has arrived.
-fn read_head(stream: &mut impl Read) -> Option<String> {
-    let mut head = Vec::new();
-    let mut byte = [0u8; 1];
-    while !head.ends_with(b"\r\n\r\n") {
-        if stream.read(&mut byte).ok()? == 0 {
-            return None;
-        }
-        head.push(byte[0]);
-    }
-    String::from_utf8(head).ok()
-}
-
-struct MockHost {
-    port: u16,
-    /// Each request's path, and whether it came with a client certificate.
-    seen: Arc<Mutex<Vec<(String, bool)>>>,
-    /// Each request's head, as sent.
-    heads: Arc<Mutex<Vec<String>>>,
 }
 
 /// Serves `handler(path)` over TLS with the certificate of `identity`, asking for a client
@@ -161,63 +47,28 @@ fn serve_as(
     identity: &ClientIdentity,
     handler: impl Fn(&str) -> Reply + Send + 'static,
 ) -> MockHost {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let config = Arc::new(
-        rustls::ServerConfig::builder_with_provider(provider.clone())
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_client_cert_verifier(Arc::new(ClientCertificate(provider)))
-            .with_single_cert(
-                vec![
-                    CertificateDer::from_pem_slice(identity.certificate_pem().as_bytes()).unwrap(),
-                ],
-                PrivateKeyDer::from_pem_slice(identity.private_key_pem().as_bytes()).unwrap(),
-            )
-            .unwrap(),
-    );
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let heads = Arc::new(Mutex::new(Vec::new()));
-    let (log, head_log) = (seen.clone(), heads.clone());
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let connection = rustls::ServerConnection::new(config.clone()).unwrap();
-            let mut tls = rustls::StreamOwned::new(connection, stream.unwrap());
-            let Some(request) = read_head(&mut tls) else {
-                continue;
-            };
-            let target = request.split(' ').nth(1).unwrap_or_default();
-            head_log.lock().unwrap().push(request.clone());
-            let path = target.split('?').next().unwrap_or_default().to_owned();
-            let certificate = tls.conn.peer_certificates().is_some_and(|c| !c.is_empty());
-            log.lock().unwrap().push((path.clone(), certificate));
-            let reply = handler(&path);
-            let head = format!(
-                "HTTP/1.1 {} Status\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                reply.status,
-                reply.content_type,
-                reply.body.len()
-            );
-            let _ = tls.write_all(head.as_bytes());
-            let _ = tls.write_all(&reply.body);
-            tls.conn.send_close_notify();
-            let _ = tls.flush();
-        }
-    });
-    MockHost { port, seen, heads }
+    serve_tls(
+        identity,
+        ServerOptions {
+            mandatory_client_cert: true,
+            read_body: false,
+            ignore_write_errors: true,
+        },
+        move |_method, path, _body| handler(path),
+    )
 }
 
 fn serve(handler: impl Fn(&str) -> Reply + Send + 'static) -> MockHost {
     serve_as(host_identity(), handler)
 }
 
-fn paired_client(host: &MockHost) -> HostClient {
-    HostClient::new("127.0.0.1", 1, client_identity())
+fn seen_paths_and_certs(host: &MockHost) -> Vec<(String, bool)> {
+    host.seen
+        .lock()
         .unwrap()
-        .with_https_port(host.port)
-        .with_server_certificate_pem(host_identity().certificate_pem())
-        .unwrap()
+        .iter()
+        .map(|s| (s.path.clone(), s.client_certificate.is_some()))
+        .collect()
 }
 
 fn malformed(result: Result<impl std::fmt::Debug, HostApiError>, needle: &str) -> bool {
@@ -232,7 +83,7 @@ fn hardware_metrics_are_read_over_pinned_https() {
         .unwrap();
     assert_eq!(sample.cpu.get("cpu_usage_percent"), Some(12.5));
     assert_eq!(
-        *host.seen.lock().unwrap(),
+        seen_paths_and_certs(&host),
         [("/api/hardware-metrics".to_owned(), true)]
     );
 }
@@ -279,7 +130,7 @@ fn the_network_path_is_read_over_pinned_https() {
         NetworkPath::Relay
     );
     assert_eq!(
-        *host.seen.lock().unwrap(),
+        seen_paths_and_certs(&host),
         [("/api/network-path".to_owned(), true)]
     );
 }
@@ -307,7 +158,7 @@ fn the_remote_check_verifies_the_paired_host_and_reads_the_path() {
     );
     assert_eq!(check.stats.loss_percent(), Some(0.0));
     assert!(check.stats.latency_ms().is_some() && check.stats.jitter_ms().is_some());
-    let seen = host.seen.lock().unwrap();
+    let seen = seen_paths_and_certs(&host);
     assert_eq!(seen.len(), 6);
     assert!(
         seen[..5]
@@ -382,8 +233,11 @@ fn sleep_spends_the_offered_token_in_an_empty_post() {
     let token = offer.token.unwrap();
     let accepted = client.sleep(&token).unwrap();
     assert!(accepted.accepted && accepted.token.is_none());
-    let heads = host.heads.lock().unwrap();
-    let lines: Vec<&str> = heads.iter().map(|h| h.lines().next().unwrap()).collect();
+    let seen = host.seen.lock().unwrap();
+    let lines: Vec<&str> = seen
+        .iter()
+        .map(|s| s.head.lines().next().unwrap())
+        .collect();
     // Only the token: Vibepollo answers 400 to any other query argument.
     assert_eq!(
         lines,
@@ -393,21 +247,21 @@ fn sleep_spends_the_offered_token_in_an_empty_post() {
         ]
     );
     assert!(
-        heads[1].contains("\r\nContent-Length: 0\r\n"),
+        seen[1].head.contains("\r\nContent-Length: 0\r\n"),
         "{}",
-        heads[1]
+        seen[1].head
     );
     assert!(
-        !heads[1].to_ascii_lowercase().contains("content-type"),
+        !seen[1].head.to_ascii_lowercase().contains("content-type"),
         "{}",
-        heads[1]
+        seen[1].head
     );
     assert!(
-        !heads[1].to_ascii_lowercase().contains("origin"),
+        !seen[1].head.to_ascii_lowercase().contains("origin"),
         "{}",
-        heads[1]
+        seen[1].head
     );
-    assert!(host.seen.lock().unwrap().iter().all(|(_, cert)| *cert));
+    assert!(seen.iter().all(|s| s.client_certificate.is_some()));
 }
 
 #[test]

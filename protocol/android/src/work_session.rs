@@ -6299,7 +6299,7 @@ mod tests {
     use crate::hosts::base64_decode;
     use crate::workspaces;
     use nightjar_core::work_connection::{
-        ALPN, Error as WorkChannelError, loopback::LoopbackWorkServer,
+        ALPN, Error as WorkChannelError, ServerTransport, loopback::LoopbackWorkServer,
     };
     use nightjar_core::work_webauthn::Record as WireWebAuthnRecord;
     use std::sync::mpsc;
@@ -6335,20 +6335,27 @@ mod tests {
         server_id: ClientIdentity,
         client_id: ClientIdentity,
         port: u16,
-        close_tx: mpsc::Sender<()>,
+        close_tx: Option<mpsc::Sender<()>>,
         thread: Option<std::thread::JoinHandle<()>>,
     }
 
     impl LoopbackFixture {
-        fn start(token: &str, generation: u64) -> Self {
-            let server_id = test_host_id();
-            let client_id = test_client_id();
-            let server = LoopbackWorkServer::bind(
-                &server_id,
+        fn bind_server(
+            server_id: &ClientIdentity,
+            client_id: &ClientIdentity,
+        ) -> LoopbackWorkServer {
+            LoopbackWorkServer::bind(
+                server_id,
                 client_id.certificate_der().to_vec(),
                 vec![ALPN.to_vec()],
             )
-            .unwrap();
+            .unwrap()
+        }
+
+        fn start(token: &str, generation: u64) -> Self {
+            let server_id = test_host_id();
+            let client_id = test_client_id();
+            let server = Self::bind_server(&server_id, &client_id);
             let port = server.port();
             let (close_tx, close_rx) = mpsc::channel::<()>();
             let tok = token.to_owned();
@@ -6363,7 +6370,32 @@ mod tests {
                 server_id,
                 client_id,
                 port,
-                close_tx,
+                close_tx: Some(close_tx),
+                thread: Some(thread),
+            }
+        }
+
+        fn spawn_scripted(
+            token: &str,
+            generation: u64,
+            script: impl FnOnce(ServerTransport) + Send + 'static,
+        ) -> Self {
+            let server_id = test_host_id();
+            let client_id = test_client_id();
+            let server = Self::bind_server(&server_id, &client_id);
+            let port = server.port();
+            let tok = token.to_owned();
+            let thread = std::thread::spawn(move || {
+                let transport = server
+                    .accept_transport(&tok, generation, Duration::from_secs(5))
+                    .expect("loopback TLS 1.3 ServerTransport");
+                script(transport);
+            });
+            Self {
+                server_id,
+                client_id,
+                port,
+                close_tx: None,
                 thread: Some(thread),
             }
         }
@@ -6393,11 +6425,80 @@ mod tests {
         }
 
         fn stop(mut self) {
-            let _ = self.close_tx.send(());
+            if let Some(close_tx) = self.close_tx.take() {
+                let _ = close_tx.send(());
+            }
             if let Some(handle) = self.thread.take() {
                 handle.join().unwrap();
             }
         }
+    }
+
+    fn default_test_track(window: u64, incarnation: u64) -> nightjar_core::work_video::Track {
+        nightjar_core::work_video::Track {
+            window,
+            incarnation,
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 720,
+            video_width: 1280,
+            video_height: 720,
+            scale_pct: 100,
+            format: 0x0001,
+            colorspace: 0,
+            hdr: false,
+            packing: 0,
+            full_range: false,
+            base: 100,
+        }
+    }
+
+    fn test_download_file(size: u64, sha256: [u8; 32]) -> WorkFile {
+        WorkFile {
+            direction: FileDirection::Download,
+            share: 10,
+            source: 20,
+            version: 1,
+            destination: 20,
+            size,
+            sha256,
+        }
+    }
+
+    fn poll_until(handle: i64, want_event: &str) -> PollProjection {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut seen = Vec::new();
+        while Instant::now() < deadline {
+            let p = poll_session(handle).unwrap();
+            if p.event == want_event {
+                return p;
+            }
+            if p.event != "none" {
+                seen.push(format!("{}:{:?}", p.event, p.service));
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        panic!("timed out waiting for poll event {want_event}; seen={seen:?}");
+    }
+
+    fn wait_for_bound(handle: i64, service: &str) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            let poll = poll_session(handle).unwrap();
+            if poll.event == "bound" && poll.service.as_deref() == Some(service) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        panic!("timed out waiting for bound event for service {service}");
+    }
+
+    fn temp_test_dir(name: &str) -> std::path::PathBuf {
+        let tmp = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        tmp
     }
 
     fn apply_presented_snapshot(handle: i64) {
@@ -7053,23 +7154,10 @@ mod tests {
         let ceremony_c = [0x8d; 16];
         let request_cbor = vec![0x02, 0xa2, 0x01, 0x61, 0x78, 0x02, 0x43, 0x01, 0x02, 0x03];
         let response_cbor = vec![0x00, 0xa1, 0x02, 0x41, 0x09];
-        let server_id = test_host_id();
-        let client_id = test_client_id();
-        let server = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let port = server.port();
-        let server_id_pem = server_id.certificate_pem().to_owned();
         let server_token = token.to_owned();
         let server_request_cbor = request_cbor.clone();
         let server_response_cbor = response_cbor.clone();
-        let server_thread = std::thread::spawn(move || {
-            let mut transport = server
-                .accept_transport(&server_token, generation, Duration::from_secs(5))
-                .expect("accept Work TLS");
+        let fixture = LoopbackFixture::spawn_scripted(token, generation, move |mut transport| {
             let binding = transport.receive().expect("binding request");
             assert!(binding.starts_with(b"RWBN"));
             let mut host_channel = transport
@@ -7136,22 +7224,8 @@ mod tests {
             );
         });
 
-        let opened = open_session(OpenParams {
-            address: "127.0.0.1".into(),
-            http_port: 47989,
-            https_port: 47984,
-            work_port: port,
-            server_certificate_pem: server_id_pem,
-            unique_id: client_id.unique_id().to_owned(),
-            client_certificate_der: client_id.certificate_der().to_vec(),
-            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
-            attachment_token: token.to_owned(),
-            generation,
-            role: Role::Control,
-            scope: "1".into(),
-            workspaces_offered: false,
-        })
-        .unwrap();
+        let opened =
+            open_session(fixture.open_params(token, generation, Role::Control, false)).unwrap();
         let snapshot = serde_json::json!({
             "revision": 1,
             "focused": { "window": 100, "incarnation": 1 },
@@ -7172,17 +7246,7 @@ mod tests {
         control_channel(opened.handle, r#"{"op":"begin_webauthn"}"#)
             .expect("begin WebAuthn channel");
 
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut saw_bound = false;
-        while Instant::now() < deadline {
-            let poll = poll_session(opened.handle).unwrap();
-            if poll.event == "bound" && poll.service.as_deref() == Some("webauthn") {
-                saw_bound = true;
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        assert!(saw_bound, "client must report the bound WebAuthn route");
+        wait_for_bound(opened.handle, "webauthn");
 
         // Receive both concurrent requests and drain the Busy refusal to the host.
         let mut received = 0;
@@ -7259,7 +7323,7 @@ mod tests {
         let report = close_session(opened.handle, CloseReason::Revoked).unwrap();
         assert!(report.closed);
         assert!(poll_web_authn(opened.handle).is_err());
-        server_thread.join().expect("server thread");
+        fixture.stop();
     }
 
     #[test]
@@ -7409,12 +7473,7 @@ mod tests {
             .unwrap();
 
         // Direct file requests require a live staging path and matching direction before any send.
-        let tmp = std::env::temp_dir().join(format!(
-            "nightjar-android-work-file-gate-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp = temp_test_dir("nightjar-android-work-file-gate");
         let staging = tmp.join("stage.part");
         std::fs::File::create(&staging).unwrap();
         let sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -7729,43 +7788,10 @@ mod tests {
         let upload_sha_hex = "a579fd887a6a5dfd778224515a5051bd47d912c450954bf32feee71f49b1f010";
         let upload_sha = parse_sha256_hex(upload_sha_hex).unwrap();
 
-        let server_id = test_host_id();
-        let client_id = test_client_id();
-        let server1 = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let server2 = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let port1 = server1.port();
-        let port2 = server2.port();
-        let server_pem = server_id.certificate_pem().to_owned();
         let tok1 = token.to_owned();
         let tok2 = "android_work_full_loopback_2".to_owned();
 
-        let track = nightjar_core::work_video::Track {
-            window: window_id,
-            incarnation,
-            x: 0,
-            y: 0,
-            width: 1280,
-            height: 720,
-            video_width: 1280,
-            video_height: 720,
-            scale_pct: 100,
-            format: 0x0001, // H.264
-            colorspace: 0,
-            hdr: false,
-            packing: 0,
-            full_range: false,
-            base: 100,
-        };
+        let track = default_test_track(window_id, incarnation);
         let empty_file = WorkFile {
             direction: FileDirection::Download,
             share: share_id,
@@ -7785,11 +7811,7 @@ mod tests {
             sha256: upload_sha,
         };
 
-        let srv1_thread = std::thread::spawn(move || {
-            let mut transport = server1
-                .accept_transport(&tok1, generation, Duration::from_secs(5))
-                .expect("accept conn 1");
-
+        let fixture1 = LoopbackFixture::spawn_scripted(token, generation, move |mut transport| {
             // 1. RWBN kind 5 video negotiation.
             let raw = transport.receive().expect("rwbn video 1");
             assert_eq!(&raw[..4], b"RWBN");
@@ -7949,10 +7971,7 @@ mod tests {
         });
 
         let srv2_tok = tok2.clone();
-        let srv2_thread = std::thread::spawn(move || {
-            let mut transport = server2
-                .accept_transport(&srv2_tok, generation, Duration::from_secs(5))
-                .expect("accept conn 2");
+        let fixture2 = LoopbackFixture::spawn_scripted(&tok2, generation, move |mut transport| {
             // Client must renegotiate video AND can resume transfer with RWBN kind 8.
             let raw = transport.receive().expect("rwbn video after reconnect");
             assert_eq!(&raw[..4], b"RWBN");
@@ -7990,22 +8009,8 @@ mod tests {
             let _ = transport.receive();
         });
 
-        let opened = open_session(OpenParams {
-            address: "127.0.0.1".into(),
-            http_port: 47989,
-            https_port: 47984,
-            work_port: port1,
-            server_certificate_pem: server_pem,
-            unique_id: client_id.unique_id().to_owned(),
-            client_certificate_der: client_id.certificate_der().to_vec(),
-            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
-            attachment_token: token.to_owned(),
-            generation,
-            role: Role::Control,
-            scope: "1".into(),
-            workspaces_offered: false,
-        })
-        .unwrap();
+        let opened =
+            open_session(fixture1.open_params(token, generation, Role::Control, false)).unwrap();
 
         let caps = WorkstationCapabilities {
             files_download: true,
@@ -8016,21 +8021,6 @@ mod tests {
 
         // 1. Negotiate RWBN kind 5 video.
         begin_video(opened.handle, false).expect("begin video");
-        let poll_until = |handle: i64, want_event: &str| {
-            let deadline = Instant::now() + Duration::from_secs(5);
-            let mut seen = Vec::new();
-            while Instant::now() < deadline {
-                let p = poll_session(handle).unwrap();
-                if p.event == want_event {
-                    return p;
-                }
-                if p.event != "none" {
-                    seen.push(format!("{}:{:?}", p.event, p.service));
-                }
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            panic!("timed out waiting for poll event {want_event}; seen={seen:?}");
-        };
         let bound = poll_until(opened.handle, "video_bound");
         assert_eq!(bound.service.as_deref(), Some("video"));
 
@@ -8120,10 +8110,7 @@ mod tests {
         assert_eq!(offer.entries[0].name, "empty.txt");
 
         // 4. Start RWBN kind 7 empty clipboard download while RWVD arrives concurrently (H2 + H3 + H4)!
-        let tmp =
-            std::env::temp_dir().join(format!("nightjar-android-loopback-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp = temp_test_dir("nightjar-android-loopback");
         let empty_stage = tmp.join("empty.part");
         std::fs::File::create(&empty_stage).unwrap();
         let ul_stage = tmp.join("upload.bin");
@@ -8225,8 +8212,15 @@ mod tests {
         );
 
         // 7. Reconnect on conn 2: B4 guarantees ZERO stale surfaces or presented frames!
-        reconnect_session(opened.handle, port2, &tok2, generation, "control", "1")
-            .expect("reconnect session");
+        reconnect_session(
+            opened.handle,
+            fixture2.port,
+            &tok2,
+            generation,
+            "control",
+            "1",
+        )
+        .expect("reconnect session");
         let after_reconnect = surface_snapshot(opened.handle).unwrap();
         assert!(!after_reconnect.video_live);
         assert!(
@@ -8268,8 +8262,8 @@ mod tests {
         assert!(report.closed);
         assert!(surface_snapshot(opened.handle).is_err());
 
-        srv1_thread.join().expect("server 1");
-        srv2_thread.join().expect("server 2");
+        fixture1.stop();
+        fixture2.stop();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -8407,39 +8401,10 @@ mod tests {
         let generation = 52u64;
         let window_id = (1u64 << 63) + 12;
         let incarnation = (1u64 << 63) + 2;
-        let server_id = test_host_id();
-        let client_id = test_client_id();
-        let server = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let port = server.port();
-        let server_pem = server_id.certificate_pem().to_owned();
         let tok = token.to_owned();
-        let track = nightjar_core::work_video::Track {
-            window: window_id,
-            incarnation,
-            x: 0,
-            y: 0,
-            width: 1280,
-            height: 720,
-            video_width: 1280,
-            video_height: 720,
-            scale_pct: 100,
-            format: 0x0001,
-            colorspace: 0,
-            hdr: false,
-            packing: 0,
-            full_range: false,
-            base: 100,
-        };
+        let track = default_test_track(window_id, incarnation);
 
-        let srv_thread = std::thread::spawn(move || {
-            let mut transport = server
-                .accept_transport(&tok, generation, Duration::from_secs(5))
-                .expect("accept fallback conn");
+        let fixture = LoopbackFixture::spawn_scripted(token, generation, move |mut transport| {
             // 1. Client asks for RWBN kind 6 workspace video; server refuses canonically via respond.
             let raw_ws = transport.receive().expect("rwbn kind 6");
             assert_eq!(&raw_ws[..4], b"RWBN");
@@ -8467,22 +8432,8 @@ mod tests {
             let _ = transport.receive();
         });
 
-        let opened = open_session(OpenParams {
-            address: "127.0.0.1".into(),
-            http_port: 47989,
-            https_port: 47984,
-            work_port: port,
-            server_certificate_pem: server_pem,
-            unique_id: client_id.unique_id().to_owned(),
-            client_certificate_der: client_id.certificate_der().to_vec(),
-            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
-            attachment_token: token.to_owned(),
-            generation,
-            role: Role::Control,
-            scope: "1".into(),
-            workspaces_offered: true,
-        })
-        .unwrap();
+        let opened =
+            open_session(fixture.open_params(token, generation, Role::Control, true)).unwrap();
 
         begin_video(opened.handle, true).expect("begin workspace video");
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -8513,7 +8464,7 @@ mod tests {
         assert!(!snap.video_workspace);
 
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
-        srv_thread.join().expect("fallback server");
+        fixture.stop();
     }
 
     #[test]
@@ -8522,39 +8473,10 @@ mod tests {
         let generation = 53u64;
         let window_id = (1u64 << 63) + 21;
         let incarnation = (1u64 << 63) + 9;
-        let server_id = test_host_id();
-        let client_id = test_client_id();
-        let server = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let port = server.port();
-        let server_pem = server_id.certificate_pem().to_owned();
         let tok = token.to_owned();
-        let track = nightjar_core::work_video::Track {
-            window: window_id,
-            incarnation,
-            x: 0,
-            y: 0,
-            width: 1280,
-            height: 720,
-            video_width: 1280,
-            video_height: 720,
-            scale_pct: 100,
-            format: 0x0001,
-            colorspace: 0,
-            hdr: false,
-            packing: 0,
-            full_range: false,
-            base: 100,
-        };
+        let track = default_test_track(window_id, incarnation);
 
-        let srv_thread = std::thread::spawn(move || {
-            let mut transport = server
-                .accept_transport(&tok, generation, Duration::from_secs(5))
-                .expect("accept wheel/pen conn");
+        let fixture = LoopbackFixture::spawn_scripted(token, generation, move |mut transport| {
             let raw = transport.receive().expect("rwbn video");
             assert_eq!(raw[5], 5);
             let streams = transport
@@ -8589,22 +8511,8 @@ mod tests {
             let _ = transport.receive();
         });
 
-        let opened = open_session(OpenParams {
-            address: "127.0.0.1".into(),
-            http_port: 47989,
-            https_port: 47984,
-            work_port: port,
-            server_certificate_pem: server_pem,
-            unique_id: client_id.unique_id().to_owned(),
-            client_certificate_der: client_id.certificate_der().to_vec(),
-            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
-            attachment_token: token.to_owned(),
-            generation,
-            role: Role::Control,
-            scope: "1".into(),
-            workspaces_offered: false,
-        })
-        .unwrap();
+        let opened =
+            open_session(fixture.open_params(token, generation, Role::Control, false)).unwrap();
         set_capabilities(
             opened.handle,
             WorkstationCapabilities {
@@ -8678,7 +8586,7 @@ mod tests {
         assert!(send_pen(opened.handle, window_id, incarnation, sample).unwrap());
 
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
-        srv_thread.join().expect("wheel/pen server");
+        fixture.stop();
     }
 
     #[test]
@@ -8693,23 +8601,7 @@ mod tests {
         let version_id = (1u64 << 63) + 51;
         let policy_rev = (1u64 << 63) + 61;
         let dl_id = (1u64 << 63) + 71;
-        let track = nightjar_core::work_video::Track {
-            window: window_id,
-            incarnation,
-            x: 0,
-            y: 0,
-            width: 1280,
-            height: 720,
-            video_width: 1280,
-            video_height: 720,
-            scale_pct: 100,
-            format: 0x0001,
-            colorspace: 0,
-            hdr: false,
-            packing: 0,
-            full_range: false,
-            base: 100,
-        };
+        let track = default_test_track(window_id, incarnation);
 
         let payload: Vec<u8> = (0..(MAX_CHUNK + 24))
             .map(|i| ((i * 13 + 7) % 251) as u8)
@@ -8726,40 +8618,13 @@ mod tests {
             sha256: sha,
         };
 
-        let server_id = test_host_id();
-        let client_id = test_client_id();
-        let server1 = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let server2 = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let server3 = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let port1 = server1.port();
-        let port2 = server2.port();
-        let port3 = server3.port();
-        let server_pem = server_id.certificate_pem().to_owned();
         let tok1 = "android_work_dl_resume_1".to_owned();
         let tok2 = "android_work_dl_resume_2".to_owned();
         let tok3 = "android_work_dl_resume_3".to_owned();
 
         let srv_payload = payload.clone();
         let srv1_tok = tok1.clone();
-        let srv1_thread = std::thread::spawn(move || {
-            let mut t1 = server1
-                .accept_transport(&srv1_tok, generation, Duration::from_secs(5))
-                .expect("accept dl conn 1");
+        let fixture1 = LoopbackFixture::spawn_scripted(&tok1, generation, move |mut t1| {
             // Video bind + first IDR so WorkSession::begin_file passes presented-owner check.
             let raw_v1 = t1.receive().expect("rwbn video 1");
             assert_eq!(raw_v1[5], 5);
@@ -8812,10 +8677,7 @@ mod tests {
 
         let srv2_payload = payload.clone();
         let srv2_tok = tok2.clone();
-        let srv2_thread = std::thread::spawn(move || {
-            let mut t2 = server2
-                .accept_transport(&srv2_tok, generation, Duration::from_secs(5))
-                .expect("accept dl conn 2");
+        let fixture2 = LoopbackFixture::spawn_scripted(&tok2, generation, move |mut t2| {
             // Fresh video bind + first IDR after reconnect so resume passes presented-owner check.
             let raw_v2 = t2.receive().expect("rwbn video 2");
             assert_eq!(raw_v2[5], 5);
@@ -8877,37 +8739,17 @@ mod tests {
         });
 
         let srv3_tok = tok3.clone();
-        let srv3_thread = std::thread::spawn(move || {
-            let mut t3 = server3
-                .accept_transport(&srv3_tok, generation + 1, Duration::from_secs(5))
-                .expect("accept conn 3 new gen");
+        let fixture3 = LoopbackFixture::spawn_scripted(&srv3_tok, generation + 1, |mut t3| {
             let _ = t3.receive();
             t3.close();
         });
 
-        let tmp =
-            std::env::temp_dir().join(format!("nightjar-android-dl-resume-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp = temp_test_dir("nightjar-android-dl-resume");
         let dl_stage = tmp.join("download.part");
         std::fs::File::create(&dl_stage).unwrap();
 
-        let opened = open_session(OpenParams {
-            address: "127.0.0.1".into(),
-            http_port: 47989,
-            https_port: 47984,
-            work_port: port1,
-            server_certificate_pem: server_pem,
-            unique_id: client_id.unique_id().to_owned(),
-            client_certificate_der: client_id.certificate_der().to_vec(),
-            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
-            attachment_token: tok1,
-            generation,
-            role: Role::Control,
-            scope: "1".into(),
-            workspaces_offered: false,
-        })
-        .unwrap();
+        let opened =
+            open_session(fixture1.open_params(&tok1, generation, Role::Control, false)).unwrap();
         set_capabilities(
             opened.handle,
             WorkstationCapabilities {
@@ -8981,8 +8823,15 @@ mod tests {
         assert_eq!(resumable_bytes, Some(MAX_CHUNK as u64));
 
         // Reconnect on the SAME generation -> resumable download survives and completes!
-        reconnect_session(opened.handle, port2, &tok2, generation, "control", "1")
-            .expect("reconnect same gen");
+        reconnect_session(
+            opened.handle,
+            fixture2.port,
+            &tok2,
+            generation,
+            "control",
+            "1",
+        )
+        .expect("reconnect same gen");
         assert_eq!(surface_snapshot(opened.handle).unwrap().active_transfers, 1);
         bind_and_confirm_video(opened.handle);
 
@@ -9044,8 +8893,15 @@ mod tests {
                 );
             })
             .unwrap();
-        reconnect_session(opened.handle, port3, &tok3, generation + 1, "control", "1")
-            .expect("reconnect new gen");
+        reconnect_session(
+            opened.handle,
+            fixture3.port,
+            &tok3,
+            generation + 1,
+            "control",
+            "1",
+        )
+        .expect("reconnect new gen");
         assert_eq!(
             surface_snapshot(opened.handle).unwrap().active_transfers,
             0,
@@ -9053,9 +8909,9 @@ mod tests {
         );
 
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
-        srv1_thread.join().expect("srv1");
-        srv2_thread.join().expect("srv2");
-        srv3_thread.join().expect("srv3");
+        fixture1.stop();
+        fixture2.stop();
+        fixture3.stop();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -9065,22 +8921,9 @@ mod tests {
 
         let token = "android_work_h9_off_lock_hash";
         let generation = 61u64;
-        let server_id = test_host_id();
-        let client_id = test_client_id();
-        let server = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let port = server.port();
-        let server_pem = server_id.certificate_pem().to_owned();
         let srv_tok = token.to_owned();
 
-        let srv_thread = std::thread::spawn(move || {
-            let mut transport = server
-                .accept_transport(&srv_tok, generation, Duration::from_secs(5))
-                .expect("accept h9 transport");
+        let fixture = LoopbackFixture::spawn_scripted(token, generation, move |mut transport| {
             // 1. Receive and bind interleaved clipboard with files_write=true.
             let _raw_clip = transport.receive().expect("rwbn clipboard");
             let _clip_ch = transport
@@ -9118,22 +8961,8 @@ mod tests {
             transport.close();
         });
 
-        let opened = open_session(OpenParams {
-            address: "127.0.0.1".into(),
-            http_port: 47989,
-            https_port: 47984,
-            work_port: port,
-            server_certificate_pem: server_pem,
-            unique_id: client_id.unique_id().to_owned(),
-            client_certificate_der: client_id.certificate_der().to_vec(),
-            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
-            attachment_token: token.into(),
-            generation,
-            role: Role::Control,
-            scope: "1".into(),
-            workspaces_offered: false,
-        })
-        .expect("open h9 session");
+        let opened = open_session(fixture.open_params(token, generation, Role::Control, false))
+            .expect("open h9 session");
 
         // Apply a focused surface snapshot with an accepted frame so WorkSession permits file transfers.
         apply_snapshot_json(
@@ -9142,12 +8971,7 @@ mod tests {
         )
         .expect("apply snapshot with accepted frame");
 
-        let tmp = std::env::temp_dir().join(format!(
-            "nightjar-android-h9-offlock-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp = temp_test_dir("nightjar-android-h9-offlock");
         let upload_path = tmp.join("large.bin");
         let payload = vec![0x5Au8; 256 * 1024];
         std::fs::write(&upload_path, &payload).unwrap();
@@ -9174,17 +8998,7 @@ mod tests {
             r#"{"op":"begin_clipboard","read":false,"write":true,"files_read":false,"files_write":true,"interleaved":true}"#,
         )
         .expect("begin clipboard");
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut saw_clipboard_bound = false;
-        while Instant::now() < deadline {
-            let p = poll_session(handle).unwrap();
-            if p.event == "bound" && p.service.as_deref() == Some("clipboard") {
-                saw_clipboard_bound = true;
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        assert!(saw_clipboard_bound, "clipboard bind must complete");
+        wait_for_bound(handle, "clipboard");
 
         // 2. Direct upload (RWBN kind 11) with mismatched digest fails off-lock without leaking state.
         let bad_sha = "00".repeat(32);
@@ -9271,7 +9085,7 @@ mod tests {
             *slot.borrow_mut() = None;
         });
         close_session(handle, CloseReason::Disconnect).unwrap();
-        srv_thread.join().expect("h9 server");
+        fixture.stop();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -9427,8 +9241,6 @@ mod tests {
 
     #[test]
     fn bound_exact_plus_one_reconnect_reattaches_detached_handle() {
-        use nightjar_core::work_connection::loopback::LoopbackWorkServer;
-
         let binding = "fee1471200c4413891d90e8c64980b17";
         let token1 = "android_work_bound_plus_one_1";
         let token2 = "android_work_bound_plus_one_2";
@@ -9436,28 +9248,13 @@ mod tests {
         let fixture = LoopbackFixture::start(token1, generation);
         // Reconnect on a second listener bound to the same paired identity and certificate.
         let params = fixture.open_params(token1, generation, Role::Control, false);
-        let server2 = LoopbackWorkServer::bind(
-            &fixture.server_id,
-            fixture.client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let port2 = server2.port();
-        let tok2 = token2.to_owned();
-        let (srv2_done_tx, srv2_done_rx) = mpsc::channel::<()>();
-        let srv2 = std::thread::spawn(move || {
-            let transport = server2
-                .accept_transport(&tok2, generation + 1, Duration::from_secs(5))
-                .expect("accept plus-one reconnect");
-            let _ = srv2_done_rx.recv();
-            drop(transport);
-        });
+        let fixture2 = LoopbackFixture::start(token2, generation + 1);
 
         let opened = open_session_with_binding(params, Some(binding)).unwrap();
         suspend_session(opened.handle).unwrap();
         let reply = reconnect_session_with_binding(
             opened.handle,
-            port2,
+            fixture2.port,
             token2,
             generation + 1,
             "control",
@@ -9469,15 +9266,12 @@ mod tests {
         assert_eq!(reply.role, "control");
         assert_eq!(reply.phase, "attached");
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
-        let _ = srv2_done_tx.send(());
-        srv2.join().expect("plus-one server");
+        fixture2.stop();
         fixture.stop();
     }
 
     #[test]
     fn presentation_switch_rotates_binding_preserves_local_presentation_and_continuity() {
-        use nightjar_core::work_connection::loopback::LoopbackWorkServer;
-
         let binding1 = "fee1471200c4413891d90e8c64980b17";
         let binding2 = "b59e25a0250d4c6997dc645da1169197";
         assert!(rotated_switch_binding(Some(binding1), Some(binding2)));
@@ -9674,26 +9468,11 @@ mod tests {
 
         // Authorized reattach with the post-switch scope and same rotated binding stays continuous
         // and keeps the same stable local PresentationId.
-        let server2 = LoopbackWorkServer::bind(
-            &fixture.server_id,
-            fixture.client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let port2 = server2.port();
-        let tok2 = token2.to_owned();
-        let (srv2_done_tx, srv2_done_rx) = mpsc::channel::<()>();
-        let srv2 = std::thread::spawn(move || {
-            let transport = server2
-                .accept_transport(&tok2, generation + 1, Duration::from_secs(5))
-                .expect("accept post-switch reconnect");
-            let _ = srv2_done_rx.recv();
-            drop(transport);
-        });
+        let fixture2 = LoopbackFixture::start(token2, generation + 1);
         suspend_session(opened.handle).unwrap();
         let reattached = reconnect_session_with_binding(
             opened.handle,
-            port2,
+            fixture2.port,
             token2,
             generation + 1,
             "control",
@@ -9716,8 +9495,7 @@ mod tests {
             })
             .unwrap();
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
-        let _ = srv2_done_tx.send(());
-        srv2.join().expect("post-switch reconnect server");
+        fixture2.stop();
         fixture.stop();
     }
     #[test]
@@ -9726,42 +9504,14 @@ mod tests {
 
         let token = "android_work_cancel_upload_hash";
         let generation = 91u64;
-        let server_id = test_host_id();
-        let client_id = test_client_id();
-        let server = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let port = server.port();
-        let server_pem = server_id.certificate_pem().to_owned();
-        let srv_tok = token.to_owned();
-        let srv_thread = std::thread::spawn(move || {
-            let mut transport = server
-                .accept_transport(&srv_tok, generation, Duration::from_secs(5))
-                .expect("accept cancelled upload");
+        let fixture = LoopbackFixture::spawn_scripted(token, generation, |mut transport| {
             if transport.receive().is_ok() {
                 panic!("cancelled direct upload must never send RWBN");
             }
         });
         // Open session after server spawn; connection handshake completes synchronously.
-        let opened = open_session(OpenParams {
-            address: "127.0.0.1".into(),
-            http_port: 47989,
-            https_port: 47984,
-            work_port: port,
-            server_certificate_pem: server_pem,
-            unique_id: client_id.unique_id().to_owned(),
-            client_certificate_der: client_id.certificate_der().to_vec(),
-            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
-            attachment_token: token.into(),
-            generation,
-            role: Role::Control,
-            scope: "1".into(),
-            workspaces_offered: false,
-        })
-        .expect("open session");
+        let opened = open_session(fixture.open_params(token, generation, Role::Control, false))
+            .expect("open session");
         apply_presented_snapshot(opened.handle);
         set_capabilities(
             opened.handle,
@@ -9773,9 +9523,7 @@ mod tests {
         )
         .unwrap();
 
-        let tmp = std::env::temp_dir().join(format!("nightjar-cancel-hash-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp = temp_test_dir("nightjar-cancel-hash");
         let upload_path = tmp.join("large.bin");
         let payload = vec![0x5Au8; 256 * 1024];
         std::fs::write(&upload_path, &payload).unwrap();
@@ -9823,7 +9571,7 @@ mod tests {
             })
             .unwrap();
         close_session(handle, CloseReason::Disconnect).unwrap();
-        srv_thread.join().expect("cancelled upload server");
+        fixture.stop();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -9833,21 +9581,8 @@ mod tests {
 
         let token = "android_work_cancel_clip_prep";
         let generation = 92u64;
-        let server_id = test_host_id();
-        let client_id = test_client_id();
-        let server = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let port = server.port();
-        let server_pem = server_id.certificate_pem().to_owned();
         let srv_tok = token.to_owned();
-        let srv_thread = std::thread::spawn(move || {
-            let mut transport = server
-                .accept_transport(&srv_tok, generation, Duration::from_secs(5))
-                .expect("accept clipboard preparation");
+        let fixture = LoopbackFixture::spawn_scripted(token, generation, move |mut transport| {
             let clipboard_raw = transport.receive().expect("clipboard bind request");
             assert_eq!(&clipboard_raw[..4], b"RWBN");
             let _clip = transport
@@ -9870,22 +9605,8 @@ mod tests {
                 panic!("cancelled clipboard preparation must not announce or negotiate");
             }
         });
-        let opened = open_session(OpenParams {
-            address: "127.0.0.1".into(),
-            http_port: 47989,
-            https_port: 47984,
-            work_port: port,
-            server_certificate_pem: server_pem,
-            unique_id: client_id.unique_id().to_owned(),
-            client_certificate_der: client_id.certificate_der().to_vec(),
-            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
-            attachment_token: token.into(),
-            generation,
-            role: Role::Control,
-            scope: "1".into(),
-            workspaces_offered: false,
-        })
-        .expect("open session");
+        let opened = open_session(fixture.open_params(token, generation, Role::Control, false))
+            .expect("open session");
         apply_presented_snapshot(opened.handle);
         set_capabilities(
             opened.handle,
@@ -9901,21 +9622,9 @@ mod tests {
             r#"{"op":"begin_clipboard","read":false,"write":true,"files_read":false,"files_write":true,"interleaved":true}"#,
         )
         .expect("begin clipboard");
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut clipboard_bound = false;
-        while Instant::now() < deadline {
-            let poll = poll_session(opened.handle).unwrap();
-            if poll.event == "bound" && poll.service.as_deref() == Some("clipboard") {
-                clipboard_bound = true;
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        assert!(clipboard_bound);
+        wait_for_bound(opened.handle, "clipboard");
 
-        let tmp = std::env::temp_dir().join(format!("nightjar-cancel-clip-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp = temp_test_dir("nightjar-cancel-clip");
         let upload_path = tmp.join("clip.bin");
         let payload = vec![0x5Au8; 256 * 1024];
         std::fs::write(&upload_path, &payload).unwrap();
@@ -9983,7 +9692,7 @@ mod tests {
             })
             .unwrap();
         close_session(handle, CloseReason::Disconnect).unwrap();
-        srv_thread.join().expect("clipboard preparation server");
+        fixture.stop();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -9991,21 +9700,8 @@ mod tests {
     fn cancel_after_clipboard_upload_preparation_releases_reservation_and_blocks_wire_bind() {
         let token = "android_work_cancel_prepared_clip";
         let generation = 95u64;
-        let server_id = test_host_id();
-        let client_id = test_client_id();
-        let server = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let port = server.port();
-        let server_pem = server_id.certificate_pem().to_owned();
         let srv_tok = token.to_owned();
-        let srv_thread = std::thread::spawn(move || {
-            let mut transport = server
-                .accept_transport(&srv_tok, generation, Duration::from_secs(5))
-                .expect("accept prepared clipboard cancellation");
+        let fixture = LoopbackFixture::spawn_scripted(token, generation, move |mut transport| {
             let clipboard_raw = transport.receive().expect("clipboard bind request");
             assert_eq!(&clipboard_raw[..4], b"RWBN");
             let _clip = transport
@@ -10028,22 +9724,8 @@ mod tests {
                 panic!("cancelled prepared clipboard upload must not announce or negotiate");
             }
         });
-        let opened = open_session(OpenParams {
-            address: "127.0.0.1".into(),
-            http_port: 47989,
-            https_port: 47984,
-            work_port: port,
-            server_certificate_pem: server_pem,
-            unique_id: client_id.unique_id().to_owned(),
-            client_certificate_der: client_id.certificate_der().to_vec(),
-            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
-            attachment_token: token.into(),
-            generation,
-            role: Role::Control,
-            scope: "1".into(),
-            workspaces_offered: false,
-        })
-        .expect("open session");
+        let opened = open_session(fixture.open_params(token, generation, Role::Control, false))
+            .expect("open session");
         apply_presented_snapshot(opened.handle);
         set_capabilities(
             opened.handle,
@@ -10059,22 +9741,9 @@ mod tests {
             r#"{"op":"begin_clipboard","read":false,"write":true,"files_read":false,"files_write":true,"interleaved":true}"#,
         )
         .expect("begin clipboard");
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut clipboard_bound = false;
-        while Instant::now() < deadline {
-            let poll = poll_session(opened.handle).unwrap();
-            if poll.event == "bound" && poll.service.as_deref() == Some("clipboard") {
-                clipboard_bound = true;
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        assert!(clipboard_bound);
+        wait_for_bound(opened.handle, "clipboard");
 
-        let tmp =
-            std::env::temp_dir().join(format!("nightjar-cancel-prepared-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp = temp_test_dir("nightjar-cancel-prepared");
         let upload_path = tmp.join("clip.bin");
         let payload = vec![0x5Au8; 256 * 1024];
         std::fs::write(&upload_path, &payload).unwrap();
@@ -10151,9 +9820,7 @@ mod tests {
             })
             .unwrap();
         close_session(handle, CloseReason::Disconnect).unwrap();
-        srv_thread
-            .join()
-            .expect("prepared clipboard cancellation server");
+        fixture.stop();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -10163,31 +9830,10 @@ mod tests {
 
         let token = "android_work_local_file_failure";
         let generation = 93u64;
-        let file = WorkFile {
-            direction: FileDirection::Download,
-            share: 10,
-            source: 20,
-            version: 1,
-            destination: 20,
-            size: 6,
-            sha256: [0x33; 32],
-        };
+        let file = test_download_file(6, [0x33; 32]);
         let policy_revision = 7;
-        let server_id = test_host_id();
-        let client_id = test_client_id();
-        let server = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let port = server.port();
-        let server_pem = server_id.certificate_pem().to_owned();
         let srv_tok = token.to_owned();
-        let srv_thread = std::thread::spawn(move || {
-            let mut transport = server
-                .accept_transport(&srv_tok, generation, Duration::from_secs(5))
-                .expect("accept local failure server");
+        let fixture = LoopbackFixture::spawn_scripted(token, generation, move |mut transport| {
             let first = transport.receive().expect("first direct download");
             assert_eq!(&first[..4], b"RWBN");
             assert_eq!(first[5], 11);
@@ -10228,22 +9874,8 @@ mod tests {
                 .expect("accept second direct download");
             let _ = transport.receive();
         });
-        let opened = open_session(OpenParams {
-            address: "127.0.0.1".into(),
-            http_port: 47989,
-            https_port: 47984,
-            work_port: port,
-            server_certificate_pem: server_pem,
-            unique_id: client_id.unique_id().to_owned(),
-            client_certificate_der: client_id.certificate_der().to_vec(),
-            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
-            attachment_token: token.into(),
-            generation,
-            role: Role::Control,
-            scope: "1".into(),
-            workspaces_offered: false,
-        })
-        .expect("open session");
+        let opened = open_session(fixture.open_params(token, generation, Role::Control, false))
+            .expect("open session");
         apply_presented_snapshot(opened.handle);
         set_capabilities(
             opened.handle,
@@ -10255,9 +9887,7 @@ mod tests {
             false,
         )
         .unwrap();
-        let tmp = std::env::temp_dir().join(format!("nightjar-local-fail-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp = temp_test_dir("nightjar-local-fail");
         let stage = tmp.join("first.part");
         std::fs::File::create(&stage).unwrap();
         begin_direct_file(
@@ -10300,7 +9930,7 @@ mod tests {
         .expect("begin second download");
         wait_for_file_event(opened.handle, 402, "active");
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
-        srv_thread.join().expect("local failure server");
+        fixture.stop();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -10319,45 +9949,10 @@ mod tests {
         let token2 = "android_work_offline_cancel_2";
         let token3 = "android_work_offline_cancel_3";
         let generation = 94u64;
-        let file = WorkFile {
-            direction: FileDirection::Download,
-            share: 10,
-            source: 20,
-            version: 1,
-            destination: 20,
-            size: 5,
-            sha256: [0x33; 32],
-        };
+        let file = test_download_file(5, [0x33; 32]);
         let policy_revision = 7;
-        let server_id = test_host_id();
-        let client_id = test_client_id();
-        let server1 = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let server2 = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let server3 = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let port1 = server1.port();
-        let port2 = server2.port();
-        let port3 = server3.port();
-        let server_pem = server_id.certificate_pem().to_owned();
         let tok1 = token1.to_owned();
-        let srv1_thread = std::thread::spawn(move || {
-            let mut transport = server1
-                .accept_transport(&tok1, generation, Duration::from_secs(5))
-                .expect("accept offline cancel 1");
+        let fixture1 = LoopbackFixture::spawn_scripted(token1, generation, move |mut transport| {
             let raw = transport.receive().expect("initial download");
             assert_eq!(&raw[..4], b"RWBN");
             assert_eq!(raw[5], 11);
@@ -10380,10 +9975,7 @@ mod tests {
             }
         });
         let tok2 = token2.to_owned();
-        let srv2_thread = std::thread::spawn(move || {
-            let mut transport = server2
-                .accept_transport(&tok2, generation, Duration::from_secs(5))
-                .expect("accept offline cancel 2");
+        let fixture2 = LoopbackFixture::spawn_scripted(token2, generation, move |mut transport| {
             let cancel = transport
                 .receive()
                 .expect("reconnect delivers offline RWFC");
@@ -10411,31 +10003,13 @@ mod tests {
                 .expect("accept new download");
             let _ = transport.receive();
         });
-        let tok3 = token3.to_owned();
-        let srv3_thread = std::thread::spawn(move || {
-            let mut transport = server3
-                .accept_transport(&tok3, generation + 1, Duration::from_secs(5))
-                .expect("accept wrong identity reconnect");
+        let fixture3 = LoopbackFixture::spawn_scripted(token3, generation + 1, |mut transport| {
             if transport.receive().is_ok() {
                 panic!("a cancel must never be forwarded across a different continuity");
             }
         });
-        let opened = open_session(OpenParams {
-            address: "127.0.0.1".into(),
-            http_port: 47989,
-            https_port: 47984,
-            work_port: port1,
-            server_certificate_pem: server_pem,
-            unique_id: client_id.unique_id().to_owned(),
-            client_certificate_der: client_id.certificate_der().to_vec(),
-            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
-            attachment_token: token1.into(),
-            generation,
-            role: Role::Control,
-            scope: "1".into(),
-            workspaces_offered: false,
-        })
-        .expect("open session");
+        let opened = open_session(fixture1.open_params(token1, generation, Role::Control, false))
+            .expect("open session");
         apply_presented_snapshot(opened.handle);
         set_capabilities(
             opened.handle,
@@ -10447,12 +10021,9 @@ mod tests {
             false,
         )
         .unwrap();
-        let tmp = std::env::temp_dir().join(format!(
-            "nightjar-offline-cancel-{cancel_before_disconnect}-{}",
-            std::process::id()
+        let tmp = temp_test_dir(&format!(
+            "nightjar-offline-cancel-{cancel_before_disconnect}"
         ));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).unwrap();
         let stage = tmp.join("one.part");
         std::fs::File::create(&stage).unwrap();
         begin_direct_file(
@@ -10483,9 +10054,16 @@ mod tests {
                 assert_eq!(state.pending_file_cancels.len(), 1);
             })
             .unwrap();
-        srv1_thread.join().expect("server 1");
-        reconnect_session(opened.handle, port2, token2, generation, "control", "1")
-            .expect("same continuity reconnect");
+        fixture1.stop();
+        reconnect_session(
+            opened.handle,
+            fixture2.port,
+            token2,
+            generation,
+            "control",
+            "1",
+        )
+        .expect("same continuity reconnect");
         SESSIONS
             .with(opened.handle, |state| {
                 assert!(state.pending_file_cancels.is_empty());
@@ -10518,9 +10096,16 @@ mod tests {
                 assert_eq!(state.pending_file_cancels.len(), 1);
             })
             .unwrap();
-        srv2_thread.join().expect("server 2");
-        reconnect_session(opened.handle, port3, token3, generation + 1, "control", "1")
-            .expect("non-continuous reconnect clears pending cancellations");
+        fixture2.stop();
+        reconnect_session(
+            opened.handle,
+            fixture3.port,
+            token3,
+            generation + 1,
+            "control",
+            "1",
+        )
+        .expect("non-continuous reconnect clears pending cancellations");
         SESSIONS
             .with(opened.handle, |state| {
                 assert!(state.pending_file_cancels.is_empty());
@@ -10528,7 +10113,7 @@ mod tests {
             })
             .unwrap();
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
-        srv3_thread.join().expect("server 3");
+        fixture3.stop();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -10537,38 +10122,10 @@ mod tests {
         let token1 = "android_work_cancel_preframe_1";
         let token2 = "android_work_cancel_preframe_2";
         let generation = 95u64;
-        let file = WorkFile {
-            direction: FileDirection::Download,
-            share: 10,
-            source: 20,
-            version: 1,
-            destination: 20,
-            size: 5,
-            sha256: [0x33; 32],
-        };
+        let file = test_download_file(5, [0x33; 32]);
         let policy_revision = 7;
-        let server_id = test_host_id();
-        let client_id = test_client_id();
-        let server1 = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let server2 = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let port1 = server1.port();
-        let port2 = server2.port();
-        let server_pem = server_id.certificate_pem().to_owned();
         let tok1 = token1.to_owned();
-        let srv1_thread = std::thread::spawn(move || {
-            let mut transport = server1
-                .accept_transport(&tok1, generation, Duration::from_secs(5))
-                .expect("accept preframe 1");
+        let fixture1 = LoopbackFixture::spawn_scripted(token1, generation, move |mut transport| {
             let raw = transport.receive().expect("initial preframe download");
             assert_eq!(&raw[..4], b"RWBN");
             let _channel = transport
@@ -10584,12 +10141,8 @@ mod tests {
                 .expect("accept initial preframe download");
             let _ = transport.receive();
         });
-        let tok2 = token2.to_owned();
         let (cancel_ack_tx, cancel_ack_rx) = mpsc::channel::<()>();
-        let srv2_thread = std::thread::spawn(move || {
-            let mut transport = server2
-                .accept_transport(&tok2, generation, Duration::from_secs(5))
-                .expect("accept preframe 2");
+        let fixture2 = LoopbackFixture::spawn_scripted(token2, generation, move |mut transport| {
             let cancel = transport.receive().expect("RWFC before first frame");
             transport
                 .handle_file_cancel(&cancel, |stream| {
@@ -10600,22 +10153,8 @@ mod tests {
             let _ = cancel_ack_tx.send(());
             let _ = transport.receive();
         });
-        let opened = open_session(OpenParams {
-            address: "127.0.0.1".into(),
-            http_port: 47989,
-            https_port: 47984,
-            work_port: port1,
-            server_certificate_pem: server_pem,
-            unique_id: client_id.unique_id().to_owned(),
-            client_certificate_der: client_id.certificate_der().to_vec(),
-            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
-            attachment_token: token1.into(),
-            generation,
-            role: Role::Control,
-            scope: "1".into(),
-            workspaces_offered: false,
-        })
-        .expect("open session");
+        let opened = open_session(fixture1.open_params(token1, generation, Role::Control, false))
+            .expect("open session");
         apply_presented_snapshot(opened.handle);
         set_capabilities(
             opened.handle,
@@ -10627,10 +10166,7 @@ mod tests {
             false,
         )
         .unwrap();
-        let tmp =
-            std::env::temp_dir().join(format!("nightjar-preframe-cancel-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp = temp_test_dir("nightjar-preframe-cancel");
         let stage = tmp.join("paused.part");
         std::fs::File::create(&stage).unwrap();
         begin_direct_file(
@@ -10650,9 +10186,16 @@ mod tests {
         .expect("begin paused download");
         wait_for_file_event(opened.handle, 601, "active");
         suspend_session(opened.handle).unwrap();
-        srv1_thread.join().expect("preframe server 1");
-        reconnect_session(opened.handle, port2, token2, generation, "control", "1")
-            .expect("reattach before first frame");
+        fixture1.stop();
+        reconnect_session(
+            opened.handle,
+            fixture2.port,
+            token2,
+            generation,
+            "control",
+            "1",
+        )
+        .expect("reattach before first frame");
         assert!(!surface_snapshot(opened.handle).unwrap().video_live);
         let snapshot = cancel_file(opened.handle, 601).unwrap();
         assert!(
@@ -10664,7 +10207,7 @@ mod tests {
             .recv_timeout(Duration::from_secs(5))
             .expect("host acknowledged pre-frame cancel");
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
-        srv2_thread.join().expect("preframe server 2");
+        fixture2.stop();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -10673,38 +10216,10 @@ mod tests {
         let token1 = "android_work_resume_refusal_1";
         let token2 = "android_work_resume_refusal_2";
         let generation = 96u64;
-        let file = WorkFile {
-            direction: FileDirection::Download,
-            share: 10,
-            source: 20,
-            version: 1,
-            destination: 20,
-            size: 5,
-            sha256: [0x33; 32],
-        };
+        let file = test_download_file(5, [0x33; 32]);
         let policy_revision = 7;
-        let server_id = test_host_id();
-        let client_id = test_client_id();
-        let server1 = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let server2 = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let port1 = server1.port();
-        let port2 = server2.port();
-        let server_pem = server_id.certificate_pem().to_owned();
         let tok1 = token1.to_owned();
-        let srv1_thread = std::thread::spawn(move || {
-            let mut transport = server1
-                .accept_transport(&tok1, generation, Duration::from_secs(5))
-                .expect("accept resume refusal 1");
+        let fixture1 = LoopbackFixture::spawn_scripted(token1, generation, move |mut transport| {
             let raw = transport.receive().expect("initial resume download");
             assert_eq!(&raw[..4], b"RWBN");
             let _channel = transport
@@ -10722,10 +10237,7 @@ mod tests {
         });
         let tok2 = token2.to_owned();
         let (cancel_ack_tx, cancel_ack_rx) = mpsc::channel::<()>();
-        let srv2_thread = std::thread::spawn(move || {
-            let mut transport = server2
-                .accept_transport(&tok2, generation, Duration::from_secs(5))
-                .expect("accept resume refusal 2");
+        let fixture2 = LoopbackFixture::spawn_scripted(token2, generation, move |mut transport| {
             let resume = transport.receive().expect("RWBN kind 8 resume");
             assert_eq!(&resume[..4], b"RWBN");
             assert_eq!(resume[5], 8);
@@ -10746,22 +10258,8 @@ mod tests {
             let _ = cancel_ack_tx.send(());
             let _ = transport.receive();
         });
-        let opened = open_session(OpenParams {
-            address: "127.0.0.1".into(),
-            http_port: 47989,
-            https_port: 47984,
-            work_port: port1,
-            server_certificate_pem: server_pem,
-            unique_id: client_id.unique_id().to_owned(),
-            client_certificate_der: client_id.certificate_der().to_vec(),
-            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
-            attachment_token: token1.into(),
-            generation,
-            role: Role::Control,
-            scope: "1".into(),
-            workspaces_offered: false,
-        })
-        .expect("open session");
+        let opened = open_session(fixture1.open_params(token1, generation, Role::Control, false))
+            .expect("open session");
         apply_presented_snapshot(opened.handle);
         set_capabilities(
             opened.handle,
@@ -10773,10 +10271,7 @@ mod tests {
             false,
         )
         .unwrap();
-        let tmp =
-            std::env::temp_dir().join(format!("nightjar-resume-refusal-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp = temp_test_dir("nightjar-resume-refusal");
         let stage = tmp.join("paused.part");
         std::fs::File::create(&stage).unwrap();
         begin_direct_file(
@@ -10796,9 +10291,16 @@ mod tests {
         .expect("begin download before refusal");
         wait_for_file_event(opened.handle, 701, "active");
         suspend_session(opened.handle).unwrap();
-        srv1_thread.join().expect("resume refusal server 1");
-        reconnect_session(opened.handle, port2, token2, generation, "control", "1")
-            .expect("reattach for resume refusal");
+        fixture1.stop();
+        reconnect_session(
+            opened.handle,
+            fixture2.port,
+            token2,
+            generation,
+            "control",
+            "1",
+        )
+        .expect("reattach for resume refusal");
         apply_presented_snapshot(opened.handle);
         begin_resume_file(opened.handle, 701).expect("begin resume");
         let failed = wait_for_file_event(opened.handle, 701, "failed");
@@ -10811,7 +10313,7 @@ mod tests {
             .recv_timeout(Duration::from_secs(5))
             .expect("host acknowledged prior paused stream cancel");
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
-        srv2_thread.join().expect("resume refusal server 2");
+        fixture2.stop();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -10819,21 +10321,8 @@ mod tests {
     fn cancelled_pending_reply_cancel_failure_surfaces_connection_lost() {
         let token = "android_work_cancelled_reply_loss";
         let generation = 97u64;
-        let server_id = test_host_id();
-        let client_id = test_client_id();
-        let server = LoopbackWorkServer::bind(
-            &server_id,
-            client_id.certificate_der().to_vec(),
-            vec![ALPN.to_vec()],
-        )
-        .unwrap();
-        let port = server.port();
-        let server_pem = server_id.certificate_pem().to_owned();
         let srv_tok = token.to_owned();
-        let srv_thread = std::thread::spawn(move || {
-            let mut transport = server
-                .accept_transport(&srv_tok, generation, Duration::from_secs(5))
-                .expect("accept cancelled reply loss");
+        let fixture = LoopbackFixture::spawn_scripted(token, generation, move |mut transport| {
             let raw = transport.receive().expect("RWBN kind 11");
             assert_eq!(&raw[..4], b"RWBN");
             let refused = transport.respond(|srv, raw, _send| -> Result<(), WorkChannelError> {
@@ -10843,22 +10332,8 @@ mod tests {
             assert!(refused.is_err());
             let _ = transport.receive();
         });
-        let opened = open_session(OpenParams {
-            address: "127.0.0.1".into(),
-            http_port: 47989,
-            https_port: 47984,
-            work_port: port,
-            server_certificate_pem: server_pem,
-            unique_id: client_id.unique_id().to_owned(),
-            client_certificate_der: client_id.certificate_der().to_vec(),
-            client_private_key_pkcs8: client_id.private_key_pkcs8().to_vec(),
-            attachment_token: token.into(),
-            generation,
-            role: Role::Control,
-            scope: "1".into(),
-            workspaces_offered: false,
-        })
-        .expect("open session");
+        let opened = open_session(fixture.open_params(token, generation, Role::Control, false))
+            .expect("open session");
         apply_presented_snapshot(opened.handle);
         let capabilities = WorkstationCapabilities {
             files_download: true,
@@ -10866,21 +10341,10 @@ mod tests {
             ..Default::default()
         };
         set_capabilities(opened.handle, capabilities, false).unwrap();
-        let tmp =
-            std::env::temp_dir().join(format!("nightjar-cancel-reply-loss-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp = temp_test_dir("nightjar-cancel-reply-loss");
         let stage = tmp.join("pending.part");
         std::fs::File::create(&stage).unwrap();
-        let file = WorkFile {
-            direction: FileDirection::Download,
-            share: 10,
-            source: 20,
-            version: 1,
-            destination: 20,
-            size: 5,
-            sha256: [0x33; 32],
-        };
+        let file = test_download_file(5, [0x33; 32]);
         begin_direct_file(
             opened.handle,
             801,
@@ -10926,7 +10390,7 @@ mod tests {
         assert!(!snapshot.channels_live);
         assert_eq!(snapshot.phase, "detached");
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
-        srv_thread.join().expect("cancelled reply loss server");
+        fixture.stop();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

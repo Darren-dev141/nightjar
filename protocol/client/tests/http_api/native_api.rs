@@ -2,6 +2,10 @@
 //! `HostClient` talking to a mock HTTPS host that checks the pinned certificate, the client
 //! certificate, the paths and the POST content type. Hosts without the field are covered at the
 //! parse layer in `http/serverinfo.rs`.
+use super::{
+    MockHost, Reply, ServerOptions, client_identity, host_identity, other_host_identity,
+    paired_client, serve_tls,
+};
 use nightjar_core::http::native_api::audio::{Audio, AudioWrite};
 use nightjar_core::http::native_api::capabilities::Capabilities;
 use nightjar_core::http::native_api::error::{ApiError, ErrorBody, ErrorCode};
@@ -15,14 +19,12 @@ use nightjar_core::http::native_api::session::{
 };
 use nightjar_core::http::native_api::wake::{AdapterKind, TargetState, Wake};
 use nightjar_core::http::{ClientIdentity, Error, HostClient, LaunchRequest, ServerInfo};
-use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use std::io::{Read, Write};
+use std::collections::BTreeSet;
 use std::net::TcpListener;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../native-api/tests/fixtures");
 const NAMES: [&str; 39] = [
@@ -69,45 +71,6 @@ const NAMES: [&str; 39] = [
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(format!("{FIXTURES}/{name}.json")).unwrap()
-}
-
-fn client_identity() -> Arc<ClientIdentity> {
-    static ID: OnceLock<Arc<ClientIdentity>> = OnceLock::new();
-    ID.get_or_init(|| {
-        Arc::new(
-            ClientIdentity::from_pem(
-                "0123456789abcdef",
-                include_str!("fixtures/tls/client.pem"),
-                include_str!("fixtures/tls/client.key"),
-            )
-            .unwrap(),
-        )
-    })
-    .clone()
-}
-
-fn host_identity() -> &'static ClientIdentity {
-    static ID: OnceLock<ClientIdentity> = OnceLock::new();
-    ID.get_or_init(|| {
-        ClientIdentity::from_pem(
-            "fedcba9876543210",
-            include_str!("fixtures/tls/host.pem"),
-            include_str!("fixtures/tls/host.key"),
-        )
-        .unwrap()
-    })
-}
-
-fn other_host_identity() -> &'static ClientIdentity {
-    static ID: OnceLock<ClientIdentity> = OnceLock::new();
-    ID.get_or_init(|| {
-        ClientIdentity::from_pem(
-            "1122334455667788",
-            include_str!("fixtures/tls/other.pem"),
-            include_str!("fixtures/tls/other.key"),
-        )
-        .unwrap()
-    })
 }
 
 /// Parses a fixture and writes it back: a field the types drop or rename fails here.
@@ -176,166 +139,26 @@ fn the_hosts_fixtures_parse_and_write_back() {
         round_trip("workstation_browser");
 }
 
-/// The vendored fixtures are copies of the pinned crate's, byte for byte, so a pin bump that
-/// changes one fails here. The crate is located through `cargo metadata`, as the one
-/// nightjar-core resolves; a
-/// failure to find it fails the test.
+/// Every JSON fixture in `rubylight-native-api/tests/fixtures` is listed in `NAMES` and readable.
 #[test]
-fn the_vendored_fixtures_match_the_pinned_crate() {
-    let output = std::process::Command::new(env!("CARGO"))
-        .args(["metadata", "--format-version", "1", "--locked"])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .expect("run cargo metadata");
-    assert!(
-        output.status.success(),
-        "cargo metadata: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let metadata: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let packages = metadata["packages"].as_array().unwrap();
-    let core_id = packages
-        .iter()
-        .find(|package| package["name"] == "nightjar-core")
-        .map(|package| package["id"].clone())
-        .expect("nightjar-core is not in cargo metadata");
-    let pinned_id = metadata["resolve"]["nodes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|node| node["id"] == core_id)
-        .and_then(|node| node["deps"].as_array())
-        .and_then(|deps| {
-            deps.iter()
-                .find(|dep| dep["name"] == "rubylight_native_api")
-                .map(|dep| dep["pkg"].clone())
-        })
-        .expect("nightjar-core resolves no rubylight-native-api");
-    let manifest = packages
-        .iter()
-        .find(|package| package["id"] == pinned_id)
-        .and_then(|package| package["manifest_path"].as_str())
-        .expect("rubylight-native-api is not in cargo metadata");
-    let dir = std::path::Path::new(manifest)
-        .parent()
-        .unwrap()
-        .join("tests/fixtures");
-    let mut compared = 0;
+fn the_fixture_list_matches_the_native_api_fixtures_directory() {
+    let on_disk: BTreeSet<String> = std::fs::read_dir(FIXTURES)
+        .unwrap_or_else(|e| panic!("{FIXTURES}: {e}"))
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .map(|path| path.file_stem().unwrap().to_str().unwrap().to_owned())
+        .collect();
+    let listed: BTreeSet<String> = NAMES.iter().map(|&name| name.to_owned()).collect();
+    assert_eq!(listed.len(), NAMES.len(), "NAMES contains duplicates");
+    assert_eq!(on_disk, listed, "NAMES drifted from {FIXTURES}");
     for name in NAMES {
-        let upstream = std::fs::read_to_string(dir.join(format!("{name}.json")))
-            .unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
-        assert_eq!(
-            fixture(name),
-            upstream,
-            "{name}.json drifted from {manifest}"
-        );
-        compared += 1;
+        let text = fixture(name);
+        assert!(!text.is_empty(), "{name}.json must not be empty");
     }
-    assert_eq!(compared, NAMES.len(), "fixtures compared");
-    // Every fixture upstream is vendored.
-    let upstream = std::fs::read_dir(&dir)
-        .unwrap()
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-        .count();
-    assert_eq!(
-        upstream,
-        NAMES.len(),
-        "{} has fixtures that are not vendored",
-        dir.display()
-    );
 }
 
 // ---------------------------------------------------------------------------------------
 // A mock HTTPS host.
-
-#[derive(Clone, Debug)]
-struct Seen {
-    method: String,
-    path: String,
-    query: String,
-    content_type: Option<String>,
-    body: Vec<u8>,
-    client_certificate: Option<Vec<u8>>,
-    handshake: Option<rustls::HandshakeKind>,
-}
-
-struct MockHost {
-    port: u16,
-    seen: Arc<Mutex<Vec<Seen>>>,
-}
-
-#[derive(Debug)]
-struct AnyClientCertificate(Arc<rustls::crypto::CryptoProvider>);
-
-impl rustls::server::danger::ClientCertVerifier for AnyClientCertificate {
-    fn root_hint_subjects(&self) -> &[rustls::DistinguishedName] {
-        &[]
-    }
-    fn verify_client_cert(
-        &self,
-        _end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _now: rustls::pki_types::UnixTime,
-    ) -> Result<rustls::server::danger::ClientCertVerified, rustls::Error> {
-        Ok(rustls::server::danger::ClientCertVerified::assertion())
-    }
-    fn client_auth_mandatory(&self) -> bool {
-        false
-    }
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(
-            message,
-            cert,
-            dss,
-            &self.0.signature_verification_algorithms,
-        )
-    }
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(
-            message,
-            cert,
-            dss,
-            &self.0.signature_verification_algorithms,
-        )
-    }
-    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        self.0.signature_verification_algorithms.supported_schemes()
-    }
-}
-
-/// Reads the request head and body.
-fn read_request(stream: &mut impl Read) -> Option<(String, String, Option<String>, Vec<u8>)> {
-    let mut head = Vec::new();
-    let mut byte = [0u8; 1];
-    while !head.ends_with(b"\r\n\r\n") {
-        if stream.read(&mut byte).ok()? == 0 {
-            return None;
-        }
-        head.push(byte[0]);
-    }
-    let head = String::from_utf8(head).unwrap();
-    let header = |name: &str| {
-        head.lines()
-            .find_map(|line| line.strip_prefix(name))
-            .map(|v| v.trim().to_owned())
-    };
-    let mut words = head.split(' ');
-    let (method, target) = (words.next()?.to_owned(), words.next()?.to_owned());
-    let mut body = vec![0; header("Content-Length: ").map_or(0, |n| n.parse().unwrap())];
-    stream.read_exact(&mut body).unwrap();
-    Some((method, target, header("Content-Type: "), body))
-}
 
 /// Serves `handler(method, path, body) -> (status, body)` over TLS, asking for a client certificate.
 fn serve(handler: impl Fn(&str, &str, &[u8]) -> (u16, String) + Send + 'static) -> MockHost {
@@ -347,66 +170,23 @@ fn serve_as(
     identity: &ClientIdentity,
     handler: impl Fn(&str, &str, &[u8]) -> (u16, String) + Send + 'static,
 ) -> MockHost {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let config = Arc::new(
-        rustls::ServerConfig::builder_with_provider(provider.clone())
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_client_cert_verifier(Arc::new(AnyClientCertificate(provider)))
-            .with_single_cert(
-                vec![
-                    CertificateDer::from_pem_slice(identity.certificate_pem().as_bytes()).unwrap(),
-                ],
-                PrivateKeyDer::from_pem_slice(identity.private_key_pem().as_bytes()).unwrap(),
-            )
-            .unwrap(),
-    );
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let log = seen.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let connection = rustls::ServerConnection::new(config.clone()).unwrap();
-            let mut tls = rustls::StreamOwned::new(connection, stream.unwrap());
-            let Some((method, target, content_type, body)) = read_request(&mut tls) else {
-                continue;
-            };
-            let (path, query) = target.split_once('?').unwrap_or((&target, ""));
-            let client_certificate = tls
-                .conn
-                .peer_certificates()
-                .and_then(|c| c.first())
-                .map(|c| c.to_vec());
-            log.lock().unwrap().push(Seen {
-                method: method.clone(),
-                path: path.to_owned(),
-                query: query.to_owned(),
-                content_type,
-                body: body.clone(),
-                client_certificate,
-                handshake: tls.conn.handshake_kind(),
-            });
-            let (status, reply) = handler(&method, path, &body);
-            write!(
-                tls,
-                "HTTP/1.1 {status} Status\r\nContent-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
-                reply.len()
-            )
-            .unwrap();
-            tls.conn.send_close_notify();
-            let _ = tls.flush();
-        }
-    });
-    MockHost { port, seen }
-}
-
-fn paired_client(host: &MockHost) -> HostClient {
-    HostClient::new("127.0.0.1", 1, client_identity())
-        .unwrap()
-        .with_https_port(host.port)
-        .with_server_certificate_pem(host_identity().certificate_pem())
-        .unwrap()
+    serve_tls(
+        identity,
+        ServerOptions {
+            mandatory_client_cert: false,
+            read_body: true,
+            ignore_write_errors: false,
+        },
+        move |method, path, body| {
+            let (status, reply) = handler(method, path, body);
+            Reply {
+                status,
+                content_type: "application/json; charset=utf-8",
+                cache_control: Some("no-store"),
+                body: reply.into_bytes(),
+            }
+        },
+    )
 }
 
 fn error_body(code: ErrorCode, message: &str) -> String {

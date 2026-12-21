@@ -1,4 +1,4 @@
-//! Paired Work controller workspace sync against the mock host of `native_api.rs`: the typed
+//! Paired Work controller workspace sync against the mock host of `http_api/native_api.rs`: the typed
 //! POST path, body, structured errors and no fallback on refusal.
 
 use super::*;

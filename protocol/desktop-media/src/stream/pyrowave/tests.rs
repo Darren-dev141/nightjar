@@ -6,6 +6,10 @@ use rubylight_protocol::pyrowave::push_container;
 
 use super::*;
 
+#[cfg(any(windows, target_os = "linux"))]
+#[path = "gpu_tests_common.rs"]
+pub(super) mod gpu_common;
+
 #[test]
 fn the_block_set_holds_what_a_frame_pushed_and_forgets_it_with_the_next() {
     let mut set = BlockSet::default();

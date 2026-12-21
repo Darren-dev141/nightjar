@@ -587,31 +587,54 @@ public class AndroidAudioRendererTest {
         assertEquals(3, renderer.nextResult);
     }
 
+    private static final class RecordingEncodedRenderer extends AndroidAudioRenderer {
+        final List<String> events = java.util.Collections.synchronizedList(new ArrayList<>());
+        Runnable onCreate;
+        Runnable onWrite;
+        Runnable onPauseAndFlush;
+        Runnable onResume;
+
+        RecordingEncodedRenderer() {
+            super(null, false, null);
+        }
+
+        @Override AudioTrack createEncodedTrack(int encoding, int channelMask, int bufferBytes) {
+            events.add("create");
+            if (onCreate != null) {
+                onCreate.run();
+            }
+            return null;
+        }
+
+        @Override int writeEncoded(byte[] frame, int length) {
+            if (onWrite != null) {
+                onWrite.run();
+            }
+            events.add("write:" + length);
+            return length;
+        }
+
+        @Override void pauseAndFlushEncodedTrack(AudioTrack track) {
+            events.add("pause+flush");
+            if (onPauseAndFlush != null) {
+                onPauseAndFlush.run();
+            }
+        }
+
+        @Override void resumeEncodedTrack(AudioTrack track) {
+            events.add("resume");
+            if (onResume != null) {
+                onResume.run();
+            }
+        }
+
+        @Override int pendingAudioMs() {
+            return 0;
+        }
+    }
+
     @Test public void passthroughLocalMutePausesFlushesDiscardsFramesAndResumesCleanly() {
-        List<String> events = new ArrayList<>();
-        AndroidAudioRenderer renderer = new AndroidAudioRenderer(null, false, null) {
-            @Override AudioTrack createEncodedTrack(int encoding, int channelMask, int bufferBytes) {
-                events.add("create");
-                return null;
-            }
-
-            @Override int writeEncoded(byte[] frame, int length) {
-                events.add("write:" + length);
-                return length;
-            }
-
-            @Override void pauseAndFlushEncodedTrack(AudioTrack track) {
-                events.add("pause+flush");
-            }
-
-            @Override void resumeEncodedTrack(AudioTrack track) {
-                events.add("resume");
-            }
-
-            @Override int pendingAudioMs() {
-                return 0;
-            }
-        };
+        RecordingEncodedRenderer renderer = new RecordingEncodedRenderer();
 
         // Before passthrough setup, linear local gain is supported.
         assertTrue(renderer.supportsLocalGain());
@@ -625,27 +648,27 @@ public class AndroidAudioRendererTest {
 
         byte[] frame = new byte[256];
         renderer.playEncodedAudio(frame, frame.length);
-        assertEquals(List.of("create", "write:256"), events);
+        assertEquals(List.of("create", "write:256"), renderer.events);
 
         // Local mute pauses & flushes immediately and discards complete compressed frames while muted.
         renderer.setLocalMuted(true);
         renderer.playEncodedAudio(frame, frame.length);
         renderer.playEncodedAudio(frame, frame.length);
-        assertEquals(List.of("create", "write:256", "pause+flush"), events);
+        assertEquals(List.of("create", "write:256", "pause+flush"), renderer.events);
 
         // Unmuting resumes cleanly on the next complete compressed frame.
         renderer.setLocalMuted(false);
         renderer.playEncodedAudio(frame, frame.length);
-        assertEquals(List.of("create", "write:256", "pause+flush", "resume", "write:256"), events);
+        assertEquals(List.of("create", "write:256", "pause+flush", "resume", "write:256"), renderer.events);
 
         // Setting local volume to 0 also mutes & discards encoded frames cleanly.
-        events.clear();
+        renderer.events.clear();
         renderer.setLocalVolume(0.0f);
         renderer.playEncodedAudio(frame, frame.length);
-        assertEquals(List.of("pause+flush"), events);
+        assertEquals(List.of("pause+flush"), renderer.events);
         renderer.setLocalVolume(1.0f);
         renderer.playEncodedAudio(frame, frame.length);
-        assertEquals(List.of("pause+flush", "resume", "write:256"), events);
+        assertEquals(List.of("pause+flush", "resume", "write:256"), renderer.events);
 
         renderer.cleanup();
         assertTrue("After cleanup passthrough is inactive", renderer.supportsLocalGain());
@@ -655,32 +678,18 @@ public class AndroidAudioRendererTest {
         AtomicInteger resumedWhileMuted = new AtomicInteger();
         CountDownLatch insidePause = new CountDownLatch(1);
         CountDownLatch allowPauseFinish = new CountDownLatch(1);
-        AndroidAudioRenderer renderer = new AndroidAudioRenderer(null, false, null) {
-            @Override AudioTrack createEncodedTrack(int encoding, int channelMask, int bufferBytes) {
-                return null;
+        RecordingEncodedRenderer renderer = new RecordingEncodedRenderer();
+        renderer.onPauseAndFlush = () -> {
+            insidePause.countDown();
+            try {
+                allowPauseFinish.await(2, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
-
-            @Override int writeEncoded(byte[] frame, int length) {
-                return length;
-            }
-
-            @Override void pauseAndFlushEncodedTrack(AudioTrack track) {
-                insidePause.countDown();
-                try {
-                    allowPauseFinish.await(2, TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-            }
-
-            @Override void resumeEncodedTrack(AudioTrack track) {
-                if (isEffectivelyMuted()) {
-                    resumedWhileMuted.incrementAndGet();
-                }
-            }
-
-            @Override int pendingAudioMs() {
-                return 0;
+        };
+        renderer.onResume = () -> {
+            if (renderer.isEffectivelyMuted()) {
+                resumedWhileMuted.incrementAndGet();
             }
         };
 
@@ -705,34 +714,13 @@ public class AndroidAudioRendererTest {
     }
 
     @Test public void passthroughBuildTrackSynchronizesMuteStateWhenTrackPublishes() {
-        List<String> events = new ArrayList<>();
         boolean[] leaveMuted = {false};
-        AndroidAudioRenderer renderer = new AndroidAudioRenderer(null, false, null) {
-            @Override AudioTrack createEncodedTrack(int encoding, int channelMask, int bufferBytes) {
-                events.add("create");
-                // Simulate concurrent UI mute toggle arriving while AudioTrack is being built.
-                setLocalMuted(true);
-                if (!leaveMuted[0]) {
-                    setLocalMuted(false);
-                }
-                return null;
-            }
-
-            @Override int writeEncoded(byte[] frame, int length) {
-                events.add("write:" + length);
-                return length;
-            }
-
-            @Override void pauseAndFlushEncodedTrack(AudioTrack track) {
-                events.add("pause+flush");
-            }
-
-            @Override void resumeEncodedTrack(AudioTrack track) {
-                events.add("resume");
-            }
-
-            @Override int pendingAudioMs() {
-                return 0;
+        RecordingEncodedRenderer renderer = new RecordingEncodedRenderer();
+        renderer.onCreate = () -> {
+            // Simulate concurrent UI mute toggle arriving while AudioTrack is being built.
+            renderer.setLocalMuted(true);
+            if (!leaveMuted[0]) {
+                renderer.setLocalMuted(false);
             }
         };
 
@@ -742,57 +730,35 @@ public class AndroidAudioRendererTest {
         byte[] frame = new byte[128];
         renderer.playEncodedAudio(frame, frame.length);
         assertEquals("Transient mute+unmute during createEncodedTrack must leave track playing",
-                List.of("create", "write:128"), events);
+                List.of("create", "write:128"), renderer.events);
         renderer.cleanup();
 
         // When muted state remains active at track publication, buildTrack pauses immediately inside muteLock.
-        events.clear();
+        renderer.events.clear();
         leaveMuted[0] = true;
         assertEquals(0, renderer.setupEncoded(config, com.limelight.nvstream.jni.MoonBridge.AUDIO_CODEC_AC3));
         renderer.playEncodedAudio(frame, frame.length);
-        assertEquals(List.of("create", "pause+flush"), events);
+        assertEquals(List.of("create", "pause+flush"), renderer.events);
         renderer.setLocalMuted(false);
         renderer.playEncodedAudio(frame, frame.length);
-        assertEquals(List.of("create", "pause+flush", "resume", "write:128"), events);
+        assertEquals(List.of("create", "pause+flush", "resume", "write:128"), renderer.events);
         renderer.cleanup();
     }
 
     @Test public void passthroughMuteDuringBlockingWriteFlushesAdmittedStaleFrame() throws Exception {
-        List<String> events = java.util.Collections.synchronizedList(new ArrayList<>());
         CountDownLatch insideWrite = new CountDownLatch(1);
         CountDownLatch muteDone = new CountDownLatch(1);
         boolean[] interceptWrite = {true};
-        AndroidAudioRenderer renderer = new AndroidAudioRenderer(null, false, null) {
-            @Override AudioTrack createEncodedTrack(int encoding, int channelMask, int bufferBytes) {
-                events.add("create");
-                return null;
-            }
-
-            @Override int writeEncoded(byte[] frame, int length) {
-                if (interceptWrite[0]) {
-                    interceptWrite[0] = false;
-                    insideWrite.countDown();
-                    try {
-                        assertTrue(muteDone.await(2, TimeUnit.SECONDS));
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
+        RecordingEncodedRenderer renderer = new RecordingEncodedRenderer();
+        renderer.onWrite = () -> {
+            if (interceptWrite[0]) {
+                interceptWrite[0] = false;
+                insideWrite.countDown();
+                try {
+                    assertTrue(muteDone.await(2, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                 }
-                // Simulate Android AudioTrack.write admitting the stale frame into a paused flushed track.
-                events.add("write:" + length);
-                return length;
-            }
-
-            @Override void pauseAndFlushEncodedTrack(AudioTrack track) {
-                events.add("pause+flush");
-            }
-
-            @Override void resumeEncodedTrack(AudioTrack track) {
-                events.add("resume");
-            }
-
-            @Override int pendingAudioMs() {
-                return 0;
             }
         };
 
@@ -811,51 +777,30 @@ public class AndroidAudioRendererTest {
         player.join(2000);
 
         // Post-write generation check must immediately flush the stale admitted frame!
-        assertEquals(List.of("create", "pause+flush", "write:256", "pause+flush"), events);
+        assertEquals(List.of("create", "pause+flush", "write:256", "pause+flush"), renderer.events);
         assertEquals(Long.valueOf(0), ReflectionHelpers.<Long>getField(renderer, "droppedWrites"));
 
         // Subsequent unmute + fresh frame resumes cleanly onto an empty track.
         renderer.setLocalMuted(false);
         renderer.playEncodedAudio(frame, frame.length);
-        assertEquals(List.of("create", "pause+flush", "write:256", "pause+flush", "resume", "write:256"), events);
+        assertEquals(List.of("create", "pause+flush", "write:256", "pause+flush", "resume", "write:256"), renderer.events);
         renderer.cleanup();
     }
 
     @Test public void passthroughRapidMuteAndUnmuteDuringWriteStillFlushesStaleFrame() throws Exception {
-        List<String> events = java.util.Collections.synchronizedList(new ArrayList<>());
         CountDownLatch insideWrite = new CountDownLatch(1);
         CountDownLatch toggleDone = new CountDownLatch(1);
         boolean[] interceptWrite = {true};
-        AndroidAudioRenderer renderer = new AndroidAudioRenderer(null, false, null) {
-            @Override AudioTrack createEncodedTrack(int encoding, int channelMask, int bufferBytes) {
-                events.add("create");
-                return null;
-            }
-
-            @Override int writeEncoded(byte[] frame, int length) {
-                if (interceptWrite[0]) {
-                    interceptWrite[0] = false;
-                    insideWrite.countDown();
-                    try {
-                        assertTrue(toggleDone.await(2, TimeUnit.SECONDS));
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
+        RecordingEncodedRenderer renderer = new RecordingEncodedRenderer();
+        renderer.onWrite = () -> {
+            if (interceptWrite[0]) {
+                interceptWrite[0] = false;
+                insideWrite.countDown();
+                try {
+                    assertTrue(toggleDone.await(2, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                 }
-                events.add("write:" + length);
-                return length;
-            }
-
-            @Override void pauseAndFlushEncodedTrack(AudioTrack track) {
-                events.add("pause+flush");
-            }
-
-            @Override void resumeEncodedTrack(AudioTrack track) {
-                events.add("resume");
-            }
-
-            @Override int pendingAudioMs() {
-                return 0;
             }
         };
 
@@ -875,11 +820,11 @@ public class AndroidAudioRendererTest {
         player.join(2000);
 
         // muteGeneration changed, so the admitted frame must still be flushed and track left paused until fresh resume.
-        assertEquals(List.of("create", "pause+flush", "write:256", "pause+flush"), events);
+        assertEquals(List.of("create", "pause+flush", "write:256", "pause+flush"), renderer.events);
 
         // Next fresh frame resumes cleanly.
         renderer.playEncodedAudio(frame, frame.length);
-        assertEquals(List.of("create", "pause+flush", "write:256", "pause+flush", "resume", "write:256"), events);
+        assertEquals(List.of("create", "pause+flush", "write:256", "pause+flush", "resume", "write:256"), renderer.events);
         renderer.cleanup();
     }
 

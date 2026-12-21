@@ -21,25 +21,13 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
-import org.xmlpull.v1.XmlPullParserException;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
-import java.math.BigInteger;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.PrivateKey;
-import java.security.cert.X509Certificate;
-import java.util.Date;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-
-import org.bouncycastle.asn1.x500.X500Name;
-import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
-import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 
 /** The stream's end-of-session actions: native API hosts get the native calls, the others keep Quit app. */
 @RunWith(RobolectricTestRunner.class)
@@ -50,27 +38,6 @@ public class NvConnectionNativeActionsTest {
             + "<NativeApiVersion>1</NativeApiVersion></root>");
     private static final String SESSION = "{\"ok\":{\"revision\":3,\"state\":\"idle\",\"owner\":\"none\","
             + "\"app\":null,\"game_running\":false,\"actions\":[]}}";
-
-    private static final class Identity implements LimelightCryptoProvider {
-        final X509Certificate certificate;
-        final PrivateKey key;
-
-        Identity() throws Exception {
-            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-            generator.initialize(2048);
-            KeyPair keys = generator.generateKeyPair();
-            X500Name name = new X500Name("CN=Test");
-            certificate = new JcaX509CertificateConverter().getCertificate(
-                    new JcaX509v3CertificateBuilder(name, BigInteger.ONE, new Date(0), new Date(4102444800000L),
-                            name, keys.getPublic()).build(new JcaContentSignerBuilder("SHA256withRSA").build(keys.getPrivate())));
-            key = keys.getPrivate();
-        }
-
-        @Override public X509Certificate getClientCertificate() { return certificate; }
-        @Override public PrivateKey getClientPrivateKey() { return key; }
-        @Override public byte[] getPemEncodedClientCertificate() { return new byte[0]; }
-        @Override public String encodeBase64String(byte[] data) { return ""; }
-    }
 
     private static final class Recording implements NativeApiTransport {
         final List<String> arguments = new CopyOnWriteArrayList<>();

@@ -1,10 +1,10 @@
 //! Reed-Solomon: nightjar-core's port against the output nanors recorded (golden/mod.rs).
 
-mod golden;
+use super::golden;
 
-use nightjar_core::fec::ReedSolomon;
 use golden::net::Rng;
-use golden::{check, Fnv};
+use golden::{Fnv, check};
+use nightjar_core::fec::ReedSolomon;
 
 fn shards(rng: &mut Rng, count: usize, size: usize) -> Vec<Vec<u8>> {
     (0..count)

@@ -1,11 +1,11 @@
 //! Audio receive against the classic engine's recorded output (golden/mod.rs).
 
-mod golden;
+use super::golden;
 
-use nightjar_core::audio::{AudioConfig, AudioEncryption};
 use golden::host::AudioHost;
 use golden::net::{Impairment, Rng};
-use golden::{run_audio, Step};
+use golden::{Step, run_audio};
+use nightjar_core::audio::{AudioConfig, AudioEncryption};
 
 fn config(duration: u32) -> AudioConfig {
     AudioConfig {

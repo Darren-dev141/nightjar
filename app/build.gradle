@@ -78,6 +78,14 @@ class TestShardPlanner {
             /(?m)^\s*(?:@RunWith\s*\(\s*(?:org\.robolectric\.)?(?:Parameterized)?RobolectricTestRunner\.class\s*\)|@Config\s*\(|import\s+(?:static\s+)?org\.robolectric\.)/)
     static final java.util.regex.Pattern ACTIVITY_LAUNCH = java.util.regex.Pattern.compile(
             /(Robolectric\.buildActivity|Robolectric\.setupActivity|ActivityScenario)/)
+    private static final java.util.regex.Pattern COMMENTS_OR_STRINGS = java.util.regex.Pattern.compile(
+            /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\n]*|\/\*.*?\*\//, java.util.regex.Pattern.DOTALL)
+    private static final java.util.regex.Pattern PACKAGE_DECL = java.util.regex.Pattern.compile(
+            /(?m)^\s*package\s+([A-Za-z0-9_.]+)\s*;?/)
+    private static final java.util.regex.Pattern IMPORT_STMT = java.util.regex.Pattern.compile(
+            /(?m)^\s*import\s+(static\s+)?([A-Za-z0-9_.*]+)\s*;?/)
+    private static final java.util.regex.Pattern IMPLEMENTS_CLASS = java.util.regex.Pattern.compile(
+            /@Implements\b[^{}]*?\bclass\s+([A-Za-z0-9_]+)\b/, java.util.regex.Pattern.DOTALL)
     private static final java.util.regex.Pattern TEST_ANNOTATION =
             java.util.regex.Pattern.compile(/@Test\b/)
     private static final java.util.regex.Pattern CONFIG_ANNOTATION =
@@ -95,11 +103,146 @@ class TestShardPlanner {
     private static final java.util.regex.Pattern HEAVY_UI_NAME =
             java.util.regex.Pattern.compile(/(Activity|Game|AppView|PcView|Settings|Overlay|Menu|Shell|Dialog|Navigation|Controller|Recovery)/)
 
+    static String stripComments(String text) {
+        def matcher = COMMENTS_OR_STRINGS.matcher(text)
+        StringBuffer sb = new StringBuffer()
+        while (matcher.find()) {
+            String tok = matcher.group(0)
+            matcher.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(tok.startsWith('/') ? ' ' : tok))
+        }
+        matcher.appendTail(sb)
+        return sb.toString()
+    }
+
+    private static String extractPackage(String stripped) {
+        def m = PACKAGE_DECL.matcher(stripped)
+        return m.find() ? m.group(1) : ''
+    }
+
+    private static Set<String> extractShadowClasses(String stripped) {
+        Set<String> shadows = new HashSet<>()
+        def m = IMPLEMENTS_CLASS.matcher(stripped)
+        while (m.find()) {
+            shadows.add(m.group(1))
+        }
+        return shadows
+    }
+
+    private static boolean referencesHelper(String stripped, String callerPkg, String helperKey,
+                                            Map<String, java.util.regex.Pattern> wordPatterns) {
+        int slash = helperKey.lastIndexOf('/')
+        String simpleName = slash >= 0 ? helperKey.substring(slash + 1) : helperKey
+        if (!stripped.contains(simpleName)) return false
+        def wordPattern = wordPatterns.computeIfAbsent(simpleName) {
+            java.util.regex.Pattern.compile('\\b' + java.util.regex.Pattern.quote(simpleName) + '\\b')
+        }
+        if (!wordPattern.matcher(stripped).find()) return false
+        String helperPkg = slash >= 0 ? helperKey.substring(0, slash).replace('/', '.') : ''
+        String helperFqn = helperKey.replace('/', '.')
+        if (callerPkg == helperPkg) return true
+        if (stripped.contains(helperFqn)) return true
+        def impMatcher = IMPORT_STMT.matcher(stripped)
+        while (impMatcher.find()) {
+            String target = impMatcher.group(2)
+            if (target == helperFqn || target.startsWith(helperFqn + '.') ||
+                    (helperPkg && target == helperPkg + '.*')) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static boolean importsTestLauncher(String callerKey, String stripped,
+                                               Set<String> testLaunchers,
+                                               Map<String, Set<String>> shadowClassesByTest) {
+        def impMatcher = IMPORT_STMT.matcher(stripped)
+        while (impMatcher.find()) {
+            boolean isStatic = impMatcher.group(1) != null
+            String target = impMatcher.group(2)
+            String[] parts = target.split('\\.')
+            for (int i = 0; i < parts.length; i++) {
+                if (!parts[i].endsWith('Test')) continue
+                String clsKey = parts[0..i].join('/')
+                if (clsKey == callerKey || !testLaunchers.contains(clsKey)) continue
+                String member = (i + 1 < parts.length) ? parts[i + 1] : ''
+                if (isStatic || (member && !shadowClassesByTest.get(clsKey).contains(member))) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    /**
+     * Finds every test class that launches an Activity indirectly through a non-{@code *Test}
+     * helper (transitively) or via a non-shadow static/inner-class import from another
+     * Activity-launching {@code *Test} class.
+     */
+    static Set<String> findIndirectActivityTests(Map<String, File> allSourceFiles) {
+        if (allSourceFiles == null || allSourceFiles.isEmpty()) return Collections.emptySet()
+        Map<String, String> stripped = new LinkedHashMap<>(allSourceFiles.size())
+        Map<String, String> pkgs = new HashMap<>(allSourceFiles.size())
+        Set<String> activityHelpers = new LinkedHashSet<>()
+        Set<String> testLaunchers = new LinkedHashSet<>()
+        Map<String, Set<String>> shadowClassesByTest = new HashMap<>()
+
+        allSourceFiles.each { String key, File file ->
+            String clean = stripComments(file.getText('UTF-8'))
+            stripped[key] = clean
+            pkgs[key] = extractPackage(clean)
+            if (ACTIVITY_LAUNCH.matcher(clean).find()) {
+                if (key.endsWith('Test')) {
+                    testLaunchers.add(key)
+                    shadowClassesByTest[key] = extractShadowClasses(clean)
+                } else {
+                    activityHelpers.add(key)
+                }
+            }
+        }
+
+        Map<String, java.util.regex.Pattern> wordPatterns = new HashMap<>()
+        boolean changed = true
+        while (changed) {
+            changed = false
+            for (Map.Entry<String, String> entry : stripped.entrySet()) {
+                String key = entry.key
+                if (key.endsWith('Test') || activityHelpers.contains(key)) continue
+                String clean = entry.value
+                String pkg = pkgs[key]
+                boolean hits = importsTestLauncher(key, clean, testLaunchers, shadowClassesByTest) ||
+                        activityHelpers.any { String helper -> referencesHelper(clean, pkg, helper, wordPatterns) }
+                if (hits) {
+                    activityHelpers.add(key)
+                    changed = true
+                }
+            }
+        }
+
+        Set<String> indirect = new TreeSet<>()
+        stripped.each { String key, String clean ->
+            if (!key.endsWith('Test')) return
+            if (testLaunchers.contains(key)) return
+            String pkg = pkgs[key]
+            if (importsTestLauncher(key, clean, testLaunchers, shadowClassesByTest) ||
+                    activityHelpers.any { String helper -> referencesHelper(clean, pkg, helper, wordPatterns) }) {
+                indirect.add(key)
+            }
+        }
+        return indirect
+    }
+
     static String classifyTier(String text) {
+        return classifyTier(text, null, Collections.emptySet())
+    }
+
+    static String classifyTier(String text, String relPath, Set<String> indirectActivityTests) {
         if (!ROBOLECTRIC_TEST.matcher(text).find()) {
             return 'pure'
         }
-        return ACTIVITY_LAUNCH.matcher(text).find() ? 'robo-activity' : 'robo-lite'
+        if (ACTIVITY_LAUNCH.matcher(stripComments(text)).find()) {
+            return 'robo-activity'
+        }
+        return (relPath != null && indirectActivityTests.contains(relPath)) ? 'robo-activity' : 'robo-lite'
     }
 
     static Set<Integer> extractConfigSdks(String text) {
@@ -128,6 +271,11 @@ class TestShardPlanner {
     }
 
     static Map<String, List<String>> partitionByTier(Map<String, File> testFiles, List<String> selected) {
+        return partitionByTier(testFiles, selected, Collections.emptySet())
+    }
+
+    static Map<String, List<String>> partitionByTier(Map<String, File> testFiles, List<String> selected,
+                                                     Set<String> indirectActivityTests) {
         Map<String, List<String>> tiers = [
                 'pure'         : new ArrayList<String>(),
                 'robo-lite'    : new ArrayList<String>(),
@@ -135,7 +283,7 @@ class TestShardPlanner {
         ]
         selected.each { String rel ->
             String text = testFiles[rel].getText('UTF-8')
-            tiers[classifyTier(text)].add(rel)
+            tiers[classifyTier(text, rel, indirectActivityTests)].add(rel)
         }
         tiers.values().each { Collections.sort(it) }
         return tiers
@@ -167,6 +315,11 @@ class TestShardPlanner {
     }
 
     static long estimateWeight(String relPath, File file, Map<String, Long> timingMap) {
+        return estimateWeight(relPath, file, timingMap, Collections.emptySet())
+    }
+
+    static long estimateWeight(String relPath, File file, Map<String, Long> timingMap,
+                               Set<String> indirectActivityTests) {
         Long timed = timingMap.get(relPath)
         if (timed != null && timed > 0L) return timed
         String text = file.getText('UTF-8')
@@ -177,7 +330,7 @@ class TestShardPlanner {
             testCount++
         }
         testCount = Math.max(1, testCount)
-        String tier = classifyTier(text)
+        String tier = classifyTier(text, relPath, indirectActivityTests)
         if (tier != 'pure') {
             boolean launchesActivity = (tier == 'robo-activity')
             boolean isParameterized = text.contains('Parameterized')
@@ -210,12 +363,22 @@ class TestShardPlanner {
             int shardTotal,
             Map<String, Long> timingMap
     ) {
+        return selectShard(testFiles, shardIdx, shardTotal, timingMap, Collections.emptySet())
+    }
+
+    static List<String> selectShard(
+            Map<String, File> testFiles,
+            int shardIdx,
+            int shardTotal,
+            Map<String, Long> timingMap,
+            Set<String> indirectActivityTests
+    ) {
         List<Map<String, Object>> weighted = new ArrayList<>(testFiles.size())
         Map<Integer, List<Map<String, Object>>> sdkCandidates = new TreeMap<>()
         testFiles.each { String rel, File file ->
             String text = file.getText('UTF-8')
             Set<Integer> sdks = extractConfigSdks(text)
-            Map<String, Object> entry = [rel: rel, weight: estimateWeight(rel, file, timingMap), sdks: sdks]
+            Map<String, Object> entry = [rel: rel, weight: estimateWeight(rel, file, timingMap, indirectActivityTests), sdks: sdks]
             weighted.add(entry)
             sdks.each { Integer sdk ->
                 sdkCandidates.computeIfAbsent(sdk) { new ArrayList<Map<String, Object>>() }.add(entry)
@@ -316,13 +479,13 @@ def unitTestActivityForkEvery = parseNonNegativeForkEvery('unitTestForkEvery', 1
 // Non-Activity Robolectric suites peak at ~779 MB live / 1292 MB committed heap under -Xmx2g
 // with forkEvery=32 (zero full GCs), halving lite workers per shard (2 vs 4 at 24; 49 s vs 70 s).
 def unitTestRoboLiteForkEvery = parseNonNegativeForkEvery('unitTestRoboLiteForkEvery', 32)
-def discoverUnitTestFiles = { boolean includeDebugSources = true ->
+def discoverUnitTestSources = { boolean includeDebugSources = true ->
     Map<String, File> found = new LinkedHashMap<>()
     List<String> sourceRoots = includeDebugSources ? ['src/test/java', 'src/testDebug/java'] : ['src/test/java']
     sourceRoots.each { String rootRel ->
         File rootDir = file(rootRel)
         if (rootDir.isDirectory()) {
-            fileTree(rootDir) { include '**/*Test.java', '**/*Test.kt' }.visit { d ->
+            fileTree(rootDir) { include '**/*.java', '**/*.kt' }.visit { d ->
                 if (!d.directory) {
                     found[d.relativePath.pathString.replaceAll(/\.(java|kt)$/, '')] = d.file
                 }
@@ -331,7 +494,16 @@ def discoverUnitTestFiles = { boolean includeDebugSources = true ->
     }
     return found
 }
-def resolveUnitTestShard = { Map<String, File> testFiles ->
+def discoverUnitTestFiles = { boolean includeDebugSources = true ->
+    Map<String, File> found = new LinkedHashMap<>()
+    discoverUnitTestSources(includeDebugSources).each { String rel, File f ->
+        if (rel.endsWith('Test')) {
+            found[rel] = f
+        }
+    }
+    return found
+}
+def resolveUnitTestShard = { Map<String, File> testFiles, Set<String> indirectActivityTests ->
     def rawShard = unitTestShardProp.toString().trim()
     def m = (rawShard =~ /^(\d+)\/(\d+)$/)
     if (!m.matches()) {
@@ -361,7 +533,7 @@ def resolveUnitTestShard = { Map<String, File> testFiles ->
         }
     }
     def timingMap = TestShardPlanner.loadTimingMap(timingFile)
-    def selected = TestShardPlanner.selectShard(testFiles, shardIdx, shardTotal, timingMap)
+    def selected = TestShardPlanner.selectShard(testFiles, shardIdx, shardTotal, timingMap, indirectActivityTests)
     return [label: "${shardIdx}/${shardTotal}".toString(), selected: selected]
 }
 def unitTestSplitActive = unitTestRubylightList == null && !unitTestFastTests && !unitTestHasCliFilter
@@ -372,17 +544,20 @@ def unitTestSplitState = [
         libraryPath : '',
 ]
 if (unitTestSplitActive) {
-    Map<String, File> allTestFiles = discoverUnitTestFiles()
+    Map<String, File> allTestSources = discoverUnitTestSources()
+    Map<String, File> allTestFiles = new LinkedHashMap<>()
+    allTestSources.each { String rel, File f -> if (rel.endsWith('Test')) allTestFiles[rel] = f }
+    Set<String> indirectActivityTests = TestShardPlanner.findIndirectActivityTests(allTestSources)
     List<String> selected
     if (unitTestShardProp != null) {
-        def resolved = resolveUnitTestShard(allTestFiles)
+        def resolved = resolveUnitTestShard(allTestFiles, indirectActivityTests)
         unitTestSplitState.shardLabel = resolved.label
         selected = resolved.selected
     } else {
         selected = new ArrayList<>(allTestFiles.keySet())
         Collections.sort(selected)
     }
-    unitTestSplitState.tiers = TestShardPlanner.partitionByTier(allTestFiles, selected)
+    unitTestSplitState.tiers = TestShardPlanner.partitionByTier(allTestFiles, selected, indirectActivityTests)
 }
 
 android {
@@ -534,7 +709,11 @@ android {
             } else {
                 if (unitTestShardProp != null) {
                     boolean isDebugTask = testTask.name.toLowerCase(java.util.Locale.ROOT).contains('debug')
-                    def resolved = resolveUnitTestShard(discoverUnitTestFiles(isDebugTask))
+                    def allTestSources = discoverUnitTestSources(isDebugTask)
+                    def allTestFiles = new LinkedHashMap<String, File>()
+                    allTestSources.each { String rel, File f -> if (rel.endsWith('Test')) allTestFiles[rel] = f }
+                    def indirectActivityTests = TestShardPlanner.findIndirectActivityTests(allTestSources)
+                    def resolved = resolveUnitTestShard(allTestFiles, indirectActivityTests)
                     def digest = TestShardPlanner.digestSelected(resolved.selected)
                     testTask.inputs.property('testShard', "${resolved.label}:${resolved.selected.size()}:${digest}")
                     resolved.selected.each { rel ->
@@ -606,6 +785,8 @@ android {
     }
 
     sourceSets {
+        // Reuse the committed Rust static TLS fixtures instead of generating RSA-2048 keys per JVM fork.
+        test.resources.srcDir rootProject.file('protocol/client/tests/fixtures/tls')
         // Play forbids self-updates, so a store release also drops the updater's install permission.
         if (storeBuild) {
             release.manifest.srcFile 'src/store/AndroidManifest.xml'

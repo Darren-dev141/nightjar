@@ -8,8 +8,7 @@ use rubylight_native_api::party_audio::{
 #[test]
 fn party_audio_fixture_round_trips_and_feature_name_is_stable() {
     assert_eq!(feature::AUDIO_PARTY, "audio.party");
-    let raw = include_str!("fixtures/party_audio.json");
-    let state: PartyAudioState = serde_json::from_str(raw).unwrap();
+    let state: PartyAudioState = super::round_trip("party_audio");
     assert_eq!(state.revision, 12);
     assert!(state.active);
     assert_eq!(state.caller_slot_id, 1);
@@ -22,10 +21,6 @@ fn party_audio_fixture_round_trips_and_feature_name_is_stable() {
     assert_eq!(state.slots.len(), 2);
     assert!(state.slots[0].is_self);
     assert_eq!(state.slots[1].pan, -35);
-
-    let reserialized: serde_json::Value = serde_json::to_value(&state).unwrap();
-    let original: serde_json::Value = serde_json::from_str(raw).unwrap();
-    assert_eq!(reserialized, original);
 }
 
 #[test]

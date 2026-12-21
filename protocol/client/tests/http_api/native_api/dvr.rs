@@ -1,4 +1,4 @@
-//! Stream DVR's native calls against the mock host of `native_api.rs`: the state, a clip,
+//! Stream DVR's native calls against the mock host of `http_api/native_api.rs`: the state, a clip,
 //! a recording's stop, the clip list, clip deletion, and streaming clip downloads.
 
 use super::*;

@@ -489,139 +489,26 @@ fn packed444_fixtures_meet_nvdec_minimum_and_decode_bit_exact() {
 /// or `transquant_bypass_enabled_flag=1` (lossless), and AV1 Sequence Headers use Main profile.
 #[test]
 fn packed444_fixtures_are_lossy_and_within_hardware_decoder_limits() {
-    fn rbsp(nal: &[u8]) -> Vec<u8> {
-        let mut out = Vec::with_capacity(nal.len());
-        let mut zeros = 0u8;
-        for &b in nal {
-            if zeros == 2 && b == 3 {
-                zeros = 0;
-                continue;
-            }
-            out.push(b);
-            zeros = if b == 0 { zeros.saturating_add(1) } else { 0 };
-        }
-        out
-    }
-    fn annex_b_nals(data: &[u8]) -> Vec<&[u8]> {
-        let mut starts = Vec::new();
-        let mut i = 0;
-        while i + 3 <= data.len() {
-            if i + 4 <= data.len() && data[i..i + 4] == [0, 0, 0, 1] {
-                starts.push((i, i + 4));
-                i += 4;
-            } else if data[i..i + 3] == [0, 0, 1] {
-                starts.push((i, i + 3));
-                i += 3;
-            } else {
-                i += 1;
-            }
-        }
-        starts
-            .iter()
-            .enumerate()
-            .map(|(idx, &(_, payload))| {
-                let end = starts.get(idx + 1).map_or(data.len(), |&(next, _)| next);
-                &data[payload..end]
-            })
-            .collect()
-    }
-    struct Bits<'a> {
-        data: &'a [u8],
-        bit: usize,
-    }
-    impl<'a> Bits<'a> {
-        fn u(&mut self, n: usize) -> u32 {
-            let mut v = 0u32;
-            for _ in 0..n {
-                v = (v << 1) | u32::from((self.data[self.bit / 8] >> (7 - (self.bit % 8))) & 1);
-                self.bit += 1;
-            }
-            v
-        }
-        fn ue(&mut self) -> u32 {
-            let mut z = 0usize;
-            while self.u(1) == 0 {
-                z += 1;
-            }
-            if z == 0 {
-                0
-            } else {
-                ((1u32 << z) - 1) + self.u(z)
-            }
-        }
-        fn se(&mut self) -> i32 {
-            let k = self.ue();
-            if k & 1 == 1 {
-                k.div_ceil(2) as i32
-            } else {
-                -((k / 2) as i32)
-            }
-        }
-    }
+    use crate::stream::hevc_test_support::{
+        av1_seq_profile, hevc_pps_transquant_bypass, hevc_sps_header,
+    };
 
     for (name, bytes, expect_profile) in [
         ("hevc-8.bin", FIXTURES[0].1, 1u32),
         ("hevc-10.bin", FIXTURES[1].1, 2u32),
     ] {
-        let nals = annex_b_nals(bytes);
-        let sps = nals
-            .iter()
-            .find(|n| (n[0] >> 1) & 0x3f == 33)
-            .unwrap_or_else(|| panic!("{name}: no SPS"));
-        let sps_rbsp = rbsp(&sps[2..]);
-        let mut b = Bits {
-            data: &sps_rbsp,
-            bit: 0,
-        };
-        let _vps_id = b.u(4);
-        let _max_sub_layers_minus1 = b.u(3);
-        let _temporal_nesting = b.u(1);
-        let _profile_space = b.u(2);
-        let _tier_flag = b.u(1);
-        let profile_idc = b.u(5);
-        let _compat = b.u(32);
-        let _constraints_hi = b.u(24);
-        let _constraints_lo = b.u(24);
-        let level_idc = b.u(8);
+        let sps = hevc_sps_header(name, bytes);
         assert_eq!(
-            profile_idc, expect_profile,
+            sps.profile_idc, expect_profile,
             "{name}: unexpected HEVC profile"
         );
         assert!(
-            level_idc > 0 && level_idc <= 63,
-            "{name}: level_idc {level_idc} exceeds Level 2.1 (255 = Level 8.5)"
+            sps.level_idc > 0 && sps.level_idc <= 63,
+            "{name}: level_idc {} exceeds Level 2.1 (255 = Level 8.5)",
+            sps.level_idc
         );
 
-        let pps = nals
-            .iter()
-            .find(|n| (n[0] >> 1) & 0x3f == 34)
-            .unwrap_or_else(|| panic!("{name}: no PPS"));
-        let pps_rbsp = rbsp(&pps[2..]);
-        let mut b = Bits {
-            data: &pps_rbsp,
-            bit: 0,
-        };
-        let _pps_id = b.ue();
-        let _sps_id = b.ue();
-        let _dep_slice = b.u(1);
-        let _output_flag = b.u(1);
-        let _extra_bits = b.u(3);
-        let _sign_hide = b.u(1);
-        let _cabac_init = b.u(1);
-        let _ref_l0 = b.ue();
-        let _ref_l1 = b.ue();
-        let _init_qp = b.se();
-        let _constrained_intra = b.u(1);
-        let _transform_skip = b.u(1);
-        if b.u(1) == 1 {
-            let _diff_depth = b.ue();
-        }
-        let _cb_qp = b.se();
-        let _cr_qp = b.se();
-        let _slice_qp = b.u(1);
-        let _wpred = b.u(1);
-        let _wbipred = b.u(1);
-        let transquant_bypass = b.u(1);
+        let transquant_bypass = hevc_pps_transquant_bypass(name, bytes);
         assert_eq!(
             transquant_bypass, 0,
             "{name}: transquant_bypass_enabled_flag must be 0 (not lossless)"
@@ -629,38 +516,11 @@ fn packed444_fixtures_are_lossy_and_within_hardware_decoder_limits() {
     }
 
     for (name, bytes) in [("av1-8.bin", FIXTURES[2].1), ("av1-10.bin", FIXTURES[3].1)] {
-        let mut pos = 0usize;
-        let mut seq_profile = None;
-        while pos < bytes.len() {
-            let header = bytes[pos];
-            pos += 1;
-            let obu_type = (header >> 3) & 0x0f;
-            let has_ext = (header >> 2) & 1 != 0;
-            let has_size = (header >> 1) & 1 != 0;
-            if has_ext {
-                pos += 1;
-            }
-            let size = if has_size {
-                let mut val = 0usize;
-                for shift in (0..56).step_by(7) {
-                    let byte = bytes[pos];
-                    pos += 1;
-                    val |= usize::from(byte & 0x7f) << shift;
-                    if byte & 0x80 == 0 {
-                        break;
-                    }
-                }
-                val
-            } else {
-                bytes.len() - pos
-            };
-            if obu_type == 1 {
-                seq_profile = Some((bytes[pos] >> 5) & 0x07);
-                break;
-            }
-            pos += size;
-        }
-        assert_eq!(seq_profile, Some(0), "{name}: must be AV1 Main profile");
+        assert_eq!(
+            av1_seq_profile(bytes),
+            Some(0),
+            "{name}: must be AV1 Main profile"
+        );
     }
 }
 
