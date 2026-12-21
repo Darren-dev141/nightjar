@@ -12,10 +12,15 @@ case "$arch" in
 esac
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # Nightjar's changes to FFmpeg on macOS (VideoToolbox into Metal-compatible buffers, Nightjar issue
-# 141) and SDL3's Metal renderer (exposing its shared MTLCommandQueue for MetalFX); any changed
-# patch selects a new prefix, as a changed script does.
+# 141) and SDL3 (Metal shared MTLCommandQueue for MetalFX, cross-thread event-wakeup race fix for
+# Cocoa_WaitEventTimeout, and live display HDR property updates); any changed patch selects a new
+# prefix, as a changed script does.
 ffmpeg_patches=("$here"/ffmpeg-patches/macos/*.patch)
-sdl_patches=("$here"/../vendor/sdl3-src/patches/metal-command-queue.patch)
+sdl_patches=(
+  "$here"/../vendor/sdl3-src/patches/metal-command-queue.patch
+  "$here"/../vendor/sdl3-src/patches/event-wakeup-race.patch
+  "$here"/../vendor/sdl3-src/patches/display-hdr-state.patch
+)
 inputs=("$0" "${ffmpeg_patches[@]}")
 if [[ ${NIGHTJAR_PYROWAVE_METAL:-0} == 1 ]]; then
   [[ "$arch" == arm64 ]] || { echo "The native PyroWave Metal decoder requires arm64" >&2; exit 1; }

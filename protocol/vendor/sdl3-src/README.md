@@ -76,9 +76,16 @@ either (libsdl-org/SDL issue 10876; pull request 14157 adds no Vulkan path).
   `SDL.renderer.gpu.video_only_frame` holds the value SDL settled for the latest frame. The output
   colorspace, HDR headroom and SDR white point properties do not change. The comment above
   `GPU_FrameEligible` is the contract.
-- `patches/display-hdr-state.patch` keeps `SDL_PROP_DISPLAY_HDR_ENABLED_BOOLEAN` true to the
-  display's HDR state. SDL 3.4.20 sets it once, when the display is added, and a Wayland
-  compositor's answer about an output can come later. Drop it once upstream SDL updates it.
+- `patches/event-wakeup-race.patch` (all backends with `WaitEventTimeout`: Linux via `build.rs`
+  and macOS via `desktop-media/macos-deps.sh`) re-checks `SDL_PeepEvents` immediately after
+  publishing `_this->wakeup_window` in `SDL_WaitEventTimeout_Device`, so a cross-thread
+  `SDL_PushEvent` racing before the atomic store cannot strand the render thread in
+  `WaitEventTimeout` until its idle timeout expires.
+- `patches/display-hdr-state.patch` (Linux via `build.rs` and macOS via `desktop-media/macos-deps.sh`)
+  keeps `SDL_PROP_DISPLAY_HDR_ENABLED_BOOLEAN` true to the display's HDR state when
+  `SDL_SetDisplayHDRProperties` updates it (late Wayland output answers and macOS
+  `Cocoa_UpdateDisplays` HDR toggles). SDL 3.4.20 sets it once, when the display is added. Drop it
+  once upstream SDL updates it.
 - `patches/renderer-sdr-white.patch` lets the app set the SDR white a renderer with `SRGB_LINEAR`
   output draws with, in the float window property `SDL.window.renderer.sdr_white_level` (above
   zero; read where the renderer reads the window's own level, at creation and on each HDR report).

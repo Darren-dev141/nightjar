@@ -926,6 +926,26 @@ fn vendored_sdl3_metal_patch_exposes_command_queue_property_and_is_wired_for_mac
     );
 }
 
+#[test]
+fn vendored_sdl3_wakeup_and_hdr_patches_are_wired_for_macos() {
+    let wakeup = include_str!("../../../../../vendor/sdl3-src/patches/event-wakeup-race.patch");
+    assert!(wakeup.contains("src/events/SDL_events.c"));
+    assert!(wakeup.contains("SDL_SetAtomicPointer(&_this->wakeup_window, wakeup_window);"));
+    assert!(wakeup.contains("SDL_PeepEvents(event, 1, SDL_GETEVENT"));
+    let hdr = include_str!("../../../../../vendor/sdl3-src/patches/display-hdr-state.patch");
+    assert!(hdr.contains("src/video/SDL_video.c"));
+    assert!(hdr.contains("SDL_PROP_DISPLAY_HDR_ENABLED_BOOLEAN"));
+    let deps = include_str!("../../../../macos-deps.sh");
+    assert!(
+        deps.contains("event-wakeup-race.patch"),
+        "macos-deps.sh must apply the SDL3 event wakeup race patch"
+    );
+    assert!(
+        deps.contains("display-hdr-state.patch"),
+        "macos-deps.sh must apply the SDL3 display HDR state patch"
+    );
+}
+
 /// The report: an HDR stream showed "Cannot show d3d11 pictures". Needs a Direct3D 11 display.
 #[cfg(windows)]
 #[test]
