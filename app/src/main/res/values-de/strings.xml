@@ -1108,7 +1108,7 @@
     <string name="summary_reset_vendor_key_hangs">Nach früherem Hänger übersprungen: %1$s. Zum Zurücksetzen und erneuten Testen im nächsten Stream wählen.</string>
     <string name="toast_vendor_key_hangs_reset">Decoder-Low-Latency-Parameter werden beim nächsten Stream erneut getestet</string>
     <string name="title_mtk_low_latency_mode">MediaTek-Decoder-Tuning</string>
-    <string name="summary_mtk_low_latency_mode">Automatisch nutzt die Standard-MediaTek-Voreinstellung. Boost fügt zusätzliche Low-Latency-Parameter und Priorität 0 hinzu, was die Latenz senken oder manche Decoder blockieren kann; Aus überspringt die Voreinstellung.</string>
+    <string name="summary_mtk_low_latency_mode">Automatisch nutzt auf MediaTek-TV-Decodern den Android-Low-Latency-Modus mit Echtzeit-Priorität und auf Mobilgeräten die Standard-MediaTek-Voreinstellung. Boost fügt zusätzliche Low-Latency-Parameter und Priorität 0 hinzu, was die Latenz senken oder manche Decoder blockieren kann; Aus überspringt die Voreinstellung.</string>
     <string name="mtk_low_latency_auto">Automatisch</string>
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Aus</string>

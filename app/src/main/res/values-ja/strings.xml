@@ -1106,7 +1106,7 @@
     <string name="summary_reset_vendor_key_hangs">以前のハング後に省略: %1$s。選択するとクリアされ、次のストリームで再試行します。</string>
     <string name="toast_vendor_key_hangs_reset">次のストリームでデコーダー低遅延キーを再試行します</string>
     <string name="title_mtk_low_latency_mode">MediaTek デコーダー調整</string>
-    <string name="summary_mtk_low_latency_mode">自動は標準の MediaTek プリセットを維持します。ブーストは追加の低遅延キーと優先度 0 を有効化し、遅延をさらに減らせる一方、一部のデコーダーでは停止する場合があります。オフはプリセットを省略します。</string>
+    <string name="summary_mtk_low_latency_mode">自動は MediaTek TV デコーダーでは Android 低遅延モードとリアルタイム優先度を使用し、モバイル端末では標準の MediaTek プリセットを維持します。ブーストは追加の低遅延キーと優先度 0 を有効化し、遅延をさらに減らせる一方、一部のデコーダーでは停止する場合があります。オフはプリセットを省略します。</string>
     <string name="mtk_low_latency_auto">自動</string>
     <string name="mtk_low_latency_boost">ブースト</string>
     <string name="mtk_low_latency_off">オフ</string>

@@ -1108,7 +1108,7 @@
     <string name="summary_reset_vendor_key_hangs">Omitido tras un bloqueo previo: %1$s. Selecciona para borrar y volver a probar en la próxima transmisión.</string>
     <string name="toast_vendor_key_hangs_reset">Las claves de baja latencia del decodificador se volverán a probar en la próxima transmisión</string>
     <string name="title_mtk_low_latency_mode">Ajuste del decodificador MediaTek</string>
-    <string name="summary_mtk_low_latency_mode">Automático mantiene el ajuste estándar de MediaTek. Boost añade alias de baja latencia y prioridad 0, que pueden reducir más el retraso o bloquear algunos decodificadores; Desactivado omite el ajuste.</string>
+    <string name="summary_mtk_low_latency_mode">Automático usa el modo de baja latencia de Android con prioridad en tiempo real en decodificadores de TV MediaTek y mantiene el ajuste estándar de MediaTek en dispositivos móviles. Boost añade alias de baja latencia y prioridad 0, que pueden reducir más el retraso o bloquear algunos decodificadores; Desactivado omite el ajuste.</string>
     <string name="mtk_low_latency_auto">Automático</string>
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Desactivado</string>

@@ -1106,7 +1106,7 @@
     <string name="summary_reset_vendor_key_hangs">此前卡死后已跳过：%1$s。选择以清除并在下次串流时重试。</string>
     <string name="toast_vendor_key_hangs_reset">将在下次串流时重试解码器低延迟参数</string>
     <string name="title_mtk_low_latency_mode">MediaTek 解码器调优</string>
-    <string name="summary_mtk_low_latency_mode">自动保持标准 MediaTek 预设。增强会添加额外低延迟参数和优先级 0，可能进一步降低延迟，但也可能导致部分解码器卡死；关闭会跳过该预设。</string>
+    <string name="summary_mtk_low_latency_mode">自动在 MediaTek 电视解码器上使用带实时优先级的 Android 低延迟模式，在移动设备上保持标准 MediaTek 预设。增强会添加额外低延迟参数和优先级 0，可能进一步降低延迟，但也可能导致部分解码器卡死；关闭会跳过该预设。</string>
     <string name="mtk_low_latency_auto">自动</string>
     <string name="mtk_low_latency_boost">增强</string>
     <string name="mtk_low_latency_off">关闭</string>

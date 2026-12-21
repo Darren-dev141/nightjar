@@ -1163,7 +1163,7 @@
     <string name="summary_reset_vendor_key_hangs">Skipped after an earlier hang: %1$s. Select to clear and try again on the next stream.</string>
     <string name="toast_vendor_key_hangs_reset">Decoder low-latency keys will be retried on the next stream</string>
     <string name="title_mtk_low_latency_mode">MediaTek decoder tuning</string>
-    <string name="summary_mtk_low_latency_mode">Auto keeps the standard MediaTek low-latency preset. Boost adds extra low-latency aliases and priority 0, which may cut delay further or stall some decoders; Off skips the preset.</string>
+    <string name="summary_mtk_low_latency_mode">Auto uses Android low-latency mode with real-time priority on MediaTek TV decoders and keeps the standard MediaTek preset on mobile devices. Boost adds extra low-latency aliases and priority 0, which may cut delay further or stall some decoders; Off skips the preset.</string>
     <string name="mtk_low_latency_auto">Auto</string>
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Off</string>

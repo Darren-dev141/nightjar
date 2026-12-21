@@ -126,7 +126,7 @@ public final class DecoderBenchmark {
                             List<String> params = MediaCodecHelper.getIntegerVendorParameters(decoder.getName());
                             if (params != null) {
                                 editor.putString(VENDOR_KEYS_PREFIX + suffix,
-                                        String.join(",", VendorLowLatencyKeys.forSupported(decoder.getName(), params).keySet()));
+                                        String.join(",", VendorLowLatencyKeys.reportedCapabilities(decoder.getName(), params)));
                             }
                         }
                     } else {
@@ -308,7 +308,7 @@ public final class DecoderBenchmark {
         try (AssetFileDescriptor fd = context.getAssets().openFd(clip)) {
             extractor.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
             extractor.selectTrack(0);
-            MediaFormat format = extractor.getTrackFormat(0);
+            MediaFormat baseFormat = extractor.getTrackFormat(0);
             List<ByteBuffer> frames = new ArrayList<>();
             ByteBuffer sample = ByteBuffer.allocate(4 << 20);
             int size;
@@ -322,14 +322,26 @@ public final class DecoderBenchmark {
             }
             if (frames.isEmpty()) return 0;
 
-            MediaCodecHelper.setDecoderLowLatencyOptions(format, decoder, 0, true, vendorLowLatency, true,
-                    hevcLowLatencyMode, mtkLowLatencyMode, false);
             texture = new SurfaceTexture(false);
-            texture.setDefaultBufferSize(format.getInteger(MediaFormat.KEY_WIDTH), format.getInteger(MediaFormat.KEY_HEIGHT));
+            texture.setDefaultBufferSize(baseFormat.getInteger(MediaFormat.KEY_WIDTH), baseFormat.getInteger(MediaFormat.KEY_HEIGHT));
             surface = new Surface(texture);
-            codec = MediaCodec.createByCodecName(decoder.getName());
-            codec.configure(format, surface, null, 0);
-            codec.start();
+            for (int tryNumber = 0;; tryNumber++) {
+                MediaFormat format = new MediaFormat(baseFormat);
+                boolean newFormat = MediaCodecHelper.setDecoderLowLatencyOptions(format, decoder, tryNumber, true,
+                        vendorLowLatency, true, hevcLowLatencyMode, mtkLowLatencyMode, false);
+                codec = MediaCodec.createByCodecName(decoder.getName());
+                try {
+                    codec.configure(format, surface, null, 0);
+                    codec.start();
+                    break;
+                } catch (IllegalArgumentException | IllegalStateException e) {
+                    codec.release();
+                    codec = null;
+                    if (!newFormat) {
+                        throw e;
+                    }
+                }
+            }
 
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             List<Long> samples = new ArrayList<>();

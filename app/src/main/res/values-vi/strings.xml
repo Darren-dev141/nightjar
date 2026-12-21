@@ -1106,7 +1106,7 @@
     <string name="summary_reset_vendor_key_hangs">Đã bỏ qua sau lần treo trước: %1$s. Chọn để xóa và thử lại trong luồng tiếp theo.</string>
     <string name="toast_vendor_key_hangs_reset">Khóa độ trễ thấp của bộ giải mã sẽ được thử lại trong luồng tiếp theo</string>
     <string name="title_mtk_low_latency_mode">Tinh chỉnh bộ giải mã MediaTek</string>
-    <string name="summary_mtk_low_latency_mode">Tự động giữ cài đặt MediaTek tiêu chuẩn. Tăng cường thêm các khóa độ trễ thấp và mức ưu tiên 0, có thể giảm thêm độ trễ hoặc làm treo một số bộ giải mã; Tắt sẽ bỏ qua cài đặt này.</string>
+    <string name="summary_mtk_low_latency_mode">Tự động dùng chế độ độ trễ thấp Android với mức ưu tiên thời gian thực trên bộ giải mã TV MediaTek và giữ cài đặt MediaTek tiêu chuẩn trên thiết bị di động. Tăng cường thêm các khóa độ trễ thấp và mức ưu tiên 0, có thể giảm thêm độ trễ hoặc làm treo một số bộ giải mã; Tắt sẽ bỏ qua cài đặt này.</string>
     <string name="mtk_low_latency_auto">Tự động</string>
     <string name="mtk_low_latency_boost">Tăng cường</string>
     <string name="mtk_low_latency_off">Tắt</string>

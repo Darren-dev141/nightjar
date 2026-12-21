@@ -59,12 +59,20 @@ final class MediaCodecFramePresenter {
         }
     }
 
+    // MediaTek Codec2 TV decoders can report a stale limited-range pre-VUI output format before
+    // propagating the bitstream's full-range VUI (~40 ms / 1-3 frames later). Wait a short bounded
+    // number of decoded frames before switching to Vulkan.
+    static final int MEDIATEK_FULL_RANGE_CONFIRM_FRAMES = 5;
+
     private volatile PacingPolicyCache pacingPolicyCache;
     private volatile DropQueuedCache dropQueuedCache;
     private volatile boolean streamOverridesResolved;
     private volatile boolean cachedImmediateReleaseActive;
     private volatile boolean cachedImmediateReleaseZero;
     private volatile boolean cachedFastVsyncEnabled;
+    private volatile String fullRangeDeferredReason;
+    private volatile boolean fullRangeDeferralUsed;
+    private volatile int fullRangeConfirmAtFrame;
     private boolean nanoPacerActive;
     private boolean lastResidencyShouldDrop;
 
@@ -162,6 +170,12 @@ final class MediaCodecFramePresenter {
         }
     }
 
+    void resetFullRangeDeferral() {
+        fullRangeDeferredReason = null;
+        fullRangeDeferralUsed = false;
+        fullRangeConfirmAtFrame = 0;
+    }
+
     int handleDecodedOutput(int outIndex, long workStartNs, BufferInfo info, long outputDrainStartNs) {
         noteDecoderOutput(outIndex, info.presentationTimeUs, workStartNs);
         long ptsUs = info.presentationTimeUs;
@@ -195,6 +209,12 @@ final class MediaCodecFramePresenter {
                 queueOutputForDisplay(outIndex, ptsUs);
             }
         }
+        // Confirm deferred MediaTek full-range fallback only after releasing/queuing the current
+        // output buffer so a codec query error cannot leak outIndex, and after any drained outputs
+        // have incremented numFramesOut.
+        if (fullRangeDeferredReason != null && r.numFramesOut >= fullRangeConfirmAtFrame) {
+            confirmDeferredFullRangeFallback();
+        }
         return outIndex;
     }
 
@@ -208,20 +228,103 @@ final class MediaCodecFramePresenter {
         LimeLog.info("New output format: " + r.outputFormat);
         MediaCodecHdrControl.checkOutputHdr10Plus(r, format);
         r.vulkanHelper.checkUpscalingOutputFormat();
-        checkFullRangeOutputFormat();
+        checkFullRangeOutputFormat(true, null);
         r.reconfigure.updateShownSize();
     }
 
-    private void checkFullRangeOutputFormat() {
-        if (r.fullRangeFallbackAttempted || r.vulkanHandedBack || r.vulkanRenderer != null || r.wantVulkan) return;
+    private static boolean hasColorMetadata(MediaFormat format) {
+        return format != null && (format.containsKey(MediaFormat.KEY_COLOR_RANGE)
+                || format.containsKey(MediaFormat.KEY_COLOR_STANDARD)
+                || format.containsKey(MediaFormat.KEY_COLOR_TRANSFER));
+    }
+
+    private static boolean isExplicitFullRange(MediaFormat format) {
+        return format != null && format.containsKey(MediaFormat.KEY_COLOR_RANGE)
+                && format.getInteger(MediaFormat.KEY_COLOR_RANGE) == MediaFormat.COLOR_RANGE_FULL;
+    }
+
+    void confirmDeferredFullRangeFallback() {
+        String priorReason = fullRangeDeferredReason;
+        if (priorReason == null) return;
+        fullRangeDeferredReason = null;
+        if (r.fullRangeFallbackAttempted || r.vulkanHandedBack || r.vulkanRenderer != null || r.wantVulkan) {
+            return;
+        }
+        MediaCodec decoder = r.videoDecoder;
+        if (decoder != null) {
+            MediaFormat latest = null;
+            try {
+                latest = decoder.getOutputFormat();
+            } catch (MediaCodec.CodecException e) {
+                if (e.isTransient()) {
+                    LimeLog.warning("Transient error reading MediaTek output format for full-range check; keeping prior format: " + e);
+                } else {
+                    throw e;
+                }
+            }
+            if (hasColorMetadata(latest)) {
+                r.outputFormat = latest;
+                LimeLog.info("Confirmed MediaTek output format after " + MEDIATEK_FULL_RANGE_CONFIRM_FRAMES +
+                        " frames: " + latest);
+            }
+        }
+        checkFullRangeOutputFormat(false, priorReason);
+    }
+
+    private void checkFullRangeOutputFormat(boolean fromFormatChange, String priorDeferredReason) {
+        if (r.fullRangeFallbackAttempted || r.vulkanHandedBack || r.vulkanRenderer != null || r.wantVulkan) {
+            fullRangeDeferredReason = null;
+            return;
+        }
+        boolean fullRangeWanted = r.getPreferredColorRange() == MoonBridge.COLOR_RANGE_FULL;
         boolean hdr = r.currentHdrMode != null ? r.currentHdrMode : r.codecSelector.assumesHdr();
-        String reason = FullRangePolicy.outputFallbackReason(r.getPreferredColorRange() == MoonBridge.COLOR_RANGE_FULL,
-                hdr, r.dolbyVisionActive, r.packing != null, (r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0,
-                r.outputFormat);
-        if (reason == null) return;
+        boolean excluded = !fullRangeWanted || hdr || r.dolbyVisionActive || r.packing != null
+                || (r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0;
+        if (excluded) {
+            if (hdr || r.dolbyVisionActive) {
+                fullRangeDeferralUsed = false;
+            }
+            fullRangeDeferredReason = null;
+            return;
+        }
+        String reason = FullRangePolicy.outputFallbackReason(true, false, false, false, false, r.outputFormat);
+        String decoderName = r.telemetry.decoderName();
+        if (reason == null) {
+            if (isExplicitFullRange(r.outputFormat)) {
+                if (priorDeferredReason != null || fullRangeDeferredReason != null) {
+                    fullRangeDeferredReason = null;
+                    LimeLog.info("Decoder " + decoderName +
+                            " updated output format to full color range; keeping direct output");
+                }
+                return;
+            }
+            if (priorDeferredReason != null) {
+                // An aspectless confirmation format is not proof of full range; preserve the
+                // initial limited/omitted mismatch instead of silently dropping it.
+                reason = priorDeferredReason;
+            } else {
+                // During the grace window, an aspectless intermediate format change neither
+                // confirms full range nor discards the pending confirmation.
+                return;
+            }
+        }
+        if (fromFormatChange && MediaCodecHelper.isMediaTekDecoder(decoderName) && !fullRangeDeferralUsed) {
+            fullRangeDeferralUsed = true;
+            fullRangeDeferredReason = reason;
+            fullRangeConfirmAtFrame = r.numFramesOut + MEDIATEK_FULL_RANGE_CONFIRM_FRAMES;
+            LimeLog.info("Decoder " + decoderName + " " + reason +
+                    " on initial output format; re-checking after " +
+                    MEDIATEK_FULL_RANGE_CONFIRM_FRAMES + " decoded frames");
+            return;
+        }
+        if (fromFormatChange && fullRangeDeferredReason != null && r.numFramesOut < fullRangeConfirmAtFrame) {
+            fullRangeDeferredReason = reason;
+            return;
+        }
+        fullRangeDeferredReason = null;
         r.fullRangeFallbackAttempted = true;
         if (!FullRangePolicy.canUseVulkan(Build.VERSION.SDK_INT, VulkanRendererBridge::isSupported)) {
-            LimeLog.warning("Decoder " + r.telemetry.decoderName() + " " + reason + "; Vulkan renderer is unavailable, keeping direct output");
+            LimeLog.warning("Decoder " + decoderName + " " + reason + "; Vulkan renderer is unavailable, keeping direct output");
             r.vulkanHelper.notifyFullRange(R.string.full_range_vulkan_unavailable);
             return;
         }
@@ -231,7 +334,7 @@ final class MediaCodecFramePresenter {
             r.fullRangeVulkanPending = true;
             r.fullRangeVulkanActive = false;
             r.codecRecoveryAttempts = 0;
-            LimeLog.warning("Decoder " + r.telemetry.decoderName() + " " + reason + "; switching this stream to the Vulkan renderer");
+            LimeLog.warning("Decoder " + decoderName + " " + reason + "; switching this stream to the Vulkan renderer");
             r.session.requestRestart("full color range on Vulkan");
         }
     }

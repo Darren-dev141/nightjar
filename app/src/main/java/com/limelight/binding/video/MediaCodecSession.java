@@ -295,6 +295,7 @@ final class MediaCodecSession {
         r.decodeLoop.clearCsdOnConfigure();
         r.compositorWatch.resetWindow();
         r.nanoPacer.reset();
+        r.framePresenter.resetFullRangeDeferral();
 
         try {
             setFrameRenderedListener();

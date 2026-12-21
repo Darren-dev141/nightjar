@@ -1112,7 +1112,7 @@
     <string name="summary_reset_vendor_key_hangs">Пропущено после зависания: %1$s. Выберите, чтобы сбросить и повторить при следующем запуске.</string>
     <string name="toast_vendor_key_hangs_reset">Ключи низкой задержки декодера будут повторно применены при следующем запуске</string>
     <string name="title_mtk_low_latency_mode">Настройка декодера MediaTek</string>
-    <string name="summary_mtk_low_latency_mode">Авто использует стандартный профиль MediaTek. Усиление добавляет дополнительные ключи низкой задержки и приоритет 0, что может снизить задержку или повесить часть декодеров; Выкл. пропускает профиль.</string>
+    <string name="summary_mtk_low_latency_mode">Авто использует режим низкой задержки Android с приоритетом реального времени на ТВ-декодерах MediaTek и стандартный профиль MediaTek на мобильных устройствах. Усиление добавляет дополнительные ключи низкой задержки и приоритет 0, что может снизить задержку или повесить часть декодеров; Выкл. пропускает профиль.</string>
     <string name="mtk_low_latency_auto">Авто</string>
     <string name="mtk_low_latency_boost">Усиление</string>
     <string name="mtk_low_latency_off">Выкл.</string>
