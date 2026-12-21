@@ -1508,6 +1508,7 @@ jobs:
             fastlane/metadata/android/en-US/changelogs
             scripts/extract_release_notes.py
             scripts/gen_flatpak_repo_meta.py
+            scripts/gen_ios_source.py
           sparse-checkout-cone-mode: false
       - name: Fetch the desktop packages
         if: needs.preflight.outputs.promote_run == ''
@@ -1907,6 +1908,15 @@ jobs:
           path: provenance/provenance.json
           retention-days: 7
           if-no-files-found: error
+      - name: Generate the stable iOS update source
+        if: ${{ !contains(env.VERSION, '-') }}
+        run: |
+          ipa="ios/nightjar-ios-${VERSION}-arm64.ipa"
+          # An explicitly incomplete release may omit the IPA.
+          if [[ -s "$ipa" ]]; then
+            python3 scripts/gen_ios_source.py --ipa "$ipa" --version "$VERSION" \
+              --repository "$GITHUB_REPOSITORY" --out nightjar-source.json
+          fi
       - name: Generate nightjar.flatpakref
         env:
           PAGES_BASE_URL: https://ramazankara.github.io/nightjar
@@ -1956,8 +1966,10 @@ jobs:
             --signing-note "$SIGNING_NOTE" \
             --out release-notes.md
           cp desktop/nightjar-desktop-* android/* webos/*.ipk flatpak-meta/nightjar.flatpakref out/
-          if compgen -G "ios/nightjar-ios-*.ipa" > /dev/null; then
-            cp ios/nightjar-ios-*.ipa out/
+          ipa="ios/nightjar-ios-${VERSION}-arm64.ipa"
+          if [[ -s "$ipa" ]]; then
+            cp "$ipa" out/
+            if [[ $VERSION != *-* ]]; then cp nightjar-source.json out/; fi
           fi
           (cd out && sha256sum nightjar-* nightjar.apk nightjar.flatpakref com.butterpollo.nightjar_*.ipk >"SHA256SUMS-$VERSION.txt")
           flags=()
