@@ -135,14 +135,24 @@ impl Service {
     ) -> Result<&'a Self, LinkAddOutcome> {
         // An unpaired sibling may have copied the same certificate. Its
         // established endpoint still belongs to it, without inheriting a pin.
-        let mut same_pin = services.iter().filter(|s| s.cert == self.cert);
+        // A port-only migration can still be attributed to a unique pin. If
+        // the PC moved as well, a sibling without a pin is also a candidate.
+        let ambiguous = services.iter().any(|s| {
+            s != self
+                && (s.cert == self.cert
+                    || (s.cert.is_none()
+                        && !s
+                            .primary
+                            .as_ref()
+                            .is_some_and(|ep| same_address(&ep.address, &probe.address))))
+        });
         let mut matches = services
             .iter()
             .filter(|s| s.cert.is_none() || s.cert == self.cert)
             .filter(|s| s.established_route(probe));
         match (matches.next(), matches.next()) {
             (Some(only), None) => Ok(only),
-            (None, _) if same_pin.nth(1).is_none() => Ok(self),
+            (None, _) if !ambiguous => Ok(self),
             _ => Err(LinkAddOutcome::CertificateMismatch),
         }
     }
@@ -306,6 +316,12 @@ impl HostManager {
                     if service.cert.is_none() {
                         return Ok((service.key.clone(), discovery.clone()));
                     }
+                    // A distinct live service can share a certificate while
+                    // refusing this client. It starts as an unpaired sibling.
+                    if distinct(service) {
+                        split = true;
+                        continue;
+                    }
                     // A client refused by its pinned host may start re-pairing
                     // through a matching link. Never accept HTTP pairing claims.
                     if win.path == InfoPath::Refused {
@@ -313,12 +329,6 @@ impl HostManager {
                             return Err(LinkAddOutcome::CertificateMismatch);
                         }
                         win.should_clear_cert = true;
-                    }
-                    // Two installations may share both ID and certificate. Keep
-                    // the original pairing on its still-live HTTPS endpoint.
-                    if distinct(service) {
-                        split = true;
-                        continue;
                     }
                     return Ok((service.key.clone(), win));
                 }

@@ -55,6 +55,15 @@ fn tls_replies<const N: usize>(
     replies: [Option<&'static str>; N],
     status: &'static str,
 ) -> (u16, std::thread::JoinHandle<()>) {
+    tls_pair_status(other, replies, status, true)
+}
+
+fn tls_pair_status<const N: usize>(
+    other: crate::http::ClientIdentity,
+    replies: [Option<&'static str>; N],
+    status: &'static str,
+    paired: bool,
+) -> (u16, std::thread::JoinHandle<()>) {
     let (tls, endpoint) = service();
     let port = endpoint.shared.http_port;
     let config = Arc::new(
@@ -81,7 +90,10 @@ fn tls_replies<const N: usize>(
                 continue;
             };
             request.unwrap();
-            let body = xml(id, "Verified", port);
+            let mut body = xml(id, "Verified", port);
+            if !paired {
+                body = body.replace("<PairStatus>1", "<PairStatus>0");
+            }
             write!(
                 stream,
                 "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -505,7 +517,7 @@ fn malformed_saved_pin_blocks_plaintext_polls() {
 
 #[test]
 fn copied_pin_splits_only_when_both_https_services_are_live_and_distinct() {
-    for separate in [false, true] {
+    for (separate, refused) in [(false, false), (true, false), (true, true)] {
         let dir = temp_dir(if separate { "copied-pin" } else { "shared-pin" });
         let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
         let (a, mut first) = service();
@@ -514,7 +526,9 @@ fn copied_pin_splits_only_when_both_https_services_are_live_and_distinct() {
         first.shared.server_certificate = Some(fixture_other().certificate_pem().into());
         mgr.upsert_tuple(first.clone());
 
-        let (new_port, new_tls) = if separate {
+        let (new_port, new_tls) = if refused {
+            tls_replies(fixture_other(), [Some("pc")], "401 Unauthorized")
+        } else if separate {
             tls_service(fixture_other(), [Some("pc")])
         } else {
             tls_service(fixture_other(), [Some("pc"); 2])
@@ -523,6 +537,7 @@ fn copied_pin_splits_only_when_both_https_services_are_live_and_distinct() {
         let old_port = old_tls.as_ref().map_or(new_port, |(port, _)| *port);
         let old = serve(&a, xml("pc", "Original", old_port));
         let new = serve(&b, xml("pc", "Discovery", new_port));
+        let fallback = refused.then(|| serve(&b, xml("pc", "Discovery", new_port)));
         let found = mgr.add_computer_blocking(second.clone()).unwrap();
         if separate {
             assert_eq!(
@@ -539,6 +554,9 @@ fn copied_pin_splits_only_when_both_https_services_are_live_and_distinct() {
         old.join().unwrap();
         new.join().unwrap();
         new_tls.join().unwrap();
+        if let Some(thread) = fallback {
+            thread.join().unwrap();
+        }
         if let Some((_, tls)) = old_tls {
             tls.join().unwrap();
         }
@@ -702,6 +720,19 @@ fn rediscover_unpaired_sibling(
     second.local_endpoint = EndpointSlot::new("192.0.2.1", moved.shared.http_port);
     mgr.upsert_tuple(second);
     mgr.rename_computer(&key, Some("Unpaired")).unwrap();
+
+    if status == "200 OK" && reply.is_some() {
+        // Address and port both changed. An unpaired response under a copied
+        // certificate cannot revoke the saved PC or replace its routes.
+        let (unknown, ambiguous) = service();
+        let (port, tls) = tls_pair_status(fixture_other(), [Some("pc")], "200 OK", false);
+        let server = serve(&unknown, xml("pc", "Ambiguous", port));
+        let before = mgr.snapshots();
+        assert!(mgr.add_computer_blocking(ambiguous).is_none());
+        assert_eq!(mgr.snapshots(), before);
+        server.join().unwrap();
+        tls.join().unwrap();
+    }
 
     let (port, tls) = tls_replies(identity, [reply], status);
     let server = serve(&b, xml("pc", "Moved", port));
