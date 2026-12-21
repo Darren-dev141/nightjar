@@ -1260,16 +1260,13 @@
             android:entries="@array/mtk_low_latency_mode_names"
             android:entryValues="@array/mtk_low_latency_mode_values"
             android:defaultValue="auto" />
-        <com.limelight.preferences.MaterialSwitchPreference
-            android:key="checkbox_immediate_release"
-            android:title="@string/title_immediate_release"
-            android:dialogMessage="@string/summary_immediate_release"
-            android:defaultValue="false" />
-        <com.limelight.preferences.MaterialSwitchPreference
-            android:key="checkbox_fast_vsync"
-            android:title="@string/title_fast_vsync"
-            android:dialogMessage="@string/summary_fast_vsync"
-            android:defaultValue="false" />
+        <com.limelight.preferences.MaterialListPreference
+            android:key="list_low_latency_release_mode"
+            android:title="@string/title_low_latency_release_mode"
+            android:dialogMessage="@string/summary_low_latency_release_mode"
+            android:entries="@array/low_latency_release_mode_names"
+            android:entryValues="@array/low_latency_release_mode_values"
+            android:defaultValue="standard" />
         <Preference
             android:key="reset_vendor_key_hangs"
             android:title="@string/title_reset_vendor_key_hangs"

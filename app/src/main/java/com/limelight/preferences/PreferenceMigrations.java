@@ -79,6 +79,7 @@ final class PreferenceMigrations {
                 .remove(FRAME_PACING_PREF_STRING)
                 .remove(FRACTIONAL_VSYNC_PREF_STRING)
                 .remove(PHASE_LOCK_PREF_STRING)
+                .remove(PreferenceConfiguration.LOW_LATENCY_RELEASE_MODE_PREF_STRING)
                 .remove(REDUCE_REFRESH_RATE_PREF_STRING)
                 .remove(HEVC_LOW_LATENCY_MODE_PREF_STRING)
                 .remove(DISABLE_HEVC_LOW_LATENCY_PREF_STRING)
@@ -180,6 +181,28 @@ final class PreferenceMigrations {
     static void migratePacked444ToYuv444(SharedPreferences prefs) {
         if (prefs.getBoolean(PACKED_444_PREF_STRING, false) && !prefs.getBoolean(YUV444_PREF_STRING, false)) {
             prefs.edit().putBoolean(YUV444_PREF_STRING, true).apply();
+        }
+    }
+
+    /**
+     * Migrates pre-release {@code checkbox_immediate_release} / {@code checkbox_fast_vsync}
+     * booleans into the unified {@code list_low_latency_release_mode} enum before retired-key
+     * cleanup, preserving Immediate-over-Fast-V-Sync precedence when both were enabled.
+     */
+    static void migrateLowLatencyReleaseMode(SharedPreferences prefs) {
+        boolean hasImmediate = prefs.contains("checkbox_immediate_release");
+        boolean hasFastVsync = prefs.contains("checkbox_fast_vsync");
+        if (!hasImmediate && !hasFastVsync) {
+            return;
+        }
+        if (!prefs.contains(PreferenceConfiguration.LOW_LATENCY_RELEASE_MODE_PREF_STRING)) {
+            boolean immediate = hasImmediate && prefs.getBoolean("checkbox_immediate_release", false);
+            boolean fastVsync = hasFastVsync && prefs.getBoolean("checkbox_fast_vsync", false);
+            if (immediate) {
+                prefs.edit().putString(PreferenceConfiguration.LOW_LATENCY_RELEASE_MODE_PREF_STRING, "immediate").apply();
+            } else if (fastVsync) {
+                prefs.edit().putString(PreferenceConfiguration.LOW_LATENCY_RELEASE_MODE_PREF_STRING, "fast_vsync").apply();
+            }
         }
     }
 

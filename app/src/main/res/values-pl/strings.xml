@@ -1116,8 +1116,11 @@
     <string name="mtk_low_latency_auto">Auto</string>
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Wył.</string>
-    <string name="title_immediate_release">Natychmiastowe wyświetlanie klatek</string>
-    <string name="summary_immediate_release">Dotyczy bezpośredniego wyjścia o najniższym opóźnieniu bez korekty A/V Bluetooth i ma pierwszeństwo przed Szybkim V-Sync. Wyświetla zdekodowane klatki natychmiast bez znacznika czasu V-Sync. Zmniejsza opóźnienie na części telewizorów, ale może powodować szarpanie lub wyłączyć powiadomienia wyświetlania.</string>
-    <string name="title_fast_vsync">Szybki V-Sync</string>
-    <string name="summary_fast_vsync">Dotyczy bezpośredniego wyjścia o najniższym opóźnieniu, gdy FPS strumienia zgadza się z ekranem. Używa pętli kooperacyjnej zamiast Choreographer do stabilizacji ruchu i opróżniania kolejki, kosztem nieco większego obciążenia CPU i do dwóch klatek opóźnienia.</string>
+    <string name="title_low_latency_release_mode">Metoda wydawania klatek (najniższe opóźnienie)</string>
+    <string name="summary_low_latency_release_mode">Dotyczy bezpośredniego wyjścia z najniższym opóźnieniem (bez VRR, Vulkan, PyroWave i skalowania). Zgodnie z taktowaniem PC planuje klatki według zegara hosta; Szybki V-Sync stabilizuje strumienie 1:1; Natychmiastowo pomija znaczniki V-Sync bez przesunięcia A/V Bluetooth.</string>
+    <string name="low_latency_release_standard">Standardowa (Zalecana)</string>
+    <string name="low_latency_release_host_timing">Zgodnie z taktowaniem PC</string>
+    <string name="low_latency_release_fast_vsync">Szybki V-Sync</string>
+    <string name="low_latency_release_immediate">Natychmiastowo</string>
+    <string name="tag_unused_fast_vsync_rate">Wymaga zgodnej częstotliwości strumienia i ekranu</string>
 </resources>

@@ -252,17 +252,19 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public static final int MTK_LOW_LATENCY_AUTO = 0;
     public static final int MTK_LOW_LATENCY_BOOST = 1;
     public static final int MTK_LOW_LATENCY_OFF = 2;
-    public static final String IMMEDIATE_RELEASE_PREF_STRING = "checkbox_immediate_release";
-    public static final String FAST_VSYNC_PREF_STRING = "checkbox_fast_vsync";
+    /** Lowest-latency direct frame release method ({@code list_low_latency_release_mode}). */
+    public static final String LOW_LATENCY_RELEASE_MODE_PREF_STRING = "list_low_latency_release_mode";
+    public static final int LOW_LATENCY_RELEASE_STANDARD = 0;
+    public static final int LOW_LATENCY_RELEASE_HOST_TIMING = 1;
+    public static final int LOW_LATENCY_RELEASE_FAST_VSYNC = 2;
+    public static final int LOW_LATENCY_RELEASE_IMMEDIATE = 3;
 
     /** Auto or On while {@link #disableHevcLowLatency} is false; use {@link #hevcLowLatency()}. */
     public int hevcLowLatencyMode;
     /** MediaTek tuning profile ({@link #MTK_LOW_LATENCY_AUTO}, BOOST, or OFF). */
     public int mtkLowLatencyMode;
-    /** Opt-in GPU Raw immediate release ({@code releaseOutputBuffer(index, 0L)}). */
-    public boolean immediateRelease;
-    /** Opt-in Fast V-Sync cooperative pacing loop ({@code NanoPacer}). */
-    public boolean fastVsync;
+    /** Lowest-latency direct output release method ({@link #LOW_LATENCY_RELEASE_STANDARD} by default). */
+    public int lowLatencyReleaseMode = LOW_LATENCY_RELEASE_STANDARD;
     public boolean phonePerformanceHints;
     public String decoderCpuWarmup = "off";
     public boolean fractionalVsync;
@@ -624,6 +626,19 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
         if ("boost".equals(value)) return MTK_LOW_LATENCY_BOOST;
         if ("off".equals(value)) return MTK_LOW_LATENCY_OFF;
         return MTK_LOW_LATENCY_AUTO;
+    }
+
+    /** Parses the stored {@code list_low_latency_release_mode} string value. */
+    public static int parseLowLatencyReleaseMode(String value) {
+        if ("host_timing".equals(value)) return LOW_LATENCY_RELEASE_HOST_TIMING;
+        if ("fast_vsync".equals(value)) return LOW_LATENCY_RELEASE_FAST_VSYNC;
+        if ("immediate".equals(value)) return LOW_LATENCY_RELEASE_IMMEDIATE;
+        return LOW_LATENCY_RELEASE_STANDARD;
+    }
+
+    /** Lowest-latency direct output release method: Standard by default. */
+    public static int readLowLatencyReleaseMode(SharedPreferences prefs) {
+        return parseLowLatencyReleaseMode(prefs.getString(LOW_LATENCY_RELEASE_MODE_PREF_STRING, "standard"));
     }
 
     /** The HEVC low-latency mode the decoder uses: Off whenever {@link #disableHevcLowLatency} says so. */

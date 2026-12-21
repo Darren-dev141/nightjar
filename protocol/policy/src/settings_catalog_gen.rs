@@ -4,7 +4,7 @@
 use std::ops::RangeInclusive;
 
 /// Total Android settings rows documented in `settings.toml`.
-pub const ANDROID_SETTING_COUNT: usize = 217;
+pub const ANDROID_SETTING_COUNT: usize = 216;
 /// Total Desktop `Settings` fields declared in `settings.toml`.
 pub const DESKTOP_SETTING_COUNT: usize = 175;
 
@@ -104,6 +104,8 @@ pub const ANDROID_RETIRED_KEYS: &[RetiredKey] = &[
     RetiredKey { key: "checkbox_enable_post_stream_toast", replacement: "" },
     RetiredKey { key: "checkbox_drop_late_frames", replacement: "" },
     RetiredKey { key: "checkbox_host_frame_times", replacement: "" },
+    RetiredKey { key: "checkbox_immediate_release", replacement: "list_low_latency_release_mode" },
+    RetiredKey { key: "checkbox_fast_vsync", replacement: "list_low_latency_release_mode" },
     RetiredKey { key: "checkbox_real_vrr", replacement: "checkbox_vrr" },
     RetiredKey { key: "checkbox_codec_low_latency", replacement: "" },
     RetiredKey { key: "checkbox_vendor_low_latency", replacement: "" },

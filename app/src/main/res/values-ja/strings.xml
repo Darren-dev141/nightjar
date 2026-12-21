@@ -1110,8 +1110,11 @@
     <string name="mtk_low_latency_auto">自動</string>
     <string name="mtk_low_latency_boost">ブースト</string>
     <string name="mtk_low_latency_off">オフ</string>
-    <string name="title_immediate_release">フレーム即時表示</string>
-    <string name="summary_immediate_release">Bluetooth A/V 同期オフセットなしの「最低遅延」ダイレクト出力に適用され、高速 V-Sync より優先されます。デコード済みフレームを V-Sync タイムスタンプなしで即座に表示します。一部のテレビで遅延を減らせますが、ジャダーや表示コールバックの停止が起きる場合があります。</string>
-    <string name="title_fast_vsync">高速 V-Sync</string>
-    <string name="summary_fast_vsync">ストリーム FPS が画面と一致するときの「最低遅延」ダイレクト出力に適用されます。Choreographer の代わりに協調ペーシングループでキューを排出しつつ動きを安定させ、CPU 負荷がわずかに増え最大 2 フレーム遅延します。</string>
+    <string name="title_low_latency_release_mode">最低遅延時の出力方式</string>
+    <string name="summary_low_latency_release_mode">VRR・Vulkan・PyroWave・アップスケール無効時の最低遅延ダイレクト出力に適用されます。「PCのフレームタイミングに従う」はホスト基準で表示グリッドに配置し、「高速 V-Sync」は1:1ストリームを協調ループで制御し、「即時」はBluetooth A/Vオフセット無効時にV-Sync時刻を省略します。</string>
+    <string name="low_latency_release_standard">標準（推奨）</string>
+    <string name="low_latency_release_host_timing">PCのフレームタイミングに従う</string>
+    <string name="low_latency_release_fast_vsync">高速 V-Sync</string>
+    <string name="low_latency_release_immediate">即時</string>
+    <string name="tag_unused_fast_vsync_rate">ストリームと画面のレート一致が必要</string>
 </resources>

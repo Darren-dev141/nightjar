@@ -650,8 +650,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 : (refreshRate > 0 ? refreshRate : prefs.fps) * 1000;
         boolean unlockedAboveRefresh = DisplayFrameRatePolicy.unlockedExceedsDisplayRefresh(
                 prefs.unlockFps, targetFpsMilliHz, reportedDisplayMaxHz);
+        boolean followPcFrameTiming = prefs.lowLatencyReleaseMode == PreferenceConfiguration.LOW_LATENCY_RELEASE_HOST_TIMING
+                && prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY
+                && !prefs.vrr && upscaler == null && vulkanRenderer == null;
         boolean hostFrameTimes = DisplayFrameRatePolicy.usesHostFrameTimes(
-                prefs.vrr, prefs.unlockFps, targetFpsMilliHz, reportedDisplayMaxHz);
+                prefs.vrr, prefs.unlockFps, targetFpsMilliHz, reportedDisplayMaxHz, followPcFrameTiming);
         // Preserve the probe and content-rate history across ordinary fixed-refresh changes.
         if (mediaClockConfigured && !this.hostFrameTimes && !hostFrameTimes) return;
         boolean adaptive;
@@ -664,6 +667,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             LimeLog.info(String.format(java.util.Locale.US,
                     "Unlock FPS (%.2f fps) exceeds reported display refresh (%.2f Hz); using PC frame times (adaptive jitter)",
                     targetFpsMilliHz / 1000.0, reportedDisplayMaxHz));
+        } else if (followPcFrameTiming) {
+            LimeLog.info("Lowest latency release method: following PC frame timing");
         }
         float clockMaxHz = hostFrameTimes ? Math.max(maxDisplayRefreshRate(), targetFpsMilliHz / 1000f) : 0;
         // Stop owns and joins the old probe. Never wait for it under the vsync monitor.

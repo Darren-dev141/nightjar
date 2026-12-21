@@ -1112,8 +1112,11 @@
     <string name="mtk_low_latency_auto">Automático</string>
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Desativado</string>
-    <string name="title_immediate_release">Liberação imediata de quadros</string>
-    <string name="summary_immediate_release">Aplica-se à saída direta de menor latência sem compensação A/V Bluetooth e tem precedência sobre V-Sync rápido. Libera os quadros decodificados imediatamente sem timestamp V-Sync. Reduz a espera em algumas TVs, mas pode causar engasgos ou desativar callbacks de exibição.</string>
-    <string name="title_fast_vsync">V-Sync rápido</string>
-    <string name="summary_fast_vsync">Aplica-se à saída direta de menor latência quando o FPS corresponde à tela. Usa um loop cooperativo em vez do Choreographer para estabilizar o movimento e esvaziar a fila, com um pouco mais de CPU e até dois quadros de atraso.</string>
+    <string name="title_low_latency_release_mode">Método de liberação em menor latência</string>
+    <string name="summary_low_latency_release_mode">Aplica-se à saída direta de menor latência (sem VRR, Vulkan, PyroWave e upscaling). Seguir ritmo de quadros do PC agenda pelo relógio do host; V-Sync rápido estabiliza fluxos 1:1; Imediato ignora timestamps V-Sync sem compensação A/V Bluetooth.</string>
+    <string name="low_latency_release_standard">Padrão (Recomendado)</string>
+    <string name="low_latency_release_host_timing">Seguir ritmo de quadros do PC</string>
+    <string name="low_latency_release_fast_vsync">V-Sync rápido</string>
+    <string name="low_latency_release_immediate">Imediato</string>
+    <string name="tag_unused_fast_vsync_rate">Requer taxa igual no stream e na tela</string>
 </resources>

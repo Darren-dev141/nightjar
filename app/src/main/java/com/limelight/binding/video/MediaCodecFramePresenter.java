@@ -145,8 +145,10 @@ final class MediaCodecFramePresenter {
 
     void resolveStreamOverrides() {
         String immediateOverride = MediaCodecHelper.debugProperty("immediate_release");
-        boolean prefImmediate = r.prefs != null && r.prefs.immediateRelease;
-        boolean prefFastVsync = r.prefs != null && r.prefs.fastVsync;
+        int releaseMode = r.prefs != null ? r.prefs.lowLatencyReleaseMode
+                : PreferenceConfiguration.LOW_LATENCY_RELEASE_STANDARD;
+        boolean prefImmediate = releaseMode == PreferenceConfiguration.LOW_LATENCY_RELEASE_IMMEDIATE;
+        boolean prefFastVsync = releaseMode == PreferenceConfiguration.LOW_LATENCY_RELEASE_FAST_VSYNC;
         cachedImmediateReleaseActive = "zero".equals(immediateOverride)
                 || "bool".equals(immediateOverride)
                 || (immediateOverride.isEmpty() && prefImmediate);

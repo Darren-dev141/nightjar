@@ -1110,8 +1110,11 @@
     <string name="mtk_low_latency_auto">自動</string>
     <string name="mtk_low_latency_boost">增強</string>
     <string name="mtk_low_latency_off">關閉</string>
-    <string name="title_immediate_release">影格即時輸出</string>
-    <string name="summary_immediate_release">僅適用於未啟用藍牙影音同步偏移的最低延遲直出模式，且優先於快速 V-Sync。不附帶 V-Sync 時間戳記直接輸出已解碼影格。可在部分電視上降低等待延遲，但可能造成抖動或使顯示回呼失效。</string>
-    <string name="title_fast_vsync">快速 V-Sync</string>
-    <string name="summary_fast_vsync">適用於串流影格率與螢幕更新率相符時的最低延遲直出模式。使用協作式節拍迴圈取代 Choreographer 來清空積壓影格並穩定畫面，會略微增加 CPU 喚醒並帶來最多兩影格延遲。</string>
+    <string name="title_low_latency_release_mode">最低延遲輸出方式</string>
+    <string name="summary_low_latency_release_mode">僅適用於關閉 VRR、Vulkan、PyroWave 與升頻時的最低延遲直出模式。「跟隨 PC 影格時序」依主機時鐘排程至顯示格線；「快速 V-Sync」在 1:1 串流下以協作迴圈穩影格；「即時輸出」於未啟用藍牙影音偏移時略過 V-Sync 時間戳記。</string>
+    <string name="low_latency_release_standard">標準（建議）</string>
+    <string name="low_latency_release_host_timing">跟隨 PC 影格時序</string>
+    <string name="low_latency_release_fast_vsync">快速 V-Sync</string>
+    <string name="low_latency_release_immediate">即時輸出</string>
+    <string name="tag_unused_fast_vsync_rate">需要串流影格率與螢幕更新率一致</string>
 </resources>

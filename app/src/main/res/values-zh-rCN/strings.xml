@@ -1110,8 +1110,11 @@
     <string name="mtk_low_latency_auto">自动</string>
     <string name="mtk_low_latency_boost">增强</string>
     <string name="mtk_low_latency_off">关闭</string>
-    <string name="title_immediate_release">帧即时输出</string>
-    <string name="summary_immediate_release">仅适用于未启用蓝牙音画同步偏移的最低延迟直出模式，且优先于快速 V-Sync。不附带 V-Sync 时间戳直接输出已解码帧。可在部分电视上降低等待延迟，但可能引起抖动或使显示回调失效。</string>
-    <string name="title_fast_vsync">快速 V-Sync</string>
-    <string name="summary_fast_vsync">适用于串流帧率与屏幕刷新率匹配时的最低延迟直出模式。使用协作式节拍循环代替 Choreographer 来清空积压帧并稳住画面，会略微增加 CPU 唤醒并带来最多两帧延迟。</string>
+    <string name="title_low_latency_release_mode">最低延迟输出方式</string>
+    <string name="summary_low_latency_release_mode">仅适用于关闭 VRR、Vulkan、PyroWave 与超分辨率时的最低延迟直出模式。“跟随 PC 帧时序”按主机时钟排布到显示网格；“快速 V-Sync”在 1:1 串流下以协作循环稳帧；“即时输出”在未启用蓝牙音画偏移时跳过 V-Sync 时间戳。</string>
+    <string name="low_latency_release_standard">标准（推荐）</string>
+    <string name="low_latency_release_host_timing">跟随 PC 帧时序</string>
+    <string name="low_latency_release_fast_vsync">快速 V-Sync</string>
+    <string name="low_latency_release_immediate">即时输出</string>
+    <string name="tag_unused_fast_vsync_rate">需要串流帧率与屏幕刷新率一致</string>
 </resources>

@@ -199,7 +199,7 @@ final class MediaCodecVulkanHelper {
         r.fullRangeVulkanActive = false;
         vulkanForFrameWarp = false;
         if (frameWarp) declineFrameWarp(R.string.frame_warp_reason_renderer);
-        r.vulkanRenderer = null;
+        r.reconfigure.publishVulkanRenderer(null);
         if (vulkan != null) handedBackVulkan = vulkan;
         r.colorLut.onPresenterHandedBackToDirect();
         // Frame Warp chooses Vulkan unasked; only a user who asked for it hears it is unused.
@@ -546,7 +546,10 @@ final class MediaCodecVulkanHelper {
         if (r.upscaler != null) {
             boolean warp = r.upscaler.drawsFrameWarp();
             r.upscaler.close();
-            r.upscaler = null;
+            synchronized (r.reconfigure.vulkanRateLock) {
+                r.upscaler = null;
+                r.refreshHostFrameClockLocked();
+            }
             if (handoverToVulkan || r.stopping) {
                 return;
             }

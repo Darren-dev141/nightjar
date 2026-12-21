@@ -1110,8 +1110,11 @@
     <string name="mtk_low_latency_auto">자동</string>
     <string name="mtk_low_latency_boost">부스트</string>
     <string name="mtk_low_latency_off">끄기</string>
-    <string name="title_immediate_release">프레임 즉시 출력</string>
-    <string name="summary_immediate_release">블루투스 A/V 동기화 오프셋이 없는 최소 지연 직접 출력에 적용되며 빠른 V-Sync보다 우선합니다. 디코딩된 프레임을 V-Sync 타임스탬프 없이 즉시 출력합니다. 일부 TV에서 지연을 줄이지만 화면 떨림이나 표시 콜백 누락이 생길 수 있습니다.</string>
-    <string name="title_fast_vsync">빠른 V-Sync</string>
-    <string name="summary_fast_vsync">스트림 FPS가 화면 주사율과 맞을 때 최소 지연 직접 출력에 적용됩니다. Choreographer 대신 협력 페이싱 루프로 대기 프레임을 비우며 움직임을 안정화하고 CPU 사용과 최대 2프레임 지연이 늘 수 있습니다.</string>
+    <string name="title_low_latency_release_mode">최소 지연 출력 방식</string>
+    <string name="summary_low_latency_release_mode">VRR, Vulkan, PyroWave, 업스케일링이 꺼진 최소 지연 직접 출력에 적용됩니다. PC 프레임 타이밍 따르기는 호스트 시계 기준으로 화면 주기에 맞추며, 빠른 V-Sync는 1:1 스트림을 협력 루프로 제어하고, 즉시는 블루투스 A/V 오프셋이 없을 때 V-Sync 타임스탬프를 생략합니다.</string>
+    <string name="low_latency_release_standard">표준(권장)</string>
+    <string name="low_latency_release_host_timing">PC 프레임 타이밍 따르기</string>
+    <string name="low_latency_release_fast_vsync">빠른 V-Sync</string>
+    <string name="low_latency_release_immediate">즉시</string>
+    <string name="tag_unused_fast_vsync_rate">스트림과 화면 주사율 일치 필요</string>
 </resources>

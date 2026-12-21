@@ -1112,8 +1112,11 @@
     <string name="mtk_low_latency_auto">Auto</string>
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Désactivé</string>
-    <string name="title_immediate_release">Affichage immédiat des images</string>
-    <string name="summary_immediate_release">S\'applique à la sortie directe à latence minimale sans décalage A/V Bluetooth et prévaut sur V-Sync rapide. Affiche immédiatement les images décodées sans horodatage V-Sync. Réduit la latence sur certains téléviseurs, mais peut causer des saccades ou désactiver les retours d\'affichage.</string>
-    <string name="title_fast_vsync">V-Sync rapide</string>
-    <string name="summary_fast_vsync">S\'applique à la sortie directe à latence minimale lorsque les FPS correspondent à l\'écran. Utilise une boucle coopérative au lieu de Choreographer pour fluidifier l\'image et vider la file d\'attente, avec un léger surcroît CPU et jusqu\'à deux images de délai.</string>
+    <string name="title_low_latency_release_mode">Méthode d\'affichage en latence minimale</string>
+    <string name="summary_low_latency_release_mode">S\'applique à la sortie directe en latence minimale (sans VRR, Vulkan, PyroWave ni mise à l\'échelle). Suivre la cadence du PC planifie les images selon l\'horloge de l\'hôte ; V-Sync rapide cadence les flux 1:1 ; Immédiat ignore les horodatages V-Sync sans décalage A/V Bluetooth.</string>
+    <string name="low_latency_release_standard">Standard (Recommandé)</string>
+    <string name="low_latency_release_host_timing">Suivre la cadence du PC</string>
+    <string name="low_latency_release_fast_vsync">V-Sync rapide</string>
+    <string name="low_latency_release_immediate">Immédiat</string>
+    <string name="tag_unused_fast_vsync_rate">Nécessite des fréquences de flux et d\'écran identiques</string>
 </resources>

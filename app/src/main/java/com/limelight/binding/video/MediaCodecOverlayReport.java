@@ -109,11 +109,26 @@ final class MediaCodecOverlayReport {
                 (r.vulkanOutputs > 0 ? ", Vulkan renderer " + r.vulkanOutputs + " outputs" : "") +
                 // Fractional V-Sync, or Smoothest and the FPS limit at a whole multiple (smoothDisplayNs).
                 (r.heldAnchorRefreshes > 1 ? ", each frame held " + r.heldAnchorRefreshes + " refreshes" : "") +
+                describeLowLatencyReleaseMode(r) +
                 ", PC frame times " + describeHostFrameTimes(r) +
                 ", " + timedToScreen(r) +
                 ", ARR screen " + onOff(r.outputHasArrSupport) +
                 ", VRR " + onOff(r.prefs.vrr) +
                 ", vsync " + (refreshNs > 0 ? String.format(Locale.ROOT, "%.2f ms", refreshNs / 1e6) : "unknown");
+    }
+
+    private static String describeLowLatencyReleaseMode(MediaCodecDecoderRenderer r) {
+        if (r.prefs == null) return "";
+        switch (r.prefs.lowLatencyReleaseMode) {
+            case PreferenceConfiguration.LOW_LATENCY_RELEASE_HOST_TIMING:
+                return ", release method PC frame timing";
+            case PreferenceConfiguration.LOW_LATENCY_RELEASE_FAST_VSYNC:
+                return ", release method Fast V-Sync";
+            case PreferenceConfiguration.LOW_LATENCY_RELEASE_IMMEDIATE:
+                return ", release method immediate";
+            default:
+                return "";
+        }
     }
 
     private static String describeHostFrameTimes(MediaCodecDecoderRenderer r) {

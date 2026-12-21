@@ -300,6 +300,8 @@ public class SettingsCatalogGen {
             "checkbox_enable_post_stream_toast",
             "checkbox_drop_late_frames",
             "checkbox_host_frame_times",
+            "checkbox_immediate_release",
+            "checkbox_fast_vsync",
             "checkbox_real_vrr",
             "checkbox_codec_low_latency",
             "checkbox_vendor_low_latency",

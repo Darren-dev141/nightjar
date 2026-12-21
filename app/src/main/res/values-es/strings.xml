@@ -1112,8 +1112,11 @@
     <string name="mtk_low_latency_auto">Automático</string>
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Desactivado</string>
-    <string name="title_immediate_release">Entrega inmediata de fotogramas</string>
-    <string name="summary_immediate_release">Se aplica a la salida directa de menor latencia sin ajuste A/V de Bluetooth y prevalece sobre V-Sync rápido. Libera los fotogramas decodificados al instante sin marca de tiempo V-Sync. Reduce la espera en algunos televisores, pero puede añadir tirones o desactivar las notificaciones de renderizado.</string>
-    <string name="title_fast_vsync">V-Sync rápido</string>
-    <string name="summary_fast_vsync">Se aplica a la salida directa de menor latencia cuando los FPS coinciden con la pantalla. Usa un bucle cooperativo en lugar de Choreographer para estabilizar el movimiento y drenar fotogramas en cola, con algo más de CPU y hasta dos fotogramas de retraso.</string>
+    <string name="title_low_latency_release_mode">Método de entrega en latencia mínima</string>
+    <string name="summary_low_latency_release_mode">Se aplica a la salida directa de latencia mínima (sin VRR, Vulkan, PyroWave ni reescalado). Seguir ritmo de fotogramas del PC programa la entrega según el reloj del host; V-Sync rápido ajusta flujos 1:1 en un bucle cooperativo; Inmediato omite marcas V-Sync si el ajuste A/V Bluetooth está desactivado.</string>
+    <string name="low_latency_release_standard">Estándar (Recomendado)</string>
+    <string name="low_latency_release_host_timing">Seguir ritmo de fotogramas del PC</string>
+    <string name="low_latency_release_fast_vsync">V-Sync rápido</string>
+    <string name="low_latency_release_immediate">Inmediato</string>
+    <string name="tag_unused_fast_vsync_rate">Requiere la misma tasa en el stream y la pantalla</string>
 </resources>

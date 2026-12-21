@@ -108,6 +108,19 @@ public final class NanoPacer {
         }
     }
 
+    /**
+     * Whether {@code streamTargetFps} and {@code refreshRateHz} represent a valid 1:1 cadence
+     * (after snapping common broadcast rates such as 59.94 -> 60 Hz).
+     */
+    public static boolean matchesOneToOneRate(float streamTargetFps, float refreshRateHz) {
+        if (!(refreshRateHz > 1f && refreshRateHz < 1000f)
+                || !(streamTargetFps > 1f && streamTargetFps < 1000f)) {
+            return false;
+        }
+        return Math.abs(snapRefreshRateHz(refreshRateHz) - snapRefreshRateHz(streamTargetFps))
+                <= RATE_MATCH_TOLERANCE_HZ;
+    }
+
     /** Evaluates whether the stream is currently running steadily at a 1:1 display cadence. */
     public void updatePacingMode(boolean fastVsyncEnabled, float streamTargetFps, float refreshRateHz) {
         updatePacingModeAt(fastVsyncEnabled, streamTargetFps, refreshRateHz, nowNs());
@@ -115,17 +128,11 @@ public final class NanoPacer {
 
     void updatePacingModeAt(boolean fastVsyncEnabled, float streamTargetFps, float refreshRateHz, long nowNs) {
         synchronized (lock) {
-            if (!fastVsyncEnabled || !(refreshRateHz > 1f && refreshRateHz < 1000f)
-                    || !(streamTargetFps > 1f && streamTargetFps < 1000f)) {
+            if (!fastVsyncEnabled || !matchesOneToOneRate(streamTargetFps, refreshRateHz)) {
                 reset();
                 return;
             }
             float rr = snapRefreshRateHz(refreshRateHz);
-            float streamHz = snapRefreshRateHz(streamTargetFps);
-            if (Math.abs(rr - streamHz) > RATE_MATCH_TOLERANCE_HZ) {
-                reset();
-                return;
-            }
             // Use snapped rates for 1:1 eligibility, then pace at the exact negotiated fractional rate.
             float targetHz = streamTargetFps;
             long targetIntervalNs = Math.round(1_000_000_000d / targetHz);

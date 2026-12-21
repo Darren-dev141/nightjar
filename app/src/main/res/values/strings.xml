@@ -1167,8 +1167,11 @@
     <string name="mtk_low_latency_auto">Auto</string>
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Off</string>
-    <string name="title_immediate_release">Immediate frame release</string>
-    <string name="summary_immediate_release">Applies to Lowest latency direct output without Bluetooth A/V sync offset and overrides Fast V-Sync. Releases decoded frames immediately without a vsync timestamp. Lowers hold delay on some TVs, but may add judder or disable display-render callbacks.</string>
-    <string name="title_fast_vsync">Fast V-Sync</string>
-    <string name="summary_fast_vsync">Applies to Lowest latency direct output when stream FPS matches the display. Uses a cooperative pacing loop instead of Choreographer to steady motion and drain queued frames, with slightly more CPU wake and up to two frames of delay.</string>
+    <string name="title_low_latency_release_mode">Lowest-latency release method</string>
+    <string name="summary_low_latency_release_mode">Applies to Lowest latency direct output (VRR, Vulkan, PyroWave, and upscaling off). Follow PC frame timing schedules frames from the host clock onto the display grid; Fast V-Sync paces 1:1 streams in a cooperative loop; Immediate skips vsync timestamps when Bluetooth A/V sync offset is off.</string>
+    <string name="low_latency_release_standard">Standard (Recommended)</string>
+    <string name="low_latency_release_host_timing">Follow PC frame timing</string>
+    <string name="low_latency_release_fast_vsync">Fast V-Sync</string>
+    <string name="low_latency_release_immediate">Immediate</string>
+    <string name="tag_unused_fast_vsync_rate">Needs matching stream and display rate</string>
 </resources>

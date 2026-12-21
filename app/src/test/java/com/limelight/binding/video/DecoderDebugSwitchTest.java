@@ -262,4 +262,17 @@ public class DecoderDebugSwitchTest {
         assertFalse(MediaCodecCapabilities.supportsVideoMime(audio));
         assertTrue(MediaCodecCapabilities.supportsVideoMime(video));
     }
+
+    @Test
+    public void followPcFrameTimingEnablesHostFrameTimesWithoutVrrOrUnlock() {
+        assertFalse("Standard fixed-refresh 60 on 60 keeps hostFrameTimes off",
+                DisplayFrameRatePolicy.usesHostFrameTimes(false, false, 60_000, 60f, false));
+        assertTrue("Follow PC frame timing turns hostFrameTimes on for fixed-refresh 60 on 60",
+                DisplayFrameRatePolicy.usesHostFrameTimes(false, false, 60_000, 60f, true));
+        assertFalse("Fixed-refresh Follow PC frame timing keeps fixed-grid (non-adaptive) HostFrameClock",
+                DisplayFrameRatePolicy.hostClockAdaptive(false, false, 60_000, 60f));
+        assertTrue("Follow PC frame timing on Lowest latency routes into ScheduledRelease",
+                FramePacingPolicy.schedulesFrames(true,
+                        com.limelight.preferences.PreferenceConfiguration.FRAME_PACING_MIN_LATENCY));
+    }
 }

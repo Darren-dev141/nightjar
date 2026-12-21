@@ -9,6 +9,7 @@ import com.limelight.binding.audio.MicProcessing;
 import com.limelight.binding.video.DisplayFrameRatePolicy;
 import com.limelight.binding.video.DisplayModeChoice;
 import com.limelight.binding.video.FramePacingPolicy;
+import com.limelight.binding.video.NanoPacer;
 import com.limelight.binding.video.VideoRendererChoice;
 
 /**
@@ -19,6 +20,7 @@ import com.limelight.binding.video.VideoRendererChoice;
 final class SettingRules {
     static final String FRACTIONAL_VSYNC = PreferenceConfiguration.FRACTIONAL_VSYNC_PREF_STRING;
     static final String PHASE_LOCK = PreferenceConfiguration.PHASE_LOCK_PREF_STRING;
+    static final String LOW_LATENCY_RELEASE_MODE = PreferenceConfiguration.LOW_LATENCY_RELEASE_MODE_PREF_STRING;
     static final String FRAME_PACING = PreferenceConfiguration.FRAME_PACING_PREF_STRING;
     static final String ADAPTIVE_QUALITY = "adaptive_quality_mode";
     static final String ADAPTIVE_QUALITY_MIN_RESOLUTION = "adaptive_quality_min_resolution";
@@ -117,6 +119,10 @@ final class SettingRules {
                     return context.getString(R.string.tag_unused_with, StreamSettings.entryFor(context,
                             R.array.frame_pacing_choice_names, R.array.frame_pacing_choice_values, FramePacingChoice.read(prefs)));
                 }
+                int activeRelease = activeNonStandardReleaseMode(context, prefs);
+                if (activeRelease != PreferenceConfiguration.LOW_LATENCY_RELEASE_STANDARD) {
+                    return unusedWith(context, releaseModeTitleRes(activeRelease));
+                }
                 if (!prefs.getBoolean(PHASE_LOCK, PreferenceConfiguration.DEFAULT_PHASE_LOCK)) {
                     return context.getString(R.string.tag_unused_without, context.getString(R.string.title_phase_lock));
                 }
@@ -128,6 +134,29 @@ final class SettingRules {
                 if (pyroWaveChosen(prefs)) return context.getString(R.string.tag_unused_with, PYROWAVE);
                 if (!"off".equals(prefs.getString("upscaling_mode", "off"))) {
                     return unusedWith(context, R.string.title_upscaling);
+                }
+                int phaseRelease = activeNonStandardReleaseMode(context, prefs);
+                if (phaseRelease == PreferenceConfiguration.LOW_LATENCY_RELEASE_IMMEDIATE
+                        || phaseRelease == PreferenceConfiguration.LOW_LATENCY_RELEASE_FAST_VSYNC) {
+                    return unusedWith(context, releaseModeTitleRes(phaseRelease));
+                }
+                return null;
+            }
+            case LOW_LATENCY_RELEASE_MODE: {
+                int mode = PreferenceConfiguration.readLowLatencyReleaseMode(prefs);
+                if (mode == PreferenceConfiguration.LOW_LATENCY_RELEASE_STANDARD) return null;
+                if (vrrOn(context, prefs)) return unusedWith(context, R.string.title_vrr);
+                int releaseVulkan = vulkanPathTitle(prefs);
+                if (releaseVulkan != 0) return unusedWith(context, releaseVulkan);
+                if (pyroWaveChosen(prefs)) return context.getString(R.string.tag_unused_with, PYROWAVE);
+                if (!"off".equals(prefs.getString("upscaling_mode", "off"))) {
+                    return unusedWith(context, R.string.title_upscaling);
+                }
+                if (!FramePacingChoice.LATENCY.equals(FramePacingChoice.read(prefs))) {
+                    return context.getString(R.string.tag_unused_without, context.getString(R.string.pacing_latency));
+                }
+                if (mode == PreferenceConfiguration.LOW_LATENCY_RELEASE_FAST_VSYNC) {
+                    return fastVsyncRefreshReason(context, prefs);
                 }
                 return null;
             }
@@ -190,6 +219,61 @@ final class SettingRules {
         boolean switched = Math.abs(refreshHz - current.getRefreshRate()) > 0.01f;
         return context.getString(switched ? R.string.tag_unused_refresh_switched : R.string.tag_unused_refresh,
                 Math.round(refreshHz));
+    }
+
+    private static int activeNonStandardReleaseMode(Context context, SharedPreferences prefs) {
+        int mode = PreferenceConfiguration.readLowLatencyReleaseMode(prefs);
+        if (mode == PreferenceConfiguration.LOW_LATENCY_RELEASE_STANDARD) {
+            return PreferenceConfiguration.LOW_LATENCY_RELEASE_STANDARD;
+        }
+        return unusedReason(context, LOW_LATENCY_RELEASE_MODE, prefs) == null
+                ? mode : PreferenceConfiguration.LOW_LATENCY_RELEASE_STANDARD;
+    }
+
+    private static int releaseModeTitleRes(int mode) {
+        switch (mode) {
+            case PreferenceConfiguration.LOW_LATENCY_RELEASE_HOST_TIMING:
+                return R.string.low_latency_release_host_timing;
+            case PreferenceConfiguration.LOW_LATENCY_RELEASE_FAST_VSYNC:
+                return R.string.low_latency_release_fast_vsync;
+            case PreferenceConfiguration.LOW_LATENCY_RELEASE_IMMEDIATE:
+                return R.string.low_latency_release_immediate;
+            default:
+                return R.string.low_latency_release_standard;
+        }
+    }
+
+    /**
+     * Fast V-Sync only paces 1:1 streams matching the display refresh rate. When the screen's
+     * chosen mode is known and differs from the requested FPS, say so inline.
+     */
+    private static String fastVsyncRefreshReason(Context context, SharedPreferences prefs) {
+        if (prefs.getBoolean(PreferenceConfiguration.REDUCE_REFRESH_RATE_PREF_STRING, false)) return null;
+        android.view.Display display = PreferenceConfiguration.activeDisplay(context);
+        if (display == null) return null;
+        int fps, width, height;
+        try {
+            fps = Integer.parseInt(prefs.getString(PreferenceConfiguration.FPS_PREF_STRING, PreferenceConfiguration.DEFAULT_FPS));
+            String resolution = PreferenceConfiguration.streamResolution(context, prefs);
+            width = PreferenceConfiguration.getWidthFromResolutionString(resolution);
+            height = PreferenceConfiguration.getHeightFromResolutionString(resolution);
+        } catch (RuntimeException e) {
+            return null;
+        }
+        if (fps <= 0) return null;
+        android.view.Display.Mode current = display.getMode();
+        android.view.Display.Mode[] supported = display.getSupportedModes();
+        DisplayModeChoice.Mode[] candidates = new DisplayModeChoice.Mode[supported.length];
+        for (int i = 0; i < supported.length; i++) {
+            candidates[i] = new DisplayModeChoice.Mode(supported[i].getPhysicalWidth(), supported[i].getPhysicalHeight(),
+                    supported[i].getRefreshRate());
+        }
+        int chosen = DisplayModeChoice.choose(new DisplayModeChoice.Mode(current.getPhysicalWidth(), current.getPhysicalHeight(),
+                        current.getRefreshRate()), candidates, width, height, fps, false,
+                PreferenceConfiguration.isNativeResolution(width, height), false);
+        float refreshHz = chosen < 0 ? current.getRefreshRate() : supported[chosen].getRefreshRate();
+        if (!(refreshHz > 0f) || NanoPacer.matchesOneToOneRate(fps, refreshHz)) return null;
+        return context.getString(R.string.tag_unused_fast_vsync_rate);
     }
 
     /**

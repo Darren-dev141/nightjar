@@ -1112,8 +1112,11 @@
     <string name="mtk_low_latency_auto">Automatisch</string>
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Aus</string>
-    <string name="title_immediate_release">Sofortige Bildausgabe</string>
-    <string name="summary_immediate_release">Gilt für die direkte Ausgabe mit niedrigster Latenz ohne Bluetooth-A/V-Versatz und hat Vorrang vor Schnellem V-Sync. Gibt decodierte Bilder sofort ohne V-Sync-Zeitstempel aus. Senkt die Halteverzögerung auf manchen Fernsehern, kann aber Ruckeln auslösen oder Anzeige-Callbacks abschalten.</string>
-    <string name="title_fast_vsync">Schnelles V-Sync</string>
-    <string name="summary_fast_vsync">Gilt für die direkte Ausgabe mit niedrigster Latenz, wenn die Stream-FPS zur Anzeige passen. Nutzt eine kooperative Taktungsschleife statt Choreographer, um Bewegungen zu glätten und gestaute Bilder abzubauen, bei etwas höherer CPU-Aktivität und bis zu zwei Bildern Verzögerung.</string>
+    <string name="title_low_latency_release_mode">Ausgabemethode bei geringster Latenz</string>
+    <string name="summary_low_latency_release_mode">Gilt für die Direktausgabe bei geringster Latenz (ohne VRR, Vulkan, PyroWave und Hochskalierung). PC-Frame-Timing richtet Frames am Host-Takt auf dem Display-Raster aus; Schnelles V-Sync taktet 1:1-Streams in einer kooperativen Schleife; Sofort gibt ohne V-Sync-Zeitstempel aus (ohne Bluetooth-A/V-Versatz).</string>
+    <string name="low_latency_release_standard">Standard (Empfohlen)</string>
+    <string name="low_latency_release_host_timing">PC-Frame-Timing folgen</string>
+    <string name="low_latency_release_fast_vsync">Schnelles V-Sync</string>
+    <string name="low_latency_release_immediate">Sofort</string>
+    <string name="tag_unused_fast_vsync_rate">Erfordert übereinstimmende Stream- und Displayrate</string>
 </resources>

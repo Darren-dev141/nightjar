@@ -1112,8 +1112,11 @@
     <string name="mtk_low_latency_auto">Otomatik</string>
     <string name="mtk_low_latency_boost">Artırılmış</string>
     <string name="mtk_low_latency_off">Kapalı</string>
-    <string name="title_immediate_release">Anında kare çıkışı</string>
-    <string name="summary_immediate_release">Bluetooth A/V senkronizasyon kayması olmayan en düşük gecikmeli doğrudan çıkışta geçerlidir ve Hızlı V-Sync\'ten önceliklidir. Çözülen kareleri V-Sync zaman damgası olmadan hemen gösterir. Bazı TV\'lerde gecikmeyi düşürür ancak takılmaya veya görüntüleme geri bildirimlerinin kaybolmasına yol açabilir.</string>
-    <string name="title_fast_vsync">Hızlı V-Sync</string>
-    <string name="summary_fast_vsync">Akış FPS\'i ekranla eşleştiğinde en düşük gecikmeli doğrudan çıkışta geçerlidir. Hareketi dengelemek ve biriken kareleri boşaltmak için Choreographer yerine işbirlikçi bir zamanlama döngüsü kullanır; biraz daha fazla CPU uyanması ve en fazla iki kare gecikme ekler.</string>
+    <string name="title_low_latency_release_mode">En düşük gecikme yayınlama yöntemi</string>
+    <string name="summary_low_latency_release_mode">VRR, Vulkan, PyroWave ve ölçekleme kapalıyken en düşük gecikmeli doğrudan çıkışta geçerlidir. PC kare zamanlamasını izle kareleri ana bilgisayar saatine göre planlar; Hızlı V-Sync 1:1 akışları döngüyle dengeler; Anında, Bluetooth A/V kayması yokken V-Sync zaman damgalarını atlar.</string>
+    <string name="low_latency_release_standard">Standart (Önerilen)</string>
+    <string name="low_latency_release_host_timing">PC kare zamanlamasını izle</string>
+    <string name="low_latency_release_fast_vsync">Hızlı V-Sync</string>
+    <string name="low_latency_release_immediate">Anında</string>
+    <string name="tag_unused_fast_vsync_rate">Eşleşen akış ve ekran yenileme hızı gerekir</string>
 </resources>

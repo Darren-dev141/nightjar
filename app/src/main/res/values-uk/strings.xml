@@ -1116,8 +1116,11 @@
     <string name="mtk_low_latency_auto">Авто</string>
     <string name="mtk_low_latency_boost">Підсилення</string>
     <string name="mtk_low_latency_off">Вимк.</string>
-    <string name="title_immediate_release">Негайне виведення кадрів</string>
-    <string name="summary_immediate_release">Застосовується до прямого виводу з мінімальною затримкою без зсуву A/V для Bluetooth і має пріоритет над Швидким V-Sync. Виводить декодовані кадри одразу без мітки часу V-Sync. Зменшує затримку на деяких телевізорах, але може спричиняти ривки або вимикати зворотні виклики показу.</string>
-    <string name="title_fast_vsync">Швидкий V-Sync</string>
-    <string name="summary_fast_vsync">Застосовується до прямого виводу з мінімальною затримкою, коли FPS збігається з екраном. Використовує кооперативний цикл замість Choreographer для плавного руху та розбору черги, трохи підвищуючи навантаження на CPU і додаючи до двох кадрів затримки.</string>
+    <string name="title_low_latency_release_mode">Спосіб виведення за мінімальної затримки</string>
+    <string name="summary_low_latency_release_mode">Застосовується до прямого виводу з мінімальною затримкою (без VRR, Vulkan, PyroWave і масштабування). За таймінгами ПК планує кадри за годинником хоста; Швидкий V-Sync стабілізує потоки 1:1; Негайно пропускає мітки V-Sync без зміщення A/V Bluetooth.</string>
+    <string name="low_latency_release_standard">Стандартний (Рекомендовано)</string>
+    <string name="low_latency_release_host_timing">За таймінгами ПК</string>
+    <string name="low_latency_release_fast_vsync">Швидкий V-Sync</string>
+    <string name="low_latency_release_immediate">Негайно</string>
+    <string name="tag_unused_fast_vsync_rate">Потрібен збіг FPS потоку та частоти екрана</string>
 </resources>

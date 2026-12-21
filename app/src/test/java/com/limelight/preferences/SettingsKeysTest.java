@@ -149,7 +149,9 @@ public class SettingsKeysTest {
             "checkbox_tv_display_compatibility",
             "receive_decode_priority_default_on",
             "submit_hint_default_on",
-            "codec_low_latency_corruption_off"));
+            "codec_low_latency_corruption_off",
+            "checkbox_immediate_release",
+            "checkbox_fast_vsync"));
 
     static SharedPreferences prefs() {
         return PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication());
@@ -419,8 +421,7 @@ public class SettingsKeysTest {
         reads.put("checkbox_ui_sounds", new Read(true, false, c -> c.uiSounds));
         reads.put("list_hevc_low_latency_mode", new Read("auto", "on", c -> c.hevcLowLatencyMode));
         reads.put("list_mtk_low_latency_mode", new Read("auto", "boost", c -> c.mtkLowLatencyMode));
-        reads.put("checkbox_immediate_release", new Read(false, true, c -> c.immediateRelease));
-        reads.put("checkbox_fast_vsync", new Read(false, true, c -> c.fastVsync));
+        reads.put("list_low_latency_release_mode", new Read("standard", "host_timing", c -> c.lowLatencyReleaseMode));
         reads.put("checkbox_phone_performance_hints", new Read(false, true, c -> c.phonePerformanceHints));
         reads.put("list_decoder_cpu_warmup", new Read("off", "strong", c -> c.decoderCpuWarmup));
         reads.put("checkbox_fractional_vsync", new Read(true, false, c -> c.fractionalVsync));

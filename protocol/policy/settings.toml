@@ -298,6 +298,20 @@ reason = "Fixed-refresh host-frame-times grid toggle removed"
 
 [[retired]]
 platform = "android"
+key = "checkbox_immediate_release"
+replacement = "list_low_latency_release_mode"
+in_android_retired_set = true
+reason = "Unified into list_low_latency_release_mode"
+
+[[retired]]
+platform = "android"
+key = "checkbox_fast_vsync"
+replacement = "list_low_latency_release_mode"
+in_android_retired_set = true
+reason = "Unified into list_low_latency_release_mode"
+
+[[retired]]
+platform = "android"
 key = "checkbox_real_vrr"
 replacement = "checkbox_vrr"
 in_android_retired_set = true
@@ -4055,22 +4069,13 @@ scope = "global"
 advice = "Shown only on devices with MediaTek decoders. Auto uses Android low-latency mode with real-time priority on MediaTek TV Codec2 decoders and keeps the standard MediaTek preset on mobile decoders; Boost adds ultra-low-latency, generic low-latency aliases, try-1 vdec-lowlatency, and priority 0 (which may crash or stall some decoders, falling back without operating-rate if rejected); Off skips the MediaTek preset. Applies to the next stream."
 
 [[android_setting]]
-key = "checkbox_immediate_release"
+key = "list_low_latency_release_mode"
 category = "category_advanced_compatibility"
 tier = "more"
-kind = "bool"
-xml_default = "false"
+kind = "list"
+xml_default = "standard"
 scope = "global"
-advice = "Applies only to Lowest latency direct output without a Bluetooth A/V sync offset, and takes precedence over Fast V-Sync. Releases decoded frames immediately without waiting for a vsync timestamp. Lowers hold delay on some TVs, but can add judder or lose display-render callbacks on devices that expect scheduled timestamps."
-
-[[android_setting]]
-key = "checkbox_fast_vsync"
-category = "category_advanced_compatibility"
-tier = "more"
-kind = "bool"
-xml_default = "false"
-scope = "global"
-advice = "Applies only to Lowest latency direct output when the stream matches the display refresh rate. Uses a lightweight cooperative pacing loop instead of Choreographer to steady motion and drain queued frames, at the cost of a little extra CPU wake and up to two frames of delay."
+advice = "Applies only to Lowest latency direct output (VRR, Vulkan, PyroWave, and upscaling off). Standard uses Nightjar's default display timing. Follow PC frame timing schedules frames from the host clock onto the display's refresh grid (useful on fixed-refresh TVs where default timing judders). Fast V-Sync paces 1:1 streams in a cooperative loop with up to two frames of delay. Immediate releases frames right away without a vsync timestamp (requires no active Bluetooth A/V sync offset)."
 
 [[android_setting]]
 key = "reset_vendor_key_hangs"
