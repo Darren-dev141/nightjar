@@ -592,8 +592,8 @@ public class AdaptiveGridView extends GridView {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 
-    /** A short TV window with large type has room beside the PC name for artwork. */
+    /** Leave room for the cover even with a two-line PC name, a status and an update notice. */
     public static boolean widePcCard(Configuration config) {
-        return config.screenHeightDp < 440 && config.fontScale >= 1.3f;
+        return config.fontScale >= 1.3f && config.screenHeightDp < Math.max(440, 320 * config.fontScale);
     }
 }

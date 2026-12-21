@@ -16,8 +16,10 @@ import android.graphics.Rect;
 import android.preference.PreferenceManager;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.GridView;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.limelight.PcViewLifecycleTest.Library;
@@ -62,6 +64,13 @@ public class PcViewTvLayoutTest {
         return r;
     }
 
+    // getGlobalVisibleRect clips a child to its ancestors, hiding precisely the overflow we need to detect.
+    private static Rect inCard(ViewGroup card, View child) {
+        Rect r = new Rect(0, 0, child.getWidth(), child.getHeight());
+        card.offsetDescendantRectToMyCoords(child, r);
+        return r;
+    }
+
     private static void preview(Library screen, String name) throws Exception {
         TvScreensPreviewTest.settle(screen);
         GridView grid = screen.findViewById(R.id.fragmentView);
@@ -70,6 +79,18 @@ public class PcViewTvLayoutTest {
         TextView hint = screen.findViewById(R.id.pc_options_hint);
         View tile = grid.getSelectedView();
         assertNotNull(tile);
+        assertEquals(name + ": complete row inside the grid", grid.getHeight(), tile.getHeight());
+        ViewGroup panel = tile.findViewById(R.id.grid_card);
+        LinearLayout row = tile.findViewById(R.id.grid_row);
+        Rect labels = inCard(panel, tile.findViewById(R.id.grid_labels));
+        assertTrue(name + ": labels " + labels + " in " + panel.getWidth() + "x" + panel.getHeight(),
+                new Rect(0, 0, panel.getWidth(), panel.getHeight()).contains(labels));
+        if (row.getOrientation() == LinearLayout.HORIZONTAL) {
+            Rect art = inCard(panel, tile.findViewById(R.id.grid_screen));
+            int dots = panel.getResources().getDimensionPixelSize(R.dimen.pc_more_inset);
+            assertTrue(name + ": text must clear artwork and menu " + labels,
+                    labels.left >= art.right && labels.right <= panel.getWidth() - dots);
+        }
         Rect card = bounds(tile.findViewById(R.id.grid_ring));
         Rect keys = bounds(hint);
         TextView title = screen.findViewById(R.id.pc_focus_title);
@@ -79,12 +100,28 @@ public class PcViewTvLayoutTest {
         assertTrue(name + ": a remote action is visible", hint.length() > 0);
         for (int id : new int[]{R.id.grid_text, R.id.grid_status}) {
             TextView label = tile.findViewById(id);
-            assertTrue(name + ": " + label.getText(), card.contains(bounds(label)));
+            assertTrue(name + ": " + label.getText(), labels.contains(inCard(panel, label)));
             assertTrue(name + ": " + label.getText() + " needs " + label.getLayout().getHeight() + "px, has " + label.getHeight(),
                     label.getLayout().getHeight() <= label.getHeight());
             assertEquals(name + ": " + label.getText(), 0, label.getLayout().getEllipsisCount(label.getLineCount() - 1));
         }
         assertTrue(name + ": room for artwork", tile.findViewById(R.id.grid_screen).getHeight() > 0);
+    }
+
+    @Test public void singlePcFollowsLateWindowInsets() throws Exception {
+        InputSource.remember(InputSource.REMOTE);
+        try (var controller = support.emptyScreen(new CountDownLatch(0))) {
+            Library screen = controller.get();
+            TvScreensPreviewTest.leaveTouchMode(screen);
+            support.report(pc("first", "Wohnzimmer", ONLINE, NOT_PAIRED));
+            GridView grid = screen.findViewById(R.id.fragmentView);
+            preview(screen, "single");
+            int original = grid.getHeight();
+            View page = screen.findViewById(R.id.pc_chrome);
+            page.setPadding(page.getPaddingLeft(), page.getPaddingTop(), page.getPaddingRight(), page.getPaddingBottom() + 96);
+            preview(screen, "insets");
+            assertEquals(original - 96, grid.getHeight());
+        }
     }
 
     @Test public void twoUnpairedComputers() throws Exception {
@@ -140,17 +177,27 @@ public class PcViewTvLayoutTest {
     }
 
     @Test public void runningGame() throws Exception {
-        runningGame(false);
+        runningGame("Studio", "");
     }
 
     @Test public void runningGameAtLargestScale() throws Exception {
         RuntimeEnvironment.setFontScale(2f);
         PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit()
                 .putString(AppTheme.UI_SCALE, "150").commit();
-        runningGame(true);
+        runningGame("Studio", "-large");
     }
 
-    private void runningGame(boolean large) throws Exception {
+    @Test public void largeTextWithLongPcNameAndUpdate() throws Exception {
+        RuntimeEnvironment.setFontScale(2f);
+        runningGame("Wohnzimmer-Workstation XL", "-long-name");
+    }
+
+    @Test public void enlargedTextWithLongPcNameAndUpdate() throws Exception {
+        RuntimeEnvironment.setFontScale(1.5f);
+        runningGame("Wohnzimmer-Workstation XL", "-enlarged");
+    }
+
+    private void runningGame(String pcName, String suffix) throws Exception {
         InputSource.remember(InputSource.REMOTE);
         TvPcTilesTest.inlineCoverLoads(true);
         try (var controller = support.emptyScreen(new CountDownLatch(0))) {
@@ -162,7 +209,7 @@ public class PcViewTvLayoutTest {
             try (var art = screen.getAssets().open("demo/art/2.jpg")) {
                 Files.copy(art, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
             }
-            var host = pc("studio", "Studio", ONLINE, PAIRED);
+            var host = pc("studio", pcName, ONLINE, PAIRED);
             host.runningGameId = game.getAppId();
             support.report(host);
             screen.findComputer("studio").runningGame = game;
@@ -171,32 +218,43 @@ public class PcViewTvLayoutTest {
             TvScreensPreviewTest.settle(screen);
             ImageView image = grid.getSelectedView().findViewById(R.id.grid_backdrop);
             assertNotNull(image.getDrawable());
-            preview(screen, large ? "running-large" : "running");
+            preview(screen, "running" + suffix);
             TextView title = screen.findViewById(R.id.pc_focus_title);
             assertEquals(game.getAppName(), title.getText().toString());
             assertEquals(0, title.getLayout().getEllipsisCount(0));
             assertEquals(grid.getWidth() / 2, grid.getSelectedView().getLeft() + grid.getSelectedView().getWidth() / 2);
-            if (large) {
+            if (!suffix.isEmpty()) {
                 screen.getSharedPreferences("host_update_state", 0).edit().putString("latest_version", "2.5.11").apply();
                 screen.findComputer("studio").details.caps = TestHosts.caps("<root><RustHostVersion>2.5.10</RustHostVersion></root>");
                 screen.pcGridAdapter.notifyDataSetChanged();
-                preview(screen, "update-large");
+                preview(screen, "update" + suffix);
                 TextView status = grid.getSelectedView().findViewById(R.id.grid_status);
-                assertTrue(status.getText().toString().contains(screen.getString(R.string.update_available_title)));
+                TextView update = grid.getSelectedView().findViewById(R.id.grid_update);
+                if (update.getVisibility() == View.VISIBLE) {
+                    assertTrue(update.getText().toString().contains("2.5.11"));
+                    assertTrue(update.getLayout().getHeight() <= update.getHeight());
+                } else {
+                    assertTrue(status.getText().toString().contains(screen.getString(R.string.update_available_title)));
+                }
                 assertTrue(grid.getSelectedView().getContentDescription().toString().contains("2.5.11"));
                 return;
             }
+            int rowHeight = grid.getHeight();
+            float normalSize = title.getTextSize();
             var special = new NvApp("Racing Game – World Championship Collector’s Edition (Director’s Cut)", 2, false);
             screen.findComputer("studio").runningGame = special;
             screen.pcGridAdapter.notifyDataSetChanged();
             preview(screen, "long-title");
             assertEquals(special.getAppName(), title.getText().toString());
             assertEquals(0, title.getLayout().getEllipsisCount(0));
+            assertEquals(rowHeight, grid.getHeight());
             screen.findComputer("studio").runningGame = game;
             support.report(pc("second", "Notebook", ONLINE, PAIRED));
             support.report(pc("third", "Workstation-Notebook", ONLINE, NOT_PAIRED));
             support.report(pc("fourth", "Büro", OFFLINE, PAIRED));
             preview(screen, "mixed");
+            assertEquals(game.getAppName(), title.getText().toString());
+            assertEquals(normalSize, title.getTextSize(), 1f);
             TvScreensPreviewTest.key(screen, KeyEvent.KEYCODE_DPAD_RIGHT);
             TvScreensPreviewTest.key(screen, KeyEvent.KEYCODE_DPAD_RIGHT);
             preview(screen, "mixed-unpaired");

@@ -206,8 +206,9 @@ final class PcViewChrome {
         page.getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
         TextView title = view.findViewById(R.id.pc_focus_title);
         title.setGravity(Gravity.CENTER);
-        // Keep one stable line between the tabs and cards as the selected game changes.
-        title.setMinHeight(title.getPaint().getFontMetricsInt(null));
+        // Include font padding so a long title can shrink and grow again without moving the cards.
+        android.graphics.Paint.FontMetricsInt font = title.getPaint().getFontMetricsInt();
+        title.setMinHeight(font.bottom - font.top);
         int min = Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 18,
                 view.getResources().getDisplayMetrics()));
         androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
@@ -320,10 +321,7 @@ final class PcViewChrome {
         Object item = pcList.getSelectedItem();
         PcView.ComputerObject computer = item instanceof PcView.ComputerObject ? (PcView.ComputerObject) item : null;
         TextView title = view.findViewById(R.id.pc_focus_title);
-        if (title.getVisibility() == View.VISIBLE) {
-            CharSequence name = selectionTitle(computer);
-            if (!TextUtils.equals(name, title.getText())) title.setText(name);
-        }
+        if (title.getVisibility() == View.VISIBLE) setSelectionText(title, selectionTitle(computer));
         TextView hint = view.findViewById(R.id.pc_options_hint);
         if (hintSource == null) return;
         boolean options = chrome.form() == GlassForm.TELEVISION && pcList instanceof AdaptiveGridView
@@ -331,11 +329,14 @@ final class PcViewChrome {
         String more = view.getString(R.string.console_hint_options);
         CharSequence line = computer == null ? null : HomeHints.line(view, hintSource, hintVendor,
                 options ? more : goWord(computer), options ? null : more);
-        if (line == null) line = "";
-        if (!TextUtils.equals(line, hint.getText())) {
-            hint.setText(line);
-            if (hint.isInLayout()) hint.post(hint::requestLayout);
-        }
+        setSelectionText(hint, line != null ? line : "");
+    }
+
+    private static void setSelectionText(TextView label, CharSequence text) {
+        if (TextUtils.equals(text, label.getText())) return;
+        label.setText(text);
+        // A selection may arrive during grid layout, after the title and key caps were measured.
+        if (label.isInLayout()) label.post(label::requestLayout);
     }
 
     /** What OK does on this PC, which is what a tap does: the word must not promise anything else. */

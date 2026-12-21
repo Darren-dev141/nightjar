@@ -554,11 +554,13 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         View art = row.findViewById(R.id.grid_screen);
-        int width = Math.round(context.getResources().getDisplayMetrics().density * 96);
+        int width = Math.round(context.getResources().getDisplayMetrics().widthPixels * .15f);
         art.setLayoutParams(new LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT));
         View labels = row.findViewById(R.id.grid_labels);
-        LinearLayout.LayoutParams words = (LinearLayout.LayoutParams) labels.getLayoutParams();
+        LinearLayout.LayoutParams words = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        words.setMarginStart(context.getResources().getDimensionPixelSize(R.dimen.space_s));
         words.setMarginEnd(context.getResources().getDimensionPixelSize(R.dimen.pc_more_inset));
+        labels.setLayoutParams(words);
         TextView name = labels.findViewById(R.id.grid_text);
         ((LinearLayout.LayoutParams) name.getLayoutParams()).topMargin = 0;
         name.setIncludeFontPadding(false);
