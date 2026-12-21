@@ -69,11 +69,12 @@ impl HostManager {
         mut candidate: HostEntry,
         link_cert_sha256: Option<[u8; 32]>,
     ) -> Result<HostSnapshot, LinkAddOutcome> {
-        let generation = *self
+        let (_discovery, generation) = self
             .inner
             .removal_lock
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(|e| e.into_inner())
+            .begin();
         if !candidate.has_android_slots() {
             candidate.sync_slots_from_shared();
         }
@@ -100,76 +101,60 @@ impl HostManager {
             true,
             Some(&self.inner.shutdown_cancel),
         );
-        let win = direct.winner.ok_or(LinkAddOutcome::Unreachable)?;
-        candidate.sync_shared_from_slots();
-        let uuid = &win.info.unique_id;
-        let (key, existing_cert) = {
-            let _guard = self
+        let discovery = direct.winner.ok_or(LinkAddOutcome::Unreachable)?;
+        let id = &discovery.info.unique_id;
+        let sibling = format!("{id}#{}", discovery.candidate.port);
+        let mut services = {
+            let guard = self
                 .inner
                 .removal_lock
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            self.add_target(uuid, &candidate, &win.candidate)?
+            guard.check(id, generation)?;
+            self.load_services(id, &sibling)?;
+            self.services(id, &discovery.candidate)?
         };
-        let win = if let Some(ref pinned_der) = existing_cert {
-            if link_cert_sha256.is_some_and(|sha| certificate_sha256_der(pinned_der) != sha) {
-                return Err(LinkAddOutcome::CertificateMismatch);
-            }
-            let mut updated_cand = win.candidate.clone();
-            updated_cand.https_port = win.info.https_port;
-            let pinned_direct = parallel_poll_direct_cancellable(
-                &self.inner.pool,
-                &[updated_cand],
-                Some(uuid),
-                existing_cert.as_deref(),
-                true,
-                Some(&self.inner.shutdown_cancel),
-            );
-            let Some(pwin) = pinned_direct.winner else {
-                let outcome = if pinned_direct.another_certificate {
-                    LinkAddOutcome::CertificateMismatch
-                } else {
-                    LinkAddOutcome::Unreachable
-                };
-                return Err(outcome);
-            };
-            pwin
-        } else {
-            win
-        };
-        // A discovery request contributes addresses only. Pairing and internet
-        // credentials come from the selected record, never another candidate.
+        // A discovery contributes addresses only. Credentials and pins belong
+        // to the selected record, never to another discovery candidate.
         candidate.shared.internet_play = None;
-        candidate.set_server_certificate_der(existing_cert.as_deref());
-        let mut needs_vpn_stun = false;
-        // Legacy STUN (direct here, or the VPN re-ask it flags) only while Play over the
-        // internet is on, as in the poll path.
-        if crate::internet::enabled()
-            && candidate.remote_endpoint.is_none()
-            && win.info.external_ip.is_none()
-            && is_site_local_host(&win.candidate.address)
-        {
-            if self.inner.vpn_active.load(Ordering::Acquire) {
-                needs_vpn_stun = true;
-            } else if let Some(remote) = self.resolve_external_ipv4(win.info.external_port, None) {
-                candidate.remote_endpoint = Some(remote);
-            }
-        }
+        candidate.shared.server_certificate = None;
+        candidate.pinned_endpoint = None;
+        candidate.sync_shared_from_slots();
         let mut taken_tunnel = None;
         let mut superseded = None;
-        let snap = {
-            let current_generation = self
+        let snap = loop {
+            let (uuid, win) =
+                self.resolve_service(&services, &discovery, link_cert_sha256, &sibling)?;
+            let mut needs_vpn_stun = false;
+            // Legacy STUN (direct here, or the VPN re-ask it flags) only while Play over the
+            // internet is on, as in the poll path.
+            if crate::internet::enabled()
+                && candidate.remote_endpoint.is_none()
+                && win.info.external_ip.is_none()
+                && is_site_local_host(&win.candidate.address)
+            {
+                if self.inner.vpn_active.load(Ordering::Acquire) {
+                    needs_vpn_stun = true;
+                } else if let Some(remote) =
+                    self.resolve_external_ipv4(win.info.external_port, None)
+                {
+                    candidate.remote_endpoint = Some(remote);
+                }
+            }
+            let guard = self
                 .inner
                 .removal_lock
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            if *current_generation != generation {
-                return Err(LinkAddOutcome::Unreachable);
+            guard.check(id, generation)?;
+            // Concurrent adds may both have started with an empty registry.
+            // Re-evaluate the relevant services outside the commit lock.
+            let current = self.services(id, &discovery.candidate)?;
+            if current != services {
+                services = current;
+                continue;
             }
-            // Concurrent discoveries may both have started with an empty registry.
-            // Re-evaluate ownership before publishing, without carrying a pin across keys.
-            let (uuid, cert) = self.add_target(&win.info.unique_id, &candidate, &win.candidate)?;
-            if cert != existing_cert || (key != uuid && existing_cert.is_some()) {
+            if self.get_tuple(&uuid).is_some() && !services.iter().any(|s| s.key == uuid) {
                 return Err(LinkAddOutcome::CertificateMismatch);
             }
             if !candidate.shared.unique_id.is_empty() && candidate.shared.unique_id != uuid {
@@ -178,12 +163,13 @@ impl HostManager {
             candidate.set_host_key(uuid.clone(), &win.info.unique_id);
             // A discovery can identify a pinned PC by another adapter. That response
             // says nothing about reachability at the address the user selected.
-            if let Some(saved) = self.get_snapshot(&uuid)
-                && saved.pinned_endpoint.as_ref().is_some_and(|pin| {
+            if let Some(saved) = self.get_snapshot(&uuid) {
+                if saved.pinned_endpoint.as_ref().is_some_and(|pin| {
                     pin.address != win.candidate.address || pin.port != win.candidate.port
-                })
-            {
-                return Ok(saved);
+                }) {
+                    return Ok(saved);
+                }
+                candidate.pinned_endpoint = saved.pinned_endpoint;
             }
             let mut snap = self.upsert_tuple(candidate);
             if let Some(arc) = self.get_tuple(&uuid) {
@@ -230,7 +216,7 @@ impl HostManager {
                 let _ = self.inner.store.replace_entry(t.snapshot.entry.clone());
                 snap = t.snapshot.clone();
             }
-            snap
+            break snap;
         };
         if let Some(poll) = superseded {
             poll.cancel();
@@ -292,12 +278,11 @@ impl HostManager {
     pub fn remove_computer(&self, uuid: &str) -> io::Result<()> {
         // Invalidate adds that are still probing, and remove memory and disk
         // together so a concurrent add cannot reload the record being forgotten.
-        let mut generation = self
+        let mut removals = self
             .inner
             .removal_lock
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        *generation = generation.wrapping_add(1);
         let removed_tuple = {
             let mut tuples = self.inner.tuples.lock().unwrap_or_else(|e| e.into_inner());
             tuples.remove(uuid)
@@ -305,6 +290,7 @@ impl HostManager {
         if let Some(arc) = removed_tuple {
             let (handle, cancel) = {
                 let mut t = arc.lock().unwrap_or_else(|e| e.into_inner());
+                removals.forget(t.snapshot.entry.server_id());
                 t.removal_tombstone = true;
                 t.poll_state.removed = true;
                 t.poll_signal.stop();
@@ -323,11 +309,13 @@ impl HostManager {
                 stopping.retain(|existing| !existing.is_finished());
                 stopping.push(h);
             }
+        } else {
+            removals.forget(uuid);
         }
         self.inner.store.delete_by_uuid(uuid)?;
         self.inner.meta.forget(uuid)?;
         let taken_tunnel = internet::take(uuid);
-        drop(generation);
+        drop(removals);
         internet::stop_taken(taken_tunnel);
         Ok(())
     }
@@ -609,7 +597,9 @@ impl HostManager {
             vpn_active,
             active_online_address,
         );
-        probes.retain(|p| self.owns_port(&candidate, p.port));
+        // A malformed saved pin must never turn this into a plaintext poll.
+        let invalid_pin = candidate.shared.server_certificate.is_some() && cert_der.is_none();
+        probes.retain(|p| !invalid_pin && self.owns_endpoint(&candidate, p));
         let has_non_wan = has_non_wan_candidate(&probes);
         let expected_uuid = (!uuid.is_empty()).then_some(candidate.server_id());
         let likely_online = initial_state == HostReachState::Online;
@@ -626,6 +616,7 @@ impl HostManager {
         let mut internet_another_cert = false;
 
         if winner.is_none()
+            && !invalid_pin
             && slots.pinned.is_none()
             && crate::internet::enabled()
             && (!has_non_wan || (!vpn_active && !self.inner.vpn_active.load(Ordering::Acquire)))
@@ -659,7 +650,7 @@ impl HostManager {
             }
         }
 
-        let winner = winner.filter(|win| self.owns_port(&candidate, win.candidate.port));
+        let winner = winner.filter(|win| self.owns_endpoint(&candidate, &win.candidate));
         let reply = parse_internet_reply(candidate.shared.internet_play.as_deref());
         let pinned_endpoint = candidate.pinned_endpoint.clone();
         let alias = candidate.shared.alias.clone();
@@ -707,7 +698,8 @@ impl HostManager {
                 should_clear_cert: win.should_clear_cert,
             }
         } else {
-            snap.another_certificate = direct.another_certificate || internet_another_cert;
+            snap.another_certificate =
+                invalid_pin || direct.another_certificate || internet_another_cert;
             snap.unreachable = unreachable_msg;
             EphemeralPollOutcome {
                 ok: false,
@@ -745,6 +737,7 @@ pub(super) fn apply_server_info(
     // LocalIP can name a different adapter. A successful LAN probe is better
     // evidence, and a reply via another path must not lose the old LAN address.
     if candidate.slot != CandidateSlot::Local
+        && !(candidate.slot == CandidateSlot::Remote && snap.entry.local_endpoint.is_some())
         && let Some(ref local_ip) = info.local_ip
         && !local_ip.is_empty()
         && !local_ip.starts_with("127.")

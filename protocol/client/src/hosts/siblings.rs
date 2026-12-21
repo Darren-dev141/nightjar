@@ -1,10 +1,18 @@
 //! Distinguish co-located services in the registry while keeping serverinfo IDs opaque.
 
+use std::collections::HashMap;
 use std::net::IpAddr;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
-use nightjar_policy::hosts::{CandidateSlot, HostReachState, ProbeCandidate};
+use nightjar_policy::hosts::{
+    CandidateSlot, EndpointSlot, PollErrorKind, ProbeCandidate, is_tunnel_address, is_wan_candidate,
+};
 
-use super::manager::{HostManager, HostSnapshot, LinkAddOutcome};
+use crate::http::{InfoPath, certificate_sha256_der};
+
+use super::manager::{HostManager, LinkAddOutcome};
+use super::poll::{PollIpSuccess, try_poll_ip_cancellable};
 use super::store::HostEntry;
 
 // A literal server ID can itself end in "#123". Only records we marked when splitting
@@ -19,7 +27,8 @@ impl HostEntry {
         (id == base && !id.is_empty() && port != 0).then_some((id, port))
     }
 
-    pub(super) fn server_id(&self) -> &str {
+    /// Exact serverinfo ID. Only a marked sibling has a different local registry key.
+    pub fn server_id(&self) -> &str {
         self.sibling().map_or(&self.shared.unique_id, |(id, _)| id)
     }
 
@@ -38,128 +47,268 @@ impl HostEntry {
             self.extra.remove(SIBLING_OF);
         }
     }
+
+    fn primary(&self) -> Option<&EndpointSlot> {
+        self.pinned_endpoint
+            .as_ref()
+            .or(self.local_endpoint.as_ref())
+            .or(self.manual_endpoint.as_ref())
+            .or(self.ipv6_endpoint.as_ref())
+    }
 }
 
 fn same_address(a: &str, b: &str) -> bool {
-    fn normalize(s: &str) -> String {
-        let s = s.trim().trim_start_matches('[').trim_end_matches(']');
-        match s.parse::<IpAddr>() {
-            Ok(ip) if ip.is_loopback() => "localhost".into(),
-            Ok(ip) => ip.to_canonical().to_string(),
-            Err(_) => s.to_ascii_lowercase(),
+    fn ip(s: &str) -> Option<IpAddr> {
+        if s.eq_ignore_ascii_case("localhost") {
+            return Some(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
         }
+        s.trim_matches(['[', ']'])
+            .parse::<IpAddr>()
+            .ok()
+            .map(|ip| ip.to_canonical())
     }
-    !a.is_empty() && normalize(a) == normalize(b)
+    a.eq_ignore_ascii_case(b) || matches!((ip(a), ip(b)), (Some(x), Some(y)) if x == y)
 }
 
-fn collision(
-    saved: &HostSnapshot,
-    persisted: bool,
-    candidate: &HostEntry,
-    probe: &ProbeCandidate,
-) -> bool {
-    let entry = &saved.entry;
-    let port = probe.port;
-    // A sleeping PC can reappear on a new port. Preserve explicit pins even before
-    // the first successful poll, and never split known alternative routes.
-    let established = saved.state == HostReachState::Online
-        || (persisted && saved.state == HostReachState::Unknown)
-        || saved.pinned_endpoint.is_some()
-        || entry.shared.server_certificate.is_some();
-    if !established
-        || probe.slot == CandidateSlot::Remote
-        || saved
-            .pinned_endpoint
-            .as_ref()
-            .is_some_and(|ep| ep.port == port)
-        || entry.shared.http_port == port
-        || entry.shared.other_http_ports.contains(&port)
-    {
-        return false;
+fn matches(ep: &EndpointSlot, probe: &ProbeCandidate) -> bool {
+    ep.port == probe.port && same_address(&ep.address, &probe.address)
+}
+
+/// A discovery does not know its server ID until the HTTP response arrives. Keep
+/// removal stamps only while discoveries that could predate them are in flight.
+#[derive(Default)]
+pub(super) struct Removals {
+    active: Arc<()>,
+    sequence: u64,
+    removed: HashMap<String, u64>,
+}
+
+impl Removals {
+    pub(super) fn begin(&mut self) -> (Arc<()>, u64) {
+        if Arc::strong_count(&self.active) == 1 {
+            self.removed.clear();
+        }
+        (self.active.clone(), self.sequence)
     }
-    let overlaps = |addr: &str| {
-        same_address(addr, &probe.address)
-            || same_address(addr, &candidate.shared.address)
-            || candidate
-                .shared
-                .other_addresses
-                .iter()
-                .any(|a| same_address(addr, a))
-    };
-    [
-        entry.local_endpoint.as_ref(),
-        entry.manual_endpoint.as_ref(),
-        entry.ipv6_endpoint.as_ref(),
-        saved.pinned_endpoint.as_ref(),
-        saved
-            .active_endpoint
-            .as_ref()
-            .filter(|ep| Some(*ep) != entry.remote_endpoint.as_ref()),
-    ]
-    .into_iter()
-    .flatten()
-    .any(|ep| ep.port != port && overlaps(&ep.address))
-        || (entry.shared.http_port != 0
-            && (overlaps(&entry.shared.address)
-                || entry.shared.other_addresses.iter().any(|a| overlaps(a))))
+
+    pub(super) fn forget(&mut self, id: &str) {
+        if Arc::strong_count(&self.active) > 1 {
+            self.sequence += 1;
+            self.removed.insert(id.to_owned(), self.sequence);
+        }
+    }
+
+    pub(super) fn check(&self, id: &str, start: u64) -> Result<(), LinkAddOutcome> {
+        if self.removed.get(id).is_some_and(|&seq| seq > start) {
+            return Err(LinkAddOutcome::Unreachable);
+        }
+        Ok(())
+    }
+}
+
+/// Only the fields that can affect target selection need rechecking at commit.
+#[derive(PartialEq, Eq)]
+pub(super) struct Service {
+    pub(super) key: String,
+    primary: Option<EndpointSlot>,
+    known_route: bool,
+    cert: Option<Vec<u8>>,
 }
 
 impl HostManager {
-    /// Called under removal_lock. Bring in records written since the manager opened
-    /// before selecting a key or looking up its pin. A live tuple takes precedence.
-    pub(super) fn add_target(
-        &self,
-        id: &str,
-        candidate: &HostEntry,
-        probe: &ProbeCandidate,
-    ) -> Result<(String, Option<Vec<u8>>), LinkAddOutcome> {
-        let sibling = format!("{id}#{}", probe.port);
-        let records = self.inner.store.all();
-        let mut persisted = false;
-        for entry in &records {
+    /// Called once under removal_lock. Include legacy entries written after open
+    /// and fail closed on conflicting disk and live identities.
+    pub(super) fn load_services(&self, id: &str, sibling: &str) -> Result<(), LinkAddOutcome> {
+        for mut entry in self.inner.store.all() {
             let key = &entry.shared.unique_id;
-            persisted |= key == id;
-            if (key == id || key == &sibling) && self.get_tuple(key).is_none() {
-                let mut entry = entry.clone();
+            if entry.server_id() != id && key != id && key != sibling {
+                continue;
+            }
+            if let Some(arc) = self.get_tuple(key) {
+                let t = arc.lock().unwrap_or_else(|e| e.into_inner());
+                let live = &t.snapshot.entry;
+                if entry.server_id() != live.server_id()
+                    || (entry.shared.server_certificate != live.shared.server_certificate
+                        && !entry.accepts_identity(
+                            live.server_id(),
+                            live.server_certificate_der().as_deref(),
+                        ))
+                {
+                    return Err(LinkAddOutcome::CertificateMismatch);
+                }
+            } else {
                 entry.sync_slots_from_shared();
                 self.upsert_tuple(entry);
             }
         }
-        let plain = self.get_snapshot(id);
-        let other = self.get_snapshot(&sibling);
-        let (key, saved) = if other
-            .as_ref()
-            .is_some_and(|s| s.entry.sibling() == Some((id, probe.port)))
-            || plain
-                .as_ref()
-                .is_some_and(|s| collision(s, persisted, candidate, probe))
-        {
-            (sibling, other)
-        } else {
-            (id.to_owned(), plain)
-        };
-        let cert = saved
-            .as_ref()
-            .and_then(|s| s.entry.server_certificate_der());
-        if records
-            .iter()
-            .filter(|e| e.shared.unique_id == key)
-            .chain(saved.as_ref().map(|s| &s.entry))
-            .any(|e| !e.accepts_identity(id, cert.as_deref()))
-        {
-            return Err(LinkAddOutcome::CertificateMismatch);
-        }
-        Ok((key, cert))
+        Ok(())
     }
 
-    /// Keep a stale slot from winning a parallel poll for the other service.
-    /// Check again at commit in case discovery split the records during the poll.
-    pub(super) fn owns_port(&self, entry: &HostEntry, port: u16) -> bool {
-        if let Some((_, own)) = entry.sibling() {
-            return own == port;
+    pub(super) fn services(
+        &self,
+        id: &str,
+        probe: &ProbeCandidate,
+    ) -> Result<Vec<Service>, LinkAddOutcome> {
+        let tuples = self.inner.tuples.lock().unwrap_or_else(|e| e.into_inner());
+        let mut services = Vec::new();
+        for (key, arc) in tuples.iter() {
+            if !possible_key(key, id) {
+                continue;
+            }
+            let t = arc.lock().unwrap_or_else(|e| e.into_inner());
+            let entry = &t.snapshot.entry;
+            if entry.server_id() != id {
+                if key == id {
+                    return Err(LinkAddOutcome::CertificateMismatch);
+                }
+                continue;
+            }
+            let cert = entry.server_certificate_der();
+            if entry.shared.server_certificate.is_some() && cert.is_none() {
+                return Err(LinkAddOutcome::CertificateMismatch);
+            }
+            let routes = [
+                entry.local_endpoint.as_ref(),
+                entry.manual_endpoint.as_ref(),
+                entry.ipv6_endpoint.as_ref(),
+                entry.remote_endpoint.as_ref(),
+                entry.pinned_endpoint.as_ref(),
+            ];
+            // Flat legacy alternatives belong to the primary address only if
+            // there is no typed slot assigning that port to a different address.
+            let known_route = routes.iter().flatten().any(|ep| matches(ep, probe))
+                || (entry.shared.other_http_ports.contains(&probe.port)
+                    && same_address(&entry.shared.address, &probe.address)
+                    && !routes.iter().flatten().any(|ep| ep.port == probe.port));
+            services.push(Service {
+                key: key.clone(),
+                primary: entry.primary().cloned(),
+                known_route,
+                cert,
+            });
         }
-        let id = &entry.shared.unique_id;
-        self.get_snapshot(&format!("{id}#{port}"))
-            .is_none_or(|s| s.entry.sibling() != Some((id, port)))
+        services.sort_unstable_by(|a, b| a.key.cmp(&b.key));
+        Ok(services)
     }
+
+    /// Probe outside all registry locks. A changed port alone is a migration.
+    /// Only split when both local services answer with distinct HTTPS endpoints.
+    pub(super) fn resolve_service(
+        &self,
+        services: &[Service],
+        discovery: &PollIpSuccess,
+        link: Option<[u8; 32]>,
+        sibling: &str,
+    ) -> Result<(String, PollIpSuccess), LinkAddOutcome> {
+        let id = &discovery.info.unique_id;
+        let probe = &discovery.candidate;
+        let owner = services
+            .iter()
+            .find(|s| s.primary.as_ref().is_some_and(|ep| matches(ep, probe)))
+            .or_else(|| services.iter().find(|s| s.known_route));
+        let check = |candidate: &ProbeCandidate, cert: Option<&[u8]>| {
+            try_poll_ip_cancellable(
+                &self.inner.pool,
+                candidate,
+                Some(id),
+                cert,
+                true,
+                Some(&self.inner.shutdown_cancel),
+            )
+        };
+        let mut tls = probe.clone();
+        tls.https_port = discovery.info.https_port;
+        for service in services {
+            if owner.is_some_and(|s| s != service) {
+                continue;
+            }
+            let Some(cert) = &service.cert else {
+                if owner.is_some() {
+                    return Ok((service.key.clone(), discovery.clone()));
+                }
+                continue;
+            };
+            let conflicts = link.is_some_and(|sha| certificate_sha256_der(cert) != sha);
+            if owner.is_some() && conflicts {
+                return Err(LinkAddOutcome::CertificateMismatch);
+            }
+            match check(&tls, Some(cert)) {
+                Ok(win) => {
+                    if win.path != InfoPath::Pinned || conflicts {
+                        return Err(LinkAddOutcome::CertificateMismatch);
+                    }
+                    return Ok((service.key.clone(), win));
+                }
+                Err(err) if err.kind == PollErrorKind::CertificateMismatch && owner.is_none() => {}
+                Err(err) => {
+                    return Err(if err.kind == PollErrorKind::CertificateMismatch {
+                        LinkAddOutcome::CertificateMismatch
+                    } else {
+                        LinkAddOutcome::Unreachable
+                    });
+                }
+            }
+        }
+
+        let split = !is_wan_candidate(probe)
+            && !is_tunnel_address(&probe.address)
+            && services.iter().any(|s| {
+                let Some(old) = &s.primary else { return false };
+                if old.port == probe.port || !same_address(&old.address, &probe.address) {
+                    return false;
+                }
+                let previous = ProbeCandidate {
+                    slot: CandidateSlot::Local,
+                    address: old.address.clone(),
+                    port: old.port,
+                    https_port: 0,
+                };
+                check(&previous, s.cert.as_deref()).is_ok_and(|win| {
+                    (s.cert.is_none() || win.path == InfoPath::Pinned)
+                        && win.info.https_port != tls.https_port
+                })
+            });
+        let key = if services.is_empty() || split {
+            if services.iter().any(|s| s.key == *id) {
+                sibling
+            } else {
+                id
+            }
+        } else if let [only] = services
+            && only.cert.is_none()
+        {
+            &only.key
+        } else {
+            return Err(LinkAddOutcome::CertificateMismatch);
+        };
+        if split && services.iter().any(|s| s.key == key) {
+            return Err(LinkAddOutcome::CertificateMismatch);
+        }
+        Ok((key.to_owned(), discovery.clone()))
+    }
+
+    /// A sibling's primary address and port outrank stale alternate slots. The
+    /// local key's suffix alone says nothing about a WAN remap or tunnel port.
+    pub(super) fn owns_endpoint(&self, entry: &HostEntry, probe: &ProbeCandidate) -> bool {
+        if !self.inner.has_siblings.load(Ordering::Acquire) {
+            return true;
+        }
+        let id = entry.server_id();
+        if id.is_empty() {
+            return true;
+        }
+        let tuples = self.inner.tuples.lock().unwrap_or_else(|e| e.into_inner());
+        !tuples.iter().any(|(key, arc)| {
+            if key == &entry.shared.unique_id || !possible_key(key, id) {
+                return false;
+            }
+            let t = arc.lock().unwrap_or_else(|e| e.into_inner());
+            let other = &t.snapshot.entry;
+            other.server_id() == id && other.primary().is_some_and(|ep| matches(ep, probe))
+        })
+    }
+}
+
+fn possible_key(key: &str, id: &str) -> bool {
+    key == id || key.strip_prefix(id).is_some_and(|s| s.starts_with('#'))
 }

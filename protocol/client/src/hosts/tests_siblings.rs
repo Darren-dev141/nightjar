@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
 
-use nightjar_policy::hosts::HostReachState;
+use nightjar_policy::hosts::{CandidateSlot, HostReachState, ProbeCandidate};
 
 use super::manager::{HostManager, LinkAddOutcome};
 use super::tests::{reply_http_xml, temp_dir};
@@ -22,7 +22,10 @@ fn service() -> (TcpListener, HostEntry) {
 }
 
 fn answer(listener: &TcpListener, id: &str, name: &str) -> std::thread::JoinHandle<()> {
-    serve(listener, xml(id, name, 47984))
+    serve(
+        listener,
+        xml(id, name, listener.local_addr().unwrap().port()),
+    )
 }
 
 fn xml(id: &str, name: &str, https: u16) -> String {
@@ -40,6 +43,49 @@ fn serve(listener: &TcpListener, xml: String) -> std::thread::JoinHandle<()> {
     })
 }
 
+fn tls_service<const N: usize>(
+    other: crate::http::ClientIdentity,
+    replies: [Option<&'static str>; N],
+) -> (u16, std::thread::JoinHandle<()>) {
+    let (tls, endpoint) = service();
+    let port = endpoint.shared.http_port;
+    let config = Arc::new(
+        rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![other.certificate_der().to_vec().into()],
+                rustls::pki_types::PrivatePkcs8KeyDer::from(other.private_key_pkcs8().to_vec())
+                    .into(),
+            )
+            .unwrap(),
+    );
+    let verifier = std::thread::spawn(move || {
+        for id in replies {
+            let (socket, _) = tls.accept().unwrap();
+            let conn = rustls::ServerConnection::new(config.clone()).unwrap();
+            let mut stream = rustls::StreamOwned::new(conn, socket);
+            let request = stream.read_exact(&mut [0; 4]);
+            let Some(id) = id else {
+                assert!(
+                    request.is_err(),
+                    "expected the client to reject this certificate"
+                );
+                continue;
+            };
+            request.unwrap();
+            let body = xml(id, "Verified", port);
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            stream.flush().unwrap();
+        }
+    });
+    (port, verifier)
+}
+
 #[test]
 fn siblings_poll_by_exact_id_and_keep_their_keys_across_reopen_and_removal() {
     let dir = temp_dir("siblings");
@@ -53,9 +99,13 @@ fn siblings_poll_by_exact_id_and_keep_their_keys_across_reopen_and_removal() {
         (&b, &second, "B", &key),
         (&a, &first, "A", "pc"),
     ] {
+        let concurrent = (name == "B").then(|| answer(&a, "pc", "A"));
         let server = answer(listener, "pc", name);
         let snap = mgr.add_computer_blocking(entry.clone()).unwrap();
         server.join().unwrap();
+        if let Some(old) = concurrent {
+            old.join().unwrap();
+        }
         assert_eq!(snap.entry.shared.unique_id, expected);
         assert!(!snap.paired);
     }
@@ -70,7 +120,15 @@ fn siblings_poll_by_exact_id_and_keep_their_keys_across_reopen_and_removal() {
         (key.as_str(), &b, &first, "Second refreshed"),
     ] {
         let mut entry = mgr.get_snapshot(id).unwrap().entry;
-        assert!(!mgr.owns_port(&entry, other.shared.http_port));
+        let mut alternate = ProbeCandidate {
+            slot: CandidateSlot::Remote,
+            address: other.shared.address.clone(),
+            port: other.shared.http_port,
+            https_port: 0,
+        };
+        assert!(!mgr.owns_endpoint(&entry, &alternate));
+        alternate.address = "127.78.1.1".into();
+        assert!(mgr.owns_endpoint(&entry, &alternate));
         entry.manual_endpoint = other.local_endpoint.clone();
         mgr.upsert_tuple(entry);
         let server = answer(listener, "pc", name);
@@ -131,7 +189,7 @@ fn siblings_poll_by_exact_id_and_keep_their_keys_across_reopen_and_removal() {
 fn saved_pin_and_sibling_link_claims_stay_independent() {
     let dir = temp_dir("sibling-cert");
     let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
-    let (_a, mut first) = service();
+    let (a, mut first) = service();
     let (b, mut second) = service();
     first.shared.unique_id = "pc".into();
     first.shared.address = "LOCALHOST".into();
@@ -143,10 +201,16 @@ fn saved_pin_and_sibling_link_claims_stay_independent() {
     second.shared.internet_play = Some("unrelated".into());
     let other = fixture_other();
     let sha = crate::http::certificate_sha256_der(other.certificate_der());
-    let server = answer(&b, "pc", "B");
+    let (old_port, old_tls) = tls_service(fixture(), [Some("pc")]);
+    let (new_port, new_tls) = tls_service(fixture_other(), [None]);
+    let old = serve(&a, xml("pc", "A", old_port));
+    let server = serve(&b, xml("pc", "B", new_port));
     let (result, added) = mgr.add_computer_for_link(second.clone(), sha);
     server.join().unwrap();
     assert_eq!(result, LinkAddOutcome::Added);
+    old.join().unwrap();
+    old_tls.join().unwrap();
+    new_tls.join().unwrap();
     let snap = added.unwrap();
     assert_eq!(snap.entry.shared.unique_id, key);
     assert!(!snap.paired);
@@ -158,34 +222,7 @@ fn saved_pin_and_sibling_link_claims_stay_independent() {
 
     let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
     // Re-adding must verify the sibling's own pin and the raw ID over HTTPS.
-    let (tls, endpoint) = service();
-    let port = endpoint.shared.http_port;
-    let config = Arc::new(
-        rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(
-                vec![other.certificate_der().to_vec().into()],
-                rustls::pki_types::PrivatePkcs8KeyDer::from(other.private_key_pkcs8().to_vec())
-                    .into(),
-            )
-            .unwrap(),
-    );
-    let verifier = std::thread::spawn(move || {
-        for id in ["pc", "different"] {
-            let (socket, _) = tls.accept().unwrap();
-            let conn = rustls::ServerConnection::new(config.clone()).unwrap();
-            let mut stream = rustls::StreamOwned::new(conn, socket);
-            stream.read_exact(&mut [0; 4]).unwrap();
-            let body = xml(id, "Verified", port);
-            write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            )
-            .unwrap();
-            stream.flush().unwrap();
-        }
-    });
+    let (port, verifier) = tls_service(fixture_other(), [Some("pc"), Some("different")]);
     let server = serve(&b, xml("pc", "Discovery", port));
     let verified = mgr.add_computer_blocking(second.clone()).unwrap();
     server.join().unwrap();
@@ -281,5 +318,156 @@ fn removal_during_rediscovery_does_not_recreate_the_record() {
     assert!(discovery.join().unwrap().is_none());
     assert!(mgr.snapshots().is_empty());
     assert!(mgr.store().all().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn saved_pairing_follows_a_new_port_without_creating_a_clone() {
+    let dir = temp_dir("sibling-move");
+    let (old, mut saved) = service();
+    let (new, moved) = service();
+    drop(old);
+    saved.shared.unique_id = "pc".into();
+    saved.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+    saved.shared.internet_play = Some("preserved".into());
+    saved.local_endpoint = None; // Legacy flat hosts.json.
+    super::HostStore::open(&dir).upsert(saved.clone()).unwrap();
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+
+    let (port, wrong) = tls_service(fixture(), [None]);
+    let server = serve(&new, xml("pc", "Different pin", port));
+    assert!(mgr.add_computer_blocking(moved.clone()).is_none());
+    server.join().unwrap();
+    wrong.join().unwrap();
+    assert_eq!(mgr.store().all(), vec![saved.clone()]);
+
+    let (port, verified) = tls_service(fixture_other(), [Some("pc")]);
+    let server = serve(&new, xml("pc", "Moved", port));
+    let found = mgr.add_computer_blocking(moved.clone()).unwrap();
+    server.join().unwrap();
+    verified.join().unwrap();
+    assert_eq!(found.entry.shared.unique_id, "pc");
+    assert!(found.paired);
+    assert_eq!(
+        found.entry.shared.server_certificate,
+        saved.shared.server_certificate
+    );
+    assert_eq!(found.entry.shared.internet_play, saved.shared.internet_play);
+    assert_eq!(found.entry.local_endpoint, moved.local_endpoint);
+    assert_eq!(mgr.snapshots().len(), 1);
+    assert_eq!(mgr.store().all(), vec![found.entry]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn removing_another_pc_during_discovery_does_not_cancel_the_add() {
+    let dir = temp_dir("sibling-unrelated");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (a, first) = service();
+    let server = answer(&a, "A", "A");
+    mgr.add_computer_blocking(first).unwrap();
+    server.join().unwrap();
+    let (b, second) = service();
+    let other = mgr.clone();
+    let discovery = std::thread::spawn(move || other.add_computer_blocking(second));
+    let (mut socket, _) = b.accept().unwrap();
+    mgr.remove_computer("A").unwrap();
+    reply_http_xml(&mut socket, &xml("B", "B", 47984));
+    let found = discovery.join().unwrap().unwrap();
+    assert_eq!(found.entry.shared.unique_id, "B");
+    assert_eq!(mgr.store().all(), vec![found.entry]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn paired_sibling_polls_a_mapped_port_used_by_another_address() {
+    let _internet = crate::internet::test_lock_enabled(true);
+    let dir = temp_dir("sibling-mapped");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (tls_port, tls) = tls_service(fixture_other(), [Some("pc"), Some("pc")]);
+    let (listener, route) = service();
+    let mapped = route.shared.http_port;
+    let mut first = HostEntry::default();
+    first.shared.unique_id = "pc".into();
+    first.local_endpoint = EndpointSlot::new("127.0.0.2", mapped);
+    mgr.upsert_tuple(first);
+
+    let (old, mut second) = service();
+    let key = format!("pc#{}", second.shared.http_port);
+    second.set_host_key(key.clone(), "pc");
+    second.shared.server_certificate = Some(fixture_other().certificate_pem().into());
+    second.shared.internet_play = Some(format!(
+        r#"{{"version":1,"enabled":false,"externalIpv4":"127.0.0.1","mappedPorts":true,"ports":{{"http":{mapped},"https":{tls_port},"rtsp":48010,"video":47998,"audio":48000,"control":47999,"mic":48002}}}}"#
+    ));
+    mgr.upsert_tuple(second.clone());
+    drop(old);
+    // The fallback goes directly to HTTPS. The ephemeral check uses the remote slot.
+    assert!(mgr.poll_host(&key, true));
+    let found = mgr.get_snapshot(&key).unwrap();
+    assert!(found.paired);
+    assert_eq!(found.active_endpoint, route.local_endpoint);
+    assert_eq!(found.entry.local_endpoint, second.local_endpoint);
+    assert_eq!(found.entry.server_id(), "pc");
+    assert_eq!(found.entry.shared.unique_id, key);
+    assert_eq!(found.internet_path.as_deref(), Some("mapped"));
+
+    let server = serve(&listener, xml("pc", "WAN", tls_port));
+    let ephemeral = mgr.poll_details(
+        HostEntry {
+            shared: super::SharedHostFields {
+                unique_id: key.clone(),
+                ..Default::default()
+            },
+            remote_endpoint: route.local_endpoint,
+            ..Default::default()
+        },
+        HostReachState::Unknown,
+        None,
+    );
+    assert!(ephemeral.ok && ephemeral.snapshot.paired);
+    assert_eq!(ephemeral.snapshot.entry.shared.unique_id, key);
+    server.join().unwrap();
+    tls.join().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn two_http_listeners_for_one_https_service_do_not_create_siblings() {
+    let dir = temp_dir("sibling-shared-https");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (a, first) = service();
+    let (b, second) = service();
+    let server = serve(&a, xml("pc", "Original", 47984));
+    mgr.add_computer_blocking(first).unwrap();
+    server.join().unwrap();
+    let old = serve(&a, xml("pc", "Original", 47984));
+    let new = serve(&b, xml("pc", "Forwarded", 47984));
+    let found = mgr.add_computer_blocking(second).unwrap();
+    assert_eq!(found.entry.shared.unique_id, "pc");
+    assert_eq!(mgr.store().all(), vec![found.entry]);
+    old.join().unwrap();
+    new.join().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn malformed_saved_pin_blocks_plaintext_polls() {
+    let dir = temp_dir("sibling-invalid-pin");
+    let mgr = HostManager::open(&dir, Some(Arc::new(fixture()))).unwrap();
+    let (listener, mut entry) = service();
+    entry.shared.unique_id = "pc".into();
+    entry.shared.server_certificate = Some("broken".into());
+    mgr.upsert_tuple(entry.clone());
+    mgr.poll_host("pc", true);
+    let known = mgr.get_snapshot("pc").unwrap();
+    assert!(known.another_certificate);
+    entry.shared.server_certificate = None;
+    let ephemeral = mgr.poll_details(entry, HostReachState::Unknown, None);
+    assert!(!ephemeral.ok && ephemeral.snapshot.another_certificate);
+    listener.set_nonblocking(true).unwrap();
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }

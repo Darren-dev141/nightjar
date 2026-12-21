@@ -169,8 +169,10 @@ pub(super) struct Inner {
     pub(super) meta: HostMetaStore,
     pub(super) pool: Arc<HostClientPool>,
     pub(super) tuples: Mutex<HashMap<String, Arc<Mutex<ManagedTuple>>>>,
-    /// Serializes registry commits. The generation changes when a PC is removed.
-    pub(super) removal_lock: Mutex<u64>,
+    /// Fast path for the usual registry with no collisions. Once set, stays set.
+    pub(super) has_siblings: AtomicBool,
+    /// Serializes registry commits and records removals during discovery.
+    pub(super) removal_lock: Mutex<super::siblings::Removals>,
     pub(super) polling_active: AtomicBool,
     /// Background polls parked while a stream runs (webOS): threads stay alive, no
     /// serverinfo request is made, and resuming forces one immediate pass per host.
@@ -270,7 +272,8 @@ impl HostManager {
                 meta,
                 pool,
                 tuples: Mutex::new(HashMap::new()),
-                removal_lock: Mutex::new(0),
+                removal_lock: Mutex::default(),
+                has_siblings: AtomicBool::new(false),
                 polling_active: AtomicBool::new(false),
                 polling_paused: AtomicBool::new(false),
                 poll_cadence: Mutex::new(PollCadence::default()),
@@ -584,6 +587,9 @@ impl HostManager {
                 active_cancel: None,
                 removal_tombstone: false,
             }));
+            if snap.entry.server_id() != uuid {
+                self.inner.has_siblings.store(true, Ordering::Release);
+            }
             tuples.insert(uuid, Arc::clone(&arc));
             arc
         };

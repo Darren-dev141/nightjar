@@ -188,7 +188,10 @@ impl HostManager {
             active_online_address,
             consecutive_poll_failures,
         );
-        candidates.retain(|p| self.owns_port(&snap_before.entry, p.port));
+        // A malformed saved pin must never turn this into a plaintext poll.
+        let invalid_pin =
+            snap_before.entry.shared.server_certificate.is_some() && cert_der.is_none();
+        candidates.retain(|p| !invalid_pin && self.owns_endpoint(&snap_before.entry, p));
         let has_non_wan = has_non_wan_candidate(&candidates);
         let likely_online = initial_state == HostReachState::Online;
         let direct = parallel_poll_direct_cancellable(
@@ -209,6 +212,7 @@ impl HostManager {
         let mut internet_another_cert = false;
 
         if winner.is_none()
+            && !invalid_pin
             && slots.pinned.is_none()
             && crate::internet::enabled()
             && (!has_non_wan
@@ -263,7 +267,7 @@ impl HostManager {
                 .removal_lock
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            winner = winner.filter(|win| self.owns_port(&snap_before.entry, win.candidate.port));
+            winner = winner.filter(|win| self.owns_endpoint(&snap_before.entry, &win.candidate));
             let mut t = arc.lock().unwrap_or_else(|e| e.into_inner());
             // A discovery or pin change can supersede this poll between the last
             // network cancellation check and acquiring the commit locks.
@@ -273,7 +277,8 @@ impl HostManager {
                     .as_ref()
                     .is_some_and(|c| c.ptr_eq(&pass_cancel))
                 || t.snapshot.pinned_endpoint != snap_before.pinned_endpoint
-                || t.snapshot.entry.server_certificate_der() != cert_der
+                || t.snapshot.entry.shared.server_certificate
+                    != snap_before.entry.shared.server_certificate
             {
                 return false;
             }
@@ -287,7 +292,9 @@ impl HostManager {
                     resolved_stun_remote: None,
                     needs_vpn_stun,
                     internet_play_update: None,
-                    another_certificate: direct.another_certificate || internet_another_cert,
+                    another_certificate: invalid_pin
+                        || direct.another_certificate
+                        || internet_another_cert,
                     unreachable_msg,
                 },
             );
@@ -341,7 +348,8 @@ impl HostManager {
                         .unwrap_or_else(|e| e.into_inner());
                     let mut t = arc.lock().unwrap_or_else(|e| e.into_inner());
                     if !t.removal_tombstone
-                        && t.snapshot.entry.server_certificate_der() == cert_der
+                        && t.snapshot.entry.shared.server_certificate
+                            == snap_before.entry.shared.server_certificate
                         && t.snapshot.entry.remote_endpoint.is_none()
                     {
                         if let Some(remote) = resolved {
@@ -401,7 +409,10 @@ impl HostManager {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner());
                 let mut t = arc.lock().unwrap_or_else(|e| e.into_inner());
-                if !t.removal_tombstone && t.snapshot.entry.server_certificate_der() == cert_der {
+                if !t.removal_tombstone
+                    && t.snapshot.entry.shared.server_certificate
+                        == snap_before.entry.shared.server_certificate
+                {
                     t.snapshot.entry.shared.internet_play = update;
                     t.last_internet_read_ms = Some(now_ms);
                     let reply =
