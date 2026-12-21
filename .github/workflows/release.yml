@@ -849,7 +849,7 @@ jobs:
   # Signs both Windows builds with the maintainer's Certum code signing certificate when the
   # repository variable CERTUM_SIGNING is 'true': on one x64 runner (SimplySign Desktop is x64
   # only) it logs in to SimplySign with the release-signing environment's secrets
-  # (scripts/certum-login.ps1), signs nightjar.exe in each zip and rebuilds both installers signed
+  # (scripts/certum-login.ps1), signs nightjar.exe and unsigned runtime DLLs in each zip and rebuilds both installers signed
   # (scripts/sign-windows-release.ps1 -From), running the install test on the x86_64 one again.
   # Without the variable it passes the unsigned builds through. Only this job sees the secrets;
   # release publishes what this job hands it, and a failed signing publishes nothing.
@@ -878,6 +878,8 @@ jobs:
           pattern: desktop-windows-*
           path: unsigned
           merge-multiple: true
+      - name: Test Windows signing policy offline
+        run: ./scripts/test-windows-release-payload.ps1 -From unsigned -Version $env:VERSION
       - name: Inno Setup
         if: ${{ env.SIGN == 'true' }}
         run: |
@@ -1988,7 +1990,7 @@ jobs:
           set -euo pipefail
           mkdir out
           if [[ $WINDOWS_SIGNED == true ]]; then
-            DESKTOP_SIGNING="the Windows installers and nightjar.exe are signed by Ramazan Kara (Certum open-source code signing certificate); the other packages (Linux .deb, .rpm, AppImage, Flatpak and tar.gz; macOS universal .dmg and iOS/iPadOS .ipa with an ad-hoc signature, not notarized; LG webOS .ipk) are not signed."
+            DESKTOP_SIGNING="the Windows installers and nightjar.exe are signed by Ramazan Kara (Certum open-source code signing certificate), and the bundled Windows DLLs are also signed; the other packages (Linux .deb, .rpm, AppImage, Flatpak and tar.gz; macOS universal .dmg and iOS/iPadOS .ipa with an ad-hoc signature, not notarized; LG webOS .ipk) are not signed."
           else
             DESKTOP_SIGNING="the desktop, iOS/iPadOS and TV packages (Windows installer and zip; Linux .deb, .rpm, AppImage, Flatpak and tar.gz; macOS universal .dmg and iOS/iPadOS .ipa with an ad-hoc signature, not notarized; LG webOS .ipk) are not signed."
           fi
