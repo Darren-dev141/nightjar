@@ -358,6 +358,19 @@ public class PresetPcTransferTest {
         assertSame(stale, dialog());
     }
 
+    @Test public void dismissedPresetPromptsDoNotShowPasswordErrorsOnResume() throws Exception {
+        activity.unlockPresets("unused");
+        stopAndReplayPositive();
+        PadNamedPresets.create(PadNamedPresets.store(activity), "Alpha", true, new PadLayout());
+        var export = new java.util.ArrayList<View>();
+        activity.getWindow().getDecorView().findViewsWithText(export,
+                activity.getString(R.string.touch_presets_export), View.FIND_VIEWS_WITH_TEXT);
+        assertEquals(1, export.size());
+        export.get(0).performClick();
+        password(dialog().getWindow().getDecorView()).setText("no match");
+        stopAndReplayPositive();
+    }
+
     @Test public void stopInvalidatesUnlockAndPreviewEvenIfAnOldClickArrivesOnResume() throws Exception {
         var store = PadNamedPresets.store(activity);
         PadNamedPresets.create(store, "Alpha", true, new PadLayout());

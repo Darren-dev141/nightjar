@@ -735,6 +735,7 @@ public class BackupSyncActivity extends NightjarActivity {
                 .setView(box)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    if (!((Dialog) dialog).isShowing()) return;
                     String p1 = pass1.getText().toString();
                     String p2 = pass2.getText().toString();
                     if (p1.isEmpty()) {
@@ -766,6 +767,7 @@ public class BackupSyncActivity extends NightjarActivity {
                 .setView(box)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    if (!((Dialog) dialog).isShowing()) return;
                     String value = pass.getText().toString();
                     if (value.isEmpty()) {
                         showError(getString(R.string.backup_password_empty));
