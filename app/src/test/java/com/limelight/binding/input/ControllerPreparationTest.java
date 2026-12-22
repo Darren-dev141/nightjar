@@ -285,6 +285,19 @@ public class ControllerPreparationTest {
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_TV_INPUT, KeyEvent.KEYCODE_BUTTON_A);
     }
 
+    /** What the connecting screen and the Control Center's hint go by: a remote is not the controller a game needs. */
+    @Test public void aRemoteThatClaimsToBeAGamepadIsNotNamedAsAController() {
+        try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
+            addInputDeviceWithKeys(activity.get(), 2, true, InputDevice.SOURCE_DPAD | InputDevice.SOURCE_GAMEPAD,
+                    "Android TV Remote", 0, 0, InputDevice.KEYBOARD_TYPE_NON_ALPHABETIC);
+            assertFalse(com.limelight.ui.StreamMenuHint.hasGamepad());
+            addRemoteWithGamepadButton(activity.get());
+            assertFalse("not even with a face button", com.limelight.ui.StreamMenuHint.hasGamepad());
+            addInputDevice(activity.get(), 4, true, InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_DPAD);
+            assertTrue("a pad without sticks still is one", com.limelight.ui.StreamMenuHint.hasGamepad());
+        }
+    }
+
     @Test public void sharedPlayerModeStillAcceptsCompositeButtonOnlyPadsAtLaunch() {
         try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
             addRemoteWithGamepadButton(activity.get());

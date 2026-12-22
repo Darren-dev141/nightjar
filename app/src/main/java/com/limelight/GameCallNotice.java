@@ -86,8 +86,7 @@ final class GameCallNotice {
     // Who cannot tap the button reads how to open the Control Center, which has it too.
     private String text() {
         String text = game.getString(R.string.call_paused_stream);
-        boolean controller = StreamMenuHint.hasGamepad()
-                || (game.controllerHandler != null && game.controllerHandler.hasUsbControllers());
+        boolean controller = game.overlays.hasController();
         boolean touch = game.getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
         if (!canKeep || (touch && !controller)) return text;
         return text + "\n" + StreamMenuHint.text(game, controller,
