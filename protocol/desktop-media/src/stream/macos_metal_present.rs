@@ -3,11 +3,17 @@
 
 use crate::mac_display::DisplayLatch;
 
+mod depth;
+mod lead;
 mod one_waiting;
-pub use one_waiting::{OneWaiting, PRESENT_LEAD_US, Tally, Turn};
+pub use depth::{Reserve, Watch};
+pub use lead::PRESENT_LEAD_US;
+pub use one_waiting::{OneWaiting, Tally, Turn};
 
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
 mod present;
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+pub use present::Said;
 #[cfg(test)]
 mod tests;
 
@@ -47,6 +53,57 @@ pub mod native {
         fn nj_display_link_latest(link: *mut c_void, out: *mut NjDisplayLatch) -> bool;
         fn nj_display_link_media_time() -> f64;
         fn nj_display_link_free(link: *mut c_void);
+        fn nj_present_note(drawable: *mut c_void);
+        fn nj_present_count() -> u64;
+        fn nj_present_take(out: *mut NjShown, most: usize) -> usize;
+    }
+
+    /// A present the display told about: its number, and when it was shown (`CACurrentMediaTime`
+    /// seconds, 0 for one that was dropped).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default)]
+    struct NjShown {
+        serial: u64,
+        shown_secs: f64,
+    }
+
+    /// The patched SDL's global property: the function it calls with each drawable it is about to
+    /// present (`metal-command-queue.patch`).
+    const PRESENTING: &std::ffi::CStr = c"SDL.metal.presenting";
+
+    /// Has the display tell when it shows SDL's presents. Without the SDL patch nothing is told.
+    pub fn tell_shown_times() {
+        use sdl3_sys::everything::{SDL_GetGlobalProperties, SDL_SetPointerProperty};
+        // SAFETY: `nj_present_note` takes the drawable SDL hands it, and lives as long as the app.
+        unsafe {
+            SDL_SetPointerProperty(
+                SDL_GetGlobalProperties(),
+                PRESENTING.as_ptr(),
+                nj_present_note as *mut c_void,
+            );
+        }
+    }
+
+    /// Drawables SDL presented since `tell_shown_times`: the number of the last one.
+    pub fn presented_so_far() -> u64 {
+        // SAFETY: a plain counter.
+        unsafe { nj_present_count() }
+    }
+
+    /// What the display told since the last call, oldest first.
+    pub fn shown_times() -> impl Iterator<Item = (u64, f64)> {
+        let mut out = [NjShown::default(); 16];
+        // SAFETY: `out` has room for as many as it says.
+        let taken = unsafe { nj_present_take(out.as_mut_ptr(), out.len()) };
+        out.into_iter()
+            .take(taken)
+            .map(|shown| (shown.serial, shown.shown_secs))
+    }
+
+    /// `CACurrentMediaTime()`, the clock of all these times.
+    pub fn media_time() -> f64 {
+        // SAFETY: a plain clock.
+        unsafe { nj_display_link_media_time() }
     }
 
     /// `CADisplayLink` latch reader for macOS 14+ phase lock (#116).

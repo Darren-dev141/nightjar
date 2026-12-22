@@ -348,6 +348,9 @@ pub struct Streaming {
     one_waiting: macos_metal_present::OneWaiting,
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
     one_waiting_logged_us: u64,
+    /// Whether these presents work on this display, and what the log said about them.
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+    one_waiting_said: macos_metal_present::Said,
     /// `NSProcessInfo` latency-critical activity token inhibiting App Nap and timer coalescing
     /// while streaming (nightjar#274).
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
@@ -1356,6 +1359,7 @@ impl Streaming {
             self.macos_display_link = None;
             self.macos_display_link_probed = false;
             self.one_waiting.restart();
+            self.one_waiting_said.restart();
         }
         #[cfg(windows)]
         {
