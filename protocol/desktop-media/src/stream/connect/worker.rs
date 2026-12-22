@@ -359,8 +359,8 @@ impl Connecting {
                     self.stage = stage_text(stage).into();
                     self.progress = Instant::now();
                 }
-                Notice::JoinWaits => {
-                    self.stage = JOIN_WAITS.into();
+                Notice::StartWaits(wait) => {
+                    self.stage = wait_text(wait).into();
                     self.progress = Instant::now();
                 }
                 Notice::Reconnecting(attempt) => {

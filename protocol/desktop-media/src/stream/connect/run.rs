@@ -283,10 +283,10 @@ pub(crate) fn connect(
                 return Err(HttpError::Cancelled);
             }
             let told = shared.clone();
-            nightjar_core::connect::join_wait::saying_a_join_wait(
+            nightjar_core::connect::join_wait::saying_a_wait(
                 &client,
                 &plan.info.capabilities,
-                move || told.notify(Notice::JoinWaits),
+                move |wait| told.notify(Notice::StartWaits(wait)),
                 || {
                     if plan.resume {
                         client.resume(&request, &plan.info)

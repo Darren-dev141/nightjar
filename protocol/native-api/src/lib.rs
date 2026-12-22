@@ -53,6 +53,8 @@ pub mod feature {
     pub const RADEON_WRITE: &str = "radeon.write";
     /// `Session::launcher` is filled in.
     pub const SESSION_LAUNCHER: &str = "session.launcher";
+    /// `Session::launch_step` is filled in while a launch waits.
+    pub const SESSION_LAUNCH_STEP: &str = "session.launch_step";
     /// `Session::radeon_profile` is filled in, and apps carry a Radeon profile.
     pub const RADEON_PROFILE: &str = "radeon.profile";
     /// `POST /session/couch-menu` opens and closes the menu the host draws into

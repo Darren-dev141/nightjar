@@ -2999,3 +2999,4 @@
 ["Use Balanced", "Usar Equilibrado"]
 ["Keep Lowest latency", "Manter Menor latência"]
 ["Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.", "Equilibrado, o padrão, dá a cada quadro sua própria atualização para um movimento mais uniforme, até meia atualização da tela mais tarde (cerca de 8 ms a 60 Hz, 4 ms a 120 Hz). Menor latência exibe os quadros imediatamente com V-Sync desativado ou na próxima atualização com V-Sync ativado. Mais fluido enfileira os quadros em ordem para movimento mais estável com atraso extra."]
+["Changing the Steam account on the PC…", "Trocando a conta Steam no PC…"]

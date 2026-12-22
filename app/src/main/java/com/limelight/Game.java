@@ -797,6 +797,7 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     }
     @Override public void streamMoved(String device) { streamConnection.streamMoved(device); }
     @Override public void joinWaiting() { streamConnection.showStage(R.string.guest_waiting); }
+    @Override public void steamAccountWaiting() { streamConnection.showStage(R.string.steam_account_waiting); }
     @Override public void launchConfirmationRequired(LaunchConfirmation confirmation) { streamConnection.launchConfirmationRequired(confirmation); }
     @Override public void launchConfirmationFinished() { streamConnection.launchConfirmationFinished(); }
     @Override public void launchActionCompleted(String message) { streamConnection.launchActionCompleted(message); }

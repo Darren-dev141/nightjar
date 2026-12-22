@@ -2999,3 +2999,4 @@
 ["Use Balanced", "Увімкнути «Збалансовано»"]
 ["Keep Lowest latency", "Залишити «Найменша затримка»"]
 ["Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.", "Збалансовано (за замовчуванням) дає кожному кадру власне оновлення екрана: рух рівніший, але кадр з’являється пізніше, до половини оновлення екрана (близько 8 мс за 60 Гц, 4 мс за 120 Гц). Найменша затримка показує кадри одразу з вимкненим V-Sync або на наступному оновленні з увімкненим. Максимально плавно вишиковує кадри по черзі для рівнішого руху з додатковою затримкою."]
+["Changing the Steam account on the PC…", "Зміна облікового запису Steam на ПК…"]

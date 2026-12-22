@@ -30,4 +30,5 @@
     <string name="session_error_not_owner">これができるのは、プレイ中のデバイスか、ホスト制御がオンのデバイスだけです。</string>
     <string name="session_error_guests_watching">もう一方のデバイスのストリームをゲストが視聴しています。先にそちらで終了するか、ゲストが退出するまでお待ちください。</string>
     <string name="guests_failed_gone">すでに退出したか、参加の希望を取り消しました。</string>
+    <string name="steam_account_waiting">PCのSteamアカウントを切り替えています…</string>
 </resources>

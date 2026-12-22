@@ -2999,3 +2999,4 @@
 ["Use Balanced", "균형 사용"]
 ["Keep Lowest latency", "최저 지연 시간 유지"]
 ["Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest queues frames in order for steadier motion with extra delay.", "기본값인 균형은 각 프레임에 고유한 주사 주기를 주어 움직임을 더 고르게 하며, 최대 화면 주사 주기의 절반만큼 늦게 표시합니다(60 Hz에서 약 8 ms, 120 Hz에서 약 4 ms). 최저 지연 시간은 V-Sync가 꺼져 있으면 프레임을 즉시 표시하고, 켜져 있으면 다음 주사 주기에 표시합니다. 가장 부드럽게는 약간의 추가 지연으로 프레임을 순서대로 대기시켜 더 일정한 움직임을 제공합니다."]
+["Changing the Steam account on the PC…", "PC에서 Steam 계정을 바꾸는 중…"]

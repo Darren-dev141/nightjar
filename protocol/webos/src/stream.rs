@@ -8,7 +8,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use nightjar_core::connect::LocalLaunchFailure;
-use nightjar_core::connect::join_wait::saying_a_join_wait;
+use nightjar_core::connect::join_wait::{StartWait, saying_a_wait};
 use nightjar_core::connect::launch::{
     ConfirmChoice, ConfirmReplace, HostClientLaunch, LaunchFlowError, LaunchFlowOptions,
     LaunchOutcome, LaunchTarget, execute_launch_or_resume, is_retryable_http_error,
@@ -258,10 +258,7 @@ fn launch_flow_options(intent: LaunchIntent, hdr: bool) -> LaunchFlowOptions {
 
 enum ConnectError {
     /// Why it failed, and whether an automatic reconnect tries again.
-    Message {
-        text: String,
-        retry: bool,
-    },
+    Message { text: String, retry: bool },
     /// The PC still has the stream before this one. A reconnect tries again and names `why` when it
     /// gives up; a start the player made shows the PC's `refusal`.
     StillOpen {
@@ -577,14 +574,14 @@ fn flow_error_text(e: LaunchFlowError) -> String {
         LaunchFlowError::QuitFailed => {
             tr("Could not quit the previous session. End it on the PC and try again.").into()
         }
-        LaunchFlowError::SessionOwnerDenied => {
-            tr("Another device owns this session. End it on that device or on the PC, then try again.")
-                .into()
-        }
-        LaunchFlowError::AppMinimized => {
-            tr("The app is minimized. Restore it on the PC, or quit the session and start it again.")
-                .into()
-        }
+        LaunchFlowError::SessionOwnerDenied => tr(
+            "Another device owns this session. End it on that device or on the PC, then try again.",
+        )
+        .into(),
+        LaunchFlowError::AppMinimized => tr(
+            "The app is minimized. Restore it on the PC, or quit the session and start it again.",
+        )
+        .into(),
         // A way back into a game that is gone: the card then offers the PC's apps.
         LaunchFlowError::SessionEnded
         | LaunchFlowError::Local(
@@ -1019,17 +1016,21 @@ fn connect(
         interrupt,
     };
     let told = events.clone();
-    let waiting = move || {
+    let waiting = move |wait| {
+        let words = match wait {
+            StartWait::Join => tr("Waiting for the person playing to let you in…"),
+            StartWait::SteamAccount => tr("Changing the Steam account on the PC…"),
+        };
         send_event(
             &told,
             Event::Stage {
                 session_id,
-                stage: tr("Waiting for the person playing to let you in…").to_owned(),
+                stage: words.to_owned(),
             },
         );
     };
     let launched = match unless_cancelled(interrupt, || {
-        saying_a_join_wait(&client, &info.capabilities, waiting, || {
+        saying_a_wait(&client, &info.capabilities, waiting, || {
             execute_launch_or_resume(&transport, &info, &target, opts, &confirm)
         })
     })? {
