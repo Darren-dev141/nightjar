@@ -33,9 +33,8 @@ public final class FieldLook {
     }
 
     /**
-     * Give the layout {@code @style/Widget.Nightjar.Field}, which leaves the box out, and its field {@code @drawable/field_control} as
-     * the background, and call this once it is inflated. The fill has to be there from the start: Material puts its own box behind a
-     * field that comes without one, and again whenever the field's state changes, over whatever was set since.
+     * Give the layout {@code @style/Widget.Nightjar.Field}, which leaves the box out and brings the field's fill and ring, and call this
+     * once it is inflated. A fill set here instead would go again: Material puts its own box over it when the field's state changes.
      */
     public static void apply(TextInputLayout layout) {
         EditText field = layout.getEditText();

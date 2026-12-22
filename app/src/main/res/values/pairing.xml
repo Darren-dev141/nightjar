@@ -8,6 +8,15 @@
         <item name="boxStrokeWidthFocused">0dp</item>
         <item name="android:textColorHint">?attr/colorOnSurfaceVariant</item>
         <item name="hintTextColor">?attr/colorOnSurfaceVariant</item>
+        <item name="materialThemeOverlay">@style/ThemeOverlay.Nightjar.Field</item>
+    </style>
+    <!-- The fill and the ring come with the field: Material puts its own box behind one that has none at the start, and again at every
+         change of its state, over whatever was set since. -->
+    <style name="ThemeOverlay.Nightjar.Field" parent="ThemeOverlay.Material3.TextInputEditText.FilledBox">
+        <item name="editTextStyle">@style/Widget.Nightjar.Field.Text</item>
+    </style>
+    <style name="Widget.Nightjar.Field.Text" parent="Widget.Material3.TextInputEditText.FilledBox">
+        <item name="android:background">@drawable/field_control</item>
     </style>
     <!-- The widest a form reads well at. -->
     <dimen name="pair_form_width">560dp</dimen>
