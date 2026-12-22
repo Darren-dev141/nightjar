@@ -30,6 +30,15 @@ Where it helps, the card offers one-tap fixes that last for this stream only and
 
 Each fix turns into its undo once applied (on Android **Undo: back to** the earlier bitrate or size; on the desktop **Undo bitrate trial** and **Undo resolution change**). Only the device that started the stream can apply them; a guest sees the finding without the fixes.
 
+## Colors of HDR games
+
+Some games ask the graphics card's driver for an HDR display instead of asking Windows, among them Elden Ring, Sekiro, Armored Core VI, the Resident Evil 2 and 3 remakes and Atomfall. On a virtual display their HDR switch stays gray. On a real HDR display it works, but Windows still calls the picture an ordinary one, so the stream can look washed out. A PC that recognizes this (Rubylight 8.0.2) says so on the first page of the Control Center and in the Stream Doctor, with one button right under the text:
+
+- **Read as HDR10**: the PC reads this stream's picture as HDR10. It is a guess from the picture, so nothing changes until you press it. If the colors look wrong afterwards, press **Undo**. It lasts for this stream.
+- **Play on** the PC's HDR display **next time**: from the game's next start, the PC plays it on its real HDR display. The PC saves this for the game, and **Undo** puts the game's earlier settings back. It needs **Host control** for this device in the PC's web UI.
+
+Only the device that started the stream gets the buttons. Without one, the text says what else helps: turning HDR off in the game, or connecting an HDR monitor or TV, or a dummy plug that reports HDR, to the PC's graphics card. A reconnect doesn't help here, so none is offered.
+
 ## Upscalers
 
 When a lower resolution would help, the card names the upscaler that keeps the picture sharp at it for the next stream (FSR or SGSR, MetalFX on a Mac). When the upscaler in use costs more than it gives, it says so: the stream is already as large as the screen, or the screen or the decoder falls behind with it on, with a lighter upscaler to try or the advice to turn it off for the next stream.
