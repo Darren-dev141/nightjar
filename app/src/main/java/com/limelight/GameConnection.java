@@ -190,7 +190,7 @@ final class GameConnection {
 
     private boolean streamsOverWifi() {
         WifiFacts facts = game.wifiDiagnostics.latest();
-        return facts != null && facts.onWifi();
+        return game.connected && facts != null && facts.onWifi();
     }
 
     private void tellWifiDirectStopped() {

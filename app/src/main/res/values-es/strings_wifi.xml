@@ -35,6 +35,6 @@
     <string name="wifi_line_rhythm">Ritmo de los tirones: cada %1$s aproximadamente</string>
     <string name="wifi_period_seconds">%1$d s</string>
     <string name="wifi_period_minutes">%1$s min</string>
-    <string name="stream_wifi_direct_stopped">Este televisor buscaba sin parar pantallas compartidas y eso interrumpía su Wi-Fi. Nightjar lo detiene durante la transmisión.</string>
-    <string name="stream_wifi_direct_miracast">Hasta que el televisor vuelva a buscar, puede que los teléfonos no lo encuentren para Miracast.</string>
+    <string name="stream_wifi_direct_stopped">Este televisor esperaba sin parar pantallas compartidas y altavoces inalámbricos, y eso interrumpía su Wi-Fi. Nightjar lo ha detenido.</string>
+    <string name="stream_wifi_direct_miracast">Hasta que el televisor vuelva a esperar, puede que los teléfonos (Miracast) y los altavoces inalámbricos nuevos no lo encuentren.</string>
 </resources>

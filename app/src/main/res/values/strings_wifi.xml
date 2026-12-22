@@ -35,6 +35,6 @@
     <string name="wifi_line_rhythm">Stall rhythm: about every %1$s</string>
     <string name="wifi_period_seconds">%1$d s</string>
     <string name="wifi_period_minutes">%1$s min</string>
-    <string name="stream_wifi_direct_stopped">This TV kept listening for screen sharing, and that interrupted its Wi-Fi. Nightjar stops that while you stream.</string>
-    <string name="stream_wifi_direct_miracast">Until the TV listens again, phones may not find it for Miracast.</string>
+    <string name="stream_wifi_direct_stopped">This TV kept listening for screen sharing and wireless speakers, and that interrupted its Wi-Fi. Nightjar has stopped it.</string>
+    <string name="stream_wifi_direct_miracast">Until the TV listens again, phones (Miracast) and new wireless speakers may not find it.</string>
 </resources>

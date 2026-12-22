@@ -108,9 +108,9 @@ What helps: choose a fixed Wi-Fi channel in the router's settings instead of an 
 
 Some TVs listen for Wi-Fi Direct devices, such as a phone that shares its screen or a wireless speaker, from the moment they wake. Each time their Wi-Fi leaves the stream for about a tenth of a second. A TCL TV with Android 14, measured on 22 December 2026 with a 4K stream at 60 fps and 40 Mbit/s, had 55 pauses of more than 60 ms a minute, and 1.5 once it no longer listened.
 
-On a TV with Android 13 or later, Nightjar watches for this while a stream runs over Wi-Fi. When at least 5 of 10 seconds bring such a pause, it asks Android once to stop listening. If the pauses end, it says so once, remembers it for this TV and asks at the start of every later stream. If they stay, it changes nothing more in that stream. Android asks no question for this, and nothing happens outside a stream.
+On a TV with Android 13 or later, Nightjar watches for this while a stream runs over Wi-Fi. When at least 14 of 20 seconds bring such a pause, it asks Android once to stop listening. If the pauses end, it says so once, remembers it for this TV and asks at the start of every later stream. If they stay, it forgets it and asks no more in that stream. Nightjar asks only during a stream, and Android shows no question for it.
 
-Until the TV starts listening again by itself, phones may not find it for Miracast, also after the stream. Google Cast does not need Wi-Fi Direct. On an older TV, or to avoid all of this, connect the TV with a network cable.
+The listening then stays off, also after the stream and also when stopping it did not help, until the TV starts it again by itself. Until then, phones may not find the TV for Miracast, and a new wireless speaker may not find it either. What is connected already stays connected. On an older TV, or to avoid all of this, connect the TV with a network cable.
 
 ## Frames in bursts
 
