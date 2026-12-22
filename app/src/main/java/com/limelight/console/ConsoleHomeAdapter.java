@@ -230,7 +230,7 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
         setCardScale(cardScale);
     }
 
-    /** A cover's width against the usual one of this form ({@link HomeView.Size}); its height follows. */
+    /** A cover's width against the usual one of this form ({@link HomeView#coverScale}); its height follows. */
     void setCardScale(float scale) {
         cardScale = scale;
         int inset = env.context.getResources().getDimensionPixelSize(R.dimen.cover_inset);

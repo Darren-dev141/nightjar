@@ -251,7 +251,8 @@ public class KeyWalkTest {
         stop.getLocationInWindow(at);
         StringBuilder said = new StringBuilder("stands at " + at[1] + " to " + (at[1] + stop.getHeight()));
         View child = stop;
-        while (child.getParent() instanceof View && !(child.getParent() instanceof RecyclerView && ((RecyclerView) child.getParent()).canScrollVertically(1))
+        while (child.getParent() instanceof View && !(child.getParent() instanceof RecyclerView && (((RecyclerView) child.getParent()).canScrollVertically(1)
+                || ((RecyclerView) child.getParent()).canScrollVertically(-1)))
                 && !(child.getParent() instanceof ScrollView) && !(child.getParent() instanceof AbsListView)) child = (View) child.getParent();
         if (!(child.getParent() instanceof ViewGroup)) return said.toString();
         ViewGroup list = (ViewGroup) child.getParent();

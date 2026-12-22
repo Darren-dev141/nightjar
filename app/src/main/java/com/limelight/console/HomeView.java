@@ -32,7 +32,7 @@ public final class HomeView {
     public enum Size {
         SMALL(0.75f), MEDIUM(1f), LARGE(1.3f);
 
-        /** A card's width against the medium card's. */
+        /** A card's width against the medium card's; a TV's large one is {@link HomeView#coverScale}'s. */
         public final float scale;
 
         Size(float scale) {

@@ -158,6 +158,12 @@ public class StreamSettings extends NightjarActivity {
     boolean focusRow;
     /** The page whose list came last, null before the first: with keys a new page's list takes the focus the window gave to what is over it. */
     String listedPage;
+
+    /** The page one pane shows, by name: a section, the list of them, or a search's results. Beside its sections a wide screen has one page. */
+    String shownPage() {
+        return twoPane ? "" : searchQuery.isEmpty() ? String.valueOf(section) : "results";
+    }
+
     String returnSearchQuery;
     TextView contextLabel;
     /** Pending section preview during TV D-pad rail navigation (kept on activity for test inspection). */
