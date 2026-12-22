@@ -76,6 +76,9 @@ public class NvConnectionMuteAudioTest {
         NvConnectionAudio.Passthrough automatic = NvConnectionAudio.passthrough(prefs, game, output, 6,
                 channels -> AUDIO_CODEC_PCM | AUDIO_CODEC_EAC3);
         assertEquals(AUDIO_CODEC_PCM | AUDIO_CODEC_EAC3, automatic.codecs());
-        assertEquals(0, automatic.fallbackMessage(AUDIO_CODEC_OPUS));
+        assertEquals(0, automatic.fallbackMessage(AUDIO_CODEC_PCM));
+        assertEquals(R.string.audio_passthrough_host_fallback, automatic.fallbackMessage(AUDIO_CODEC_OPUS));
+        automatic = NvConnectionAudio.passthrough(prefs, game, output, 6, channels -> 0);
+        assertEquals(R.string.audio_passthrough_output_fallback, automatic.fallbackMessage(AUDIO_CODEC_OPUS));
     }
 }

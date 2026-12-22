@@ -299,19 +299,26 @@ final class NvConnectionAudio {
     }
 
     /** Local to one start, including a resume. A zero mask must also replace the last bridge request. */
-    record Passthrough(int selected, int codecs) {
+    record Passthrough(boolean wanted, int selected, int codecs) {
         int fallbackMessage(long activeCodec) {
-            if (selected == 0 || activeCodec != MoonBridge.AUDIO_CODEC_OPUS) return 0;
+            if (!wanted || activeCodec != MoonBridge.AUDIO_CODEC_OPUS) return 0;
             return codecs == 0 ? R.string.audio_passthrough_output_fallback : R.string.audio_passthrough_host_fallback;
         }
 
+        /** Automatic names the formats it asked the PC for, or the setting when the output takes none. */
+        private String asked(Context context) {
+            int formats = selected != 0 ? selected : codecs;
+            return formats != 0 ? AudioPassthrough.names(formats)
+                    : context.getString(R.string.title_checkbox_audio_passthrough);
+        }
+
         void afterStart(Context context, NvConnectionListener listener) {
-            if (selected == 0) return;
+            if (!wanted) return;
             long[] stats = new long[MoonBridge.AUDIO_STATS_FIELDS];
             if (!MoonBridge.getAudioStreamStats(stats)) return;
             int message = fallbackMessage(stats[MoonBridge.AUDIO_STAT_CODEC]);
             if (message != 0) {
-                listener.audioPassthroughFallback(context.getString(message, AudioPassthrough.names(selected)));
+                listener.audioPassthroughFallback(context.getString(message, asked(context)));
             }
         }
     }
@@ -320,14 +327,14 @@ final class NvConnectionAudio {
             int channels, IntUnaryOperator playableCodecs) {
         // GameConnection selected this renderer after applying PC and game mute overrides.
         if (!prefs.audioPassthrough || app.getRole() == NvApp.Role.INPUT_ONLY || renderer instanceof SilentAudioRenderer) {
-            return new Passthrough(0, 0);
+            return new Passthrough(false, 0, 0);
         }
         int selected = prefs.audioPassthroughCodec;
         int codecs = AudioPassthrough.requestedCodecs(playableCodecs.applyAsInt(channels), selected, channels);
         if (selected != 0) {
             if (codecs != 0 && renderer instanceof AndroidAudioRenderer output
                     && !output.preferredOutputSupports(selected, channels)) codecs = 0;
-            return new Passthrough(selected, codecs);
+            return new Passthrough(true, selected, codecs);
         }
         if (codecs != 0) {
             LimeLog.info(
@@ -344,6 +351,6 @@ final class NvConnectionAudio {
                             + channels
                             + " channels; this stream plays Opus");
         }
-        return new Passthrough(0, codecs);
+        return new Passthrough(true, 0, codecs);
     }
 }
