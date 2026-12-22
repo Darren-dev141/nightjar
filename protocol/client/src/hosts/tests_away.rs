@@ -231,15 +231,15 @@ fn pc(id: &str, identity: &ClientIdentity, paired: bool, details: String) -> Pc 
             let Some(line) = head.lines().next().filter(|line| !line.is_empty()) else {
                 continue;
             };
-            let body = if line.contains("internet-play/v1") {
-                &details
+            let (kind, body) = if line.contains("internet-play/v1") {
+                ("application/json", &details)
             } else {
-                &pinned
+                ("application/xml", &pinned)
             };
             noted.lock().unwrap().push(line.to_owned());
             let _ = write!(
                 tls,
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
             tls.conn.send_close_notify();
@@ -296,10 +296,10 @@ fn a_paired_pc_gives_its_details_through_a_vpn_and_no_other_does() {
 
         mgr.poll_host(&id, true);
         let kept = mgr.get_snapshot(&id).unwrap().entry.shared.internet_play;
-        assert_eq!(kept, gets.then(|| details.clone()), "{what}");
         let asked = pc.asked.lock().unwrap();
         let for_details = asked.iter().any(|line| line.contains("internet-play"));
         assert_eq!(for_details, gets, "{what}: {asked:?}");
+        assert_eq!(kept, gets.then(|| details.clone()), "{what}: {asked:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
