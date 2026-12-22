@@ -1,25 +1,31 @@
 //! Spatial sound in a stream (`nightjar_policy::spatial_sound` decides): what this device says
 //! about its output, what the launch asks the PC for, and what happens when the output changes.
 //!
-//! Windows' spatial sound and Apple's spatial mixer place surround themselves. SDL has no word
-//! for it, so on Linux and webOS the PC's headphone surround does it.
+//! Windows' spatial sound and Apple's spatial mixer place surround themselves. On Linux nothing
+//! does that Nightjar could ask, so the PC's headphone surround does it.
 
 use std::sync::atomic::Ordering;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use nightjar_core::http::native_api::audio::{Audio, HEADPHONE_SURROUND};
 use nightjar_core::http::native_api::radeon::{ControlState, Value};
 use nightjar_core::http::{AppRole, Feature, HostCapabilities};
-use nightjar_policy::spatial_sound::{self as policy, By, Device, Output, Pc, Plan, State};
+use nightjar_policy::spatial_sound::{self as policy, By, Device, Pc, Plan, State, Surround};
 
 use super::Streaming;
 use super::menu_extras::audio_write;
+use super::output_watch::{self, OutputWatch};
 use super::pipeline::Notice;
 use crate::config::Settings;
 
 /// How long outputs may come and go before the system is asked: it lists several at once, and
 /// moves the sound a moment later.
 const SETTLES: Duration = Duration::from_millis(500);
+/// How long the end of a stream waits for the PC to take its headphone surround back.
+const PUT_BACK_WAIT: Duration = Duration::from_millis(400);
+/// The PC takes a change over with its next packet of sound.
+const PACKETS: Duration = Duration::from_millis(50);
 
 /// What a stream started with, part of its `Facts`.
 #[derive(Clone, Debug, Default)]
@@ -31,27 +37,41 @@ pub struct Start {
     /// The channels the stream has.
     channels: u8,
     output_device: String,
+    /// The launch counted on a microphone that leaves the sound to SDL.
     microphone: bool,
 }
 
 impl Start {
+    fn asked(settings: &Settings, role: AppRole) -> bool {
+        settings.spatial_sound && !settings.mute_audio && role == AppRole::Stream
+    }
+
+    /// The PC's own list of what it can has to be read before [`Start::of`]: headphone surround
+    /// is in no other. `known`: it has been read, as it mostly has when a game is picked.
+    pub fn needs_the_list(
+        settings: &Settings,
+        role: AppRole,
+        capabilities: &HostCapabilities,
+        known: bool,
+    ) -> bool {
+        !known && Self::asked(settings, role) && capabilities.has(Feature::NativeApi)
+    }
+
     /// Asks the device and decides, before the launch. Off, and for a stream without sound of its
     /// own, nothing is asked and nothing changes.
     pub fn of(settings: &Settings, role: AppRole, capabilities: &HostCapabilities) -> Self {
-        if !settings.spatial_sound || settings.mute_audio || role != AppRole::Stream {
+        if !Self::asked(settings, role) {
             return Self::default();
         }
-        let device = probe(&settings.audio_output_device, settings.microphone);
+        let pc = Pc {
+            headphone_surround: capabilities.has(Feature::HeadphoneSurround),
+            layout_714: capabilities.has(Feature::Surround714),
+        };
+        let microphone = counts_on_microphone(settings.microphone, pc);
         let start = Self {
             output_device: settings.audio_output_device.clone(),
-            microphone: settings.microphone,
-            ..Self::with(
-                device,
-                Pc {
-                    headphone_surround: capabilities.has(Feature::HeadphoneSurround),
-                    layout_714: capabilities.has(Feature::Surround714),
-                },
-            )
+            microphone,
+            ..Self::with(probe(&settings.audio_output_device, microphone), pc)
         };
         eprintln!("nightjar: spatial sound: {}", start.line());
         start
@@ -97,6 +117,13 @@ impl Start {
     }
 }
 
+/// Whether the launch leaves the sound to a microphone's SDL output. Only the stream's start
+/// tells whether the PC takes a microphone. A PC that can place the sound does so then; with any
+/// other this device tries, and a microphone that does open takes the sound over.
+fn counts_on_microphone(wanted: bool, pc: Pc) -> bool {
+    wanted && pc.headphone_surround
+}
+
 /// What this device says about the output named `wanted` (empty is the default one).
 /// `microphone`: on iOS a microphone leaves the sound to SDL, which places nothing.
 fn probe(wanted: &str, microphone: bool) -> Device {
@@ -109,7 +136,12 @@ fn probe(wanted: &str, microphone: bool) -> Device {
     {
         super::coreaudio::probe(wanted, microphone)
     }
-    #[cfg(not(any(windows, target_vendor = "apple")))]
+    #[cfg(target_os = "linux")]
+    {
+        let _ = microphone;
+        super::pactl::probe(wanted)
+    }
+    #[cfg(not(any(windows, target_vendor = "apple", target_os = "linux")))]
     {
         let _ = (wanted, microphone);
         Device::default()
@@ -120,7 +152,9 @@ fn probe(wanted: &str, microphone: bool) -> Device {
 pub struct Look {
     device: Device,
     /// The output the PC's rendering now fits; the old one when the PC couldn't be told.
-    followed: Output,
+    followed: Device,
+    /// The PC's rendering had to be switched for that.
+    wrote: bool,
     /// The PC's last word, when it was asked.
     audio: Option<Audio>,
 }
@@ -129,7 +163,12 @@ pub struct Look {
 #[derive(Debug)]
 pub struct Live {
     device: Device,
-    followed: Output,
+    followed: Device,
+    /// The PC's headphone surround was last switched by following the output.
+    wrote: bool,
+    /// What the player switched it to in this stream.
+    chosen: Option<bool>,
+    watch: Option<OutputWatch>,
     /// The last `audio_devices_changed` generation looked at.
     generation: u64,
     due: Option<Instant>,
@@ -137,14 +176,32 @@ pub struct Live {
 }
 
 impl Live {
-    pub fn new(start: &Start, generation: u64) -> Self {
+    /// Due at once: a game can take long to start, and the output may be another one by now.
+    pub fn new(start: &Start, generation: u64, now: Instant) -> Self {
         Self {
             device: start.device,
-            followed: start.device.output,
+            followed: start.device,
+            wrote: false,
+            chosen: None,
+            watch: None,
             generation,
-            due: None,
+            due: start.on.then_some(now),
             busy: false,
         }
+    }
+
+    /// Has the system tell of another output for as long as this lives, with the setting on.
+    pub fn watched(mut self, start: &Start, changed: impl Fn() + Send + 'static) -> Self {
+        if start.on {
+            self.watch = output_watch::start(&start.output_device, changed);
+        }
+        self
+    }
+
+    /// The player switched the PC's headphone surround in the menu, and the PC took it.
+    pub(super) fn chose(&mut self, on: bool) {
+        self.chosen = Some(on);
+        self.wrote = false;
     }
 
     /// Whether to look now; every change of the outputs puts it off until they have settled.
@@ -164,11 +221,12 @@ impl Live {
         self.busy = false;
         self.device = look.device;
         self.followed = look.followed;
+        self.wrote |= look.wrote;
     }
 
     /// What the player reads. `placing`: the output places the channels right now. `surround`:
-    /// the PC's headphone surround is on and applies; `None` before it answered.
-    fn state(&self, start: &Start, placing: bool, surround: Option<bool>) -> State {
+    /// what the PC says of its headphone surround; `None` before it answered.
+    fn state(&self, start: &Start, placing: bool, surround: Option<Surround>) -> State {
         if start.on && start.channels > 2 && self.device.renders && !placing {
             // An output that was to do it and doesn't is no promise for the next stream.
             return if start.on_device() {
@@ -177,8 +235,8 @@ impl Live {
                 State::NextStream
             };
         }
-        let active = surround.unwrap_or(start.plan.by == By::Pc);
-        policy::state(start.on, start.channels, self.device, start.pc, active)
+        let surround = surround.unwrap_or(Surround::of(start.plan.by == By::Pc, None));
+        policy::state(start.on, start.channels, self.device, start.pc, surround)
     }
 }
 
@@ -192,7 +250,7 @@ fn switchable(audio: &Audio) -> Option<bool> {
 /// Has the PC's rendering fit the output `device` describes, for a stream the PC renders.
 fn follow(
     by: By,
-    was: Output,
+    was: Device,
     device: Device,
     read: impl FnOnce() -> Result<Audio, String>,
     write: impl FnOnce(bool) -> Result<Audio, String>,
@@ -200,14 +258,15 @@ fn follow(
     let mut look = Look {
         device,
         followed: was,
+        wrote: false,
         audio: None,
     };
     if by != By::Pc {
-        look.followed = device.output;
+        look.followed = device;
         return look;
     }
     let answer = read().and_then(|audio| {
-        let wanted = switchable(&audio).and_then(|on| policy::follow(by, was, device.output, on));
+        let wanted = switchable(&audio).and_then(|on| policy::follow(by, was, device, on));
         look.audio = Some(audio);
         let Some(on) = wanted else { return Ok(()) };
         eprintln!(
@@ -215,10 +274,11 @@ fn follow(
             if on { "on" } else { "off" }
         );
         look.audio = Some(write(on)?);
+        look.wrote = true;
         Ok(())
     });
     match answer {
-        Ok(()) => look.followed = device.output,
+        Ok(()) => look.followed = device,
         Err(error) => {
             eprintln!("nightjar: spatial sound: the PC's headphone surround stays: {error}");
         }
@@ -226,7 +286,35 @@ fn follow(
     look
 }
 
+/// Waits for `answered` to end, no longer than `limit`.
+fn wait_for(answered: &mpsc::Receiver<()>, limit: Duration) {
+    let _ = answered.recv_timeout(limit);
+}
+
 impl Streaming {
+    /// As the stream ends: has the PC forget what following the output wrote, which Rubylight up
+    /// to 8.0.2 starts the game's next stream with. What to do before the session stops, if
+    /// anything; it is short.
+    pub(super) fn put_back_surround(&self) -> Option<impl FnOnce() + Send + 'static> {
+        let on = policy::put_back(self.spatial_sound.wrote, self.spatial_sound.chosen)?;
+        // The stream's own client is cancelled with it.
+        let client = self.audio_client()?.detached();
+        let (done, answered) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("spatial-sound-end".into())
+            .spawn(move || {
+                match client.write_audio(&audio_write(HEADPHONE_SURROUND, on)) {
+                    Ok(_) => std::thread::sleep(PACKETS),
+                    Err(error) => eprintln!(
+                        "nightjar: spatial sound: the PC's headphone surround wasn't put back: {error}"
+                    ),
+                }
+                let _ = done.send(());
+            })
+            .ok()?;
+        Some(move || wait_for(&answered, PUT_BACK_WAIT))
+    }
+
     /// Looks at the output again after a change, on a thread; called with the notices.
     pub(super) fn poll_spatial_sound(&mut self) {
         if !self.facts.spatial_sound.on {
@@ -239,15 +327,16 @@ impl Streaming {
     }
 
     /// Asks the device about its output, and the PC to follow it. Also as the stream controls
-    /// open: not every system tells of a new default output.
+    /// open, whose line it is.
     pub(super) fn look_at_output(&mut self) {
         let start = &self.facts.spatial_sound;
         if !start.on || self.spatial_sound.busy {
             return;
         }
         let (by, was) = (start.plan.by, self.spatial_sound.followed);
-        let (wanted, microphone) = (start.output_device.clone(), start.microphone);
         let (shared, client) = (self.shared.clone(), self.audio_client());
+        let microphone = start.microphone || shared.sdl_microphone.load(Ordering::Acquire);
+        let wanted = start.output_device.clone();
         self.spatial_sound.busy = true;
         if let Err(error) = std::thread::Builder::new()
             .name("spatial-sound".into())
@@ -305,6 +394,7 @@ impl Streaming {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nightjar_policy::spatial_sound::Output;
 
     const RUBYLIGHT: Pc = Pc {
         headphone_surround: true,
@@ -348,8 +438,10 @@ mod tests {
     #[test]
     fn a_run_of_changes_is_looked_at_once_after_it_settled() {
         let start = Start::with(device(Output::Headphones, false), RUBYLIGHT);
-        let mut live = Live::new(&start, 4);
         let now = Instant::now();
+        assert!(!Live::new(&Start::default(), 4, now).due(4, now), "off");
+        let mut live = Live::new(&start, 4, now);
+        assert!(live.due(4, now), "the launch took its time");
         assert!(!live.due(4, now + SETTLES * 10), "nothing changed");
         assert!(!live.due(5, now));
         assert!(!live.due(6, now + SETTLES / 2), "another one puts it off");
@@ -368,7 +460,7 @@ mod tests {
     fn headphones_pulled_out_switch_the_pcs_rendering_off() {
         let look = follow(
             By::Pc,
-            Output::Headphones,
+            device(Output::Headphones, false),
             device(Output::Speakers, false),
             || Ok(answer(true, "configurable")),
             |on| {
@@ -376,7 +468,8 @@ mod tests {
                 Ok(answer(on, "configurable"))
             },
         );
-        assert_eq!(look.followed, Output::Speakers);
+        assert_eq!(look.followed.output, Output::Speakers);
+        assert!(look.wrote);
         assert_eq!(look.audio.as_ref().and_then(switchable), Some(false));
     }
 
@@ -385,30 +478,31 @@ mod tests {
         let speakers = device(Output::Speakers, false);
         let silent = follow(
             By::Pc,
-            Output::Headphones,
+            device(Output::Headphones, false),
             speakers,
             || Err("timed out".into()),
             |_| panic!("nothing is written unread"),
         );
-        assert_eq!(silent.followed, Output::Headphones);
+        assert_eq!(silent.followed.output, Output::Headphones);
         assert!(silent.audio.is_none());
         let refused = follow(
             By::Pc,
-            Output::Headphones,
+            device(Output::Headphones, false),
             speakers,
             || Ok(answer(true, "configurable")),
             |_| Err("refused".into()),
         );
-        assert_eq!(refused.followed, Output::Headphones);
+        assert_eq!(refused.followed.output, Output::Headphones);
+        assert!(!refused.wrote);
         assert_eq!(refused.audio.as_ref().and_then(switchable), Some(true));
         let locked = follow(
             By::Pc,
-            Output::Headphones,
+            device(Output::Headphones, false),
             speakers,
             || Ok(answer(true, "read_only")),
             |_| panic!("the PC doesn't let it be switched"),
         );
-        assert_eq!(locked.followed, Output::Speakers);
+        assert_eq!(locked.followed.output, Output::Speakers);
     }
 
     #[test]
@@ -416,36 +510,118 @@ mod tests {
         for by in [By::Nobody, By::Device] {
             let look = follow(
                 by,
-                Output::Headphones,
+                device(Output::Headphones, false),
                 device(Output::Speakers, false),
                 || panic!("not asked"),
                 |_| panic!("not written"),
             );
-            assert_eq!(look.followed, Output::Speakers);
+            assert_eq!(look.followed.output, Output::Speakers);
         }
     }
 
     #[test]
     fn the_menu_says_what_the_output_does_not_what_was_planned() {
+        let now = Instant::now();
         let can = device(Output::Headphones, true);
         let start = Start::with(can, RUBYLIGHT).plays(12);
         assert_eq!(start.plan.channels, Some(12));
-        let live = Live::new(&start, 0);
+        let live = Live::new(&start, 0, now);
         assert_eq!(live.state(&start, true, None), State::Device);
         assert_eq!(live.state(&start, false, None), State::NotHere);
         // The player's own 7.1, started on speakers; headphones came later.
         let own = Start::with(device(Output::Speakers, false), RUBYLIGHT).plays(8);
-        let mut live = Live::new(&own, 0);
+        let mut live = Live::new(&own, 0, now);
         assert_eq!(live.state(&own, false, None), State::NotHere);
         live.device = can;
         assert_eq!(live.state(&own, false, None), State::NextStream);
         // The PC renders: so it was asked, until it says otherwise.
         let pc = Start::with(device(Output::Unknown, false), RUBYLIGHT).plays(2);
-        let live = Live::new(&pc, 0);
+        let live = Live::new(&pc, 0, now);
         assert_eq!(live.state(&pc, false, None), State::Pc);
-        assert_eq!(live.state(&pc, false, Some(true)), State::Pc);
-        assert_eq!(live.state(&pc, false, Some(false)), State::NextStream);
+        assert_eq!(live.state(&pc, false, Some(Surround::Active)), State::Pc);
+        assert_eq!(
+            live.state(&pc, false, Some(Surround::Later)),
+            State::NextStream
+        );
         let off = Start::default().plays(2);
-        assert_eq!(Live::new(&off, 0).state(&off, false, None), State::Off);
+        assert_eq!(Live::new(&off, 0, now).state(&off, false, None), State::Off);
+    }
+
+    #[test]
+    fn headphones_the_device_places_for_end_the_pcs_rendering() {
+        let look = follow(
+            By::Pc,
+            device(Output::Headphones, false),
+            device(Output::Headphones, true),
+            || Ok(answer(true, "configurable")),
+            |on| Ok(answer(on, "configurable")),
+        );
+        assert_eq!(look.audio.as_ref().and_then(switchable), Some(false));
+    }
+
+    #[test]
+    fn what_following_wrote_is_put_back_and_the_players_choice_stays() {
+        let start = Start::with(device(Output::Headphones, false), RUBYLIGHT);
+        let mut live = Live::new(&start, 0, Instant::now());
+        let back = |live: &Live| policy::put_back(live.wrote, live.chosen);
+        let mut look = Look {
+            device: device(Output::Speakers, false),
+            followed: device(Output::Speakers, false),
+            wrote: false,
+            audio: None,
+        };
+        live.looked(&look);
+        assert_eq!(back(&live), None);
+        look.wrote = true;
+        live.looked(&look);
+        look.wrote = false;
+        live.looked(&look);
+        assert_eq!(back(&live), Some(false), "a later look changes nothing");
+        live.chose(true);
+        assert_eq!(back(&live), None, "the player wrote last");
+        look.wrote = true;
+        live.looked(&look);
+        assert_eq!(back(&live), Some(true));
+    }
+
+    #[test]
+    fn a_silent_pc_does_not_hold_up_the_end() {
+        let (_done, answered) = mpsc::channel();
+        let start = Instant::now();
+        wait_for(&answered, Duration::from_millis(20));
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn the_pcs_list_is_read_first_where_it_matters() {
+        let native = HostCapabilities::from_server_info_xml(include_str!(
+            "../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml"
+        ))
+        .unwrap();
+        let settings = Settings {
+            spatial_sound: true,
+            ..Settings::default()
+        };
+        let needs = |settings: &Settings, role, capabilities, known| {
+            Start::needs_the_list(settings, role, capabilities, known)
+        };
+        assert!(needs(&settings, AppRole::Stream, &native, false));
+        assert!(!needs(&settings, AppRole::Stream, &native, true));
+        assert!(!needs(&settings, AppRole::InputOnly, &native, false));
+        let unknown = HostCapabilities::UNKNOWN;
+        assert!(!needs(&settings, AppRole::Stream, &unknown, false));
+        assert!(!needs(
+            &Settings::default(),
+            AppRole::Stream,
+            &native,
+            false
+        ));
+    }
+
+    #[test]
+    fn a_microphone_counts_only_where_the_pc_can_place_the_sound() {
+        assert!(counts_on_microphone(true, RUBYLIGHT));
+        assert!(!counts_on_microphone(true, Pc::default()));
+        assert!(!counts_on_microphone(false, RUBYLIGHT));
     }
 }

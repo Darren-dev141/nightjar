@@ -158,6 +158,9 @@ impl Streaming {
                     self.needs_redraw = true;
                 }
                 Notice::HostAudio(answer) => {
+                    if let Some(on) = self.host_audio.chose_surround(&answer) {
+                        self.spatial_sound.chose(on);
+                    }
                     if let Err(error) = self.host_audio.answered(answer) {
                         self.show_toast(error);
                     }

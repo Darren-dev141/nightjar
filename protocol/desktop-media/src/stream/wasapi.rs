@@ -42,6 +42,7 @@ use windows::Win32::System::Threading::{
 use windows::Win32::System::Variant::VT_LPWSTR;
 use windows::core::{GUID, Interface, PCWSTR, implement};
 
+use super::output_watch::Signal;
 use super::pipeline::lock;
 use super::pull_queue::{Queue, fill};
 pub use spatial::probe;
@@ -229,6 +230,63 @@ impl IMMNotificationClient_Impl for DefaultDeviceWatch_Impl {
     }
 }
 
+/// Passes on that Windows' outputs or their properties changed, for Spatial sound.
+#[implement(IMMNotificationClient)]
+struct SignalSender(mpsc::Sender<Signal>);
+
+impl SignalSender {
+    fn look(&self) -> windows::core::Result<()> {
+        // Nobody listens any more as the stream ends.
+        let _ = self.0.send(Signal::Look);
+        Ok(())
+    }
+}
+
+impl IMMNotificationClient_Impl for SignalSender_Impl {
+    fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> windows::core::Result<()> {
+        self.look()
+    }
+    fn OnDeviceAdded(&self, _: &PCWSTR) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn OnDeviceRemoved(&self, _: &PCWSTR) -> windows::core::Result<()> {
+        self.look()
+    }
+    fn OnDefaultDeviceChanged(
+        &self,
+        flow: EDataFlow,
+        role: ERole,
+        _: &PCWSTR,
+    ) -> windows::core::Result<()> {
+        if flow == eRender && role == eConsole {
+            self.look()
+        } else {
+            Ok(())
+        }
+    }
+    // Windows' own spatial sound switched on or off for an output is one, too.
+    fn OnPropertyValueChanged(&self, _: &PCWSTR, _: &PROPERTYKEY) -> windows::core::Result<()> {
+        self.look()
+    }
+}
+
+/// Windows' word on its outputs for as long as this lives, on the thread that made it.
+pub struct OutputSignals {
+    // Unregistered before COM goes.
+    _registration: NotificationRegistration,
+    _com: Com,
+}
+
+impl OutputSignals {
+    pub(super) fn register(signals: mpsc::Sender<Signal>) -> Option<Self> {
+        let com = Com::init();
+        Some(Self {
+            _registration: NotificationRegistration::of(SignalSender(signals).into())?,
+            _com: com,
+        })
+    }
+}
+
 struct NotificationRegistration {
     enumerator: IMMDeviceEnumerator,
     client: IMMNotificationClient,
@@ -248,7 +306,11 @@ impl NotificationRegistration {
             target_id,
         }
         .into();
-        // SAFETY: COM is initialized on the render thread; paired with unregister on drop.
+        Self::of(client)
+    }
+
+    fn of(client: IMMNotificationClient) -> Option<Self> {
+        // SAFETY: COM is initialized on the calling thread; paired with unregister on drop.
         unsafe {
             let enumerator: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
@@ -881,7 +943,7 @@ fn run(
                             "nightjar: audio: the surround output failed ({e}); opening the output again"
                         );
                         if placed {
-                            place = patience.failed_after(since.elapsed());
+                            place = patience.failed_after(since.elapsed(), Instant::now());
                             if !place {
                                 eprintln!(
                                     "nightjar: audio: Windows' spatial sound keeps ending; this stream goes on without it"
@@ -928,6 +990,35 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::Media::Audio::{eCapture, eCommunications};
+
+    #[test]
+    fn a_new_default_output_or_property_is_a_signal_and_a_microphone_is_none() {
+        let (signals, seen) = mpsc::channel();
+        let client: IMMNotificationClient = SignalSender(signals).into();
+        let id = PCWSTR::null();
+        let key = PROPERTYKEY::default();
+        // SAFETY: the client reads none of what it is given.
+        unsafe {
+            client
+                .OnDefaultDeviceChanged(eRender, eConsole, id)
+                .unwrap();
+            assert_eq!(seen.try_recv(), Ok(Signal::Look));
+            client.OnPropertyValueChanged(id, key).unwrap();
+            assert_eq!(seen.try_recv(), Ok(Signal::Look));
+            client
+                .OnDefaultDeviceChanged(eCapture, eConsole, id)
+                .unwrap();
+            client
+                .OnDefaultDeviceChanged(eRender, eCommunications, id)
+                .unwrap();
+            assert!(seen.try_recv().is_err());
+            drop(seen);
+            client
+                .OnDefaultDeviceChanged(eRender, eConsole, id)
+                .unwrap();
+        }
+    }
 
     #[test]
     fn the_format_is_twelve_float_channels_in_7_1_4_order() {

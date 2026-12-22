@@ -10,6 +10,7 @@
 use std::mem::ManuallyDrop;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use nightjar_policy::spatial_sound::{Device as Answer, Output as Kind};
 use windows::Win32::Devices::Properties::DEVPKEY_Device_EnumeratorName;
@@ -306,17 +307,29 @@ pub fn probe(wanted: &str) -> Answer {
         .unwrap_or_default()
 }
 
-/// Beds that end right after they opened: the third in a row leaves the stream to the plain output.
+/// How often beds may end before the stream is left to the plain output: each end is a gap in the
+/// sound, so not for a third time right after opening, nor for a fourth within a minute.
 #[derive(Default)]
-pub(super) struct Patience(u8);
+pub(super) struct Patience {
+    quick: u8,
+    /// When the last beds ended, the latest first.
+    ends: [Option<Instant>; 3],
+}
 
 impl Patience {
-    const QUICK: std::time::Duration = std::time::Duration::from_secs(3);
+    const QUICK: Duration = Duration::from_secs(3);
+    const LATELY: Duration = Duration::from_secs(60);
 
-    /// A bed failed after playing for `played`. False when it isn't worth another try.
-    pub(super) fn failed_after(&mut self, played: std::time::Duration) -> bool {
-        self.0 = if played < Self::QUICK { self.0 + 1 } else { 1 };
-        self.0 < 3
+    /// A bed failed at `now` after playing for `played`. False when it isn't worth another try.
+    pub(super) fn failed_after(&mut self, played: Duration, now: Instant) -> bool {
+        self.quick = if played < Self::QUICK {
+            self.quick + 1
+        } else {
+            1
+        };
+        let [last, before, first] = self.ends;
+        self.ends = [Some(now), last, before];
+        self.quick < 3 && first.is_none_or(|at| now.duration_since(at) >= Self::LATELY)
     }
 }
 
@@ -368,15 +381,25 @@ mod tests {
 
     #[test]
     fn a_bed_that_keeps_ending_is_given_up() {
-        let mut patience = Patience::default();
-        assert!(patience.failed_after(Duration::from_secs(60)));
-        assert!(patience.failed_after(Duration::from_secs(1)));
-        assert!(!patience.failed_after(Duration::from_secs(1)));
-        // Hours apart, a changed output is no reason.
-        let mut patience = Patience::default();
-        for _ in 0..10 {
-            assert!(patience.failed_after(Duration::from_secs(600)));
-        }
+        let start = Instant::now();
+        // Each entry is how long a bed played before it ended; the answers, one by one.
+        let answers = |played: &[u64]| -> Vec<bool> {
+            let (mut patience, mut now) = (Patience::default(), start);
+            played
+                .iter()
+                .map(|&played| {
+                    let played = Duration::from_secs(played);
+                    now += played;
+                    patience.failed_after(played, now)
+                })
+                .collect()
+        };
+        assert_eq!(answers(&[60, 1, 1]), [true, true, false]);
+        // A driver that drops it every five seconds: a gap each time, so not all game long.
+        assert_eq!(answers(&[5, 5, 5, 5]), [true, true, true, false]);
+        // Far apart, a changed output is no reason.
+        assert_eq!(answers(&[600; 10]), [true; 10]);
+        assert_eq!(answers(&[25; 10]), [true; 10]);
     }
 
     /// Asks this PC's default output, and plays silence on it where Windows' spatial sound is on.

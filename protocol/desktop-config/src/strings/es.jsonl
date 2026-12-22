@@ -3217,7 +3217,7 @@
 ["Show games outside Nightjar", "Mostrar juegos fuera de Nightjar"]
 ["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "Los juegos de tus PC aparecen en la búsqueda de este dispositivo, donde un toque abre la página del juego. Sus nombres se quedan en este dispositivo. Un bloqueo con PIN lo desactiva."]
 ["Spatial sound", "Sonido espacial"]
-["Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. It may delay the sound a little. Applies to the next stream.", "Coloca el sonido envolvente a tu alrededor con auriculares: lo hace este dispositivo si puede y, si no, tu PC. El sonido puede llegar con un poco de retraso. Se aplica en la próxima transmisión."]
+["Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. Applies to the next stream.", "Coloca el sonido envolvente a tu alrededor con auriculares: lo hace este dispositivo si puede y, si no, tu PC. Se aplica en la próxima transmisión."]
 ["Spatial sound: this device does it", "Sonido espacial: lo hace este dispositivo"]
 ["Spatial sound: this device does it, with head tracking", "Sonido espacial: lo hace este dispositivo y sigue tu cabeza"]
 ["Spatial sound: your PC does it", "Sonido espacial: lo hace tu PC"]

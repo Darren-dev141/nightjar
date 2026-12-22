@@ -3217,7 +3217,7 @@
 ["Show games outside Nightjar", "Hiện trò chơi bên ngoài Nightjar"]
 ["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "Trò chơi trên các PC của bạn xuất hiện trong phần tìm kiếm của thiết bị này, chạm vào để mở trang của trò chơi. Tên trò chơi chỉ nằm trên thiết bị này. Khóa bằng mã PIN sẽ tắt tính năng này."]
 ["Spatial sound", "Âm thanh không gian"]
-["Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. It may delay the sound a little. Applies to the next stream.", "Đặt âm thanh vòm quanh bạn khi dùng tai nghe: thiết bị này tự làm nếu được, nếu không thì PC của bạn làm. Âm thanh có thể trễ một chút. Áp dụng từ lần stream sau."]
+["Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. Applies to the next stream.", "Đặt âm thanh vòm quanh bạn khi dùng tai nghe: thiết bị này tự làm nếu được, nếu không thì PC của bạn làm. Áp dụng từ lần stream sau."]
 ["Spatial sound: this device does it", "Âm thanh không gian: thiết bị này đang xử lý"]
 ["Spatial sound: this device does it, with head tracking", "Âm thanh không gian: thiết bị này đang xử lý và theo chuyển động đầu"]
 ["Spatial sound: your PC does it", "Âm thanh không gian: PC của bạn đang xử lý"]

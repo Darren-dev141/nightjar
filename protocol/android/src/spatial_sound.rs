@@ -2,9 +2,11 @@
 //! device's answer comes as bits and the plan goes back as bits, named the same there.
 
 use jni::JNIEnv;
-use jni::objects::JClass;
+use jni::objects::{JClass, JString};
 use jni::sys::{JNI_FALSE, jboolean, jint};
-use nightjar_policy::spatial_sound::{By, Device, Output, Pc, Plan, follow, plan, state};
+use nightjar_policy::spatial_sound::{
+    By, Device, Output, Pc, Plan, Surround, follow, plan, put_back, state,
+};
 
 const OUTPUT_MASK: i32 = 3;
 const SPEAKERS: i32 = 1;
@@ -76,24 +78,30 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_spatial
     ))
 }
 
-/// What the player reads now: `State::code`.
+/// What the player reads now: `State::code`. `reason` is why the PC doesn't apply its headphone
+/// surround, null for none.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_spatialSoundState(
-    _: JNIEnv,
+    mut env: JNIEnv,
     _: JClass,
     on: jboolean,
     channels: jint,
     device_bits: jint,
     pc_surround: jboolean,
     pc_714: jboolean,
-    pc_active: jboolean,
+    pc_on: jboolean,
+    reason: JString,
 ) -> jint {
+    let reason: Option<String> = (!reason.is_null()).then(|| {
+        env.get_string(&reason)
+            .map_or_else(|_| String::new(), Into::into)
+    });
     state(
         on != JNI_FALSE,
         u8::try_from(channels).unwrap_or(0),
         device(device_bits),
         pc(pc_surround, pc_714),
-        pc_active != JNI_FALSE,
+        Surround::of(pc_on != JNI_FALSE, reason.as_deref()),
     )
     .code()
 }
@@ -115,11 +123,24 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_spatial
         .unwrap_or_default();
     follow(
         by,
-        output(was_bits),
-        output(device_bits),
+        device(was_bits),
+        device(device_bits),
         pc_on != JNI_FALSE,
     )
     .map_or(-1, i32::from)
+}
+
+/// The PC's headphone surround to write as the stream ends: 1 on, 0 off, -1 leave it. `chosen`:
+/// the player's own switch in this stream, in the same numbers.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_spatialSoundPutBack(
+    _: JNIEnv,
+    _: JClass,
+    followed: jboolean,
+    chosen: jint,
+) -> jint {
+    let chosen = (chosen >= 0).then_some(chosen == 1);
+    put_back(followed != JNI_FALSE, chosen).map_or(-1, i32::from)
 }
 
 #[cfg(test)]

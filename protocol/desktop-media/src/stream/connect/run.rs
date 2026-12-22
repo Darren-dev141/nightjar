@@ -39,6 +39,35 @@ pub(crate) fn connect(
         plan.app.role(plan.small_stream_input_only)
     };
     let (width, height, fps, _) = stream_mode(settings, plan.display);
+    if plan.record.server_certificate.is_none() {
+        return Err(not_paired_text().into());
+    }
+    let client = super::host_client_for(&plan.identity, &plan.record, &plan.record.address)?
+        .with_https_port(plan.info.https_port);
+    let client = Arc::new(client);
+    *lock(&shared.host_client) = Some(client.clone());
+    if interrupt.is_interrupted() {
+        client.cancel_pending_requests();
+        return Err("Cancelled.".into());
+    }
+    if spatial_sound::Start::needs_the_list(
+        settings,
+        role,
+        &plan.info.capabilities,
+        plan.native.is_some(),
+    ) {
+        match client.native_capabilities_with_files() {
+            Ok(native) => {
+                plan.record
+                    .check_server_id(&native.capabilities.host.unique_id)?;
+                plan.native = Some(native);
+                crate::hosts_types::merge_native(&mut plan.info, plan.native.as_ref());
+            }
+            Err(error) => eprintln!(
+                "nightjar: spatial sound: the PC's list of features couldn't be read: {error}"
+            ),
+        }
+    }
     // Asked again on a reconnect: the output may be another one by then.
     let spatial_sound = spatial_sound::Start::of(settings, role, &plan.info.capabilities);
     let audio = match spatial_sound.plan.channels {
@@ -112,17 +141,6 @@ pub(crate) fn connect(
         ..Default::default()
     };
     let http_port = plan.http_port();
-    if plan.record.server_certificate.is_none() {
-        return Err(not_paired_text().into());
-    }
-    let client = super::host_client_for(&plan.identity, &plan.record, &plan.record.address)?
-        .with_https_port(plan.info.https_port);
-    let client = Arc::new(client);
-    *lock(&shared.host_client) = Some(client.clone());
-    if interrupt.is_interrupted() {
-        client.cancel_pending_requests();
-        return Err("Cancelled.".into());
-    }
     // Input-only and monitor recovery can reconnect without resuming an app.
     if plan.resume || plan.reconnecting {
         let info = timeline

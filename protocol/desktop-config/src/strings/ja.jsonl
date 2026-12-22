@@ -3217,7 +3217,7 @@
 ["Show games outside Nightjar", "Nightjar の外でもゲームを表示"]
 ["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "PC のゲームがこのデバイスの検索に表示され、タップするとゲームのページが開きます。ゲーム名がこのデバイスから出ることはありません。PIN ロック中はオフになります。"]
 ["Spatial sound", "立体音響"]
-["Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. It may delay the sound a little. Applies to the next stream.", "ヘッドホンでサラウンド音声を自分の周囲から聞こえるようにします。このデバイスが対応していればデバイスが、そうでなければ PC が処理します。音声が少し遅れることがあります。次のストリームから適用されます。"]
+["Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. Applies to the next stream.", "ヘッドホンでサラウンド音声を自分の周囲から聞こえるようにします。このデバイスが対応していればデバイスが、そうでなければ PC が処理します。次のストリームから適用されます。"]
 ["Spatial sound: this device does it", "立体音響：このデバイスが処理しています"]
 ["Spatial sound: this device does it, with head tracking", "立体音響：このデバイスが頭の動きに合わせて処理しています"]
 ["Spatial sound: your PC does it", "立体音響：PC が処理しています"]

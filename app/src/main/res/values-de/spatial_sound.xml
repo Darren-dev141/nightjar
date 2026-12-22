@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_checkbox_spatial_sound">Raumklang</string>
-    <string name="summary_checkbox_spatial_sound">Verteilt Surround-Sound über Kopfhörer rund um dich: Dieses Gerät übernimmt das, wenn es kann, sonst dein PC. Übernimmt es dieses Gerät, kommt der Ton später, unter Android um mehr als 0,1 Sekunden. Gilt ab dem nächsten Stream.</string>
+    <string name="summary_checkbox_spatial_sound">Verteilt Surround-Sound über Kopfhörer rund um dich: Dieses Gerät übernimmt das, wenn es kann, sonst dein PC. Übernimmt es dieses Gerät, kommt der Ton später. Gilt ab dem nächsten Stream.</string>
     <string name="spatial_sound_device">Raumklang: Das macht dieses Gerät</string>
     <string name="spatial_sound_head_tracking">Raumklang: Das macht dieses Gerät und folgt deinem Kopf</string>
     <string name="spatial_sound_pc">Raumklang: Das macht dein PC</string>

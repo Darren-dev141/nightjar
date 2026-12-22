@@ -456,7 +456,7 @@ pub(super) fn draw_controls_sections(
         rows,
         &["spatial_sound"],
         "Spatial sound",
-        "Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. It may delay the sound a little. Applies to the next stream.",
+        "Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. Applies to the next stream.",
         |ui, s| toggle(ui, &mut s.spatial_sound),
     );
     setting_row(

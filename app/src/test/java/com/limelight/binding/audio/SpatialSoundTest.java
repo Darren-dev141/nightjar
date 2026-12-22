@@ -45,11 +45,11 @@ public class SpatialSoundTest {
         SpatialSound sound = planned(HEADPHONES | RENDERS, SUNSHINE, 8, 0x63F);
         assertEquals(BY_DEVICE, sound.by());
         assertNull("Sunshine has no such switch", sound.headphoneSurround());
-        assertEquals(STATE_DEVICE, sound.state(false));
+        assertEquals(STATE_DEVICE, sound.state(false, null));
         // The same headphones unplugged: the speakers play on and nothing is claimed.
         device = SPEAKERS;
         sound.refresh();
-        assertEquals(STATE_NOT_HERE, sound.state(false));
+        assertEquals(STATE_NOT_HERE, sound.state(false, null));
         assertNull(sound.follow(false));
     }
 
@@ -58,12 +58,25 @@ public class SpatialSoundTest {
         assertEquals(BY_PC, sound.by());
         assertEquals(Boolean.TRUE, sound.headphoneSurround());
         assertEquals("before the PC answers", STATE_PC, sound.state((com.limelight.nativeapi.NativeAudio.Setting) null));
-        assertEquals("the PC doesn't apply it", STATE_NEXT_STREAM, sound.state(false));
+        assertEquals("switched off in the menu", STATE_NEXT_STREAM, sound.state(false, null));
+        assertEquals(STATE_NEXT_STREAM, sound.state(true, com.limelight.nativeapi.NativeAudio.NEXT_STREAM));
+        // A new stream changes nothing about the PC's stereo output, so none is promised.
+        assertEquals(STATE_NOT_HERE, sound.state(true, "stereo_endpoint"));
         device = SPEAKERS;
         sound.refresh();
         assertEquals(Boolean.FALSE, sound.follow(true));
+        sound.followed(true);
         assertNull("switched on again in the menu", sound.follow(true));
-        assertEquals(STATE_NOT_HERE, sound.state(true));
+        assertEquals(STATE_NOT_HERE, sound.state(true, null));
+        // Headphones Android renders for don't get the PC's rendering on top, now or later.
+        device = HEADPHONES;
+        sound.refresh();
+        assertEquals(Boolean.TRUE, sound.follow(false));
+        sound.followed(true);
+        device = HEADPHONES | RENDERS;
+        sound.refresh();
+        assertEquals(Boolean.FALSE, sound.follow(true));
+        assertEquals(STATE_NEXT_STREAM, sound.state(true, null));
         // This device's own rendering keeps the PC's off, even where the PC has it on for every stream.
         assertEquals(Boolean.FALSE, planned(HEADPHONES | RENDERS, RUBYLIGHT, 8, 0x63F).headphoneSurround());
     }

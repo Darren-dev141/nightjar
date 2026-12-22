@@ -3217,7 +3217,7 @@
 ["Show games outside Nightjar", "Показывать игры вне Nightjar"]
 ["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "Игры с ваших ПК появляются в поиске этого устройства, и касание открывает страницу игры. Их названия остаются на этом устройстве. Блокировка PIN-кодом отключает это."]
 ["Spatial sound", "Пространственный звук"]
-["Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. It may delay the sound a little. Applies to the next stream.", "Располагает объёмный звук вокруг вас в наушниках: это делает само устройство, если умеет, иначе — ваш ПК. Звук может немного запаздывать. Действует со следующей трансляции."]
+["Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. Applies to the next stream.", "Располагает объёмный звук вокруг вас в наушниках: это делает само устройство, если умеет, иначе — ваш ПК. Действует со следующей трансляции."]
 ["Spatial sound: this device does it", "Пространственный звук: это делает устройство"]
 ["Spatial sound: this device does it, with head tracking", "Пространственный звук: это делает устройство и следит за движением головы"]
 ["Spatial sound: your PC does it", "Пространственный звук: это делает ваш ПК"]

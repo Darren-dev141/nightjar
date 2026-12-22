@@ -76,6 +76,39 @@ public class GameHostActionsTest {
         assertEquals(Boolean.TRUE, GameHostActions.followOutput(sound, on, value -> { throw new java.io.IOException("refused"); })
                 .get(com.limelight.nativeapi.NativeCapabilities.HEADPHONE_SURROUND).value);
         assertEquals(2, written.size());
+        // Nothing reached the PC, so the next look at the same speakers asks again.
+        GameHostActions.followOutput(sound, on, write);
+        assertEquals(java.util.Arrays.asList(false, true, false), written);
+    }
+
+    @Test public void theStreamsEndPutsBackWhatFollowingTheOutputWrote() throws Exception {
+        int[] output = {HEADPHONES};
+        com.limelight.binding.audio.SpatialSound sound = com.limelight.binding.audio.SpatialSoundFakes.on(() -> output[0]);
+        List<Boolean> written = java.util.Collections.synchronizedList(new ArrayList<>());
+        GameHostActions.HostAudioRead on = () -> NativeApiFixtures.audio(NativeApiFixtures.audioJson(false, true));
+        GameHostActions.HostSurroundWrite write = value -> {
+            written.add(value);
+            return NativeApiFixtures.audio(NativeApiFixtures.audioJson(false, value));
+        };
+        GameHostActions.putBackHeadphoneSurround(null, write, 5000);
+        GameHostActions.putBackHeadphoneSurround(sound, write, 5000);
+        assertTrue("nothing was written", written.isEmpty());
+        // The player's own choice comes back, not the speakers' off.
+        sound.chose(true);
+        output[0] = SPEAKERS;
+        GameHostActions.followOutput(sound, on, write);
+        GameHostActions.putBackHeadphoneSurround(sound, write, 5000);
+        assertEquals(java.util.Arrays.asList(false, true), written);
+        // A PC that doesn't answer holds nobody up.
+        long start = System.nanoTime();
+        GameHostActions.putBackHeadphoneSurround(sound, value -> {
+            try { Thread.sleep(10_000); } catch (InterruptedException ignored) { }
+            return null;
+        }, 50);
+        assertTrue(System.nanoTime() - start < 5_000_000_000L);
+        sound.chose(false);
+        GameHostActions.putBackHeadphoneSurround(sound, write, 5000);
+        assertEquals("the player wrote last", 2, written.size());
     }
 
     @Test public void curtainRequiresConfirmedCoverageUnlessTurningOff() {

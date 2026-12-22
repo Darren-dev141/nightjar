@@ -3217,7 +3217,7 @@
 ["Show games outside Nightjar", "在 Nightjar 之外显示游戏"]
 ["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "你电脑上的游戏会出现在此设备自带的搜索中，点按即可打开游戏页面。游戏名称只留在此设备上。启用 PIN 锁后此项关闭。"]
 ["Spatial sound", "空间音频"]
-["Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. It may delay the sound a little. Applies to the next stream.", "用耳机时让环绕声分布在你四周：本设备支持时由本设备处理，否则由你的电脑处理。声音可能会略有延迟。从下次串流起生效。"]
+["Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. Applies to the next stream.", "用耳机时让环绕声分布在你四周：本设备支持时由本设备处理，否则由你的电脑处理。从下次串流起生效。"]
 ["Spatial sound: this device does it", "空间音频：由本设备处理"]
 ["Spatial sound: this device does it, with head tracking", "空间音频：由本设备处理，并跟踪头部动作"]
 ["Spatial sound: your PC does it", "空间音频：由你的电脑处理"]

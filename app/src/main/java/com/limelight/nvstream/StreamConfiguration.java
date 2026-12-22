@@ -194,7 +194,6 @@ public class StreamConfiguration {
             return this;
         }
 
-        /** Frame Warp and "Smooth over lost frames": what draws the picture moved, with a PC that offers it. */
         /** Place this stream's sound around the player ({@code binding.audio.SpatialSound}), who listens on the preferred output. */
         public StreamConfiguration.Builder setSpatialSound(boolean spatialSound, String audioOutputDevice) {
             config.spatialSound = spatialSound;
@@ -202,6 +201,7 @@ public class StreamConfiguration {
             return this;
         }
 
+        /** Frame Warp and "Smooth over lost frames": what draws the picture moved, with a PC that offers it. */
         public StreamConfiguration.Builder setMovedPicture(boolean frameWarp, boolean motionCover) {
             config.frameWarp = frameWarp;
             config.motionCover = motionCover;

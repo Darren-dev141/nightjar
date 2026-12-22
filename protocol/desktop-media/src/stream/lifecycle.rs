@@ -286,7 +286,14 @@ impl Streaming {
                 .shared
                 .audio_devices_changed
                 .load(Ordering::Acquire),
-        );
+            Instant::now(),
+        )
+        .watched(&facts.spatial_sound, {
+            let shared = connecting.shared.clone();
+            move || {
+                shared.audio_devices_changed.fetch_add(1, Ordering::AcqRel);
+            }
+        });
         let party_audio =
             party_audio::PartyAudio::new(facts.party_audio, facts.party_audio_control);
         // A launch asks for the curtain on a stream with a picture from a PC that follows a game's start.
@@ -608,6 +615,7 @@ impl Streaming {
             eprintln!("nightjar: {line}")
         });
         self.microphone = None;
+        let put_back = self.put_back_surround();
         watch.next("letting go of keys, controllers and the pointer");
         self.stop_host_abr();
         if let Some(client) = &*lock(&self.shared.host_client) {
@@ -751,7 +759,14 @@ impl Streaming {
         // `Session::stop` joins the receive, decode and audio threads, which can wait on a socket
         // timeout or a decoder call: a reaper thread stops it while the launcher comes back.
         let session = self.session;
-        (self.host_abr_stop.take(), reap_session(session))
+        let teardown = match put_back {
+            Some(put_back) => spawn_background_checked(move || {
+                put_back();
+                session.stop_checked()
+            }),
+            None => reap_session(session),
+        };
+        (self.host_abr_stop.take(), teardown)
     }
 
     /// Advances mobile touch momentum, Audio-to-Haptics DSP -> CoreHaptics, CoreMotion gyro

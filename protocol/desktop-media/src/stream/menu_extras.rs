@@ -11,6 +11,7 @@ use nightjar_core::http::native_api::audio::{
 use nightjar_core::http::native_api::capabilities::Capabilities;
 use nightjar_core::http::native_api::radeon::{Change, ControlState, Value};
 use nightjar_core::http::{AppRole, Feature, HostClient};
+use nightjar_policy::spatial_sound::Surround;
 
 use crate::gamepad::Gamepads;
 use crate::strings::{tr, trf};
@@ -67,6 +68,8 @@ pub struct HostAudio {
     unread: bool,
     /// A read or a change is on its way.
     busy: bool,
+    /// The change the player made that is on its way.
+    changing: Option<(&'static str, bool)>,
 }
 
 /// What came back from the PC for [`HostAudio`].
@@ -146,16 +149,16 @@ impl HostAudio {
             .collect()
     }
 
-    /// The PC's word on its headphone surround: on, and applied to this stream. None before it
-    /// answered.
-    pub(super) fn headphone_surround(&self) -> Option<bool> {
+    /// The PC's word on its headphone surround in this stream. None before it answered.
+    pub(super) fn headphone_surround(&self) -> Option<Surround> {
         let setting = self
             .audio
             .as_ref()?
             .settings
             .iter()
             .find(|s| s.id == HEADPHONE_SURROUND)?;
-        Some(setting.value == Some(Value::Bool(true)) && setting.reason.is_none())
+        let on = setting.value == Some(Value::Bool(true));
+        Some(Surround::of(on, setting.reason.as_deref()))
     }
 
     /// The PC's state, read or changed by [`super::spatial_sound`].
@@ -168,6 +171,15 @@ impl HostAudio {
     pub fn problem(&self) -> Option<&'static str> {
         self.unread
             .then(|| tr("The PC’s audio settings could not be read"))
+    }
+
+    /// The headphone surround the player picked, once `answer` says the PC took it.
+    pub(super) fn chose_surround(&mut self, answer: &AudioAnswer) -> Option<bool> {
+        let AudioAnswer::Changed(answer) = answer else {
+            return None;
+        };
+        let (id, on) = self.changing.take()?;
+        (answer.is_ok() && id == HEADPHONE_SURROUND).then_some(on)
     }
 
     /// Takes the PC's answer; a failed change is the text to show.
@@ -270,6 +282,7 @@ impl Streaming {
         };
         let shared = self.shared.clone();
         self.host_audio.busy = true;
+        self.host_audio.changing = Some((id, on));
         if let Err(error) = std::thread::Builder::new()
             .name("host-audio-write".into())
             .spawn(move || {
@@ -433,6 +446,38 @@ mod tests {
                 .unwrap_err()
                 .contains("refused")
         );
+    }
+
+    #[test]
+    fn the_players_own_switch_is_told_from_other_answers() {
+        let changing = |id| HostAudio {
+            changing: Some((id, true)),
+            ..HostAudio::default()
+        };
+        let taken = || AudioAnswer::Changed(Ok(audio()));
+        let mut menu = changing(HEADPHONE_SURROUND);
+        assert_eq!(menu.chose_surround(&read(None, Ok(None))), None);
+        assert_eq!(menu.chose_surround(&taken()), Some(true));
+        assert_eq!(menu.chose_surround(&taken()), None, "told once");
+        assert_eq!(changing(NIGHT_MODE).chose_surround(&taken()), None);
+        let refused = AudioAnswer::Changed(Err("refused".into()));
+        assert_eq!(changing(HEADPHONE_SURROUND).chose_surround(&refused), None);
+    }
+
+    #[test]
+    fn the_pcs_reason_says_whether_another_stream_would_help() {
+        let surround = |reason: serde_json::Value| {
+            let mut menu = HostAudio::default();
+            let mut audio = audio();
+            audio.settings[1].value = Some(Value::Bool(true));
+            audio.settings[1].reason = serde_json::from_value(reason).unwrap();
+            menu.now(audio);
+            menu.headphone_surround()
+        };
+        assert_eq!(surround(serde_json::Value::Null), Some(Surround::Active));
+        assert_eq!(surround("next_stream".into()), Some(Surround::Later));
+        assert_eq!(surround("stereo_endpoint".into()), Some(Surround::Never));
+        assert_eq!(HostAudio::default().headphone_surround(), None);
     }
 
     fn read(

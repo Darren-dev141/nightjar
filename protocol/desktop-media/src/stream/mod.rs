@@ -72,6 +72,9 @@ pub mod macos_vt;
 mod metalfx;
 pub mod session_lock;
 mod shader;
+mod output_watch;
+#[cfg(target_os = "linux")]
+mod pactl;
 pub mod spatial_sound;
 mod upscale;
 pub fn metalfx_supported() -> bool {

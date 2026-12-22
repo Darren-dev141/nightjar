@@ -498,7 +498,7 @@ struct DirectOutput {
     placed: bool,
     /// The app is in the background, or a call or Siri has the sound.
     held: bool,
-    /// The route or the devices changed.
+    /// The route or the devices changed; for placed surround on a Mac, the kind of output.
     changed: bool,
     /// SDL opened a microphone in this stream.
     microphone: bool,
@@ -1089,11 +1089,13 @@ impl Audio {
             return false;
         };
         let mobile = !cfg!(target_os = "macos");
+        let news = generation != self.last_device_gen;
         let held = crate::ios_bridge::audio_is_interrupted()
             || (mobile && self.shared.background_muted.load(Ordering::Relaxed));
-        let changed = generation != self.last_device_gen;
+        // SDL and the output watch both tell of the same headphones: one new output does.
+        let changed = news && (mobile || output.placed().is_none_or(|placed| placed.outdated()));
         let now = now_us();
-        if held || changed {
+        if held || news {
             self.core_audio_excused_us = now;
         }
         let next = direct_output(DirectOutput {

@@ -487,12 +487,42 @@ final class GameHostActions {
             com.limelight.nativeapi.NativeAudio.Setting surround =
                     audio.get(com.limelight.nativeapi.NativeCapabilities.HEADPHONE_SURROUND);
             Boolean wanted = surround == null || !surround.switchable() ? null : spatial.follow(surround.value);
-            if (wanted == null) return audio;
-            LimeLog.info("Spatial sound: the output changed, the PC's headphone surround goes " + (wanted ? "on" : "off"));
-            return write.write(wanted);
+            if (wanted != null) {
+                LimeLog.info("Spatial sound: the output changed, the PC's headphone surround goes " + (wanted ? "on" : "off"));
+                audio = write.write(wanted);
+            }
+            spatial.followed(wanted != null);
+            return audio;
         } catch (IOException e) {
             LimeLog.warning("Spatial sound: the PC's headphone surround stays as it is: " + e.getMessage());
             return audio;
+        }
+    }
+
+    /**
+     * Rubylight up to 8.0.2 starts the game's next stream with the last value written: what following the output wrote
+     * goes back before the stream ends. Waits for the PC's answer no longer than {@code waitMs}.
+     */
+    static void putBackHeadphoneSurround(com.limelight.binding.audio.SpatialSound spatial, HostSurroundWrite write, long waitMs) {
+        Boolean value = spatial == null ? null : spatial.putBack();
+        if (value == null) return;
+        Thread writing = new Thread(() -> {
+            try {
+                write.write(value);
+                // The PC takes it over with its next audio packet.
+                Thread.sleep(50);
+            } catch (IOException | RuntimeException e) {
+                LimeLog.warning("Spatial sound: the PC's headphone surround wasn't put back: " + e.getMessage());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "Put back headphone surround");
+        writing.setDaemon(true);
+        writing.start();
+        try {
+            writing.join(waitMs);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -521,6 +551,8 @@ final class GameHostActions {
                 Throwable failure = null;
                 try {
                     answer = connection.writeHostAudio(id, on);
+                    com.limelight.binding.audio.SpatialSound spatial = connection.spatialSound();
+                    if (spatial != null && id.equals(com.limelight.nativeapi.NativeCapabilities.HEADPHONE_SURROUND)) spatial.chose(on);
                 } catch (IOException | RuntimeException e) {
                     failure = e;
                 }

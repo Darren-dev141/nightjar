@@ -222,7 +222,7 @@ impl Render {
 
 /// What the sound comes out of, as far as the system says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Route {
+pub(super) enum Route {
     Headphones,
     /// Bluetooth and USB carry headphones and speakers alike. The player switched spatial sound
     /// on, so they count as headphones.
@@ -266,7 +266,7 @@ impl Route {
 
     /// The default output device.
     #[cfg(target_os = "macos")]
-    fn now() -> Self {
+    pub(super) fn now() -> Self {
         const SYSTEM: u32 = 1;
         let Some(device) = hal::read(SYSTEM, code(b"dOut"), code(b"glob")) else {
             return Self::Either;
@@ -375,6 +375,11 @@ impl Placed {
     /// For headphones; else the mixer only folds the channels down.
     pub fn around_the_player(self) -> bool {
         self.route.for_headphones()
+    }
+
+    /// The sound comes out of another kind of output than the mixer renders for.
+    pub fn outdated(self) -> bool {
+        self.route != Route::now()
     }
 }
 

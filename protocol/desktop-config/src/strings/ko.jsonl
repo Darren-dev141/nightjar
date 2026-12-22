@@ -3217,7 +3217,7 @@
 ["Show games outside Nightjar", "Nightjar 밖에서도 게임 표시"]
 ["Your PCs’ games appear in this device’s own search, where a tap opens its page. Their names stay on this device. A PIN lock turns this off.", "PC의 게임이 이 기기의 검색에 표시되며, 탭하면 게임 페이지가 열립니다. 게임 이름은 이 기기에만 남습니다. PIN 잠금을 켜면 꺼집니다."]
 ["Spatial sound", "공간 음향"]
-["Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. It may delay the sound a little. Applies to the next stream.", "헤드폰에서 서라운드 소리가 주위에서 들리게 합니다. 이 기기가 할 수 있으면 기기가, 아니면 PC가 처리합니다. 소리가 조금 늦어질 수 있습니다. 다음 스트림부터 적용됩니다."]
+["Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. Applies to the next stream.", "헤드폰에서 서라운드 소리가 주위에서 들리게 합니다. 이 기기가 할 수 있으면 기기가, 아니면 PC가 처리합니다. 다음 스트림부터 적용됩니다."]
 ["Spatial sound: this device does it", "공간 음향: 이 기기가 처리합니다"]
 ["Spatial sound: this device does it, with head tracking", "공간 음향: 이 기기가 머리 움직임에 맞춰 처리합니다"]
 ["Spatial sound: your PC does it", "공간 음향: PC가 처리합니다"]

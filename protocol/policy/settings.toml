@@ -3600,7 +3600,7 @@ kind = "bool"
 xml_default = "false"
 scope = "global"
 desktop_key = "spatial_sound"
-advice = "Off by default. Turn on if you play with headphones. This device places the game's surround around you where Android can do it on the output in use (Android 12L or newer, with its own spatial audio switched on), and follows your head where the headphones report it; other headphones get the PC's headphone surround (Rubylight 3.0), and loudspeakers nothing. It asks for the channels it needs, whatever Audio channels says, and turns Audio passthrough off for the stream. When the device does it, the sound arrives later, on Android by more than 0.1 seconds. See [Spatial sound](video-and-latency.md#spatial-sound)."
+advice = "Off by default. Turn on if you play with headphones. This device places the game's surround around you where Android can do it on the output in use (Android 12L or newer, with its own spatial audio switched on), and follows your head where the headphones report it; other headphones get the PC's headphone surround (Rubylight 3.0). Loudspeakers get nothing, unless this device places sound for them too. It asks for the channels it needs, whatever Audio channels says, and turns Audio passthrough off for the stream. When the device does it, the sound arrives later. See [Spatial sound](video-and-latency.md#spatial-sound)."
 
 [[android_setting]]
 key = "checkbox_host_audio"
