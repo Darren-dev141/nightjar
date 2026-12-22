@@ -300,55 +300,78 @@ final class AudioBufferPolicy {
      * surround). It starts only once its whole buffer is filled, and before Android 12 a buffer made smaller
      * after that never starts on a direct HDMI output, so the size stays. But it need not stay full: what is
      * left just before the device takes its next period, the lowest fill seen, is all that covers a late
-     * packet. While that is more than {@link #KEEP_MS} for {@link #WINDOW_MS}, one packet goes, faded out by
-     * the renderer. An underrun means this network or device needs more: the rest of the stream keeps more.
+     * packet. Packets late every few minutes count too, so the fill is judged over the last ten minutes, as
+     * long as the shared reserve of outputs that conceal nothing remembers (audio_reserve.rs). While all of
+     * them left more than {@link #KEEP_MS}, one packet goes at a time, faded out by the renderer. If the track
+     * then runs dry after all, this network needs the whole buffer: it fills up again by itself, and stays
+     * full for the rest of the stream.
      */
     static final class TrackFill {
         // Two host periods and a packet of jitter, and 5 ms to spare.
         static final int KEEP_MS = 30;
-        static final int WIDEN_MS = 10;
-        static final long WINDOW_MS = 2000;
-        // A start, or the refill after an underrun, is left alone.
-        static final long SETTLE_MS = 10000;
+        static final int PART_MS = 10_000, PARTS = 60;
+        static final int STEP_MS = 2000;
         private final int grantedFrames, sampleRate;
-        private int keepMs = KEEP_MS, lastUnderruns, lowest = Integer.MAX_VALUE;
-        private long settledAtMs, windowStartMs;
+        // The lowest fill in each part of the last ten minutes of sound, as if what was left out since had
+        // been missing already.
+        private final int[] lowest = new int[PARTS];
+        private int parts, newest = PARTS - 1;
+        private int partLowest = Integer.MAX_VALUE;
+        // Sound seen in this part, and since the last packet left out.
+        private long partFrames, stepFrames;
+        private int lastUnderruns;
+        private boolean lowered, full;
 
-        TrackFill(int grantedFrames, int sampleRate, int underruns, long nowMs) {
+        TrackFill(int grantedFrames, int sampleRate, int underruns) {
             this.grantedFrames = grantedFrames;
             this.sampleRate = sampleRate;
             lastUnderruns = underruns;
-            settledAtMs = nowMs + SETTLE_MS;
         }
 
-        /** The track's underrun count, read about once a second. */
-        void underruns(int underruns, long nowMs) {
-            if (underruns > lastUnderruns) {
-                keepMs += WIDEN_MS;
-                settledAtMs = nowMs + SETTLE_MS;
-            }
+        /** The track's underrun count, read about once a second. True when the track now stays full. */
+        boolean underruns(int underruns) {
+            boolean more = underruns > lastUnderruns;
             lastUnderruns = underruns;
+            if (!more || full) return false;
+            parts = 0;
+            partFrames = 0;
+            partLowest = Integer.MAX_VALUE;
+            full = lowered;
+            return full;
         }
 
         /** Whether the packet about to be written, with queuedFrames before it, is one too many. */
-        boolean leaveOut(int queuedFrames, int packetFrames, long nowMs) {
+        boolean leaveOut(int queuedFrames, int packetFrames) {
             // A playback head that does not move yet, or lags while an AVR locks on, says nothing.
-            boolean known = queuedFrames > 0 && queuedFrames <= grantedFrames;
-            if (packetFrames <= 0 || sampleRate <= 0 || nowMs < settledAtMs || !known) {
-                windowStartMs = nowMs;
-                lowest = Integer.MAX_VALUE;
+            if (full || packetFrames <= 0 || sampleRate <= 0 || queuedFrames <= 0 || queuedFrames > grantedFrames) {
                 return false;
             }
-            lowest = Math.min(lowest, queuedFrames);
-            if (nowMs - windowStartMs < WINDOW_MS) return false;
-            boolean spare = lowest >= (long)sampleRate * keepMs / 1000 + packetFrames;
-            windowStartMs = nowMs;
-            lowest = Integer.MAX_VALUE;
-            return spare;
+            partLowest = Math.min(partLowest, queuedFrames);
+            partFrames += packetFrames;
+            stepFrames += packetFrames;
+            if (partFrames >= (long)sampleRate * PART_MS / 1000) {
+                newest = (newest + 1) % PARTS;
+                lowest[newest] = partLowest;
+                parts = Math.min(PARTS, parts + 1);
+                partFrames = 0;
+                partLowest = Integer.MAX_VALUE;
+            }
+            if (parts < PARTS || stepFrames < (long)sampleRate * STEP_MS / 1000) return false;
+            int least = partLowest;
+            for (int part : lowest) least = Math.min(least, part);
+            // A device clock faster than the host's empties the buffer by itself.
+            boolean falls = lowest[newest] < lowest[(newest + 1) % PARTS] - packetFrames;
+            if (falls || least < (long)sampleRate * KEEP_MS / 1000 + packetFrames) return false;
+            lowered = true;
+            leftOut(packetFrames);
+            return true;
         }
 
-        int keepMs() {
-            return keepMs;
+        /** A packet was not written, by this rule or another: all that was seen would have been lower. */
+        void leftOut(int packetFrames) {
+            stepFrames = 0;
+            for (int i = 0; i < PARTS; i++) lowest[i] -= packetFrames;
+            if (partLowest != Integer.MAX_VALUE) partLowest -= packetFrames;
         }
     }
 

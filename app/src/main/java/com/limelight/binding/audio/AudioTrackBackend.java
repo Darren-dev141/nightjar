@@ -147,7 +147,7 @@ final class AudioTrackBackend {
                     int bufferFrames = granted > 0 ? granted : capacityBytes / frameBytes;
                     renderer.setReserve(bufferFrames);
                     renderer.trackFill = new AudioBufferPolicy.TrackFill(bufferFrames, renderer.sampleRate,
-                            created.getUnderrunCount(), renderer.uptimeMillis());
+                            created.getUnderrunCount());
                 } else {
                     // The granted path is unknown until the track exists, so size for the normal mixer.
                     int capacityBytes = Math.max(bufferSize, AudioBufferPolicy.trackCapacityFrames(
@@ -347,13 +347,8 @@ final class AudioTrackBackend {
                 LimeLog.info("AudioTrack buffer " + renderer.reserveFrames + " frames, underruns " + underruns);
             }
         }
-        if (renderer.trackFill != null) {
-            int before = renderer.trackFill.keepMs();
-            renderer.trackFill.underruns(underruns, now);
-            if (renderer.trackFill.keepMs() != before) {
-                LimeLog.info("AudioTrack underran; keeping at least " + renderer.trackFill.keepMs() +
-                        " ms of surround filled, underruns " + underruns);
-            }
+        if (renderer.trackFill != null && renderer.trackFill.underruns(underruns)) {
+            LimeLog.info("AudioTrack underran; its surround buffer stays full from here on, underruns " + underruns);
         }
         report(underruns);
     }

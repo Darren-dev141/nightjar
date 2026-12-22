@@ -533,9 +533,11 @@ public class AndroidAudioRenderer implements AudioRenderer {
         int queuedFrames = outputQueuedFrames();
         if (!AudioBufferPolicy.dropLateForTrack(pendingMs, queuedFrames, reserveFrames, sampleRate)) {
             int trimQueued = Math.min(Math.max(0, queuedFrames), Math.max(0, reserveFrames));
-            if (channels > 0 && (driftTrim.trim(pendingFrames, trimQueued,
-                    reserveFrames, length / channels, sampleRate) ||
-                    trackFill != null && trackFill.leaveOut(queuedFrames, length / channels, uptimeMillis()))) {
+            boolean spare = channels > 0 && trackFill != null && trackFill.leaveOut(queuedFrames, length / channels);
+            boolean drifted = channels > 0 && !spare && driftTrim.trim(pendingFrames, trimQueued,
+                    reserveFrames, length / channels, sampleRate);
+            if (spare || drifted) {
+                if (drifted && trackFill != null) trackFill.leftOut(length / channels);
                 keepTrimHead(audioData, length);
                 onDriftTrimmed(pendingMs, trimQueued);
                 return;
@@ -553,6 +555,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
                 reportDrops();
             }
         } else {
+            if (channels > 0 && trackFill != null) trackFill.leftOut(length / channels);
             onLateDropped(pendingMs, queuedFrames);
         }
     }

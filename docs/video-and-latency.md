@@ -232,7 +232,7 @@ Nightjar plays stereo, 5.1 and 7.1 Opus, and 7.1.4 from a Rubylight 3.0 PC on a 
 
 On Windows, macOS, Linux, iPhone, iPad, Apple TV and older LG TVs, Nightjar learns how late audio packets really come on your network and keeps that much sound waiting. A single hiccup is filled in and costs no delay afterwards. Jitter that keeps coming back is held for, up to 35 ms, and the delay goes away again about 20 seconds after the network calms down. Older LG TVs cannot fill in what is missing, so there Nightjar holds sound for up to 55 ms and remembers late packets for ten minutes. On Windows, Nightjar asks for a 5 ms audio period, which shortens the sound's way only where the driver offers one below 10 ms; set the environment variable `NIGHTJAR_WASAPI_LOW_PERIOD=0` if a sound driver crackles with it.
 
-On Android, surround through AudioTrack (below Android 12L) aims at 30 ms waiting at the lowest point instead of a full buffer, and at 10 ms more after each time the sound ran out.
+On Android, surround through AudioTrack (below Android 12L) starts with a full buffer. Once ten minutes have shown that more than 30 ms of it were never needed, the rest is given back a packet at a time. If the sound then runs out after all, the buffer stays full for the rest of the stream.
 
 **Mute audio** (**Settings → Audio**, off by default, on Android and desktop) streams without sound on this device; the microphone and **Play audio on the PC too** keep working.
 
