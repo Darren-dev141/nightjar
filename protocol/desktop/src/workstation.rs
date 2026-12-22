@@ -558,6 +558,10 @@ pub struct WorkCoordinator {
     /// Latest synced desktop `work_shortcut_mode` applied to `runtime.media_input_mut()`.
     shortcut_mode: nightjar_desktop_media::workstation::input::WorkShortcutMode,
     local_clipboard_dirty: bool,
+    /// The PC lets this device have what is copied in Work.
+    clipboard_read_allowed: bool,
+    /// The PC whose lost connection Work offers to resume: its copies stay until that is over.
+    clipboard_kept_for: Option<u64>,
     clipboard_upload_route_held: bool,
     /// Suppresses Workstation's stereo SDL audio sink while a GameStream is connecting or active
     /// so SDL3 releases the 2-channel physical device before surround GameStream audio opens (#299).
@@ -678,6 +682,8 @@ impl WorkCoordinator {
             clipboard_backend,
             shortcut_mode: nightjar_desktop_media::workstation::input::WorkShortcutMode::Smart,
             local_clipboard_dirty: false,
+            clipboard_read_allowed: false,
+            clipboard_kept_for: None,
             clipboard_upload_route_held: false,
             stream_audio_suppressed: false,
             #[cfg(test)]
@@ -1054,7 +1060,7 @@ impl WorkCoordinator {
             let _ = rt.handle_release_input(&mut self.video_sink);
             let _ = self.video_sink.flush_to_windows(rt.windows_mut());
         }
-        self.flush_local_media_teardown();
+        self.pause_local_media();
         self.overlay_dirty = true;
     }
 
@@ -1333,20 +1339,45 @@ impl WorkCoordinator {
         }
     }
 
-    fn flush_local_media_teardown(&mut self) {
+    /// Another app is in front, or input was released: sound, microphone and unsent copies stop. Text and
+    /// pictures from Work stay on this device's clipboard, for pasting them elsewhere, until Work is left.
+    fn pause_local_media(&mut self) {
         self.audio_sink.flush_and_stop();
         self.mic_source.flush_and_stop();
-        if let Some(rt) = self.runtime.as_mut() {
-            rt.teardown_os_clipboard(self.clipboard_backend.as_mut());
-        } else {
-            // H5: Only clear OS clipboard if Nightjar still owns it; never wipe another app's copy.
-            if self.clipboard_backend.owns_current_os_clipboard() {
-                self.clipboard_backend.clear_session_state();
-            }
-        }
         self.local_clipboard_dirty = false;
         self.pen_contact = None;
         self.pending_panic_modifiers.clear();
+    }
+
+    /// The last Work window lost the focus to something else than Work.
+    fn focus_left_work(&mut self) {
+        if let Some(rt) = self.runtime.as_mut() {
+            let _ = rt.handle_focus_loss(&mut self.video_sink);
+            let _ = self.video_sink.flush_to_windows(rt.windows_mut());
+        }
+        self.pause_local_media();
+    }
+
+    /// The connection to `host_id` was lost. While Work offers to resume, nobody has left it.
+    fn flush_local_media_lost(&mut self, host_id: u64) {
+        if self.detached_sessions.contains_key(&host_id) {
+            self.pause_local_media();
+            self.clipboard_kept_for = Some(host_id);
+        } else {
+            self.flush_local_media_teardown();
+        }
+    }
+
+    /// Work was left: closed, disconnected, handed over, signed out or refused. What came from it goes too.
+    fn flush_local_media_teardown(&mut self) {
+        self.pause_local_media();
+        self.clipboard_kept_for = None;
+        if let Some(rt) = self.runtime.as_mut() {
+            rt.teardown_os_clipboard(self.clipboard_backend.as_mut());
+        } else {
+            // H5: It only clears what Nightjar still owns, never another app's copy.
+            self.clipboard_backend.clear_session_state();
+        }
     }
 
     /// Drains all queued [`HostWorkIntent`]s, toolbar/window intents, dropped file
@@ -3072,7 +3103,7 @@ impl WorkCoordinator {
                     let _ = rt.handle_release_input(&mut self.video_sink);
                     let _ = self.video_sink.flush_to_windows(rt.windows_mut());
                 }
-                self.flush_local_media_teardown();
+                self.pause_local_media();
                 launcher.toast(en("Workstation input released locally."));
             }
             WorkLocalAction::TogglePinApp { app_id, pinned } => {
@@ -3904,8 +3935,13 @@ impl WorkCoordinator {
         rt.set_os_clipboard_sync(os_read_allowed, os_write_allowed);
         rt.sync_clipboard_grant(access);
         if !access.read && !access.write {
-            rt.teardown_os_clipboard(self.clipboard_backend.as_mut());
+            rt.media_clipboard_mut().teardown();
             self.local_clipboard_dirty = false;
+        }
+        let allowed = work.grants.can_clipboard_read();
+        if std::mem::replace(&mut self.clipboard_read_allowed, allowed) && !allowed {
+            // The PC took the permission back. Turning the sync off here only ends the exchange.
+            self.clipboard_backend.clear_session_state();
         }
     }
 
@@ -4027,6 +4063,9 @@ impl WorkCoordinator {
                         self.detached_sessions.remove(&host_id);
                     }
                     self.clear_host_session_ui_snapshots(host_id, hosts);
+                }
+                if self.clipboard_kept_for == Some(host_id) && !status.caller.clipboard_read {
+                    self.flush_local_media_teardown();
                 }
                 // If the host ended or blocked the workstation while we had a live runtime, tear down immediately.
                 let live_phase = hosts
@@ -4729,7 +4768,11 @@ impl WorkCoordinator {
                         _ => {}
                     }
                 }
-                self.flush_local_media_teardown();
+                if is_reset_disconnect {
+                    self.flush_local_media_lost(host_id);
+                } else {
+                    self.flush_local_media_teardown();
+                }
                 self.sync_webauthn_banner(launcher);
                 self.clear_host_session_ui_snapshots(host_id, hosts);
                 if let Some(entry) = self.hosts.get_mut(&host_id) {
@@ -4752,6 +4795,9 @@ impl WorkCoordinator {
                 // Request was sent while detached (e.g. End/Restart from detached Overview).
                 if !matches!(action, SessionAction::Disconnect {}) {
                     self.detached_sessions.remove(&host_id);
+                }
+                if self.clipboard_kept_for == Some(host_id) {
+                    self.flush_local_media_teardown();
                 }
                 self.clear_host_session_ui_snapshots(host_id, hosts);
                 if let Some(entry) = self.hosts.get_mut(&host_id) {
@@ -4926,7 +4972,12 @@ impl WorkCoordinator {
             }
             self.clear_host_session_ui_snapshots(old_host, hosts);
         }
-        self.flush_local_media_teardown();
+        if retained && self.clipboard_kept_for == Some(host_id) {
+            // The same Work goes on, unless connecting fails.
+            self.pause_local_media();
+        } else {
+            self.flush_local_media_teardown();
+        }
 
         let (Some(identity), Some(host)) = (hosts.identity().cloned(), hosts.get(host_id)) else {
             launcher.toast(en("Client identity or paired PC is unavailable."));
@@ -5001,6 +5052,7 @@ impl WorkCoordinator {
                 let new_identity = AttachmentIdentity::from_ticket(host_id, epoch, &ticket);
                 self.active_identity = Some(new_identity.clone());
                 self.runtime = Some(rt);
+                self.clipboard_kept_for = None;
                 self.sync_work_input_settings(launcher, hosts);
                 self.sync_runtime_capabilities_and_peripherals(host_id, hosts);
                 self.sync_clipboard_access(host_id, hosts);
@@ -5236,7 +5288,7 @@ impl WorkCoordinator {
                     }
                 }
             }
-            self.flush_local_media_teardown();
+            self.flush_local_media_lost(host_id);
         } else if loss.is_some() {
             self.detached_sessions.remove(&host_id);
         }
@@ -5306,6 +5358,16 @@ impl WorkCoordinator {
     }
 
     fn poll_runtime_mode(&mut self, media_fast: bool) -> WorkMediaPoll {
+        if !media_fast {
+            self.clipboard_backend.retry_clear(Instant::now());
+            // Resuming is no longer offered: Work was ended, taken over or unpaired.
+            if self
+                .clipboard_kept_for
+                .is_some_and(|host_id| !self.detached_sessions.contains_key(&host_id))
+            {
+                self.flush_local_media_teardown();
+            }
+        }
         let Some(rt) = self.runtime.as_mut() else {
             return WorkMediaPoll {
                 state_changed: if media_fast {
@@ -5392,8 +5454,8 @@ impl WorkCoordinator {
                     entry.extras.ticket_scope = None;
                     entry.last_video_display_layout = None;
                 }
+                self.flush_local_media_lost(host_id);
             }
-            self.flush_local_media_teardown();
             self.pending_ui_state_changed = media_fast;
             return WorkMediaPoll {
                 state_changed: true,
@@ -5683,11 +5745,15 @@ impl WorkCoordinator {
     /// H3: Emergency `Ctrl+Alt+Shift+R` (`ReleaseInput`) is intercepted BEFORE
     /// toolbar/GUI modal dispatch so no open dialog or text box can ever swallow it.
     pub fn handle_sdl_event(&mut self, event: &SDL_Event) -> bool {
-        let Some(rt) = self.runtime.as_mut() else {
-            return false;
-        };
         // SAFETY: `SDL_Event` union's common `r#type` header is valid for every SDL event.
         let kind = SDL_EventType(unsafe { event.r#type });
+        let Some(rt) = self.runtime.as_mut() else {
+            // Work was left, but clearing its copy may still wait: another program's stays.
+            if kind == SDL_EVENT_CLIPBOARD_UPDATE {
+                self.clipboard_backend.note_external_clipboard_update();
+            }
+            return false;
+        };
         if kind == SDL_EVENT_CLIPBOARD_UPDATE {
             // H5: Record external OS clipboard change even in receive-only mode so a stale
             // inbound clipboard update arriving after a newer local copy can NEVER overwrite
@@ -5769,7 +5835,7 @@ impl WorkCoordinator {
                     self.overlay_dirty = true;
                     let _ = rt.handle_release_input(&mut self.video_sink);
                     let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                    self.flush_local_media_teardown();
+                    self.pause_local_media();
                     return true;
                 }
                 if is_release_input_chord(scancode, mods) {
@@ -5780,7 +5846,7 @@ impl WorkCoordinator {
                     self.overlay_dirty = true;
                     let _ = rt.handle_release_input(&mut self.video_sink);
                     let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                    self.flush_local_media_teardown();
+                    self.pause_local_media();
                     return true;
                 }
             }
@@ -5957,7 +6023,7 @@ impl WorkCoordinator {
             return true;
         }
 
-        let mut soft_torn_down = false;
+        let (mut input_released, mut focus_left_work) = (false, false);
         let mut close_app_id: Option<u64> = None;
         // SAFETY: SDL_Event union fields are accessed strictly under their matching `kind` discriminant.
         let consumed = unsafe {
@@ -6029,9 +6095,7 @@ impl WorkCoordinator {
                             self.pen_contact = None;
                             self.pending_panic_modifiers.clear();
                             if focus_loss_leaves_work(handle, current_focus) {
-                                let _ = rt.handle_focus_loss(&mut self.video_sink);
-                                let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                                soft_torn_down = true;
+                                focus_left_work = true;
                             }
                         }
                         _ => {}
@@ -6077,7 +6141,7 @@ impl WorkCoordinator {
                                 .is_some()
                             {
                                 let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                                soft_torn_down = true;
+                                input_released = true;
                             }
                         }
                     }
@@ -6092,7 +6156,7 @@ impl WorkCoordinator {
                         .is_some()
                     {
                         let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                        soft_torn_down = true;
+                        input_released = true;
                     }
                     true
                 }
@@ -6138,7 +6202,7 @@ impl WorkCoordinator {
                                     .is_some()
                                 {
                                     let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                                    soft_torn_down = true;
+                                    input_released = true;
                                 }
                             }
                         }
@@ -6176,7 +6240,7 @@ impl WorkCoordinator {
                                     .is_some()
                                 {
                                     let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                                    soft_torn_down = true;
+                                    input_released = true;
                                 }
                             }
                         }
@@ -6201,8 +6265,10 @@ impl WorkCoordinator {
             self.pending_toolbar_intents
                 .push((identity, WorkIntent::CloseAppWindow { app_id }));
         }
-        if soft_torn_down {
-            self.flush_local_media_teardown();
+        if focus_left_work {
+            self.focus_left_work();
+        } else if input_released {
+            self.pause_local_media();
         }
         consumed
     }

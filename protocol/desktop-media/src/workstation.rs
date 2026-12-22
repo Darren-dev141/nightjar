@@ -10,6 +10,7 @@
 
 pub mod audio;
 pub mod clipboard;
+pub mod clipboard_os;
 pub mod input;
 pub mod video;
 

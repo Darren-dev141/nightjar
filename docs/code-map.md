@@ -82,7 +82,7 @@ A stream and the shared JSON models run on the Rust engine, `nightjar-core`, thr
 | Home, PCs, library | `console/ConsoleHomeAdapter.java` (shelves), `console/HomeHero.java`, `computers/` | Test [HomeStageTest](../app/src/test/java/com/limelight/console/HomeStageTest.java). |
 | Stream tips | `tips/StreamTips.java`, `tips/TipCard.java` | Decided in `protocol/android/src/advice.rs` with its `advice_contract.json`. Tests `TipCallsTest`, `StreamTipsTest`, `GameStreamTipsTest`. |
 | PIN lock, updates, native API, files | `pin/`, `update/`, `nativeapi/`, `files/` | Thin layers over `nightjar_core` and `nightjar_policy`; their JNI side has the same names in `protocol/android/src/`. |
-| Workstation | `workstation/WorkSessionController.java`, `workstation/WorkHostState.java` | Rust side `protocol/android/src/work_session.rs`, `protocol/android/src/workspaces.rs`. |
+| Workstation | `workstation/WorkSessionController.java`, `workstation/WorkHostState.java`, copied text `workstation/WorkClipboardLeftovers.java` | Rust side `protocol/android/src/work_session.rs`, `protocol/android/src/workspaces.rs`. |
 
 Native code beside the engines, in `app/src/main/jni/`: `pyrowave-renderer/`, `vulkan/`, `adrenotools/` (shared arm64 custom Vulkan loader for Adreno and Mali), `window-dataspace/`.
 
