@@ -4,6 +4,7 @@ import static com.limelight.nativeapi.NativeApiFixtures.library;
 import static com.limelight.nativeapi.NativeApiFixtures.nativeHost;
 import static com.limelight.nativeapi.NativeApiFixtures.ok;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -126,6 +127,12 @@ public class HomeTvGridFocusTest {
         root.layout(0, 0, screen.widthPixels, screen.heightPixels);
     }
 
+    /** A TV's list ends over the keys' names: what stands lower is cut there. */
+    private static void assertRingOverFoot(RecyclerView list, View card) {
+        float foot = card.getTop() + card.getHeight() + card.getTop() - ringTop(card);
+        assertTrue("the ring's foot at " + foot + " in a list cut at " + list.getClipBounds().bottom, foot <= list.getClipBounds().bottom);
+    }
+
     /** As a key does: the window's focus search and the move, then the scroll it starts runs to its end. */
     private static View press(RecyclerView list, int direction) {
         View next = list.getRootView().findFocus().focusSearch(direction);
@@ -168,6 +175,7 @@ public class HomeTvGridFocusTest {
             assertNotNull("the first card keeps its section's title on screen", title);
             assertEquals("the title starts the list", list.getPaddingTop(), title.getTop());
             assertTrue("the lifted card's ring stays inside the list", ringTop(first) >= 0);
+            assertRingOverFoot(list, first);
 
             for (int row = 2; row <= 4; row++) {
                 View card = press(list, View.FOCUS_DOWN);
@@ -175,12 +183,20 @@ public class HomeTvGridFocusTest {
                 assertTrue("row " + row + ": the ring stands below the list's clipped, faded edge (ring at " + ringTop(card)
                         + ", fade " + fade + ")", ringTop(card) >= fade);
                 assertTrue("and the card is on screen", card.getBottom() <= list.getHeight());
+                assertRingOverFoot(list, card);
             }
             for (int row = 0; row < 3; row++) press(list, View.FOCUS_UP);
             assertEquals(adapter.firstCard(), list.getChildAdapterPosition(list.getFocusedChild()));
             title = laidOut(list, 0);
             assertNotNull("back on the first row, its title comes back although it had left the list", title);
             assertEquals(list.getPaddingTop(), title.getTop());
+            // To the last row, where the list has no more to scroll.
+            for (int row = 0; row < 12; row++) {
+                View card = press(list, View.FOCUS_DOWN);
+                if (card == null || list.findContainingItemView(card) == null) break;
+                assertRingOverFoot(list, card);
+            }
+            assertFalse("the end of the list", list.canScrollVertically(1));
         } finally {
             rig.close();
             controller.pause().stop().destroy();

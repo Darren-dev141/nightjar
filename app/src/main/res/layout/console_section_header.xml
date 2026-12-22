@@ -2,7 +2,7 @@
 <!-- The heading of a part of Home's grid or list, its count beside it. At the end of the first one stands how Home is laid out. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/touch_target"
-    android:layout_marginTop="12dp" android:layout_marginBottom="4dp"
+    android:layout_marginTop="12dp" android:layout_marginBottom="@dimen/section_head_gap"
     android:paddingStart="@dimen/cover_inset" android:paddingEnd="@dimen/cover_inset"
     android:orientation="horizontal" android:gravity="center_vertical" android:clipChildren="false" android:clipToPadding="false">
     <TextView android:id="@+id/section_title" android:layout_width="wrap_content" android:layout_height="wrap_content"
